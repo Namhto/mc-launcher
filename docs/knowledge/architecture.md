@@ -68,7 +68,7 @@ One Cargo workspace at the repository root, and one npm project beside it.
 | `src-tauri` | The app `mc-launcher` | Opens the window and connects the UI to the core. Holds the Tauri settings, the content security policy and the icons. No launcher logic. |
 | `src` | The React and TypeScript UI | Vite builds it into `dist/`, which goes into the executable. Component tests sit beside the code as `*.test.tsx` and run in Vitest. |
 
-The version number is written once, in the root `Cargo.toml`. TypeScript stays on 6.0 until typescript-eslint supports 7.
+The version number is written once, in the root `Cargo.toml`. The Microsoft client ID is build configuration, in `.cargo/config.toml`; it is public, and there is no client secret. TypeScript stays on 6.0 until typescript-eslint supports 7.
 
 The content security policy in `src-tauri/tauri.conf.json` lets the UI load only its own files and talk only to the core. Injected `<style>` elements and `style` attributes in markup are refused; React's `style` prop works. Only the built app applies the policy, `npm run tauri dev` does not, so anything that could run into it is tried in a build.
 

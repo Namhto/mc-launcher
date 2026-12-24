@@ -5,6 +5,8 @@
 //! tested without a window: the command-line test binary in `crates/cli` does that. The app in
 //! `src-tauri` connects it to the UI from story E1-2 on.
 
+pub mod auth;
+
 /// What the launcher says about itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppInfo {
