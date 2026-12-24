@@ -44,7 +44,7 @@ How to run them:
 - The reviewers run on Fable, whatever model the session itself uses (user decision, 24 Dec 2026): the `model` line in each file of `.claude/agents/` says so. The review is the last look before `main`, so it keeps the strongest model even when the implementation runs on a cheaper one.
 - Start them after the pull request is open and the check passes. They can run at the same time.
 - Tell a reviewer only the branch name and the story id (or "chore"; for a fix, the branch and the pull request number, since a fix has no card). Do not tell it why the change is right or what to conclude. It reads the card and the code itself.
-- Post each report on the pull request as a comment (`gh pr comment`), verdict first, so the trail stays with the change.
+- Post each report on the pull request as a comment (`gh pr comment`), verdict first, so the trail stays with the change. The comments are public: take out home paths, scratch folders and anything private before posting.
 - A `blocker`, a QA `FAIL`, or a security finding of high or medium severity is fixed before the merge. The reviewer who found it runs again on the fixed branch.
 - A `should fix` is fixed now, or the pull request says why not.
 - A second look is short: the reviewer looks at what the new commits changed and gives its verdict on the new head. Every reviewer that applies must have passed the final head, so wait for all reports of a round, fix everything in one commit, and ask them all once more.
@@ -103,7 +103,7 @@ A milestone is complete when every one of its stories is in Done. `perl tools/tr
 4. **Fix.** A failed scenario is a defect: fix it through a `fix/` pull request, add what the gold set was missing, and run the set again. A milestone is not closed on a failing gold set.
 5. **Build.** `bash tools/milestone-build.sh M1` builds the native executable and the installer and prints their full paths and SHA-256 sums. The files land in `builds/`, which is not kept in git. Then whoever closes the milestone runs against that executable the gold scenarios that need no development switch, G0-1 first, so that the file handed to the user is known to start. Until the harness can be pointed at an executable (story E1-8), that means starting it by hand and seeing the window.
 6. **Tag.** `git tag -a m1 -m "M1 Play vanilla" && git push origin m1`, so the build can be traced to its commit.
-7. **Record.** Add the run to "Run history" in `e2e-gold-set.md` (through a `chore/` pull request) and put a comment on the milestone card: `perl tools/trello-backlog.pl note M1 "<commit, gold set result, where the build is>"`.
+7. **Record.** Add the run to "Run history" in `e2e-gold-set.md` and bring "Where the project stands" in `README.md` up to date (through a `chore/` pull request) and put a comment on the milestone card: `perl tools/trello-backlog.pl note M1 "<commit, gold set result, where the build is>"`.
 8. **Tell the user.** In the message that ends the turn, and with a push notification when that tool is available: the milestone, the full path of the installer and the executable, what is new since the last milestone, the gold set result, and the manual scenarios the user should try themselves (anything that needs a real Microsoft account, or a judgement by eye).
 9. **Wait for nothing.** The next milestone starts right away. What the user reports from their test becomes `fix/` work or new stories, by their decision.
 

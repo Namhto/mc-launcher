@@ -40,10 +40,10 @@ This is how the launcher is designed to work with Microsoft's and Mojang's servi
 - **Players sign in with their own Microsoft account, on Microsoft's own page in their browser.** The launcher uses the authorization code flow with PKCE as a public client. It never sees the password, and there is no client secret. Signing in with a code on another device is the fallback.
 - **It asks for as little as possible:** the `XboxLive.signin` scope, and `offline_access` so that a player stays signed in.
 - **Tokens stay on the player's computer,** in memory and in the credential store of the operating system. They are never written to a file or a log, and never sent anywhere except to the Microsoft, Xbox and Minecraft services they belong to. The game itself receives its access token when it starts.
-- **The game has to be owned.** The launcher checks the licence of the account. There is no way to play without one.
+- **The game has to be owned.** The launcher checks the licence of the account, and a released launcher has no way to play without one. Development builds will be able to start the demo mode of the game for automated tests; released builds will not contain that switch.
 - **No game files are redistributed.** Everything is downloaded from Mojang's servers to the player's computer and checked against Mojang's hashes.
 - **The Minecraft API is used for** the game session, the licence check, the player's profile, and changing the player's own skin and cape. Requests are throttled, and skin changes are never retried automatically.
-- **No telemetry.** Logs and crash reports stay on the player's computer.
+- **No telemetry by default.** Logs and crash reports stay on the player's computer.
 
 The full rules are in [Security and compliance](docs/knowledge/architecture.md#security-and-compliance).
 
@@ -70,7 +70,7 @@ npm ci
 npm run tauri dev
 ```
 
-The launcher is built with [Tauri 2](https://tauri.app): a core library in Rust that does all the work, and a user interface in React and TypeScript. `bash tools/check.sh` runs the format check, the linters and every unit test.
+The launcher is built with [Tauri 2](https://tauri.app): a core library in Rust that does all the work, and a user interface in React and TypeScript. `bash tools/check.sh`, run in Git Bash, does the format check, the linting and every unit test.
 
 ## Documentation
 
