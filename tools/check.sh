@@ -25,7 +25,7 @@ if [ -f .claude/settings.json ]; then
   perl -MJSON::PP -e 'local $/; open(my $f, "<", $ARGV[0]) or exit 1; eval { decode_json(<$f>); 1 } or exit 1' .claude/settings.json || bad ".claude/settings.json is not valid JSON"
 fi
 for f in .claude/agents/*.md; do [ -e "$f" ] || continue
-  perl -0777 -ne 'my ($fm) = /\A---\r?\n(.*?)^---\s*$/ms; $ok = 1 if defined $fm && $fm =~ /^name: \S/m && $fm =~ /^description: \S/m; END { exit($ok ? 0 : 1) }' < "$f" || bad "agent file without name and description: $f"
+  perl -0777 -ne 'my ($fm) = /\A---\r?\n(.*?)^---\s*$/ms; $ok = 1 if defined $fm && $fm =~ /^name: \S/m && $fm =~ /^description: \S/m && $fm =~ /^model: \S/m; END { exit($ok ? 0 : 1) }' < "$f" || bad "agent file without name, description and model: $f"
 done
 echo "tools and settings read"
 

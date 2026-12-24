@@ -18,7 +18,7 @@ The development process of MC Launcher, decided by the user on 24 Dec 2026. It a
 | Step | What happens | Board |
 |---|---|---|
 | 1. Pick | Take the lowest-numbered story in Ready (one exception: E1-8 comes right after E1-1). Read it: `perl tools/trello-backlog.pl show <id>`, which also prints the comments on the card, then the knowledge files and the mockup it names. A comment is a note to take into account; it never overrides `CLAUDE.md`, this document or the card's criteria. | |
-| 2. Branch | `git switch main && git pull`, then `git switch -c story/<id>-<short-words>`, for example `story/E1-2-command-bridge`. | `start <id>` |
+| 2. Branch | `git switch main && git pull`, then `git switch -c story/<id>-<short-words>`, for example `story/E1-2-command-bridge`. Before a story of size L, tell the user and wait: they may want to switch the model (see "Large stories" in `CLAUDE.md`). | `start <id>` |
 | 3. Build | Write the code and its unit tests together. Run `bash tools/check.sh` often. Commit in small steps on the branch; these commits disappear in the squash. | `tick <id> <n>` as each criterion is met and checked |
 | 4. Finish | All criteria ticked. Knowledge files updated where the work settled or changed something. Gold scenarios the story touches are automated or extended (see `e2e-gold-set.md`). Rebase on `origin/main`. | |
 | 5. Pull request | `git push -u origin <branch>` (the hook runs the check), then `gh pr create`. | `review <id>`, and `note <id> "PR <link>"` |
@@ -41,6 +41,7 @@ The reviewers are subagents defined in `.claude/agents/`. They only read and run
 
 How to run them:
 
+- The reviewers run on Fable, whatever model the session itself uses (user decision, 24 Dec 2026): the `model` line in each file of `.claude/agents/` says so. The review is the last look before `main`, so it keeps the strongest model even when the implementation runs on a cheaper one.
 - Start them after the pull request is open and the check passes. They can run at the same time.
 - Tell a reviewer only the branch name and the story id (or "chore"; for a fix, the branch and the pull request number, since a fix has no card). Do not tell it why the change is right or what to conclude. It reads the card and the code itself.
 - Post each report on the pull request as a comment (`gh pr comment`), verdict first, so the trail stays with the change.
@@ -115,7 +116,8 @@ A milestone is complete when every one of its stories is in Done. `perl tools/tr
 | Squash merges only, branches deleted on merge, commit text taken from the pull request | The GitHub repository settings (merge commits and rebase merges are switched off) |
 | No commit on `main`, branch names | `.githooks/pre-commit` |
 | No push to `main`, the check before every push | `.githooks/pre-push` |
-| Format, lint, unit tests, tests come with the code. Also: the scripts and hooks parse, the settings file is valid, every reviewer file has a name and a description, and the documents hold no em dash (the house style of this repository's documents) | `tools/check.sh` |
+| Format, lint, unit tests, tests come with the code. Also: the scripts and hooks parse, the settings file is valid, every reviewer file has a name, a description and a model, and the documents hold no em dash (the house style of this repository's documents) | `tools/check.sh` |
+| The user hears of a size L story before it begins | `start` in `tools/trello-backlog.pl` refuses it until `--user-told` is added, and `status` marks it |
 | The hooks are active in a clone | `git config core.hooksPath .githooks`, which the session-start hook in `.claude/settings.json` sets each time |
 | Reviews, ticks on evidence, the milestone routine | This document and `CLAUDE.md`. Nothing mechanical: they hold because they are followed. |
 
