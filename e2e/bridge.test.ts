@@ -1,5 +1,5 @@
 import { expect, inject, test } from "vitest";
-import { startApp } from "./app";
+import { problemsOf, startApp } from "./app";
 
 /** What Tauri puts into the page, as far as this test uses it. */
 interface Tauri {
@@ -39,6 +39,8 @@ test("the page gets answers, errors and events from the core, and nothing it may
   });
   expect(answers.emit).toEqual({ error: expect.stringContaining("not allowed") as string });
   expect(answers.close).toEqual({ error: expect.stringContaining("not allowed") as string });
+
+  expect(await problemsOf(app.page)).toEqual([]);
 
   // An error in the page goes to the core by itself and comes back as a line of the log.
   await app.page.evaluate(() => {

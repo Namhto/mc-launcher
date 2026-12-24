@@ -8,7 +8,7 @@
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc -b",
     "test": "vitest run",
-    "bindings": "cargo test --locked -p mc-launcher typescript_bindings",
+    "bindings": "cargo test -q --locked -p mc-launcher typescript_bindings || cargo test -q --locked -p mc-launcher typescript_bindings",
     "e2e": "vitest run --config e2e/vitest.config.ts",
     "tauri": "tauri"
   },

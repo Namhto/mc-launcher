@@ -33,7 +33,7 @@ Written on 24 Dec 2026 by the session that planned the launcher and set up the p
 - `tools/milestone-build.sh` has only run on a copy of the repository (E1-8), not yet on `main` for a real milestone.
 - The `qa` and `ux-reviewer` subagents have never run. `code-reviewer` and `security-reviewer` have, on the pull requests that set up the process.
 - No story has gone through the flow yet. The first one will show what is missing; fix the process documents in the same pull request when it does.
-- G0-1 is the only automated gold scenario.
+- G0-1 and G0-2 are automated, the rest of the gold set is not. The gold set itself says which are.
 
 ## Good to know on day one
 

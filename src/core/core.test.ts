@@ -47,7 +47,8 @@ test("a failure that does not come from the core is thrown", async () => {
 test("a subscriber gets the events of its type until it stops", async () => {
   mockCore();
   const lines: string[] = [];
-  const stop = onCoreEvent("log", (line) => lines.push(`${line.level}: ${line.text}`));
+  const { ready, stop } = onCoreEvent("log", (line) => lines.push(`${line.level}: ${line.text}`));
+  await ready;
 
   await send({ type: "log", data: { level: "info", text: "one" } });
   await send({ type: "state", data: { task: 1, state: { type: "running" } } });
@@ -58,14 +59,62 @@ test("a subscriber gets the events of its type until it stops", async () => {
   expect(lines).toEqual(["info: one", "error: two"]);
 });
 
-test("a subscriber that stops at once gets nothing and leaves no listener", async () => {
+test("a subscriber that stops leaves no listener, even when it stops at once", async () => {
+  const calls: unknown[] = [];
+  mockIPC((command, args) => {
+    calls.push(command === "plugin:event|unlisten" ? [command, args] : command);
+    return 5;
+  });
+
+  onCoreEvent("log", vi.fn()).stop();
+
+  await vi.waitFor(() =>
+    expect(calls).toEqual([
+      "plugin:event|listen",
+      ["plugin:event|unlisten", { event: "core-event", eventId: 5 }],
+    ]),
+  );
+});
+
+test("a subscriber that stopped before it was ready gets nothing", async () => {
   mockCore();
   const handler = vi.fn();
 
-  onCoreEvent("log", handler)();
+  onCoreEvent("log", handler).stop();
   await send({ type: "log", data: { level: "info", text: "one" } });
 
   expect(handler).not.toHaveBeenCalled();
+});
+
+test("a subscriber is ready only when the core knows of it", async () => {
+  let answer: (id: number) => void = () => undefined;
+  mockIPC(() => new Promise<number>((resolve) => (answer = resolve)));
+  const isReady = vi.fn();
+
+  void onCoreEvent("log", vi.fn()).ready.then(isReady);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(isReady).not.toHaveBeenCalled();
+
+  answer(5);
+  await vi.waitFor(() => expect(isReady).toHaveBeenCalled());
+});
+
+test("an error in a subscriber is reported and the next subscriber still gets the event", async () => {
+  mockCore();
+  const onError = vi.fn((event: ErrorEvent) => event.preventDefault());
+  window.addEventListener("error", onError);
+  cleanups.push(() => window.removeEventListener("error", onError));
+  const error = new Error("a broken screen");
+  const next = vi.fn();
+  const first = onCoreEvent("log", () => {
+    throw error;
+  });
+  await Promise.all([first.ready, onCoreEvent("log", next).ready]);
+
+  await send({ type: "log", data: { level: "info", text: "one" } });
+
+  expect(onError.mock.lastCall?.[0].error).toBe(error);
+  expect(next).toHaveBeenCalledTimes(1);
 });
 
 test("script errors and rejected promises are reported to the core", () => {
@@ -77,15 +126,25 @@ test("script errors and rejected promises are reported to the core", () => {
   cleanups.push(reportProblems());
   const error = new Error("broken");
   const rejection = Object.assign(new Event("unhandledrejection"), { reason: "refused" });
+  const coreError = { code: "invalidInput", message: "No." };
+  const thrownAnswer = Object.assign(new Event("unhandledrejection"), { reason: coreError });
+  const circular: Record<string, unknown> = {};
+  circular.self = circular;
 
   window.dispatchEvent(new ErrorEvent("error", { error, message: "broken" }));
   window.dispatchEvent(new ErrorEvent("error", { message: "only a message" }));
   window.dispatchEvent(rejection);
+  window.dispatchEvent(thrownAnswer);
+  window.dispatchEvent(new ErrorEvent("error", { error: circular }));
+  window.dispatchEvent(Object.assign(new Event("unhandledrejection"), { reason: undefined }));
 
   expect(reported).toEqual([
     ["report_problem", { text: error.stack }],
     ["report_problem", { text: "only a message" }],
     ["report_problem", { text: "refused" }],
+    ["report_problem", { text: JSON.stringify(coreError) }],
+    ["report_problem", { text: "[object Object]" }],
+    ["report_problem", { text: "undefined" }],
   ]);
 });
 
@@ -97,5 +156,6 @@ test("a report that fails is not reported again", async () => {
   window.dispatchEvent(new ErrorEvent("error", { message: "broken" }));
   await new Promise((resolve) => setTimeout(resolve, 20));
 
+  // Vitest also fails the run when the failed report itself is left unhandled.
   expect(answer).toHaveBeenCalledTimes(1);
 });

@@ -5,7 +5,7 @@
 //! run `npm run bindings` and look at the difference.
 
 use mc_launcher_core::error::Result;
-use mc_launcher_core::event::{Event, LogLevel};
+use mc_launcher_core::event::Event;
 use mc_launcher_core::{AppInfo, Core};
 use serde::Serialize;
 use specta::Type;
@@ -36,16 +36,7 @@ fn app_info() -> AppInfo {
 /// Takes a script error of the UI into the launcher log.
 #[tauri::command]
 fn report_problem(core: State<'_, Core>, text: String) -> Result<()> {
-    answer(&core, "report_problem", core.report_problem(&text))
-}
-
-/// Passes a result on to the UI. The answer leaves out the detail of an error, so it is logged here.
-/// Every command that can fail ends with this.
-fn answer<T>(core: &Core, command: &str, result: Result<T>) -> Result<T> {
-    if let Err(error) = &result {
-        core.log(LogLevel::Error, format!("{command}: {error}"));
-    }
-    result
+    core.answer("report_problem", core.report_problem(&text))
 }
 
 fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
@@ -60,7 +51,8 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
         .dangerously_cast_bigints_to_number()
 }
 
-/// Adds the commands and the core to the app.
+/// Adds the commands and the core to the app. It uses the one setup hook that Tauri has, so anything
+/// else that has to happen at the start goes in here too.
 pub fn connect<R: Runtime>(app: tauri::Builder<R>) -> tauri::Builder<R> {
     let definition = definition();
     app.invoke_handler(definition.invoke_handler())
@@ -82,7 +74,7 @@ mod tests {
     use std::sync::mpsc;
 
     use mc_launcher_core::error::{Error, ErrorCode};
-    use mc_launcher_core::event::{Progress, TaskChange, TaskState};
+    use mc_launcher_core::event::{LogLevel, Progress, TaskChange, TaskState};
     use serde_json::{Value, json};
     use tauri::ipc::{CallbackFn, InvokeBody};
     use tauri::test::{INVOKE_KEY, MockRuntime, mock_builder, mock_context, noop_assets};
@@ -177,7 +169,7 @@ mod tests {
         }));
         core.send(Event::State(TaskChange {
             task: 7,
-            state: TaskState::Failed(Error::new(ErrorCode::InvalidInput, "No.", "secret detail")),
+            state: TaskState::Failed(Error::new(ErrorCode::InvalidInput, "No.", "for the log")),
         }));
         core.send(Event::State(TaskChange {
             task: 8,

@@ -9,12 +9,17 @@
 pub mod auth;
 pub mod error;
 pub mod event;
+mod throttle;
+
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use specta::Type;
 
 use error::{Error, ErrorCode, Result};
 use event::{Event, LogLevel, LogLine};
+use throttle::{Pass, Throttle};
 
 /// What the launcher says about itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -34,15 +39,21 @@ pub fn app_info() -> AppInfo {
 /// The longest problem report the log takes, in characters. The rest is cut off.
 const LONGEST_REPORT: usize = 4000;
 
+/// How many problem reports the log takes in a minute. A screen that fails on every log line would
+/// otherwise fill the log with reports of its own reports.
+const REPORTS_PER_MINUTE: u32 = 20;
+
 /// The running core. Whoever creates it says where its events go.
 pub struct Core {
     events: Box<dyn Fn(Event) + Send + Sync>,
+    reports: Mutex<Throttle>,
 }
 
 impl Core {
     pub fn new(events: impl Fn(Event) + Send + Sync + 'static) -> Self {
         Self {
             events: Box::new(events),
+            reports: Mutex::new(Throttle::new(REPORTS_PER_MINUTE, Duration::from_secs(60))),
         }
     }
 
@@ -58,7 +69,17 @@ impl Core {
         self.send(Event::Log(LogLine { level, text }));
     }
 
+    /// Prepares the result of a command for whoever called it. The answer leaves out the detail of an
+    /// error, so the detail is logged here. Every command that can fail ends with this.
+    pub fn answer<T>(&self, command: &str, result: Result<T>) -> Result<T> {
+        if let Err(error) = &result {
+            self.log(LogLevel::Error, format!("{command}: {error}"));
+        }
+        result
+    }
+
     /// Takes a script error of the UI into the launcher log, which the UI cannot write itself.
+    /// Too many in a short time are left out.
     pub fn report_problem(&self, text: &str) -> Result<()> {
         let text = text.trim();
         if text.is_empty() {
@@ -68,8 +89,22 @@ impl Core {
                 "the UI reported a problem without a text",
             ));
         }
-        let text: String = text.chars().take(LONGEST_REPORT).collect();
-        self.log(LogLevel::Error, format!("UI: {text}"));
+        let pass = self
+            .reports
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pass(Instant::now());
+        match pass {
+            Pass::Yes => {
+                let text: String = text.chars().take(LONGEST_REPORT).collect();
+                self.log(LogLevel::Error, format!("UI: {text}"));
+            }
+            Pass::FirstRefusal => self.log(
+                LogLevel::Warning,
+                "UI: too many problems, the next ones are left out for up to a minute",
+            ),
+            Pass::No => {}
+        }
         Ok(())
     }
 }
@@ -119,6 +154,38 @@ mod tests {
 
         let cut = "é".repeat(LONGEST_REPORT);
         assert_eq!(events.try_recv().unwrap(), error_line(format!("UI: {cut}")));
+    }
+
+    #[test]
+    fn a_flood_of_reports_is_cut_off_with_one_warning() {
+        let (core, events) = core();
+
+        for _ in 0..100 {
+            core.report_problem("again").unwrap();
+        }
+
+        let sent: Vec<_> = events.try_iter().collect();
+        assert_eq!(sent.len(), REPORTS_PER_MINUTE as usize + 1);
+        assert_eq!(sent[19], error_line("UI: again"));
+        assert!(matches!(
+            &sent[20],
+            Event::Log(LogLine { level: LogLevel::Warning, text }) if text.contains("too many")
+        ));
+    }
+
+    #[test]
+    fn the_answer_of_a_command_logs_an_error_and_nothing_else() {
+        let (core, events) = core();
+        let error = Error::new(ErrorCode::InvalidInput, "Type a name.", "name was empty");
+
+        assert_eq!(core.answer("rename", Ok(5)), Ok(5));
+        assert!(events.try_recv().is_err());
+
+        assert_eq!(core.answer::<()>("rename", Err(error.clone())), Err(error));
+        assert_eq!(
+            events.try_recv().unwrap(),
+            error_line("rename: InvalidInput: Type a name. (name was empty)")
+        );
     }
 
     #[test]

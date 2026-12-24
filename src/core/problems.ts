@@ -16,7 +16,18 @@ export function reportProblems(): () => void {
 }
 
 function report(problem: unknown) {
-  const text = problem instanceof Error ? (problem.stack ?? String(problem)) : String(problem);
+  const text = describe(problem);
   // A report that fails must not become the next problem to report. It is on the console as well.
   commands.reportProblem(text).catch(() => undefined);
+}
+
+function describe(problem: unknown): string {
+  if (problem instanceof Error) return problem.stack ?? String(problem);
+  if (typeof problem === "string") return problem;
+  try {
+    // An error of the core, for example, is a plain object. `undefined` gives no text of its own.
+    return String(JSON.stringify(problem));
+  } catch {
+    return Object.prototype.toString.call(problem);
+  }
 }
