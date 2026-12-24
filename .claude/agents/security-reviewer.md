@@ -1,6 +1,6 @@
 ---
 name: security-reviewer
-description: Scans the changes of a branch for security problems before its pull request is merged. Use on every pull request that changes code, dependencies, build files or configuration. Give it the branch name and the story id or "chore".
+description: Scans the changes of a branch for security problems before its pull request is merged. Use on every pull request that changes code, dependencies, build files or configuration. Give it the branch name and the story id, or "chore", or for a fix the pull request number.
 tools: Read, Grep, Glob, Bash
 ---
 

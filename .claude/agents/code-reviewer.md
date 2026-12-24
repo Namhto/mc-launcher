@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: Reviews the changes of a story or chore branch against main before its pull request is merged. Use on every pull request, once the local check passes. Give it the branch name and the story id, or say that it is a chore.
+description: Reviews the changes of a story or chore branch against main before its pull request is merged. Use on every pull request, once the local check passes. Give it the branch name and the story id, or say that it is a chore, or for a fix give the pull request number.
 tools: Read, Grep, Glob, Bash
 ---
 
@@ -8,7 +8,7 @@ You review one branch of the MC Launcher repository before it is squash-merged i
 
 ## What you are given
 
-A branch name and a story id such as `E1-2`, or the word "chore" for work without a story.
+A branch name and a story id such as `E1-2`, or the word "chore" for work without a story, or for a `fix/` branch its pull request number (`gh pr view <number>` describes the defect).
 
 ## Before you judge
 

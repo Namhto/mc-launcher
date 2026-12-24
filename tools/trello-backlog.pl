@@ -60,11 +60,11 @@ die "No credentials: set TRELLO_KEY and TRELLO_TOKEN, or write them to ~/.trello
 
 sub cfgq { my $v = shift; $v =~ s/\\/\\\\/g; $v =~ s/"/\\"/g; $v =~ s/\n/\\n/g; $v =~ s/\r/\\r/g; $v =~ s/\t/\\t/g; return $v; }
 # Text from the board is data. Control characters, including those that steer a terminal or reverse the reading direction, are removed
-# from every string of an answer before anything else sees it. A name is one line.
+# from every string of an answer, and from the text of an error, before anything else sees it. Invisible characters go too. A name is one line.
 sub scrub { my ($d, $key) = @_;
   if (ref $d eq 'HASH') { $d->{$_} = scrub($d->{$_}, $_) for keys %$d; }
   elsif (ref $d eq 'ARRAY') { $_ = scrub($_, $key) for @$d; }
-  elsif (!ref $d && defined $d) { $d =~ s/[\x00-\x08\x0b-\x1f\x7f-\x{9f}\x{200e}\x{200f}\x{202a}-\x{202e}\x{2066}-\x{2069}\x{2028}\x{2029}]//g; $d =~ s/[\n\t]+/ /g if ($key // '') eq 'name'; }
+  elsif (!ref $d && defined $d) { $d =~ s/[\x00-\x08\x0b-\x1f\x7f-\x{9f}\x{061c}\x{200b}-\x{200f}\x{202a}-\x{202e}\x{2060}\x{2066}-\x{2069}\x{2028}\x{2029}\x{feff}\x{e0000}-\x{e007f}]//g; $d =~ s/[\n\t]+/ /g if ($key // '') eq 'name'; }
   return $d; }
 sub get { return call('GET', @_); }
 sub call {
@@ -81,9 +81,9 @@ sub call {
     $res //= ''; my $code = $res =~ s/\n(\d{3})$// ? $1 : 0;
     return scrub($J->decode($res)) if $code == 200;
     if ($code == 429 || $code >= 500 || $code == 0) { last if $try == $tries; sleep(2 * $try); next; }
-    die "Trello answered $code to $method $path: " . clean(substr(Encode::decode('UTF-8', $res), 0, 200)) . "\n";
+    die "Trello answered $code to $method $path: " . scrub(substr(Encode::decode('UTF-8', $res), 0, 200), 'name') . "\n";
   }
-  die "No answer from Trello to $method $path." . ($method eq 'GET' ? '' : " The change may still have been made: look at the card before repeating it.") . "\n";
+  die "Trello did not accept $method $path after $tries " . ($tries == 1 ? 'try' : 'tries') . "." . ($method eq 'GET' ? '' : " The change may still have been made: look at the card before repeating it.") . "\n";
 }
 
 # ------------------------------------------------------------------ read the board
@@ -94,11 +94,9 @@ my %listid = reverse %listname;
 my %MOVE = (start => 'In progress', review => 'In review', done => 'Done', ready => 'Ready', backlog => 'Backlog');
 my %labelname = map { $_->{id} => $_->{name} } @{ get("/boards/$board->{id}/labels", fields => 'name', limit => 1000) };
 my $cards = get("/boards/$board->{id}/cards", fields => 'name,desc,idList,idLabels,pos,shortUrl', filter => 'open');
-sub clean { return $_[0] // ''; }   # every answer is scrubbed in call()
-for my $c (@$cards) { $c->{name} = clean($c->{name}); $c->{desc} = clean($c->{desc}); }
 my %items;
 for my $cl (@{ get("/boards/$board->{id}/checklists", fields => 'name,idCard,pos', checkItems => 'all', checkItem_fields => 'name,pos,state') }) {
-  push @{ $items{$cl->{idCard}} }, map { { iid => $_->{id}, text => clean($_->{name}), done => ($_->{state} eq 'complete' ? JSON::PP::true : JSON::PP::false) } } sort { $a->{pos} <=> $b->{pos} } @{$cl->{checkItems}};
+  push @{ $items{$cl->{idCard}} }, map { { iid => $_->{id}, text => $_->{name}, done => ($_->{state} eq 'complete' ? JSON::PP::true : JSON::PP::false) } } sort { $a->{pos} <=> $b->{pos} } @{$cl->{checkItems}};
 }
 my %STATUS = ('Backlog' => 'backlog', 'Ready' => 'ready', 'In progress' => 'doing', 'In review' => 'review', 'Done' => 'done');
 my (@S, @MS, @OTHER, %EPGOAL, @problems);
@@ -189,7 +187,7 @@ elsif ($cmd eq 'show') {
   die "show needs story ids, for example: show E2-3\n" unless @rest;
   for my $id (@rest) {
     my $s = $st{$id} or do { print "$id: not on the board\n\n"; next; };
-    print "$s->{id} $s->{t}\n  $s->{list} | ", join(', ', @{$s->{ms_labels}}, @{$s->{epic_labels}}), " | size ", ($s->{size} // '?'), ($s->{screen} ? " | mockup $s->{screen}" : ''), "\n  $s->{url}\n  $s->{g}\n";
+    print "$s->{id} $s->{t}\n  $s->{list} | ", join(', ', @{$s->{ms_labels}}, @{$s->{epic_labels}}), " | size ", ($s->{size} // '?'), ($s->{screen} ? " | mockup $s->{screen}" : ''), "\n  $s->{url}\n  ", join("\n  ", split(/\n/, $s->{g})), "\n";
     print "  depends on: ", join(', ', @{$s->{deps}}), "\n" if @{$s->{deps}};
     my @next = map { $_->{id} } grep { my $o = $_; grep { $_ eq $id } @{$o->{deps}} } @S; print "  needed by:  ", join(', ', @next), "\n" if @next;
     print "  [", ($_->{done} ? 'x' : ' '), "] $_->{text}\n" for @{$s->{ac}};

@@ -1,6 +1,6 @@
 ---
 name: ux-reviewer
-description: Checks a change to the launcher's interface against its mockup, the fixed wording and the simple-by-default rule. Use on every pull request that adds or changes a screen or any text the player sees. Give it the branch name and the story id.
+description: Checks a change to the launcher's interface against its mockup, the fixed wording and the simple-by-default rule. Use on every pull request that adds or changes a screen or any text the player sees. Give it the branch name and the story id, or for a fix the pull request number.
 tools: Read, Grep, Glob, Bash, mcp__claude-artifacts__list_files, mcp__claude-artifacts__read_file
 ---
 

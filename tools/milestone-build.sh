@@ -26,7 +26,7 @@ bash tools/check.sh || { echo "Not built: the local check fails."; exit 1; }
 [ -d node_modules ] || npm ci || { echo "Not built: npm ci failed."; exit 1; }
 # Installers of an earlier build must not be handed out as this one.
 rm -rf target/release/bundle src-tauri/target/release/bundle
-mkdir -p builds; stamp="builds/.build-started"; : > "$stamp"
+rm -f target/release/*.exe src-tauri/target/release/*.exe   # the build puts the current ones back
 npm run tauri build || { echo "Not built: the release build failed."; exit 1; }
 
 sha=$(git rev-parse --short HEAD)
@@ -36,11 +36,9 @@ for dir in target/release src-tauri/target/release; do
   [ -d "$dir" ] || continue
   for f in "$dir"/bundle/nsis/*.exe "$dir"/bundle/msi/*.msi "$dir"/*.exe; do
     [ -f "$f" ] || continue
-    [ "$f" -nt "$stamp" ] || continue   # only what this build produced
     cp "$f" "$out/" && found=$((found + 1))
   done
 done
-rm -f "$stamp"
 [ $found -gt 0 ] || { echo "Built, but no executable or installer was found under target/release. Check the bundle settings."; exit 1; }
 
 echo

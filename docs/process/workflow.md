@@ -46,7 +46,8 @@ How to run them:
 - Post each report on the pull request as a comment (`gh pr comment`), verdict first, so the trail stays with the change.
 - A `blocker`, a QA `FAIL`, or a security finding of high or medium severity is fixed before the merge. The reviewer who found it runs again on the fixed branch.
 - A `should fix` is fixed now, or the pull request says why not.
-- A second look is short. When commits are added only to take up a reviewer's findings, that reviewer looks again at what those commits changed. Remaining nits need no further look.
+- A second look is short. When commits are added to take up a reviewer's findings, that reviewer looks again at what those commits changed and gives its verdict on the new head.
+- Low findings and nits that a passing review leaves may stay. They are listed in the pull request, and taken up in a follow-up pull request with its own review when they matter. This is what ends the rounds: a merge never happens on a head that no reviewer has passed.
 - A finding that the implementer believes is wrong is not ignored and not overruled: it goes to the user with both views.
 - A reviewer that could not check something says so. What nobody could verify is listed in the pull request, and at the milestone it becomes something the user is asked to try.
 
@@ -70,7 +71,7 @@ Gates before `gh pr merge --squash`:
 
 1. `bash tools/check.sh` passes on the head of the branch.
 2. Every acceptance criterion on the card is ticked, each on evidence.
-3. Every reviewer that applies has given the verdict in the table above, on the current head. The one exception: commits that only take up nits left by a passing review.
+3. Every reviewer that applies has given the verdict in the table above, on the current head.
 4. The branch is rebased on the current `origin/main`. After a rebase that changed code, the check runs again.
 5. The knowledge files are true to what was built.
 
@@ -101,7 +102,7 @@ A milestone is complete when every one of its stories is in Done. `perl tools/tr
 8. **Tell the user.** In the message that ends the turn, and with a push notification when that tool is available: the milestone, the full path of the installer and the executable, what is new since the last milestone, the gold set result, and the manual scenarios the user should try themselves (anything that needs a real Microsoft account, or a judgement by eye).
 9. **Wait for nothing.** The next milestone starts right away. What the user reports from their test becomes `fix/` work or new stories, by their decision.
 
-**When a milestone waits on one story.** A story can stay open for a reason outside the work, for example E1-9, which is the user's task and waits on an approval by hand. Work does not stop: once a milestone has nothing left in Backlog, `done` also moves to Ready the stories of the next milestone whose dependencies are Done (one milestone ahead, no further). `done` names the stories a milestone still waits for. Tell the user then that the milestone build waits for them. When the last story closes, run the routine at once, on `main` as it is at that moment, and say in the message which stories of the next milestone the build already contains.
+**When a milestone waits on one story.** A story can stay open for a reason outside the work, for example E1-9, which is the user's own task. Work does not stop: once a milestone has nothing left in Backlog, `done` also moves to Ready the stories of the next milestone whose dependencies are Done (one milestone ahead, no further). `done` names the stories a milestone still waits for once one or two are left. Tell the user then that the milestone build waits for them. When the last story closes, run the routine at once, on `main` as it is at that moment, and say in the message which stories of the next milestone the build already contains.
 
 ## What enforces this
 
@@ -114,7 +115,7 @@ A milestone is complete when every one of its stories is in Done. `perl tools/tr
 | The hooks are active in a clone | `git config core.hooksPath .githooks`, which the session-start hook in `.claude/settings.json` sets each time |
 | Reviews, ticks on evidence, the milestone routine | This document and `CLAUDE.md`. Nothing mechanical: they hold because they are followed. |
 
-The hooks, the session-start commands in `.claude/settings.json` and the scripts in `tools/` are files of the branch that is checked out, and they run on this computer; the Trello script reads the credentials. All branches here are the owner's own. Before checking out a branch that came from someone else, read what it changes there without checking it out: `git diff main...<branch> -- .githooks .claude tools`.
+The hooks, the session-start commands in `.claude/settings.json` and the scripts in `tools/` are files of the branch that is checked out, and they run on this computer; the Trello script reads the credentials. All branches here are the owner's own. The check also runs the branch's own build and test scripts. Before checking out a branch that came from someone else, read what it changes there without checking it out: `git diff main...<branch> -- .githooks .claude tools CLAUDE.md package.json`, and its build scripts once the project exists.
 
 GitHub does not offer branch protection for a private repository on the free plan, so nothing on the server stops a direct push to `main`. The local hook does. If the repository becomes public or the plan changes, add a ruleset that requires a pull request and a linear history.
 
