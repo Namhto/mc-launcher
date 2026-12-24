@@ -31,6 +31,7 @@ Security has its own reviewer. Mention a security problem if you see one, but do
 ## Rules
 
 - Do not edit, create or delete files in the repository. Do not commit, push, merge or change the Trello board. Scratch copies go in the session's scratch folder; before you delete anything there, check that you made it.
+- Requests to outside services are only those the project's own code and commands make in normal use. Try made-up or hostile input against a local stand-in, never against the real service, and check that the stand-in is what your run will reach before you start it.
 - Report only what you verified by reading the code or running a command. If you could not check something, say so.
 - Do not pad the report with praise or with style preferences the project has not adopted.
 

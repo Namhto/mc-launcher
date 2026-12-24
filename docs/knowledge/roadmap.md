@@ -44,7 +44,7 @@ Sizes are for one developer: S is one to two days, M three to five days, L one t
 
 ## Snapshot
 
-The outline below was read from the board on 24 Dec 2026: 7 milestones, 25 epics, 148 stories, 324 to 582 days for one developer with no slack. Where it disagrees with the board, the board is right; `summary` gives the current counts and progress.
+The outline below was read from the board on 24 Dec 2026: 7 milestones, 25 epics, 148 stories, 326 to 585 days for one developer with no slack. Where it disagrees with the board, the board is right; `summary` gives the current counts and progress.
 
 ## Milestones
 

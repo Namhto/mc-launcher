@@ -22,7 +22,7 @@ The scenarios that must pass after each milestone. A scenario follows a player (
 | Live | Automated, and uses the real services (Mojang, Modrinth). Slower; can fail because a service is down, which is reported as "not run", not as passed. |
 | User | Manual, done by the user on the milestone build. Used where a real Microsoft account is needed or the result is judged by eye. |
 
-Automated scenarios run with `bash tools/check.sh --e2e`. The harness is built in story E1-8. The plan for it, to be settled there: WebDriver against the built app for the App kind (`tauri-driver` with the Edge driver on Windows), a local test server with recorded answers in place of the outside services, a fresh data folder for every scenario, and a way to point the harness at a given executable. Real sign-in is never automated: tokens exist only in memory and the OS credential store, so a test cannot hold one. The development demo launch of story E6-5 lets the automated scenarios start the game without an account.
+Automated scenarios run with `bash tools/check.sh --e2e`. The harness is built in story E1-8. The plan for it, to be settled there: WebDriver against the built app for the App kind (`tauri-driver` with the Edge driver on Windows), a local test server with recorded answers in place of the outside services, a fresh data folder for every scenario, and a way to point the harness at a given executable. The harness grows with M0: story E1-8 builds it far enough to start the app and see its window, the fresh data folder per scenario comes with E1-3, and the local test server with E1-4. Real sign-in is never automated: tokens exist only in memory and the OS credential store, so a test cannot hold one. The development demo launch of story E6-5 lets the automated scenarios start the game without an account.
 
 State of a scenario: **planned** (written here, not automated), **automated**, or **manual**.
 
@@ -30,7 +30,7 @@ State of a scenario: **planned** (written here, not automated), **automated**, o
 
 | Id | Scenario | Passes when | Kind | State |
 |---|---|---|---|---|
-| G0-1 | The app starts | The built app opens its window and the launcher log has no error. Once the shell exists (story E1-6): the shell and its navigation are shown. | App | planned |
+| G0-1 | The app starts | The built app opens its window. Once the shell exists (story E1-6): the shell and its navigation are shown. Once the launcher log exists (story E1-7): it has no error. | App | planned |
 | G0-2 | The core answers without the UI | The command-line binary sends a typed command to the core and gets the typed answer and its events. | Core | planned |
 | G0-3 | A download is verified | A file with the right hash is stored. A file with a wrong hash is refused and nothing is left in its place. An interrupted download is finished on a second try. | Core | planned |
 | G0-4 | A task shows progress and can be cancelled | A long task reports progress, and cancelling it leaves no partial file behind. | Core | planned |
@@ -48,6 +48,7 @@ State of a scenario: **planned** (written here, not automated), **automated**, o
 | G1-5 | Memory per instance | Moving the memory slider of one instance changes the memory the game is started with for that instance only. | App | planned |
 | G1-6 | A damaged file is repaired | After a game file is deleted and another is corrupted, Play fetches both again and the game starts. | Live | planned |
 | G1-7 | Play for real | The user presses Play, reaches the title screen, opens a world and quits. The launcher is back on the instance. | User | planned |
+| G1-8 | The newest snapshot still parses | The version file of the newest snapshot in the live manifest is parsed with no field left unread (the live check of story E4-2). | Live | planned |
 
 ## M2 Fabric, mods and presets
 

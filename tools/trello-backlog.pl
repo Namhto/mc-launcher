@@ -3,11 +3,11 @@
 #
 #   perl trello-backlog.pl summary            cards per list, and stories, sizes and days per milestone
 #   perl trello-backlog.pl check              the rules the backlog keeps (see below); exit code 1 when one is broken
-#   perl trello-backlog.pl show E2-3 E6-7     whole stories: status, goal, dependencies, acceptance criteria
+#   perl trello-backlog.pl show E2-3 E6-7     whole stories: status, goal, dependencies, acceptance criteria, and the comments left with note
 #   perl trello-backlog.pl find <words>       stories whose title, goal or criteria contain the words
 #   perl trello-backlog.pl status             what is in progress, in review and ready
 #                                             (with --hook: adds a reminder line and fails quietly; run at session start, see .claude/settings.json)
-#   perl trello-backlog.pl milestone [M1]     stories done per milestone; with an id, the stories still open. Says when a milestone is complete.
+#   perl trello-backlog.pl milestone [M1]     stories done per milestone; with an id, the stories still open and the comments on its card. Says when a milestone is complete.
 #   perl trello-backlog.pl json               everything as JSON on standard output
 #
 # Commands that change the board. They change status, ticks and comments only, never what a story asks for:
@@ -129,6 +129,9 @@ my @EP = map { { id => $_, name => $epname{$_}, goal => ($EPGOAL{$_} ? $EPGOAL{$
 my %R = (S => [1, 2], M => [3, 5], L => [5, 10]);
 sub sizes { my %c = (S => 0, M => 0, L => 0); $c{$_->{size} // '?'}++ for @_; return "$c{S} S, $c{M} M, $c{L} L"; }
 sub days  { my ($lo, $hi) = (0, 0); for (@_) { my $r = $R{$_->{size} // ''} or next; $lo += $r->[0]; $hi += $r->[1]; } return "$lo to $hi"; }
+# The comments on a card, oldest first, one line each. They are how a session leaves word for the next one.
+sub notes { my $cid = shift; my $acts = get("/cards/$cid/actions", filter => 'commentCard', fields => 'data,date', limit => 100);
+  return map { my $t = $_->{data}{text} // ''; $t =~ s/\s*\n\s*/ /g; "  note " . substr($_->{date} // '', 0, 10) . ": $t\n" } reverse @$acts; }
 # Moves a card to another list and keeps the list in story order.
 sub move_card { my ($s, $target) = @_;
   my @in = sort { $a->{e} <=> $b->{e} || $a->{n} <=> $b->{n} } grep { $_->{list} eq $target } @S;
@@ -187,10 +190,11 @@ elsif ($cmd eq 'show') {
   die "show needs story ids, for example: show E2-3\n" unless @rest;
   for my $id (@rest) {
     my $s = $st{$id} or do { print "$id: not on the board\n\n"; next; };
-    print "$s->{id} $s->{t}\n  $s->{list} | ", join(', ', @{$s->{ms_labels}}, @{$s->{epic_labels}}), " | size ", ($s->{size} // '?'), ($s->{screen} ? " | mockup $s->{screen}" : ''), "\n  $s->{url}\n  ", join("\n  ", split(/\n/, $s->{g})), "\n";
+    print "$s->{id} $s->{t}\n  $s->{list} | ", join(', ', @{$s->{ms_labels}}, @{$s->{epic_labels}}), " | size ", ($s->{size} // '?'), ($s->{screen} ? " | mockup $s->{screen}" : ''), "\n  $s->{url}\n", (map { "  goal: $_\n" } split(/\n/, $s->{g}));
     print "  depends on: ", join(', ', @{$s->{deps}}), "\n" if @{$s->{deps}};
     my @next = map { $_->{id} } grep { my $o = $_; grep { $_ eq $id } @{$o->{deps}} } @S; print "  needed by:  ", join(', ', @next), "\n" if @next;
     print "  [", ($_->{done} ? 'x' : ' '), "] $_->{text}\n" for @{$s->{ac}};
+    print notes($s->{cid});
     print "\n";
   }
 }
@@ -249,7 +253,7 @@ elsif ($cmd eq 'milestone') {
   for my $mid (@want) { my ($m) = grep { $_->{id} eq $mid } @MS; die "$mid is not a milestone on the board\n" unless $m;
     my @in = grep { ($_->{ms} // '') eq $mid } @S; my @open = grep { $_->{list} ne 'Done' } @in;
     print "$mid $m->{name}: ", scalar(@in) - scalar(@open), " of ", scalar(@in), " stories done", (@in && !@open ? ". COMPLETE: run the milestone routine in docs/process/workflow.md" : ""), "\n";
-    print "  Done when: $m->{exit}\n" if @rest; if (@rest) { print "  $_->{id} $_->{t}  ($_->{list})\n" for @open; } }
+    print "  Done when: $m->{exit}\n" if @rest; if (@rest) { print "  $_->{id} $_->{t}  ($_->{list})\n" for @open; print notes($m->{cid}); } }
 }
 elsif ($cmd eq 'note') {
   my $id = shift @rest; my $s = $st{$id // ''} // (grep { $_->{id} eq ($id // '') } @MS)[0] or die "note needs a story or milestone id and a text, for example: note E1-9 \"Form sent on 2 Jan\"\n";
