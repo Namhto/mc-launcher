@@ -7,7 +7,7 @@ What was decided before the first line of code, in a form that is quick to read 
 | File | Read it when you need |
 |---|---|
 | [product.md](product.md) | What the launcher is and what it must do, area by area, with every design decision the user has settled, and what was left out on purpose. |
-| [architecture.md](architecture.md) | The two layers, the system diagram, key decisions with their alternatives, the core modules and what each owns, outside services with their limits, security rules, testing and risks. |
+| [architecture.md](architecture.md) | The two layers, the system diagram, key decisions with their alternatives, where the code lives, the core modules and what each owns, outside services with their limits, security rules, testing and risks. |
 | [data-model.md](data-model.md) | The data folder layout and the shape of `instance.json`, a preset file and a lockfile entry. |
 | [flows.md](flows.md) | The steps of sign-in, install and launch, and applying a preset. |
 | [rules.md](rules.md) | Case-by-case behaviour: Java settings, preset or modpack, server scopes, moving up, first-run import, data packs, moving a world. |

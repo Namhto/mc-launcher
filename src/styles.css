@@ -1,0 +1,6 @@
+/* Colours are the ones in docs/knowledge/ui-conventions.md. Story E1-6 moves them to one token file. */
+body {
+  margin: 0;
+  background: #1f2128;
+  color: #eceae4;
+}
