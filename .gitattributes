@@ -1,1 +1,3 @@
 * text=auto eol=lf
+# Recorded files keep every byte, because tests compare them with the hashes of the service they came from.
+crates/core/tests/fixtures/** -text

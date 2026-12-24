@@ -223,7 +223,7 @@ elsif ($cmd eq 'status') {
   my $done = grep { $_->{list} eq 'Done' } @S; my $back = grep { $_->{list} eq 'Backlog' } @S;
   print "Trello board $board->{name}: $done of ", scalar(@S), " stories done, $back in Backlog.\n";
   for my $l ('In progress', 'In review', 'Ready') { my @l = grep { $_->{list} eq $l } @S; print "$l (", scalar(@l), ")", (@l ? ":" : ""), "\n";
-    for my $s (@l) { my $t = grep { $_->{done} } @{$s->{ac}}; print "  $s->{id} $s->{t}  [$t of ", scalar(@{$s->{ac}}), " criteria ticked]", (big($s) && $l ne 'In review' ? "  SIZE L" : ""), "\n"; } }
+    for my $s (@l) { my $t = grep { $_->{done} } @{$s->{ac}}; print "  $s->{id} $s->{t}  [$t of ", scalar(@{$s->{ac}}), " criteria ticked]", (big($s) && $l ne 'In review' ? ($s->{size} ? "  SIZE L" : "  SIZE UNKNOWN, treated as L") : ""), "\n"; } }
   print "SIZE L: the user wants to be told before such a story begins, to switch the model to Fable. See \"Large stories\" in CLAUDE.md.\n" if grep { big($_) && ($_->{list} eq 'Ready' || $_->{list} eq 'In progress') } @S;
 }
 elsif ($MOVE{$cmd}) {

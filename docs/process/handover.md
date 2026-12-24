@@ -10,7 +10,7 @@ Written on 24 Dec 2026 by the session that planned the launcher and set up the p
 - The repository is public since 24 Dec 2026, and a GitHub ruleset guards `main` besides the git hooks.
 - The board has 148 stories in 25 epics and 7 milestones. Nothing is in progress. The nine stories of M0 are in Ready. Criterion 1 of E1-1 is already ticked (the stack is confirmed and written down).
 - All 148 stories were read again on 24 Dec 2026 against the design decisions and the process. The board's own check passes, no story depends on a later one, and no contradiction was found. Nothing blocks the start.
-- Installed and tried: Rust stable with the MSVC target, Node.js LTS with npm, the Visual Studio C++ build tools, WebView2 (version 159 on that day). Not installed: Java (the launcher fetches its own runtimes), Python, and the WebDriver tools the end-to-end harness needs (`tauri-driver`, and an Edge WebDriver that matches the installed WebView2).
+- Installed and tried: Rust stable with the MSVC target, Node.js LTS with npm, the Visual Studio C++ build tools, WebView2 (version 159 on that day). Not installed: Java (the launcher fetches its own runtimes) and Python.
 
 ## What to do first
 
@@ -30,10 +30,10 @@ Written on 24 Dec 2026 by the session that planned the launcher and set up the p
 
 ## What the process has not been through yet
 
-- The Rust, UI and end-to-end parts of `tools/check.sh` and the whole of `tools/milestone-build.sh` have never run, because no project existed. Expect to adjust them in E1-1 and E1-8.
+- `tools/milestone-build.sh` has only run on a copy of the repository (E1-8), not yet on `main` for a real milestone.
 - The `qa` and `ux-reviewer` subagents have never run. `code-reviewer` and `security-reviewer` have, on the pull requests that set up the process.
 - No story has gone through the flow yet. The first one will show what is missing; fix the process documents in the same pull request when it does.
-- None of the gold scenarios is automated.
+- G0-1 is the only automated gold scenario.
 
 ## Good to know on day one
 

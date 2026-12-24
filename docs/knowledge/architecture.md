@@ -67,6 +67,7 @@ One Cargo workspace at the repository root, and one npm project beside it.
 | `crates/cli` | The command-line test binary `mc-launcher-cli` | Calls the core with no window, for tests and the Core scenarios of the gold set. Not part of the installed app. |
 | `src-tauri` | The app `mc-launcher` | Opens the window and connects the UI to the core. Holds the Tauri settings, the content security policy and the icons. No launcher logic. |
 | `src` | The React and TypeScript UI | Vite builds it into `dist/`, which goes into the executable. Component tests sit beside the code as `*.test.tsx` and run in Vitest. |
+| `e2e` | The end-to-end harness and the automated gold scenarios | Start the built app and drive its window. How it works is in `docs/process/e2e-gold-set.md`. |
 
 The version number is written once, in the root `Cargo.toml`. The Microsoft client ID is build configuration, in `.cargo/config.toml`; it is public, and there is no client secret. TypeScript stays on 6.0 until typescript-eslint supports 7.
 
@@ -121,6 +122,7 @@ The Windows installer is NSIS only and installs per user. On a computer without 
 - Java options can start other programs. The launcher checks the Java options of an imported preset, and of an instance imported from another launcher. Options that only tune Java are on at once. An option that can load or run other code (for example `-javaagent`, `-agentpath`, `-agentlib`, `-Xbootclasspath`, `-XX:OnError`, `-XX:OnOutOfMemoryError`, or an `@file` of further options) is named with a warning and stays off until the player turns it on. The exact list is fixed when story E17-2 is built. A pack file carries no Java options.
 - Other launchers' folders are only read during the first-run import. Their account and sign-in files are never opened.
 - The web view loads no remote content, and the UI can call only the listed core commands.
+- The web view is not sealed against other programs of the same user: WebView2 opens a debugging port, on this computer only, in any build when the environment it starts with asks for one, and the end-to-end scenarios rely on that. Such a program can call what the UI can call, so no command may hand the UI a token or another secret. Whether released builds keep honouring that variable is decided before the sign-in stories.
 - No game file is redistributed. Everything is downloaded from Mojang when an instance is installed, for an account that owns the game. A released launcher has no way to play without a licence; the demo launch of story E6-5 exists in development builds only.
 - The app shows "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft." and does not use Minecraft as its main name.
 - No telemetry by default. Logs and crash reports stay on the computer.
@@ -129,7 +131,7 @@ The Windows installer is NSIS only and installs per user. On a computer without 
 
 ### How it is tested
 
-- Pure logic has unit tests on recorded real data: rule evaluation, profile merging, command building, the preset resolver, upgrade checks.
+- Pure logic has unit tests on recorded real data: rule evaluation, profile merging, command building, the preset resolver, upgrade checks. Mojang's version descriptions for 26.4.1, 1.21.11, 1.20.1, 1.16.5 and 1.8.9 are recorded in `crates/core/tests/fixtures/mojang/versions`, byte for byte.
 - Network code runs against a local mock server: retries, rate limits, hash mismatches, cancel.
 - An isolation test starts two instances and proves that neither wrote outside its folder.
 - A scripted run installs and starts five game versions from 1.8.9 to the latest before each release.
