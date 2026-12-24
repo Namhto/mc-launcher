@@ -78,6 +78,10 @@ One Cargo workspace at the repository root, and one npm project beside it.
 - **Script errors of the UI** that nothing handles are sent to the launcher log by themselves (`src/core/problems.ts`), errors in an event handler included. The core takes 20 of them a minute, so that a screen that fails on every log line cannot fill the log with its own reports.
 - **Permissions.** The page may call the listed commands and listen to events. It may not send events or use anything else of Tauri; a screen that needs more adds it in `src-tauri/capabilities/main.json`, and the security reviewer looks at it.
 
+### Starting
+
+`src-tauri/src/start.rs` finds the data folder and opens it before there is a window. When another launcher has it, the process number in `launcher.pid` tells whose window to bring to the front (`src-tauri/src/system.rs`, the only place with calls to Windows itself). Another launcher that is just starting or ending gets ten seconds. An error at this point is shown in a message window of the system, because the launcher has no window of its own yet.
+
 The version number is written once, in the root `Cargo.toml`. The Microsoft client ID is build configuration, in `.cargo/config.toml`; it is public, and there is no client secret. TypeScript stays on 6.0 until typescript-eslint supports 7.
 
 The content security policy in `src-tauri/tauri.conf.json` lets the UI load only its own files and talk only to the core. Injected `<style>` elements and `style` attributes in markup are refused; React's `style` prop works. Only the built app applies the policy, `npm run tauri dev` does not, so anything that could run into it is tried in a build.

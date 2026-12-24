@@ -75,7 +75,15 @@ export type CoreEvent = Event;
 /**  What kind of failure it is. The UI decides by this what to offer, never by the wording. */
 export type ErrorCode = 
 /**  The caller asked for something that makes no sense, such as an empty name. */
-"invalidInput";
+"invalidInput" | 
+/**  Another launcher uses the data folder. */
+"alreadyRunning" | 
+/**  The disk or the folder does not let the launcher read or write. */
+"storage" | 
+/**  A file is there, but its content makes no sense. */
+"damagedFile" | 
+/**  A file was written by a newer version of the launcher. */
+"newerFile";
 
 /**  One message from the core. On its way to the UI it is `{ "type": "progress", "data": { ... } }`. */
 export type Event = 

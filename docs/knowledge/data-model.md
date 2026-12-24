@@ -6,8 +6,12 @@ Rules that hold for every file: JSON files sit beside the data they describe, ca
 
 ## Data folder
 
+On Windows it is `%LOCALAPPDATA%\io.github.namhto.mc-launcher\data`: on this computer only, outside the parts of the profile that Windows or OneDrive copies elsewhere. The web view keeps its own files beside it. macOS and Linux use the same place in the local data folder of the user (E25-3 looks at that again). `MC_LAUNCHER_DATA` in the environment names another folder, with its full path; the end-to-end tests use it. Moving the folder from the settings is story E19-2.
+
 ```
 <data folder>/
+├─ launcher.lock          locked while a launcher runs
+├─ launcher.pid           the process that holds the lock
 ├─ launcher.json          settings
 ├─ accounts.json          IDs and names, no tokens
 ├─ servers.json           server book with scopes
@@ -33,7 +37,18 @@ Rules that hold for every file: JSON files sit beside the data they describe, ca
          └─ logs/  crash-reports/  screenshots/
 ```
 
+The first run creates the folders down to `versions/`, `libraries/`, `indexes/`, `objects/`, `java/`, `cache/`, `presets/` and `instances/`. A file appears when something is first saved in it.
+
 Deleting `shared/` or `cache/` loses nothing: both are downloaded again. Deleting an instance folder removes that instance and nothing else.
+
+## How JSON files are read and written
+
+The `store` module does this for every JSON file of the launcher.
+
+- **Writing.** The content goes to a temporary file beside the target (`launcher.json.tmp`), is flushed to the disk, and is renamed over the target. After a crash or a power cut the file has its old or its new content. A leftover temporary file is overwritten by the next write.
+- **Schema.** `schema` is the version of the format of that one file. The type in Rust says which one it writes and how a file of each earlier format becomes the next. Reading migrates in memory; the file changes with the next write.
+- **A file from a newer launcher** is refused with a sentence that says so, and **a damaged file** is refused too. Neither is touched, so nothing is lost by opening it.
+- **One launcher at a time** uses a data folder. It holds a lock on `launcher.lock`, which the system releases when the process ends, however it ends. A second launcher brings the window of the first to the front and ends.
 
 ## instance.json
 

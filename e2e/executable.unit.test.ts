@@ -1,9 +1,10 @@
 // @vitest-environment node
 import path from "node:path";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { chooseExecutable } from "./executable";
 
 const thisFile = import.meta.filename;
+afterEach(() => void vi.restoreAllMocks());
 const noBuild = () => {
   throw new Error("nothing should be built");
 };
@@ -13,6 +14,8 @@ test("a given executable is used, and nothing is built", () => {
 });
 
 test("a relative path starts at the repository", () => {
+  vi.spyOn(process, "cwd").mockReturnValue(path.parse(thisFile).root);
+
   expect(chooseExecutable("e2e/executable.unit.test.ts", noBuild)).toBe(thisFile);
 });
 

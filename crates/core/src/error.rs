@@ -9,6 +9,14 @@ use specta::Type;
 pub enum ErrorCode {
     /// The caller asked for something that makes no sense, such as an empty name.
     InvalidInput,
+    /// Another launcher uses the data folder.
+    AlreadyRunning,
+    /// The disk or the folder does not let the launcher read or write.
+    Storage,
+    /// A file is there, but its content makes no sense.
+    DamagedFile,
+    /// A file was written by a newer version of the launcher.
+    NewerFile,
 }
 
 /// Why something did not work.

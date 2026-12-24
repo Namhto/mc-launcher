@@ -6,6 +6,7 @@
 
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
+use mc_launcher_core::store::DataFolder;
 use mc_launcher_core::{AppInfo, Core};
 use serde::Serialize;
 use specta::Type;
@@ -53,13 +54,13 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
 
 /// Adds the commands and the core to the app. It uses the one setup hook that Tauri has, so anything
 /// else that has to happen at the start goes in here too.
-pub fn connect<R: Runtime>(app: tauri::Builder<R>) -> tauri::Builder<R> {
+pub fn connect<R: Runtime>(app: tauri::Builder<R>, data: DataFolder) -> tauri::Builder<R> {
     let definition = definition();
     app.invoke_handler(definition.invoke_handler())
         .setup(move |app| {
             definition.mount_events(app)?;
             let handle = app.handle().clone();
-            app.manage(Core::new(move |event| {
+            app.manage(Core::new(data, move |event| {
                 // This fails only while the app ends, when nobody listens any more.
                 let _ = CoreEvent(event).emit(&handle);
             }));
@@ -80,12 +81,15 @@ mod tests {
     use tauri::test::{INVOKE_KEY, MockRuntime, mock_builder, mock_context, noop_assets};
     use tauri::webview::InvokeRequest;
     use tauri::{Listener, WebviewWindow, WebviewWindowBuilder};
+    use tempfile::TempDir;
 
     use super::*;
 
     /// The app with a window that is not drawn, and every event that reaches the UI.
-    fn window() -> (WebviewWindow<MockRuntime>, mpsc::Receiver<Value>) {
-        let mut app = connect(mock_builder())
+    fn window() -> (WebviewWindow<MockRuntime>, mpsc::Receiver<Value>, TempDir) {
+        let folder = tempfile::tempdir().expect("there is a temporary folder");
+        let data = DataFolder::open(folder.path()).expect("the data folder opens");
+        let mut app = connect(mock_builder(), data)
             .build(mock_context(noop_assets()))
             .expect("the app builds");
         // The setup runs with the first turn of the event loop.
@@ -98,7 +102,7 @@ mod tests {
         window.listen_any("core-event", move |event| {
             let _ = sender.send(serde_json::from_str(event.payload()).expect("events are JSON"));
         });
-        (window, events)
+        (window, events, folder)
     }
 
     /// Calls a command the way the web view does.
@@ -129,7 +133,7 @@ mod tests {
 
     #[test]
     fn a_command_gives_the_ui_a_typed_result() {
-        let (window, _events) = window();
+        let (window, _events, _folder) = window();
 
         assert_eq!(
             call(&window, "app_info", json!({})),
@@ -139,7 +143,7 @@ mod tests {
 
     #[test]
     fn a_command_that_fails_gives_the_ui_a_typed_error_and_the_log_its_detail() {
-        let (window, events) = window();
+        let (window, events, _folder) = window();
 
         let answer = call(&window, "report_problem", json!({ "text": " " }));
 
@@ -157,7 +161,7 @@ mod tests {
 
     #[test]
     fn every_kind_of_event_reaches_the_ui() {
-        let (window, events) = window();
+        let (window, events, _folder) = window();
         let core = window.state::<Core>();
 
         core.send(Event::Progress(Progress {
@@ -193,7 +197,7 @@ mod tests {
 
     #[test]
     fn a_command_that_is_not_listed_is_refused() {
-        let (window, _events) = window();
+        let (window, _events, _folder) = window();
 
         assert!(call(&window, "read_token", json!({})).is_err());
     }
