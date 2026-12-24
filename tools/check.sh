@@ -63,10 +63,10 @@ if [ -z "$branch" ] || [ "$branch" = "main" ] || ! git rev-parse -q --verify ori
   base=$(git merge-base origin/main HEAD)
   code=$(git diff --name-only --diff-filter=d "$base" HEAD -- '*.rs' '*.ts' '*.tsx' | grep -v -E '(^|/)(tests?|e2e|__tests__)/|\.(test|spec)\.tsx?$|\.d\.ts$' || true)
   if [ -z "$code" ]; then echo "this branch changes no application code"; else
-    tests=$(git diff --name-only --diff-filter=dr "$base" HEAD | grep -E '(^|/)(tests?|e2e|__tests__)/|\.(test|spec)\.tsx?$' || true)
+    tests=$(git diff --name-only -M100% --diff-filter=dr "$base" HEAD | grep -E '(^|/)(tests?|e2e|__tests__)/|\.(test|spec)\.tsx?$' || true)
     # Rust keeps unit tests next to the code. A Rust file counts when the branch added a test attribute to it
     # or changed lines at or below its first #[cfg(test)], not merely because it holds tests.
-    # Limits the reviewers cover: a renamed file counts as new, a file that only declares "#[cfg(test)] mod tests;" at its top
+    # Limits the reviewers cover: a renamed Rust file counts as new, a file that only declares "#[cfg(test)] mod tests;" at its top
     # counts on any change, and a removed assertion counts as a changed test.
     rust_tests=$(printf '%s\n' "$code" | grep '\.rs$' | while IFS= read -r f; do
       [ -f "$f" ] || continue

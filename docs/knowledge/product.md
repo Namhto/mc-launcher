@@ -103,3 +103,16 @@ These were considered and decided against. Do not add them unasked.
 ## Needs the user
 
 A newly registered Microsoft app ID has to be approved through the Minecraft API review form before the Minecraft sign-in step accepts it. Story E1-9 requests that on day one, while the rest of M0 is built. Only the user can do it; the steps are in `docs/microsoft-app-registration.md`.
+
+Other stories also wait on the user or on something from outside. Raise each one in good time:
+
+| Stories | What is needed |
+|---|---|
+| E1-9 | The user registers the app, sends the review form and hands over the client ID. M0 does not close without it. |
+| E3-1 to E3-6, E6-9 | Real sign-in needs the user's own Microsoft account and, for the Minecraft step, the approval of the app ID. They are built and tested against a local stand-in; the user tries the real thing on the M1 build. |
+| E15-1 to E15-7 | Profile, skin, cape and a second account: a real account again. |
+| E19-7 | Five people who have never used the launcher, found by the user. |
+| E22-3 | A sample instance of Prism Launcher, MultiMC and the Modrinth App, recorded as test fixtures before the work starts. |
+| E25-1 | A code signing certificate, which costs money. |
+| E25-3 | A Mac and a Linux machine. Its last criterion still names CI; the user left that for M6. |
+| E25-4 | The final name. "MC Launcher" is a working name. |

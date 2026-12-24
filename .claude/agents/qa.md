@@ -42,6 +42,7 @@ You are given a milestone such as `M1`, on an up-to-date `main`.
 ## Rules
 
 - Do not edit, create or delete files in the repository. Do not commit, push, merge or change the Trello board. Scratch copies go in the session's scratch folder; before you delete anything there, check that you made it. Ticking criteria is done by whoever implements, on your report.
+- Requests to outside services are only those the project's own code and commands make in normal use. Try made-up or hostile input against a local stand-in, never against the real service, and check that the stand-in is what your run will reach before you start it.
 - Never report a criterion as met without saying how you saw it.
 - If you cannot run something (a missing tool, no display, no account), say what you could not verify. Do not guess.
 

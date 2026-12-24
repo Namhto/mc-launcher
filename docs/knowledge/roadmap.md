@@ -8,10 +8,10 @@ Read and update the board with `tools/trello-backlog.pl`. Its commands change th
 
 ```
 perl tools/trello-backlog.pl summary          cards per list; stories, sizes and days per milestone
-perl tools/trello-backlog.pl show E2-3 E6-7   whole stories: status, goal, dependencies, acceptance criteria
+perl tools/trello-backlog.pl show E2-3 E6-7   whole stories: status, goal, dependencies, acceptance criteria, comments
 perl tools/trello-backlog.pl find memory      stories whose title, goal or criteria contain the words
 perl tools/trello-backlog.pl check            the rules below; exit code 1 when one is broken
-perl tools/trello-backlog.pl milestone M1     stories done in a milestone and the ones still open
+perl tools/trello-backlog.pl milestone M1     stories done in a milestone, the ones still open, comments on its card
 perl tools/trello-backlog.pl status           what is in progress, in review and ready
 perl tools/trello-backlog.pl json             everything as JSON
 
@@ -44,7 +44,7 @@ Sizes are for one developer: S is one to two days, M three to five days, L one t
 
 ## Snapshot
 
-The outline below was read from the board on 24 Dec 2026: 7 milestones, 25 epics, 148 stories, 324 to 582 days for one developer with no slack. Where it disagrees with the board, the board is right; `summary` gives the current counts and progress.
+The outline below was read from the board on 24 Dec 2026: 7 milestones, 25 epics, 148 stories, 326 to 585 days for one developer with no slack. Where it disagrees with the board, the board is right; `summary` gives the current counts and progress.
 
 ## Milestones
 
@@ -60,7 +60,7 @@ The outline below was read from the board on 24 Dec 2026: 7 milestones, 25 epics
 
 ## Order of work
 
-A story never depends on a later one, so the stories can be worked in the order of their numbers. E1 comes first, and its last story requests the Microsoft approval on the first day. In M1, E2 sets the patterns every screen uses and the first Settings screen, E3 to E5 build sign-in, game installs and instances, and E6 joins them into Play. In M2, mods (E8) need Fabric (E7), presets (E9) build on mods, and E10 adds the Java options set by hand. In M3, packs (E11), worlds (E12) and modpacks (E13) come before E14, which joins them into the move to a new version. M4 adds what stands on a working launcher: accounts and skins (E15), servers (E16), sharing and updates (E17), upkeep (E18), then settings and the first-use test (E19). The four epics of M5 (E20 to E23) do not depend on each other and can be taken in any order. M6 ends with the release (E25), after the export and the groundwork for later (E24). The day ranges add up the story sizes and include no slack.
+A story never depends on a later one, so the stories can be worked in the order of their numbers. One exception is made in M0: E1-8 follows E1-1 directly, because the local check and the end-to-end harness it builds serve every later story. E1 comes first, and its last story requests the Microsoft approval on the first day. In M1, E2 sets the patterns every screen uses and the first Settings screen, E3 to E5 build sign-in, game installs and instances, and E6 joins them into Play. In M2, mods (E8) need Fabric (E7), presets (E9) build on mods, and E10 adds the Java options set by hand. In M3, packs (E11), worlds (E12) and modpacks (E13) come before E14, which joins them into the move to a new version. M4 adds what stands on a working launcher: accounts and skins (E15), servers (E16), sharing and updates (E17), upkeep (E18), then settings and the first-use test (E19). The four epics of M5 (E20 to E23) do not depend on each other and can be taken in any order. M6 ends with the release (E25), after the export and the groundwork for later (E24). The day ranges add up the story sizes and include no slack.
 
 ## Epics
 

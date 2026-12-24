@@ -16,11 +16,11 @@ Read the files a task touches before writing code, and keep them true: when impl
 
 ## How work gets done
 
-The process is decided by the user and written in full in `docs/process/workflow.md`. Read it before the first story of a session. The short form:
+The process is decided by the user and written in full in `docs/process/workflow.md`. Read it before the first story of a session. If `docs/process/handover.md` exists, read it first: it is a note from the session before. The short form:
 
 - **One story, one branch, one pull request, one commit on `main`.** Branch `story/<id>-<short-words>` from an up-to-date `main` (`chore/<words>` or `fix/<words>` for work without a story). Never commit on `main`, never push to it, never merge into it locally.
 - **Unit tests are never skipped.** Write them with the code, in the same branch. Run `bash tools/check.sh` before every push; git also runs it in the pre-push hook. Never weaken or skip a test to make it pass, and never use `--no-verify`.
-- **Every pull request is reviewed by the subagents in `.claude/agents/`** before it is merged: `code-reviewer` always, `qa` on every story and fix, `security-reviewer` when code, dependencies, build files or configuration change, `ux-reviewer` when a screen or player-facing text changes. Give a reviewer the branch and the story id only (for a fix, the branch and the pull request number). Blockers are fixed and looked at again by the reviewer who found them; a finding you think is wrong goes to the user.
+- **Every pull request is reviewed by the subagents in `.claude/agents/`** before it is merged: `code-reviewer` always, `qa` on every story and fix, `security-reviewer` when code, dependencies, build files or configuration change, `ux-reviewer` when a screen or player-facing text changes. Give a reviewer the branch and the story id only (for a fix, the branch and the pull request number). Wait for all reports of a round, fix what they found in one commit, and have every reviewer that applies pass the final head; a finding you think is wrong goes to the user.
 - **You open and merge the pull requests yourself** when the gates in `workflow.md` are passed: the check passes, every criterion is ticked on evidence, every reviewer that applies has given its passing verdict on the current head. Always `gh pr merge --squash --delete-branch`. The pull request's title and description become the commit.
 - **There is no CI service for now** (user decision). Do not add one unless asked.
 - **The gold set** of end-to-end scenarios is in `docs/process/e2e-gold-set.md`. Automate or extend the scenarios a story touches in that story's pull request, and add one whenever a defect got past it.
@@ -50,7 +50,7 @@ The user's standing instruction: update the board yourself while working, withou
 
 More rules:
 
-- Work on stories in Ready, in the order of their numbers. `start` refuses a story whose dependencies are not Done; do not force it without a reason you tell the user.
+- Work on stories in Ready, in the order of their numbers. One exception: E1-8 comes right after E1-1, because it finishes the local check and builds the end-to-end harness that every later story relies on. `start` refuses a story whose dependencies are not Done; do not force it without a reason you tell the user.
 - Keep few stories In progress: the ones actually being worked on now.
 - Before you end a turn in which story work happened, run `status` and compare it with what is true. Fix any difference before you report.
 - Work that belongs to no story: say so. If it is more than a small fix, propose a story for it to the user.
