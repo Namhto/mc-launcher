@@ -4,7 +4,8 @@
 #   bash tools/milestone-build.sh M1
 #
 # It refuses to build anything but a clean, pushed main, runs the local check first, builds the release,
-# copies what was built to builds/<milestone>-<commit>/ (not kept in git) and prints the full paths and SHA-256 sums.
+# copies what was built to builds/<milestone>-<commit>/ (not kept in git), runs the end-to-end scenarios against that
+# executable, and prints the full paths and SHA-256 sums. It also refuses known vulnerabilities in the packages.
 # See "Closing a milestone" in docs/process/workflow.md for the steps around it.
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -21,13 +22,20 @@ if [ ! -f package.json ] || { [ ! -f src-tauri/tauri.conf.json ] && [ ! -f src-t
   echo "Not built: package.json or the Tauri settings are missing."; exit 1
 fi
 
+# A variable left in the shell would silently replace the client ID of .cargo/config.toml.
+[ -z "${MC_LAUNCHER_MICROSOFT_CLIENT_ID+set}" ] || { echo "Not built: MC_LAUNCHER_MICROSOFT_CLIENT_ID is set in this shell. Unset it, so that the build carries the registered client ID."; exit 1; }
+
+npm ci || { echo "Not built: npm ci failed."; exit 1; }
 bash tools/check.sh || { echo "Not built: the local check fails."; exit 1; }
 
-[ -d node_modules ] || npm ci || { echo "Not built: npm ci failed."; exit 1; }
+cargo audit --version >/dev/null 2>&1 || { echo "Not built: cargo-audit is missing. Install it: cargo install cargo-audit --locked"; exit 1; }
+cargo audit || { echo "Not built: a Rust crate has a known vulnerability, see above."; exit 1; }
+npm audit --omit=dev || { echo "Not built: an npm package of the app has a known vulnerability, see above."; exit 1; }
+
 # Installers of an earlier build must not be handed out as this one.
 rm -rf target/release/bundle src-tauri/target/release/bundle
 rm -f target/release/*.exe src-tauri/target/release/*.exe   # the build puts the current ones back
-npm run tauri build || { echo "Not built: the release build failed."; exit 1; }
+npm run tauri build -- -- --locked || { echo "Not built: the release build failed."; exit 1; }
 
 sha=$(git rev-parse --short HEAD)
 out="builds/$MS-$sha"; mkdir -p "$out"
@@ -40,6 +48,9 @@ for dir in target/release src-tauri/target/release; do
   done
 done
 [ $found -gt 0 ] || { echo "Built, but no executable or installer was found under target/release. Check the bundle settings."; exit 1; }
+
+# The file the user gets is the one that is tried.
+MC_LAUNCHER_E2E_EXE="$out/mc-launcher.exe" npm run --silent e2e || { echo "Built, but the end-to-end scenarios fail on $out/mc-launcher.exe. Do not hand it out."; exit 1; }
 
 echo
 echo "Milestone $MS, commit $sha. Built files:"

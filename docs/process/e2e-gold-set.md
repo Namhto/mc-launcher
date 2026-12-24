@@ -22,7 +22,25 @@ The scenarios that must pass after each milestone. A scenario follows a player (
 | Live | Automated, and uses the real services (Mojang, Modrinth). Slower; can fail because a service is down, which is reported as "not run", not as passed. |
 | User | Manual, done by the user on the milestone build. Used where a real Microsoft account is needed or the result is judged by eye. |
 
-Automated scenarios run with `bash tools/check.sh --e2e`. The harness is built in story E1-8. The plan for it, to be settled there: WebDriver against the built app for the App kind (`tauri-driver` with the Edge driver on Windows), a local test server with recorded answers in place of the outside services, a fresh data folder for every scenario, and a way to point the harness at a given executable. The harness grows with M0: story E1-8 builds it far enough to start the app and see its window, the fresh data folder per scenario comes with E1-3, and the local test server with E1-4. Real sign-in is never automated: tokens exist only in memory and the OS credential store, so a test cannot hold one. The development demo launch of story E6-5 lets the automated scenarios start the game without an account.
+Automated scenarios run with `bash tools/check.sh --e2e`, or with `npm run e2e` alone. They live in `e2e/`, one file per scenario, named after its id, and run in Vitest.
+
+- **The App kind** is driven with Playwright through the debugging port that WebView2 opens when an environment variable asks for it. The app needs no change and no switch for that, so a scenario can drive the very executable a player gets. The earlier plan, `tauri-driver` with the Edge driver, was dropped in E1-8: the Edge driver has to match the installed WebView2, which updates itself. The harness runs on Windows only; macOS and Linux (E25-3) need another way in.
+- **Which executable.** Without more, the harness makes a test build of the code as it is (`target/debug/mc-launcher.exe`, with the UI inside). `MC_LAUNCHER_E2E_EXE=<path>` points it at a given executable instead; `tools/milestone-build.sh` does that with the file the user gets.
+- **Every run is on its own.** The app starts with a new web view profile in a temporary folder, on a free port. A fresh data folder per scenario comes with E1-3, and a local test server with recorded answers, in place of the outside services, with E1-4.
+
+Real sign-in is never automated: tokens exist only in memory and the OS credential store, so a test cannot hold one. The development demo launch of story E6-5 lets the automated scenarios start the game without an account.
+
+### Development switches
+
+A switch exists in test builds only. A scenario that needs one runs against the test build only: the first story to automate such a scenario makes the harness skip it when an executable is given. The marks are the reading of 24 Dec 2026; the story that automates a scenario confirms its mark here.
+
+| Mark | Scenarios |
+|---|---|
+| Needs no switch, runs against the user's executable as well | G0-1 |
+| Needs the demo launch (E6-5), because it starts the game without an account | G1-3, G1-5, G1-6, G2-1, G2-6, G3-6, G4-6, G4-7, G4-8, G5-2 |
+| Needs a way past the sign-in screen or to the local test server, to be settled by its story | G2-5, G4-3, G5-4, G5-5, G6-2 |
+| Drives the command-line binary, which is not part of the installed app | every scenario of the kind Core, and G1-2, G1-8, G2-2, G2-3 |
+| Done by hand on the milestone build | every scenario of the kind User |
 
 State of a scenario: **planned** (written here, not automated), **automated**, or **manual**.
 
@@ -30,7 +48,7 @@ State of a scenario: **planned** (written here, not automated), **automated**, o
 
 | Id | Scenario | Passes when | Kind | State |
 |---|---|---|---|---|
-| G0-1 | The app starts | The built app opens its window and the UI has loaded in it: the page holds the main area named "MC Launcher", and the web view reports no script error and no content security policy violation. Once the shell exists (story E1-6): the shell and its navigation are shown. Once the launcher log exists (story E1-7): it has no error. | App | planned |
+| G0-1 | The app starts | The built app opens its window and the UI has loaded in it: the page holds the main area named "MC Launcher", and the web view reports no script error and no content security policy violation. Once the shell exists (story E1-6): the shell and its navigation are shown. Once the launcher log exists (story E1-7): it has no error. | App | automated |
 | G0-2 | The core answers without the UI | The command-line binary sends a typed command to the core and gets the typed answer and its events. | Core | planned |
 | G0-3 | A download is verified | A file with the right hash is stored. A file with a wrong hash is refused and nothing is left in its place. An interrupted download is finished on a second try. | Core | planned |
 | G0-4 | A task shows progress and can be cancelled | A long task reports progress, and cancelling it leaves no partial file behind. | Core | planned |

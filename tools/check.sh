@@ -25,7 +25,7 @@ if [ -f .claude/settings.json ]; then
   perl -MJSON::PP -e 'local $/; open(my $f, "<", $ARGV[0]) or exit 1; eval { decode_json(<$f>); 1 } or exit 1' .claude/settings.json || bad ".claude/settings.json is not valid JSON"
 fi
 for f in .claude/agents/*.md; do [ -e "$f" ] || continue
-  perl -0777 -ne 'my ($fm) = /\A---\r?\n(.*?)^---\s*$/ms; $ok = 1 if defined $fm && $fm =~ /^name: \S/m && $fm =~ /^description: \S/m && $fm =~ /^model: fable\s*$/m; END { exit($ok ? 0 : 1) }' < "$f" || bad "agent file without name and description, or whose model line is not 'model: fable': $f"
+  perl -0777 -ne 'my ($fm) = /\A---\r?\n(.*?)^---\s*$/ms; my @m = defined $fm ? $fm =~ /^model:[^\n]*/mg : (); $ok = 1 if @m == 1 && $fm =~ /^name: \S/m && $fm =~ /^description: \S/m && $fm =~ /^model: fable\s*$/m; END { exit($ok ? 0 : 1) }' < "$f" || bad "agent file without name and description, or whose model line is not 'model: fable': $f"
 done
 echo "tools and settings read"
 
@@ -38,8 +38,8 @@ CARGO_DIR=""; [ -f src-tauri/Cargo.toml ] && CARGO_DIR=src-tauri; [ -f Cargo.tom
 step "Rust: format, lint, unit tests"
 if [ -z "$CARGO_DIR" ]; then bad "no Cargo.toml: the Rust part did not run"; else
   ( cd "$CARGO_DIR" && cargo fmt --all --check ) || bad "cargo fmt: run cargo fmt --all"
-  ( cd "$CARGO_DIR" && cargo clippy --workspace --all-targets -- -D warnings ) || bad "cargo clippy"
-  out=$( cd "$CARGO_DIR" && cargo test --workspace 2>&1 ); rc=$?
+  ( cd "$CARGO_DIR" && cargo clippy --locked --workspace --all-targets -- -D warnings ) || bad "cargo clippy"
+  out=$( cd "$CARGO_DIR" && cargo test --locked --workspace 2>&1 ); rc=$?
   printf '%s\n' "$out" | grep -E '^(test result|error|failures:|---- )|FAILED|panicked' | tail -40
   [ $rc -eq 0 ] || bad "cargo test"
   n=$(printf '%s\n' "$out" | perl -ne '$n += $1 if /^test result: \w+\. (\d+) passed/; END { print $n // 0 }')
@@ -49,7 +49,8 @@ fi
 
 step "UI: lint, types, unit tests"
 if [ ! -f package.json ]; then bad "no package.json: the UI part did not run"; else
-  [ -d node_modules ] || npm ci || bad "npm ci"
+  # npm writes the inner lock file when it installs, so an older one means the packages do not match the lock file.
+  if [ ! -f node_modules/.package-lock.json ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then npm ci || bad "npm ci"; fi
   for s in lint typecheck test; do
     if perl -MJSON::PP -e 'local $/; open(my $f, "<", "package.json") or exit 1; exit(decode_json(<$f>)->{scripts}{$ARGV[0]} ? 0 : 1)' "$s"; then
       npm run --silent "$s" || bad "npm run $s"
@@ -83,7 +84,7 @@ if [ $E2E -eq 1 ]; then
   step "End-to-end gold set"
   if [ -f package.json ] && perl -MJSON::PP -e 'local $/; open(my $f, "<", "package.json") or exit 1; exit(decode_json(<$f>)->{scripts}{e2e} ? 0 : 1)'; then
     npm run --silent e2e || bad "npm run e2e"
-  else bad "no end-to-end harness yet (story E1-8 builds it): the gold set did not run"; fi
+  else bad "package.json has no \"e2e\" script: the gold set did not run"; fi
 fi
 
 echo
