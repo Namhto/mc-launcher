@@ -1,0 +1,142 @@
+# Architecture
+
+Taken on 24 Dec 2026 from the original plan page, which no longer exists. File formats are in `data-model.md`, step-by-step flows in `flows.md`, behaviour tables in `rules.md`.
+
+The stack (Tauri 2, Rust core, React and TypeScript UI) is the recommendation and is still to be confirmed by the user, see `product.md`. The module boundaries hold for the alternatives too.
+
+## The two layers
+
+The UI never reads a file or opens a connection. It asks the core, and the core answers with results and a stream of events. This keeps every rule testable without a window and lets the same core serve a command-line tool or another UI later.
+
+The UI talks only to the core. The core is the only part that reaches the internet, the credential store and the disk. A running game reads the shared store and writes only into its own instance folder, which is what keeps instances independent.
+
+## System diagram
+
+```
+Launcher window: React UI in a Tauri web view
+  Instances, New instance, Instance tabs, Presets, Modpacks, Servers, Screenshots, Account, Settings, Logs
+      |  commands (typed)                 ^  events: progress, state, log lines
+      v                                   |
+Core: a Rust library with no UI code
+  the only part that touches the network, the disk and sign-in tokens
+  feature modules   auth, profile, meta, install, instance, launch, loader, content, preset, world,
+                    jvm, modpack, server, options, history, gallery, import
+  shared services   net (HTTP, retries, hash checks), task (queue, progress, cancel),
+                    store (paths, atomic JSON, locks)
+      |
+      |-- HTTPS, only from net ------> Internet services: Microsoft and Xbox sign-in; Minecraft services
+      |                                (profile, skins); Mojang (versions, assets, Java); Fabric Meta and
+      |                                Maven; Modrinth (mods, packs, modpacks); game servers the player listed
+      |-- tokens --------------------> OS credential store: refresh tokens, one entry per account
+      |-- reads and writes ----------> Data folder: shared/ (game files, read-only, hash-verified),
+      |                                instances/<id>/ (mods, packs, options, worlds, server list)
+      '-- starts, watches, stops ----> Game process (Java), one per running instance:
+                                       reads shared files, writes only into its own instance folder
+```
+
+## Key decisions
+
+| Decision | Choice | Why | Alternative |
+|---|---|---|---|
+| Shell and languages | Tauri 2, Rust core, React and TypeScript UI | Small installer because it uses the system web view. Strong types for file, network and process work. The core is a plain library. | Electron and TypeScript: one language, larger download. Kotlin and Compose: native to the JVM world, needs its own bundled runtime. |
+| UI and core boundary | Typed commands in, events out, long work as cancellable tasks | The UI cannot corrupt state. Every rule has a unit test without a window. | Logic in the UI layer: faster to start, hard to test and to port. |
+| Instance isolation | Everything changeable per instance. Identical game files shared, read-only, verified. | Independence where it matters, without downloading the same assets for each instance. | Full copies per instance: simplest to reason about, costs disk and download time. |
+| Source of truth | JSON files beside the data they describe, plus a cache that can be rebuilt | An instance folder can be copied, backed up or deleted by hand and the launcher adapts. | A central database: quicker queries, fragile when folders change outside the app. |
+| Mod source | Modrinth first, behind a content source interface | Open API with hashes, dependencies and filters by game version and loader. No API key needed. | CurseForge as well: needs a key, and some mods forbid third-party downloads. Assessed in E24-4. |
+| Lockfile per instance | `content.lock.json` lists exact files and hashes | Updates become a diff, rollbacks are safe, an instance can be rebuilt elsewhere. | Trust the folder contents: no record of why a file is there. |
+| Presets | Resolved when applied, never stored as files | One list serves every game version. Gaps are reported per version. | A preset per game version: duplicates the list and goes stale. |
+| World upgrade | Always on a copy, after a backup | Minecraft converts worlds one way only. Since 26.1 the save layout itself changed. | In-place upgrade: no way back when something goes wrong. |
+| Sign-in | System browser with PKCE and a loopback redirect, device code as fallback | The password never enters the app. Tokens live in the OS credential store. | Embedded web view: simpler flow, weaker trust. |
+| Java | Mojang's own runtimes, chosen from each version's description | The right Java for every era with nothing to install: 8, 16, 17, 21 or 25. | System Java: breaks as soon as two versions need different ones. |
+| Java settings | Three layers, resolved at launch: instance, preset, launcher default | A preset can ask for more memory, and one instance can still differ. Changing the preset reaches every instance that has not set its own value. | Copy the preset's values into the instance when it is applied: simpler, and later changes to the preset never arrive. |
+| Modpacks | A pack installs as its own instance and stays linked to the pack | A pack pins exact files, a loader version and settings files for one game version. Mixing that into an existing instance would break both. | Import a pack as a preset: loses the exact versions and the settings that packs are tuned with. |
+| Server list | One list in the launcher, a scope per server, written into each instance before launch | A big network accepts many versions and belongs everywhere. A small server runs one version and belongs to one instance. A scope covers both. | One list per instance, as the game does it: the same server is typed again in every instance. One list for all: servers show up where they cannot be joined. |
+| New game version | Move up creates a new instance and leaves the old one untouched | Worlds convert one way only and mods lag behind new releases. The old instance stays playable until the new one is complete. | Change the version in place: still possible (E14-5), and nothing to fall back on when a mod is missing. |
+| Mod history | A history point is a copy of the lockfile. Files are fetched again by hash | The lockfile already names every file exactly, so a point costs a few kilobytes. | Copy the whole mods folder at each change: simple, and hundreds of megabytes per point. |
+| Import | Offered once, at first run. Copies only | Coming from another launcher is a one-time step. Other launchers' folder layouts change, so the code that reads them stays small and separate. | A permanent import screen: more to maintain for a step most players take once. |
+| Data packs | A second kind of entry in the same presets. Kept on a shelf per instance and copied into chosen worlds | Players think of mods and data packs as one setup, and both are looked up on Modrinth the same way. Minecraft reads data packs from each world's own folder, so the launcher has to place them per world. | Their own kind of preset: the matrix, the plan, export and import would all exist twice. A helper mod that loads packs for every world: only on Fabric, and it adds a mod the player did not choose. |
+| Simple by default | One interface. Common controls first, the rest behind More options sections, More menus and details switches | Most players want to play, add a few mods and give the game more memory. The same screens still reach every option, so an advanced player loses a click and nothing else. | A simple mode and an expert mode: two interfaces to build and test, and help that fits only one of them. Everything in view at once: a new player has to read through options they will never change. |
+
+## Core modules
+
+| Module | Owns | Epics |
+|---|---|---|
+| auth | Microsoft sign-in, the Xbox Live and XSTS exchange, the Minecraft token, renewal, several accounts, the credential store. | E3 E15 |
+| profile | Licence check, player profile, skin upload and reset, capes, request throttling. | E3 E15 |
+| meta | Version manifest, version description parsing, rule evaluation, merging a loader profile over vanilla, Java runtime choice. | E4 |
+| install | Download plan for client, libraries, assets and Java. Verify and repair. The shared store. | E4 E18 |
+| instance | Create, list, change, duplicate, delete. Folder layout and per-instance settings. The move-up flow, which joins presets, packs, settings and world upgrade. | E5 E14 |
+| launch | Pre-launch checks, the command line, the game process, log stream with token removal, exit and crash handling. | E6 E18 |
+| loader | Fabric Meta, loader versions, profile install, adding and removing a loader. | E7 |
+| content | The content source interface and its Modrinth client. Search, install with dependencies, updates, hand-added files, the lockfile. Used for mods, resource packs, shader packs and data packs. | E8 E11 E23 |
+| preset | Preset files, the resolver, plans and applying them, export and import. | E9 E17 E23 E24 |
+| world | Reading saves, backup and restore, import and export, upgrade checks and upgrade by copy. Copying data packs from an instance's shelf into a world and out of it. | E12 E23 |
+| jvm | Java settings in three layers, the memory slider's limits, explaining and testing extra options. Hands the final Java options to `launch`. | E6 E10 E18 |
+| modpack | Reading and checking Modrinth pack files, installing a pack as an instance, pack updates, exporting an instance as a pack. | E13 E17 E24 |
+| server | The server book and its scopes, reading and writing each instance's `servers.dat`, status requests, joining through quick play. | E16 |
+| options | Reading and writing `options.txt` key by key, copying groups of settings between instances, keeping them in step. | E14 E21 |
+| history | History points and going back to one, and the search for a broken mod. Both work on the lockfile and the on and off state of mods. | E20 |
+| gallery | The index of screenshots across instances and their thumbnails. | E21 |
+| import | Finding and reading other launchers' folders on first run. Read-only towards them. | E22 |
+| net · task · store | Shared services: verified downloads with retries and rate limits, the task queue with progress and cancel, atomic JSON files with schema numbers and locks. | E1 |
+
+## Outside services
+
+| Service | Used for | Notes |
+|---|---|---|
+| Microsoft identity platform | Sign-in for personal accounts: authorize, token and device code endpoints of the `consumers` tenant. | Needs an Entra app registration as a public client, with no secret. Minecraft API access is approved by hand through `aka.ms/mce-reviewappid`. |
+| Xbox Live | User token and XSTS token. | XSTS errors identify accounts without an Xbox profile, child accounts, regions and bans. |
+| Minecraft services | Game token, entitlements, profile, skins, capes. | About 200 requests per 2 minutes. Hitting that limit again and again with skin uploads can get an account suspended, so changes are throttled and never retried automatically. |
+| Mojang metadata and CDN | Version manifest, version descriptions, client jars, libraries, assets, Java runtimes. | Every file comes with a SHA-1 and a size. No key needed. |
+| Fabric Meta and Maven | Loader versions per game version, launch profile, loader libraries. | Supports game versions from 1.14. Loader 0.20.1 is the stable one today. |
+| Modrinth API and CDN | Search, projects, builds per game version and loader, lookup and update check by file hash, downloads. | 300 requests per minute, an identifying User-Agent is required, files come with SHA-1 and SHA-512. Modpacks are `.mrpack` files whose index lists each file with both hashes. |
+| Game servers the player listed | Status request: players, version text, icon. | Sent only to servers in the server book. The answer is written by the server, so it is shown as a hint. |
+
+## Security and compliance
+
+- Tokens exist only in memory and in the OS credential store. A filter at the log sink removes anything token-shaped, and a test scans the data folder for leaks.
+- The game takes its access token on the command line, as every launcher must pass it. It lasts 24 hours, and the Logs screen and copied text never show it.
+- Every download is checked against a hash that arrived over HTTPS from the service's own metadata. Archives from players (worlds, packs) are checked for unsafe paths before use.
+- Mods are programs. The launcher shows where each one came from and marks local files it cannot identify.
+- A modpack file is treated as untrusted: paths that leave the instance folder are refused, downloads are limited to the hosts Modrinth allows, and every file must match both of its hashes.
+- Java options can start other programs. Options that arrive in an imported preset stay off until the player has read and accepted them. A pack file carries no Java options.
+- Other launchers' folders are only read during the first-run import. Their account and sign-in files are never opened.
+- The web view loads no remote content, and the UI can call only the listed core commands.
+- No game file is redistributed. Everything is downloaded from Mojang when an instance is installed, for an account that owns the game. There is no way to play without a licence.
+- The app shows "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft." and does not use Minecraft as its main name.
+- No telemetry by default. Logs and crash reports stay on the computer.
+
+## Testing and risks
+
+### How it is tested
+
+- Pure logic has unit tests on recorded real data: rule evaluation, profile merging, command building, the preset resolver, upgrade checks.
+- Network code runs against a local mock server: retries, rate limits, hash mismatches, cancel.
+- An isolation test starts two instances and proves that neither wrote outside its folder.
+- A scripted run installs and starts five game versions from 1.8.9 to the latest before each release.
+
+### Risks
+
+| Risk | Response |
+|---|---|
+| The app ID approval has no promised turnaround | Request it in M0 (E1-9). Install and launch are built against the development demo launch (E6-5) meanwhile. |
+| Mojang changes formats again, as in 26.1 | Parse defensively, keep fixtures per era, run a nightly check against the newest snapshot (E4-2). |
+| Mods lag behind new game versions | The resolver reports gaps and the launcher offers to add a mod when its build appears. |
+| Very old versions behave differently | Vanilla from 1.8.9 is in scope. Anything older is best effort and clearly marked. |
+| Unsigned builds trigger Windows warnings | Code signing is part of M6, before any public release. |
+| A Java option stops the game from starting | Options are tested with the instance's own Java before launch, and a failed start offers one run without the extra options (E10-2). |
+| A pack update overwrites what the player changed | Settings files changed since the install are kept and listed, worlds are backed up first, and the update can be undone (E17-3). |
+| A server's version answer is wrong or vague | It is only ever a hint. The player's choice of instances is never blocked (E16-4). |
+| Copied settings make an older game reset its settings | Settings are written key by key, and the target keeps its own version line (E14-2). |
+| A file needed to go back is gone from Modrinth | The plan checks that every file is available before anything changes, and replaced files stay in the download cache until clean-up (E20-1, E18-2). |
+| The mod search reports the wrong mod | Mods are only tested together with what they need, the player confirms each round, and the original state is always put back (E20-3, E20-4). |
+| A data pack made for another version breaks a world | Worlds are backed up before a pack is added or removed, and the upgrade checks look up each pack for the target version (E23-3, E23-6). |
+| A player does not find an option that sits one step deeper | A closed section says what it holds, one switch shows everything, and new players are watched on four common tasks (E2-1, E19-6, E19-7). |
+| Another launcher changes its folder layout | Import code is small, tested against recorded samples, and fails by listing what it could not read (E22-3). |
+| Synced or very long folder paths on Windows | The default data folder sits outside cloud-synced locations, and the move flow warns. |
+
+## Sources of the facts
+
+Version numbers, mod builds and sizes were read on 24 Dec 2026 from Mojang's version and Java runtime manifests, Fabric Meta and the Modrinth API. Sign-in steps, profile endpoints, the save format and quick play follow the Minecraft Wiki pages Microsoft authentication, Mojang API, Java Edition level format, Java Edition 26.1 and Quick Play. The modpack format follows Modrinth's Modpack Format page. The server list file and the status request follow the wiki pages Servers.dat format and Server List Ping. Game settings and the official game folder follow the wiki pages Options.txt and .minecraft. Data packs follow the wiki page Data pack. Features were compared with the Modrinth App through its changelog up to version 0.25.1.
+
+Check these again before relying on a number or an endpoint: they are a reading of that day, and the services change.

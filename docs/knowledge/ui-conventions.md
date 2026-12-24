@@ -1,0 +1,95 @@
+# UI conventions
+
+Collected on 24 Dec 2026 from the mockup canvas and from what the user decided in conversation. These apply to every screen, including ones that have no mockup yet. Which screen shows what is in `screens.md`.
+
+## Simple by default
+
+This is the rule the user set for the whole interface: "Default options should be enough for most players, but allow further customization for advanced users. Show high level / common features by default, hide more advanced features into deeper screens or menus."
+
+- There is one interface, not a simple mode and an expert mode.
+- A screen opens on the common task, with the choices already made.
+- Less common controls sit one step deeper, in one of three places, the same on every screen:
+  - a closed **More options** section, which says in one line what it holds and shows a **Changed** tag when a value inside differs from its default;
+  - a **More** menu, at the end of a tab row or as a "⋯" button on a list row;
+  - a details switch that adds columns to a list.
+- Every option stays reachable. One switch in Settings, **Always show more options**, opens every More options section and every details column.
+- Default views show no folder paths, build names, player IDs or hashes. Those sit in details.
+- An empty list shows one sentence that says what the list is for, and one button. There is no tour.
+
+## Fixed wording
+
+The user chose these words. Use them in the UI, in code comments that name UI parts, and in messages.
+
+| Use | Not | Notes |
+|---|---|---|
+| More options | Advanced, Preset options, More filters | The label of every closed section. Other disclosure labels that name their content stay, for example "Choose instances myself" and "Another version". |
+| Vanilla | Plain Minecraft | An instance without a mod loader. |
+| Logs | Console, Launch console | The screen and its buttons. The mockup file is still called `Console`. |
+| Instances | Library | The main screen and its item in the sidebar. |
+| Go back | Restore, Roll back | Going to an earlier point in an instance's history. |
+| Restore | | Only for world backups. |
+| Too old | Incompatible, Blocked | The status of a resource pack far behind the game version. It is a hint and must never stop the player from turning the pack on or off. |
+| MC Launcher | | Working title. Tagline: "The last and only launcher you will ever need for Minecraft: Java Edition". |
+
+Other wording rules:
+
+- Labels say what a choice does, in plain words. Memory is "6 GB", not `-Xmx6144m`.
+- The app shows this line: "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft." Minecraft is never the main name of the app.
+- No emoji in the interface.
+
+## Colours
+
+The mockups are drawn in a dark theme. The accent is violet. The user asked to drop an earlier green and teal accent because it "looks like modrinth too much": do not go back to green or teal. Copper is the second colour and means "needs attention".
+
+| Role | Value |
+|---|---|
+| Window background | `#1F2128` |
+| Sidebar | `#191B21` |
+| Surface (cards, tables, sections) | `#272A33` |
+| Tile, hover and menu backgrounds | `#343846`, `#30343F`, `#2C303A` |
+| Lines and borders | `#3A3F4C` |
+| Text | `#ECEAE4` |
+| Muted text | `#AEB2BE` |
+| Accent (primary button, selected tab, links) | `#B197F7` |
+| Accent, hover | `#CDBBFB` |
+| Accent, dim | `#5B4A9E` |
+| Accent, soft background (selected card) | `#2A2540` |
+| Text on accent | `#17122B` |
+| Attention (copper): text and icon | `#E39A62` |
+| Attention: border and background | `#8A6444`, `#2E2A27` |
+| Danger text (Delete, Remove) | `#F2A29C` |
+
+Text and its background keep a contrast of at least 4.5 to 1. A light theme is planned (Settings has a theme choice) and has no mockups yet; the planning documents used `#5B3FC4` as the violet on a light background.
+
+## Type and shape
+
+- **Inter** for the interface (weights 400, 500, 600). Most text is 14px, secondary lines 13px, table heads and small labels 12px.
+- **JetBrains Mono** for versions, file names, paths, IDs and log lines.
+- **Jersey 20** for the app name and screen titles (25px for a screen title, larger on sign-in and first start).
+- Corners: 4px on buttons and fields, 6px on cards, sections and menus, 3px on small tags.
+- Every click target is at least 44px high and wide. Inline text links are the exception.
+- The mockup frame is 1280px wide; nothing scrolls sideways at that width. The sidebar is about 216px.
+
+## Shared parts
+
+Build each of these once and use it everywhere.
+
+- **Sidebar.** The app name, then Instances, Presets, Modpacks, Servers, Screenshots and Settings. Below them: what is running now, the task tray button ("2 tasks running · 1 failed"), and the signed-in account.
+- **Primary button.** One per screen: accent background, dark text, 44px high. Other actions are outlined buttons or sit in a More menu.
+- **Row for a mod, modpack, resource pack, shader pack or data pack.** The project's own icon (28px), its name, one line of plain words, then status and a switch. The same row in every list. A server shows the icon it sends in its status reply.
+- **Switch.** A real button with `role="switch"` and a label that names what it switches.
+- **More options section.** A closed `details` element with a one-line hint and the Changed tag, as described above.
+- **More menu.** A menu that opens under its button and stays inside the window. Only one menu is open at a time. Destructive entries (Delete, Remove, Detach) come last, after a divider, in the danger colour.
+- **Plan lines.** Before a change that touches many files (apply a preset, update a modpack, move up, go back), the screen shows a few lines that say what will happen and one button. The full list sits one step deeper.
+- **Status words.** Up to date, Update available, Installed, Too old, Changed, Needs you. Status is always a word, never colour alone.
+- **Task tray.** Long work runs as a task with progress and Cancel. A failed task stays in the tray with Retry.
+
+Accessibility is part of every story, not a later pass: real buttons, links and labelled inputs, a name on every control, keyboard reach for everything a mouse can do, and the contrast and target sizes above. E19 holds the stories that test this across the app.
+
+## The mockups
+
+- Canvas: [Minecraft launcher mockups](https://claude.ai/artifact/W3kZBFa1xtfV9jHRxhYFLJ), 31 artboards. A single screen opens at `…#artboard-<Key>`, with the keys listed in `screens.md`.
+- The sources live in the canvas artifact, as `project/<Key>.dc.html` plus `project/canvas.json`. They are not in this repository. Read them from the artifact when a screen is built: the inline styles carry the exact sizes and spacing.
+- The mockups are static. Only menus, More options sections and links between artboards react. Instances, mods, servers, versions and numbers on them are example data, partly invented.
+- The mod and pack icons on the mockups are the projects' real Modrinth icons, stored as images of the canvas. The server icons are drawn for the mockups.
+- `docs/mockup-check/check.sh <work dir>` runs every artboard in headless Edge and checks it: script errors, images, names on buttons and fields, sections and menus opening, 44px targets, sideways scroll, content against the frame height, links between artboards. `shot.sh` there takes screenshots with menus open. The header of `check.sh` says what the work folder must hold. Run it before the canvas is updated.

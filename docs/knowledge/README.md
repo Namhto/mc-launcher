@@ -1,0 +1,32 @@
+# MC Launcher: project knowledge
+
+What was decided before the first line of code, in a form that is quick to read during implementation. Written on 24 Dec 2026 from the original plan page, the mockups and the user's decisions. The plan page has since been removed: these files are the only copy of the design.
+
+## Which file answers what
+
+| File | Read it when you need |
+|---|---|
+| [product.md](product.md) | What the launcher must do and why: the brief, later requests, extra features, the decisions the user has made and the twelve still to confirm. |
+| [architecture.md](architecture.md) | The two layers, the system diagram, key decisions with their alternatives, the core modules and what each owns, outside services with their limits, security rules, testing and risks. |
+| [data-model.md](data-model.md) | The data folder layout and the shape of `instance.json`, a preset file and a lockfile entry. |
+| [flows.md](flows.md) | The steps of sign-in, install and launch, and applying a preset. |
+| [rules.md](rules.md) | Case-by-case behaviour: Java settings, preset or modpack, server scopes, moving up, first-run import, data packs, moving a world. |
+| [screens.md](screens.md) | The first five minutes, what each screen shows first and what sits one step deeper, and all 31 screens with their mockup and stories. |
+| [ui-conventions.md](ui-conventions.md) | Simple by default, the fixed wording, colours, type, shared parts, and how to read and check the mockups. |
+| [roadmap.md](roadmap.md) | Milestones, epics, order of work, and how to read the backlog, which lives in Trello. |
+
+## Where things live
+
+| What | Where | Notes |
+|---|---|---|
+| Stories, status, acceptance criteria | Trello board [mc-launcher](https://trello.com/b/PGuyKfqV/mc-launcher) | The only copy. Read with `perl tools/trello-backlog.pl`, see [roadmap.md](roadmap.md). |
+| Design knowledge | This folder | The only copy of the design, and the working reference during implementation. |
+| Mockups | [Minecraft launcher mockups](https://claude.ai/artifact/W3kZBFa1xtfV9jHRxhYFLJ) | Sources live in the canvas, not in this repository. |
+| Mockup run check | `docs/mockup-check/` | See [ui-conventions.md](ui-conventions.md). |
+
+## How to use these files
+
+- Before a story: read its card (`trello-backlog.pl show <id>`), then the parts of these files it touches. A card's acceptance criteria say what to build; these files say how the pieces fit and which rules hold everywhere.
+- Epic and story numbers in these files (E4, E6-3) are those of 24 Dec 2026. If a number no longer fits, find the story by its words with `trello-backlog.pl find`.
+- When implementation settles or changes something written here (the stack, a file format, a rule), change the file in the same piece of work, so it stays true. If the change is one the user has not decided, ask first.
+- Facts about outside services (endpoints, rate limits, version numbers) are a reading of 24 Dec 2026. Check them again before relying on one.

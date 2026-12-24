@@ -1,0 +1,88 @@
+# Rules
+
+Taken on 24 Dec 2026 from the original plan page, which no longer exists. These tables say how the launcher behaves case by case. The acceptance criteria on the Trello cards are written against them.
+
+## Java settings
+
+| Setting | How the player sets it | Where the value comes from | Guard |
+|---|---|---|---|
+| Memory | A slider in gigabytes, next to how much memory the computer has. It becomes -Xmx. | The instance, else its preset, else the launcher default. With several presets the highest value wins. | Warns above what the computer can spare and below what the game needs to start. |
+| Garbage collector | A short list: Automatic, G1, ZGC. | Same three layers. | A choice the instance's Java version does not offer is disabled. |
+| Extra options | One option per row, any option allowed. Known ones get a one-line explanation. | Joined from all three: the launcher default's options, then the preset's, then the instance's. An instance can drop an inherited option for itself. | Options the slider or the launcher already sets are marked as ignored. Test runs the instance's Java with the options and reports its answer. |
+| Owned by the launcher | Not editable. | Class path, native library folder, game directory, and the options from the game's own version description. | Cannot be overridden from a preset or an instance. |
+
+A preset is used on game versions that run on different Java versions, from 8 to 25. That is why options are checked per instance and never rejected in the preset itself.
+
+## Preset or modpack
+
+|  | Preset | Modpack |
+|---|---|---|
+| What it holds | A list of mod and data pack projects, with no versions and no files. Optional Java settings. | Exact files with hashes, one game version, one loader version, and settings files (`overrides`). |
+| Game version | Any. Builds are looked up when it is applied. | The one it was built for. |
+| Where it lands | Applied to an existing or new instance, next to the player's own mods. | Always a new instance, linked to the pack. |
+| Updates | Each mod updates on its own, within the game version. | The pack author publishes a new version. The launcher shows the difference and keeps settings the player changed. |
+| File format | One small JSON file of the launcher's own. | Modrinth's `.mrpack`, an open and documented format. |
+| Use it to | Carry favourite mods across game versions. | Play a finished, tuned set, or hand an exact setup to a friend. |
+
+Read on 24 Dec 2026: Modrinth lists 122 Fabric modpacks for 26.4.1. The most downloaded one, Fabulously Optimized 16.1.0-alpha.2, holds 43 files (41 mods, 2 resource packs, 43.3 MB), all from `cdn.modrinth.com`, plus 50 settings files, and asks for Fabric Loader 0.20.1.
+
+## Which instances show a server
+
+| Server | Scope | What the launcher does |
+|---|---|---|
+| A large network that accepts many versions | Every instance | Writes it into the server list of each instance when that instance starts. |
+| A community server on one version | The instances on that version | Chooses them from the version the server reports. Until the launcher can ask (E16-4), a new server starts on every instance. The player can change the choice. |
+| A modded server | The instance with the matching mods | Same as above. The hint only knows the game version, so the player picks the instance. |
+| A server added inside the game | That instance only | Reads it back when the game exits and offers Share to show it in more instances. |
+
+Minecraft keeps its server list in `servers.dat` in the game directory, so without this feature every instance would have its own list. The file stays in each instance folder and is rewritten only while the game is closed. A copied instance keeps working on its own.
+
+## Moving up to a new game version
+
+| What comes along | How | When it is not ready |
+|---|---|---|
+| Mods | Looked up again by project for the new version, from the instance's presets and its own additions. | Listed and left out. The launcher tells the player when a build appears (E17-1). |
+| Resource and shader packs | Copied, with the compatibility hint for the new version. | Copied anyway and marked. The game decides whether it loads them. |
+| Game settings | Copied by group: controls, video, sound, language, accessibility, chat. The game updates older values on first start. | To an older version, only the keys that version knows are written. |
+| Worlds | Each chosen world is upgraded as a copy, after a backup. | The warnings of the world rules below apply, for example that a copy cannot go back across 26.1. |
+| Servers | Servers shown in every instance follow by themselves. Others are offered one by one, with the version the server reports. | A server that reports the old version stays with the old instance. |
+| The old instance | Not changed. It shows a link to the new one. | It stays playable for as long as the player keeps it. |
+
+Minecraft writes a version number into `options.txt` and uses it to update old settings. A file from a newer version can make an older game reset its settings, which is why settings are copied key by key and never as a whole file.
+
+## Import on first run
+
+| Found | What is read | What it becomes |
+|---|---|---|
+| Official launcher | One game folder shared by all versions: worlds, settings, server list, packs, screenshots, mods. | One instance per game version that has worlds. Each world goes to the version it was last saved in. |
+| Prism Launcher, MultiMC | Instance folders with their game version, loader and game directory. | One instance each, for vanilla and Fabric. Other loaders are listed as not importable. |
+| Modrinth App | Its instance folders. | One instance each, same limits. Mods are matched by hash, so they keep their update checks. |
+| Accounts and sign-in data | Never read. | The player signs in to this launcher once, with Microsoft. |
+
+Everything is copied and the other launcher's folder is never changed. Default locations of the official game folder: `%APPDATA%\.minecraft` on Windows, `~/Library/Application Support/minecraft` on macOS, `~/.minecraft` on Linux.
+
+## Where a data pack goes
+
+| Situation | Where the launcher puts it | Which worlds get it |
+|---|---|---|
+| Fabric instance, and the project also ships as a Fabric file | In the mods folder, as a mod. The shelf still lists it. | Every world of the instance, new ones included. |
+| Fabric instance, data pack form only | On the instance's shelf. | The worlds the player picks. The pack is copied into each one. |
+| Vanilla instance | On the instance's shelf. | The worlds the player picks. |
+| A new world made in the game | The launcher cannot reach the game's own screen. It opens the shelf folder so packs can be dragged in. | After the game exits, the launcher offers the shelf's packs for the new world. |
+| A world generation pack and an existing world | Added or removed only after a warning and a backup. | Best added when the world is created. |
+| World upgrade and move up | In the copy, a pack with a build for the new version is replaced by it. | A pack without one is left out or kept, as the player chooses. |
+
+Minecraft reads data packs from `saves/<world>/datapacks` and has no folder shared by all worlds. A broken pack makes the game offer Safe Mode, which turns every data pack off. Read on 24 Dec 2026: Modrinth lists 1,162 data pack projects for 26.4.1, and Terralith 3.0.0 ships there both as a data pack and as a Fabric file.
+
+## Moving a world to another instance
+
+| Target instance is on | Result | What the launcher does |
+|---|---|---|
+| The same game version | Plain copy | Copies the world. Warns when content mods of the source instance are missing in the target. |
+| A newer version | Upgrade by copy | Backs up, copies, and lets Minecraft convert on first load. The source world stays as it was. |
+| A newer version across 26.1 | Upgrade by copy, one-way | Same steps, with a warning that the copy cannot be opened in the old version again, because 26.1 changed the save layout on disk. |
+| An older version | Refused | Explains that Minecraft cannot open a world saved by a newer version. |
+| A vanilla instance, from a modded one | Allowed with a strong warning | Lists the content mods whose blocks and items would be lost. Offers a Fabric target instead. |
+
+Versions are compared by the world's `DataVersion` from `level.dat` and the data version of the target game version, with the release date from Mojang's manifest as a fallback.
+

@@ -1,0 +1,83 @@
+# Roadmap and backlog
+
+## The backlog lives in Trello
+
+The backlog is kept on the Trello board [mc-launcher](https://trello.com/b/PGuyKfqV/mc-launcher) and nowhere else (user decision, 24 Dec 2026). Every story, its status, size, dependencies and acceptance criteria are on its card. **Do not keep a copy of the stories or their status in this repository.** This file holds only the outline that changes rarely: milestones, epics and the order of work.
+
+Read the board with `tools/trello-backlog.pl`. It never writes to Trello.
+
+```
+perl tools/trello-backlog.pl summary          cards per list; stories, sizes and days per milestone
+perl tools/trello-backlog.pl show E2-3 E6-7   whole stories: status, goal, dependencies, acceptance criteria
+perl tools/trello-backlog.pl find memory      stories whose title, goal or criteria contain the words
+perl tools/trello-backlog.pl check            the rules below; exit code 1 when one is broken
+perl tools/trello-backlog.pl json             everything as JSON
+```
+
+It reads the Trello key and token from `~/.trello-mc-launcher` or from `TRELLO_KEY` and `TRELLO_TOKEN`. Never print or copy them. Changing cards (new stories, new wording, moving a card) is a write to the user's board: do it only when the user asks.
+
+Before starting a story: `show` it and the stories it depends on, read the mockup it links to, and work against its acceptance criteria. A story is done when every criterion is ticked and its card is in Done; moving the card is the user's call unless they say otherwise.
+
+## How the board is organised
+
+| On the board | What it means |
+|---|---|
+| List | The status of a story: Backlog, Ready, In progress, In review or Done. The first list, Milestones, holds one card per milestone with the state that ends it and the epics it contains. |
+| Card name | The story number, then its title, as in `E2-3 Settings screen, first version`. The number before the dash is the epic. |
+| Labels | Two per story: its milestone and its epic. |
+| Description | The goal in one sentence, then `**Size:**` S, M or L, `**Depends on:**` with links to the cards it needs, and `**Mockup:**` with a link to its artboard when it has one. |
+| Checklist | The acceptance criteria. |
+
+Rules the backlog keeps, tested by `check`: each epic sits in one milestone; epics are numbered in working order; story numbers have no gaps inside an epic; a story never depends on a later one; every story has a size and at least one acceptance criterion. A new story takes the next free number in its epic and both labels.
+
+Sizes are for one developer: S is one to two days, M three to five days, L one to two weeks.
+
+## Snapshot
+
+The outline below was read from the board on 24 Dec 2026: 7 milestones, 25 epics, 148 stories, 324 to 582 days for one developer with no slack. Where it disagrees with the board, the board is right; `summary` gives the current counts and progress.
+
+## Milestones
+
+| Milestone | Done when |
+|---|---|
+| `M0` Foundations | A window opens, the core library is callable without the UI, downloads are verified by hash in tests, CI is green and the Microsoft app ID has been requested. |
+| `M1` Play vanilla | A player signs in with Microsoft, creates a vanilla instance of any release from 1.8.9 to the latest, and presses Play. The launcher fetches the game and the right Java by itself. Right after the first sign-in, the latest release is ready and Play is the only button to press. Two instances share no mutable file. Memory is set per instance with a slider. |
+| `M2` Fabric, mods and presets | A Fabric instance runs with mods installed from Modrinth, dependencies included. One preset applied to two game versions gives the right build of each mod, and the lockfile rebuilds the same instance. A preset can carry memory and Java options that an instance may override. |
+| `M3` Packs, modpacks and worlds | Resource packs are ordered per instance, a shader pack runs through Iris, a Modrinth modpack installs as its own instance, worlds are listed per instance, backed up, and upgraded by copy into a newer instance. Moving up to a new game version is one flow that creates a new instance and leaves the old one untouched. |
+| `M4` Profile, servers and polish | Skin and cape change from the launcher, several accounts, one server list that shows each server in the instances it fits, modpack updates, presets shared as files, settings, crash help, keyboard and screen-reader access, sensible offline behaviour. |
+| `M5` Safety net and extras | An instance can go back to an earlier set of mods, the launcher finds the mod that breaks the game, game settings stay in step across instances, screenshots of all instances sit in one gallery, the first run offers to bring over worlds and instances from other launchers, and data packs can be part of presets and are added to worlds from the launcher. |
+| `M6` Ship | An instance exports as a pack file and shows when its preset has changed. Signed Windows installer with auto-update, macOS and Linux builds, legal and brand check done, release test matrix passing. |
+
+## Order of work
+
+A story never depends on a later one, so the stories can be worked in the order of their numbers. E1 comes first, and its last story requests the Microsoft approval on the first day. In M1, E2 sets the patterns every screen uses and the first Settings screen, E3 to E5 build sign-in, game installs and instances, and E6 joins them into Play. In M2, mods (E8) need Fabric (E7), presets (E9) build on mods, and E10 adds the Java options set by hand. In M3, packs (E11), worlds (E12) and modpacks (E13) come before E14, which joins them into the move to a new version. M4 adds what stands on a working launcher: accounts and skins (E15), servers (E16), sharing and updates (E17), upkeep (E18), then settings and the first-use test (E19). The four epics of M5 (E20 to E23) do not depend on each other and can be taken in any order. M6 ends with the release (E25), after the export and the groundwork for later (E24). The day ranges add up the story sizes and include no slack.
+
+## Epics
+
+| Epic | Outcome | Milestone |
+|---|---|---|
+| `E1` Foundations and app shell | A reliable base: UI and core talk through typed commands, files are written atomically, downloads are verified. | M0 |
+| `E2` Simple by default | Every screen shows the common tasks first. Everything else sits one step deeper, in the same place on every screen, and labels use plain words. Settings exists from the first release, so every feature has a place for its switch. | M1 |
+| `E3` Microsoft sign-in | Players sign in once with Microsoft and stay signed in, with tokens kept out of files and logs. | M1 |
+| `E4` Game versions and Java | Any game version installs itself, with the Java runtime it needs. | M1 |
+| `E5` Instances | Each configured version lives in its own folder and never affects another. | M1 |
+| `E6` Launch and first start | Play starts the right game with the right files and shows what it is doing. Memory is set in plain words, and a new player only has to press Play. | M1 |
+| `E7` Fabric loader | Fabric is one choice on the New instance screen, installed and updated by the launcher. | M2 |
+| `E8` Mods from Modrinth | Mods are found, installed with their dependencies, updated and tracked per instance, and they look the same in every list. | M2 |
+| `E9` Presets | A list of mods chosen once, resolved to the right files for whatever game version it is applied to. | M2 |
+| `E10` Java options | Every Java option can be set by hand, tested before playing, and carried by a preset. The garbage collector is picked from a short list. | M2 |
+| `E11` Resource and shader packs | Packs are managed per instance like mods, and shaders work without the player knowing about Iris first. | M3 |
+| `E12` Worlds | Worlds belong to one instance, are easy to back up, and move to a newer version only as an upgraded copy. | M3 |
+| `E13` Modpacks | A Modrinth modpack, or a pack file from disk, installs as its own instance. | M3 |
+| `E14` Move up to a new game version | Moving to a new game version is one flow that leaves the old instance untouched, and game settings come along. | M3 |
+| `E15` Accounts, profile and skins | The player sees their profile, changes skin or cape without leaving the launcher, and switches between several accounts. | M4 |
+| `E16` Servers | One server list for the whole launcher, with each server shown only in the instances it fits. | M4 |
+| `E17` Presets and modpacks: sharing and updates | Presets are shared as files, a modpack can be updated or turned into a preset, the launcher says when a missing mod arrives, and the loose ends of a move up are tied up. | M4 |
+| `E18` Instance upkeep | Disk use, play time and world details are in view, unused shared files can be removed, a crash comes with help, and an instance can run on a Java the player chose. | M4 |
+| `E19` Settings and quality | The app is configurable, accessible, usable without a network, and tested with new players. | M4 |
+| `E20` History and troubleshooting | An instance can go back to an earlier set of mods, and the launcher finds the mod that breaks the game. | M5 |
+| `E21` Shared across instances | Screenshots from every instance are in one place, and game settings stay in step across instances. | M5 |
+| `E22` Import on first run | The first run offers to bring over worlds, settings and instances from other launchers, as copies. | M5 |
+| `E23` Data packs | Data packs sit in presets next to mods, are kept per instance, and are added to the worlds the player chooses. | M5 |
+| `E24` Export and groundwork for later | An instance leaves as a pack file, instances follow their preset, and the next loader and content source are prepared. | M6 |
+| `E25` Release | The app is signed, updatable, documented and legally clean on Windows, macOS and Linux. | M6 |

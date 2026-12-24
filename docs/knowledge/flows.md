@@ -1,0 +1,33 @@
+# Flows
+
+Taken on 24 Dec 2026 from the original plan page, which no longer exists. Each flow is the order of steps the core follows. The modules that own the steps are in `architecture.md`.
+
+## Sign in
+
+1. **Microsoft.** The system browser opens the authorize page for personal accounts with PKCE and scope `XboxLive.signin offline_access`. The launcher receives the code on a loopback port and exchanges it.
+2. **Xbox Live.** The Microsoft token is exchanged at `user.auth.xboxlive.com` for an Xbox Live token and a user hash.
+3. **XSTS.** That token is exchanged at `xsts.auth.xboxlive.com` for the Minecraft relying party. Its error codes become plain messages, for example a child account that an adult must add to a family.
+4. **Minecraft.** `login_with_xbox` at `api.minecraftservices.com` returns the game access token, valid for 24 hours.
+5. **Licence and profile.** Entitlements and `/minecraft/profile` give ownership, player name, UUID, skins and capes.
+6. **Keep and renew.** Only the Microsoft refresh token is stored, in the OS credential store. Before a launch, steps 2 to 4 run again silently when the game token is close to expiry.
+
+## Install and launch
+
+1. **Resolve.** Read the version description, layer the Fabric profile over it when there is one, and evaluate its rules for this OS and architecture.
+2. **Plan.** List the client jar, libraries, assets, log configuration and Java runtime. Skip every file already present with the right hash.
+3. **Download and verify.** Fetch in parallel. A file enters the shared store only after its hash matches.
+4. **Check.** Session fresh, mods folder matches the lockfile, dependencies present, instance not already running.
+5. **Compose.** Build the class path and the Java and game options, with `--gameDir` set to the instance's `.minecraft` folder.
+6. **Run and watch.** Start Java, stream the log to the Logs screen with the token removed, record the exit code and point to the crash report when there is one.
+
+## Apply a preset to a game version
+
+1. For every entry, ask the source for builds that match the game version and the loader.
+2. Take the newest release. If only a beta exists, mark the entry as needing a decision. If nothing exists, mark it unavailable and note the newest game version it does have a build for.
+3. Collect the required dependencies of the chosen builds and resolve them the same way, until no new project appears.
+4. Report conflicts: two mods that declare each other incompatible, or one project wanted in two versions.
+5. Compare with the instance's lockfile to get what to add, update, keep and remove. Mods the player added are never removed.
+6. Show the plan. On confirmation, download to a temporary folder, verify hashes, move the files in and write the lockfile in one step. Any failure restores the previous state.
+
+Checked against Modrinth on 24 Dec 2026 with a 12-mod example preset on 26.4.1: 9 mods ready, 1 available only as a beta (Mod Menu), 2 with no build yet (Zoomify, BetterF3), 1 dependency added (Text Placeholder API), 13.0 MB in total. The same preset resolves completely on 26.3, 1.21.11 and 1.20.1.
+
