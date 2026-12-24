@@ -1,0 +1,9 @@
+[package]
+name = "mc-launcher-cli"
+description = "Command-line test binary: drives the core of MC Launcher with no UI"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+mc-launcher-core.workspace = true

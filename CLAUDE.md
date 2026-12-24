@@ -1,13 +1,13 @@
 # MC Launcher
 
-A desktop launcher for Minecraft: Java Edition. Every configured game version is its own folder (an instance), mods come as presets resolved for the version the player picks, and worlds stay with their instance until a copy is upgraded. Planning is done; no application code exists yet. Implementation follows the process in `docs/process/workflow.md`.
+A desktop launcher for Minecraft: Java Edition. Every configured game version is its own folder (an instance), mods come as presets resolved for the version the player picks, and worlds stay with their instance until a copy is upgraded. Planning is done and implementation has begun; the Trello board says how far it is. The work follows the process in `docs/process/workflow.md`.
 
 ## Read before working
 
 The design is written down in `docs/knowledge/`. Start with `docs/knowledge/README.md`, which says which file answers what:
 
 - `product.md`: what the launcher is and must do, with every settled design decision and what was left out on purpose
-- `architecture.md`: layers, modules, key decisions, outside services, security, risks
+- `architecture.md`: layers, modules, where the code lives, key decisions, outside services, security, risks
 - `data-model.md`, `flows.md`, `rules.md`: file formats, step-by-step flows, case-by-case behaviour
 - `screens.md`, `ui-conventions.md`: every screen, the fixed wording, colours, shared parts, the mockups
 - `roadmap.md`: milestones, epics, and how to read the backlog
@@ -73,5 +73,7 @@ More rules:
 Windows 11. Installed for the build: Rust (rustup, stable, MSVC target), Node.js LTS with npm, Visual Studio Build Tools 2022 with the C++ tools and a Windows SDK, and WebView2. A shell opened before the install may not have `%USERPROFILE%\.cargo\bin` and `C:\Program Files\nodejs` on its PATH yet. Python is not installed; the existing scripts use perl and bash, and headless Edge for the mockup check in `docs/mockup-check/`.
 
 Run the project's commands (`perl tools/...`, `bash tools/...`, `git`, `gh`) in Git Bash. In PowerShell on this machine `bash` is the WSL launcher and `perl` is not on the PATH.
+
+To open the app while developing, run `npm run tauri dev` (after `npm ci` on a fresh clone). `cargo run -p mc-launcher-cli -- info` calls the core with no window.
 
 The Microsoft app registration (story E1-9) is the user's task; the steps are in `docs/microsoft-app-registration.md`. Until the client ID and the approval exist, real sign-in cannot be tested end to end.

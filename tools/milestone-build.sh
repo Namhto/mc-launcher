@@ -18,7 +18,7 @@ branch=$(git symbolic-ref --short -q HEAD || true)
 git fetch -q origin main || { echo "Not built: could not reach the remote to compare main."; exit 1; }
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "Not built: local main and origin/main differ. Pull first."; exit 1; }
 if [ ! -f package.json ] || { [ ! -f src-tauri/tauri.conf.json ] && [ ! -f src-tauri/Tauri.toml ]; }; then
-  echo "Not built: there is no Tauri project yet (story E1-1 creates it)."; exit 1
+  echo "Not built: package.json or the Tauri settings are missing."; exit 1
 fi
 
 bash tools/check.sh || { echo "Not built: the local check fails."; exit 1; }

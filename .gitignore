@@ -9,6 +9,9 @@ target/
 node_modules/
 dist/
 
+# Schemas that the Tauri build writes for editors
+src-tauri/gen/
+
 # Personal Claude Code settings
 .claude/settings.local.json
 

@@ -1,0 +1,15 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/cli", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+mc-launcher-core = { path = "crates/core" }
+
+[profile.release]
+# Keeps the home folder of whoever builds, and so their user name, out of the executable.
+trim-paths = "all"

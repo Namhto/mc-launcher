@@ -1,0 +1,6 @@
+[package]
+name = "mc-launcher-core"
+description = "The core of MC Launcher: a library with no UI code"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
