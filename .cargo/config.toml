@@ -1,0 +1,6 @@
+# Build configuration that cargo reads in this folder and below.
+
+[env]
+# The launcher's app registration at Microsoft (story E1-9). It is public by design and no secret:
+# a desktop app has none. A build with another registration sets this variable in its environment.
+MC_LAUNCHER_MICROSOFT_CLIENT_ID = "c7d3b511-fe41-4ace-bee2-c699a4b39873"
