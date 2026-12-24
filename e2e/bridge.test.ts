@@ -1,0 +1,55 @@
+import { expect, inject, test } from "vitest";
+import { startApp } from "./app";
+
+/** What Tauri puts into the page, as far as this test uses it. */
+interface Tauri {
+  invoke(command: string, args?: unknown): Promise<unknown>;
+  transformCallback(callback: (event: { payload: unknown }) => void): number;
+}
+type TauriWindow = Window & { __TAURI_INTERNALS__: Tauri; received: unknown[] };
+
+test("the page gets answers, errors and events from the core, and nothing it may not have", async () => {
+  const app = await startApp(inject("executable"));
+
+  const answers = await app.page.evaluate(async () => {
+    const page = window as unknown as TauriWindow;
+    const tauri = page.__TAURI_INTERNALS__;
+    const outcome = (command: string, args?: unknown) =>
+      tauri.invoke(command, args).then(
+        (data) => ({ data }),
+        (error: unknown) => ({ error }),
+      );
+    page.received = [];
+    const handler = tauri.transformCallback(({ payload }) => page.received.push(payload));
+    const target = { kind: "Any" };
+    await tauri.invoke("plugin:event|listen", { event: "core-event", target, handler });
+    return {
+      info: await outcome("app_info"),
+      empty: await outcome("report_problem", { text: "" }),
+      emit: await outcome("plugin:event|emit", { event: "core-event", payload: null }),
+      close: await outcome("plugin:window|close", { label: "main" }),
+    };
+  });
+
+  expect(answers.info).toEqual({
+    data: { name: "MC Launcher", version: expect.stringMatching(/^\d+\.\d+\.\d+$/) as string },
+  });
+  expect(answers.empty).toEqual({
+    error: { code: "invalidInput", message: "There is nothing to report." },
+  });
+  expect(answers.emit).toEqual({ error: expect.stringContaining("not allowed") as string });
+  expect(answers.close).toEqual({ error: expect.stringContaining("not allowed") as string });
+
+  // An error in the page goes to the core by itself and comes back as a line of the log.
+  await app.page.evaluate(() => {
+    setTimeout(() => {
+      throw new Error("planted");
+    });
+  });
+  const received = () => app.page.evaluate(() => (window as unknown as TauriWindow).received);
+  await expect.poll(received).toHaveLength(2);
+  expect(await received()).toEqual([
+    { type: "log", data: { level: "error", text: expect.stringMatching(/^report_problem: /) as string } },
+    { type: "log", data: { level: "error", text: expect.stringMatching(/^UI: Error: planted/) as string } },
+  ]);
+});

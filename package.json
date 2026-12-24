@@ -8,10 +8,12 @@
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc -b",
     "test": "vitest run",
+    "bindings": "cargo test --locked -p mc-launcher typescript_bindings",
     "e2e": "vitest run --config e2e/vitest.config.ts",
     "tauri": "tauri"
   },
   "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
