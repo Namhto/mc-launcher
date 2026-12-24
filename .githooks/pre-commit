@@ -1,0 +1,14 @@
+#!/bin/sh
+# No commit lands on main directly: main only receives squash merges of pull requests.
+# Work branches are named after what they carry. See docs/process/workflow.md.
+branch=$(git symbolic-ref --short -q HEAD)
+[ -z "$branch" ] && exit 0
+if [ "$branch" = "main" ]; then
+  echo "Refused: no commits on main. Make a branch first, for example: git switch -c story/E1-2-command-bridge" >&2
+  exit 1
+fi
+if ! printf '%s' "$branch" | grep -q -E '^(story/E[0-9]+-[0-9]+-[a-z0-9-]+|chore/[a-z0-9-]+|fix/[a-z0-9-]+)$'; then
+  echo "Refused: branch '$branch' is not named story/E<epic>-<n>-<words>, chore/<words> or fix/<words>. Rename it: git branch -m <name>" >&2
+  exit 1
+fi
+exit 0

@@ -1,0 +1,125 @@
+# How work gets done
+
+The development process of MC Launcher, decided by the user on 24 Dec 2026. It applies to every change, by Claude or by a person. `CLAUDE.md` carries the short form; this file is the full one.
+
+## The rules in short
+
+1. One story, one branch, one pull request, one commit on `main`.
+2. `main` only receives squash merges of pull requests. Its history is a straight line, one commit per story.
+3. Unit tests are written with the code and run before every push. They are never skipped.
+4. Every pull request is reviewed by independent subagents before it is merged: code review, QA, a security scan, and a UX review when the interface changes.
+5. Claude opens the pull requests and merges them itself once every gate is passed.
+6. After each milestone the whole end-to-end gold set runs, the native executable is built, and the user is told so that they can test it.
+7. There is no CI service for now. The local check and the git hooks do its job.
+8. The Trello board shows the real state at every step.
+
+## One story, start to finish
+
+| Step | What happens | Board |
+|---|---|---|
+| 1. Pick | Take the lowest-numbered story in Ready. Read it: `perl tools/trello-backlog.pl show <id>`, then the knowledge files and the mockup it names. | |
+| 2. Branch | `git switch main && git pull`, then `git switch -c story/<id>-<short-words>`, for example `story/E1-2-command-bridge`. | `start <id>` |
+| 3. Build | Write the code and its unit tests together. Run `bash tools/check.sh` often. Commit in small steps on the branch; these commits disappear in the squash. | `tick <id> <n>` as each criterion is met and checked |
+| 4. Finish | All criteria ticked. Knowledge files updated where the work settled or changed something. Gold scenarios the story touches are automated or extended (see `e2e-gold-set.md`). Rebase on `origin/main`. | |
+| 5. Pull request | `git push -u origin <branch>` (the hook runs the check), then `gh pr create`. | `review <id>`, and `note <id> "PR <link>"` |
+| 6. Reviews | Run the reviewers (next section). Fix what they find on the same branch, push, and ask the reviewer who found it to look again. | `untick` what a reviewer shows is not met |
+| 7. Merge | When every gate below is passed: `gh pr merge --squash --delete-branch`, then `git switch main && git pull`. | `done <id>` |
+| 8. Milestone | If `done` says the milestone is complete, run "Closing a milestone" below before starting the next story. | |
+
+Work on one story at a time. Start a second one only when the first waits on something outside (the user, a service), and note what it waits for on its card.
+
+## The reviewers
+
+The reviewers are subagents defined in `.claude/agents/`. They only read and run; they change no file, no branch and no card. Whoever implemented the story fixes what they find.
+
+| Reviewer | Runs on | Verdict needed to merge |
+|---|---|---|
+| `code-reviewer` | every pull request | `APPROVE` |
+| `qa` | every story pull request, and every fix | `PASS` |
+| `security-reviewer` | every pull request that changes code, dependencies, build files or configuration | `CLEAR` |
+| `ux-reviewer` | every pull request that changes a screen or text the player sees | `MATCHES` |
+
+How to run them:
+
+- Start them after the pull request is open and the check passes. They can run at the same time.
+- Tell a reviewer only the branch name and the story id (or "chore"; for a fix, the branch and the pull request number, since a fix has no card). Do not tell it why the change is right or what to conclude. It reads the card and the code itself.
+- Post each report on the pull request as a comment (`gh pr comment`), verdict first, so the trail stays with the change.
+- A `blocker`, a QA `FAIL`, or a security finding of high or medium severity is fixed before the merge. The reviewer who found it runs again on the fixed branch.
+- A `should fix` is fixed now, or the pull request says why not.
+- A second look is short. When commits are added to take up a reviewer's findings, that reviewer looks again at what those commits changed and gives its verdict on the new head.
+- Low findings and nits that a passing review leaves may stay. They are listed in the pull request, and taken up in a follow-up pull request with its own review when they matter. This is what ends the rounds: a merge never happens on a head that no reviewer has passed.
+- A finding that the implementer believes is wrong is not ignored and not overruled: it goes to the user with both views.
+- A reviewer that could not check something says so. What nobody could verify is listed in the pull request, and at the milestone it becomes something the user is asked to try.
+
+## Tests
+
+- **Unit tests come with the code, in the same branch.** Every piece of new or changed logic has tests that would fail if the logic were wrong. Core logic is tested in Rust without the UI; UI logic and components in TypeScript.
+- **They are run, not assumed.** `bash tools/check.sh` checks the format, lints and runs every unit test of the core and the UI. Git runs it before every push.
+- **The check enforces the rule.** It fails when a branch changes code and no test (for Rust, where tests sit next to the code: no line changed in the test part of any changed file), when the Rust workspace has no test at all, or when the UI lacks its `lint`, `typecheck` and `test` scripts. `ALLOW_NO_TESTS=1` exists for a change with no logic (a rename, a colour token); the pull request then says why, and QA confirms it.
+- **A test is never weakened to pass.** No skipped tests, no removed assertions, no raised timeouts to hide a failure. If a test is wrong, fix the test and say so in the pull request.
+- **A defect gets a test first.** A bug fix starts with a test that fails because of the bug.
+- **End-to-end tests** are the gold set, in `e2e-gold-set.md`.
+
+## Pull requests and merging
+
+The pull request becomes the commit: GitHub uses its title as the commit title and its description as the commit message.
+
+- **Title:** the story as on its card, `E1-2 Typed command and event bridge between UI and core`. For other work, a plain sentence in the imperative.
+- **Description:** what changed and why, in a few lines; the story link; what was tested and how; the reviewers' verdicts; anything nobody could verify. No checklists, since this text is the commit message.
+
+Gates before `gh pr merge --squash`:
+
+1. `bash tools/check.sh` passes on the head of the branch.
+2. Every acceptance criterion on the card is ticked, each on evidence.
+3. Every reviewer that applies has given the verdict in the table above, on the current head.
+4. The branch is rebased on the current `origin/main`. After a rebase that changed code, the check runs again.
+5. The knowledge files are true to what was built.
+
+Git rules:
+
+- Never commit on `main`, never push to `main`, never merge locally into `main`.
+- Never use `--no-verify`. If a hook refuses, fix the cause.
+- `git push --force-with-lease` is allowed on your own work branch after a rebase, and nowhere else.
+- Branches are deleted when merged.
+
+## Work without a story
+
+Small work that belongs to no story (a tool, a document, the process itself) goes the same way on a branch `chore/<short-words>`, and a defect on `fix/<short-words>`. Say in the pull request that it has no story. `code-reviewer` always runs; `security-reviewer` and `qa` run when the table above says so. Anything larger than a small fix is proposed to the user as a story first.
+
+A defect found in a story that is already Done gets a comment on that story's card, a failing test first, and a new step or scenario in the gold set, so that the set would catch it next time.
+
+## Closing a milestone
+
+A milestone is complete when every one of its stories is in Done. `perl tools/trello-backlog.pl done <id>` says so when the last one lands, and `perl tools/trello-backlog.pl milestone M1` shows it at any time.
+
+1. **Main is current.** `git switch main && git pull`. The tree is clean.
+2. **Check.** `bash tools/check.sh` passes.
+3. **Gold set.** Run the `qa` reviewer in milestone mode: every scenario of this milestone and of all earlier ones. Automated ones run with `bash tools/check.sh --e2e`, on a test build of this commit; manual ones are walked through where possible.
+4. **Fix.** A failed scenario is a defect: fix it through a `fix/` pull request, add what the gold set was missing, and run the set again. A milestone is not closed on a failing gold set.
+5. **Build.** `bash tools/milestone-build.sh M1` builds the native executable and the installer and prints their full paths and SHA-256 sums. The files land in `builds/`, which is not kept in git. Then whoever closes the milestone runs against that executable the gold scenarios that need no development switch, G0-1 first, so that the file handed to the user is known to start. Until the harness can be pointed at an executable (story E1-8), that means starting it by hand and seeing the window.
+6. **Tag.** `git tag -a m1 -m "M1 Play vanilla" && git push origin m1`, so the build can be traced to its commit.
+7. **Record.** Add the run to "Run history" in `e2e-gold-set.md` (through a `chore/` pull request) and put a comment on the milestone card: `perl tools/trello-backlog.pl note M1 "<commit, gold set result, where the build is>"`.
+8. **Tell the user.** In the message that ends the turn, and with a push notification when that tool is available: the milestone, the full path of the installer and the executable, what is new since the last milestone, the gold set result, and the manual scenarios the user should try themselves (anything that needs a real Microsoft account, or a judgement by eye).
+9. **Wait for nothing.** The next milestone starts right away. What the user reports from their test becomes `fix/` work or new stories, by their decision.
+
+**When a milestone waits on one story.** A story can stay open for a reason outside the work, for example E1-9, which is the user's own task. Work does not stop: once a milestone has nothing left in Backlog, `done` also moves to Ready the stories of the next milestone whose dependencies are Done (one milestone ahead, no further). `done` names the stories a milestone still waits for once one or two are left. Tell the user then that the milestone build waits for them. When the last story closes, run the routine at once, on `main` as it is at that moment, and say in the message which stories of the next milestone the build already contains.
+
+## What enforces this
+
+| Rule | Enforced by |
+|---|---|
+| Squash merges only, branches deleted on merge, commit text taken from the pull request | The GitHub repository settings (merge commits and rebase merges are switched off) |
+| No commit on `main`, branch names | `.githooks/pre-commit` |
+| No push to `main`, the check before every push | `.githooks/pre-push` |
+| Format, lint, unit tests, tests come with the code. Also: the scripts and hooks parse, the settings file is valid, every reviewer file has a name and a description, and the documents hold no em dash (the house style of this repository's documents) | `tools/check.sh` |
+| The hooks are active in a clone | `git config core.hooksPath .githooks`, which the session-start hook in `.claude/settings.json` sets each time |
+| Reviews, ticks on evidence, the milestone routine | This document and `CLAUDE.md`. Nothing mechanical: they hold because they are followed. |
+
+The hooks, the session-start commands in `.claude/settings.json` and the scripts in `tools/` are files of the branch that is checked out, and they run on this computer; the Trello script reads the credentials. All branches here are the owner's own. The check also runs the branch's own build and test scripts. Before checking out a branch that came from someone else, read what it changes there without checking it out: `git diff main...<branch> -- .githooks .claude tools CLAUDE.md package.json`, and its build scripts once the project exists.
+
+GitHub does not offer branch protection for a private repository on the free plan, so nothing on the server stops a direct push to `main`. The local hook does. If the repository becomes public or the plan changes, add a ruleset that requires a pull request and a linear history.
+
+## Not now
+
+- **A CI service.** Left out by the user's decision. When it comes back it runs `tools/check.sh` and the gold set on every pull request, and the pre-push hook can then get lighter.
+- **Human review of every pull request.** The user tests at milestones. They can read or stop any pull request at any time.

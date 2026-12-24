@@ -1,0 +1,31 @@
+#!/bin/sh
+# Nothing is pushed to main, and no branch leaves this computer before the local check passes.
+# There is no CI service: this hook is the gate. See docs/process/workflow.md.
+need_check=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main)
+      echo "Refused: nothing is pushed to main. Open a pull request and squash-merge it." >&2
+      exit 1;;
+    refs/tags/*) ;;
+    refs/heads/*)
+      case "$local_sha" in 0000000000000000000000000000000000000000) continue;; esac
+      name=${remote_ref#refs/heads/}
+      if ! printf '%s' "$name" | grep -q -E '^(story/E[0-9]+-[0-9]+-[a-z0-9-]+|chore/[a-z0-9-]+|fix/[a-z0-9-]+)$'; then
+        echo "Refused: branch '$name' is not named story/E<epic>-<n>-<words>, chore/<words> or fix/<words>." >&2
+        exit 1
+      fi
+      if [ "$(git symbolic-ref --short -q HEAD)" != "$name" ] || [ "$local_sha" != "$(git rev-parse HEAD)" ]; then
+        echo "Refused: the check tests what is checked out, and that is not the head of '$name'. Switch to the branch you push, at its head." >&2
+        exit 1
+      fi
+      need_check=1;;
+  esac
+done
+[ $need_check -eq 0 ] && exit 0
+if [ -n "$(git status --porcelain)" ]; then
+  echo "Refused: there are uncommitted or untracked files, so the check would not test what is pushed. Commit, stash or ignore them first." >&2
+  exit 1
+fi
+bash tools/check.sh </dev/null >&2 || { echo "Refused: the local check fails. Fix it, then push again." >&2; exit 1; }
+exit 0

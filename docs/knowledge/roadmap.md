@@ -4,19 +4,29 @@
 
 The backlog is kept on the Trello board [mc-launcher](https://trello.com/b/PGuyKfqV/mc-launcher) and nowhere else (user decision, 24 Dec 2026). Every story, its status, size, dependencies and acceptance criteria are on its card. **Do not keep a copy of the stories or their status in this repository.** This file holds only the outline that changes rarely: milestones, epics and the order of work.
 
-Read the board with `tools/trello-backlog.pl`. It never writes to Trello.
+Read and update the board with `tools/trello-backlog.pl`. Its commands change the status of a story, its ticks and its comments; they never change what a story asks for.
 
 ```
 perl tools/trello-backlog.pl summary          cards per list; stories, sizes and days per milestone
 perl tools/trello-backlog.pl show E2-3 E6-7   whole stories: status, goal, dependencies, acceptance criteria
 perl tools/trello-backlog.pl find memory      stories whose title, goal or criteria contain the words
 perl tools/trello-backlog.pl check            the rules below; exit code 1 when one is broken
+perl tools/trello-backlog.pl milestone M1     stories done in a milestone and the ones still open
+perl tools/trello-backlog.pl status           what is in progress, in review and ready
 perl tools/trello-backlog.pl json             everything as JSON
+
+perl tools/trello-backlog.pl start E1-2       moves the card to In progress; refused while a dependency is not Done
+perl tools/trello-backlog.pl tick E1-2 1 3    ticks acceptance criteria 1 and 3 (or: all); untick takes them back
+perl tools/trello-backlog.pl review E1-2      moves the card to In review; refused while a criterion is not ticked
+perl tools/trello-backlog.pl done E1-2        moves the card to Done, then moves to Ready the stories that were waiting for it
+perl tools/trello-backlog.pl note E1-2 "text" adds a comment to the card
 ```
 
-It reads the Trello key and token from `~/.trello-mc-launcher` or from `TRELLO_KEY` and `TRELLO_TOKEN`. Never print or copy them. Changing cards (new stories, new wording, moving a card) is a write to the user's board: do it only when the user asks.
+It reads the Trello key and token from `~/.trello-mc-launcher` or from `TRELLO_KEY` and `TRELLO_TOKEN`. Never print or copy them.
 
-Before starting a story: `show` it and the stories it depends on, read the mockup it links to, and work against its acceptance criteria. A story is done when every criterion is ticked and its card is in Done; moving the card is the user's call unless they say otherwise.
+The status on the board is kept current by whoever does the work, as it happens: a story moves to In progress when work on it begins, its criteria are ticked as each one is met and checked, it moves to In review when all are ticked and its pull request is open, and to Done when the pull request is merged. The exact rules are in the repository's `CLAUDE.md`, section "Keep the board current". Changing what a story asks for (title, goal, criteria, dependencies), or adding and removing cards, follows a decision by the user.
+
+Before starting a story: `show` it and the stories it depends on, read the mockup it links to, and work against its acceptance criteria. A story is done when every criterion is ticked, its pull request is squash-merged into `main` and its card is in Done. How a story gets there is in `docs/process/workflow.md`.
 
 ## How the board is organised
 
@@ -40,7 +50,7 @@ The outline below was read from the board on 24 Dec 2026: 7 milestones, 25 epics
 
 | Milestone | Done when |
 |---|---|
-| `M0` Foundations | A window opens, the core library is callable without the UI, downloads are verified by hash in tests, CI is green and the Microsoft app ID has been requested. |
+| `M0` Foundations | A window opens, the core library is callable without the UI, downloads are verified by hash in tests, the local check is green and the Microsoft app ID has been requested. |
 | `M1` Play vanilla | A player signs in with Microsoft, creates a vanilla instance of any release from 1.8.9 to the latest, and presses Play. The launcher fetches the game and the right Java by itself. Right after the first sign-in, the latest release is ready and Play is the only button to press. Two instances share no mutable file. Memory is set per instance with a slider. |
 | `M2` Fabric, mods and presets | A Fabric instance runs with mods installed from Modrinth, dependencies included. One preset applied to two game versions gives the right build of each mod, and the lockfile rebuilds the same instance. A preset can carry memory and Java options that an instance may override. |
 | `M3` Packs, modpacks and worlds | Resource packs are ordered per instance, a shader pack runs through Iris, a Modrinth modpack installs as its own instance, worlds are listed per instance, backed up, and upgraded by copy into a newer instance. Moving up to a new game version is one flow that creates a new instance and leaves the old one untouched. |

@@ -6,7 +6,7 @@ What was decided before the first line of code, in a form that is quick to read 
 
 | File | Read it when you need |
 |---|---|
-| [product.md](product.md) | What the launcher must do and why: the brief, later requests, extra features, the decisions the user has made and the twelve still to confirm. |
+| [product.md](product.md) | What the launcher is and what it must do, area by area, with every design decision the user has settled, and what was left out on purpose. |
 | [architecture.md](architecture.md) | The two layers, the system diagram, key decisions with their alternatives, the core modules and what each owns, outside services with their limits, security rules, testing and risks. |
 | [data-model.md](data-model.md) | The data folder layout and the shape of `instance.json`, a preset file and a lockfile entry. |
 | [flows.md](flows.md) | The steps of sign-in, install and launch, and applying a preset. |
@@ -19,10 +19,14 @@ What was decided before the first line of code, in a form that is quick to read 
 
 | What | Where | Notes |
 |---|---|---|
-| Stories, status, acceptance criteria | Trello board [mc-launcher](https://trello.com/b/PGuyKfqV/mc-launcher) | The only copy. Read with `perl tools/trello-backlog.pl`, see [roadmap.md](roadmap.md). |
+| Stories, status, acceptance criteria | Trello board [mc-launcher](https://trello.com/b/PGuyKfqV/mc-launcher) | The only copy. Read and kept current with `perl tools/trello-backlog.pl`, see [roadmap.md](roadmap.md). |
 | Design knowledge | This folder | The only copy of the design, and the working reference during implementation. |
 | Mockups | [Minecraft launcher mockups](https://claude.ai/artifact/W3kZBFa1xtfV9jHRxhYFLJ) | Sources live in the canvas, not in this repository. |
 | Mockup run check | `docs/mockup-check/` | See [ui-conventions.md](ui-conventions.md). |
+| Microsoft app registration | `docs/microsoft-app-registration.md` | What the user has to do for story E1-9, and what to hand back. |
+| How work gets done | `docs/process/workflow.md` | Branches, pull requests, reviews by subagents, tests, closing a milestone. |
+| End-to-end gold set | `docs/process/e2e-gold-set.md` | The scenarios run after each milestone, and how the set grows. |
+| Local check and milestone build | `tools/check.sh`, `tools/milestone-build.sh` | The check runs before every push; there is no CI service for now. |
 
 ## How to use these files
 

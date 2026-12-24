@@ -1,52 +1,81 @@
-# Product: what the launcher is and what it must do
+# Product: what MC Launcher is and what it must do
 
-Taken on 24 Dec 2026 from the original plan page, which no longer exists, plus the decisions the user made in conversation that day.
+MC Launcher is a desktop launcher for Minecraft: Java Edition. Every configured game version is its own folder (an *instance*), mods come as presets that are resolved for the version the player picks, and worlds stay with the version they were played on until the player upgrades a copy.
 
-**MC Launcher** (working title) is a desktop launcher for Minecraft: Java Edition. Every configured game version is its own folder (an *instance*), mods come as presets that are resolved for the version the player picks, and worlds stay with the version they were played on until the player upgrades a copy.
+Everything in this file is decided. It comes from the user's brief, their later requests and the answers they gave on 24 Dec 2026 to every open design question. Where their own words fix a rule, they are quoted. Do not reopen a point unless the user does.
 
-Epic and story numbers (E4, E6-3) point at the Trello board, see `roadmap.md`.
+Epic numbers (E4) and story numbers (E6-3) point at the Trello board, see `roadmap.md`.
 
-## In one paragraph
+## Identity
 
-The app has two layers. A core library owns every rule about files, downloads, accounts and launching. A thin UI sends it commands and draws its state. On disk, everything a player can change sits in one folder per instance. Everything that is identical for everyone (game jars, libraries, assets, Java runtimes) is stored once, read-only and checked by hash.
+- **Name.** "MC Launcher" (`mc-launcher`) is the working title. A final name comes later and should contain the word "launcher". Mojang's brand rules do not allow Minecraft as the main name of a third-party tool.
+- **Tagline.** Fixed: "The last and only launcher you will ever need for Minecraft: Java Edition". It names the game only in a secondary line, which those rules allow.
+- **Platforms.** Windows first. macOS and Linux follow in the last milestone.
+- **Stack.** Tauri 2 with a Rust core and a React and TypeScript UI. Electron with TypeScript and Kotlin with Compose Multiplatform were considered and not chosen.
+- **Notice.** The app shows "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft."
 
-## What the brief asks and how the design answers
+## How it is built, in one paragraph
 
-| Brief | Design answer | Epics |
+The app has two layers. A core library owns every rule about files, downloads, accounts and launching. A thin UI sends it commands and draws its state. On disk, everything a player can change sits in one folder per instance. Everything that is identical for everyone (game jars, libraries, assets, Java runtimes) is stored once, read-only and checked by hash. The details are in `architecture.md`.
+
+## Principles
+
+Four rules shape every feature below.
+
+**Instances are independent, and what can be shared is shared.** Mods, packs, options and worlds belong to one instance, and a running game writes only into its own instance folder. Files that are the same for everyone are stored once. The user's rule: "Share what can be shared between instances."
+
+**Simple by default.** The user's rule: "Default options should be enough for most players, but allow further customization for advanced users. Show high level / common features by default, hide more advanced features into deeper screens or menus." There is one interface for everyone and no separate expert mode. Each screen shows the common controls with the choices already made. The rest sits one step deeper, behind a closed More options section, a More menu or a details switch, and one switch in Settings opens all of it. The parts are listed further down, and `ui-conventions.md` has the wording and the look.
+
+**Changes that cannot be undone happen on a copy.** A world goes to a newer game version as an upgraded copy. Moving up to a new game version creates a new instance. An import from another launcher copies and never changes the other launcher's files.
+
+**Content comes from Modrinth.** Mods, modpacks, resource packs, shader packs and data packs are found and downloaded there, behind an interface that a second source can implement later. Fabric publishes the loader and hosts no mods.
+
+## What the launcher does
+
+### Play
+
+| Area | What the launcher does | Epics |
 |---|---|---|
-| Configure and run different versions | An **instance** is a named pair of game version and loader with its own settings. Versions come from Mojang's manifest and the matching Java runtime is fetched automatically. | E4 E5 E6 |
-| Mods with Fabric | Fabric Loader is installed from Fabric Meta as a profile layered over the vanilla version. Mods come from Modrinth, filtered to the instance's game version and loader. | E7 E8 |
-| Presets of mods, downloaded for the wanted version | A preset is a list of projects with no files in it. A resolver picks the right build of each mod for a game version, adds dependencies, reports gaps and writes a lockfile. | E9 |
-| Each version in its own folder, independent | `instances/<id>/` holds all changeable state and is the game directory. The shared store holds only files that are the same for everyone and can never be altered by a game. | E5 |
-| Worlds tied to a configured version | Saves live inside the instance. No screen lists or opens a world from another instance. The launcher reads each world's saved-in version from `level.dat`. | E12 |
-| A world can be upgraded | Upgrade by copy: back up, copy into an instance on a newer version, let Minecraft convert it on first load. The original is never touched and a move to an older version is refused. | E12 |
-| Shader packs and resource packs per version | Each instance has its own `resourcepacks` and `shaderpacks` folders and its own order. Shader packs need Iris, so the launcher offers to add Fabric, Iris and Sodium in one step. | E11 |
-| Microsoft authentication, profile, skin | Sign-in in the system browser, then the Xbox Live and Minecraft token chain. Tokens stay in the OS credential store. Profile, skin and cape use Minecraft services. | E3 E15 |
+| Game versions | An instance is a named pair of game version and loader with its own settings. Versions come from Mojang's manifest, and the matching Java runtime is fetched automatically. | E4 E5 E6 |
+| Independent folders | `instances/<id>/` holds all changeable state and is the game directory. The shared store holds only files that are the same for everyone and can never be altered by a game. | E5 |
+| First start | After the first sign-in the Instances screen already holds a vanilla instance of the latest release, so Play is the only button to press. It is created only when the first-run import brings no instance. It is an ordinary instance: the launcher never removes or replaces it, and does not create it again. The user's rule: "it goes away only if the user deletes it." | E6 |
+| Java settings | Memory is a slider in gigabytes. Each Java setting is taken from the instance, else from its preset, else from the launcher default, and the screen says which. An instance follows its preset's values live until it sets its own. Extra options are edited one per row, explained where known, and can be tested before playing. | E6 E10 |
+| Account, profile and skin | Sign-in happens in the system browser, then runs the Xbox Live and Minecraft token chain. Tokens stay in the OS credential store. Profile, skin and cape use Minecraft services. | E3 E15 |
+| Servers | One server list for the launcher, with a scope on each server: the instances it fits, every instance, or instances the player chooses. A server added on the Servers screen starts in the instances it fits, chosen from the version it reports, and the player can change that. A server added inside the game stays with that instance until the player shares it. The launcher writes each instance's own list before the game starts. | E16 |
 
-## Further requests and how the design answers
+### Mods, presets and packs
 
-| Request | Design answer | Epics |
+| Area | What the launcher does | Epics |
 |---|---|---|
-| Java settings per preset, overridable per instance | Memory is a slider in gigabytes. Each Java setting is taken from the instance, else from its preset, else from the launcher default, and the screen says which. Extra options are edited one per row, explained where known, and can be tested before playing. | E6 E10 |
-| Modpacks from Modrinth | Their own feature. A modpack is exact files and settings for one game version, so it installs as a new instance. A preset is a list that is resolved for any version. The two meet in one place: a pack's mod list can be saved as a preset. | E13 E17 |
-| Sharing presets | Export and import share a preset as a file and move it to another computer. A preset file shares the list. A pack file shares an exact setup. | E17 E24 |
-| Servers: shared or per version | One server list for the launcher, with a scope on each server: the instances it fits, every instance, or instances the player chooses. The launcher writes each instance's own list before the game starts. | E16 |
+| Fabric and mods | Fabric Loader is installed from Fabric Meta as a profile layered over the vanilla version. Mods come from Modrinth, filtered to the instance's game version and loader. | E7 E8 |
+| Presets | A preset is a list of projects with no files in it. A resolver picks the right build of each mod for a game version, adds dependencies, reports gaps and writes a lockfile. A preset can carry memory and Java options. | E9 E10 |
+| Sharing presets | Export and import share a preset as a file and move it to another computer. A preset file shares the list; a pack file shares an exact setup. Importing is one step: "Enable whatever comes with a preset by default." | E17 E24 |
+| Java options from outside | The launcher checks the Java options of an imported preset, and of an instance imported from another launcher, so that "no harmful options are passed silently". Options that only tune Java are on at once. An option that can load or run other code is flagged with a warning and stays off until the player turns it on. It is never refused outright. | E17 E22 |
+| Modpacks | A modpack is exact files and settings for one game version, so it always installs as its own instance and is never merged into an existing one. Only Fabric packs are offered until another loader is supported. A pack's mod list can be saved as a preset. | E13 E17 |
+| Resource and shader packs | Each instance has its own `resourcepacks` and `shaderpacks` folders and its own order. Shader packs need Iris, so the launcher offers to add Fabric, Iris and Sodium in one step. | E11 |
+| Data packs | Data packs are a second kind of entry in the same presets as mods, not their own kind of preset. Each instance keeps them on a shelf and the player picks the worlds that use them. On a Fabric instance, a pack that also ships as a Fabric file is installed in that form by default, because it then works in new worlds too. The player can switch a pack to the per-world form. | E23 |
 
-## Features beyond the brief
+### Worlds
 
-| Feature | What it does | Epic | Milestone |
-|---|---|---|---|
-| Move up to a new game version | One flow creates a new instance on the new version, resolves the mods again, copies packs and game settings, and upgrades chosen worlds as copies. The old instance stays as it is. | E14 E17 | M3 M4 |
-| Game settings that follow the player | Controls, video, sound, language, accessibility and chat settings can be copied from another instance when one is created, and later kept in step across instances. | E14 E21 | M3 M5 |
-| Mod set history | Every change to an instance's mods and packs is a point the instance can go back to. | E20 | M5 |
-| Find the broken mod | After a crash, the launcher turns halves of the mod list off, round by round, until it names the mod that causes it. | E20 | M5 |
-| Screenshots | One gallery for the screenshots of every instance. The files stay where the game put them. | E21 | M5 |
-| Import on first run | Right after the first sign-in, the launcher offers to copy worlds, settings, servers and instances from the official launcher, Prism Launcher, MultiMC and the Modrinth App. The offer is made once. | E22 | M5 |
-| Data packs | Data packs are entries in the same presets as mods. Each instance keeps them on a shelf and the player picks the worlds that use them. On Fabric, a pack that also ships as a mod is installed as a mod and then works in every world. | E23 | M5 |
+| Area | What the launcher does | Epics |
+|---|---|---|
+| Worlds belong to an instance | Saves live inside the instance. No screen lists or opens a world from another instance. The launcher reads each world's saved-in version from `level.dat`. | E12 |
+| Upgrading a world | The brief's "upgraded to another world" means taking a world to a newer game version. It always happens on a copy: the launcher backs the world up, copies it into an instance on the newer version, and lets Minecraft convert the copy on first load. The original stays untouched, a world is never converted in place, and a move to an older version is refused. | E12 |
 
-## Simple by default
+### Across instances and over time
 
-Every screen shows what most players need, with the choices already made. Less common controls sit one step deeper, behind a More options section, a More menu or a details switch. Every option stays reachable. The table in `screens.md` lists what sits where.
+| Area | What the launcher does | Epics |
+|---|---|---|
+| Move up to a new game version | One flow creates a new instance on the new version, resolves the mods again, copies packs and game settings, and upgrades chosen worlds as copies. The old instance stays as it is. | E14 E17 |
+| Game settings that follow the player | Controls, video, sound, language, accessibility and chat settings can be copied from another instance when one is created, and later kept in step across instances. | E14 E21 |
+| Mod set history | Every change to an instance's mods and packs is a point the instance can go back to. | E20 |
+| Find the broken mod | After a crash, the launcher turns halves of the mod list off, round by round, until it names the mod that causes it. | E20 |
+| Screenshots | One gallery for the screenshots of every instance. The files stay where the game put them. | E21 |
+| Import on first run | On the first run after the launcher is installed, right after sign-in, it offers to copy worlds, settings, servers and instances from the official launcher, Prism Launcher, MultiMC and the Modrinth App. The offer is made once: "Skipping would not offer again the import." Single worlds and pack files can still be imported later, one at a time. | E22 |
+
+## Simple by default, part by part
+
+The table in `screens.md` lists what each screen shows first and what sits one step deeper.
 
 | Part | What it does | Epic | Milestone |
 |---|---|---|---|
@@ -58,34 +87,19 @@ Every screen shows what most players need, with the choices already made. Less c
 | Always show more options | One switch in Settings opens every More options section and every details column, for players who want it all in view. | E19 | M4 |
 | First-use test | Five new players try four common tasks. At least four of the five must finish each one without help. | E19 | M4 |
 
-## Decisions the user has made
+## Left out on purpose
 
-These are settled. Do not reopen them unless the user does.
+These were considered and decided against. Do not add them unasked.
 
-- **Name.** "MC Launcher" / `mc-launcher` stays for now; a final name comes later and should contain the word "launcher". Tagline, fixed: "The last and only launcher you will ever need for Minecraft: Java Edition".
-- **Import from other launchers** happens on the first run only, not as a permanent feature.
-- **Data packs** are a second kind of entry in the same presets as mods, not their own kind of preset.
-- **Simple by default.** The user's words: "Default options should be enough for most players, but allow further customization for advanced users. Show high level / common features by default, hide more advanced features into deeper screens or menus."
-- **Features added after a comparison with the Modrinth App:** move up to a new game version, game settings carried across instances, find the broken mod, screenshots gallery, mod set history. Not chosen: scheduled world backups, an invite file, sandboxing.
-- **Wording and colours:** see `ui-conventions.md`.
-- **The backlog lives in Trello** and nowhere else, see `roadmap.md`.
+- A separate expert mode, or a simple mode and an expert mode side by side.
+- Converting a world in place, or changing an instance's game version as the main way to move up. Changing the version in place stays possible as a secondary path (E14-5).
+- Merging a modpack into an existing instance.
+- A permanent screen for importing from other launchers.
+- A review step that the player must pass before an imported preset works.
+- Data packs as their own kind of preset.
+- A second content source or a second loader in the first release. Both are prepared for (E24).
+- From the comparison with the Modrinth App: scheduled world backups, an invite file, and sandboxing of the game.
 
-## Decisions still to confirm
+## Needs the user
 
-1. **Stack.** Recommended: Tauri 2 with a Rust core and a React and TypeScript UI. Electron with TypeScript, or Kotlin with Compose Multiplatform, would also fit. The module boundaries below hold for all three. Only E1 and the release stories change.
-2. **Isolation.** Mods, packs, options and worlds are per instance. Identical game files are shared read-only. Fully separate copies are possible and would cost roughly half a gigabyte or more per instance (26.4.1 alone has 485 MB of assets).
-3. **Where mods come from.** Fabric publishes the loader and hosts no mods. Mods, modpacks, resource packs, shader packs and data packs come from Modrinth, behind an interface that a second source can implement later.
-4. **World upgrade.** The brief's "upgraded to another world" is read as "upgraded to another version". It always works on a copy.
-5. **Platforms and name.** Windows first, macOS and Linux in the last milestone. "MC Launcher" stays as the working title for now and a final name is still to be found, because Mojang's brand rules do not allow Minecraft as the main name of a third-party tool. The tagline is set: "The last and only launcher you will ever need for Minecraft: Java Edition". It names the game only in a secondary line, which those rules allow.
-6. **Modpacks.** A modpack becomes its own instance and is never merged into an existing one. Only Fabric packs are offered until another loader is supported.
-7. **Servers.** A server added in the launcher starts in the instances it fits, chosen from the version it reports, and the player can change that. A server added inside the game stays with that instance until it is shared. The alternative is to share every server everywhere by default.
-8. **Java settings.** An instance follows its preset's values live until it sets its own. Java options that arrive in an imported preset stay off until they are reviewed.
-9. **Import on first run.** "When installing" is read as the first start after the installer, right after sign-in, because the installer itself cannot show worlds and instances. Skipped, the offer does not come back. Single worlds and pack files can still be imported later.
-10. **Data packs.** On a Fabric instance, a data pack that also ships as a Fabric file is installed in that form by default, because it then works in new worlds too. The player can switch a pack to the per-world form.
-11. **First start.** After the first sign-in the launcher holds a ready-made vanilla instance of the latest release, so Play works at once. The alternative is to open the New instance screen first.
-12. **More options.** There is one interface, with the less common controls one step deeper, and one switch that shows them everywhere. The alternative is a separate expert mode.
-
-**Start on day one:** a newly registered Microsoft app ID has to be approved through the Minecraft API review form before the Minecraft sign-in step accepts it. Story E1-9 requests that while the rest of M0 is built.
-
-These twelve are recommendations waiting for the user's confirmation. Build to them, and say so when a story depends on one that is still open.
-
+A newly registered Microsoft app ID has to be approved through the Minecraft API review form before the Minecraft sign-in step accepts it. Story E1-9 requests that on day one, while the rest of M0 is built. Only the user can do it; the steps are in `docs/microsoft-app-registration.md`.

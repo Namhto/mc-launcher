@@ -1,12 +1,12 @@
 # MC Launcher
 
-A desktop launcher for Minecraft: Java Edition. Every configured game version is its own folder (an instance), mods come as presets resolved for the version the player picks, and worlds stay with their instance until a copy is upgraded. Planning is done; no application code exists yet.
+A desktop launcher for Minecraft: Java Edition. Every configured game version is its own folder (an instance), mods come as presets resolved for the version the player picks, and worlds stay with their instance until a copy is upgraded. Planning is done; no application code exists yet. Implementation follows the process in `docs/process/workflow.md`.
 
 ## Read before working
 
 The design is written down in `docs/knowledge/`. Start with `docs/knowledge/README.md`, which says which file answers what:
 
-- `product.md`: what the launcher must do, decisions made, decisions still to confirm
+- `product.md`: what the launcher is and must do, with every settled design decision and what was left out on purpose
 - `architecture.md`: layers, modules, key decisions, outside services, security, risks
 - `data-model.md`, `flows.md`, `rules.md`: file formats, step-by-step flows, case-by-case behaviour
 - `screens.md`, `ui-conventions.md`: every screen, the fixed wording, colours, shared parts, the mockups
@@ -14,13 +14,48 @@ The design is written down in `docs/knowledge/`. Start with `docs/knowledge/READ
 
 Read the files a task touches before writing code, and keep them true: when implementation settles or changes something written there, update the file in the same piece of work.
 
+## How work gets done
+
+The process is decided by the user and written in full in `docs/process/workflow.md`. Read it before the first story of a session. The short form:
+
+- **One story, one branch, one pull request, one commit on `main`.** Branch `story/<id>-<short-words>` from an up-to-date `main` (`chore/<words>` or `fix/<words>` for work without a story). Never commit on `main`, never push to it, never merge into it locally.
+- **Unit tests are never skipped.** Write them with the code, in the same branch. Run `bash tools/check.sh` before every push; git also runs it in the pre-push hook. Never weaken or skip a test to make it pass, and never use `--no-verify`.
+- **Every pull request is reviewed by the subagents in `.claude/agents/`** before it is merged: `code-reviewer` always, `qa` on every story and fix, `security-reviewer` when code, dependencies, build files or configuration change, `ux-reviewer` when a screen or player-facing text changes. Give a reviewer the branch and the story id only (for a fix, the branch and the pull request number). Blockers are fixed and looked at again by the reviewer who found them; a finding you think is wrong goes to the user.
+- **You open and merge the pull requests yourself** when the gates in `workflow.md` are passed: the check passes, every criterion is ticked on evidence, every reviewer that applies has given its passing verdict on the current head. Always `gh pr merge --squash --delete-branch`. The pull request's title and description become the commit.
+- **There is no CI service for now** (user decision). Do not add one unless asked.
+- **The gold set** of end-to-end scenarios is in `docs/process/e2e-gold-set.md`. Automate or extend the scenarios a story touches in that story's pull request, and add one whenever a defect got past it.
+- **When a milestone is complete** (`done` says so), run "Closing a milestone" from `workflow.md` before the next story: the whole gold set, `bash tools/milestone-build.sh <M>` for the native executable and installer, a tag, a note on the milestone card, and a message to the user with the full path of the build and what to test.
+
 ## The backlog is in Trello
 
 Stories, their status and their acceptance criteria live only on the Trello board (link in `docs/knowledge/roadmap.md`). Do not create a local copy of the backlog.
 
-- Read it with `perl tools/trello-backlog.pl` (`summary`, `show E2-3`, `find <words>`, `check`, `json`). The script never writes to Trello.
+- `perl tools/trello-backlog.pl` reads and updates it. Read: `status`, `summary`, `milestone M1`, `show E2-3`, `find <words>`, `check`, `json`. Update: `start`, `tick`, `untick`, `review`, `done`, `ready`, `backlog`, `note`.
 - Its credentials are in `~/.trello-mc-launcher`. Never print or copy that file.
-- Changing or moving cards is a write to the user's board: only when asked.
+- A hook in `.claude/settings.json` prints the board's state at the start of each session and switches on the git hooks in `.githooks/`.
+
+## Keep the board current
+
+The user's standing instruction: update the board yourself while working, without asking, so that it always shows the real state of the implementation and never goes stale. This is part of the work, not a step after it.
+
+| When | Do |
+|---|---|
+| You begin work on a story | `start <id>`, before the first change and as you create its branch. Read the card first with `show <id>`. |
+| A criterion is met and you have checked it (a test passes, you ran it and saw it work) | `tick <id> <n>` right then, not in a batch at the end. Never tick on intent. |
+| Something that was ticked stops being true | `untick <id> <n>`, and say so. |
+| All criteria are ticked and the pull request is open | `review <id>`, and `note <id> "PR <link>"`. |
+| The pull request is squash-merged into `main` | `done <id>`. This also moves to Ready the stories that were waiting for it, and says when the milestone is complete. |
+| Work stops before it is finished: blocked, waiting for the user, or set aside | `note <id> "<what it waits for>"`. Leave it In progress if you will come back soon, otherwise `ready <id>`. |
+| Something worth knowing later comes up on a story: a decision, a limit, a follow-up | `note <id> "<text>"`. |
+
+More rules:
+
+- Work on stories in Ready, in the order of their numbers. `start` refuses a story whose dependencies are not Done; do not force it without a reason you tell the user.
+- Keep few stories In progress: the ones actually being worked on now.
+- Before you end a turn in which story work happened, run `status` and compare it with what is true. Fix any difference before you report.
+- Work that belongs to no story: say so. If it is more than a small fix, propose a story for it to the user.
+- The commands change status, ticks and comments only. What a story asks for (its title, goal, criteria, dependencies) and adding or removing cards follow a decision by the user: make such a change only when they have decided it, and tell them what you changed.
+- Story E1-9 (the Microsoft app registration) is the user's own task. Tick its criteria only on what the user reports.
 
 ## Rules that hold everywhere
 
@@ -29,8 +64,12 @@ Stories, their status and their acceptance criteria live only on the Trello boar
 - Tokens exist only in memory and the OS credential store, never in files or logs.
 - Simple by default: common controls first, the rest behind "More options", a More menu or a details switch.
 - Fixed wording: "More options", "Vanilla", "Logs", "Instances", "Go back" (history), "Restore" (world backups only). The accent colour is violet, never green or teal.
-- The stack (Tauri 2, Rust core, React and TypeScript UI) is recommended but not yet confirmed by the user. Confirm it before scaffolding.
+- The stack is Tauri 2 with a Rust core and a React and TypeScript UI (confirmed by the user). Every design decision is settled by the user and written into `docs/knowledge/product.md`, which also lists what was left out on purpose.
 
 ## Environment
 
-Windows 11. No Python or Node is installed at the time of writing; the existing scripts use perl and bash (Git Bash), and headless Edge for the mockup check in `docs/mockup-check/`.
+Windows 11. Installed for the build: Rust (rustup, stable, MSVC target), Node.js LTS with npm, Visual Studio Build Tools 2022 with the C++ tools and a Windows SDK, and WebView2. A shell opened before the install may not have `%USERPROFILE%\.cargo\bin` and `C:\Program Files\nodejs` on its PATH yet. Python is not installed; the existing scripts use perl and bash, and headless Edge for the mockup check in `docs/mockup-check/`.
+
+Run the project's commands (`perl tools/...`, `bash tools/...`, `git`, `gh`) in Git Bash. In PowerShell on this machine `bash` is the WSL launcher and `perl` is not on the PATH.
+
+The Microsoft app registration (story E1-9) is the user's task; the steps are in `docs/microsoft-app-registration.md`. Until the client ID and the approval exist, real sign-in cannot be tested end to end.
