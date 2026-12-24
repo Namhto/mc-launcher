@@ -7,3 +7,5 @@ publish.workspace = true
 
 [dependencies]
 mc-launcher-core.workspace = true
+serde = "1.0.230"
+serde_json = "1.0.157"

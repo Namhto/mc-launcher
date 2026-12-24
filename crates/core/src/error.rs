@@ -1,0 +1,70 @@
+//! The one error type of the core.
+
+use serde::Serialize;
+use specta::Type;
+
+/// What kind of failure it is. The UI decides by this what to offer, never by the wording.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ErrorCode {
+    /// The caller asked for something that makes no sense, such as an empty name.
+    InvalidInput,
+}
+
+/// Why something did not work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename = "CoreError")] // JavaScript has an `Error` of its own.
+pub struct Error {
+    pub code: ErrorCode,
+    /// One sentence for the player.
+    pub message: String,
+    /// What a developer needs to know. It is for the log, and not part of the answer to the UI.
+    #[serde(skip)]
+    pub detail: String,
+}
+
+impl Error {
+    pub fn new(code: ErrorCode, message: impl Into<String>, detail: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            detail: detail.into(),
+        }
+    }
+}
+
+/// The text for the log: all three parts.
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:?}: {} ({})", self.code, self.message, self.detail)
+    }
+}
+
+impl std::error::Error for Error {}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn error() -> Error {
+        Error::new(ErrorCode::InvalidInput, "Type a name.", "name was \"\"")
+    }
+
+    #[test]
+    fn the_ui_gets_the_code_and_the_sentence_but_not_the_detail() {
+        assert_eq!(
+            serde_json::to_value(error()).unwrap(),
+            serde_json::json!({ "code": "invalidInput", "message": "Type a name." })
+        );
+    }
+
+    #[test]
+    fn the_log_gets_all_three_parts() {
+        assert_eq!(
+            error().to_string(),
+            "InvalidInput: Type a name. (name was \"\")"
+        );
+    }
+}

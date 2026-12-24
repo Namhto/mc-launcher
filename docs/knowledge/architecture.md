@@ -65,9 +65,18 @@ One Cargo workspace at the repository root, and one npm project beside it.
 |---|---|---|
 | `crates/core` | The core, the library `mc-launcher-core` | No UI code and no dependency on Tauri. The modules below are built here. |
 | `crates/cli` | The command-line test binary `mc-launcher-cli` | Calls the core with no window, for tests and the Core scenarios of the gold set. Not part of the installed app. |
-| `src-tauri` | The app `mc-launcher` | Opens the window and connects the UI to the core. Holds the Tauri settings, the content security policy and the icons. No launcher logic. |
-| `src` | The React and TypeScript UI | Vite builds it into `dist/`, which goes into the executable. Component tests sit beside the code as `*.test.tsx` and run in Vitest. |
+| `src-tauri` | The app `mc-launcher` | Opens the window and connects the UI to the core. Holds the Tauri settings, the content security policy and the icons. `src/bridge.rs` lists every command the UI may call, `capabilities/` what it may use of Tauri itself. No launcher logic. |
+| `src` | The React and TypeScript UI | Vite builds it into `dist/`, which goes into the executable. Component tests sit beside the code as `*.test.tsx` and run in Vitest. `src/core/` is the UI's side of the bridge. |
 | `e2e` | The end-to-end harness and the automated gold scenarios | Start the built app and drive its window. How it works is in `docs/process/e2e-gold-set.md`. |
+
+### The bridge between the UI and the core
+
+- **Commands.** A function in `src-tauri/src/bridge.rs` hands its arguments to the core and gives back the answer. The UI calls it as `commands.appInfo()`. A command that can fail gives `{ status: "ok", data }` or `{ status: "error", error }`, so the UI has to look at both.
+- **Errors.** The core has one error type: a code the UI decides by, one sentence for the player, and a detail. The answer to the UI leaves the detail out; it is in the line that `Core::answer` adds to the launcher log. Log lines reach the UI as events, so a detail holds no secret, and the token filter of E1-7 sits where every event leaves the core (`Core::send`), not only before the file. A failure that is no answer of the core, such as an unknown command, is a mistake in the program and is thrown.
+- **Events.** The core knows nothing of Tauri. Whoever creates it says where its events go: the app sends them to the UI, a test collects them. There is one stream with the types `progress`, `state` and `log`; the UI subscribes with `onCoreEvent("log", handler)`. Nothing is kept for a late subscriber, so a screen subscribes, waits for `ready`, and then asks for the present state. An event sent before `ready` can be missed.
+- **Types.** `src/core/bindings.ts` is generated from the Rust definitions by tauri-specta and is never edited. `npm run bindings` writes it anew, and so does every test run; the test fails when that changed the file. tauri-specta and specta are release candidates, so their versions are pinned exactly.
+- **Script errors of the UI** that nothing handles are sent to the launcher log by themselves (`src/core/problems.ts`), errors in an event handler included. The core takes 20 of them a minute, so that a screen that fails on every log line cannot fill the log with its own reports.
+- **Permissions.** The page may call the listed commands and listen to events. It may not send events or use anything else of Tauri; a screen that needs more adds it in `src-tauri/capabilities/main.json`, and the security reviewer looks at it.
 
 The version number is written once, in the root `Cargo.toml`. The Microsoft client ID is build configuration, in `.cargo/config.toml`; it is public, and there is no client secret. TypeScript stays on 6.0 until typescript-eslint supports 7.
 
@@ -121,7 +130,7 @@ The Windows installer is NSIS only and installs per user. On a computer without 
 - A modpack file is treated as untrusted: paths that leave the instance folder are refused, downloads are limited to the hosts Modrinth allows, and every file must match both of its hashes.
 - Java options can start other programs. The launcher checks the Java options of an imported preset, and of an instance imported from another launcher. Options that only tune Java are on at once. An option that can load or run other code (for example `-javaagent`, `-agentpath`, `-agentlib`, `-Xbootclasspath`, `-XX:OnError`, `-XX:OnOutOfMemoryError`, or an `@file` of further options) is named with a warning and stays off until the player turns it on. The exact list is fixed when story E17-2 is built. A pack file carries no Java options.
 - Other launchers' folders are only read during the first-run import. Their account and sign-in files are never opened.
-- The web view loads no remote content, and the UI can call only the listed core commands.
+- The web view loads no remote content, and the UI can call only the listed core commands and listen to the core's events (`src-tauri/src/bridge.rs`, `src-tauri/capabilities/main.json`).
 - The web view is not sealed against other programs of the same user: WebView2 opens a debugging port, on this computer only, in any build when the environment it starts with asks for one, and the end-to-end scenarios rely on that. Such a program can call what the UI can call, so no command may hand the UI a token or another secret. Whether released builds keep honouring that variable is decided before the sign-in stories.
 - No game file is redistributed. Everything is downloaded from Mojang when an instance is installed, for an account that owns the game. A released launcher has no way to play without a licence; the demo launch of story E6-5 exists in development builds only.
 - The app shows "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft." and does not use Minecraft as its main name.

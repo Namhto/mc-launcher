@@ -4,7 +4,7 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import tseslint from "typescript-eslint";
 
 export default defineConfig([
-  globalIgnores(["dist/", "target/", "builds/", "docs/", "src-tauri/"]),
+  globalIgnores(["dist/", "target/", "builds/", "docs/", "src-tauri/", "src/core/bindings.ts"]),
   js.configs.recommended,
   {
     files: ["**/*.{ts,tsx}"],
