@@ -44,7 +44,7 @@ How to run them:
 - The reviewers run on Fable, whatever model the session itself uses (user decision, 24 Dec 2026): the `model` line in each file of `.claude/agents/` says so. The review is the last look before `main`, so it keeps the strongest model even when the implementation runs on a cheaper one.
 - Start them after the pull request is open and the check passes. They can run at the same time.
 - Tell a reviewer only the branch name and the story id (or "chore"; for a fix, the branch and the pull request number, since a fix has no card). Do not tell it why the change is right or what to conclude. It reads the card and the code itself.
-- Post each report on the pull request as a comment (`gh pr comment`), verdict first, so the trail stays with the change.
+- Post each report on the pull request as a comment (`gh pr comment`), verdict first, so the trail stays with the change. The comments are public: take out home paths, scratch folders and anything private before posting.
 - A `blocker`, a QA `FAIL`, or a security finding of high or medium severity is fixed before the merge. The reviewer who found it runs again on the fixed branch.
 - A `should fix` is fixed now, or the pull request says why not.
 - A second look is short: the reviewer looks at what the new commits changed and gives its verdict on the new head. Every reviewer that applies must have passed the final head, so wait for all reports of a round, fix everything in one commit, and ask them all once more.
@@ -103,7 +103,7 @@ A milestone is complete when every one of its stories is in Done. `perl tools/tr
 4. **Fix.** A failed scenario is a defect: fix it through a `fix/` pull request, add what the gold set was missing, and run the set again. A milestone is not closed on a failing gold set.
 5. **Build.** `bash tools/milestone-build.sh M1` builds the native executable and the installer and prints their full paths and SHA-256 sums. The files land in `builds/`, which is not kept in git. Then whoever closes the milestone runs against that executable the gold scenarios that need no development switch, G0-1 first, so that the file handed to the user is known to start. Until the harness can be pointed at an executable (story E1-8), that means starting it by hand and seeing the window.
 6. **Tag.** `git tag -a m1 -m "M1 Play vanilla" && git push origin m1`, so the build can be traced to its commit.
-7. **Record.** Add the run to "Run history" in `e2e-gold-set.md` (through a `chore/` pull request) and put a comment on the milestone card: `perl tools/trello-backlog.pl note M1 "<commit, gold set result, where the build is>"`.
+7. **Record.** Add the run to "Run history" in `e2e-gold-set.md` and bring "Where the project stands" in `README.md` up to date (through a `chore/` pull request) and put a comment on the milestone card: `perl tools/trello-backlog.pl note M1 "<commit, gold set result, where the build is>"`.
 8. **Tell the user.** In the message that ends the turn, and with a push notification when that tool is available: the milestone, the full path of the installer and the executable, what is new since the last milestone, the gold set result, and the manual scenarios the user should try themselves (anything that needs a real Microsoft account, or a judgement by eye).
 9. **Wait for nothing.** The next milestone starts right away. What the user reports from their test becomes `fix/` work or new stories, by their decision.
 
@@ -115,7 +115,7 @@ A milestone is complete when every one of its stories is in Done. `perl tools/tr
 |---|---|
 | Squash merges only, branches deleted on merge, commit text taken from the pull request | The GitHub repository settings (merge commits and rebase merges are switched off) |
 | No commit on `main`, branch names | `.githooks/pre-commit` |
-| No push to `main`, the check before every push | `.githooks/pre-push` |
+| No push to `main`, the check before every push | `.githooks/pre-push`, and for `main` also the GitHub ruleset |
 | Format, lint, unit tests, tests come with the code. Also: the scripts and hooks parse, the settings file is valid, every reviewer file has a name, a description and the line `model: fable`, and the documents hold no em dash (the house style of this repository's documents) | `tools/check.sh` |
 | The user hears of a size L story before it begins | `start` in `tools/trello-backlog.pl` refuses it until `--user-told` is added, and `status` marks it |
 | The hooks are active in a clone | `git config core.hooksPath .githooks`, which the session-start hook in `.claude/settings.json` sets each time |
@@ -123,7 +123,9 @@ A milestone is complete when every one of its stories is in Done. `perl tools/tr
 
 The hooks, the session-start commands in `.claude/settings.json` and the scripts in `tools/` are files of the branch that is checked out, and they run on this computer; the Trello script reads the credentials. All branches here are the owner's own. The check also runs the branch's own build and test scripts. Before checking out a branch that came from someone else, read what it changes there without checking it out: `git diff main...<branch> -- .githooks .claude tools CLAUDE.md package.json`, and its build scripts once the project exists.
 
-GitHub does not offer branch protection for a private repository on the free plan, so nothing on the server stops a direct push to `main`. The local hook does. If the repository becomes public or the plan changes, add a ruleset that requires a pull request and a linear history.
+The repository is public since 24 Dec 2026. A GitHub ruleset on `main` refuses direct pushes, force pushes and deletion: a change needs a pull request, merged by squash. The local hook stops the same thing earlier.
+
+Since then everyone can read the code, the documents, the pull requests and their comments. Nothing private goes into them: no token, no personal detail beyond the contact address in the README, no full home path in a review report.
 
 ## Not now
 

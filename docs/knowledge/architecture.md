@@ -121,7 +121,7 @@ The Windows installer is NSIS only and installs per user. On a computer without 
 - Java options can start other programs. The launcher checks the Java options of an imported preset, and of an instance imported from another launcher. Options that only tune Java are on at once. An option that can load or run other code (for example `-javaagent`, `-agentpath`, `-agentlib`, `-Xbootclasspath`, `-XX:OnError`, `-XX:OnOutOfMemoryError`, or an `@file` of further options) is named with a warning and stays off until the player turns it on. The exact list is fixed when story E17-2 is built. A pack file carries no Java options.
 - Other launchers' folders are only read during the first-run import. Their account and sign-in files are never opened.
 - The web view loads no remote content, and the UI can call only the listed core commands.
-- No game file is redistributed. Everything is downloaded from Mojang when an instance is installed, for an account that owns the game. There is no way to play without a licence.
+- No game file is redistributed. Everything is downloaded from Mojang when an instance is installed, for an account that owns the game. A released launcher has no way to play without a licence; the demo launch of story E6-5 exists in development builds only.
 - The app shows "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft." and does not use Minecraft as its main name.
 - No telemetry by default. Logs and crash reports stay on the computer.
 

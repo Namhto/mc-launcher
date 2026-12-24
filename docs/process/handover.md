@@ -6,7 +6,8 @@ Written on 24 Dec 2026 by the session that planned the launcher and set up the p
 
 ## Where things stand
 
-- `main` holds the design knowledge and the process (reviewers, hooks, scripts, gold set). There is no application code.
+- `main` holds the design knowledge and the process (reviewers, hooks, scripts, gold set). E1-1 added the first application code.
+- The repository is public since 24 Dec 2026, and a GitHub ruleset guards `main` besides the git hooks.
 - The board has 148 stories in 25 epics and 7 milestones. Nothing is in progress. The nine stories of M0 are in Ready. Criterion 1 of E1-1 is already ticked (the stack is confirmed and written down).
 - All 148 stories were read again on 24 Dec 2026 against the design decisions and the process. The board's own check passes, no story depends on a later one, and no contradiction was found. Nothing blocks the start.
 - Installed and tried: Rust stable with the MSVC target, Node.js LTS with npm, the Visual Studio C++ build tools, WebView2 (version 159 on that day). Not installed: Java (the launcher fetches its own runtimes), Python, and the WebDriver tools the end-to-end harness needs (`tauri-driver`, and an Edge WebDriver that matches the installed WebView2).
@@ -33,7 +34,6 @@ Written on 24 Dec 2026 by the session that planned the launcher and set up the p
 - The `qa` and `ux-reviewer` subagents have never run. `code-reviewer` and `security-reviewer` have, on the pull requests that set up the process.
 - No story has gone through the flow yet. The first one will show what is missing; fix the process documents in the same pull request when it does.
 - None of the gold scenarios is automated.
-- GitHub gives no branch protection to this repository on its plan. The git hooks on this computer are the only guard on `main`.
 
 ## Good to know on day one
 
