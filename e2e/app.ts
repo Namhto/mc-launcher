@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -13,6 +13,9 @@ const SETTLE_TIME = 1_000;
 /** Playwright keeps the latest 200 errors and console messages of a page, and drops 20 at a time. */
 const KEPT_MESSAGES = 180;
 
+const FOLDER_PREFIX = "mc-launcher-e2e-";
+const DAY = 24 * 60 * 60 * 1000;
+
 /** What `endApps` cleans up. Filled as soon as there is something to clean up. */
 const cleanups: (() => Promise<void>)[] = [];
 
@@ -25,8 +28,14 @@ export interface App {
   page: Page;
   /** Where the web view listens for a debugger. */
   debuggingAddress: string;
+  /** The data folder of this app alone. */
+  dataFolder: string;
   /** The title of the visible window, or an empty string when there is none. */
   windowTitle(): Promise<string>;
+  isMinimized(): Promise<boolean>;
+  minimize(): void;
+  /** Starts the app a second time, as a double click would, and gives its exit code when it ends. */
+  startAgain(): Promise<number>;
   /**
    * Ends a scenario: waits a moment for late errors, expects none since the start of the app, then
    * closes the window as a player does and expects the app to end without an error code.
@@ -35,19 +44,21 @@ export interface App {
 }
 
 /**
- * Starts the app with a web view profile of its own, on a desktop of its own where it cannot take the
- * user's focus, and connects to its page. WebView2 opens a
- * debugging port when this environment variable asks for one, in any build, so the scenarios can
- * run against the very executable a player gets.
+ * Starts the app with a web view profile and, unless one is given, a data folder of its own. It runs
+ * on a separate desktop, where it cannot take the user's focus. WebView2 opens a debugging port when
+ * this environment variable asks for one, in any build, so the scenarios can run against the very
+ * executable a player gets.
  */
-export async function startApp(executable: string): Promise<App> {
+export async function startApp(executable: string, givenDataFolder?: string): Promise<App> {
   const deadline = Date.now() + START_TIMEOUT;
-  const folder = await mkdtemp(path.join(tmpdir(), "mc-launcher-e2e-"));
+  const folder = await mkdtemp(path.join(tmpdir(), FOLDER_PREFIX));
   // The web view's own processes let go of the folder a moment after the app has ended.
   cleanups.push(() => rm(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
 
+  const dataFolder = givenDataFolder ?? path.join(folder, "data");
   const program = startHidden(executable, {
     ...process.env,
+    MC_LAUNCHER_DATA: dataFolder,
     WEBVIEW2_USER_DATA_FOLDER: folder,
     // Port 0 lets the system pick a free one. The web view writes it to a file in its profile.
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=0",
@@ -69,7 +80,11 @@ export async function startApp(executable: string): Promise<App> {
     helperPid: program.helperPid,
     page,
     debuggingAddress,
+    dataFolder,
     windowTitle: () => program.title(),
+    isMinimized: () => program.isMinimized(),
+    minimize: () => program.minimize(),
+    startAgain: () => program.startAgain(),
     finish: async () => {
       await sleep(SETTLE_TIME);
       const problems = await problemsOf(page);
@@ -124,6 +139,23 @@ export async function endApps() {
     await next().catch((error: unknown) => failures.push(error));
   }
   if (failures.length > 0) throw new AggregateError(failures, "The app was not cleaned up");
+}
+
+/**
+ * Removes the folders of runs that were killed and so could not clean up. Folders younger than a day
+ * may belong to a run that is still going on.
+ */
+export async function removeOldFolders(where = tmpdir(), now = Date.now()) {
+  for (const name of await readdir(where)) {
+    if (!name.startsWith(FOLDER_PREFIX)) continue;
+    const folder = path.join(where, name);
+    try {
+      const { mtimeMs } = await stat(folder);
+      if (now - mtimeMs > DAY) await rm(folder, { recursive: true, force: true });
+    } catch {
+      // In use, or another run was faster. The next run tries again.
+    }
+  }
 }
 
 async function readPort(file: string) {

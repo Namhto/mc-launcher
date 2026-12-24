@@ -9,6 +9,7 @@
 pub mod auth;
 pub mod error;
 pub mod event;
+pub mod store;
 mod throttle;
 
 use std::sync::{Mutex, PoisonError};
@@ -19,6 +20,7 @@ use specta::Type;
 
 use error::{Error, ErrorCode, Result};
 use event::{Event, LogLevel, LogLine};
+use store::DataFolder;
 use throttle::{Pass, Throttle};
 
 /// What the launcher says about itself.
@@ -43,18 +45,24 @@ const LONGEST_REPORT: usize = 4000;
 /// otherwise fill the log with reports of its own reports.
 const REPORTS_PER_MINUTE: u32 = 20;
 
-/// The running core. Whoever creates it says where its events go.
+/// The running core. Whoever creates it opens the data folder and says where the events go.
 pub struct Core {
+    data: DataFolder,
     events: Box<dyn Fn(Event) + Send + Sync>,
     reports: Mutex<Throttle>,
 }
 
 impl Core {
-    pub fn new(events: impl Fn(Event) + Send + Sync + 'static) -> Self {
+    pub fn new(data: DataFolder, events: impl Fn(Event) + Send + Sync + 'static) -> Self {
         Self {
+            data,
             events: Box::new(events),
             reports: Mutex::new(Throttle::new(REPORTS_PER_MINUTE, Duration::from_secs(60))),
         }
+    }
+
+    pub fn data(&self) -> &DataFolder {
+        &self.data
     }
 
     /// Tells the listener what happened. It must not take long: it runs in the caller's thread.
@@ -121,7 +129,13 @@ mod tests {
 
     fn core() -> (Core, mpsc::Receiver<Event>) {
         let (sender, events) = mpsc::channel();
-        (Core::new(move |event| sender.send(event).unwrap()), events)
+        let folder = tempfile::tempdir().unwrap();
+        let data = DataFolder::open(folder.path()).unwrap();
+        let core = Core::new(data, move |event| {
+            let _keep = &folder;
+            sender.send(event).unwrap();
+        });
+        (core, events)
     }
 
     fn error_line(text: impl Into<String>) -> Event {

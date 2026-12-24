@@ -9,6 +9,14 @@ use specta::Type;
 pub enum ErrorCode {
     /// The caller asked for something that makes no sense, such as an empty name.
     InvalidInput,
+    /// Another launcher uses the data folder.
+    AlreadyRunning,
+    /// The disk or the folder does not let the launcher read or write.
+    Storage,
+    /// A file is there, but its content makes no sense.
+    DamagedFile,
+    /// A file was written by a newer version of the launcher.
+    NewerFile,
 }
 
 /// Why something did not work.
@@ -16,7 +24,7 @@ pub enum ErrorCode {
 #[serde(rename = "CoreError")] // JavaScript has an `Error` of its own.
 pub struct Error {
     pub code: ErrorCode,
-    /// One sentence for the player.
+    /// For the player: what is wrong in one sentence, and what to do about it if there is something.
     pub message: String,
     /// What a developer needs to know. It is for the log, and not part of the answer to the UI.
     #[serde(skip)]

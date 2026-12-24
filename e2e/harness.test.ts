@@ -90,4 +90,6 @@ test("no app is left when the test run is killed", async () => {
   process.kill(app.helperPid);
 
   await expect.poll(runs, { timeout: 5_000 }).toBe(false);
+  // A question to an app that is gone fails at once instead of waiting for the end of the test.
+  await expect(app.windowTitle()).rejects.toThrow();
 });

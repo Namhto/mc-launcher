@@ -2,17 +2,22 @@
 //! of the installed app.
 //!
 //! `info` prints the name and the version. Every other command goes through the running core the
-//! way a command of the UI does, and prints a line of JSON for each event and then one for the
-//! answer. The exit code is 0 for a result, 1 for an error of the core and 2 for a wrong call.
+//! way a command of the UI does, on the data folder it is given, and prints a line of JSON for each
+//! event and then one for the answer. The exit code is 0 for a result, 1 for an error of the core
+//! and 2 for a wrong call.
 
+use std::path::Path;
 use std::process::ExitCode;
 
 use mc_launcher_core::Core;
 use mc_launcher_core::error::Result;
-use serde::Serialize;
+use mc_launcher_core::store::{self, DataFolder, Document};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-const USAGE: &str = "usage: mc-launcher-cli info | report <text>";
+const USAGE: &str = "usage: mc-launcher-cli info
+       mc-launcher-cli <data folder> report <text>
+       mc-launcher-cli <data folder> rewrite    writes trial.json over and over until it is killed";
 
 fn main() -> ExitCode {
     // `args_os`, because `args` panics on an argument that is not valid Unicode.
@@ -25,23 +30,28 @@ fn main() -> ExitCode {
             println!("{} {}", info.name, info.version);
             ExitCode::SUCCESS
         }
-        Some(["report", text]) => {
-            let core = Core::new(|event| print("event", event));
-            print_answer(core.answer("report_problem", core.report_problem(text)))
-        }
-        _ => {
-            eprintln!("{USAGE}");
-            ExitCode::from(2)
-        }
+        Some([folder, "report", text]) => with_core(folder, |core| {
+            core.answer("report_problem", core.report_problem(text))
+        }),
+        Some([folder, "rewrite"]) => with_core(folder, |core| -> Result<()> {
+            rewrite(&core.data().root().join("trial.json"))
+        }),
+        _ => wrong_call(),
     }
 }
 
-fn print(kind: &str, content: impl Serialize) {
-    let content: Value = serde_json::to_value(content).expect("the core's types fit into JSON");
-    println!("{}", json!({ kind: content }));
+fn wrong_call() -> ExitCode {
+    eprintln!("{USAGE}");
+    ExitCode::from(2)
 }
 
-fn print_answer(answer: Result<impl Serialize>) -> ExitCode {
+fn with_core<T: Serialize>(folder: &str, command: impl FnOnce(&Core) -> Result<T>) -> ExitCode {
+    // Only an empty name has no path.
+    let Ok(folder) = std::path::absolute(folder) else {
+        return wrong_call();
+    };
+    let answer = DataFolder::open(folder)
+        .and_then(|data| command(&Core::new(data, |event| print("event", event))));
     match answer {
         Ok(result) => {
             print("result", result);
@@ -52,4 +62,31 @@ fn print_answer(answer: Result<impl Serialize>) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn print(kind: &str, content: impl Serialize) {
+    let content: Value = serde_json::to_value(content).expect("the core's types fit into JSON");
+    println!("{}", json!({ kind: content }));
+}
+
+/// A file whose two parts fit together only when both come from the same write.
+#[derive(Serialize, Deserialize)]
+struct Trial {
+    round: usize,
+    rounds: Vec<usize>,
+}
+
+impl Document for Trial {
+    const SCHEMA: u32 = 1;
+}
+
+fn rewrite(path: &Path) -> Result<()> {
+    let first = store::read::<Trial>(path)?.map_or(0, |trial| trial.round + 1);
+    print("event", json!({ "from": first }));
+    for round in first.. {
+        // Large enough for a write to take several steps.
+        let rounds = vec![round; 20_000];
+        store::write(path, &Trial { round, rounds })?;
+    }
+    Ok(())
 }

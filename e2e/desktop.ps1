@@ -4,6 +4,9 @@
 # e2e/app.ts talks to it over standard input and output, one line at a time:
 #   out  started <process id>     the program runs
 #   in   title                    out  title <title of the visible window, or nothing>
+#   in   state                    out  state <minimized or normal>, of the visible window
+#   in   minimize                 minimizes the window
+#   in   again                    starts the program a second time;  out  again <exit code> when that one ends
 #   in   close                    asks the window to close, as its close button does
 #   out  exit <code>              the program has ended
 # When standard input ends, or this script is killed, Windows ends the program with all it started.
@@ -43,6 +46,8 @@ public static class HiddenDesktop
     [DllImport("user32.dll", SetLastError = true)] static extern bool SetThreadDesktop(IntPtr desktop);
     [DllImport("user32.dll")] static extern bool EnumDesktopWindows(IntPtr desktop, WindowCallback callback, IntPtr data);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr window, StringBuilder text, int size);
     [DllImport("user32.dll", SetLastError = true)] static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
@@ -59,7 +64,7 @@ public static class HiddenDesktop
     [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
     [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr process, out uint code);
 
-    const int ExtendedLimits = 9;
+    const int ExtendedLimits = 9, Minimize = 6;
     const uint GenericAll = 0x10000000, CreateNoWindow = 0x08000000, CreateSuspended = 0x4, KillOnJobClose = 0x2000, CloseMessage = 0x0010, Infinite = 0xFFFFFFFF;
 
     static IntPtr desktop;
@@ -87,6 +92,27 @@ public static class HiddenDesktop
         var limits = new JobLimits { flags = KillOnJobClose };
         if (job == IntPtr.Zero || !SetInformationJobObject(job, ExtendedLimits, ref limits, Marshal.SizeOf(limits))) throw new Win32Exception();
 
+        ProcessInfo info = Launch(executable, name, job);
+        processId = info.processId;
+        Console.WriteLine("started " + processId);
+
+        Thread watcher = Watch(info.process, "exit");
+
+        for (string line = Console.ReadLine(); line != null; line = Console.ReadLine())
+        {
+            if (line == "title") Console.WriteLine("title " + Title());
+            if (line == "state") Console.WriteLine("state " + (Minimized() ? "minimized" : "normal"));
+            if (line == "minimize") EachWindow((window, title) => ShowWindow(window, Minimize));
+            if (line == "again") Watch(Launch(executable, name, job).process, "again");
+            if (line == "close") EachWindow((window, title) => PostMessageW(window, CloseMessage, IntPtr.Zero, IntPtr.Zero));
+        }
+
+        TerminateJobObject(job, 1);
+        watcher.Join(10000);
+    }
+
+    static ProcessInfo Launch(string executable, string name, IntPtr job)
+    {
         var startup = new StartupInfo { desktop = name };
         startup.cb = Marshal.SizeOf(startup);
         ProcessInfo info;
@@ -99,27 +125,29 @@ public static class HiddenDesktop
             throw error;
         }
         ResumeThread(info.thread);
-        processId = info.processId;
-        Console.WriteLine("started " + processId);
+        return info;
+    }
 
+    // Writes the word and the exit code when the process ends.
+    static Thread Watch(IntPtr process, string word)
+    {
         var watcher = new Thread(() =>
         {
             uint code;
-            WaitForSingleObject(info.process, Infinite);
-            GetExitCodeProcess(info.process, out code);
-            Console.WriteLine("exit " + unchecked((int)code));
+            WaitForSingleObject(process, Infinite);
+            GetExitCodeProcess(process, out code);
+            Console.WriteLine(word + " " + unchecked((int)code));
         });
         watcher.IsBackground = true;
         watcher.Start();
+        return watcher;
+    }
 
-        for (string line = Console.ReadLine(); line != null; line = Console.ReadLine())
-        {
-            if (line == "title") Console.WriteLine("title " + Title());
-            if (line == "close") EachWindow((window, title) => PostMessageW(window, CloseMessage, IntPtr.Zero, IntPtr.Zero));
-        }
-
-        TerminateJobObject(job, 1);
-        watcher.Join(10000);
+    static bool Minimized()
+    {
+        bool minimized = false;
+        EachWindow((window, title) => { minimized = minimized || IsIconic(window); });
+        return minimized;
     }
 
     static string Title()

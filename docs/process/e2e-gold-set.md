@@ -26,9 +26,9 @@ Automated scenarios run with `bash tools/check.sh --e2e`, or with `npm run e2e` 
 
 - **The App kind** is driven with Playwright through the debugging port that WebView2 opens when an environment variable asks for it. The app needs no change and no switch for that, so a scenario can drive the very executable a player gets. The earlier plan, `tauri-driver` with the Edge driver, was dropped in E1-8: the Edge driver has to match the installed WebView2, which updates itself. The harness runs on Windows only; macOS and Linux (E25-3) need another way in.
 - **Which executable.** Without more, the harness makes a test build of the code as it is (`target/e2e/debug/mc-launcher.exe`, with the UI inside, in a build folder of its own so that an open `npm run tauri dev` is not in the way). One run at a time uses the test build: a second one cannot replace the executable while the first has it open. `MC_LAUNCHER_E2E_EXE=<path>` points it at a given executable instead; `tools/milestone-build.sh` does that with the file the user gets.
-- **Every run is on its own.** The app starts with a new web view profile in a temporary folder, on a free port. A fresh data folder per scenario comes with E1-3, and a local test server with recorded answers, in place of the outside services, with E1-4.
-- **It never disturbs the user** (user decision, 24 Dec 2026). The app runs on a Windows desktop of its own (`e2e/desktop.ps1`): its window is real, but it is not shown, takes no focus and gets nothing the user types. Whatever the app starts, later also the game, is on that desktop too, and all of it is ended with the test run, even when the run is killed.
-- **What it watches.** Every script error, refused request and failed file from the start of the app until a second after the last step of the scenario, including what happened before the harness attached. `e2e/harness.test.ts` breaks the page on purpose to prove that such a problem fails a scenario. `e2e/bridge.test.ts` checks in the real app that the page reaches the core and gets its events, and nothing it may not have.
+- **Every run is on its own.** The app starts with a new data folder and a new web view profile in a temporary folder, on a free port. The user's own data folder is never touched. The temporary folder is removed at the end; that of a killed run goes with the first run a day later. A local test server with recorded answers, in place of the outside services, comes with E1-4.
+- **It never disturbs the user** (user decision, 24 Dec 2026). The app runs on a Windows desktop of its own (`e2e/desktop.ps1`): its window is real, but it is not shown, takes no focus and gets nothing the user types. Whatever the app starts, later also the game, is on that desktop too, and all of it is ended with the test run, even when the run is killed. Windows shares the clipboard between desktops, so a scenario neither writes nor reads it. It shares the sound as well, so a scenario opens no message window of Windows.
+- **What it watches.** Every script error, refused request and failed file from the start of the app until a second after the last step of the scenario, including what happened before the harness attached. A page with 180 or more messages on its console fails as well, because early ones may be lost by then. `e2e/harness.test.ts` breaks the page on purpose to prove that such a problem fails a scenario. `e2e/bridge.test.ts` checks in the real app that the page reaches the core and gets its events, and nothing it may not have.
 
 Real sign-in is never automated: tokens exist only in memory and the OS credential store, so a test cannot hold one. The development demo launch of story E6-5 lets the automated scenarios start the game without an account.
 
@@ -38,7 +38,7 @@ A switch exists in test builds only. A scenario that needs one runs against the 
 
 | Mark | Scenarios |
 |---|---|
-| Needs no switch, runs against the user's executable as well | G0-1 |
+| Needs no switch, runs against the user's executable as well | G0-1, G0-7, G0-8 |
 | Needs the demo launch (E6-5), because it starts the game without an account | G1-3, G1-5, G1-6, G2-1, G2-6, G3-6, G4-6, G4-7, G4-8, G5-2 |
 | Needs a way past the sign-in screen or to the local test server, to be settled by its story | G2-5, G4-3, G5-4, G5-5, G6-2 |
 | Drives the command-line binary, which is not part of the installed app | every scenario of the kind Core, and G1-2, G1-8, G2-2, G2-3 |
@@ -51,11 +51,14 @@ State of a scenario: **planned** (written here, not automated), **automated**, o
 | Id | Scenario | Passes when | Kind | State |
 |---|---|---|---|---|
 | G0-1 | The app starts | The built app opens its window, titled "MC Launcher", and the UI has loaded in it: the page holds the main area named "MC Launcher". The web view reports no script error and no content security policy violation from the start until a second after the last step. Closing the window ends the app with exit code 0. Once the shell exists (story E1-6): the shell and its navigation are shown. Once the launcher log exists (story E1-7): it has no error. | App | automated |
-| G0-2 | The core answers without the UI | `mc-launcher-cli report "it broke"` sends the command to the core and prints the event with the log line, then the typed answer, and exits with 0. With an empty text it prints the error with its code and its sentence and exits with 1, and the log line holds the detail. | Core | automated |
+| G0-2 | The core answers without the UI | `mc-launcher-cli <data folder> report "it broke"` sends the command to the core and prints the event with the log line, then the typed answer, and exits with 0. With an empty text it prints the error with its code and its sentence and exits with 1, and the log line holds the detail. | Core | automated |
 | G0-3 | A download is verified | A file with the right hash is stored. A file with a wrong hash is refused and nothing is left in its place. An interrupted download is finished on a second try. | Core | planned |
 | G0-4 | A task shows progress and can be cancelled | A long task reports progress, and cancelling it leaves no partial file behind. | Core | planned |
-| G0-5 | A file survives a stop in mid-write | The process is killed while a settings file is written; on the next start the file has its old or its new content, never a broken one. | Core | planned |
+| G0-5 | A file survives a stop in mid-write | The process is killed 25 times while a JSON file of the store is written. After each kill, and whenever the file is read in between, it has its old or its new content, never a broken one, and the next process goes on from it. | Core | automated |
 | G0-6 | No secret reaches the log | After a run in which a marked secret passes through the core, the launcher log and the diagnostics do not contain it. | Core | planned |
+| G0-7 | A second start shows the first window | With the window of the app minimized, the app is started again on the same data folder. The second process ends with exit code 0 and the window of the first is back. | App | automated |
+| G0-8 | The first run makes the data folder | The app is started on a data folder that does not exist. The folder then holds the folders that `data-model.md` lists for the first run, and no JSON file. After the app is closed and started again, a file put into `instances` in between is still there. | App | automated |
+| G0-9 | A problem at the start is said | With `MC_LAUNCHER_DATA` naming a file instead of a folder, the launcher shows a message window of Windows that says what is wrong, and ends when it is closed. Not automated, because the sound of that window is heard from the hidden desktop as well. | User | manual |
 
 ## M1 Play vanilla
 

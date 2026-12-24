@@ -4,9 +4,30 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
+mod start;
+mod system;
 
-fn main() {
-    bridge::connect(tauri::Builder::default())
-        .run(tauri::generate_context!())
-        .expect("the app could not start");
+use std::process::ExitCode;
+
+use start::Start;
+
+fn main() -> ExitCode {
+    let context = tauri::generate_context!();
+    let given = std::env::var_os(start::DATA_FOLDER_VARIABLE);
+    let started = start::data_folder(given, &context.config().identifier)
+        .and_then(|root| start::start(&root, start::PATIENCE, system::bring_to_front));
+    match started {
+        Ok(Start::First(data)) => {
+            bridge::connect(tauri::Builder::default(), data)
+                .run(context)
+                .expect("the app could not start");
+            ExitCode::SUCCESS
+        }
+        Ok(Start::Second) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            system::show_error(&error.message);
+            ExitCode::FAILURE
+        }
+    }
 }
