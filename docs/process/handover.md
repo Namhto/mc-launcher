@@ -33,7 +33,7 @@ Written on 24 Dec 2026 by the session that planned the launcher and set up the p
 - The `qa` and `ux-reviewer` subagents have never run. `code-reviewer` and `security-reviewer` have, on the pull requests that set up the process.
 - No story has gone through the flow yet. The first one will show what is missing; fix the process documents in the same pull request when it does.
 - None of the gold scenarios is automated.
-- GitHub gives no branch protection to this repository on its plan. The git hooks on this computer are the only guard on `main`.
+- The repository is public since 24 Dec 2026, and a GitHub ruleset guards `main` besides the git hooks.
 
 ## Good to know on day one
 

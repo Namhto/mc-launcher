@@ -115,7 +115,7 @@ A milestone is complete when every one of its stories is in Done. `perl tools/tr
 |---|---|
 | Squash merges only, branches deleted on merge, commit text taken from the pull request | The GitHub repository settings (merge commits and rebase merges are switched off) |
 | No commit on `main`, branch names | `.githooks/pre-commit` |
-| No push to `main`, the check before every push | `.githooks/pre-push` |
+| No push to `main`, the check before every push | `.githooks/pre-push`, and for `main` also the GitHub ruleset |
 | Format, lint, unit tests, tests come with the code. Also: the scripts and hooks parse, the settings file is valid, every reviewer file has a name, a description and the line `model: fable`, and the documents hold no em dash (the house style of this repository's documents) | `tools/check.sh` |
 | The user hears of a size L story before it begins | `start` in `tools/trello-backlog.pl` refuses it until `--user-told` is added, and `status` marks it |
 | The hooks are active in a clone | `git config core.hooksPath .githooks`, which the session-start hook in `.claude/settings.json` sets each time |
@@ -123,7 +123,9 @@ A milestone is complete when every one of its stories is in Done. `perl tools/tr
 
 The hooks, the session-start commands in `.claude/settings.json` and the scripts in `tools/` are files of the branch that is checked out, and they run on this computer; the Trello script reads the credentials. All branches here are the owner's own. The check also runs the branch's own build and test scripts. Before checking out a branch that came from someone else, read what it changes there without checking it out: `git diff main...<branch> -- .githooks .claude tools CLAUDE.md package.json`, and its build scripts once the project exists.
 
-GitHub does not offer branch protection for a private repository on the free plan, so nothing on the server stops a direct push to `main`. The local hook does. If the repository becomes public or the plan changes, add a ruleset that requires a pull request and a linear history.
+The repository is public since 24 Dec 2026. A GitHub ruleset on `main` refuses direct pushes, force pushes and deletion: a change needs a pull request, merged by squash. The local hook stops the same thing earlier.
+
+Since then everyone can read the code, the documents, the pull requests and their comments. Nothing private goes into them: no token, no personal address, no full home path in a review report.
 
 ## Not now
 
