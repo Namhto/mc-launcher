@@ -1,35 +1,38 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import type { TestProject } from "vitest/node";
-
-declare module "vitest" {
-  interface ProvidedContext {
-    /** Full path of the app under test. */
-    executable: string;
-  }
-}
 
 const repository = path.resolve(import.meta.dirname, "..");
 
 /**
- * Decides which executable the scenarios run against: the one MC_LAUNCHER_E2E_EXE names, for
- * example a milestone build, or else a test build of the code as it is now.
+ * The executable the scenarios run against: the given one, for example a milestone build, or else
+ * the one that `build` makes. A relative path starts at the repository.
  */
-export default function setup(project: TestProject) {
-  if (process.platform !== "win32") {
-    throw new Error("The end-to-end harness drives WebView2, so it runs on Windows only.");
-  }
-  const given = process.env.MC_LAUNCHER_E2E_EXE;
-  const executable = given ? path.resolve(repository, given) : buildTestApp();
+export function chooseExecutable(given: string | undefined, build: () => string) {
+  const executable = given ? path.resolve(repository, given) : build();
   if (!existsSync(executable)) throw new Error(`There is no executable at ${executable}`);
-  console.log(`Scenarios run against ${executable}`);
-  project.provide("executable", executable);
+  return executable;
 }
 
-function buildTestApp() {
+/**
+ * Builds the code as it is now, with the UI inside. The build has a folder of its own, so that an
+ * app opened with `npm run tauri dev` is not in the way.
+ */
+export function buildTestApp() {
+  const target = path.join(repository, "target", "e2e");
   const tauri = path.join(repository, "node_modules/@tauri-apps/cli/tauri.js");
-  const args = [tauri, "build", "--debug", "--no-bundle", "--", "--locked"];
-  execFileSync(process.execPath, args, { cwd: repository, stdio: "inherit" });
-  return path.join(repository, "target/debug/mc-launcher.exe");
+  try {
+    execFileSync(
+      process.execPath,
+      [tauri, "build", "--debug", "--no-bundle", "--", "--locked"],
+      { cwd: repository, stdio: "inherit", env: { ...process.env, CARGO_TARGET_DIR: target } },
+    );
+  } catch (cause) {
+    throw new Error(
+      "The test build failed, see above. When it could not replace mc-launcher.exe, another run " +
+        "of the scenarios still has it open: one run at a time uses the test build.",
+      { cause },
+    );
+  }
+  return path.join(target, "debug", "mc-launcher.exe");
 }

@@ -7,20 +7,27 @@ import { promisify } from "node:util";
 import { type Browser, chromium, type Page } from "playwright-core";
 
 const run = promisify(execFile);
-const START_TIMEOUT = 30_000;
+/** For the whole start: the process, its web view and the first load of the page. */
+const START_TIMEOUT = 45_000;
 const CLOSE_TIMEOUT = 10_000;
+/** How long the page is watched after the last step of a scenario, for errors that come late. */
+const SETTLE_TIME = 1_000;
 
-/** A running app, its page, and everything the web view reported as an error. */
+/** What `endApps` cleans up. Filled as soon as there is something to clean up. */
+const cleanups: (() => Promise<void>)[] = [];
+
+/** A running app and its page. It is ended after the scenario, whatever happens in between. */
 export interface App {
   page: Page;
-  /** Script errors, console errors (a policy violation is one) and failed requests. */
-  problems: string[];
+  /** Where the web view listens for a debugger. */
+  debuggingAddress: string;
   /** The title of the visible window, or an empty string when there is none. */
   windowTitle(): Promise<string>;
-  /** Closes the window as a player does and gives the exit code of the app. */
-  close(): Promise<number | null>;
-  /** Ends the app if it still runs and removes its temporary folder. */
-  dispose(): Promise<void>;
+  /**
+   * Ends a scenario: waits a moment for late errors, expects none since the start of the app, then
+   * closes the window as a player does and expects the app to end without an error code.
+   */
+  finish(): Promise<void>;
 }
 
 /**
@@ -29,7 +36,11 @@ export interface App {
  * run against the very executable a player gets.
  */
 export async function startApp(executable: string): Promise<App> {
+  const deadline = Date.now() + START_TIMEOUT;
   const folder = await mkdtemp(path.join(tmpdir(), "mc-launcher-e2e-"));
+  // The web view's own processes let go of the folder a moment after the app has ended.
+  cleanups.push(() => rm(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
+
   const child = spawn(executable, [], {
     env: {
       ...process.env,
@@ -39,58 +50,76 @@ export async function startApp(executable: string): Promise<App> {
     },
     stdio: "ignore",
   });
+  cleanups.push(() => endProcess(child));
   let startError: Error | undefined;
   child.once("error", (error) => (startError = error));
-
-  let browser: Browser | undefined;
-  const dispose = async () => {
-    await browser?.close();
-    await endProcess(child);
-    // The web view's own processes let go of the folder a moment after the app has ended.
-    await rm(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  const stillRunning = () => {
+    if (startError) throw startError;
+    if (child.exitCode !== null) throw new Error(`The app ended with code ${child.exitCode}`);
   };
 
-  try {
-    const stillRunning = () => {
-      if (startError) throw startError;
-      if (child.exitCode !== null) throw new Error(`The app ended with code ${child.exitCode}`);
-    };
-    const port = await waitFor("the debugging port of the web view", stillRunning, () =>
-      readPort(path.join(folder, "EBWebView", "DevToolsActivePort")),
-    );
-    browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
-    const context = browser.contexts()[0];
-    const page = await waitFor("the page of the app", stillRunning, () =>
-      Promise.resolve(context?.pages().find((page) => page.url() !== "about:blank")),
-    );
+  const port = await waitFor("the debugging port of the web view", deadline, stillRunning, () =>
+    readPort(path.join(folder, "EBWebView", "DevToolsActivePort")),
+  );
+  const debuggingAddress = `http://127.0.0.1:${port}`;
+  const page = await connect(debuggingAddress, deadline, stillRunning);
 
-    // The page may have loaded before the listeners were there, so it is loaded once more, after the
-    // first load is over: two at once cancel each other.
-    await page.waitForLoadState("load");
-    const problems = collectProblems(page);
-    await page.reload({ waitUntil: "load" });
-
-    return {
-      page,
-      problems,
-      windowTitle: () => readWindowTitle(child),
-      close: () => closeWindow(child),
-      dispose,
-    };
-  } catch (error) {
-    await dispose();
-    throw error;
-  }
+  return {
+    page,
+    debuggingAddress,
+    windowTitle: () => readWindowTitle(child),
+    finish: async () => {
+      await sleep(SETTLE_TIME);
+      const problems = await problemsOf(page);
+      if (problems.length > 0) throw new Error(`The page has problems:\n${problems.join("\n")}`);
+      await closeWindow(child);
+    },
+  };
 }
 
-function collectProblems(page: Page) {
-  const problems: string[] = [];
-  page.on("pageerror", (error) => problems.push(`script error: ${error.message}`));
-  page.on("console", (message) => {
-    if (message.type() === "error") problems.push(`console error: ${message.text()}`);
-  });
-  page.on("requestfailed", (request) => problems.push(`failed request: ${request.url()}`));
-  return problems;
+/** Attaches to the web view and gives the page of the app once it has loaded. */
+export async function connect(
+  debuggingAddress: string,
+  deadline = Date.now() + START_TIMEOUT,
+  stillPossible: () => void = () => undefined,
+) {
+  const browser: Browser = await chromium.connectOverCDP(debuggingAddress);
+  cleanups.push(() => browser.close());
+  const page = await waitFor("the page of the app", deadline, stillPossible, () =>
+    Promise.resolve(
+      browser
+        .contexts()[0]
+        ?.pages()
+        .find((page) => page.url() !== "about:blank"),
+    ),
+  );
+  await page.waitForLoadState("load", { timeout: Math.max(1, deadline - Date.now()) });
+  return page;
+}
+
+/**
+ * Every script error and every error on the console of the page: a policy violation and a file that
+ * did not load are both reported there. The web view keeps them and hands them to whoever attaches,
+ * so what went wrong before the harness was there is in the list too.
+ */
+export async function problemsOf(page: Page) {
+  const errors = await page.pageErrors({ filter: "all" });
+  const messages = await page.consoleMessages({ filter: "all" });
+  return [
+    ...errors.map((error) => `script error: ${error.message}`),
+    ...messages
+      .filter((message) => message.type() === "error")
+      .map((message) => `console error: ${message.text()}`),
+  ];
+}
+
+/** Ends what the scenario started, last first. One cleanup that fails does not stop the others. */
+export async function endApps() {
+  const failures: unknown[] = [];
+  for (let next = cleanups.pop(); next; next = cleanups.pop()) {
+    await next().catch((error: unknown) => failures.push(error));
+  }
+  if (failures.length > 0) throw new AggregateError(failures, "The app was not cleaned up");
 }
 
 async function readPort(file: string) {
@@ -100,17 +129,17 @@ async function readPort(file: string) {
 
 async function waitFor<T>(
   what: string,
+  deadline: number,
   stillPossible: () => void,
   look: () => Promise<T | undefined>,
 ): Promise<T> {
-  const end = Date.now() + START_TIMEOUT;
-  while (Date.now() < end) {
+  while (Date.now() < deadline) {
     stillPossible();
     const found = await look();
     if (found !== undefined) return found;
     await sleep(100);
   }
-  throw new Error(`Waited ${START_TIMEOUT / 1000} seconds for ${what}`);
+  throw new Error(`The app has started, but ${what} did not appear in time`);
 }
 
 async function readWindowTitle(child: ChildProcess) {
@@ -123,7 +152,7 @@ async function readWindowTitle(child: ChildProcess) {
 async function closeWindow(child: ChildProcess) {
   await run("taskkill", ["/PID", String(child.pid)]);
   if (!(await ended(child))) throw new Error("The app still runs after its window was closed");
-  return child.exitCode;
+  if (child.exitCode !== 0) throw new Error(`The app ended with code ${child.exitCode}`);
 }
 
 async function endProcess(child: ChildProcess) {

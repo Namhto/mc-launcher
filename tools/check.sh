@@ -15,6 +15,7 @@ for d in "$HOME/.cargo/bin" "/c/Program Files/nodejs"; do [ -d "$d" ] && PATH="$
 E2E=0
 case "${1:-}" in "") ;; --e2e) E2E=1;; *) echo "unknown argument: $1. Use no argument, or --e2e."; exit 2;; esac
 fail=0
+. tools/lib.sh || exit 1
 step() { printf '\n== %s\n' "$1"; }
 bad()  { printf 'FAILED: %s\n' "$1"; fail=1; }
 
@@ -25,8 +26,9 @@ if [ -f .claude/settings.json ]; then
   perl -MJSON::PP -e 'local $/; open(my $f, "<", $ARGV[0]) or exit 1; eval { decode_json(<$f>); 1 } or exit 1' .claude/settings.json || bad ".claude/settings.json is not valid JSON"
 fi
 for f in .claude/agents/*.md; do [ -e "$f" ] || continue
-  perl -0777 -ne 'my ($fm) = /\A---\r?\n(.*?)^---\s*$/ms; my @m = defined $fm ? $fm =~ /^model:[^\n]*/mg : (); $ok = 1 if @m == 1 && $fm =~ /^name: \S/m && $fm =~ /^description: \S/m && $fm =~ /^model: fable\s*$/m; END { exit($ok ? 0 : 1) }' < "$f" || bad "agent file without name and description, or whose model line is not 'model: fable': $f"
+  reviewer_file_ok "$f" || bad "agent file without name and description, or without exactly one model line that says 'model: fable': $f"
 done
+bash tools/test.sh || bad "tools/test.sh"
 echo "tools and settings read"
 
 step "Documents"
@@ -49,8 +51,7 @@ fi
 
 step "UI: lint, types, unit tests"
 if [ ! -f package.json ]; then bad "no package.json: the UI part did not run"; else
-  # npm writes the inner lock file when it installs, so an older one means the packages do not match the lock file.
-  if [ ! -f node_modules/.package-lock.json ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then npm ci || bad "npm ci"; fi
+  if packages_outdated; then npm ci || bad "npm ci"; fi
   for s in lint typecheck test; do
     if perl -MJSON::PP -e 'local $/; open(my $f, "<", "package.json") or exit 1; exit(decode_json(<$f>)->{scripts}{$ARGV[0]} ? 0 : 1)' "$s"; then
       npm run --silent "$s" || bad "npm run $s"
