@@ -12,9 +12,9 @@ perl tools/trello-backlog.pl show E2-3 E6-7   whole stories: status, goal, depen
 perl tools/trello-backlog.pl find memory      stories whose title, goal or criteria contain the words
 perl tools/trello-backlog.pl check            the rules below; exit code 1 when one is broken
 perl tools/trello-backlog.pl milestone M1     stories done in a milestone and the ones still open
+perl tools/trello-backlog.pl status           what is in progress, in review and ready
 perl tools/trello-backlog.pl json             everything as JSON
 
-perl tools/trello-backlog.pl status           what is in progress, in review and ready
 perl tools/trello-backlog.pl start E1-2       moves the card to In progress; refused while a dependency is not Done
 perl tools/trello-backlog.pl tick E1-2 1 3    ticks acceptance criteria 1 and 3 (or: all); untick takes them back
 perl tools/trello-backlog.pl review E1-2      moves the card to In review; refused while a criterion is not ticked

@@ -41,7 +41,7 @@ use JSON::PP; use IPC::Open2; use Encode qw(encode);
 
 my $BOARD = 'PGuyKfqV';
 my @args = @ARGV; my @rest;
-while (@args) { my $x = shift @args; if ($x eq '--board') { $BOARD = shift @args; } else { push @rest, $x; } }
+while (@args) { my $x = shift @args; if ($x eq '--board') { $BOARD = shift(@args) // ''; } else { push @rest, $x; } }
 $BOARD = $1 if $BOARD =~ m{trello\.com/b/([A-Za-z0-9]+)};
 die "The board must be a Trello board id or link, letters and digits only.\n" unless $BOARD =~ /^[A-Za-z0-9]+\z/;
 my $cmd = shift(@rest) // 'summary';
@@ -59,6 +59,13 @@ unless ($KEY && $TOKEN) {
 die "No credentials: set TRELLO_KEY and TRELLO_TOKEN, or write them to ~/.trello-mc-launcher\n" unless $KEY && $TOKEN;
 
 sub cfgq { my $v = shift; $v =~ s/\\/\\\\/g; $v =~ s/"/\\"/g; $v =~ s/\n/\\n/g; $v =~ s/\r/\\r/g; $v =~ s/\t/\\t/g; return $v; }
+# Text from the board is data. Control characters, including those that steer a terminal or reverse the reading direction, are removed
+# from every string of an answer before anything else sees it. A name is one line.
+sub scrub { my ($d, $key) = @_;
+  if (ref $d eq 'HASH') { $d->{$_} = scrub($d->{$_}, $_) for keys %$d; }
+  elsif (ref $d eq 'ARRAY') { $_ = scrub($_, $key) for @$d; }
+  elsif (!ref $d && defined $d) { $d =~ s/[\x00-\x08\x0b-\x1f\x7f-\x{9f}\x{200e}\x{200f}\x{202a}-\x{202e}\x{2066}-\x{2069}\x{2028}\x{2029}]//g; $d =~ s/[\n\t]+/ /g if ($key // '') eq 'name'; }
+  return $d; }
 sub get { return call('GET', @_); }
 sub call {
   my ($method, $path, %p) = @_;
@@ -68,15 +75,15 @@ sub call {
     my $cfg = qq{url = "https://api.trello.com/1$path"\nrequest = "$method"\n} . ($method eq 'GET' ? "get\n" : '');
     $cfg .= 'data-urlencode = "' . cfgq("$_=$p{$_}") . qq{"\n} for sort keys %p;
     $cfg .= 'data-urlencode = "' . cfgq("key=$KEY") . qq{"\n} . 'data-urlencode = "' . cfgq("token=$TOKEN") . qq{"\n};
-    my $pid = open2(my $out, my $in, 'curl', '-s', '-K', '-', '-A', 'backlog-tool/0.1', '-w', '\n%{http_code}', '--stderr', '/dev/null', '--connect-timeout', ($HOOK ? 4 : 10), '--max-time', ($HOOK ? 8 : 60));
+    my $pid = open2(my $out, my $in, 'curl', '-s', '-K', '-', '-A', 'backlog-tool/0.1', '-w', '\n%{http_code}', '--stderr', '/dev/null', '--connect-timeout', ($HOOK ? 3 : 10), '--max-time', ($HOOK ? 5 : 60));   # five requests in hook mode stay under the hook's 30 seconds
     print $in encode('UTF-8', $cfg); close $in;
     my $res = do { local $/; <$out> }; close $out; waitpid($pid, 0);
     $res //= ''; my $code = $res =~ s/\n(\d{3})$// ? $1 : 0;
-    return $J->decode($res) if $code == 200;
+    return scrub($J->decode($res)) if $code == 200;
     if ($code == 429 || $code >= 500 || $code == 0) { last if $try == $tries; sleep(2 * $try); next; }
-    die "Trello answered $code to $method $path: " . substr($res, 0, 200) . "\n";
+    die "Trello answered $code to $method $path: " . clean(substr(Encode::decode('UTF-8', $res), 0, 200)) . "\n";
   }
-  die "Trello kept refusing $path\n";
+  die "No answer from Trello to $method $path." . ($method eq 'GET' ? '' : " The change may still have been made: look at the card before repeating it.") . "\n";
 }
 
 # ------------------------------------------------------------------ read the board
@@ -87,7 +94,7 @@ my %listid = reverse %listname;
 my %MOVE = (start => 'In progress', review => 'In review', done => 'Done', ready => 'Ready', backlog => 'Backlog');
 my %labelname = map { $_->{id} => $_->{name} } @{ get("/boards/$board->{id}/labels", fields => 'name', limit => 1000) };
 my $cards = get("/boards/$board->{id}/cards", fields => 'name,desc,idList,idLabels,pos,shortUrl', filter => 'open');
-sub clean { my $v = shift // ''; $v =~ s/[\x00-\x08\x0b-\x1f\x7f\x{9b}]//g; return $v; }
+sub clean { return $_[0] // ''; }   # every answer is scrubbed in call()
 for my $c (@$cards) { $c->{name} = clean($c->{name}); $c->{desc} = clean($c->{desc}); }
 my %items;
 for my $cl (@{ get("/boards/$board->{id}/checklists", fields => 'name,idCard,pos', checkItems => 'all', checkItem_fields => 'name,pos,state') }) {
@@ -227,6 +234,8 @@ elsif ($MOVE{$cmd}) {
     else { print "Every story is done.\n"; }
     my %seen; for my $id (@ids) { my $mid = $st{$id}{ms} or next; next if $seen{$mid}++; next if grep { ($_->{ms} // '') eq $mid && $_->{list} ne 'Done' } @S;
       print "Milestone $mid is complete: every story is Done. Run the milestone routine in docs/process/workflow.md now.\n"; }
+    %seen = (); for my $id (@ids) { my $mid = $st{$id}{ms} or next; next if $seen{$mid}++; my @open = grep { ($_->{ms} // '') eq $mid && $_->{list} ne 'Done' } @S; next unless @open && @open <= 2;
+      print "Milestone $mid: only ", join(' and ', map { "$_->{id} ($_->{list})" } @open), " still open. If it waits on the user, tell them: the milestone build waits for it.\n"; }
   }
 }
 elsif ($cmd eq 'tick' || $cmd eq 'untick') {

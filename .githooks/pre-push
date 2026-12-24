@@ -23,6 +23,10 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   esac
 done
 [ $need_check -eq 0 ] && exit 0
+if [ -z "$(git symbolic-ref --short -q HEAD)" ]; then
+  echo "Refused: no branch is checked out, so the check could not compare this work with main. Switch to the branch you push." >&2
+  exit 1
+fi
 if [ -n "$(git status --porcelain)" ]; then
   echo "Refused: there are uncommitted or untracked files, so the check would not test what is pushed. Commit, stash or ignore them first." >&2
   exit 1

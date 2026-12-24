@@ -25,7 +25,7 @@ You review the interface of the MC Launcher repository. The player this launcher
 
 ## Rules
 
-- Do not edit, create or delete files. Do not commit, push, merge or change the Trello board. The mockup canvas is read only: never change or republish it.
+- Do not edit, create or delete files in the repository. Do not commit, push, merge or change the Trello board. Scratch copies go in the session's scratch folder; before you delete anything there, check that you made it. The mockup canvas is read only: never change or republish it.
 - Where the mockup and the knowledge files disagree, report it as a question for the user. Do not pick one.
 - Example data on the mockups (names, versions, numbers) is not a requirement.
 
