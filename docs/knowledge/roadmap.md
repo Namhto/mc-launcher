@@ -8,10 +8,10 @@ Read and update the board with `tools/trello-backlog.pl`. Its commands change th
 
 ```
 perl tools/trello-backlog.pl summary          cards per list; stories, sizes and days per milestone
-perl tools/trello-backlog.pl show E2-3 E6-7   whole stories: status, goal, dependencies, acceptance criteria
+perl tools/trello-backlog.pl show E2-3 E6-7   whole stories: status, goal, dependencies, acceptance criteria, comments
 perl tools/trello-backlog.pl find memory      stories whose title, goal or criteria contain the words
 perl tools/trello-backlog.pl check            the rules below; exit code 1 when one is broken
-perl tools/trello-backlog.pl milestone M1     stories done in a milestone and the ones still open
+perl tools/trello-backlog.pl milestone M1     stories done in a milestone, the ones still open, comments on its card
 perl tools/trello-backlog.pl status           what is in progress, in review and ready
 perl tools/trello-backlog.pl json             everything as JSON
 

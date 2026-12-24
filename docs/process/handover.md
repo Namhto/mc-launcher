@@ -2,7 +2,7 @@
 
 Written on 24 Dec 2026 by the session that planned the launcher and set up the process, for the session that starts the implementation. Everything that lasts is in `CLAUDE.md`, `docs/process/workflow.md`, `docs/knowledge/` and on the Trello board. This file holds only where things stand today and what to do first.
 
-**Delete this file in the pull request that records the M0 gold set run** ("Closing a milestone", step 7). By then every line of it is either done or out of date.
+**Delete this file in the pull request that records the M0 gold set run** ("Closing a milestone", step 7). By then every line of it is either done or out of date. Until then, skip the steps that are already done: the board says what is true, this file only says how it began.
 
 ## Where things stand
 
