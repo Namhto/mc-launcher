@@ -1,2 +1,13 @@
 # IDE settings
 .idea/
+
+# Milestone builds (tools/milestone-build.sh)
+builds/
+
+# Build output and dependencies
+target/
+node_modules/
+dist/
+
+# Personal Claude Code settings
+.claude/settings.local.json

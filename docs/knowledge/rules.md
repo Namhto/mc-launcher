@@ -10,6 +10,7 @@ Taken on 24 Dec 2026 from the original plan page, which no longer exists. These 
 | Garbage collector | A short list: Automatic, G1, ZGC. | Same three layers. | A choice the instance's Java version does not offer is disabled. |
 | Extra options | One option per row, any option allowed. Known ones get a one-line explanation. | Joined from all three: the launcher default's options, then the preset's, then the instance's. An instance can drop an inherited option for itself. | Options the slider or the launcher already sets are marked as ignored. Test runs the instance's Java with the options and reports its answer. |
 | Owned by the launcher | Not editable. | Class path, native library folder, game directory, and the options from the game's own version description. | Cannot be overridden from a preset or an instance. |
+| Options that arrive from outside | In an imported preset, or with an instance imported from another launcher. | Checked by the launcher on import. | Options that only tune Java are on at once. One that can load or run other code is named with a warning and stays off until the player turns it on. |
 
 A preset is used on game versions that run on different Java versions, from 8 to 25. That is why options are checked per instance and never rejected in the preset itself.
 

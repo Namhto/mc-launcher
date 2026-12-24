@@ -2,7 +2,7 @@
 
 Taken on 24 Dec 2026 from the original plan page, which no longer exists. File formats are in `data-model.md`, step-by-step flows in `flows.md`, behaviour tables in `rules.md`.
 
-The stack (Tauri 2, Rust core, React and TypeScript UI) is the recommendation and is still to be confirmed by the user, see `product.md`. The module boundaries hold for the alternatives too.
+The stack is Tauri 2 with a Rust core and a React and TypeScript UI, confirmed by the user on 24 Dec 2026.
 
 ## The two layers
 
@@ -99,7 +99,7 @@ Core: a Rust library with no UI code
 - Every download is checked against a hash that arrived over HTTPS from the service's own metadata. Archives from players (worlds, packs) are checked for unsafe paths before use.
 - Mods are programs. The launcher shows where each one came from and marks local files it cannot identify.
 - A modpack file is treated as untrusted: paths that leave the instance folder are refused, downloads are limited to the hosts Modrinth allows, and every file must match both of its hashes.
-- Java options can start other programs. Options that arrive in an imported preset stay off until the player has read and accepted them. A pack file carries no Java options.
+- Java options can start other programs. The launcher checks the Java options of an imported preset, and of an instance imported from another launcher. Options that only tune Java are on at once. An option that can load or run other code (for example `-javaagent`, `-agentpath`, `-agentlib`, `-Xbootclasspath`, `-XX:OnError`, `-XX:OnOutOfMemoryError`, or an `@file` of further options) is named with a warning and stays off until the player turns it on. The exact list is fixed when story E17-2 is built. A pack file carries no Java options.
 - Other launchers' folders are only read during the first-run import. Their account and sign-in files are never opened.
 - The web view loads no remote content, and the UI can call only the listed core commands.
 - No game file is redistributed. Everything is downloaded from Mojang when an instance is installed, for an account that owns the game. There is no way to play without a licence.

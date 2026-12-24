@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# The local check. It stands in for a CI service: git runs it before every push (.githooks/pre-push),
+# and nothing is merged while it fails.
+#
+#   bash tools/check.sh          tools and documents, then format, lint and every unit test of the core and the UI
+#   bash tools/check.sh --e2e    the same, then the end-to-end gold set (docs/process/e2e-gold-set.md)
+#
+# Parts that do not exist yet are skipped with a line that says so. Once a part exists it must pass:
+# a Rust workspace with no test, or a UI without the lint, typecheck and test scripts, fails the check.
+# A branch that changes code and adds or changes no test fails too. ALLOW_NO_TESTS=1 turns that one
+# failure into a warning; use it only for a change with no logic, and say why in the pull request.
+set -u
+cd "$(dirname "$0")/.." || exit 1
+for d in "$HOME/.cargo/bin" "/c/Program Files/nodejs"; do [ -d "$d" ] && PATH="$PATH:$d"; done
+E2E=0; [ "${1:-}" = "--e2e" ] && E2E=1
+fail=0
+step() { printf '\n== %s\n' "$1"; }
+bad()  { printf 'FAILED: %s\n' "$1"; fail=1; }
+
+step "Tools and settings"
+for f in tools/*.pl; do [ -e "$f" ] || continue; perl -c "$f" >/dev/null 2>&1 || bad "perl syntax: $f"; done
+for f in tools/*.sh .githooks/* docs/mockup-check/*.sh; do [ -f "$f" ] || continue; bash -n "$f" 2>/dev/null || bad "shell syntax: $f"; done
+if [ -f .claude/settings.json ]; then
+  perl -MJSON::PP -e 'local $/; open(my $f, "<", $ARGV[0]) or exit 1; eval { decode_json(<$f>); 1 } or exit 1' .claude/settings.json || bad ".claude/settings.json is not valid JSON"
+fi
+for f in .claude/agents/*.md; do [ -e "$f" ] || continue
+  perl -0ne 'exit(/\A---\n(?=.*?^name: \S)(?=.*?^description: \S).*?^---$/ms ? 0 : 1)' "$f" || bad "agent file without name and description: $f"
+done
+echo "tools and settings read"
+
+step "Documents"
+dash=$(git ls-files -z -- '*.md' | xargs -0 -r perl -CSD -ne 'print "$ARGV:$.\n" if /\x{2014}/; close ARGV if eof')
+if [ -n "$dash" ]; then printf '%s\n' "$dash"; bad "em dashes in documents (the house style uses none)"; else echo "documents read"; fi
+
+CARGO_DIR=""; [ -f src-tauri/Cargo.toml ] && CARGO_DIR=src-tauri; [ -f Cargo.toml ] && CARGO_DIR=.
+step "Rust: format, lint, unit tests"
+if [ -z "$CARGO_DIR" ]; then echo "skipped: no Rust workspace yet (story E1-1 creates it)"; else
+  ( cd "$CARGO_DIR" && cargo fmt --all --check ) || bad "cargo fmt: run cargo fmt --all"
+  ( cd "$CARGO_DIR" && cargo clippy --workspace --all-targets -- -D warnings ) || bad "cargo clippy"
+  out=$( cd "$CARGO_DIR" && cargo test --workspace 2>&1 ); rc=$?
+  printf '%s\n' "$out" | grep -E '^(test result|error|failures:|---- )|FAILED|panicked' | tail -40
+  [ $rc -eq 0 ] || bad "cargo test"
+  n=$(printf '%s\n' "$out" | perl -ne '$n += $1 if /^test result: \w+\. (\d+) passed/; END { print $n // 0 }')
+  echo "Rust tests passed: $n"
+  [ "$n" -gt 0 ] || bad "the Rust workspace has no unit test"
+fi
+
+step "UI: lint, types, unit tests"
+if [ ! -f package.json ]; then echo "skipped: no UI project yet (story E1-1 creates it)"; else
+  [ -d node_modules ] || npm ci || bad "npm ci"
+  for s in lint typecheck test; do
+    if perl -MJSON::PP -e 'local $/; open(my $f, "<", "package.json") or exit 1; exit(decode_json(<$f>)->{scripts}{$ARGV[0]} ? 0 : 1)' "$s"; then
+      npm run --silent "$s" || bad "npm run $s"
+    else bad "package.json has no \"$s\" script"; fi
+  done
+fi
+
+step "Tests come with the code"
+branch=$(git symbolic-ref --short -q HEAD || true)
+if [ -z "$branch" ] || [ "$branch" = "main" ] || ! git rev-parse -q --verify origin/main >/dev/null; then echo "skipped: not on a work branch"; else
+  base=$(git merge-base origin/main HEAD)
+  code=$(git diff --name-only "$base" HEAD -- '*.rs' '*.ts' '*.tsx' | grep -v -E '(^|/)(tests?|e2e|__tests__)/|\.(test|spec)\.tsx?$|\.d\.ts$' || true)
+  if [ -z "$code" ]; then echo "this branch changes no application code"; else
+    tests=$(git diff --name-only "$base" HEAD | grep -E '(^|/)(tests?|e2e|__tests__)/|\.(test|spec)\.tsx?$' || true)
+    rust_tests=$(git diff "$base" HEAD -- '*.rs' | grep -c -E '^\+.*#\[(cfg\(test\)|test|tokio::test|rstest)' || true)
+    if [ -n "$tests" ] || [ "${rust_tests:-0}" -gt 0 ]; then echo "this branch changes code and tests"
+    elif [ "${ALLOW_NO_TESTS:-0}" = "1" ]; then echo "WARNING: this branch changes code and no test (ALLOW_NO_TESTS=1). The pull request must say why."
+    else printf '%s\n' "$code" | head -20; bad "this branch changes code but adds or changes no test"; fi
+  fi
+fi
+
+if [ $E2E -eq 1 ]; then
+  step "End-to-end gold set"
+  if [ -f package.json ] && perl -MJSON::PP -e 'local $/; open(my $f, "<", "package.json") or exit 1; exit(decode_json(<$f>)->{scripts}{e2e} ? 0 : 1)'; then
+    npm run --silent e2e || bad "npm run e2e"
+  else bad "no end-to-end harness yet (story E1-8 builds it): the gold set did not run"; fi
+fi
+
+echo
+if [ $fail -eq 0 ]; then echo "CHECK OK"; else echo "CHECK FAILED"; fi
+exit $fail

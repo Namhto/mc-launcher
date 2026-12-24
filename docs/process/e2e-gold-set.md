@@ -1,0 +1,113 @@
+# The end-to-end gold set
+
+The scenarios that must pass after each milestone. A scenario follows a player (or, in M0, a developer) through a whole path of the launcher and checks the result from outside: files on disk, the game process, what the screen shows. The set only grows.
+
+## How it is used
+
+- **After each milestone** every scenario of that milestone and of all earlier ones runs, on the release build. See "Closing a milestone" in `workflow.md`.
+- **In a story** the scenarios that story touches run before its pull request is merged.
+- **It is enriched as the work goes:**
+  - A story that builds a step of a scenario automates that step in the same pull request.
+  - A story that adds a path a player will often take adds a scenario for it. The `qa` reviewer proposes these.
+  - A defect that reached `main`, or that the user found in a milestone build, gets a new scenario or a new step before its fix is merged.
+  - The scenarios below were written from each milestone's "Done when", before any code. Their steps are made exact when the stories are built.
+- **Nothing is removed or weakened** without a decision by the user. Ids never change.
+
+## How scenarios run
+
+| Kind | Means |
+|---|---|
+| Core | Automated. Drives the core through its command-line test binary, with no window. |
+| App | Automated. Starts the built app and drives its window. |
+| Live | Automated, and uses the real services (Mojang, Modrinth). Slower; can fail because a service is down, which is reported as "not run", not as passed. |
+| User | Manual, done by the user on the milestone build. Used where a real Microsoft account is needed or the result is judged by eye. |
+
+Automated scenarios run with `bash tools/check.sh --e2e`. The harness is built in story E1-8. The plan for it, to be settled there: WebDriver against the built app for the App kind (`tauri-driver` with the Edge driver on Windows), a local test server with recorded answers in place of the outside services, and a fresh data folder for every scenario. Real sign-in is never automated: tokens exist only in memory and the OS credential store, so a test cannot hold one. The development demo launch of story E6-5 lets the automated scenarios start the game without an account.
+
+State of a scenario: **planned** (written here, not automated), **automated**, or **manual**.
+
+## M0 Foundations
+
+| Id | Scenario | Passes when | Kind | State |
+|---|---|---|---|---|
+| G0-1 | The app starts | The built app opens its window, the shell and its navigation are shown, and the launcher log has no error. | App | planned |
+| G0-2 | The core answers without the UI | The command-line binary sends a typed command to the core and gets the typed answer and its events. | Core | planned |
+| G0-3 | A download is verified | A file with the right hash is stored. A file with a wrong hash is refused and nothing is left in its place. An interrupted download is finished on a second try. | Core | planned |
+| G0-4 | A task shows progress and can be cancelled | A long task reports progress, and cancelling it leaves no partial file behind. | Core | planned |
+| G0-5 | A file survives a stop in mid-write | The process is killed while a settings file is written; on the next start the file has its old or its new content, never a broken one. | Core | planned |
+| G0-6 | No secret reaches the log | After a run in which a marked secret passes through the core, the launcher log and the diagnostics do not contain it. | Core | planned |
+
+## M1 Play vanilla
+
+| Id | Scenario | Passes when | Kind | State |
+|---|---|---|---|---|
+| G1-1 | First sign-in | After signing in with Microsoft in the system browser, the latest release is ready and Play is the only button to press. No token is in any file. | User | planned |
+| G1-2 | Any release installs | For 26.4.1, 1.21.11, 1.20.1, 1.16.5 and 1.8.9: creating a vanilla instance fetches the game and the right Java, and every file matches its hash. | Live | planned |
+| G1-3 | The game starts | The demo launch of the newest release and of 1.8.9 reaches the game's first log lines, and the launcher shows the game running, then stopped. | Live | planned |
+| G1-4 | Two instances share nothing a player can change | A change to the options and a new world in one instance leave the other instance byte for byte the same. The shared game files are unchanged. | Core | planned |
+| G1-5 | Memory per instance | Moving the memory slider of one instance changes the memory the game is started with for that instance only. | App | planned |
+| G1-6 | A damaged file is repaired | After a game file is deleted and another is corrupted, Play fetches both again and the game starts. | Live | planned |
+| G1-7 | Play for real | The user presses Play, reaches the title screen, opens a world and quits. The launcher is back on the instance. | User | planned |
+
+## M2 Fabric, mods and presets
+
+| Id | Scenario | Passes when | Kind | State |
+|---|---|---|---|---|
+| G2-1 | A mod with its dependencies | A Fabric instance gets a mod from Modrinth, the mods it depends on come with it, and the game's log shows them loaded. | Live | planned |
+| G2-2 | One preset, two game versions | The same preset applied to two game versions installs, for each, the build of every mod made for that version. | Live | planned |
+| G2-3 | The lockfile rebuilds the instance | After the mods folder is emptied, rebuilding from the lockfile gives the same files with the same hashes. | Live | planned |
+| G2-4 | Preset settings and instance overrides | A preset's memory and Java options reach the launch of an instance, and a value set on the instance wins over the preset's. | Core | planned |
+| G2-5 | A mod that is too old | A mod with no build for the instance's game version is reported as "Too old" and can still be switched on and off. | App | planned |
+| G2-6 | A mod is switched off and on | A mod switched off is not loaded by the game, and comes back when switched on. | Live | planned |
+
+## M3 Packs, modpacks and worlds
+
+| Id | Scenario | Passes when | Kind | State |
+|---|---|---|---|---|
+| G3-1 | Resource packs in order | The order set in the launcher for one instance is the order the game uses, and another instance keeps its own. | Core | planned |
+| G3-2 | A shader pack runs | When a shader pack is added, the launcher offers Fabric, Iris and Sodium in one step, and the user sees the shaders in the game. | User | planned |
+| G3-3 | A modpack becomes an instance | A Modrinth modpack file installs as its own instance with its files in place. A pack with an entry that points outside its folder is refused and writes nothing. | Core | planned |
+| G3-4 | A world is backed up and restored | A world is listed under its instance, backed up, changed, and brought back with Restore to the state of the backup. | Core | planned |
+| G3-5 | A world moves up by copy | Upgrading a world into a newer instance copies it there. The original world and its instance are unchanged. | Core | planned |
+| G3-6 | Moving up a game version | The flow creates a new instance for the new version and leaves the old one untouched and playable. | App | planned |
+
+## M4 Profile, servers and polish
+
+| Id | Scenario | Passes when | Kind | State |
+|---|---|---|---|---|
+| G4-1 | Skin and cape | The user changes skin and cape from the launcher and sees the change in the game. | User | planned |
+| G4-2 | Several accounts | The user adds a second account, switches, and the game starts as the chosen one. | User | planned |
+| G4-3 | One server list | A server added once shows in every instance it fits, with the icon the server itself sends, and not in the others. | App | planned |
+| G4-4 | A modpack updates | An instance made from a modpack moves to the pack's newer version and still starts. | Core | planned |
+| G4-5 | A preset shared as a file | A preset exported to a file and imported again is the same preset. On import, a Java option that can load or run other code is named with a warning and is off. | Core | planned |
+| G4-6 | Help after a crash | A game that crashes at start leads to the crash help, with the way to the Logs. | App | planned |
+| G4-7 | Keyboard and screen reader | The main path (pick an instance, press Play, add a mod, change memory) works with the keyboard alone, and every control has a name. | App | planned |
+| G4-8 | Without a network | With the network off the app opens, an installed instance can still be played, and the parts that need the network say so. | App | planned |
+
+## M5 Safety net and extras
+
+| Id | Scenario | Passes when | Kind | State |
+|---|---|---|---|---|
+| G5-1 | Go back | An instance returns to an earlier set of mods with Go back, with the same files as then. | Core | planned |
+| G5-2 | Find the mod that breaks the game | With one known bad mod among several, the launcher's search names that mod. | Live | planned |
+| G5-3 | Game settings in step | With game settings kept in step, a setting changed in one instance reaches the others. | Core | planned |
+| G5-4 | One gallery | Screenshots taken in two instances appear in one gallery, each with its instance. | App | planned |
+| G5-5 | Bringing things over on first run | On the first run with another launcher's folder present, the import is offered and brings its instances and worlds. When it is skipped it is not offered again. The default instance is created only when nothing was imported. | App | planned |
+| G5-6 | Data packs | A data pack in a preset arrives with the preset, and a data pack is added to a world from the launcher. | Core | planned |
+
+## M6 Ship
+
+| Id | Scenario | Passes when | Kind | State |
+|---|---|---|---|---|
+| G6-1 | An instance as a pack file | An instance exported as a pack file and imported on a clean data folder gives the same instance. | Core | planned |
+| G6-2 | A preset that changed | An instance shows that its preset has changed since it was applied, and applying it again clears that. | App | planned |
+| G6-3 | Install and uninstall | On a Windows account without administrator rights the signed installer installs with no security warning. Uninstalling keeps the data folder unless asked to remove it. | User | planned |
+| G6-4 | The launcher updates itself | The previous build finds the new one, updates, and starts with the data it had. | User | planned |
+| G6-5 | The other systems | The M1 path (install a release, start the game) passes on macOS and on Linux. | User | planned |
+
+## Run history
+
+One line per run of the whole set at a milestone.
+
+| Date | Milestone | Commit | Passed | Failed | Not run | Notes |
+|---|---|---|---|---|---|---|
