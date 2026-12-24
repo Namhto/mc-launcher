@@ -27,7 +27,7 @@ fn main() -> ExitCode {
         }
         Some(["report", text]) => {
             let core = Core::new(|event| print("event", event));
-            print_answer(core.answer("report", core.report_problem(text)))
+            print_answer(core.answer("report_problem", core.report_problem(text)))
         }
         _ => {
             eprintln!("{USAGE}");

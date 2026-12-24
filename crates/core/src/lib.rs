@@ -81,6 +81,24 @@ impl Core {
     /// Takes a script error of the UI into the launcher log, which the UI cannot write itself.
     /// Too many in a short time are left out.
     pub fn report_problem(&self, text: &str) -> Result<()> {
+        // Counted before anything else, because a refused report becomes a log line too.
+        let pass = self
+            .reports
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pass(Instant::now());
+        match pass {
+            Pass::Yes => {}
+            Pass::FirstRefusal => {
+                self.log(
+                    LogLevel::Warning,
+                    "UI: too many problems, the next ones are left out for up to a minute",
+                );
+                return Ok(());
+            }
+            Pass::No => return Ok(()),
+        }
+
         let text = text.trim();
         if text.is_empty() {
             return Err(Error::new(
@@ -89,22 +107,8 @@ impl Core {
                 "the UI reported a problem without a text",
             ));
         }
-        let pass = self
-            .reports
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .pass(Instant::now());
-        match pass {
-            Pass::Yes => {
-                let text: String = text.chars().take(LONGEST_REPORT).collect();
-                self.log(LogLevel::Error, format!("UI: {text}"));
-            }
-            Pass::FirstRefusal => self.log(
-                LogLevel::Warning,
-                "UI: too many problems, the next ones are left out for up to a minute",
-            ),
-            Pass::No => {}
-        }
+        let text: String = text.chars().take(LONGEST_REPORT).collect();
+        self.log(LogLevel::Error, format!("UI: {text}"));
         Ok(())
     }
 }
@@ -171,6 +175,17 @@ mod tests {
             &sent[20],
             Event::Log(LogLine { level: LogLevel::Warning, text }) if text.contains("too many")
         ));
+    }
+
+    #[test]
+    fn a_flood_of_empty_reports_is_cut_off_too() {
+        let (core, events) = core();
+
+        for _ in 0..100 {
+            let _ = core.answer("report_problem", core.report_problem(""));
+        }
+
+        assert_eq!(events.try_iter().count(), REPORTS_PER_MINUTE as usize + 1);
     }
 
     #[test]
