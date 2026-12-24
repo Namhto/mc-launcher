@@ -11,3 +11,6 @@ dist/
 
 # Personal Claude Code settings
 .claude/settings.local.json
+
+# The Trello credentials file belongs in the home folder, never here
+.trello-mc-launcher

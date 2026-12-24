@@ -4,7 +4,7 @@ The scenarios that must pass after each milestone. A scenario follows a player (
 
 ## How it is used
 
-- **After each milestone** every scenario of that milestone and of all earlier ones runs, on the release build. See "Closing a milestone" in `workflow.md`.
+- **After each milestone** every scenario of that milestone and of all earlier ones runs. The automated ones run on a test build of the milestone's commit: the same code, built with the development switches some scenarios need (the demo launch of story E6-5 is one, and release builds do not have it). The release build is made after that, and the scenarios that need no development switch, G0-1 first, run once more against the executable the user gets. See "Closing a milestone" in `workflow.md`.
 - **In a story** the scenarios that story touches run before its pull request is merged.
 - **It is enriched as the work goes:**
   - A story that builds a step of a scenario automates that step in the same pull request.
@@ -22,7 +22,7 @@ The scenarios that must pass after each milestone. A scenario follows a player (
 | Live | Automated, and uses the real services (Mojang, Modrinth). Slower; can fail because a service is down, which is reported as "not run", not as passed. |
 | User | Manual, done by the user on the milestone build. Used where a real Microsoft account is needed or the result is judged by eye. |
 
-Automated scenarios run with `bash tools/check.sh --e2e`. The harness is built in story E1-8. The plan for it, to be settled there: WebDriver against the built app for the App kind (`tauri-driver` with the Edge driver on Windows), a local test server with recorded answers in place of the outside services, and a fresh data folder for every scenario. Real sign-in is never automated: tokens exist only in memory and the OS credential store, so a test cannot hold one. The development demo launch of story E6-5 lets the automated scenarios start the game without an account.
+Automated scenarios run with `bash tools/check.sh --e2e`. The harness is built in story E1-8. The plan for it, to be settled there: WebDriver against the built app for the App kind (`tauri-driver` with the Edge driver on Windows), a local test server with recorded answers in place of the outside services, a fresh data folder for every scenario, and a way to point the harness at a given executable. Real sign-in is never automated: tokens exist only in memory and the OS credential store, so a test cannot hold one. The development demo launch of story E6-5 lets the automated scenarios start the game without an account.
 
 State of a scenario: **planned** (written here, not automated), **automated**, or **manual**.
 

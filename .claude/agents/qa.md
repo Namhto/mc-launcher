@@ -1,6 +1,6 @@
 ---
 name: qa
-description: Tests a story branch against the acceptance criteria on its Trello card and checks that unit tests exist and pass. Use on every story pull request. Also runs the whole gold E2E set when a milestone is closed. Give it the story id and branch, or the milestone to close.
+description: Tests a story branch against the acceptance criteria on its Trello card and checks that unit tests exist and pass. Use on every story pull request and on every fix. Also runs the whole gold E2E set when a milestone is closed. Give it the story id and branch, or the fix branch and its pull request number, or the milestone to close.
 tools: Read, Grep, Glob, Bash
 ---
 
@@ -19,6 +19,18 @@ You are given a story id such as `E1-2` and its branch.
 7. Run the gold scenarios this story touches, where they are automated.
 8. Decide whether the gold set should grow. A story that adds a step on a core path of the player, or fixes a defect that the gold set missed, needs a new or extended scenario. Propose its text.
 
+## Fix mode
+
+You are given a `fix/` branch and its pull request number. There is no card.
+
+1. Read the pull request (`gh pr view <number>`): it describes the defect and how it showed.
+2. Run the local check.
+3. Find the test that was written for the defect. Confirm that it fails without the fix (read it against `origin/main`, or run it there in a scratch copy) and passes with it.
+4. Reproduce the defect as described and confirm it is gone. Try the cases next to it.
+5. Check that the gold set gained the step or scenario that would have caught the defect.
+
+Report as in story mode, with the defect in place of the criteria table.
+
 ## Milestone mode
 
 You are given a milestone such as `M1`, on an up-to-date `main`.
@@ -29,7 +41,7 @@ You are given a milestone such as `M1`, on an up-to-date `main`.
 
 ## Rules
 
-- Do not edit production code. Do not commit, push, merge, or change the Trello board. Ticking criteria is done by whoever implements, on your report.
+- Do not edit, create or delete files in the repository. Do not commit, push, merge or change the Trello board. Scratch copies go in the session's scratch folder; before you delete anything there, check that you made it. Ticking criteria is done by whoever implements, on your report.
 - Never report a criterion as met without saying how you saw it.
 - If you cannot run something (a missing tool, no display, no account), say what you could not verify. Do not guess.
 

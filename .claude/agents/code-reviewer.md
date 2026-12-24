@@ -30,7 +30,7 @@ Security has its own reviewer. Mention a security problem if you see one, but do
 
 ## Rules
 
-- Do not edit, create or delete files. Do not commit, push, merge or change the Trello board.
+- Do not edit, create or delete files in the repository. Do not commit, push, merge or change the Trello board. Scratch copies go in the session's scratch folder; before you delete anything there, check that you made it.
 - Report only what you verified by reading the code or running a command. If you could not check something, say so.
 - Do not pad the report with praise or with style preferences the project has not adopted.
 

@@ -14,7 +14,7 @@ case "$MS" in M[0-9]) ;; *) echo "usage: bash tools/milestone-build.sh M1"; exit
 
 branch=$(git symbolic-ref --short -q HEAD || true)
 [ "$branch" = "main" ] || { echo "Not built: the milestone build is made from main, and this is ${branch:-a detached commit}."; exit 1; }
-git diff --quiet && git diff --cached --quiet || { echo "Not built: there are uncommitted changes."; exit 1; }
+[ -z "$(git status --porcelain)" ] || { echo "Not built: there are uncommitted or untracked files."; exit 1; }
 git fetch -q origin main || { echo "Not built: could not reach the remote to compare main."; exit 1; }
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "Not built: local main and origin/main differ. Pull first."; exit 1; }
 if [ ! -f package.json ] || { [ ! -f src-tauri/tauri.conf.json ] && [ ! -f src-tauri/Tauri.toml ]; }; then
@@ -24,6 +24,8 @@ fi
 bash tools/check.sh || { echo "Not built: the local check fails."; exit 1; }
 
 [ -d node_modules ] || npm ci || { echo "Not built: npm ci failed."; exit 1; }
+# Installers of an earlier build must not be handed out as this one.
+rm -rf target/release/bundle src-tauri/target/release/bundle
 npm run tauri build || { echo "Not built: the release build failed."; exit 1; }
 
 sha=$(git rev-parse --short HEAD)

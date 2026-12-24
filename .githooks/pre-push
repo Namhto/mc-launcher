@@ -15,12 +15,16 @@ while read -r local_ref local_sha remote_ref remote_sha; do
         echo "Refused: branch '$name' is not named story/E<epic>-<n>-<words>, chore/<words> or fix/<words>." >&2
         exit 1
       fi
+      if [ "$local_sha" != "$(git rev-parse HEAD)" ]; then
+        echo "Refused: the check tests what is checked out, and '$name' is not. Switch to the branch you push, at its head." >&2
+        exit 1
+      fi
       need_check=1;;
   esac
 done
 [ $need_check -eq 0 ] && exit 0
-if ! git diff --quiet || ! git diff --cached --quiet; then
-  echo "Refused: there are uncommitted changes, so the check would not test what is pushed. Commit or stash them first." >&2
+if [ -n "$(git status --porcelain)" ]; then
+  echo "Refused: there are uncommitted or untracked files, so the check would not test what is pushed. Commit, stash or ignore them first." >&2
   exit 1
 fi
 bash tools/check.sh </dev/null >&2 || { echo "Refused: the local check fails. Fix it, then push again." >&2; exit 1; }

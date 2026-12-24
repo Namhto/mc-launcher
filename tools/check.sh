@@ -12,7 +12,8 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 for d in "$HOME/.cargo/bin" "/c/Program Files/nodejs"; do [ -d "$d" ] && PATH="$PATH:$d"; done
-E2E=0; [ "${1:-}" = "--e2e" ] && E2E=1
+E2E=0
+case "${1:-}" in "") ;; --e2e) E2E=1;; *) echo "unknown argument: $1. Use no argument, or --e2e."; exit 2;; esac
 fail=0
 step() { printf '\n== %s\n' "$1"; }
 bad()  { printf 'FAILED: %s\n' "$1"; fail=1; }
@@ -24,12 +25,12 @@ if [ -f .claude/settings.json ]; then
   perl -MJSON::PP -e 'local $/; open(my $f, "<", $ARGV[0]) or exit 1; eval { decode_json(<$f>); 1 } or exit 1' .claude/settings.json || bad ".claude/settings.json is not valid JSON"
 fi
 for f in .claude/agents/*.md; do [ -e "$f" ] || continue
-  perl -0ne 'exit(/\A---\n(?=.*?^name: \S)(?=.*?^description: \S).*?^---$/ms ? 0 : 1)' "$f" || bad "agent file without name and description: $f"
+  perl -0777 -ne 'my ($fm) = /\A---\r?\n(.*?)^---\s*$/ms; $ok = 1 if defined $fm && $fm =~ /^name: \S/m && $fm =~ /^description: \S/m; END { exit($ok ? 0 : 1) }' -- "$f" || bad "agent file without name and description: $f"
 done
 echo "tools and settings read"
 
 step "Documents"
-dash=$(git ls-files -z -- '*.md' | xargs -0 -r perl -CSD -ne 'print "$ARGV:$.\n" if /\x{2014}/; close ARGV if eof')
+dash=$(git ls-files -z -- '*.md' | xargs -0 -r perl -CSD -ne 'print "$ARGV:$.\n" if /\x{2014}/; close ARGV if eof' --)
 if [ -n "$dash" ]; then printf '%s\n' "$dash"; bad "em dashes in documents (the house style uses none)"; else echo "documents read"; fi
 
 CARGO_DIR=""; [ -f src-tauri/Cargo.toml ] && CARGO_DIR=src-tauri; [ -f Cargo.toml ] && CARGO_DIR=.
@@ -59,10 +60,11 @@ step "Tests come with the code"
 branch=$(git symbolic-ref --short -q HEAD || true)
 if [ -z "$branch" ] || [ "$branch" = "main" ] || ! git rev-parse -q --verify origin/main >/dev/null; then echo "skipped: not on a work branch"; else
   base=$(git merge-base origin/main HEAD)
-  code=$(git diff --name-only "$base" HEAD -- '*.rs' '*.ts' '*.tsx' | grep -v -E '(^|/)(tests?|e2e|__tests__)/|\.(test|spec)\.tsx?$|\.d\.ts$' || true)
+  code=$(git diff --name-only --diff-filter=d "$base" HEAD -- '*.rs' '*.ts' '*.tsx' | grep -v -E '(^|/)(tests?|e2e|__tests__)/|\.(test|spec)\.tsx?$|\.d\.ts$' || true)
   if [ -z "$code" ]; then echo "this branch changes no application code"; else
     tests=$(git diff --name-only "$base" HEAD | grep -E '(^|/)(tests?|e2e|__tests__)/|\.(test|spec)\.tsx?$' || true)
-    rust_tests=$(git diff "$base" HEAD -- '*.rs' | grep -c -E '^\+.*#\[(cfg\(test\)|test|tokio::test|rstest)' || true)
+    # A changed Rust file that holds its own tests counts: the tests sit next to the code they cover.
+    rust_tests=$(printf '%s\n' "$code" | grep '\.rs$' | while IFS= read -r f; do grep -l -E '#\[(cfg\(test\)|test|tokio::test|rstest)' -- "$f" 2>/dev/null; done | wc -l)
     if [ -n "$tests" ] || [ "${rust_tests:-0}" -gt 0 ]; then echo "this branch changes code and tests"
     elif [ "${ALLOW_NO_TESTS:-0}" = "1" ]; then echo "WARNING: this branch changes code and no test (ALLOW_NO_TESTS=1). The pull request must say why."
     else printf '%s\n' "$code" | head -20; bad "this branch changes code but adds or changes no test"; fi

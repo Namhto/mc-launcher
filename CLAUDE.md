@@ -20,7 +20,7 @@ The process is decided by the user and written in full in `docs/process/workflow
 
 - **One story, one branch, one pull request, one commit on `main`.** Branch `story/<id>-<short-words>` from an up-to-date `main` (`chore/<words>` or `fix/<words>` for work without a story). Never commit on `main`, never push to it, never merge into it locally.
 - **Unit tests are never skipped.** Write them with the code, in the same branch. Run `bash tools/check.sh` before every push; git also runs it in the pre-push hook. Never weaken or skip a test to make it pass, and never use `--no-verify`.
-- **Every pull request is reviewed by the subagents in `.claude/agents/`** before it is merged: `code-reviewer` always, `qa` on every story and fix, `security-reviewer` when code, dependencies or configuration change, `ux-reviewer` when a screen or player-facing text changes. Give a reviewer the branch and the story id only. Blockers are fixed and looked at again by the reviewer who found them; a finding you think is wrong goes to the user.
+- **Every pull request is reviewed by the subagents in `.claude/agents/`** before it is merged: `code-reviewer` always, `qa` on every story and fix, `security-reviewer` when code, dependencies, build files or configuration change, `ux-reviewer` when a screen or player-facing text changes. Give a reviewer the branch and the story id only. Blockers are fixed and looked at again by the reviewer who found them; a finding you think is wrong goes to the user.
 - **You open and merge the pull requests yourself** when the gates in `workflow.md` are passed: the check passes, every criterion is ticked on evidence, every reviewer that applies has given its passing verdict on the current head. Always `gh pr merge --squash --delete-branch`. The pull request's title and description become the commit.
 - **There is no CI service for now** (user decision). Do not add one unless asked.
 - **The gold set** of end-to-end scenarios is in `docs/process/e2e-gold-set.md`. Automate or extend the scenarios a story touches in that story's pull request, and add one whenever a defect got past it.
@@ -68,6 +68,8 @@ More rules:
 
 ## Environment
 
-Windows 11. Installed for the build: Rust (rustup, stable, MSVC target), Node.js LTS with npm, Visual Studio Build Tools 2022 with the C++ tools and a Windows SDK, and WebView2. A shell opened before the install may not have `%USERPROFILE%\.cargo\bin` and `C:\Program Files\nodejs` on its PATH yet. Python is not installed; the existing scripts use perl and bash (Git Bash), and headless Edge for the mockup check in `docs/mockup-check/`.
+Windows 11. Installed for the build: Rust (rustup, stable, MSVC target), Node.js LTS with npm, Visual Studio Build Tools 2022 with the C++ tools and a Windows SDK, and WebView2. A shell opened before the install may not have `%USERPROFILE%\.cargo\bin` and `C:\Program Files\nodejs` on its PATH yet. Python is not installed; the existing scripts use perl and bash, and headless Edge for the mockup check in `docs/mockup-check/`.
+
+Run the project's commands (`perl tools/...`, `bash tools/...`, `git`, `gh`) in Git Bash. In PowerShell on this machine `bash` is the WSL launcher and `perl` is not on the PATH.
 
 The Microsoft app registration (story E1-9) is the user's task; the steps are in `docs/microsoft-app-registration.md`. Until the client ID and the approval exist, real sign-in cannot be tested end to end.

@@ -5,12 +5,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "git config core.hooksPath .githooks 2>/dev/null || true",
+            "command": "git -C \"$CLAUDE_PROJECT_DIR\" config core.hooksPath .githooks 2>/dev/null || true",
             "timeout": 10
           },
           {
             "type": "command",
-            "command": "perl tools/trello-backlog.pl status --hook",
+            "command": "perl \"$CLAUDE_PROJECT_DIR/tools/trello-backlog.pl\" status --hook",
             "timeout": 30,
             "statusMessage": "Reading the Trello board"
           }
