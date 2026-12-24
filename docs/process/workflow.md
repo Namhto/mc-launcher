@@ -116,7 +116,7 @@ A milestone is complete when every one of its stories is in Done. `perl tools/tr
 | Squash merges only, branches deleted on merge, commit text taken from the pull request | The GitHub repository settings (merge commits and rebase merges are switched off) |
 | No commit on `main`, branch names | `.githooks/pre-commit` |
 | No push to `main`, the check before every push | `.githooks/pre-push` |
-| Format, lint, unit tests, tests come with the code. Also: the scripts and hooks parse, the settings file is valid, every reviewer file has a name, a description and a model, and the documents hold no em dash (the house style of this repository's documents) | `tools/check.sh` |
+| Format, lint, unit tests, tests come with the code. Also: the scripts and hooks parse, the settings file is valid, every reviewer file has a name, a description and the line `model: fable`, and the documents hold no em dash (the house style of this repository's documents) | `tools/check.sh` |
 | The user hears of a size L story before it begins | `start` in `tools/trello-backlog.pl` refuses it until `--user-told` is added, and `status` marks it |
 | The hooks are active in a clone | `git config core.hooksPath .githooks`, which the session-start hook in `.claude/settings.json` sets each time |
 | Reviews, ticks on evidence, the milestone routine | This document and `CLAUDE.md`. Nothing mechanical: they hold because they are followed. |
