@@ -11,14 +11,15 @@
 #   perl trello-backlog.pl json               everything as JSON on standard output
 #
 # Commands that change the board. They change status, ticks and comments only, never what a story asks for:
-#   perl trello-backlog.pl start E1-2         moves the card to In progress. Refused while a story it depends on is not Done.
+#   perl trello-backlog.pl start E1-2         moves the card to In progress. Refused while a story it depends on is not Done, and for a story of
+#                                             size L until --user-told is added: the user wants to hear of it first, to choose the model. --force does not lift this refusal.
 #   perl trello-backlog.pl tick E1-2 1 3      ticks acceptance criteria 1 and 3 (or: all). untick takes them back.
 #   perl trello-backlog.pl review E1-2        moves the card to In review. Refused while a criterion is not ticked.
 #   perl trello-backlog.pl done E1-2          moves the card to Done, then moves to Ready the Backlog stories whose dependencies are all Done: those of the current milestone, and those of the next one once the current one has nothing left in Backlog.
 #   perl trello-backlog.pl ready E1-2  |  backlog E1-2     moves a card back
 #   perl trello-backlog.pl note E1-2 "text"   adds a comment to the card
 #   perl trello-backlog.pl note M1 "text"     the same on a milestone card
-#   --force overrides a refusal
+#   --force overrides a refusal, except the one for a size L story, which only --user-told lifts
 #   add  --board <id or link>  for another board than the one below
 #
 # Credentials: TRELLO_KEY and TRELLO_TOKEN in the environment, or a file ~/.trello-mc-launcher with the lines
@@ -127,6 +128,8 @@ my %st = map { $_->{id} => $_ } @S;
 my %epname; for my $s (@S) { for (@{$s->{epic_labels}}) { /^(E\d+) (.*)$/ and $epname{$1} = $2; } }
 my @EP = map { { id => $_, name => $epname{$_}, goal => ($EPGOAL{$_} ? $EPGOAL{$_}{goal} : '') } } sort { ($a =~ /(\d+)/)[0] <=> ($b =~ /(\d+)/)[0] } keys %epname;
 my %R = (S => [1, 2], M => [3, 5], L => [5, 10]);
+# A story the user wants to hear of before it begins: size L, or a size that cannot be read.
+sub big { my $z = $_[0]{size} // ''; return $z ne 'S' && $z ne 'M'; }
 sub sizes { my %c = (S => 0, M => 0, L => 0); $c{$_->{size} // '?'}++ for @_; return "$c{S} S, $c{M} M, $c{L} L"; }
 sub days  { my ($lo, $hi) = (0, 0); for (@_) { my $r = $R{$_->{size} // ''} or next; $lo += $r->[0]; $hi += $r->[1]; } return "$lo to $hi"; }
 # The comments on a card, oldest first, one line each. They are how a session leaves word for the next one. Anyone who may comment
@@ -220,16 +223,20 @@ elsif ($cmd eq 'status') {
   my $done = grep { $_->{list} eq 'Done' } @S; my $back = grep { $_->{list} eq 'Backlog' } @S;
   print "Trello board $board->{name}: $done of ", scalar(@S), " stories done, $back in Backlog.\n";
   for my $l ('In progress', 'In review', 'Ready') { my @l = grep { $_->{list} eq $l } @S; print "$l (", scalar(@l), ")", (@l ? ":" : ""), "\n";
-    for my $s (@l) { my $t = grep { $_->{done} } @{$s->{ac}}; print "  $s->{id} $s->{t}  [$t of ", scalar(@{$s->{ac}}), " criteria ticked]\n"; } }
+    for my $s (@l) { my $t = grep { $_->{done} } @{$s->{ac}}; print "  $s->{id} $s->{t}  [$t of ", scalar(@{$s->{ac}}), " criteria ticked]", (big($s) && $l ne 'In review' ? "  SIZE L" : ""), "\n"; } }
+  print "SIZE L: the user wants to be told before such a story begins, to switch the model to Fable. See \"Large stories\" in CLAUDE.md.\n" if grep { big($_) && ($_->{list} eq 'Ready' || $_->{list} eq 'In progress') } @S;
 }
 elsif ($MOVE{$cmd}) {
-  my $target = $MOVE{$cmd}; my $force = grep { $_ eq '--force' } @rest; my @ids = grep { $_ ne '--force' } @rest;
+  my $target = $MOVE{$cmd}; my $force = grep { $_ eq '--force' } @rest; my $told = grep { $_ eq '--user-told' } @rest; my @ids = grep { $_ ne '--force' && $_ ne '--user-told' } @rest;
   die "$cmd needs story ids, for example: $cmd E1-2\n" unless @ids; die "the board has no list $target\n" unless $listid{$target};
   for my $id (@ids) {
     my $s = $st{$id} or die "$id is not on the board\n";
     if ($s->{list} eq $target) { print "$id is already in $target\n"; next; }
     if ($cmd eq 'start' && !$force) { my @open = grep { !$st{$_} || $st{$_}{list} ne 'Done' } @{$s->{deps}};
       die "$id not started: it depends on " . join(', ', map { $_ . ' (' . ($st{$_} ? $st{$_}{list} : 'not on the board') . ')' } @open) . ". Finish those first, or add --force.\n" if @open; }
+    die "$id not started: " . ($s->{size} ? "it is size $s->{size}" : "its size cannot be read, so it is treated as size L") . ". The user asked to be told before a story this large begins, so that they can switch the session to Fable with /model.\n"
+      . "Stop and tell them now. When they have answered, or if this session already runs on Fable (then say so in your report), run: start $id --user-told\n"
+      if $cmd eq 'start' && big($s) && !$told;
     if (($cmd eq 'review' || $cmd eq 'done') && !$force) { my @open = grep { !$_->{done} } @{$s->{ac}};
       die "$id not moved: " . scalar(@open) . " acceptance criteria are not ticked. Tick what is met, or add --force.\n" . join('', map { "  [ ] $_->{text}\n" } @open) if @open; }
     move_card($s, $target); print "$id -> $target\n";

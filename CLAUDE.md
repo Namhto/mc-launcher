@@ -21,6 +21,7 @@ The process is decided by the user and written in full in `docs/process/workflow
 - **One story, one branch, one pull request, one commit on `main`.** Branch `story/<id>-<short-words>` from an up-to-date `main` (`chore/<words>` or `fix/<words>` for work without a story). Never commit on `main`, never push to it, never merge into it locally.
 - **Unit tests are never skipped.** Write them with the code, in the same branch. Run `bash tools/check.sh` before every push; git also runs it in the pre-push hook. Never weaken or skip a test to make it pass, and never use `--no-verify`.
 - **Every pull request is reviewed by the subagents in `.claude/agents/`** before it is merged: `code-reviewer` always, `qa` on every story and fix, `security-reviewer` when code, dependencies, build files or configuration change, `ux-reviewer` when a screen or player-facing text changes. Give a reviewer the branch and the story id only (for a fix, the branch and the pull request number). Wait for all reports of a round, fix what they found in one commit, and have every reviewer that applies pass the final head; a finding you think is wrong goes to the user.
+- **The reviewers run on Fable** whatever model the session uses: each file in `.claude/agents/` says `model: fable`, and the check fails when one says anything else. Do not change that line without the user's decision.
 - **You open and merge the pull requests yourself** when the gates in `workflow.md` are passed: the check passes, every criterion is ticked on evidence, every reviewer that applies has given its passing verdict on the current head. Always `gh pr merge --squash --delete-branch`. The pull request's title and description become the commit.
 - **There is no CI service for now** (user decision). Do not add one unless asked.
 - **The gold set** of end-to-end scenarios is in `docs/process/e2e-gold-set.md`. Automate or extend the scenarios a story touches in that story's pull request, and add one whenever a defect got past it.
@@ -40,7 +41,7 @@ The user's standing instruction: update the board yourself while working, withou
 
 | When | Do |
 |---|---|
-| You begin work on a story | `start <id>`, before the first change and as you create its branch. Read the card first with `show <id>`. |
+| You begin work on a story | `start <id>`, before the first change and as you create its branch. Read the card first with `show <id>`. For a story of size L, tell the user first (see "Large stories" below). |
 | A criterion is met and you have checked it (a test passes, you ran it and saw it work) | `tick <id> <n>` right then, not in a batch at the end. Never tick on intent. |
 | Something that was ticked stops being true | `untick <id> <n>`, and say so. |
 | All criteria are ticked and the pull request is open | `review <id>`, and `note <id> "PR <link>"`. |
@@ -52,6 +53,7 @@ More rules:
 
 - Work on stories in Ready, in the order of their numbers. One exception: E1-8 comes right after E1-1, because it finishes the local check and builds the end-to-end harness that every later story relies on. `start` refuses a story whose dependencies are not Done; do not force it without a reason you tell the user.
 - Keep few stories In progress: the ones actually being worked on now.
+- **Large stories.** The user runs the implementation on Opus and switches to Fable for the hardest stories (user decision, 24 Dec 2026). Before a story of size L begins, stop and tell the user, so that they can switch the model with `/model`, and wait for their answer. `status` marks such stories with SIZE L, and `start` refuses one until you add `--user-told`. Give notice ahead as well: when you report a finished story and the next one is size L, say so in that report. A session that already runs on Fable does not wait: it says so and goes on.
 - Before you end a turn in which story work happened, run `status` and compare it with what is true. Fix any difference before you report.
 - Work that belongs to no story: say so. If it is more than a small fix, propose a story for it to the user.
 - The commands change status, ticks and comments only. What a story asks for (its title, goal, criteria, dependencies) and adding or removing cards follow a decision by the user: make such a change only when they have decided it, and tell them what you changed.

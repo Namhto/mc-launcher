@@ -38,7 +38,7 @@ Written on 24 Dec 2026 by the session that planned the launcher and set up the p
 ## Good to know on day one
 
 - A look by one reviewer took four to eight minutes in the first pull requests and a good share of a session's budget. The workflow says how to keep the rounds few.
-- Eleven stories are size L (`summary` counts them per milestone). If one turns out to be two pieces of work, propose the split to the user; do not split a card yourself.
+- Eleven stories are size L (`summary` counts them per milestone); the first is E1-4. The user wants to be told before each one begins, to switch the model to Fable: see "Large stories" in `CLAUDE.md`. If one turns out to be two pieces of work, propose the split to the user; do not split a card yourself.
 - Several cards point forward to a later story ("arrives with E10-1"). Those are notes for the reader, not dependencies: build what the card asks for and leave the rest to the later story.
 - A shell opened before the tools were installed may lack `cargo` and `node`: add `~/.cargo/bin` and `C:\Program Files\nodejs` to its PATH.
 - The Trello script retries reads, moves and ticks, which is harmless, and never repeats a comment. If a `note` times out, look at the card with `show` before repeating it.
