@@ -81,10 +81,10 @@ The launcher is built with [Tauri 2](https://tauri.app): a core library in Rust 
 
 ## Contact
 
-The launcher is made by [Namhto](https://github.com/Namhto). For questions and problems, please [open an issue](https://github.com/Namhto/mc-launcher/issues).
+The launcher is made and published by [Namhto](https://github.com/Namhto). Write to [otenich@gmail.com](mailto:otenich@gmail.com), or [open an issue](https://github.com/Namhto/mc-launcher/issues) for a question or a problem.
 
 ## Licence and trademarks
 
-No licence has been chosen yet, so all rights are reserved for now.
+All rights reserved. The source is public to read. Beyond what the terms of GitHub allow, it may not be copied, changed or redistributed without permission.
 
 The name Minecraft and the game itself belong to Mojang and Microsoft. Mods and packs belong to their authors.

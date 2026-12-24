@@ -22,7 +22,7 @@ What was decided before the first line of code, in a form that is quick to read 
 | Stories, status, acceptance criteria | Trello board [mc-launcher](https://trello.com/b/PGuyKfqV/mc-launcher) | The only copy. Read and kept current with `perl tools/trello-backlog.pl`, see [roadmap.md](roadmap.md). |
 | Design knowledge | This folder | The only copy of the design, and the working reference during implementation. |
 | Mockups | [Minecraft launcher mockups](https://claude.ai/artifact/W3kZBFa1xtfV9jHRxhYFLJ) | Sources live in the canvas, not in this repository. |
-| Mockup pictures in the README | `docs/images/` | Six artboards at frame size, taken on 24 Dec 2026. The Presets picture leaves out the icons of the mods. Take them again when a mockup changes. |
+| Mockup pictures in the README | `docs/images/` | Six artboards at frame size, taken on 24 Dec 2026. By the user's decision the pictures differ from the canvas in the icons only: the block icon and the pixel face are replaced by neutral drawings, and Presets leaves out the icons of the mods. The canvas keeps its icons. Take them again when a mockup changes. |
 | Mockup run check | `docs/mockup-check/` | See [ui-conventions.md](ui-conventions.md). |
 | Microsoft app registration | `docs/microsoft-app-registration.md` | What the user has to do for story E1-9, and what to hand back. |
 | How work gets done | `docs/process/workflow.md` | Branches, pull requests, reviews by subagents, tests, closing a milestone. |

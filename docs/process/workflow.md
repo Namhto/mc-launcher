@@ -125,7 +125,7 @@ The hooks, the session-start commands in `.claude/settings.json` and the scripts
 
 The repository is public since 24 Dec 2026. A GitHub ruleset on `main` refuses direct pushes, force pushes and deletion: a change needs a pull request, merged by squash. The local hook stops the same thing earlier.
 
-Since then everyone can read the code, the documents, the pull requests and their comments. Nothing private goes into them: no token, no personal address, no full home path in a review report.
+Since then everyone can read the code, the documents, the pull requests and their comments. Nothing private goes into them: no token, no personal detail beyond the contact address in the README, no full home path in a review report.
 
 ## Not now
 
