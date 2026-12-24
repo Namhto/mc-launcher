@@ -63,6 +63,7 @@ How to run them:
 - **A test is never weakened to pass.** No skipped tests, no removed assertions, no raised timeouts to hide a failure. If a test is wrong, fix the test and say so in the pull request.
 - **A defect gets a test first.** A bug fix starts with a test that fails because of the bug.
 - **End-to-end tests** are the gold set, in `e2e-gold-set.md`.
+- **Running the app never disturbs the user** (user decision, 24 Dec 2026). They work in other programs meanwhile, so no window may appear in front of them or take the focus. Sessions and reviewers start the app only through the end-to-end harness, which keeps it on a desktop of its own; to look at a screen, take a screenshot through it. Starting the executable directly or `npm run tauri dev` is for when the user asks to see the app.
 - **When the real thing cannot be used.** Some criteria need what an automated run cannot have. Where it is a real Microsoft account or the approval of the app ID, the criterion is ticked on tests against a local stand-in that gives the documented answers, error cases included. Where it is a person's eye (shaders look right, a skin shows in the game), it is ticked on what the run can observe: the files, the log, the process. In both cases a comment on the card says what was not seen for real, and that part goes on the list of things the user tries on the milestone build. A stand-in is never a reason to skip the test.
 
 ## Pull requests and merging

@@ -1,23 +1,27 @@
-import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { promisify } from "node:util";
 import { type Browser, chromium, type Page } from "playwright-core";
+import { type HiddenProgram, startHidden } from "./desktop";
 
-const run = promisify(execFile);
 /** For the whole start: the process, its web view and the first load of the page. */
 const START_TIMEOUT = 45_000;
 const CLOSE_TIMEOUT = 10_000;
 /** How long the page is watched after the last step of a scenario, for errors that come late. */
 const SETTLE_TIME = 1_000;
+/** Playwright keeps the latest 200 errors and console messages of a page, and drops 20 at a time. */
+const KEPT_MESSAGES = 180;
 
 /** What `endApps` cleans up. Filled as soon as there is something to clean up. */
 const cleanups: (() => Promise<void>)[] = [];
 
 /** A running app and its page. It is ended after the scenario, whatever happens in between. */
 export interface App {
+  /** The process id of the app. */
+  pid: number | null;
+  /** The process that keeps the app on its own desktop, see desktop.ts. */
+  helperPid: number | undefined;
   page: Page;
   /** Where the web view listens for a debugger. */
   debuggingAddress: string;
@@ -31,7 +35,8 @@ export interface App {
 }
 
 /**
- * Starts the app with a web view profile of its own and connects to its page. WebView2 opens a
+ * Starts the app with a web view profile of its own, on a desktop of its own where it cannot take the
+ * user's focus, and connects to its page. WebView2 opens a
  * debugging port when this environment variable asks for one, in any build, so the scenarios can
  * run against the very executable a player gets.
  */
@@ -41,21 +46,16 @@ export async function startApp(executable: string): Promise<App> {
   // The web view's own processes let go of the folder a moment after the app has ended.
   cleanups.push(() => rm(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
 
-  const child = spawn(executable, [], {
-    env: {
-      ...process.env,
-      WEBVIEW2_USER_DATA_FOLDER: folder,
-      // Port 0 lets the system pick a free one. The web view writes it to a file in its profile.
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=0",
-    },
-    stdio: "ignore",
+  const program = startHidden(executable, {
+    ...process.env,
+    WEBVIEW2_USER_DATA_FOLDER: folder,
+    // Port 0 lets the system pick a free one. The web view writes it to a file in its profile.
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=0",
   });
-  cleanups.push(() => endProcess(child));
-  let startError: Error | undefined;
-  child.once("error", (error) => (startError = error));
+  cleanups.push(() => program.end());
   const stillRunning = () => {
-    if (startError) throw startError;
-    if (child.exitCode !== null) throw new Error(`The app ended with code ${child.exitCode}`);
+    if (program.error) throw program.error;
+    if (program.exitCode !== null) throw new Error(`The app ended with code ${program.exitCode}`);
   };
 
   const port = await waitFor("the debugging port of the web view", deadline, stillRunning, () =>
@@ -65,14 +65,16 @@ export async function startApp(executable: string): Promise<App> {
   const page = await connect(debuggingAddress, deadline, stillRunning);
 
   return {
+    pid: program.pid,
+    helperPid: program.helperPid,
     page,
     debuggingAddress,
-    windowTitle: () => readWindowTitle(child),
+    windowTitle: () => program.title(),
     finish: async () => {
       await sleep(SETTLE_TIME);
       const problems = await problemsOf(page);
       if (problems.length > 0) throw new Error(`The page has problems:\n${problems.join("\n")}`);
-      await closeWindow(child);
+      await closeWindow(program);
     },
   };
 }
@@ -105,7 +107,9 @@ export async function connect(
 export async function problemsOf(page: Page) {
   const errors = await page.pageErrors({ filter: "all" });
   const messages = await page.consoleMessages({ filter: "all" });
+  const full = Math.max(errors.length, messages.length) >= KEPT_MESSAGES;
   return [
+    ...(full ? [`${KEPT_MESSAGES} messages or more, so early ones may be lost`] : []),
     ...errors.map((error) => `script error: ${error.message}`),
     ...messages
       .filter((message) => message.type() === "error")
@@ -142,27 +146,12 @@ async function waitFor<T>(
   throw new Error(`The app has started, but ${what} did not appear in time`);
 }
 
-async function readWindowTitle(child: ChildProcess) {
-  const script = `(Get-Process -Id ${child.pid}).MainWindowTitle`;
-  const { stdout } = await run("powershell.exe", ["-NoProfile", "-Command", script]);
-  return stdout.trim();
-}
-
 /** Asks the window to close, as its close button does, and waits for the app to end. */
-async function closeWindow(child: ChildProcess) {
-  await run("taskkill", ["/PID", String(child.pid)]);
-  if (!(await ended(child))) throw new Error("The app still runs after its window was closed");
-  if (child.exitCode !== 0) throw new Error(`The app ended with code ${child.exitCode}`);
-}
-
-async function endProcess(child: ChildProcess) {
-  if (child.pid === undefined || child.exitCode !== null) return;
-  await run("taskkill", ["/PID", String(child.pid), "/T", "/F"]).catch(() => undefined);
-  await ended(child);
-}
-
-async function ended(child: ChildProcess) {
+/** Asks the window to close, as its close button does, and waits for the app to end. */
+async function closeWindow(program: HiddenProgram) {
+  program.close();
   const end = Date.now() + CLOSE_TIMEOUT;
-  while (child.exitCode === null && child.signalCode === null && Date.now() < end) await sleep(50);
-  return child.exitCode !== null || child.signalCode !== null;
+  while (program.exitCode === null && Date.now() < end) await sleep(50);
+  if (program.exitCode === null) throw new Error("The app still runs after its window was closed");
+  if (program.exitCode !== 0) throw new Error(`The app ended with code ${program.exitCode}`);
 }

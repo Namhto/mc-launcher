@@ -76,4 +76,6 @@ Run the project's commands (`perl tools/...`, `bash tools/...`, `git`, `gh`) in 
 
 To open the app while developing, run `npm run tauri dev` (after `npm ci` on a fresh clone). `cargo run -p mc-launcher-cli -- info` calls the core with no window. `npm run e2e` runs the end-to-end scenarios.
 
+Never open a window that takes the focus: the user works in other programs meanwhile (user decision, 24 Dec 2026). Start the app only through the end-to-end harness, which keeps it on a desktop of its own, unless the user asks to see it.
+
 The Microsoft app registration (story E1-9) is the user's task; the steps are in `docs/microsoft-app-registration.md`. Until the client ID and the approval exist, real sign-in cannot be tested end to end.
