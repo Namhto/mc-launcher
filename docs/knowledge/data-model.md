@@ -6,7 +6,7 @@ Rules that hold for every file: JSON files sit beside the data they describe, ca
 
 ## Data folder
 
-On Windows it is `%LOCALAPPDATA%\io.github.namhto.mc-launcher\data`: on this computer only, outside the parts of the profile that Windows or OneDrive copies elsewhere. The web view keeps its own files beside it. macOS and Linux use the same place in the local data folder of the user (E25-3 looks at that again). `MC_LAUNCHER_DATA` in the environment names another folder, with its full path; the end-to-end tests use it. Moving the folder from the settings is story E19-2.
+On Windows it is `%LOCALAPPDATA%\io.github.namhto.mc-launcher-data`: on this computer only, outside the parts of the profile that Windows or OneDrive copies elsewhere. The web view keeps its own files in the folder `io.github.namhto.mc-launcher` beside it. The uninstaller removes that one when the player ticks "Delete the application data", so the data folder is not in it and worlds survive an uninstall (user decision, 25 Dec 2026). macOS and Linux use the same place in the local data folder of the user (E25-3 looks at that again). `MC_LAUNCHER_DATA` in the environment names another folder, with its full path; the end-to-end tests use it. Moving the folder from the settings is story E19-2.
 
 ```
 <data folder>/

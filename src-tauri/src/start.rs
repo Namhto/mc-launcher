@@ -31,12 +31,13 @@ pub fn data_folder(given: Option<OsString>, identifier: &str) -> Result<PathBuf>
     let local = dirs::data_local_dir().ok_or_else(|| {
         Error::new(
             ErrorCode::Storage,
-            "MC Launcher cannot find the folder for its data.",
+            "MC Launcher cannot find the folder for its data. Restart the computer, then try again.",
             "the system names no local data folder for this user",
         )
     })?;
-    // The web view keeps its own files beside `data`.
-    Ok(local.join(identifier).join("data"))
+    // Not inside the folder with the bare identifier: the web view keeps its files there, and the
+    // uninstaller removes all of it when the player ticks "Delete the application data".
+    Ok(local.join(format!("{identifier}-data")))
 }
 
 /// Opens the data folder. When another launcher has it, asks `bring_to_front` to show the window of
@@ -56,7 +57,12 @@ pub fn start(
                     return Ok(Start::Second);
                 }
                 if began.elapsed() >= patience {
-                    return Err(error);
+                    return Err(Error::new(
+                        error.code,
+                        "MC Launcher is already running, but its window does not open. End it in \
+                         the Task Manager or restart the computer, then try again.",
+                        error.detail,
+                    ));
                 }
                 sleep(Duration::from_millis(100));
             }
@@ -78,7 +84,7 @@ mod tests {
         let usual = data_folder(None, "some.app").unwrap();
 
         assert!(usual.is_absolute());
-        assert!(usual.ends_with("some.app/data"));
+        assert!(usual.ends_with("some.app-data"));
         assert_eq!(data_folder(Some("".into()), "some.app").unwrap(), usual);
         assert_eq!(
             data_folder(Some("D:/games".into()), "some.app").unwrap(),
@@ -132,11 +138,16 @@ mod tests {
         let error = start(temp.path(), SHORT, |_| false).err().unwrap();
 
         assert_eq!(error.code, ErrorCode::AlreadyRunning);
+        assert!(error.message.contains("Task Manager"), "{}", error.message);
     }
 
     #[test]
     fn a_folder_that_cannot_be_used_is_reported_at_once() {
-        let error = start(Path::new("relative"), PATIENCE, |_| false)
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("file");
+        std::fs::write(&file, "").unwrap();
+
+        let error = start(&file, PATIENCE, |_| panic!("there is no other"))
             .err()
             .unwrap();
 

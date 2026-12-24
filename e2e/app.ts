@@ -44,18 +44,18 @@ export interface App {
 }
 
 /**
- * Starts the app with a data folder and a web view profile of its own, on a desktop of its own where
- * it cannot take the user's focus, and connects to its page. WebView2 opens a debugging port when
+ * Starts the app with a web view profile and, unless one is given, a data folder of its own. It runs
+ * on a separate desktop, where it cannot take the user's focus. WebView2 opens a debugging port when
  * this environment variable asks for one, in any build, so the scenarios can run against the very
  * executable a player gets.
  */
-export async function startApp(executable: string): Promise<App> {
+export async function startApp(executable: string, givenDataFolder?: string): Promise<App> {
   const deadline = Date.now() + START_TIMEOUT;
   const folder = await mkdtemp(path.join(tmpdir(), FOLDER_PREFIX));
   // The web view's own processes let go of the folder a moment after the app has ended.
   cleanups.push(() => rm(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
 
-  const dataFolder = path.join(folder, "data");
+  const dataFolder = givenDataFolder ?? path.join(folder, "data");
   const program = startHidden(executable, {
     ...process.env,
     MC_LAUNCHER_DATA: dataFolder,
@@ -149,8 +149,12 @@ export async function removeOldFolders(where = tmpdir(), now = Date.now()) {
   for (const name of await readdir(where)) {
     if (!name.startsWith(FOLDER_PREFIX)) continue;
     const folder = path.join(where, name);
-    const { mtimeMs } = await stat(folder);
-    if (now - mtimeMs > DAY) await rm(folder, { recursive: true, force: true });
+    try {
+      const { mtimeMs } = await stat(folder);
+      if (now - mtimeMs > DAY) await rm(folder, { recursive: true, force: true });
+    } catch {
+      // In use, or another run was faster. The next run tries again.
+    }
   }
 }
 

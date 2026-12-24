@@ -36,17 +36,21 @@ fn main() -> ExitCode {
         Some([folder, "rewrite"]) => with_core(folder, |core| -> Result<()> {
             rewrite(&core.data().root().join("trial.json"))
         }),
-        _ => {
-            eprintln!("{USAGE}");
-            ExitCode::from(2)
-        }
+        _ => wrong_call(),
     }
 }
 
+fn wrong_call() -> ExitCode {
+    eprintln!("{USAGE}");
+    ExitCode::from(2)
+}
+
 fn with_core<T: Serialize>(folder: &str, command: impl FnOnce(&Core) -> Result<T>) -> ExitCode {
-    let answer = std::path::absolute(folder)
-        .map_err(|error| panic!("the folder has no path: {error}"))
-        .and_then(DataFolder::open)
+    // Only an empty name has no path.
+    let Ok(folder) = std::path::absolute(folder) else {
+        return wrong_call();
+    };
+    let answer = DataFolder::open(folder)
         .and_then(|data| command(&Core::new(data, |event| print("event", event))));
     match answer {
         Ok(result) => {

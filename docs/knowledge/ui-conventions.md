@@ -13,7 +13,7 @@ This is the rule the user set for the whole interface: "Default options should b
   - a **More** menu, at the end of a tab row or as a "⋯" button on a list row;
   - a details switch that adds columns to a list.
 - Every option stays reachable. One switch in Settings, **Always show more options**, opens every More options section and every details column.
-- Default views show no folder paths, build names, player IDs or hashes. Those sit in details.
+- Default views show no folder paths, build names, player IDs or hashes. Those sit in details. One exception, decided by the user on 25 Dec 2026: the message at the start that the data folder cannot be used names that folder, because it is hidden and the player has to find it.
 - An empty list shows one sentence that says what the list is for, and one button. There is no tour.
 
 ## Fixed wording

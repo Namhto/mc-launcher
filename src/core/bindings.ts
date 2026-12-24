@@ -65,7 +65,7 @@ export type AppInfo = {
 /**  Why something did not work. */
 export type CoreError = {
 	code: ErrorCode,
-	/**  One sentence for the player. */
+	/**  For the player: what is wrong in one sentence, and what to do about it if there is something. */
 	message: string,
 };
 

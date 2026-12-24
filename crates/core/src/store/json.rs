@@ -30,7 +30,7 @@ pub trait Document: Serialize + DeserializeOwned {
 /// Reads a file, in whatever older format it is. `None` when there is no such file. The file itself
 /// stays as it is until the next `write`.
 pub fn read<T: Document>(path: &Path) -> Result<Option<T>> {
-    let bytes = match fs::read(path) {
+    let bytes = match patiently(|| fs::read(path)) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => {
@@ -84,7 +84,13 @@ pub fn write<T: Document>(path: &Path, content: &T) -> Result<()> {
         schema: T::SCHEMA,
         content,
     };
-    let mut bytes = serde_json::to_vec_pretty(&numbered).map_err(|error| not_saved(path, error))?;
+    let mut bytes = serde_json::to_vec_pretty(&numbered).map_err(|error| {
+        Error::new(
+            ErrorCode::InvalidInput,
+            format!("MC Launcher could not save the file {}.", name(path)),
+            format!("{}: {error}", path.display()),
+        )
+    })?;
     bytes.push(b'\n');
     replace(path, &bytes)
 }
@@ -96,15 +102,18 @@ pub(super) fn replace(path: &Path, bytes: &[u8]) -> Result<()> {
     // folder between processes.
     static ONE_WRITER: Mutex<()> = Mutex::new(());
     let _writer = ONE_WRITER.lock().unwrap_or_else(PoisonError::into_inner);
+    replace_alone(path, bytes)
+}
 
+fn replace_alone(path: &Path, bytes: &[u8]) -> Result<()> {
     let temporary = temporary(path);
-    let written = File::create(&temporary)
+    let written = patiently(|| File::create(&temporary))
         .and_then(|mut file| {
             file.write_all(bytes)?;
             // Without this, a power cut after the rename could leave an empty file.
             file.sync_all()
         })
-        .and_then(|()| rename(&temporary, path));
+        .and_then(|()| patiently(|| fs::rename(&temporary, path)));
     if let Err(error) = written {
         let _ = fs::remove_file(&temporary);
         return Err(not_saved(path, error));
@@ -118,19 +127,30 @@ fn temporary(path: &Path) -> PathBuf {
     name.into()
 }
 
-/// On Windows a virus scanner or a backup program that has the target open for a moment makes the
-/// rename fail, so it gets a few more chances.
-fn rename(from: &Path, to: &Path) -> io::Result<()> {
+/// On Windows a virus scanner or a backup program that has a file open for a moment makes others fail
+/// on it, so they get a few more chances.
+fn patiently<T>(action: impl Fn() -> io::Result<T>) -> io::Result<T> {
     let mut pauses = [10, 30, 100, 300].into_iter();
     loop {
-        match fs::rename(from, to) {
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => match pauses.next() {
+        match action() {
+            Err(error) if in_use(&error) => match pauses.next() {
                 Some(pause) => sleep(Duration::from_millis(pause)),
                 None => return Err(error),
             },
             done => return done,
         }
     }
+}
+
+fn in_use(error: &io::Error) -> bool {
+    // ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION, for which Rust has no kind. Replacing a file
+    // that is open is denied instead.
+    const SHARING_VIOLATIONS: [i32; 2] = [32, 33];
+    error.kind() == io::ErrorKind::PermissionDenied
+        || cfg!(windows)
+            && error
+                .raw_os_error()
+                .is_some_and(|code| SHARING_VIOLATIONS.contains(&code))
 }
 
 fn name(path: &Path) -> String {
@@ -316,29 +336,81 @@ mod tests {
         assert_eq!(files_in(&path), ["inside"]);
     }
 
+    /// Opens a file for a moment in a way that lets nobody else use it. A test that writes meanwhile
+    /// calls `replace_alone`, because waiting for the writers of other tests could take that moment.
+    fn hold(path: &Path) -> std::thread::JoinHandle<()> {
+        let mut options = File::options();
+        options.read(true);
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 0);
+        let open = options.open(path).unwrap();
+        std::thread::spawn(move || {
+            sleep(Duration::from_millis(60));
+            drop(open);
+        })
+    }
+
     #[test]
     fn a_target_that_is_open_elsewhere_for_a_moment_is_still_replaced() {
         let (_temp, path) = file("old");
-        #[cfg(windows)]
-        let open = {
-            use std::os::windows::fs::OpenOptionsExt;
-            File::options()
-                .read(true)
-                .share_mode(0)
-                .open(&path)
-                .unwrap()
-        };
-        #[cfg(not(windows))]
-        let open = File::open(&path).unwrap();
-        let closing = std::thread::spawn(move || {
-            sleep(Duration::from_millis(60));
-            drop(open);
-        });
+        let holder = hold(&path);
 
+        replace_alone(&path, b"new").unwrap();
+
+        holder.join().unwrap();
+        assert_eq!(fs::read_to_string(path).unwrap(), "new");
+    }
+
+    #[test]
+    fn a_temporary_file_that_is_open_elsewhere_for_a_moment_is_no_problem() {
+        let (_temp, path) = file("old");
+        fs::write(temporary(&path), "").unwrap();
+        let holder = hold(&temporary(&path));
+
+        replace_alone(&path, b"new").unwrap();
+
+        holder.join().unwrap();
+        assert_eq!(fs::read_to_string(path).unwrap(), "new");
+    }
+
+    #[test]
+    fn a_file_that_is_open_elsewhere_for_a_moment_is_still_read() {
+        let (_temp, path) = file("");
         write(&path, &settings("one")).unwrap();
+        let holder = hold(&path);
 
-        closing.join().unwrap();
         assert_eq!(read(&path).unwrap(), Some(settings("one")));
+
+        holder.join().unwrap();
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_does_not_count_as_missing() {
+        let temp = tempfile::tempdir().unwrap();
+
+        let error = read::<Settings>(temp.path()).unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::Storage);
+    }
+
+    #[test]
+    fn content_that_is_no_json_is_refused_before_the_file_is_touched() {
+        /// JSON has only texts as keys.
+        #[derive(Serialize, Deserialize)]
+        struct Pairs {
+            pairs: std::collections::BTreeMap<(u8, u8), u8>,
+        }
+        impl Document for Pairs {
+            const SCHEMA: u32 = 1;
+        }
+        let (_temp, path) = file("old");
+        let pairs = [((1, 2), 3)].into();
+
+        let error = write(&path, &Pairs { pairs }).unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+        assert!(!error.message.contains("disk"), "{}", error.message);
+        assert_eq!(fs::read_to_string(path).unwrap(), "old");
     }
 
     #[test]

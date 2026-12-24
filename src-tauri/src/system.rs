@@ -6,19 +6,30 @@ pub use self::windows::{bring_to_front, show_error};
 
 #[cfg(windows)]
 mod windows {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    use std::path::PathBuf;
     use std::ptr::null_mut;
 
-    use windows_sys::Win32::Foundation::{HWND, LPARAM};
+    use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
         MB_ICONERROR, MB_OK, MessageBoxW, SW_RESTORE, SetForegroundWindow, ShowWindow,
     };
     use windows_sys::core::BOOL;
 
-    /// Puts the window of another process in front of all others, and says whether it has one.
-    /// Windows allows this to the program that the user has just started, which is the one that
+    /// Puts the window of another launcher in front of all others, and says whether that process is
+    /// a launcher and has a window. Windows allows this to the program that the user has just started, which is the one that
     /// calls this.
     pub fn bring_to_front(process: u32) -> bool {
+        if !is_launcher(process) {
+            return false;
+        }
+
         struct Search {
             process: u32,
             window: HWND,
@@ -62,6 +73,39 @@ mod windows {
         true
     }
 
+    /// Whether the process runs an executable with the name of this one. The folder may differ,
+    /// because two copies of the launcher can share a data folder.
+    fn is_launcher(process: u32) -> bool {
+        let own = std::env::current_exe().ok();
+        let own = own.as_deref().and_then(|path| path.file_name());
+        let other = executable(process);
+        let other = other.as_deref().and_then(|path| path.file_name());
+        matches!((own, other), (Some(own), Some(other)) if own.eq_ignore_ascii_case(other))
+    }
+
+    fn executable(process: u32) -> Option<PathBuf> {
+        // The longest path Windows knows.
+        let mut path = vec![0; 32_768];
+        let mut length = path.len() as u32;
+        // SAFETY: the handle is used only when it was given and is closed once, and `length` is the
+        // size of the buffer, which outlives the call.
+        let found = unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process);
+            if handle.is_null() {
+                return None;
+            }
+            let found = QueryFullProcessImageNameW(
+                handle,
+                PROCESS_NAME_WIN32,
+                path.as_mut_ptr(),
+                &mut length,
+            );
+            CloseHandle(handle);
+            found != 0
+        };
+        found.then(|| OsString::from_wide(&path[..length as usize]).into())
+    }
+
     /// Shows a message in a window of the system, for when the launcher cannot open its own.
     pub fn show_error(message: &str) {
         let text = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
@@ -75,6 +119,41 @@ mod windows {
                 MB_OK | MB_ICONERROR,
             )
         };
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::os::windows::process::CommandExt;
+        use std::process::{Command, Stdio};
+
+        use super::*;
+
+        #[test]
+        fn only_a_process_of_the_same_program_is_a_launcher() {
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            // Waits for its input until it is killed.
+            let mut other = Command::new("cmd")
+                .creation_flags(CREATE_NO_WINDOW)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            let found = executable(other.id());
+            let other_is_launcher = is_launcher(other.id());
+            other.kill().unwrap();
+            other.wait().unwrap();
+
+            assert!(found.unwrap().ends_with("cmd.exe"));
+            assert!(!other_is_launcher);
+            assert!(is_launcher(std::process::id()));
+            // The system itself, which nobody may open.
+            assert!(!is_launcher(4));
+        }
+
+        #[test]
+        fn a_launcher_without_a_window_cannot_be_shown() {
+            assert!(!bring_to_front(std::process::id()));
+        }
     }
 }
 

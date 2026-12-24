@@ -163,3 +163,11 @@ fn a_data_folder_in_use_is_refused() {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(json_lines(&output)[0]["error"]["code"], "alreadyRunning");
 }
+
+#[test]
+fn a_data_folder_without_a_name_is_a_wrong_call() {
+    let output = run(&["", "report", "x"]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("usage"));
+}

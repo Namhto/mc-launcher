@@ -40,9 +40,13 @@ impl DataFolder {
     pub fn open(root: impl Into<PathBuf>) -> Result<Self> {
         let root = root.into();
         if !root.is_absolute() {
-            return Err(unusable(&root, "the path is not absolute"));
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                "MC Launcher needs the full path of its data folder.",
+                format!("{} is not absolute", root.display()),
+            ));
         }
-        fs::create_dir_all(&root).map_err(|error| unusable(&root, error))?;
+        fs::create_dir_all(&root).map_err(|error| unusable(&root, &root, error))?;
 
         let path = root.join(LOCK);
         let lock = File::options()
@@ -50,7 +54,7 @@ impl DataFolder {
             .write(true)
             .truncate(false)
             .open(&path)
-            .map_err(|error| unusable(&path, error))?;
+            .map_err(|error| unusable(&root, &path, error))?;
         match lock.try_lock() {
             Ok(()) => {}
             Err(TryLockError::WouldBlock) => {
@@ -60,16 +64,15 @@ impl DataFolder {
                     format!("{} is locked", path.display()),
                 ));
             }
-            Err(TryLockError::Error(error)) => return Err(unusable(&path, error)),
+            Err(TryLockError::Error(error)) => return Err(unusable(&root, &path, error)),
         }
-        replace(
-            &root.join(HOLDER),
-            std::process::id().to_string().as_bytes(),
-        )?;
+        let holder = root.join(HOLDER);
+        replace(&holder, std::process::id().to_string().as_bytes())
+            .map_err(|error| unusable(&root, &holder, error))?;
 
         for folder in LAYOUT {
             let path = root.join(folder);
-            fs::create_dir_all(&path).map_err(|error| unusable(&path, error))?;
+            fs::create_dir_all(&path).map_err(|error| unusable(&root, &path, error))?;
         }
         Ok(Self { root, _lock: lock })
     }
@@ -78,18 +81,24 @@ impl DataFolder {
         &self.root
     }
 
-    /// The process that uses the folder. Only right while `open` fails with `AlreadyRunning`, and
-    /// `None` in the moment before that process has said who it is.
+    /// The process that uses the folder, as far as it has said so. Until a launcher that has just
+    /// taken the folder writes its number, this is the one before it, or `None` in a new folder. The
+    /// system may have given that number to another program, so check whose it is.
     pub fn holder(root: &Path) -> Option<u32> {
         fs::read_to_string(root.join(HOLDER)).ok()?.parse().ok()
     }
 }
 
-fn unusable(path: &Path, reason: impl std::fmt::Display) -> Error {
+/// The one message that names a path, by decision of the user: the folder is hidden, and nobody can
+/// check a folder without knowing where it is.
+fn unusable(root: &Path, path: &Path, reason: impl std::fmt::Display) -> Error {
     Error::new(
         ErrorCode::Storage,
-        "MC Launcher cannot use its data folder. Check that the disk is not full and that you may \
-         write to the folder.",
+        format!(
+            "MC Launcher cannot use its data folder. Check that the disk is not full and that you \
+             may write to this folder:\n\n{}",
+            root.display()
+        ),
         format!("{}: {reason}", path.display()),
     )
 }
@@ -106,7 +115,17 @@ mod tests {
         let folder = DataFolder::open(&root).unwrap();
 
         assert_eq!(folder.root(), root);
-        for path in LAYOUT {
+        // Written out, so that a folder missing from `LAYOUT` is noticed.
+        for path in [
+            "shared/versions",
+            "shared/libraries",
+            "shared/assets/indexes",
+            "shared/assets/objects",
+            "shared/java",
+            "cache",
+            "presets",
+            "instances",
+        ] {
             assert!(root.join(path).is_dir(), "{path}");
         }
     }
@@ -152,10 +171,32 @@ mod tests {
         let file = temp.path().join("file");
         fs::write(&file, "").unwrap();
 
-        for path in [file.as_path(), Path::new("relative/folder")] {
-            let error = DataFolder::open(path).unwrap_err();
-            assert_eq!(error.code, ErrorCode::Storage, "{}", path.display());
-        }
+        let error = DataFolder::open(&file).unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::Storage);
+    }
+
+    #[test]
+    fn a_relative_path_is_refused_and_nothing_is_created() {
+        let error = DataFolder::open("relative/folder").unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::InvalidInput);
         assert!(!Path::new("relative").exists());
+    }
+
+    #[test]
+    fn a_process_number_that_cannot_be_written_is_a_problem_of_the_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(temp.path().join(HOLDER).join("inside")).unwrap();
+
+        let error = DataFolder::open(temp.path()).unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::Storage);
+        assert!(error.message.contains("data folder"), "{}", error.message);
+        assert!(
+            error.message.ends_with(temp.path().to_str().unwrap()),
+            "{}",
+            error.message
+        );
     }
 }
