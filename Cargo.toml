@@ -9,3 +9,7 @@ publish = false
 
 [workspace.dependencies]
 mc-launcher-core = { path = "crates/core" }
+
+[profile.release]
+# Keeps the home folder of whoever builds, and so their user name, out of the executable.
+trim-paths = "all"

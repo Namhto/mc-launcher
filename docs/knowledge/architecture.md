@@ -68,7 +68,13 @@ One Cargo workspace at the repository root, and one npm project beside it.
 | `src-tauri` | The app `mc-launcher` | Opens the window and connects the UI to the core. Holds the Tauri settings, the content security policy and the icons. No launcher logic. |
 | `src` | The React and TypeScript UI | Vite builds it into `dist/`, which goes into the executable. Component tests sit beside the code as `*.test.tsx` and run in Vitest. |
 
-The version number is written once, in the root `Cargo.toml`. The bundle identifier is `io.github.namhto.mc-launcher` and the icon is a placeholder; both are looked at again with the final name (E25-4). TypeScript stays on 6.0 until typescript-eslint supports 7.
+The version number is written once, in the root `Cargo.toml`. TypeScript stays on 6.0 until typescript-eslint supports 7.
+
+The content security policy in `src-tauri/tauri.conf.json` lets the UI load only its own files and talk only to the core. Injected `<style>` elements and `style` attributes in markup are refused; React's `style` prop works. Only the built app applies the policy, `npm run tauri dev` does not, so anything that could run into it is tried in a build.
+
+To look at again with the final name (E25-4): the bundle identifier `io.github.namhto.mc-launcher`, the publisher "MC Launcher" that Windows shows, the placeholder icon, and the name itself in `crates/core/src/lib.rs`, `src-tauri/tauri.conf.json`, `index.html` and `src/App.tsx`.
+
+The Windows installer is NSIS only and installs per user. On a computer without WebView2 it downloads Microsoft's WebView2 setup and runs it (the Tauri default; Windows 11 has WebView2). E25-1 confirms or changes this. The window opens at 1280 by 800 and goes down to 960 by 600; E1-6 looks at smaller screens.
 
 ## Core modules
 

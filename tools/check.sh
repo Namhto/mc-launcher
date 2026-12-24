@@ -5,8 +5,8 @@
 #   bash tools/check.sh          tools and documents, then format, lint and every unit test of the core and the UI
 #   bash tools/check.sh --e2e    the same, then the end-to-end gold set (docs/process/e2e-gold-set.md)
 #
-# Parts that do not exist yet are skipped with a line that says so. Once a part exists it must pass:
-# a Rust workspace with no test, or a UI without the lint, typecheck and test scripts, fails the check.
+# Every part must exist and pass. A missing Cargo.toml or package.json, a Rust workspace with no test, or a UI
+# without the lint, typecheck and test scripts fails the check.
 # A branch that changes code and adds or changes no test fails too. ALLOW_NO_TESTS=1 turns that one
 # failure into a warning; use it only for a change with no logic, and say why in the pull request.
 set -u
@@ -36,7 +36,7 @@ if [ -n "$dash" ]; then printf '%s\n' "$dash"; bad "em dashes in documents (the 
 
 CARGO_DIR=""; [ -f src-tauri/Cargo.toml ] && CARGO_DIR=src-tauri; [ -f Cargo.toml ] && CARGO_DIR=.
 step "Rust: format, lint, unit tests"
-if [ -z "$CARGO_DIR" ]; then echo "skipped: no Rust workspace yet (story E1-1 creates it)"; else
+if [ -z "$CARGO_DIR" ]; then bad "no Cargo.toml: the Rust part did not run"; else
   ( cd "$CARGO_DIR" && cargo fmt --all --check ) || bad "cargo fmt: run cargo fmt --all"
   ( cd "$CARGO_DIR" && cargo clippy --workspace --all-targets -- -D warnings ) || bad "cargo clippy"
   out=$( cd "$CARGO_DIR" && cargo test --workspace 2>&1 ); rc=$?
@@ -48,7 +48,7 @@ if [ -z "$CARGO_DIR" ]; then echo "skipped: no Rust workspace yet (story E1-1 cr
 fi
 
 step "UI: lint, types, unit tests"
-if [ ! -f package.json ]; then echo "skipped: no UI project yet (story E1-1 creates it)"; else
+if [ ! -f package.json ]; then bad "no package.json: the UI part did not run"; else
   [ -d node_modules ] || npm ci || bad "npm ci"
   for s in lint typecheck test; do
     if perl -MJSON::PP -e 'local $/; open(my $f, "<", "package.json") or exit 1; exit(decode_json(<$f>)->{scripts}{$ARGV[0]} ? 0 : 1)' "$s"; then
