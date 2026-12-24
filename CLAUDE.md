@@ -16,7 +16,7 @@ Read the files a task touches before writing code, and keep them true: when impl
 
 ## How work gets done
 
-The process is decided by the user and written in full in `docs/process/workflow.md`. Read it before the first story of a session. The short form:
+The process is decided by the user and written in full in `docs/process/workflow.md`. Read it before the first story of a session. If `docs/process/handover.md` exists, read it first: it is a note from the session before. The short form:
 
 - **One story, one branch, one pull request, one commit on `main`.** Branch `story/<id>-<short-words>` from an up-to-date `main` (`chore/<words>` or `fix/<words>` for work without a story). Never commit on `main`, never push to it, never merge into it locally.
 - **Unit tests are never skipped.** Write them with the code, in the same branch. Run `bash tools/check.sh` before every push; git also runs it in the pre-push hook. Never weaken or skip a test to make it pass, and never use `--no-verify`.
@@ -50,7 +50,7 @@ The user's standing instruction: update the board yourself while working, withou
 
 More rules:
 
-- Work on stories in Ready, in the order of their numbers. `start` refuses a story whose dependencies are not Done; do not force it without a reason you tell the user.
+- Work on stories in Ready, in the order of their numbers. One exception: E1-8 comes right after E1-1, because it finishes the local check and builds the end-to-end harness that every later story relies on. `start` refuses a story whose dependencies are not Done; do not force it without a reason you tell the user.
 - Keep few stories In progress: the ones actually being worked on now.
 - Before you end a turn in which story work happened, run `status` and compare it with what is true. Fix any difference before you report.
 - Work that belongs to no story: say so. If it is more than a small fix, propose a story for it to the user.

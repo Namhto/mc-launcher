@@ -46,7 +46,7 @@ How to run them:
 - Post each report on the pull request as a comment (`gh pr comment`), verdict first, so the trail stays with the change.
 - A `blocker`, a QA `FAIL`, or a security finding of high or medium severity is fixed before the merge. The reviewer who found it runs again on the fixed branch.
 - A `should fix` is fixed now, or the pull request says why not.
-- A second look is short. When commits are added to take up a reviewer's findings, that reviewer looks again at what those commits changed and gives its verdict on the new head.
+- A second look is short: the reviewer looks at what the new commits changed and gives its verdict on the new head. Every reviewer that applies must have passed the final head, so wait for all reports of a round, fix everything in one commit, and ask them all once more.
 - Low findings and nits that a passing review leaves may stay. They are listed in the pull request, and taken up in a follow-up pull request with its own review when they matter. This is what ends the rounds: a merge never happens on a head that no reviewer has passed.
 - A finding that the implementer believes is wrong is not ignored and not overruled: it goes to the user with both views.
 - A reviewer that could not check something says so. What nobody could verify is listed in the pull request, and at the milestone it becomes something the user is asked to try.
@@ -59,6 +59,7 @@ How to run them:
 - **A test is never weakened to pass.** No skipped tests, no removed assertions, no raised timeouts to hide a failure. If a test is wrong, fix the test and say so in the pull request.
 - **A defect gets a test first.** A bug fix starts with a test that fails because of the bug.
 - **End-to-end tests** are the gold set, in `e2e-gold-set.md`.
+- **When the real thing cannot be used.** Some criteria need what an automated run cannot have: a real Microsoft account, the approval of the app ID, a person looking at the game. Such a criterion is ticked on tests against a local stand-in that gives the documented answers, error cases included. The card then gets a note saying what was not seen for real, and that part goes on the list of things the user tries on the milestone build. A stand-in is never a reason to skip the test.
 
 ## Pull requests and merging
 
@@ -94,7 +95,7 @@ A milestone is complete when every one of its stories is in Done. `perl tools/tr
 
 1. **Main is current.** `git switch main && git pull`. The tree is clean.
 2. **Check.** `bash tools/check.sh` passes.
-3. **Gold set.** Run the `qa` reviewer in milestone mode: every scenario of this milestone and of all earlier ones. Automated ones run with `bash tools/check.sh --e2e`, on a test build of this commit; manual ones are walked through where possible.
+3. **Gold set.** Run the `qa` reviewer in milestone mode: every scenario of this milestone and of all earlier ones. Automated ones run with `bash tools/check.sh --e2e`, on a test build of this commit; manual ones are walked through where possible. The live checks that stories define, such as the newest-snapshot check of E4-2, run here too.
 4. **Fix.** A failed scenario is a defect: fix it through a `fix/` pull request, add what the gold set was missing, and run the set again. A milestone is not closed on a failing gold set.
 5. **Build.** `bash tools/milestone-build.sh M1` builds the native executable and the installer and prints their full paths and SHA-256 sums. The files land in `builds/`, which is not kept in git. Then whoever closes the milestone runs against that executable the gold scenarios that need no development switch, G0-1 first, so that the file handed to the user is known to start. Until the harness can be pointed at an executable (story E1-8), that means starting it by hand and seeing the window.
 6. **Tag.** `git tag -a m1 -m "M1 Play vanilla" && git push origin m1`, so the build can be traced to its commit.

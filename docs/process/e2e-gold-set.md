@@ -30,7 +30,7 @@ State of a scenario: **planned** (written here, not automated), **automated**, o
 
 | Id | Scenario | Passes when | Kind | State |
 |---|---|---|---|---|
-| G0-1 | The app starts | The built app opens its window, the shell and its navigation are shown, and the launcher log has no error. | App | planned |
+| G0-1 | The app starts | The built app opens its window and the launcher log has no error. Once the shell exists (story E1-6): the shell and its navigation are shown. | App | planned |
 | G0-2 | The core answers without the UI | The command-line binary sends a typed command to the core and gets the typed answer and its events. | Core | planned |
 | G0-3 | A download is verified | A file with the right hash is stored. A file with a wrong hash is refused and nothing is left in its place. An interrupted download is finished on a second try. | Core | planned |
 | G0-4 | A task shows progress and can be cancelled | A long task reports progress, and cancelling it leaves no partial file behind. | Core | planned |
