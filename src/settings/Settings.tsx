@@ -3,6 +3,7 @@ import { commands } from "../core/bindings";
 import { Choice } from "../parts/Choice";
 import { Detail } from "../parts/Detail";
 import { MoreOptions } from "../parts/MoreOptions";
+import { Problem } from "../parts/Problem";
 import { say } from "../text/say";
 import { Diagnostics } from "./Diagnostics";
 import "./settings.css";
@@ -19,9 +20,7 @@ export function Settings() {
 
   return (
     <>
-      <div role="alert" className="settings-problem">
-        {problem}
-      </div>
+      <Problem>{problem}</Problem>
       <div className="settings-columns">
         <div>
           <section className="settings-section" aria-labelledby="general">

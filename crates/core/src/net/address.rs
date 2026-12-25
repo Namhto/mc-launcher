@@ -11,10 +11,11 @@ use crate::text::say;
 /// and one can be as long as its writer likes.
 const LONGEST_SHOWN: usize = 200;
 
-/// The services the launcher downloads from, as a player knows them, by the end of the name of
+/// The services the launcher asks, as a player knows them, by the end of the name of
 /// their servers. A message for the player names the service and never the server (user decision,
 /// 25 Dec 2026); the server is in the detail and in the log.
-const SERVICES: [(&str, &str); 7] = [
+const SERVICES: [(&str, &str); 8] = [
+    ("microsoftonline.com", "Microsoft"),
     ("mojang.com", "Mojang"),
     ("minecraft.net", "Mojang"),
     ("modrinth.com", "Modrinth"),
@@ -91,6 +92,21 @@ impl Address {
     pub fn shown(&self) -> String {
         shown(&self.url)
     }
+}
+
+/// The address with these names and values as its query.
+///
+/// # Panics
+///
+/// When `address` is none: it is written in the code.
+pub(crate) fn with_query(address: &str, values: &[(&str, &str)]) -> Url {
+    Url::parse_with_params(address, values).expect("the address is written in the code")
+}
+
+/// An address that may be opened in the player's browser, as it was read: https, or plain http to this
+/// computer where the tests allow it.
+pub(crate) fn for_the_browser(text: &str, local_http: bool) -> Result<String> {
+    Address::parse(text, local_http).map(|address| address.url.into())
 }
 
 /// The scheme, the server and the path of an address that has a server. The port is named when
@@ -206,6 +222,28 @@ mod tests {
 
     fn url(text: &str) -> Url {
         Url::parse(text).unwrap()
+    }
+
+    #[test]
+    fn only_a_web_address_goes_to_the_browser() {
+        let open = |text: &str| for_the_browser(text, false).ok();
+
+        assert_eq!(
+            open("https://modrinth.com/mod/a b?x=\"&calc").as_deref(),
+            Some("https://modrinth.com/mod/a%20b?x=%22&calc")
+        );
+        for refused in [
+            "http://modrinth.com",
+            "http://127.0.0.1:1/",
+            "file:///C:/Windows/System32/calc.exe",
+            "calc.exe",
+            "\\\\server\\share\\a.exe",
+            "ms-settings:",
+            "javascript:alert(1)",
+            "https://user:pass@modrinth.com",
+        ] {
+            assert_eq!(open(refused), None, "{refused}");
+        }
     }
 
     #[test]
@@ -452,6 +490,10 @@ mod tests {
             ),
             ("https://raw.githubusercontent.com/a/b/main/b.jar", "GitHub"),
             ("https://gitlab.com/a/b/-/raw/main/b.jar", "GitLab"),
+            (
+                "https://login.microsoftonline.com/consumers/oauth2/v2.0/token",
+                "Microsoft",
+            ),
         ] {
             let address = Address::parse(address, false).unwrap();
 

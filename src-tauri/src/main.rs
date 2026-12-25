@@ -5,6 +5,7 @@
 
 mod bridge;
 mod navigation;
+mod outside;
 mod start;
 mod system;
 
@@ -19,7 +20,8 @@ fn main() -> ExitCode {
         .and_then(|root| start::start(&root, start::PATIENCE, system::bring_to_front));
     match started {
         Ok(Start::First(data)) => {
-            bridge::connect(tauri::Builder::default().plugin(navigation::guard()), data)
+            let app = tauri::Builder::default().plugin(navigation::guard());
+            bridge::connect(app, data, outside::outside())
                 .run(context)
                 .expect("the app could not start");
             ExitCode::SUCCESS

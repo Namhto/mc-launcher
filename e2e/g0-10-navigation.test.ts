@@ -11,8 +11,11 @@ const SCREENS = [
   ["Servers", "Servers"],
   ["Screenshots", "Screenshots"],
   ["Settings", "Settings"],
-  ["Account Not signed in", "Account and skin"],
 ] as const;
+
+/** The last item. While nobody is signed in it leads to the sign-in, which has the window alone. */
+const ACCOUNT = "Account Not signed in";
+const SIGN_IN = "Sign in to play";
 
 const link = (page: Page, name: string) =>
   page.getByRole("navigation", { name: "Main" }).getByRole("link", { name, exact: true });
@@ -46,9 +49,17 @@ test("G0-10 The player moves between the screens", async () => {
     expect(await page.locator("body").innerText()).not.toMatch(TECHNICAL);
   }
 
+  await link(page, ACCOUNT).click();
+  await expect.poll(() => title(page).innerText()).toBe(SIGN_IN);
+  expect(await page.getByRole("navigation").count()).toBe(0);
+  expect(await filledActions(page)).toEqual(["Sign in with Microsoft"]);
+  expect(await page.locator("body").innerText()).not.toMatch(TECHNICAL);
+  await page.getByRole("link", { name: "Not now" }).click();
+  await expect.poll(() => title(page).innerText()).toBe("Instances");
+
   // The smallest window: nothing is cut off, and every target is large enough.
   await page.setViewportSize({ width: 960, height: 600 });
-  for (const [name] of SCREENS) {
+  for (const name of [...SCREENS.map(([name]) => name), ACCOUNT]) {
     await link(page, name).click();
     const layout = await page.evaluate(() => ({
       sideways: document.documentElement.scrollWidth - innerWidth,
@@ -59,6 +70,8 @@ test("G0-10 The player moves between the screens", async () => {
     }));
     expect(layout).toEqual({ sideways: 0, small: 0 });
   }
+
+  await page.getByRole("link", { name: "Not now" }).click();
 
   // With the keyboard: Tab reaches every item, each shows where the keyboard is, and Enter opens it.
   await link(page, "Instances").click();
@@ -76,6 +89,12 @@ test("G0-10 The player moves between the screens", async () => {
     if (name === "Instances") continue;
     expect(await keyboard(page)).toEqual({ name: heading, ring: true, inWindow: true });
   }
+  await link(page, "Settings").focus();
+  await page.keyboard.press("Tab");
+  expect(await keyboard(page)).toEqual({ name: ACCOUNT, ring: true, inWindow: true });
+  await page.keyboard.press("Enter");
+  await expect.poll(() => title(page).innerText()).toBe(SIGN_IN);
+  expect(await keyboard(page)).toEqual({ name: SIGN_IN, ring: true, inWindow: true });
 
   await app.finish();
 });

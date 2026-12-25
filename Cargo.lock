@@ -1803,7 +1803,9 @@ dependencies = [
 name = "mc-launcher-core"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "fastrand",
+ "getrandom 0.4.4",
  "httpdate",
  "mc-launcher-test-server",
  "os_info",

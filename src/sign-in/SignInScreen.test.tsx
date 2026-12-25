@@ -1,0 +1,197 @@
+import { emit } from "@tauri-apps/api/event";
+import { mockIPC } from "@tauri-apps/api/mocks";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { App } from "../App";
+import type { SignIn } from "../core/bindings";
+
+const signedOut: SignIn = { type: "signedOut", problem: null };
+let state: SignIn;
+let asked: string[];
+/** Holds up the answer to "how far is it". */
+let hold: Promise<void> | undefined;
+/** What a command answers in place of nothing. */
+let refusal: object | undefined;
+
+beforeEach(() => {
+  state = signedOut;
+  asked = [];
+  refusal = undefined;
+  hold = undefined;
+  window.history.replaceState(null, "", "#/sign-in");
+  mockIPC(
+    async (command) => {
+      if (command === "sign_in_state") {
+        const answer = state;
+        await hold;
+        return answer;
+      }
+      if (command === "tasks") return [];
+      asked.push(command);
+      // The core refuses with a plain object, which is what the bridge gives the UI.
+      // eslint-disable-next-line @typescript-eslint/only-throw-error
+      if (refusal) throw refusal;
+      return null;
+    },
+    { shouldMockEvents: true },
+  );
+});
+
+afterEach(() => window.history.replaceState(null, "", "/"));
+
+const now = (data: SignIn) => act(() => emit("core-event", { type: "signIn", data }));
+const button = (name: string) => screen.getByRole("button", { name });
+const press = async (name: string) => {
+  await act(async () => {
+    fireEvent.click(button(name));
+    await Promise.resolve();
+  });
+};
+const open = async () => {
+  render(<App />);
+  // The state has come once its event would be heard.
+  await screen.findByRole("heading", { level: 1, name: "Sign in to play" });
+  await act(() => new Promise((done) => setTimeout(done, 0)));
+};
+
+test("the sign-in has the window alone, with one button and a way out", async () => {
+  await open();
+
+  expect(screen.queryByRole("navigation")).toBeNull();
+  expect(screen.getAllByRole("button").map((each) => each.textContent)).toEqual(["Sign in with Microsoft"]);
+  screen.getByText(/^Not an official Minecraft product\./);
+  screen.getByText(/Your password never reaches MC Launcher\./);
+  expect(screen.getByRole("alert").textContent).toBe("");
+
+  fireEvent.click(screen.getByRole("link", { name: "Not now" }));
+
+  await screen.findByRole("heading", { level: 1, name: "Instances" });
+  screen.getByRole("link", { name: "Account Not signed in" });
+});
+
+test("while the browser is open, the page can be opened again and the wait can be cancelled", async () => {
+  await open();
+  await press("Sign in with Microsoft");
+  await now({ type: "inBrowser" });
+
+  expect(screen.getByRole("status").textContent).toMatch(/^Waiting for your browser/);
+  // A second press starts nothing, and the button keeps its place.
+  expect(button("Sign in with Microsoft").getAttribute("aria-disabled")).toBe("true");
+  await press("Sign in with Microsoft");
+  await press("Open the page again");
+  button("Cancel").focus();
+  await press("Cancel");
+  await now({ type: "signedOut", problem: { code: "cancelled", message: "The sign-in was cancelled." } });
+
+  expect(asked).toEqual(["start_sign_in", "open_sign_in_page", "cancel_sign_in"]);
+  expect(document.activeElement).toBe(button("Sign in with Microsoft"));
+  // The player wanted it, so it is told and is no problem.
+  expect(screen.getByRole("status").textContent).toBe("The sign-in was cancelled.");
+  expect(screen.getByRole("alert").textContent).toBe("");
+});
+
+test("the keyboard stays on the screen when the sign-in goes on", async () => {
+  await open();
+  const main = button("Sign in with Microsoft");
+
+  // From a button that goes away.
+  await now({ type: "inBrowser" });
+  button("Open the page again").focus();
+  // The browser comes to the front: the button is told, and stays the one that has the keyboard here.
+  fireEvent.blur(button("Open the page again"));
+  await now({ type: "finishing" });
+  expect(document.activeElement).toBe(main);
+
+  // On the main button, which becomes the way on.
+  await now({ type: "signedIn" });
+  expect(document.activeElement).toBe(button("Go to your instances"));
+
+  // Elsewhere it is left alone, and so is a keyboard that is nowhere.
+  await now({ type: "inBrowser" });
+  button("Cancel").focus();
+  button("Cancel").blur();
+  await now({ type: "signedOut", problem: null });
+  expect(document.activeElement).toBe(document.body);
+});
+
+test("how a sign-in ended is said, and is gone with the next one", async () => {
+  await open();
+  const message = "Microsoft could not finish the sign-in. Sign in again.";
+
+  await now({ type: "signedOut", problem: { code: "signIn", message } });
+  expect(screen.getByRole("alert").textContent).toBe(message);
+  expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  expect(button("Sign in with Microsoft").getAttribute("aria-disabled")).toBe("false");
+
+  await now({ type: "inBrowser" });
+  expect(screen.getByRole("alert").textContent).toBe("");
+});
+
+test("a press that does not work says why, until something else happens", async () => {
+  const message = "MC Launcher could not open your browser.";
+  const alert = () => screen.getByRole("alert").textContent;
+  await open();
+  await now({ type: "inBrowser" });
+
+  refusal = { code: "unavailable", message };
+  await press("Open the page again");
+  expect(alert()).toBe(message);
+
+  // The next press that works.
+  refusal = undefined;
+  await press("Open the page again");
+  expect(alert()).toBe("");
+
+  // The player finishes in the page that was open already.
+  refusal = { code: "unavailable", message };
+  await press("Open the page again");
+  await now({ type: "signedIn" });
+  expect(alert()).toBe("");
+
+  // Or the sign-in ends, and its own reason counts.
+  await now({ type: "inBrowser" });
+  await press("Open the page again");
+  await now({ type: "signedOut", problem: { code: "signIn", message: "Sign in again." } });
+  expect(alert()).toBe("Sign in again.");
+});
+
+test("an answer that is older than an event does not count", async () => {
+  let answer = () => {};
+  hold = new Promise((done) => (answer = done));
+  await open();
+
+  await now({ type: "inBrowser" });
+  await act(async () => {
+    answer();
+    await new Promise((done) => setTimeout(done, 0));
+  });
+
+  screen.getByText("Waiting for your browser");
+});
+
+test("after the browser the launcher finishes, and the way goes on to the instances", async () => {
+  await open();
+
+  await now({ type: "finishing" });
+  expect(screen.getByRole("status").textContent).toMatch(/^Signing you in/);
+  expect(screen.queryByRole("button", { name: "Open the page again" })).toBeNull();
+  button("Cancel");
+
+  await now({ type: "signedIn" });
+  screen.getByRole("heading", { level: 1, name: "Signed in" });
+  expect(screen.queryByText(/password/)).toBeNull();
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.getAllByRole("button")).toHaveLength(1);
+  fireEvent.click(button("Go to your instances"));
+
+  const account = await screen.findByRole("link", { name: "Account Signed in" });
+  expect(account.getAttribute("href")).toBe("#/account");
+});
+
+test("a sign-in that began before the screen was there is shown", async () => {
+  state = { type: "inBrowser" };
+
+  await open();
+
+  screen.getByText("Waiting for your browser");
+});

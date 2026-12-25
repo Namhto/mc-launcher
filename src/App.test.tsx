@@ -27,6 +27,7 @@ async function openWindow(tasks: Task[] = []) {
       asked ||= command === "tasks";
       if (command === "settings") return { settings: { whenGameStarts: "keepOpen" }, problem: null };
       if (command === "data_folder") return "";
+      if (command === "sign_in_state") return { type: "signedOut", problem: null };
       return command === "tasks" ? tasks : null;
     },
     { shouldMockEvents: true },
@@ -75,7 +76,7 @@ test("each link opens its screen, whose title takes the keyboard", async () => {
   await openWindow();
 
   const titles = [];
-  for (const at of [1, 2, 3, 4, 5, 6, 0]) {
+  for (const at of [1, 2, 3, 4, 5, 0]) {
     const link = links()[at]!;
     await go(link.getAttribute("href")!);
     titles.push(title().textContent);
@@ -89,9 +90,14 @@ test("each link opens its screen, whose title takes the keyboard", async () => {
     "Servers",
     "Screenshots",
     "Settings",
-    "Account and skin",
     "Instances",
   ]);
+
+  // While nobody is signed in, the account leads to the sign-in, which has the window alone.
+  await go(links()[6]!.getAttribute("href")!);
+  expect(title().textContent).toBe("Sign in to play");
+  expect(document.activeElement).toBe(title());
+  expect(screen.queryByRole("navigation")).toBeNull();
 });
 
 test("a click opens the screen here, whatever key is held", async () => {

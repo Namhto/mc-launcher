@@ -53,7 +53,7 @@ Leave everything else as it is:
 - **Do not create a client secret** under Certificates and secrets.
 - **Do not add API permissions.** The launcher asks for `XboxLive.signin` at sign-in time. No source I read says it has to be added in the portal.
 
-One thing may come back later: Microsoft recommends `127.0.0.1` over `localhost`, but `http://127.0.0.1` cannot be typed into this page and has to be added through the app's manifest. If the sign-in work (E3-1) needs it, I will give you the exact text to paste.
+Microsoft recommends `127.0.0.1` over `localhost`, but `http://127.0.0.1` cannot be typed into this page. The launcher does not need it (E3-1): it sends the browser to `http://localhost` and listens on both addresses that `localhost` can mean.
 
 ## Step 4: ask for Minecraft API access
 

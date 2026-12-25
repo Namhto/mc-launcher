@@ -4,7 +4,7 @@ Taken on 24 Dec 2026 from the original plan page, which no longer exists. Each f
 
 ## Sign in
 
-1. **Microsoft.** The system browser opens the authorize page for personal accounts with PKCE and scope `XboxLive.signin offline_access`. The launcher receives the code on a loopback port and exchanges it.
+1. **Microsoft.** The system browser opens the authorize page for personal accounts with PKCE and scope `XboxLive.signin offline_access`. The launcher receives the code on a loopback port, checks the `state` value and exchanges the code together with the PKCE verifier. Cancel, a refusal on Microsoft's page and 15 minutes without an answer all lead back to the sign-in screen, which says what happened.
 2. **Xbox Live.** The Microsoft token is exchanged at `user.auth.xboxlive.com` for an Xbox Live token and a user hash.
 3. **XSTS.** That token is exchanged at `xsts.auth.xboxlive.com` for the Minecraft relying party. Its error codes become plain messages, for example a child account that an adult must add to a family.
 4. **Minecraft.** `login_with_xbox` at `api.minecraftservices.com` returns the game access token, valid for 24 hours.

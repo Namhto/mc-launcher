@@ -29,6 +29,17 @@ export const commands = {
 	changeSetting: (change: SettingChange, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("change_setting", { change }, options)),
 	/** The full path of the data folder. */
 	dataFolder: (options?: InvokeOptions) => __TAURI_INVOKE<string>("data_folder", undefined, options),
+	/** How far the sign-in of the player is. */
+	signInState: (options?: InvokeOptions) => __TAURI_INVOKE<SignIn>("sign_in_state", undefined, options),
+	/** Opens Microsoft's page in the player's browser and waits for them. How it goes on comes as events. */
+	startSignIn: (options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("start_sign_in", undefined, options)),
+	/**
+	 * Opens that page once more. The system can take a moment for it, so this does not run in the thread
+	 * of the window.
+	 */
+	openSignInPage: (options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("open_sign_in_page", undefined, options)),
+	/** Stops waiting for the player. */
+	cancelSignIn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_sign_in", undefined, options),
 	/** The long work of the launcher as it is now: what runs, what failed and what has finished. */
 	tasks: (options?: InvokeOptions) => __TAURI_INVOKE<Task[]>("tasks", undefined, options),
 	/** Stops a running task. */
@@ -122,11 +133,13 @@ export type ErrorCode =
 "network" | 
 /**
  *  A server answered that it will not give the file, for example because it is gone. A second
- *  try helps only when the file has come back there.
+ *  try helps only when the file has come back there. Also: Windows did not open the browser.
  */
 "unavailable" | 
 /**  What a server sent is not the file its service described, so it was not kept. */
 "wrongContent" | 
+/**  The player is not signed in after a sign-in that began. Another one can work. */
+"signIn" | 
 /**  Whoever asked for the work stopped it. */
 "cancelled" | 
 /**  The launcher itself made a mistake. The log says which. */
@@ -138,6 +151,8 @@ export type Event =
 { type: "task"; data: Task } | 
 /**  Tasks were taken out of the list. These are their numbers. */
 { type: "tasksGone"; data: number[] } | 
+/**  The sign-in got further or ended. It carries how far it is now. */
+{ type: "signIn"; data: SignIn } | 
 /**  A line was added to the launcher log. */
 { type: "log"; data: LogLine };
 
@@ -158,6 +173,17 @@ export type SettingChange = { type: "whenGameStarts"; data: WhenGameStarts };
 export type Settings = {
 	whenGameStarts?: WhenGameStarts,
 };
+
+/**  How far the sign-in is, for the screen. */
+export type SignIn = 
+/**  Nobody is signed in, and no sign-in is going on. `problem` says how the last one ended. */
+{ type: "signedOut"; problem?: CoreError | null } | 
+/**  Microsoft's page is open in the browser. */
+{ type: "inBrowser" } | 
+/**  The player is done in the browser, and the launcher asks Microsoft for the rest. */
+{ type: "finishing" } | 
+/**  Microsoft knows the player. */
+{ type: "signedIn" };
 
 /**  One piece of long work, as the UI shows it. */
 export type Task = {

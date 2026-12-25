@@ -1,41 +1,39 @@
-import type { MouseEvent, Ref } from "react";
+import type { Ref } from "react";
+import type { SignIn } from "../core/bindings";
 import { Icon } from "../parts/Icon";
 import { TaskTray } from "../tasks/TaskTray";
 import { say } from "../text/say";
-import { addressOf, type Screen, SCREENS } from "./route";
+import { Mark } from "./Mark";
+import { openHere } from "./openHere";
+import { addressOf, type Place, SCREENS, SIGN_IN } from "./route";
 import { ABOUT } from "./screens";
-
-/** The play mark of the app icon, src-tauri/icons/icon.svg. */
-function Mark() {
-  return (
-    <svg aria-hidden="true" className="mark" width="24" height="24" viewBox="64 64 896 896">
-      <rect x="64" y="64" width="896" height="896" rx="160" />
-      <path d="M400 304 L736 512 L400 720 Z" />
-    </svg>
-  );
-}
-
-/**
- * Opens the screen of a link in this window, whatever key is held. The web view would open a new
- * window for Ctrl and Shift, which the launcher refuses, and save the page as a file for Alt.
- */
-function openHere(event: MouseEvent<HTMLAnchorElement>) {
-  event.preventDefault();
-  window.location.hash = event.currentTarget.hash;
-}
 
 interface Props {
   /** The screen that is open. */
-  open: Screen;
+  open: Place;
+  signIn: SignIn | undefined;
   /** The link of that screen. */
   current: Ref<HTMLAnchorElement>;
   /** Called when the task tray went away while the keyboard was in it. */
   onTrayGone: () => void;
 }
 
+/** Who plays, below the word Account. */
+function accountLine(signIn: SignIn | undefined) {
+  switch (signIn?.type) {
+    case "inBrowser":
+    case "finishing":
+      return say("sidebar.signing-in");
+    case "signedIn":
+      return say("sidebar.signed-in");
+    default:
+      return say("sidebar.not-signed-in");
+  }
+}
+
 /** The left side of the window, the same on every screen. */
-export function Sidebar({ open, current, onTrayGone }: Props) {
-  const link = (screen: Screen) => ({
+export function Sidebar({ open, signIn, current, onTrayGone }: Props) {
+  const link = (screen: Place) => ({
     href: addressOf(screen),
     "aria-current": screen === open ? ("page" as const) : undefined,
     ref: screen === open ? current : undefined,
@@ -44,7 +42,7 @@ export function Sidebar({ open, current, onTrayGone }: Props) {
   return (
     <nav aria-label={say("sidebar.name")} className="sidebar">
       <div className="brand">
-        <Mark />
+        <Mark size={24} />
         {say("app.name")}
       </div>
       <div className="sidebar-screens">
@@ -56,13 +54,13 @@ export function Sidebar({ open, current, onTrayGone }: Props) {
         ))}
       </div>
       <TaskTray onGone={onTrayGone} />
-      <a className="sidebar-account" {...link("account")}>
+      <a className="sidebar-account" {...link(signIn?.type === "signedIn" ? "account" : SIGN_IN)}>
         <span className="sidebar-face">
           <Icon size={20}>{ABOUT.account.drawing}</Icon>
         </span>
         <span className="sidebar-account-words">
           <span className="sidebar-account-name">{say(ABOUT.account.name)}</span>{" "}
-          <span className="sidebar-account-line">{say("sidebar.not-signed-in")}</span>
+          <span className="sidebar-account-line">{accountLine(signIn)}</span>
         </span>
       </a>
     </nav>

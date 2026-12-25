@@ -55,6 +55,14 @@ pub(super) fn no_connection(service: Option<&str>) -> Text {
     }
 }
 
+/// A question that is no download got no answer.
+pub(super) fn no_answer(service: Option<&str>) -> Text {
+    match service {
+        Some(service) => fill("network.no-answer", &[("service", service)]),
+        None => say("network.no-answer.unnamed"),
+    }
+}
+
 pub(super) fn unavailable(service: Option<&str>) -> Text {
     match service {
         Some(service) => fill("download.unavailable", &[("service", service)]),
@@ -94,6 +102,13 @@ mod tests {
                  try again.",
                 "MC Launcher could not get a file from the download server. Check your internet \
                  connection and try again.",
+            ),
+            (
+                no_answer,
+                "MC Launcher got no answer from Modrinth. Check your internet connection and try \
+                 again.",
+                "MC Launcher got no answer from the server. Check your internet connection and try \
+                 again.",
             ),
             (
                 unavailable,
