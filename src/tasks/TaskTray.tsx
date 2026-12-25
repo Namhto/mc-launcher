@@ -1,5 +1,7 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commands, type Task } from "../core/bindings";
+import { Button } from "../parts/Button";
+import { Icon } from "../parts/Icon";
 import { clock, count, progress } from "./format";
 import "./tasks.css";
 import { useTasks } from "./useTasks";
@@ -45,18 +47,9 @@ const sizeOf = (kind: Kind) => (kind === "failed" ? 18 : 16);
 function Drawing({ kind }: { kind: Kind }) {
   return (
     <span aria-hidden="true" className={`task-drawing task-drawing-${kind}`}>
-      <svg
-        width={sizeOf(kind)}
-        height={sizeOf(kind)}
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={kind === "finished" ? 3 : 2}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
+      <Icon size={sizeOf(kind)} strokeWidth={kind === "finished" ? 3 : 2}>
         {DRAWINGS[kind]}
-      </svg>
+      </Icon>
     </span>
   );
 }
@@ -115,9 +108,7 @@ function Row({ task }: { task: Task }) {
         {isGoing(task) && <Bar name={task.title} percent={task.percent ?? null} />}
       </span>
       {isGoing(task) && (
-        <button
-          type="button"
-          className="task-button"
+        <Button
           aria-label={`Cancel ${task.title}`}
           // Not `disabled`, which would take the focus away from the button just pressed. The
           // core leaves a task alone that is being cancelled already.
@@ -125,29 +116,26 @@ function Row({ task }: { task: Task }) {
           onClick={() => void commands.cancelTask(task.id)}
         >
           Cancel
-        </button>
+        </Button>
       )}
       {hasFailed(task) && (
         <span className="task-actions">
           {canBeRetried(task) && (
-            <button
-              type="button"
-              className="task-button task-button-main"
+            <Button
+              primary
               aria-label={`Retry ${task.title}`}
               // A try that cannot begin leaves the task as it is, and the core logs why.
               onClick={() => void commands.retryTask(task.id)}
             >
               Retry
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
-            className="task-button"
+          <Button
             aria-label={`Dismiss ${task.title}`}
             onClick={() => void commands.dismissTask(task.id)}
           >
             Dismiss
-          </button>
+          </Button>
         </span>
       )}
     </li>
@@ -185,14 +173,16 @@ function rowsAround(tray: HTMLElement, element: Element): string[] {
 
 /**
  * The button at the bottom of the sidebar that says how much work is going on, and the list of
- * tasks that it opens. Both are there only while the launcher has a task to show.
+ * tasks that it opens. Both are there only while the launcher has a task to show. `onGone` is called
+ * when they went away while the keyboard was on them, so that it can be given another place.
  */
-export function TaskTray() {
+export function TaskTray({ onGone }: { onGone?: () => void }) {
   const tasks = useTasks();
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const tray = useRef<HTMLElement>(null);
   const held = useRef<Held | null>(null);
+  const hadKeyboard = useRef(false);
 
   // With the last task the tray goes, and it stays closed when the next task comes.
   if (open && tasks.length === 0) setOpen(false);
@@ -225,6 +215,24 @@ export function TaskTray() {
     };
   }, [open]);
 
+  // Whether the keyboard is on the tray or its button. An element that is taken away says nothing of
+  // it, so this still holds when the two have just gone.
+  useEffect(() => {
+    const onFocus = (event: FocusEvent) => {
+      const where = event.target as Element;
+      hadKeyboard.current = [tray, button].some((part) => part.current?.contains(where));
+    };
+    document.addEventListener("focusin", onFocus);
+    return () => document.removeEventListener("focusin", onFocus);
+  }, []);
+
+  const none = tasks.length === 0;
+  useLayoutEffect(() => {
+    if (!none || !hadKeyboard.current) return;
+    hadKeyboard.current = false;
+    onGone?.();
+  }, [none, onGone]);
+
   // A button goes away with what it was for: Retry when the task runs again, Cancel when it has
   // ended, Dismiss with its row. The keyboard then stays where it was in the tray: on the row of
   // the same task, or on the row that came after it, or on the one before. It goes to the row and
@@ -244,7 +252,7 @@ export function TaskTray() {
     held.current = { element: next, rows: rowsAround(all, next) };
   });
 
-  if (tasks.length === 0) return null;
+  if (none) return null;
 
   const going = tasks.filter(isGoing);
   const failed = tasks.filter(hasFailed);
@@ -279,13 +287,7 @@ export function TaskTray() {
           {over.length > 0 && (
             <div className="task-tray-foot">
               <span>Finished tasks are cleared when the launcher closes.</span>
-              <button
-                type="button"
-                className="task-button"
-                onClick={() => void commands.clearFinishedTasks()}
-              >
-                Clear finished
-              </button>
+              <Button onClick={() => void commands.clearFinishedTasks()}>Clear finished</Button>
             </div>
           )}
         </section>

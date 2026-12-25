@@ -57,7 +57,7 @@ test("a moment is written as the time of day, the way each language writes it", 
   expect([at("de-DE", afternoon), at("de-DE", morning)]).toEqual(["14:20", "09:25"]);
   expect([at("en-US", afternoon), at("en-US", morning)]).toEqual(["2:20 PM", "9:25 AM"]);
   // Without a format it is the one of this computer, whatever that is.
-  expect(clock(afternoon)).toMatch(/\d{1,2}.\d{2}/);
+  expect(clock(afternoon)).toBe(timeOfDay().format(new Date(afternoon * 1000)));
 });
 
 test("tasks are counted in words", () => {

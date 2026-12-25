@@ -1,23 +1,128 @@
+import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { render, screen } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, expect, test } from "vitest";
 import { App } from "./App";
+import type { Task } from "./core/bindings";
 
-test("the window holds the sidebar and one named, empty main area", async () => {
-  const asked: string[] = [];
+const backup: Task = {
+  id: 4,
+  title: "Long-term survival: backup of Oakridge",
+  state: { type: "finished" },
+  stage: "1.4 GB, kept in the instance",
+  percent: 100,
+  doneBytes: null,
+  totalBytes: null,
+  ended: 1_798_207_920,
+  ending: 2,
+};
+
+afterEach(() => window.history.replaceState(null, "", "/"));
+
+/** Draws the window of a core that has these tasks. */
+async function openWindow(tasks: Task[] = []) {
+  let asked = false;
   mockIPC(
     (command) => {
-      asked.push(command);
-      return command === "tasks" ? [] : null;
+      asked ||= command === "tasks";
+      return command === "tasks" ? tasks : null;
     },
     { shouldMockEvents: true },
   );
-
   render(<App />);
-  await expect.poll(() => asked).toEqual(["tasks"]);
+  await expect.poll(() => asked).toBe(true);
+}
 
-  const main = screen.getByRole("main", { name: "MC Launcher" });
-  expect(main.childElementCount).toBe(0);
-  // The sidebar is empty while the launcher has no task to show.
-  expect(screen.getByRole("navigation", { name: "Main" }).childElementCount).toBe(0);
+const sidebar = () => within(screen.getByRole("navigation", { name: "Main" }));
+const links = () => sidebar().getAllByRole("link");
+const current = () => links().filter((link) => link.getAttribute("aria-current") === "page");
+const title = () => screen.getByRole("heading", { level: 1 });
+
+/** Goes to an address the way a link does, and waits until the page has heard of it. */
+const go = (address: string) =>
+  act(async () => {
+    const moved = new Promise((done) =>
+      window.addEventListener("hashchange", done, { once: true }),
+    );
+    window.location.hash = address;
+    await moved;
+  });
+
+test("the window opens on the instances, with the way to every screen beside it", async () => {
+  await openWindow();
+
+  sidebar().getByText("MC Launcher");
+  expect(links().map((link) => link.textContent)).toEqual([
+    "Instances",
+    "Presets",
+    "Modpacks",
+    "Servers",
+    "Screenshots",
+    "Settings",
+    "Account Not signed in",
+  ]);
+  expect(current()).toEqual([links()[0]]);
+  const main = within(screen.getByRole("main", { name: "MC Launcher" }));
+  main.getByRole("heading", { level: 1, name: "Instances" });
+  // Nothing has the keyboard before the player does something, and there is no task to show.
+  expect(document.activeElement).toBe(document.body);
+  expect(sidebar().queryByRole("button")).toBeNull();
+});
+
+test("each link opens its screen, whose title takes the keyboard", async () => {
+  await openWindow();
+
+  const titles = [];
+  for (const at of [1, 2, 3, 4, 5, 6, 0]) {
+    const link = links()[at]!;
+    await go(link.getAttribute("href")!);
+    titles.push(title().textContent);
+    expect(current()).toEqual([link]);
+    expect(document.activeElement).toBe(title());
+  }
+
+  expect(titles).toEqual([
+    "Presets",
+    "Modpacks",
+    "Servers",
+    "Screenshots",
+    "Settings",
+    "Account and skin",
+    "Instances",
+  ]);
+});
+
+test("a screen begins at its top", async () => {
+  await openWindow();
+  document.documentElement.scrollTop = 300;
+
+  await go("#/presets");
+
+  expect(document.documentElement.scrollTop).toBe(0);
+});
+
+test("when the last task goes with the keyboard on it, the keyboard is on the open screen's link", async () => {
+  await openWindow([backup]);
+  await go("#/servers");
+  const servers = current()[0]!;
+  const gone = () => act(() => emit("core-event", { type: "tasksGone", data: [backup.id] }));
+  const again = () => act(() => emit("core-event", { type: "task", data: backup }));
+
+  // In the tray.
+  fireEvent.click(await screen.findByRole("button", { name: "Tasks" }));
+  screen.getByRole("button", { name: "Clear finished" }).focus();
+  await gone();
+  expect(document.activeElement).toBe(servers);
+
+  // On the button that opens it.
+  await again();
+  screen.getByRole("button", { name: "Tasks" }).focus();
+  await gone();
+  expect(document.activeElement).toBe(servers);
+
+  // A keyboard that is elsewhere is left alone.
+  await again();
+  links()[0]!.focus();
+  await gone();
+  expect(document.activeElement).toBe(links()[0]);
 });

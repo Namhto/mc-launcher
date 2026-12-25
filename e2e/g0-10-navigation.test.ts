@@ -1,0 +1,75 @@
+import type { Page } from "playwright-core";
+import { expect, inject, test } from "vitest";
+import { startApp } from "./app";
+
+/** Each item of the sidebar and the title of its screen, from the top to the bottom. */
+const SCREENS = [
+  ["Instances", "Instances"],
+  ["Presets", "Presets"],
+  ["Modpacks", "Modpacks"],
+  ["Servers", "Servers"],
+  ["Screenshots", "Screenshots"],
+  ["Settings", "Settings"],
+  ["Account Not signed in", "Account and skin"],
+] as const;
+
+const link = (page: Page, name: string) =>
+  page.getByRole("navigation", { name: "Main" }).getByRole("link", { name, exact: true });
+const title = (page: Page) => page.getByRole("heading", { level: 1 });
+
+/** What has the keyboard, and whether the ring around it can be seen. */
+const keyboard = (page: Page) =>
+  page.evaluate(() => {
+    const element = document.activeElement!;
+    const { outlineStyle, outlineWidth } = getComputedStyle(element);
+    const { top, bottom, left, right } = element.getBoundingClientRect();
+    return {
+      name: (element as HTMLElement).innerText.replace(/\s+/g, " "),
+      ring: outlineStyle === "solid" && parseFloat(outlineWidth) >= 2,
+      inWindow: top >= 0 && left >= 0 && bottom <= innerHeight && right <= innerWidth,
+    };
+  });
+
+test("G0-10 The player moves between the screens", async () => {
+  const app = await startApp(inject("executable"));
+  const { page } = app;
+
+  // With the mouse, in the size the window opens with.
+  for (const [name, heading] of [...SCREENS.slice(1), SCREENS[0]]) {
+    await link(page, name).click();
+    expect(await title(page).innerText()).toBe(heading);
+    expect(await link(page, name).getAttribute("aria-current")).toBe("page");
+    expect(await page.locator("[aria-current]").count()).toBe(1);
+  }
+
+  // The smallest window: nothing is cut off, and every target is large enough.
+  await page.setViewportSize({ width: 960, height: 600 });
+  for (const [name] of SCREENS) {
+    await link(page, name).click();
+    const layout = await page.evaluate(() => ({
+      sideways: document.documentElement.scrollWidth - innerWidth,
+      small: [...document.querySelectorAll("a, button, input, select")]
+        .map((control) => control.getBoundingClientRect())
+        .filter(({ width, height, bottom }) => width < 44 || height < 44 || bottom > innerHeight)
+        .length,
+    }));
+    expect(layout).toEqual({ sideways: 0, small: 0 });
+  }
+
+  // With the keyboard: Tab reaches every item, each shows where the keyboard is, and Enter opens it.
+  await page.reload();
+  for (const [name, heading] of SCREENS) {
+    await link(page, "Instances").focus();
+    for (let at = 0; at < SCREENS.findIndex(([other]) => other === name); at++) {
+      await page.keyboard.press("Tab");
+    }
+    expect(await keyboard(page)).toEqual({ name, ring: true, inWindow: true });
+    await page.keyboard.press("Enter");
+    await expect.poll(() => title(page).innerText()).toBe(heading);
+    if (name !== "Account Not signed in") continue;
+    // The title of the new screen has the keyboard, so Tab goes on in the screen.
+    expect(await keyboard(page)).toEqual({ name: heading, ring: true, inWindow: true });
+  }
+
+  await app.finish();
+});

@@ -21,11 +21,13 @@ export function chooseExecutable(given: string | undefined, build: () => string)
 export function buildTestApp() {
   const target = path.join(repository, "target", "e2e");
   const tauri = path.join(repository, "node_modules/@tauri-apps/cli/tauri.js");
+  // Vitest sets NODE_ENV to "test", and Vite would then build the UI as it is while developing.
+  const env = { ...process.env, NODE_ENV: "production", CARGO_TARGET_DIR: target };
   try {
     execFileSync(
       process.execPath,
       [tauri, "build", "--debug", "--no-bundle", "--", "--locked"],
-      { cwd: repository, stdio: "inherit", env: { ...process.env, CARGO_TARGET_DIR: target } },
+      { cwd: repository, stdio: "inherit", env },
     );
   } catch (cause) {
     throw new Error(

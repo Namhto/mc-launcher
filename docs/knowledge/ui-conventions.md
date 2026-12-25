@@ -40,6 +40,8 @@ Other wording rules:
 
 ## Colours
 
+The values below are in `src/tokens.css`, the one file that every style sheet takes them from.
+
 The mockups are drawn in a dark theme. The accent is violet. The user asked to drop an earlier green and teal accent because it "looks like modrinth too much": do not go back to green or teal. Copper is the second colour and means "needs attention".
 
 | Role | Value |
@@ -47,7 +49,7 @@ The mockups are drawn in a dark theme. The accent is violet. The user asked to d
 | Window background | `#1F2128` |
 | Sidebar | `#191B21` |
 | Surface (cards, tables, sections) | `#272A33` |
-| Tile, hover and menu backgrounds | `#343846`, `#30343F`, `#2C303A` |
+| Tile, hover, and menus with the current item of the sidebar | `#343846`, `#30343F`, `#2C303A` |
 | Lines and borders | `#3A3F4C` |
 | Text | `#ECEAE4` |
 | Muted text | `#AEB2BE` |
@@ -66,17 +68,18 @@ Text and its background keep a contrast of at least 4.5 to 1. A light theme is p
 
 - **Inter** for the interface (weights 400, 500, 600). Most text is 14px, secondary lines 13px, table heads and small labels 12px.
 - **JetBrains Mono** for versions, file names, paths, IDs and log lines.
-- **Jersey 20** for the app name and screen titles (25px for a screen title, larger on sign-in and first start).
+- **Jersey 20** for the app name and screen titles (25px for the app name in the sidebar, 36px for a screen title, larger on sign-in and on the first-run import).
 - Corners: 4px on buttons and fields, 6px on cards, sections and menus, 3px on small tags.
 - Every click target is at least 44px high and wide. Inline text links are the exception.
+- What has the keyboard shows a ring of 2px in the hover colour of the accent, the same on every control. A part may move the ring and never removes it.
 - The mockup frame is 1280px wide; nothing scrolls sideways at that width. The sidebar is about 216px.
 
 ## Shared parts
 
 Build each of these once and use it everywhere.
 
-- **Sidebar.** The app name, then Instances, Presets, Modpacks, Servers, Screenshots and Settings. Below them: what is running now, the task tray button ("2 tasks running", and "1 failed" beside it in copper), and the signed-in account.
-- **Primary button.** One per screen: accent background, dark text, 44px high. Other actions are outlined buttons or sit in a More menu.
+- **Sidebar.** The app name, then Instances, Presets, Modpacks, Servers, Screenshots and Settings. Below them: what is running now, the task tray button ("2 tasks running", and "1 failed" beside it in copper), and the signed-in account. The mark beside the app name is the play mark of the app icon, as in the pictures of the README, and not the block of the mockups. While nobody is signed in, the account item says "Account" and "Not signed in" with a plain silhouette. The current item has its own background; the account item also gets a border in the accent colour. When the last task is taken away while the keyboard is in the task tray, the keyboard goes to the current item.
+- **Primary button.** One per screen: accent background, dark text, 44px high. Other actions are outlined buttons or sit in a More menu. Both are `src/parts/Button.tsx`.
 - **Row for a mod, modpack, resource pack, shader pack or data pack.** The project's own icon (28px), its name, one line of plain words, then status and a switch. The same row in every list. A server shows the icon it sends in its status reply.
 - **Switch.** A real button with `role="switch"` and a label that names what it switches.
 - **More options section.** A closed `details` element with a one-line hint and the Changed tag, as described above.

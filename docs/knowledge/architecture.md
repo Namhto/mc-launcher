@@ -67,7 +67,7 @@ One Cargo workspace at the repository root, and one npm project beside it.
 | `crates/cli` | The command-line test binary `mc-launcher-cli` | Calls the core with no window, for tests and the Core scenarios of the gold set. Not part of the installed app. |
 | `crates/test-server` | The local test server `mc-launcher-test-server` | Stands in for the outside services in tests. A test says what each path answers, request after request, and reads afterwards what was asked. It can fail, be slow, send nothing, or cut a connection in the middle of a file. Plain HTTP, on this computer only, no dependencies. Not part of the installed app. |
 | `src-tauri` | The app `mc-launcher` | Opens the window and connects the UI to the core. Holds the Tauri settings, the content security policy and the icons. `src/bridge.rs` lists every command the UI may call, `capabilities/` what it may use of Tauri itself. No launcher logic. |
-| `src` | The React and TypeScript UI | Vite builds it into `dist/`, which goes into the executable. Component tests sit beside the code as `*.test.tsx` and run in Vitest. `src/core/` is the UI's side of the bridge. |
+| `src` | The React and TypeScript UI | Vite builds it into `dist/`, which goes into the executable. Component tests sit beside the code as `*.test.tsx` and run in Vitest. `src/core/` is the UI's side of the bridge. `src/shell/` is the frame of the window with the sidebar and the way between the screens, `src/parts/` holds the parts that every screen shares, and `src/tokens.css` every colour, size and distance. |
 | `e2e` | The end-to-end harness and the automated gold scenarios | Start the built app and drive its window. How it works is in `docs/process/e2e-gold-set.md`. |
 
 ### The bridge between the UI and the core
@@ -79,6 +79,14 @@ One Cargo workspace at the repository root, and one npm project beside it.
 - **Script errors of the UI** that nothing handles are sent to the launcher log by themselves (`src/core/problems.ts`), errors in an event handler included. The core takes 20 of them a minute, so that a screen that fails on every log line cannot fill the log with its own reports.
 - **Permissions.** The page may call the listed commands and listen to events. It may not send events or use anything else of Tauri; a screen that needs more adds it in `src-tauri/capabilities/main.json`, and the security reviewer looks at it.
 
+### The window and its screens
+
+- **Screens.** `src/shell/route.ts` lists them. The open screen is the part of the address after the `#` (`#/presets`), so an item of the sidebar is a plain link and there is no router package. A screen with parts of its own adds them behind its name (`#/instances/<id>`), and the sidebar item stays the current one. An address that names no screen opens the instances. When the screen changes, it begins at its top and its title takes the keyboard, so that Tab and a screen reader go on in the new screen. A screen that is not built yet shows its title, what it is for, and a line saying that it comes later.
+- **Tokens.** `src/tokens.css` is the only place where a colour, a font, a type size, a distance or a corner is written. `src/tokens.test.ts` fails when another style sheet writes one out or names a token that does not exist, when the window colour in `src-tauri/tauri.conf.json` (which CSS cannot reach) differs, and when a text colour has less than 4.5 to 1 on a background it stands on.
+- **Fonts** come from the npm packages of Fontsource and go into the executable. Their licence is the SIL Open Font License; the list of third-party licences comes with E25-4. Vite writes no file into the page as a `data:` address (`assetsInlineLimit`), because the content security policy would refuse it.
+- **Not a browser.** The title bar is dark whatever the theme of Windows. The keys of the browser (F5, Ctrl+P, Ctrl+F) and its form suggestions are switched off in `src-tauri/tauri.conf.json`. Its right-click menu opens only where text is typed (`src/shell/contextMenu.ts`); under `npm run tauri dev` it opens everywhere, because the inspector is in it.
+- **The window never leaves the launcher's page.** `src-tauri/src/navigation.rs` refuses every other address, whatever asks for it, since the page in this window may call the core. A request for a new window is refused by Tauri. A web page therefore opens in the player's browser, through a command of the core, once a story needs one.
+
 ### Starting
 
 `src-tauri/src/start.rs` finds the data folder and opens it before there is a window. When another launcher has it, the process number in `launcher.pid` tells whose window to bring to the front, once that process is seen to be a launcher (`src-tauri/src/system.rs`, the only place with calls to Windows itself). Another launcher that is just starting or ending gets ten seconds. An error at this point is shown in a message window of the system, because the launcher has no window of its own yet.
@@ -87,9 +95,9 @@ The version number is written once, in the root `Cargo.toml`. The Microsoft clie
 
 The content security policy in `src-tauri/tauri.conf.json` lets the UI load only its own files and talk only to the core. Injected `<style>` elements and `style` attributes in markup are refused; React's `style` prop works. Only the built app applies the policy, `npm run tauri dev` does not, so anything that could run into it is tried in a build.
 
-To look at again with the final name (E25-4): the User-Agent in `crates/core/src/net.rs`, the bundle identifier `io.github.namhto.mc-launcher` (the data folder is named after it, so a change has to move the data of players), the publisher "MC Launcher" that Windows shows, the placeholder icon, and the name itself in `crates/core/src/lib.rs`, `src-tauri/tauri.conf.json`, `index.html` and `src/App.tsx`.
+To look at again with the final name (E25-4): the User-Agent in `crates/core/src/net.rs`, the bundle identifier `io.github.namhto.mc-launcher` (the data folder is named after it, so a change has to move the data of players), the publisher "MC Launcher" that Windows shows, the placeholder icon, and the name itself in `crates/core/src/lib.rs`, `src-tauri/tauri.conf.json`, `index.html`, `src/App.tsx` and `src/shell/Sidebar.tsx`.
 
-The Windows installer is NSIS only and installs per user. On a computer without WebView2 it downloads Microsoft's WebView2 setup and runs it (the Tauri default; Windows 11 has WebView2). E25-1 confirms or changes this. The window opens at 1280 by 800 and goes down to 960 by 600; E1-6 looks at smaller screens.
+The Windows installer is NSIS only and installs per user. On a computer without WebView2 it downloads Microsoft's WebView2 setup and runs it (the Tauri default; Windows 11 has WebView2). E25-1 confirms or changes this. The window opens at 1280 by 800, or smaller where the screen has less room, and goes down to 960 by 600.
 
 ### The network
 

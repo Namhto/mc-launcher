@@ -17,6 +17,10 @@
         "minWidth": 960,
         "minHeight": 600,
         "center": true,
+        "preventOverflow": true,
+        "theme": "Dark",
+        "browserAcceleratorKeys": false,
+        "generalAutofillEnabled": false,
         "backgroundColor": "#1F2128"
       }
     ],
