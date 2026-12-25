@@ -38,6 +38,8 @@ test("the button says whether its menu is open", () => {
   expect(button().getAttribute("aria-controls")).toBe(menu()!.id);
   expect(screen.getByRole("menu", { name: "More" })).toBe(menu());
 
+  // As a mouse does it: the press must not close the menu for the click to open it again.
+  fireEvent.pointerDown(button());
   fireEvent.click(button());
   expect(button().getAttribute("aria-expanded")).toBe("false");
   expect(menu()).toBeNull();
@@ -99,7 +101,7 @@ test("the arrows, Home and End go through the entries", () => {
   render(<List />);
   button().focus();
 
-  key("ArrowDown");
+  expect(key("ArrowDown")).toBe(false);
   expect(held()).toBe("Duplicate");
   key("ArrowDown");
   expect(held()).toBe("Open folder");
@@ -121,6 +123,46 @@ test("the arrow up opens the menu at its end", () => {
   key("ArrowUp");
 
   expect(held()).toBe("Show versions");
+});
+
+test("from the button of an open menu the arrows go to its ends", () => {
+  render(<List />);
+  fireEvent.click(button());
+
+  button().focus();
+  key("ArrowUp");
+  expect(held()).toBe("Show versions");
+  button().focus();
+  key("ArrowDown");
+  expect(held()).toBe("Duplicate");
+});
+
+test("the button looks as its place asks, and is not there when the menu is empty", () => {
+  render(
+    <>
+      <MoreMenu groups={some} />
+      <MoreMenu groups={some} tab />
+      <MoreMenu groups={some} of="Sodium" />
+      <MoreMenu groups={[[], []]} danger={[]} />
+    </>,
+  );
+
+  expect(screen.getAllByRole("button").map((each) => each.className)).toEqual([
+    "button",
+    "more-menu-tab",
+    "more-menu-dots",
+  ]);
+});
+
+test("a menu that lost its entries while it was open is closed when they come back", () => {
+  const { rerender } = render(<MoreMenu groups={some} />);
+  fireEvent.click(button());
+
+  rerender(<MoreMenu groups={[]} />);
+  rerender(<MoreMenu groups={some} />);
+
+  expect(button().getAttribute("aria-expanded")).toBe("false");
+  expect(menu()).toBeNull();
 });
 
 test("Escape closes the menu and nothing around it", () => {

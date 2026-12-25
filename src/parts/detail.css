@@ -1,0 +1,27 @@
+/* A technical value with its name before it, as the seed on the mockup "World details". What copying
+   says stands below the row, so that the button stays under the pointer. */
+.detail-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-height: var(--target);
+}
+
+.detail-name,
+.detail [role="status"] {
+  color: var(--muted);
+}
+
+.detail-value {
+  flex: 1 1 0;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--size-secondary);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.detail [role="status"] {
+  font-size: var(--size-secondary);
+  text-align: right;
+}

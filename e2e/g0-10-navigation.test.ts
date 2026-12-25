@@ -1,6 +1,7 @@
 import type { Page } from "playwright-core";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
+import { filledActions, TECHNICAL } from "./screen-rules";
 
 /** Each item of the sidebar and the title of its screen, from the top to the bottom. */
 const SCREENS = [
@@ -40,6 +41,9 @@ test("G0-10 The player moves between the screens", async () => {
     await expect.poll(() => title(page).innerText()).toBe(heading);
     expect(await link(page, name).getAttribute("aria-current")).toBe("page");
     expect(await page.locator("[aria-current]").count()).toBe(1);
+    // One main action at most, and nothing technical.
+    expect((await filledActions(page)).length).toBeLessThanOrEqual(1);
+    expect(await page.locator("body").innerText()).not.toMatch(TECHNICAL);
   }
 
   // The smallest window: nothing is cut off, and every target is large enough.

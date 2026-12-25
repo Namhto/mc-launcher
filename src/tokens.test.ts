@@ -120,6 +120,8 @@ test("text can be read on every background it stands on", () => {
     ...["--window", "--sidebar", "--surface", "--tile", "--hover", "--raised", "--accent-soft", "--section", "--section-hover"].flatMap(
       (background) => [["--text", background] as const, ["--muted", background] as const],
     ),
+    ["--text", "--line"] as const,
+    ["--danger", "--line"] as const,
     ["--accent", "--section"] as const,
     ["--accent", "--section-hover"] as const,
     ["--on-accent", "--accent"] as const,

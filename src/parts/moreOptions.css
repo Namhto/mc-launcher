@@ -32,6 +32,8 @@
 
 .more-options-hint {
   flex: 1 1 220px;
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--muted);
   font-size: var(--size-secondary);
   font-weight: var(--weight-normal);
@@ -44,6 +46,7 @@
   color: var(--accent);
   font-size: var(--size-label);
   font-weight: var(--weight-normal);
+  white-space: nowrap;
 }
 
 .more-options-inside {
