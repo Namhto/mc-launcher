@@ -15,11 +15,10 @@ function Mark() {
 }
 
 /**
- * With Ctrl or Shift held, the web view would open the link in a new window, which the launcher
- * refuses. The screen opens here as with any other click.
+ * Opens the screen of a link in this window, whatever key is held. The web view would open a new
+ * window for Ctrl and Shift, which the launcher refuses, and save the page as a file for Alt.
  */
 function openHere(event: MouseEvent<HTMLAnchorElement>) {
-  if (!event.ctrlKey && !event.shiftKey) return;
   event.preventDefault();
   window.location.hash = event.currentTarget.hash;
 }

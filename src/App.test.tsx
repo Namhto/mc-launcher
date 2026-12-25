@@ -92,11 +92,12 @@ test("each link opens its screen, whose title takes the keyboard", async () => {
   ]);
 });
 
-test("a click with Ctrl or Shift held opens the screen here, and not in a new window", async () => {
+test("a click opens the screen here, whatever key is held", async () => {
   await openWindow();
 
-  for (const [at, held] of [[1, { ctrlKey: true }], [2, { shiftKey: true }]] as const) {
-    const link = links()[at]!;
+  const keys = [{}, { ctrlKey: true }, { shiftKey: true }, { altKey: true }];
+  for (const [at, held] of keys.entries()) {
+    const link = links()[at + 1]!;
     const moved = new Promise((done) =>
       window.addEventListener("hashchange", done, { once: true }),
     );
