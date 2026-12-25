@@ -13,9 +13,12 @@ perl tools/trello-backlog.pl find memory      stories whose title, goal or crite
 perl tools/trello-backlog.pl check            the rules below; exit code 1 when one is broken
 perl tools/trello-backlog.pl milestone M1     stories done in a milestone, the ones still open, comments on its card
 perl tools/trello-backlog.pl status           what is in progress, in review and ready
+perl tools/trello-backlog.pl remaining        every story that is not Done, in the order of work, to review before a new one is taken
 perl tools/trello-backlog.pl json             everything as JSON
 
-perl tools/trello-backlog.pl start E1-2       moves the card to In progress; refused while a dependency is not Done, and for size L until --user-told
+perl tools/trello-backlog.pl start E1-2 --backlog-reviewed
+                                              moves the card to In progress; refused while a dependency is not Done, until the backlog
+                                              was reviewed, and for size L until --user-told
 perl tools/trello-backlog.pl tick E1-2 1 3    ticks acceptance criteria 1 and 3 (or: all); untick takes them back
 perl tools/trello-backlog.pl review E1-2      moves the card to In review; refused while a criterion is not ticked
 perl tools/trello-backlog.pl done E1-2        moves the card to the top of Done, then moves to Ready the stories that were waiting for it
@@ -27,7 +30,7 @@ It reads the Trello key and token from `~/.trello-mc-launcher` or from `TRELLO_K
 
 The status on the board is kept current by whoever does the work, as it happens: a story moves to In progress when work on it begins, its criteria are ticked as each one is met and checked, it moves to In review when all are ticked and its pull request is open, and to Done when the pull request is merged. The exact rules are in the repository's `CLAUDE.md`, section "Keep the board current". Changing what a story asks for (title, goal, criteria, dependencies), or adding and removing cards, follows a decision by the user.
 
-Before starting a story: `show` it and the stories it depends on, read the mockup it links to, and work against its acceptance criteria. A story is done when every criterion is ticked, its pull request is squash-merged into `main` and its card is in Done. How a story gets there is in `docs/process/workflow.md`.
+Before starting a story: review the remaining ones ("Review the backlog before each story" in `docs/process/workflow.md`), `show` it and the stories it depends on, read the mockup it links to, and work against its acceptance criteria. A story is done when every criterion is ticked, its pull request is squash-merged into `main` and its card is in Done. How a story gets there is in `docs/process/workflow.md`.
 
 ## How the board is organised
 
