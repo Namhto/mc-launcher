@@ -3,7 +3,7 @@
 A desktop launcher for Minecraft: Java Edition that keeps every game version, its mods and its worlds in a folder of its own.
 
 > [!IMPORTANT]
-> **This project is under development.** There is no release to download, and most of what this page describes is not built yet. The pictures below are design mockups, not screenshots of a working app.
+> **This project is under development.** There is no release to download, and most of what this page describes is not built yet. The screens below are design mockups, not screenshots of a working app.
 >
 > **"MC Launcher" is not the final name.** It is a working title and will be replaced before the first public release.
 
@@ -47,13 +47,29 @@ This is how the launcher is designed to work with Microsoft's and Mojang's servi
 
 The full rules are in [Security and compliance](docs/knowledge/architecture.md#security-and-compliance).
 
+## How it is built
+
+![The parts of the launcher: a window that sends commands to a core library and gets events back, the modules of the core with the milestone each arrives in, and below them the internet services, the credential store, the data folder and the running game](docs/images/architecture.svg)
+
+The window talks only to the core. The core is the only part that reaches the internet, the credential store and the disk. A running game reads the shared files and writes only into the folder of its own instance, which is what keeps instances independent. M0 to M5 say in which milestone a part arrives; those of M0 are built.
+
+The app is made with [Tauri 2](https://tauri.app), the core in Rust, the window in React and TypeScript. [Architecture](docs/knowledge/architecture.md) describes every part and the reasons for the choices.
+
 ## Where the project stands
 
-The design is finished and written down, and the foundations are built: the app opens its window with the screens still empty, keeps its data folder in order, downloads and verifies files, and writes a log that holds no secrets. Next come sign-in and playing vanilla Minecraft.
+The design is finished and written down, and the first milestone is done. You cannot play with it yet: apart from a button in Settings that copies what a problem report needs, the screens are empty. What works is underneath:
+
+- a window with a sidebar and a screen for each part, which can be used with the keyboard alone
+- downloads that are checked by size and hash, go on where they were cut off, and try again by themselves
+- long work as tasks, with progress, cancel and retry
+- files that are never left half written, in a data folder of its own
+- a launcher log behind a filter that takes out passwords, tokens and the name of the user
+
+Next come sign-in and playing vanilla Minecraft.
 
 | Milestone | What it brings |
 |---|---|
-| M0 Foundations (done) | The app shell, verified downloads, safe file storage |
+| M0 Foundations (done) | The app shell, verified downloads, tasks, safe file storage, the launcher log |
 | **M1 Play vanilla** (in progress) | Sign-in, installing and starting any release |
 | M2 Fabric, mods and presets | Mods from Modrinth, presets for every game version |
 | M3 Packs, modpacks and worlds | Resource packs, shader packs, modpacks, backups, world upgrades |
@@ -70,7 +86,7 @@ npm ci
 npm run tauri dev
 ```
 
-The launcher is built with [Tauri 2](https://tauri.app): a core library in Rust that does all the work, and a user interface in React and TypeScript. `bash tools/check.sh`, run in Git Bash, does the format check, the linting and every unit test.
+`bash tools/check.sh`, run in Git Bash, does the format check, the linting and every unit test. With `--e2e` it also builds the app and drives it through the [end-to-end scenarios](docs/process/e2e-gold-set.md).
 
 ## Documentation
 

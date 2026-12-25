@@ -12,6 +12,8 @@ The UI talks only to the core. The core is the only part that reaches the intern
 
 ## System diagram
 
+The same as a picture, with every module and its milestone, is `docs/images/architecture.svg`, which the README shows. It is written by hand: a module that is added, renamed or moved to another milestone is changed there, in the table "Core modules" and below, in the same pull request.
+
 ```
 Launcher window: React UI in a Tauri web view
   Instances, New instance, Instance tabs, Presets, Modpacks, Servers, Screenshots, Account, Settings, Logs
@@ -22,7 +24,7 @@ Core: a Rust library with no UI code
   feature modules   auth, profile, meta, install, instance, launch, loader, content, preset, world,
                     jvm, modpack, server, options, history, gallery, import
   shared services   net (HTTP, retries, hash checks), task (queue, progress, cancel),
-                    store (paths, atomic JSON, locks)
+                    store (paths, atomic JSON, locks), log (launcher log, no secrets)
       |
       |-- HTTPS, only from net ------> Internet services: Microsoft and Xbox sign-in; Minecraft services
       |                                (profile, skins); Mojang (versions, assets, Java); Fabric Meta and
@@ -164,7 +166,7 @@ The Windows installer is NSIS only and installs per user. On a computer without 
 | history | History points and going back to one, and the search for a broken mod. Both work on the lockfile and the on and off state of mods. | E20 |
 | gallery | The index of screenshots across instances and their thumbnails. | E21 |
 | import | Finding and reading other launchers' folders on first run. Read-only towards them. | E22 |
-| net · task · store | Shared services: verified downloads with retries and rate limits, the task queue with progress and cancel, atomic JSON files with schema numbers and locks. | E1 |
+| net · task · store · log | Shared services: verified downloads with retries and rate limits, the task queue with progress and cancel, atomic JSON files with schema numbers and locks, the launcher log with its filter. | E1 |
 
 ## Outside services
 
