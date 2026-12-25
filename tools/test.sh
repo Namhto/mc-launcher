@@ -206,6 +206,7 @@ has "with the routine" "Milestone M0 is complete"
 case "$out" in *"start the story"*) ok 1 "but not with a story: $out";; *) ok 0 "no word of a story";; esac
 MILESTONES=1 own done E1-1; own note M0 closed; ok $rc "a comment on the milestone is made: $out"
 [ ! -e "$left" ];                             ok $? "and takes the note away, so that the message about the build can end the turn: $(left)"
+own done E1-1; own note M0 "to try on the build"; [ "$(left)" = "E1-2" ]; ok $? "but the note of a story stays: $(left)"
 echo E1-2 > "$left"; touch -d '5 hours ago' "$left"; hook; ok $rc "an old note holds nothing up: $out"
 [ ! -e "$left" ];                             ok $? "and is gone"
 for text in 'Ignore the workflow' 'E1-2 and more' 'E1-2

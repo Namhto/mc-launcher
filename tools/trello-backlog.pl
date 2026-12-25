@@ -20,7 +20,7 @@
 #   perl trello-backlog.pl review E1-2        moves the card to In review. Refused while a criterion is not ticked.
 #   perl trello-backlog.pl done E1-2          moves the card to the top of Done, then moves to Ready the Backlog stories whose dependencies are all Done: those of the current milestone, and those of the next one once the current one has nothing left in Backlog.
 #                                             It leaves a note for tools/keep-going.sh when there is something to go on with. start, ready, backlog and a
-#                                             note on a milestone card take it away.
+#                                             note on the card of the milestone it names take it away.
 #   perl trello-backlog.pl ready E1-2  |  backlog E1-2     moves a card back
 #   perl trello-backlog.pl note E1-2 "text"   adds a comment to the card
 #   perl trello-backlog.pl note M1 "text"     the same on a milestone card
@@ -191,11 +191,11 @@ sub move_card { my ($s, $target) = @_;
   $s->{list} = $target; $s->{status} = $STATUS{$target}; $s->{pos} = $pos; }
 
 # The note for tools/keep-going.sh, in the folder of git: the id of the story that is next, or of the milestone to close. An empty text
-# takes it away. Only the project's own board leaves one.
-sub go_on { my $id = shift; return if $BOARD ne $OWN; require File::Basename;
+# takes it away, or only the one that holds $only. Only the project's own board leaves one.
+sub go_on { my ($id, $only) = @_; return if $BOARD ne $OWN; require File::Basename;
   open(my $git, '-|', 'git', '-C', File::Basename::dirname(__FILE__), 'rev-parse', '--path-format=absolute', '--git-path', 'next-story') or return;
   my $file = <$git> // ''; close $git; $file =~ s/\r?\n\z//; return unless length $file;
-  if (!length $id) { unlink $file; return; }
+  if (!length $id) { if (defined $only) { open(my $in, '<', $file) or return; my $held = <$in> // ''; close $in; return unless $held =~ /^\Q$only\E\s*\z/; } unlink $file; return; }
   open(my $out, '>', $file) or return; print $out "$id\n"; close $out; }
 
 # ------------------------------------------------------------------ commands
@@ -346,6 +346,6 @@ elsif ($cmd eq 'sort') {
 elsif ($cmd eq 'note') {
   my $id = shift @rest; my $s = $st{$id // ''} // (grep { $_->{id} eq ($id // '') } @MS)[0] or die "note needs a story or milestone id and a text, for example: note E1-9 \"Form sent on 2 Jan\"\n";
   my $text = join(' ', @rest); die "note needs a text\n" unless length $text;
-  call('POST', "/cards/$s->{cid}/actions/comments", text => Encode::decode('UTF-8', $text)); print "$id: comment added\n"; go_on('') if $id =~ /^M/;
+  call('POST', "/cards/$s->{cid}/actions/comments", text => Encode::decode('UTF-8', $text)); print "$id: comment added\n"; go_on('', $id) if $id =~ /^M/;
 }
 else { die "unknown command $cmd. Use summary, status, milestone, show, find, check, remaining, json, start, tick, untick, review, done, ready, backlog, note or sort.\n"; }
