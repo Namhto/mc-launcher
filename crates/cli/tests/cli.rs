@@ -257,6 +257,13 @@ fn g0_3_a_download_is_verified() {
     let logged = lines[0]["event"]["data"]["text"].as_str().unwrap();
     assert!(logged.contains("its SHA-1 is"), "{logged}");
     assert_eq!(lines[1]["error"]["code"], "wrongContent");
+    // The message for the player names no server. The log line names the address.
+    assert_eq!(
+        lines[1]["error"]["message"],
+        "A file from the download server is not the one MC Launcher expected, so it was not \
+         kept. Try again later."
+    );
+    assert!(logged.contains(&server.url("/wrong")), "{logged}");
     let mut stored = names_in(&folder.join("shared/libraries"));
     stored.sort();
     assert_eq!(stored, ["again.jar", "right é ж.jar"]);
