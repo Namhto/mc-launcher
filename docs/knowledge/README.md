@@ -28,6 +28,7 @@ What was decided before the first line of code, in a form that is quick to read 
 | Microsoft app registration | `docs/microsoft-app-registration.md` | What the user has to do for story E1-9, and what to hand back. |
 | How work gets done | `docs/process/workflow.md` | Branches, pull requests, reviews by subagents, tests, closing a milestone. |
 | End-to-end gold set | `docs/process/e2e-gold-set.md` | The scenarios run after each milestone, and how the set grows. |
+| Pills of the README | `docs/process/scans.md`, `tools/scan-pills.pl` | Test coverage and known vulnerabilities, measured again when a milestone is closed. |
 | Local check and milestone build | `tools/check.sh`, `tools/milestone-build.sh` | The check runs before every push; there is no CI service for now. |
 
 ## How to use these files

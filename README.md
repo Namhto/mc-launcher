@@ -2,6 +2,17 @@
 
 A desktop launcher for Minecraft: Java Edition that keeps every game version, its mods and its worlds in a folder of its own.
 
+<!-- pills: tools/scan-pills.pl writes the lines up to the end mark -->
+![Rust line coverage: 94.0%](docs/images/pills/coverage-rust.svg)
+![UI line coverage: 96.7%](docs/images/pills/coverage-ui.svg)
+![cargo audit: 0 known vulnerabilities](docs/images/pills/cargo-audit.svg)
+![npm audit: 0 known vulnerabilities](docs/images/pills/npm-audit.svg)
+![Sonar coverage: 94.5%](docs/images/pills/sonar-coverage.svg)
+![Sonar: 1 bug, 0 vulnerabilities, 4 code smells](docs/images/pills/sonar-findings.svg)
+
+Measured by hand on 25 Dec 2026, for the code of commit `e2cae7f`. Lines of tests are not counted.
+<!-- end of pills -->
+
 > [!IMPORTANT]
 > **This project is under development.** There is no release to download, and most of what this page describes is not built yet. The screens below are design mockups, not screenshots of a working app.
 >
