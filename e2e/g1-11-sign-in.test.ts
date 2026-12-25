@@ -89,7 +89,8 @@ test.skipIf(!inject("testBuild"))("G1-11 The sign-in goes to the browser and bac
   expect((await fetch(forged)).status).toBe(404);
   await page.getByText("Waiting for your browser").waitFor();
   expect(await comeBack(second, { error: "access_denied" })).toContain("The sign-in was not finished");
-  await expect.poll(() => alert.innerText()).toMatch(/cancelled on Microsoft's page/);
+  await page.getByText("cancelled on Microsoft's page").waitFor();
+  expect(await alert.innerText()).toBe("");
 
   // Microsoft refuses the code.
   microsoft.answers.push([400, { error: "invalid_grant" }]);

@@ -11,7 +11,7 @@ use crate::text::say;
 /// and one can be as long as its writer likes.
 const LONGEST_SHOWN: usize = 200;
 
-/// The services the launcher downloads from, as a player knows them, by the end of the name of
+/// The services the launcher asks, as a player knows them, by the end of the name of
 /// their servers. A message for the player names the service and never the server (user decision,
 /// 25 Dec 2026); the server is in the detail and in the log.
 const SERVICES: [(&str, &str); 8] = [

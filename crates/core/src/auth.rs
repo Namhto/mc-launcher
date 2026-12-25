@@ -159,7 +159,6 @@ impl Auth {
             }
             now.number += 1;
             now.stop = CancellationToken::new();
-            now.page = None;
             self.out.show(&mut now, SignIn::InBrowser);
             (now.number, now.stop.clone())
         };
@@ -263,9 +262,10 @@ impl Attempt {
             })?;
         let code = match arrival {
             Arrival::Code(code) => code,
+            // The player said no there, which is no fault.
             Arrival::Refused(reason) if reason == "access_denied" => {
                 return Err(Error::new(
-                    ErrorCode::SignIn,
+                    ErrorCode::Cancelled,
                     say("sign-in.refused"),
                     "Microsoft says access_denied",
                 ));
@@ -337,7 +337,11 @@ impl Attempt {
                     self.out.show(now, SignIn::SignedIn);
                 }
                 Err(error) => {
-                    self.out.log(LogLevel::Error, format!("Sign-in: {error}"));
+                    let level = match error.code {
+                        ErrorCode::Cancelled => LogLevel::Info,
+                        _ => LogLevel::Error,
+                    };
+                    self.out.log(level, format!("Sign-in: {error}"));
                     let problem = Some(error);
                     self.out.show(now, SignIn::SignedOut { problem });
                 }

@@ -133,7 +133,7 @@ export type ErrorCode =
 "network" | 
 /**
  *  A server answered that it will not give the file, for example because it is gone. A second
- *  try helps only when the file has come back there.
+ *  try helps only when the file has come back there. Also: Windows did not open the browser.
  */
 "unavailable" | 
 /**  What a server sent is not the file its service described, so it was not kept. */

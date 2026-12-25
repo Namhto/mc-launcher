@@ -101,7 +101,7 @@ export function SignInScreen({ signIn, heading }: Props) {
       </section>
       <div className="sign-in-state">
         <Problem>{problem}</Problem>
-        <div className={title ? "sign-in-card sign-in-card-progress" : line ? "sign-in-card" : undefined}>
+        <div className={title ? "sign-in-card sign-in-card-progress" : line ? "sign-in-card" : "sign-in-no-card"}>
           {/* It stays, so that a screen reader hears each change in it. */}
           <div role="status">
             {title && <strong>{title}</strong>}
@@ -111,7 +111,11 @@ export function SignInScreen({ signIn, heading }: Props) {
             <div
               className="sign-in-wait"
               onFocus={() => (inWait.current = true)}
-              onBlur={() => (inWait.current = false)}
+              onBlur={({ target }) => {
+                // When the browser comes to the front the window loses the keyboard, and the button
+                // that had it gets it back later.
+                if (document.activeElement !== target) inWait.current = false;
+              }}
             >
               {type === "inBrowser" && (
                 <Button onClick={() => void press(commands.openSignInPage)}>{say("sign-in.open-again")}</Button>

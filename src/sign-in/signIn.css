@@ -98,6 +98,11 @@
   background: var(--surface);
 }
 
+/* It takes no place in the column while there is nothing in it. */
+.sign-in-no-card {
+  position: absolute;
+}
+
 .sign-in-card-progress {
   border-color: var(--accent-dim);
   background: var(--accent-soft);

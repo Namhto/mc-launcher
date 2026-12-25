@@ -102,6 +102,12 @@ impl Trial {
         }
     }
 
+    /// Whether Open the page again has no page to open.
+    fn has_no_page(&self) -> bool {
+        self.core.open_sign_in_page().unwrap();
+        self.opened.try_recv().is_err()
+    }
+
     /// The problem of a sign-in that ended without the player being signed in.
     fn problem(&mut self) -> Error {
         match self.next() {
@@ -288,6 +294,7 @@ fn cancel_ends_the_wait_at_once_and_a_new_sign_in_works() {
     assert_eq!(problem.code, ErrorCode::Cancelled);
     assert!(problem.message.contains("cancelled"), "{problem}");
     assert!(given_up.port_closes());
+    assert!(trial.has_no_page());
     // Nobody is there to be cancelled any more.
     trial.core.cancel_sign_in();
 
@@ -313,6 +320,7 @@ fn cancel_while_microsoft_is_asked_counts_and_its_late_answer_does_not() {
     trial.core.start_sign_in().unwrap();
     trial.page().comes_back_with_a_code();
     while trial.next() != SignIn::Finishing {}
+    assert!(trial.has_no_page());
 
     trial.core.cancel_sign_in();
 
@@ -377,13 +385,52 @@ fn a_tab_that_was_closed_ends_with_the_time() {
     assert_eq!(problem.code, ErrorCode::SignIn);
     assert!(problem.message.contains("stopped waiting"), "{problem}");
     assert!(page.port_closes());
+    assert!(trial.has_no_page());
+}
+
+#[test]
+fn a_sign_in_that_was_given_up_cannot_change_the_one_after_it() {
+    let mut trial = Trial::new();
+    trial.core.start_sign_in().unwrap();
+    let page = trial.page();
+    assert_eq!(trial.next(), SignIn::InBrowser);
+    let auth = &trial.core.auth;
+    let given_up = Attempt {
+        services: auth.services.clone(),
+        browser: Arc::clone(&auth.browser),
+        net: trial.core.net().unwrap().clone(),
+        out: Arc::clone(&auth.out),
+        now: Arc::clone(&auth.now),
+        number: 0,
+    };
+
+    // Its answer came at the very moment it was given up.
+    given_up.end(Ok(Tokens {
+        access: Secret::new("secret-access"),
+        refresh: Secret::new("secret-refresh"),
+    }));
+
+    assert_eq!(trial.core.sign_in_state(), SignIn::InBrowser);
+    assert_eq!(lock(&trial.core.auth.now).tokens, None);
+    trial.gives_tokens();
+    page.comes_back_with_a_code();
+    while trial.next() != SignIn::SignedIn {}
 }
 
 #[test]
 fn a_refusal_on_microsofts_page_is_said() {
-    for (reason, message) in [
-        ("access_denied", "cancelled on Microsoft's page"),
-        ("server_error", "Microsoft could not finish"),
+    for (reason, code, message) in [
+        // The player's own no is no fault, and the UI tells the two apart by the code.
+        (
+            "access_denied",
+            ErrorCode::Cancelled,
+            "cancelled on Microsoft's page",
+        ),
+        (
+            "server_error",
+            ErrorCode::SignIn,
+            "Microsoft could not finish",
+        ),
     ] {
         let mut trial = Trial::new();
         trial.core.start_sign_in().unwrap();
@@ -393,7 +440,7 @@ fn a_refusal_on_microsofts_page_is_said() {
         page.comes_back(&format!("error={reason}&state={}", page.state()));
 
         let problem = trial.problem();
-        assert_eq!(problem.code, ErrorCode::SignIn);
+        assert_eq!(problem.code, code);
         assert!(problem.message.contains(message), "{problem}");
         assert!(problem.detail.contains(reason), "{problem}");
     }

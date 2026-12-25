@@ -42,6 +42,8 @@ pub(super) struct Doorway {
     /// A browser may try `[::1]` for `localhost` first. A computer without it has none.
     v6: Option<TcpListener>,
     port: u16,
+    /// How long a visitor may take.
+    patience: Duration,
 }
 
 impl Doorway {
@@ -74,7 +76,12 @@ impl Doorway {
             // This computer has no such address.
             Err(_) => None,
         };
-        Ok(Self { v4, v6, port })
+        Ok(Self {
+            v4,
+            v6,
+            port,
+            patience: PATIENCE,
+        })
     }
 
     /// Where Microsoft sends the browser. The registration has `http://localhost`, which stands for
@@ -90,10 +97,10 @@ impl Doorway {
         loop {
             tokio::select! {
                 stream = accept(&self.v4), if visitors.len() < MOST_AT_ONCE => {
-                    visitors.spawn(visit(stream, state.clone()));
+                    visitors.spawn(visit(stream, state.clone(), self.patience));
                 }
                 stream = accept_or_never(self.v6.as_ref()), if visitors.len() < MOST_AT_ONCE => {
-                    visitors.spawn(visit(stream, state.clone()));
+                    visitors.spawn(visit(stream, state.clone(), self.patience));
                 }
                 Some(visitor) = visitors.join_next() => {
                     if let Ok(Some(arrival)) = visitor {
@@ -123,8 +130,8 @@ async fn accept_or_never(listener: Option<&TcpListener>) -> TcpStream {
 }
 
 /// Reads one request and answers it. `None` when it was not the browser that is waited for.
-async fn visit(mut stream: TcpStream, state: Secret) -> Option<Arrival> {
-    let head = timeout(PATIENCE, read_head(&mut stream)).await.ok()??;
+async fn visit(mut stream: TcpStream, state: Secret, patience: Duration) -> Option<Arrival> {
+    let head = timeout(patience, read_head(&mut stream)).await.ok()??;
     let request = read(&head, &state);
     let refused = |status| {
         page(
@@ -143,7 +150,7 @@ async fn visit(mut stream: TcpStream, state: Secret) -> Option<Arrival> {
         Request::Other => refused("404 Not Found"),
     };
     // The code counts also when the browser does not wait for its page.
-    let _ = timeout(PATIENCE, async {
+    let _ = timeout(patience, async {
         stream.write_all(answer.as_bytes()).await?;
         stream.shutdown().await
     })
@@ -297,7 +304,10 @@ mod tests {
 
         // A connection that says nothing, as a browser opens them ahead of time.
         let _silent = TcpStream::connect(v4).await.unwrap();
-        let wrong = ask(v4, "/?code=forged&state=wrong").await;
+        // Nobody waits for it, so this is there long before that connection is given up.
+        let wrong = timeout(PATIENCE / 3, ask(v4, "/?code=forged&state=wrong"))
+            .await
+            .expect("visitors are looked at side by side");
         assert!(wrong.starts_with("HTTP/1.1 404 "), "{wrong}");
         let right = ask(v4, "/?code=abc&state=right").await;
 
@@ -307,6 +317,29 @@ mod tests {
         assert_eq!(waiting.await.unwrap(), Arrival::Code(Secret::new("abc")));
         // The port is closed as soon as the code is there.
         assert!(TcpStream::connect(v4).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn visitors_that_say_nothing_do_not_keep_the_browser_out() {
+        let mut doorway = Doorway::open().await.unwrap();
+        assert_eq!(doorway.patience, Duration::from_secs(10));
+        doorway.patience = Duration::from_millis(100);
+        let v4 = (Ipv4Addr::LOCALHOST, doorway.port);
+        let waiting = tokio::spawn(async move { doorway.arrival(&state()).await });
+        let mut silent = Vec::new();
+        for _ in 0..MOST_AT_ONCE {
+            silent.push(TcpStream::connect(v4).await.unwrap());
+        }
+
+        let page = timeout(
+            Duration::from_secs(10),
+            ask((v4.0.into(), v4.1), "/?code=abc&state=right"),
+        )
+        .await
+        .expect("the silent ones are given up");
+
+        assert!(page.starts_with("HTTP/1.1 200 OK"), "{page}");
+        assert_eq!(waiting.await.unwrap(), Arrival::Code(Secret::new("abc")));
     }
 
     #[tokio::test]

@@ -22,7 +22,7 @@ pub enum ErrorCode {
     /// A server could not be reached, kept failing, or asks to wait. Trying again later can help.
     Network,
     /// A server answered that it will not give the file, for example because it is gone. A second
-    /// try helps only when the file has come back there.
+    /// try helps only when the file has come back there. Also: Windows did not open the browser.
     Unavailable,
     /// What a server sent is not the file its service described, so it was not kept.
     WrongContent,

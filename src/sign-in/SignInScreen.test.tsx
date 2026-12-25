@@ -97,6 +97,8 @@ test("the keyboard stays on the screen when the sign-in goes on", async () => {
   // From a button that goes away.
   await now({ type: "inBrowser" });
   button("Open the page again").focus();
+  // The browser comes to the front: the button is told, and stays the one that has the keyboard here.
+  fireEvent.blur(button("Open the page again"));
   await now({ type: "finishing" });
   expect(document.activeElement).toBe(main);
 
@@ -178,6 +180,7 @@ test("after the browser the launcher finishes, and the way goes on to the instan
   await now({ type: "signedIn" });
   screen.getByRole("heading", { level: 1, name: "Signed in" });
   expect(screen.queryByText(/password/)).toBeNull();
+  expect(screen.queryByRole("link")).toBeNull();
   expect(screen.getAllByRole("button")).toHaveLength(1);
   fireEvent.click(button("Go to your instances"));
 
