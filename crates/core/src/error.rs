@@ -17,6 +17,15 @@ pub enum ErrorCode {
     DamagedFile,
     /// A file was written by a newer version of the launcher.
     NewerFile,
+    /// A server could not be reached, kept failing, or asks to wait. Trying again later can help.
+    Network,
+    /// A server answered that it will not give the file, for example because it is gone. Trying
+    /// again does not help.
+    Unavailable,
+    /// What a server sent is not the file its service described, so it was not kept.
+    WrongContent,
+    /// Whoever asked for the work stopped it.
+    Cancelled,
 }
 
 /// Why something did not work.

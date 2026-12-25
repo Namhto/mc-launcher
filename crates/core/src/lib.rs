@@ -9,10 +9,11 @@
 pub mod auth;
 pub mod error;
 pub mod event;
+pub mod net;
 pub mod store;
 mod throttle;
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -20,6 +21,7 @@ use specta::Type;
 
 use error::{Error, ErrorCode, Result};
 use event::{Event, LogLevel, LogLine};
+use net::Net;
 use store::DataFolder;
 use throttle::{Pass, Throttle};
 
@@ -45,19 +47,42 @@ const LONGEST_REPORT: usize = 4000;
 /// otherwise fill the log with reports of its own reports.
 const REPORTS_PER_MINUTE: u32 = 20;
 
+/// Where unfinished downloads wait, inside the data folder. Like everything in `cache`, it can be
+/// deleted at any time.
+const UNFINISHED_DOWNLOADS: &str = "cache/downloads";
+
+/// Where every event leaves the core, whichever part of it has something to say.
+struct Outlet {
+    listener: Box<dyn Fn(Event) + Send + Sync>,
+}
+
+impl Outlet {
+    fn send(&self, event: Event) {
+        (self.listener)(event);
+    }
+
+    fn log(&self, level: LogLevel, text: String) {
+        self.send(Event::Log(LogLine { level, text }));
+    }
+}
+
 /// The running core. Whoever creates it opens the data folder and says where the events go.
 pub struct Core {
     data: DataFolder,
-    events: Box<dyn Fn(Event) + Send + Sync>,
+    out: Arc<Outlet>,
     reports: Mutex<Throttle>,
+    net: OnceLock<Result<Net>>,
 }
 
 impl Core {
     pub fn new(data: DataFolder, events: impl Fn(Event) + Send + Sync + 'static) -> Self {
         Self {
             data,
-            events: Box::new(events),
+            out: Arc::new(Outlet {
+                listener: Box::new(events),
+            }),
             reports: Mutex::new(Throttle::new(REPORTS_PER_MINUTE, Duration::from_secs(60))),
+            net: OnceLock::new(),
         }
     }
 
@@ -67,14 +92,27 @@ impl Core {
 
     /// Tells the listener what happened. It must not take long: it runs in the caller's thread.
     pub fn send(&self, event: Event) {
-        (self.events)(event);
+        self.out.send(event);
     }
 
     /// Adds a line to the launcher log. The log file comes with story E1-7; until then a line is
     /// only sent as an event.
     pub fn log(&self, level: LogLevel, text: impl Into<String>) {
-        let text = text.into();
-        self.send(Event::Log(LogLine { level, text }));
+        self.out.log(level, text.into());
+    }
+
+    /// The network. It is made when it is first asked for, keeps its unfinished downloads in the
+    /// cache of the data folder, and writes into the launcher log when a try fails.
+    pub fn net(&self) -> Result<&Net> {
+        let net = self.net.get_or_init(|| {
+            let out = Arc::clone(&self.out);
+            Net::new(
+                self.data.root().join(UNFINISHED_DOWNLOADS),
+                net::Settings::default(),
+                move |level, text| out.log(level, text),
+            )
+        });
+        net.as_ref().map_err(Error::clone)
     }
 
     /// Prepares the result of a command for whoever called it. The answer leaves out the detail of an
