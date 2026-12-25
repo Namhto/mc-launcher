@@ -9,7 +9,7 @@ The scenarios that must pass after each milestone. A scenario follows a player (
 - **It is enriched as the work goes:**
   - A story that builds a step of a scenario automates that step in the same pull request.
   - A story that adds a path a player will often take adds a scenario for it. The `qa` reviewer proposes these.
-  - A defect that reached `main`, or that the user found in a milestone build, gets a new scenario or a new step before its fix is merged.
+  - A defect that reached `main`, or that the user found in a milestone build, gets a new scenario or a new step before its fix is merged. A defect in a script of `tools/` gets a test in `tools/test.sh` in its place: the gold set covers the launcher, and the check runs the tools tests before every push.
   - The scenarios below were written from each milestone's "Done when", before any code. Their steps are made exact when the stories are built.
 - **Nothing is removed or weakened** without a decision by the user. Ids never change.
 
