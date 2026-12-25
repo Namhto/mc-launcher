@@ -108,7 +108,8 @@ case "$out" in *ORDER*) ok 1 "status says nothing of the order of a board that i
 cat > "$tmp/bin/curl" <<'S'
 #!/usr/bin/env bash
 in=$(cat)
-card() { printf '{"id":"c%s","name":"E%s Story","desc":"Goal\\n\\n**Size:** S","idList":"%s","idLabels":[],"pos":%s,"shortUrl":"u"}' "${1/-/}" "$1" "$2" "$3"; }
+mark() { [ -z "${MILESTONES:-}" ] && return; case "$1" in 1-1) echo '"m0"';; *) echo '"m1"';; esac; }   # the only story of M0 is E1-1
+card() { printf '{"id":"c%s","name":"E%s Story","desc":"Goal\\n\\n**Size:** %s","idList":"%s","idLabels":[%s],"pos":%s,"shortUrl":"u"}' "${1/-/}" "$1" "${SIZE:-S}" "$2" "$(mark "$1")" "$3"; }
 came() { printf '{"id":"a%s","date":"2026-01-0%sT10:00:00.000Z","data":{"card":{"id":"%s"}}}' "${3:-0}" "$1" "$2"; }
 field() { printf '%s\n' "$in" | sed -n "s/^data-urlencode = \"$1=\(.*\)\"\$/ $1=\1/p" | tr -d '\n'; }
 case "$in" in
@@ -119,8 +120,8 @@ case "$in" in
   */actions*) echo "[$(printf "$(came 5 c32),%.0s" $(seq 999))$(came 3 c31 ${ENDLESS:-7})]";;
   */checklists*) echo '[]';;
   */cards*) echo "[$(card 2-1 b 1),$(card 1-3 b 2),$(card 1-1 r 1),$(card 1-2 r 2),$(card 3-1 d 6),$(card 3-2 d 4),$(card 3-3 d 8),$(card 3-4 d 9)]";;
-  */labels*) echo '[]';;
-  */lists*) echo '[{"id":"b","name":"Backlog","pos":1},{"id":"r","name":"Ready","pos":2},{"id":"d","name":"Done","pos":3}]';;
+  */labels*) echo '[{"id":"m0","name":"M0 One"},{"id":"m1","name":"M1 Two"}]';;
+  */lists*) echo '[{"id":"b","name":"Backlog","pos":1},{"id":"r","name":"Ready","pos":2},{"id":"d","name":"Done","pos":3},{"id":"p","name":"In progress","pos":4}]';;
   *) echo '{"id":"b","name":"trial","shortUrl":"u"}';;
 esac
 printf '\n200'
@@ -162,6 +163,32 @@ expected="PUT /cards/c11 idList=d pos=top
 PUT /cards/c13 idList=r pos=65538
 PUT /cards/c21 idList=r pos=131074"
 [ "$calls" = "$expected" ];                   ok $? "a story that is done goes to the top of Done, and the ones it lets into Ready go behind E1-2 there, in story order. Changed: $calls"
+
+# ---------------------------------------------------------------- the review before a story, and going on after one
+export NEXT_STORY_NOTE="$tmp/next-story"; note() { cat "$NEXT_STORY_NOTE" 2>/dev/null; }
+hook() { out=$(bash "$repo/tools/keep-going.sh" 2>&1 < /dev/null); rc=$?; }
+board remaining;                              ok $rc "remaining answers: $out"
+[ "$(printf '%s\n' "$out" | grep -o '^E[0-9-]*' | tr '\n' ' ')" = "E1-1 E1-2 E1-3 E2-1 " ]; ok $? "remaining lists what is not Done, in story order: $out"
+board start E1-1; [ $rc -ne 0 ];              ok $? "a story is not started before the backlog was reviewed: $out"
+has "and the refusal says what to do" "start E1-1 --backlog-reviewed"
+[ -z "$calls" ];                              ok $? "and nothing is changed then"
+board start E1-1 --force; [ $rc -ne 0 ];      ok $? "--force does not stand for the review: $out"
+
+rm -f "$NEXT_STORY_NOTE"; hook;               ok $rc "without a note a turn may end: $out"
+[ -z "$out" ];                                ok $? "and nothing is said"
+board done E1-1
+[ "$(note)" = "E1-2 is the next story in Ready." ]; ok $? "done notes the next story: $(note)"
+hook; [ $rc -eq 2 ];                          ok $? "the end of the turn is held up, with the code 2 that Claude Code asks for: $rc"
+has "with the next story" "E1-2 is the next story in Ready."
+hook;                                         ok $rc "once only, so that a session with a reason to stop can: $out"
+board done E1-1; [ -n "$(note)" ];           ok $? "a story that is done leaves its note again"
+board start E1-2 --backlog-reviewed;          ok $rc "a story starts once the backlog was reviewed: $out"
+[ "$calls" = "PUT /cards/c12 idList=p pos=65536" ]; ok $? "and goes to In progress. Changed: $calls"
+[ -z "$(note)" ];                             ok $? "start takes the note away: $(note)"
+SIZE=L board done E1-1; [ -z "$(note)" ];     ok $? "no note when the next story waits for the user: $(note)"
+MILESTONES=1 board done E1-1
+case "$(note)" in "A milestone is complete"*) ok 0 "x";; *) ok 1 "the last story of a milestone notes the milestone routine: $(note) $out";; esac
+unset NEXT_STORY_NOTE
 
 # ---------------------------------------------------------------- the key and the token stay out of what is printed
 # A stand-in that repeats what it is asked, as an error page between this computer and Trello could, in the way that SAYS names.

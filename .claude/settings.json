@@ -16,6 +16,17 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/tools/keep-going.sh\"",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

@@ -23,6 +23,8 @@ The process is decided by the user and written in full in `docs/process/workflow
 - **Every pull request is reviewed by the subagents in `.claude/agents/`** before it is merged: `code-reviewer` always, `qa` on every story and fix, `security-reviewer` when code, dependencies, build files or configuration change, `ux-reviewer` when a screen or player-facing text changes. Give a reviewer the branch and the story id only (for a fix, the branch and the pull request number). Wait for all reports of a round, fix what they found in one commit, and have every reviewer that applies pass the final head; a finding you think is wrong goes to the user.
 - **The reviewers run on Fable** whatever model the session uses: each file in `.claude/agents/` says `model: fable`, and the check fails when one says anything else. Do not change that line without the user's decision.
 - **You open and merge the pull requests yourself** when the gates in `workflow.md` are passed: the check passes, every criterion is ticked on evidence, every reviewer that applies has given its passing verdict on the current head. Always `gh pr merge --squash --delete-branch`. The pull request's title and description become the commit.
+- **Go on by yourself** (user decision, 25 Dec 2026). When a story is Done, take the next one in the same turn: do not end the turn to report it and wait. The only reasons to stop are listed under "Going on" in `workflow.md`. A hook holds up a turn that ends right after `done`, once.
+- **Review the backlog before each story** (user decision, 25 Dec 2026). Just before a new story is taken, read every story that is not Done and make sure that the order, the dependencies and the whole still fit: "Review the backlog before each story" in `workflow.md`. `start` refuses a story until `--backlog-reviewed` says that this was done.
 - **There is no CI service for now** (user decision). Do not add one unless asked.
 - **The gold set** of end-to-end scenarios is in `docs/process/e2e-gold-set.md`. Automate or extend the scenarios a story touches in that story's pull request, and add one whenever a defect got past it. A defect in a script of `tools/` gets a test in `tools/test.sh` in its place (user decision, 25 Dec 2026).
 - **When a milestone is complete** (`done` says so), run "Closing a milestone" from `workflow.md` before the next story: the whole gold set, `bash tools/milestone-build.sh <M>` for the native executable and installer, a tag, a note on the milestone card, and a message to the user with the full path of the build and what to test.
@@ -31,7 +33,7 @@ The process is decided by the user and written in full in `docs/process/workflow
 
 Stories, their status and their acceptance criteria live only on the Trello board (link in `docs/knowledge/roadmap.md`). Do not create a local copy of the backlog.
 
-- `perl tools/trello-backlog.pl` reads and updates it. Read: `status`, `summary`, `milestone M1`, `show E2-3`, `find <words>`, `check`, `json`. Update: `start`, `tick`, `untick`, `review`, `done`, `ready`, `backlog`, `note`, `sort`.
+- `perl tools/trello-backlog.pl` reads and updates it. Read: `status`, `summary`, `milestone M1`, `show E2-3`, `find <words>`, `check`, `remaining`, `json`. Update: `start`, `tick`, `untick`, `review`, `done`, `ready`, `backlog`, `note`, `sort`.
 - Its credentials are in `~/.trello-mc-launcher`. Never print or copy that file.
 - A hook in `.claude/settings.json` prints the board's state at the start of each session and switches on the git hooks in `.githooks/`.
 
@@ -41,7 +43,7 @@ The user's standing instruction: update the board yourself while working, withou
 
 | When | Do |
 |---|---|
-| You begin work on a story | `start <id>`, before the first change and as you create its branch. Read the card first with `show <id>`. For a story of size L, tell the user first (see "Large stories" below). |
+| You begin work on a story | Review the backlog (`check`, `remaining`), then `start <id> --backlog-reviewed`, before the first change and as you create its branch. Read the card first with `show <id>`. For a story of size L, tell the user first (see "Large stories" below). |
 | A criterion is met and you have checked it (a test passes, you ran it and saw it work) | `tick <id> <n>` right then, not in a batch at the end. Never tick on intent. |
 | Something that was ticked stops being true | `untick <id> <n>`, and say so. |
 | All criteria are ticked and the pull request is open | `review <id>`, and `note <id> "PR <link>"`. |
@@ -54,7 +56,7 @@ More rules:
 - Work on stories in Ready, in the order of their numbers. One exception: E1-8 comes right after E1-1, because it finishes the local check and builds the end-to-end harness that every later story relies on. `start` refuses a story whose dependencies are not Done; do not force it without a reason you tell the user.
 - Keep few stories In progress: the ones actually being worked on now.
 - **Keep the lists sorted** (user decision, 25 Dec 2026). Backlog goes by epic and number, so that the stories of an epic stay together. Ready, In progress and In review are in the order the stories will be taken. Done goes from the story completed last to the one completed first. The commands put a card in its place as they move it. `status` (for every list but Done) and `check` say when a list is out of order, and `sort` puts every list right: run it then, without asking.
-- **Large stories.** The user runs the implementation on Opus and switches to Fable for the hardest stories (user decision, 24 Dec 2026). Before a story of size L begins, stop and tell the user, so that they can switch the model with `/model`, and wait for their answer. `status` marks such stories with SIZE L, and `start` refuses one until you add `--user-told`. Give notice ahead as well: when you report a finished story and the next one is size L, say so in that report. A session that already runs on Fable does not wait: it says so and goes on.
+- **Large stories.** The user runs the implementation on Opus and switches to Fable for the hardest stories (user decision, 24 Dec 2026). Before a story of size L begins, stop and tell the user, so that they can switch the model with `/model`, and wait for their answer. `status` marks such stories with SIZE L, and `start` refuses one until you add `--user-told`. Give notice ahead as well: when the story after the one you are working on is size L, say so in the next message the user gets. A session that already runs on Fable does not wait: it says so and goes on.
 - Before you end a turn in which story work happened, run `status` and compare it with what is true. Fix any difference before you report.
 - Work that belongs to no story: say so. If it is more than a small fix, propose a story for it to the user.
 - The commands change status, ticks and comments only. What a story asks for (its title, goal, criteria, dependencies) and adding or removing cards follow a decision by the user: make such a change only when they have decided it, and tell them what you changed.
