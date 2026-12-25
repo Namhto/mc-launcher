@@ -1,0 +1,8 @@
+[package]
+name = "mc-launcher-test-server"
+description = "A local HTTP server that stands in for the outside services in tests of MC Launcher"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]

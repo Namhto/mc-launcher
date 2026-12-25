@@ -9,10 +9,11 @@
 pub mod auth;
 pub mod error;
 pub mod event;
+pub mod net;
 pub mod store;
 mod throttle;
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -20,6 +21,7 @@ use specta::Type;
 
 use error::{Error, ErrorCode, Result};
 use event::{Event, LogLevel, LogLine};
+use net::Net;
 use store::DataFolder;
 use throttle::{Pass, Throttle};
 
@@ -45,19 +47,54 @@ const LONGEST_REPORT: usize = 4000;
 /// otherwise fill the log with reports of its own reports.
 const REPORTS_PER_MINUTE: u32 = 20;
 
+/// Where unfinished downloads wait, inside the data folder. Like everything in `cache`, it can be
+/// deleted at any time.
+const UNFINISHED_DOWNLOADS: &str = "cache/downloads";
+
+/// Where every event leaves the core, whichever part of it has something to say.
+struct Outlet {
+    listener: Box<dyn Fn(Event) + Send + Sync>,
+}
+
+impl Outlet {
+    fn send(&self, event: Event) {
+        (self.listener)(event);
+    }
+
+    fn log(&self, level: LogLevel, text: String) {
+        self.send(Event::Log(LogLine { level, text }));
+    }
+}
+
 /// The running core. Whoever creates it opens the data folder and says where the events go.
 pub struct Core {
     data: DataFolder,
-    events: Box<dyn Fn(Event) + Send + Sync>,
+    out: Arc<Outlet>,
     reports: Mutex<Throttle>,
+    net_settings: net::Settings,
+    net: OnceLock<Result<Net>>,
 }
 
 impl Core {
     pub fn new(data: DataFolder, events: impl Fn(Event) + Send + Sync + 'static) -> Self {
+        Self::with_network(data, net::Settings::default(), events)
+    }
+
+    /// A core whose network works by other numbers than the usual ones. The tests and the
+    /// command-line binary use it to reach the test server on this computer.
+    pub fn with_network(
+        data: DataFolder,
+        net_settings: net::Settings,
+        events: impl Fn(Event) + Send + Sync + 'static,
+    ) -> Self {
         Self {
             data,
-            events: Box::new(events),
+            out: Arc::new(Outlet {
+                listener: Box::new(events),
+            }),
             reports: Mutex::new(Throttle::new(REPORTS_PER_MINUTE, Duration::from_secs(60))),
+            net_settings,
+            net: OnceLock::new(),
         }
     }
 
@@ -67,14 +104,27 @@ impl Core {
 
     /// Tells the listener what happened. It must not take long: it runs in the caller's thread.
     pub fn send(&self, event: Event) {
-        (self.events)(event);
+        self.out.send(event);
     }
 
     /// Adds a line to the launcher log. The log file comes with story E1-7; until then a line is
     /// only sent as an event.
     pub fn log(&self, level: LogLevel, text: impl Into<String>) {
-        let text = text.into();
-        self.send(Event::Log(LogLine { level, text }));
+        self.out.log(level, text.into());
+    }
+
+    /// The network. It is made when it is first asked for, keeps its unfinished downloads in the
+    /// cache of the data folder, and writes into the launcher log when a try fails.
+    pub fn net(&self) -> Result<&Net> {
+        let net = self.net.get_or_init(|| {
+            let out = Arc::clone(&self.out);
+            Net::new(
+                self.data.root().join(UNFINISHED_DOWNLOADS),
+                self.net_settings.clone(),
+                move |level, text| out.log(level, text),
+            )
+        });
+        net.as_ref().map_err(Error::clone)
     }
 
     /// Prepares the result of a command for whoever called it. The answer leaves out the detail of an
@@ -125,13 +175,27 @@ impl Core {
 mod tests {
     use std::sync::mpsc;
 
+    use mc_launcher_test_server::{Answer, Server};
+
     use super::*;
 
     fn core() -> (Core, mpsc::Receiver<Event>) {
+        core_with(net::Settings::default())
+    }
+
+    /// A core that may ask the test server, which speaks plain http on this computer.
+    fn core_beside_the_test_server() -> (Core, mpsc::Receiver<Event>) {
+        core_with(net::Settings {
+            http_to_this_computer: true,
+            ..net::Settings::default()
+        })
+    }
+
+    fn core_with(settings: net::Settings) -> (Core, mpsc::Receiver<Event>) {
         let (sender, events) = mpsc::channel();
         let folder = tempfile::tempdir().unwrap();
         let data = DataFolder::open(folder.path()).unwrap();
-        let core = Core::new(data, move |event| {
+        let core = Core::with_network(data, settings, move |event| {
             let _keep = &folder;
             sender.send(event).unwrap();
         });
@@ -225,5 +289,109 @@ mod tests {
 
         assert_eq!(error.code, ErrorCode::InvalidInput);
         assert!(events.try_recv().is_err());
+    }
+
+    /// A download of `content` from the server, into the data folder.
+    fn download(core: &Core, server: &Server, content: &[u8]) -> net::Download {
+        use sha1::Digest;
+
+        let sha1: String = sha1::Sha1::digest(content)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        net::Download {
+            url: server.url("/file"),
+            target: core.data().root().join("shared/libraries/a/file.jar"),
+            expected: net::Expected::sha1(content.len() as u64, &sha1).unwrap(),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_network_writes_into_the_launcher_log_when_a_try_fails() {
+        let (core, events) = core_beside_the_test_server();
+        let server = Server::start();
+        server.serve("/file", [Answer::status(503), Answer::file("the file")]);
+        let file = download(&core, &server, b"the file");
+
+        core.net()
+            .unwrap()
+            .download(&file, &net::Transfer::new(), &net::CancellationToken::new())
+            .await
+            .unwrap();
+
+        assert_eq!(std::fs::read(&file.target).unwrap(), b"the file");
+        let sent: Vec<_> = events.try_iter().collect();
+        assert_eq!(sent.len(), 1);
+        assert!(matches!(
+            &sent[0],
+            Event::Log(LogLine { level: LogLevel::Warning, text })
+                if text.starts_with("Download: http://127.0.0.1:") && text.contains("status 503")
+        ));
+    }
+
+    #[tokio::test]
+    async fn an_unfinished_download_waits_in_the_cache_of_the_data_folder() {
+        let (core, _events) = core_beside_the_test_server();
+        let server = Server::start();
+        server.serve("/file", [Answer::file("the file").stall_after(4)]);
+        let file = download(&core, &server, b"the file");
+        let cancel = net::CancellationToken::new();
+        let unfinished = core.data().root().join("cache/downloads");
+
+        let fetching = {
+            let (net, file, cancel) = (core.net().unwrap().clone(), file.clone(), cancel.clone());
+            tokio::spawn(async move { net.download(&file, &net::Transfer::new(), &cancel).await })
+        };
+        let waiting = Instant::now();
+        let parts = || -> Vec<_> {
+            std::fs::read_dir(&unfinished)
+                .map(|entries| entries.map(|entry| entry.unwrap().path()).collect())
+                .unwrap_or_default()
+        };
+        while !parts()
+            .first()
+            .is_some_and(|part| std::fs::metadata(part).is_ok_and(|part| part.len() == 4))
+        {
+            assert!(waiting.elapsed() < Duration::from_secs(30));
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        let named_part = parts()[0]
+            .extension()
+            .is_some_and(|ending| ending == "part");
+        cancel.cancel();
+        let error = fetching.await.unwrap().unwrap_err();
+
+        assert!(named_part);
+        assert_eq!(error.code, ErrorCode::Cancelled);
+        assert_eq!(parts(), [] as [std::path::PathBuf; 0]);
+        assert!(!file.target.exists());
+    }
+
+    #[tokio::test]
+    async fn the_launcher_itself_does_not_ask_over_plain_http() {
+        let (core, _events) = core();
+        let server = Server::start();
+        server.serve("/file", [Answer::file("the file")]);
+        let file = download(&core, &server, b"the file");
+
+        let error = core
+            .net()
+            .unwrap()
+            .download(&file, &net::Transfer::new(), &net::CancellationToken::new())
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+        assert!(server.requests().is_empty());
+        assert!(!file.target.exists());
+    }
+
+    #[test]
+    fn the_network_is_made_once() {
+        let (core, _events) = core();
+
+        let first = core.net().unwrap() as *const Net;
+
+        assert_eq!(core.net().unwrap() as *const Net, first);
     }
 }

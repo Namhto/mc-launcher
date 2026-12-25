@@ -129,7 +129,7 @@ fn temporary(path: &Path) -> PathBuf {
 
 /// On Windows a virus scanner or a backup program that has a file open for a moment makes others fail
 /// on it, so they get a few more chances.
-fn patiently<T>(action: impl Fn() -> io::Result<T>) -> io::Result<T> {
+pub(crate) fn patiently<T>(action: impl Fn() -> io::Result<T>) -> io::Result<T> {
     let mut pauses = [10, 30, 100, 300].into_iter();
     loop {
         match action() {

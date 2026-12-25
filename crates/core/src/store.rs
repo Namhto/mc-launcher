@@ -4,4 +4,5 @@ mod folder;
 mod json;
 
 pub use folder::DataFolder;
+pub(crate) use json::patiently;
 pub use json::{Document, read, write};
