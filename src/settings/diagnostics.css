@@ -1,0 +1,29 @@
+/* A section of the mockup "Settings". */
+.diagnostics {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-8) var(--space-9);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.diagnostics h2 {
+  margin: 0;
+  font-size: var(--size-section);
+  font-weight: var(--weight-strong);
+}
+
+.diagnostics p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+.diagnostics-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+}

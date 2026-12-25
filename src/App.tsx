@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Icon } from "./parts/Icon";
+import { Diagnostics } from "./settings/Diagnostics";
 import { useScreen } from "./shell/route";
 import { ABOUT } from "./shell/screens";
 import "./shell/shell.css";
@@ -37,6 +38,7 @@ export function App() {
           <Icon size={26}>{drawing}</Icon>
           This screen comes with a later version of MC Launcher.
         </p>
+        {open === "settings" && <Diagnostics />}
       </main>
     </>
   );

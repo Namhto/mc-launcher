@@ -36,6 +36,7 @@ Other wording rules:
 - Labels say what a choice does, in plain words. Memory is "6 GB", not `-Xmx6144m`.
 - The app shows this line: "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft." Minecraft is never the main name of the app.
 - No emoji in the interface.
+- The button that copies what a problem report needs is called **Copy diagnostics**. It sits on the Settings screen under "When something goes wrong", which says in plain words what is copied. The Settings mockup does not draw it; E19-1 finds its final place.
 - A message about a download that failed names the service as the player knows it: Mojang, Modrinth, Fabric, GitHub or GitLab. For any other server it says "the download server". It never shows the name of a server; that is in the detail and in the log (user decision, 25 Dec 2026).
 
 ## Colours
@@ -66,7 +67,7 @@ Text and its background keep a contrast of at least 4.5 to 1. A light theme is p
 
 ## Type and shape
 
-- **Inter** for the interface (weights 400, 500, 600). Most text is 14px, secondary lines 13px, table heads and small labels 12px.
+- **Inter** for the interface (weights 400, 500, 600). Most text is 14px, secondary lines 13px, table heads and small labels 12px, the title of a section on a screen 15px.
 - **JetBrains Mono** for versions, file names, paths, IDs and log lines.
 - **Jersey 20** for the app name and screen titles (25px for the app name in the sidebar, 36px for a screen title, larger on sign-in and on the first-run import).
 - Corners: 4px on buttons and fields, 6px on cards, sections and menus, 3px on small tags.

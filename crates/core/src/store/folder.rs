@@ -8,13 +8,14 @@ use crate::error::{Error, ErrorCode, Result};
 
 /// The folders that exist from the first run on. The files beside them, and what is inside, come
 /// with whatever writes them. The whole layout is in docs/knowledge/data-model.md.
-const LAYOUT: [&str; 8] = [
+const LAYOUT: [&str; 9] = [
     "shared/versions",
     "shared/libraries",
     "shared/assets/indexes",
     "shared/assets/objects",
     "shared/java",
     "cache",
+    crate::log::FOLDER,
     "presets",
     "instances",
 ];
@@ -123,6 +124,7 @@ mod tests {
             "shared/assets/objects",
             "shared/java",
             "cache",
+            "logs",
             "presets",
             "instances",
         ] {

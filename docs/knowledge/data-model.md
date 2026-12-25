@@ -23,6 +23,7 @@ On Windows it is `%LOCALAPPDATA%\io.github.namhto.mc-launcher-data`: on this com
 │  └─ java/java-runtime-epsilon/windows-x64/
 ├─ cache/                 HTTP answers, icons, downloads
 │  └─ downloads/          unfinished downloads, <hash>.part
+├─ logs/                  launcher.log, and the full ones launcher.1.log to launcher.3.log
 ├─ presets/vanilla-essentials.json
 └─ instances/
    └─ fabric-performance/
@@ -38,9 +39,9 @@ On Windows it is `%LOCALAPPDATA%\io.github.namhto.mc-launcher-data`: on this com
          └─ logs/  crash-reports/  screenshots/
 ```
 
-The first run creates the folders down to `versions/`, `libraries/`, `indexes/`, `objects/`, `java/`, `cache/`, `presets/` and `instances/`. A file appears when something is first saved in it.
+The first run creates the folders down to `versions/`, `libraries/`, `indexes/`, `objects/`, `java/`, `cache/`, `logs/`, `presets/` and `instances/`. A file appears when something is first saved in it.
 
-Deleting `shared/` or `cache/` loses nothing: both are downloaded again. Deleting an instance folder removes that instance and nothing else.
+Deleting `shared/` or `cache/` loses nothing: both are downloaded again. `logs/` holds the launcher's own log and can be deleted too; the log of a game is in its instance. Deleting an instance folder removes that instance and nothing else.
 
 `cache/downloads/` appears with the first download. A file in it is a download that is not complete, named after the first 40 digits of the hash that is expected of it (of the SHA-512 when there is one). It becomes a file elsewhere in the data folder by a rename, once it is complete and has been checked, so nothing that is half there or unchecked is ever in `shared/` or in an instance. A file left there by a download that failed, or by a launcher that was ended, is taken up by the next try for the same content. A cancelled download removes its file, also the one an earlier try left when it is cancelled before it begins; only a file that another download is writing at that moment is left to that download. A failed task that the player dismisses leaves its file here, and so does a download that failed while it was being cancelled: nothing points at such a file until the same content is asked for again. Cleaning up the shared store (story E18-2) removes the ones that nobody took up.
 

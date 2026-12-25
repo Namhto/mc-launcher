@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 
 const USAGE: &str = "usage: mc-launcher-cli info
        mc-launcher-cli <data folder> report <text>
+       mc-launcher-cli <data folder> diagnostics
        mc-launcher-cli <data folder> rewrite    writes trial.json over and over until it is killed
        mc-launcher-cli <data folder> fetch <address> <size> <sha1> <file>
                                                 downloads a file to a place inside the data folder
@@ -45,6 +46,7 @@ fn main() -> ExitCode {
         Some([folder, "report", text]) => with_core(folder, |core| {
             core.answer("report_problem", core.report_problem(text))
         }),
+        Some([folder, "diagnostics"]) => with_core(folder, |core| Ok(core.diagnostics())),
         Some([folder, "rewrite"]) => with_core(folder, |core| -> Result<()> {
             rewrite(&core.data().root().join("trial.json"))
         }),

@@ -9,6 +9,8 @@
 pub mod auth;
 pub mod error;
 pub mod event;
+mod filter;
+mod log;
 pub mod net;
 pub mod store;
 pub mod task;
@@ -22,9 +24,11 @@ use specta::Type;
 
 use error::{Error, ErrorCode, Result};
 use event::{Event, LogLevel, LogLine};
+use filter::Filter;
+use log::LogFile;
 use net::Net;
 use store::DataFolder;
-use task::Tasks;
+use task::{Task, TaskState, Tasks};
 use throttle::{Pass, Throttle};
 
 /// What the launcher says about itself.
@@ -42,6 +46,12 @@ pub fn app_info() -> AppInfo {
     }
 }
 
+/// The name and the version as one text.
+fn title() -> String {
+    let AppInfo { name, version } = app_info();
+    format!("{name} {version}")
+}
+
 /// The longest problem report the log takes, in characters. The rest is cut off.
 const LONGEST_REPORT: usize = 4000;
 
@@ -53,20 +63,73 @@ const REPORTS_PER_MINUTE: u32 = 20;
 /// deleted at any time.
 const UNFINISHED_DOWNLOADS: &str = "cache/downloads";
 
-/// Where every event leaves the core, whichever part of it has something to say.
+/// How many errors the diagnostics show, and how many characters of each.
+const ERRORS_SHOWN: usize = 20;
+const LONGEST_ERROR_SHOWN: usize = 1000;
+
+/// Where every event leaves the core, whichever part of it has something to say. Nothing gets past
+/// the filter here, neither to the listener nor into the file of the launcher log.
 pub(crate) struct Outlet {
     listener: Box<dyn Fn(Event) + Send + Sync>,
+    filter: Filter,
+    log: Option<LogFile>,
 }
 
 impl Outlet {
     pub(crate) fn to(listener: impl Fn(Event) + Send + Sync + 'static) -> Self {
         Self {
             listener: Box::new(listener),
+            filter: Filter::of_this_user(),
+            log: None,
         }
     }
 
+    /// The same outlet, which also writes each log line into a file.
+    fn with_log(self, log: LogFile) -> Self {
+        Self {
+            log: Some(log),
+            ..self
+        }
+    }
+
+    /// It can run while the list of tasks is held, so it asks the tasks for nothing.
     pub(crate) fn send(&self, event: Event) {
+        let event = match event {
+            Event::Log(line) => {
+                let line = LogLine {
+                    level: line.level,
+                    text: self.clean(&line.text),
+                };
+                if let Some(log) = &self.log {
+                    log.write(&line);
+                }
+                Event::Log(line)
+            }
+            Event::Task(task) => Event::Task(Task {
+                title: self.clean(&task.title),
+                stage: self.clean(&task.stage),
+                state: match task.state {
+                    TaskState::Failed(error) => TaskState::Failed(self.clean_error(error)),
+                    state => state,
+                },
+                ..task
+            }),
+            Event::TasksGone(gone) => Event::TasksGone(gone),
+        };
         (self.listener)(event);
+    }
+
+    /// A text without secrets and without the name of the user in a path.
+    pub(crate) fn clean(&self, text: &str) -> String {
+        self.filter.clean(text)
+    }
+
+    pub(crate) fn clean_error(&self, error: Error) -> Error {
+        Error {
+            code: error.code,
+            message: self.clean(&error.message),
+            detail: self.clean(&error.detail),
+        }
     }
 
     pub(crate) fn log(&self, level: LogLevel, text: String) {
@@ -77,6 +140,8 @@ impl Outlet {
 /// The running core. Whoever creates it opens the data folder and says where the events go.
 pub struct Core {
     data: DataFolder,
+    /// The operating system and its version, for whoever reads the log.
+    system: String,
     out: Arc<Outlet>,
     reports: Mutex<Throttle>,
     net_settings: net::Settings,
@@ -96,9 +161,17 @@ impl Core {
         net_settings: net::Settings,
         events: impl Fn(Event) + Send + Sync + 'static,
     ) -> Self {
-        let out = Arc::new(Outlet::to(events));
+        let system = os_info::get().to_string();
+        let log = || LogFile::in_folder(data.root().join(log::FOLDER));
+        // Only in the file: it is no news for a screen.
+        log().write(&LogLine {
+            level: LogLevel::Info,
+            text: format!("{} started on {system}", title()),
+        });
+        let out = Arc::new(Outlet::to(events).with_log(log()));
         Self {
             data,
+            system,
             tasks: Tasks::new(Arc::clone(&out), task::TICK),
             out,
             reports: Mutex::new(Throttle::new(REPORTS_PER_MINUTE, Duration::from_secs(60))),
@@ -116,8 +189,8 @@ impl Core {
         self.out.send(event);
     }
 
-    /// Adds a line to the launcher log. The log file comes with story E1-7; until then a line is
-    /// only sent as an event.
+    /// Adds a line to the launcher log: to its file, and to the events. Secrets and the name of the
+    /// user are taken out before it goes anywhere.
     pub fn log(&self, level: LogLevel, text: impl Into<String>) {
         self.out.log(level, text.into());
     }
@@ -148,6 +221,37 @@ impl Core {
             self.log(LogLevel::Error, format!("{command}: {error}"));
         }
         result
+    }
+
+    /// What a report of a problem needs: the version of the launcher, the system, and the last errors
+    /// of the launcher log, also those of earlier runs.
+    pub fn diagnostics(&self) -> String {
+        let errors = match self.out.log.as_ref().map(|log| log.errors(ERRORS_SHOWN)) {
+            None => "There is no launcher log.".to_owned(),
+            Some(Err(error)) => format!("The launcher log cannot be read: {error}"),
+            Some(Ok(errors)) if errors.is_empty() => {
+                "There are no errors in the launcher log.".to_owned()
+            }
+            Some(Ok(errors)) => {
+                let errors: Vec<String> = errors
+                    .iter()
+                    .map(
+                        |error| match error.char_indices().nth(LONGEST_ERROR_SHOWN) {
+                            Some((end, _)) => format!("{}...", &error[..end]),
+                            None => error.clone(),
+                        },
+                    )
+                    .collect();
+                format!(
+                    "The last errors, the newest at the end (times in UTC):\n{}",
+                    errors.join("\n")
+                )
+            }
+        };
+        // The file was written through the filter. It is filtered again because the file of an
+        // earlier version, or a changed one, may hold more.
+        self.out
+            .clean(&format!("{}\n{}\n\n{errors}\n", title(), self.system))
     }
 
     /// Takes a script error of the UI into the launcher log, which the UI cannot write itself.
@@ -303,6 +407,113 @@ mod tests {
 
         assert_eq!(error.code, ErrorCode::InvalidInput);
         assert!(events.try_recv().is_err());
+    }
+
+    fn log_of(core: &Core) -> String {
+        std::fs::read_to_string(core.data().root().join("logs/launcher.log")).unwrap()
+    }
+
+    #[test]
+    fn a_line_goes_to_the_file_and_to_the_events_without_its_secret() {
+        let (core, events) = core();
+        let file = std::env::home_dir().unwrap().join("a.txt");
+
+        core.log(
+            LogLevel::Warning,
+            format!("one\ntwo access_token=abc {}", file.display()),
+        );
+
+        let slash = std::path::MAIN_SEPARATOR;
+        assert_eq!(
+            events.try_iter().collect::<Vec<_>>(),
+            [Event::Log(LogLine {
+                level: LogLevel::Warning,
+                text: format!("one\ntwo access_token=[removed] ~{slash}a.txt"),
+            })]
+        );
+        let log = log_of(&core);
+        let lines: Vec<&str> = log.lines().collect();
+        assert_eq!(lines.len(), 2, "{log}");
+        let started = format!(
+            "Z INFO MC Launcher {} started on ",
+            env!("CARGO_PKG_VERSION")
+        );
+        assert!(lines[0].contains(&started), "{log}");
+        let written = format!(r"Z WARNING one\ntwo access_token=[removed] ~{slash}a.txt");
+        assert!(lines[1].ends_with(&written), "{log}");
+    }
+
+    #[test]
+    fn every_text_of_a_task_event_is_filtered() {
+        let (core, events) = core();
+        let task = |text: &str| Task {
+            id: 1,
+            title: format!("title {text}"),
+            state: TaskState::Failed(Error::new(
+                ErrorCode::Internal,
+                format!("message {text}"),
+                format!("detail {text}"),
+            )),
+            stage: format!("stage {text}"),
+            percent: Some(5),
+            done_bytes: None,
+            total_bytes: None,
+            ended: None,
+            ending: None,
+        };
+
+        core.send(Event::Task(task("token=abc")));
+
+        assert_eq!(events.try_recv(), Ok(Event::Task(task("token=[removed]"))));
+    }
+
+    #[test]
+    fn diagnostics_name_the_version_the_system_and_the_last_errors() {
+        let (core, _events) = core();
+        let lines = || -> Vec<String> { core.diagnostics().lines().map(str::to_owned).collect() };
+
+        let before = lines();
+        assert_eq!(
+            before[0],
+            format!("MC Launcher {}", env!("CARGO_PKG_VERSION"))
+        );
+        assert_eq!(before[1], os_info::get().to_string());
+        assert_eq!(
+            before[2..],
+            ["", "There are no errors in the launcher log."]
+        );
+
+        for number in 1..=ERRORS_SHOWN + 5 {
+            core.log(LogLevel::Error, format!("error {number}"));
+        }
+        core.log(LogLevel::Warning, "only a warning");
+        core.log(LogLevel::Error, "é".repeat(LONGEST_ERROR_SHOWN + 1));
+
+        let after = lines();
+        assert_eq!(after.len(), 4 + ERRORS_SHOWN);
+        assert!(after[4].ends_with("Z error 7"), "{}", after[4]);
+        let last = after.last().unwrap();
+        assert!(last.ends_with("é..."), "{last}");
+        assert_eq!(last.chars().count(), LONGEST_ERROR_SHOWN + 3);
+    }
+
+    #[test]
+    fn diagnostics_are_filtered_whatever_the_file_holds() {
+        let (core, _events) = core();
+        let log = core.data().root().join("logs/launcher.log");
+        let home = std::env::home_dir().unwrap();
+        let line = format!(
+            "2026-01-01T00:00:00Z ERROR token=abc in {}\n",
+            home.display()
+        );
+        std::fs::write(log, line).unwrap();
+
+        let diagnostics = core.diagnostics();
+
+        assert!(
+            diagnostics.ends_with("\n2026-01-01T00:00:00Z token=[removed] in ~\n"),
+            "{diagnostics}"
+        );
     }
 
     /// A download of `content` from the server, into the data folder.
