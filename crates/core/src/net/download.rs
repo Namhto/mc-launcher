@@ -534,8 +534,8 @@ impl Job<'_> {
             Trouble::Busy => format!("{} is busy. Try again later.", self.address.who()),
             Trouble::Server => format!("{} has a problem. Try again later.", self.address.who()),
             Trouble::Connection => format!(
-                "MC Launcher could not download a file from {}. Check your internet connection \
-                 and try again.",
+                "MC Launcher could not get a file from {}. Check your internet connection and \
+                 try again.",
                 self.address.whom()
             ),
         };
@@ -570,7 +570,7 @@ impl Job<'_> {
         Error::new(
             ErrorCode::Unavailable,
             format!(
-                "A file that MC Launcher needs is not available on {}.",
+                "A file that MC Launcher needs is not available from {}.",
                 self.address.whom()
             ),
             format!("{}: {reason}", self.address.shown()),

@@ -123,11 +123,21 @@ pub(super) fn cut(text: &str) -> String {
     }
 }
 
+/// What is shown in place of a text of which no part can be shown.
+const NOT_SHOWN: &str = "(an address that is not shown)";
+
 /// A text that could not be read as an address with a server, for the log: without the query and
 /// the fragment, which can hold a key, and without anything before its last @. Where the server
 /// begins in such a text nobody can tell, and a user name and a password always end with an @.
+/// Nothing of the text is shown when an @ follows its first ? or #.
 fn unread(text: &str) -> String {
-    let text = text.split(['?', '#']).next().unwrap_or_default();
+    let end = text.find(['?', '#']).unwrap_or(text.len());
+    let (text, rest) = text.split_at(end);
+    // An @ after the first ? or # can end a password that was written with such a sign in it, and
+    // it can be part of a key in a query. Nobody can tell which, so nothing of the text is shown.
+    if rest.contains('@') {
+        return NOT_SHOWN.to_owned();
+    }
     cut(text.rsplit_once('@').map_or(text, |(_, rest)| rest))
 }
 
@@ -290,6 +300,34 @@ mod tests {
             assert!(!error.detail.contains("hunter2"), "{}", error.detail);
             assert!(!error.detail.contains("alice"), "{}", error.detail);
             assert!(error.detail.contains("mple.org"), "{}", error.detail);
+        }
+    }
+
+    #[test]
+    fn a_text_with_an_at_sign_after_its_query_begins_is_not_shown_at_all() {
+        for text in [
+            // A password written with a ? or a # in it. The reader of addresses takes the first
+            // two as the server "alice" with a port that it cannot read.
+            "https://alice:hun?ter2@exa mple.org/file",
+            "https://alice:hun#ter2@example.org/file",
+            "alice:hun#ter2@example.org/file",
+            // A key in a query that holds an @.
+            "https://exa mple.org/file?mail=alice@hunter2",
+            "example.org/file#alice@hunter2",
+        ] {
+            let error = Address::parse(text, false).unwrap_err();
+
+            assert_eq!(error.code, ErrorCode::InvalidInput, "{text}");
+            assert!(
+                error
+                    .detail
+                    .starts_with("\"(an address that is not shown)\": "),
+                "{}",
+                error.detail
+            );
+            for secret in ["alice", "hun", "ter2"] {
+                assert!(!error.detail.contains(secret), "{}", error.detail);
+            }
         }
     }
 

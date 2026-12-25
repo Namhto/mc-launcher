@@ -422,7 +422,7 @@ async fn a_server_that_keeps_waiting_too_long_for_the_request_is_a_problem_of_th
     assert_eq!(error.code, ErrorCode::Network);
     assert_eq!(
         error.message,
-        "MC Launcher could not download a file from the download server. Check your internet \
+        "MC Launcher could not get a file from the download server. Check your internet \
          connection and try again."
     );
     assert_eq!(server.requests().len(), 4);
@@ -448,7 +448,7 @@ async fn the_detail_names_the_server_that_answered_after_being_sent_on() {
     assert_eq!(error.code, ErrorCode::Unavailable);
     assert_eq!(
         error.message,
-        "A file that MC Launcher needs is not available on the download server."
+        "A file that MC Launcher needs is not available from the download server."
     );
     assert_eq!(
         error.detail,
@@ -573,7 +573,7 @@ async fn a_server_that_cannot_be_reached_is_a_problem_of_the_connection() {
     assert_eq!(error.code, ErrorCode::Network);
     assert_eq!(
         error.message,
-        "MC Launcher could not download a file from the download server. Check your internet \
+        "MC Launcher could not get a file from the download server. Check your internet \
          connection and try again."
     );
     assert!(error.detail.contains("after 2 tries"), "{}", error.detail);
