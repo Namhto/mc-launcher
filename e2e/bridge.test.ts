@@ -26,6 +26,7 @@ test("the page gets answers, errors and events from the core, and nothing it may
     return {
       info: await outcome("app_info"),
       empty: await outcome("report_problem", { text: "" }),
+      diagnostics: await outcome("diagnostics"),
       tasks: await outcome("tasks"),
       cancel: await outcome("cancel_task", { task: 1 }),
       retry: await outcome("retry_task", { task: 1 }),
@@ -41,6 +42,9 @@ test("the page gets answers, errors and events from the core, and nothing it may
   });
   expect(answers.empty).toEqual({
     error: { code: "invalidInput", message: "There is nothing to report." },
+  });
+  expect(answers.diagnostics).toEqual({
+    data: expect.stringMatching(/^MC Launcher .+\nWindows .+\n\n(.|\n)*There is nothing to report\./) as string,
   });
   // The launcher has no task yet, and the page may ask for each thing the task tray does.
   expect(answers.tasks).toEqual({ data: [] });

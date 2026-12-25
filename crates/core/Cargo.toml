@@ -13,11 +13,14 @@ tokio = { version = "1.55.0", features = ["rt-multi-thread"] }
 [dependencies]
 fastrand = "2.5.0"
 httpdate = "1.0.4"
+os_info = { version = "3.15.0", default-features = false }
+regex = "1.13.2"
 reqwest = { version = "0.13.5", default-features = false, features = ["http2", "rustls", "system-proxy"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha1 = "0.11.0"
 sha2 = "0.11.3"
 specta = { version = "=2.0.0-rc.29", features = ["derive"] }
+time = { version = "0.3.55", default-features = false, features = ["std"] }
 tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "rt", "rt-multi-thread", "sync", "time"] }
 tokio-util = "0.7.20"

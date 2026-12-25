@@ -89,7 +89,7 @@ pub struct Step {
 impl Step {
     /// Says what the task is doing now, in words for the player.
     pub fn stage(&self, text: impl Into<String>) {
-        let text = text.into();
+        let text = self.list.out.clean(&text.into());
         self.list.change(self.id, |entry| {
             if entry.hears(self) {
                 entry.task.stage = text;
@@ -157,7 +157,8 @@ impl Entry {
     }
 }
 
-/// The tasks and where their events go.
+/// The tasks and where their events go. A text is filtered as it enters the list, because the UI
+/// also asks for the list itself, which does not pass the outlet.
 struct List {
     out: Arc<Outlet>,
     entries: Mutex<Entries>,
@@ -223,7 +224,7 @@ impl List {
             Ok(came_of_it) => {
                 entry.read_bytes();
                 entry.task.state = TaskState::Finished;
-                entry.task.stage = came_of_it;
+                entry.task.stage = self.out.clean(&came_of_it);
                 entry.task.percent = Some(100);
             }
             Err(error) if stopped => {
@@ -245,7 +246,7 @@ impl List {
                     .log(LogLevel::Error, format!("Task {title:?}: {error}"));
                 // The numbers of a failed task say where it stopped.
                 entry.read_bytes();
-                entry.task.state = TaskState::Failed(error);
+                entry.task.state = TaskState::Failed(self.out.clean_error(error));
             }
         }
         self.out.send(Event::Task(entry.task.clone()));
@@ -335,7 +336,7 @@ impl Tasks {
             entries.last += 1;
             let task = Task {
                 id: entries.last,
-                title: title.into(),
+                title: self.list.out.clean(&title.into()),
                 state: TaskState::Running,
                 stage: String::new(),
                 percent: None,

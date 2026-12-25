@@ -12,6 +12,11 @@ export const commands = {
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
 	/** Takes a script error of the UI into the launcher log. */
 	reportProblem: (text: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("report_problem", { text }, options)),
+	/**
+	 * What a report of a problem needs, as a text to copy: the version of the launcher, the system and
+	 * the last errors of the launcher log. It reads files, so it does not run in the thread of the window.
+	 */
+	diagnostics: (options?: InvokeOptions) => __TAURI_INVOKE<string>("diagnostics", undefined, options),
 	/** The long work of the launcher as it is now: what runs, what failed and what has finished. */
 	tasks: (options?: InvokeOptions) => __TAURI_INVOKE<Task[]>("tasks", undefined, options),
 	/** Stops a running task. */

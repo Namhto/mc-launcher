@@ -41,6 +41,13 @@ fn report_problem(core: State<'_, Core>, text: String) -> Result<()> {
     core.answer("report_problem", core.report_problem(&text))
 }
 
+/// What a report of a problem needs, as a text to copy: the version of the launcher, the system and
+/// the last errors of the launcher log. It reads files, so it does not run in the thread of the window.
+#[tauri::command(async)]
+fn diagnostics(core: State<'_, Core>) -> String {
+    core.diagnostics()
+}
+
 /// The long work of the launcher as it is now: what runs, what failed and what has finished.
 #[tauri::command]
 fn tasks(core: State<'_, Core>) -> Vec<Task> {
@@ -76,6 +83,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
         .commands(collect_commands![
             app_info,
             report_problem,
+            diagnostics,
             tasks,
             cancel_task,
             retry_task,
@@ -197,6 +205,18 @@ mod tests {
         let text = logged["data"]["text"].as_str().expect("a line has a text");
         assert!(text.starts_with("report_problem: InvalidInput"), "{text}");
         assert!(text.contains("without a text"), "{text}");
+    }
+
+    #[test]
+    fn the_ui_gets_the_diagnostics_as_one_text() {
+        let (window, _events, _folder) = window();
+        window.state::<Core>().log(LogLevel::Error, "it broke");
+
+        let answer = call(&window, "diagnostics", json!({})).expect("there is an answer");
+
+        let text = answer.as_str().expect("it is a text");
+        assert!(text.starts_with("MC Launcher "), "{text}");
+        assert!(text.ends_with("Z it broke\n"), "{text}");
     }
 
     #[test]

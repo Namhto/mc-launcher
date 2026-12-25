@@ -14,6 +14,7 @@ test("G0-8 The first run makes the data folder, and the next one keeps it", asyn
     "instances",
     "launcher.lock",
     "launcher.pid",
+    "logs",
     "presets",
     "shared",
   ]);

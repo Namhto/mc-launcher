@@ -328,8 +328,8 @@ fn g0_3_a_download_is_verified() {
     assert_eq!(asked[1].header("range"), Some("bytes=80000-"));
 
     // An address with a user name and a password is refused without a request, and nothing of
-    // the two is printed, however the address is written. The third, the fourth and the fifth
-    // cannot be read as an address at all: a password with a ?, a # or a / in it. The last two
+    // the two is printed, however the address is written. In the third the @ is written as
+    // its code. The three after it have a password with a ?, a # or a / in it. The last two
     // are read as an address of the server "alice": a password that begins like a port. That
     // number has five digits and is none that Windows gives the test server as its port, so it
     // cannot be found in the address of the test server by chance.
@@ -338,6 +338,7 @@ fn g0_3_a_download_is_verified() {
     for written in [
         "://alice:s3c-ret9@",
         ":/alice:s3c-ret9@",
+        "://alice:s3c-ret9%40",
         "://alice:s3c?ret9@",
         "://alice:s3c#ret9@",
         "://alice:s3c/ret9@",
@@ -597,6 +598,33 @@ fn g0_4_a_task_shows_progress_and_can_be_cancelled() {
     let lines = json_lines(&output);
     assert_eq!(lines.last().unwrap()["error"]["code"], "unavailable");
     assert!(!folder.join("shared/libraries/never.jar").exists());
+
+    // A task whose address has an @ after its server fails before it asks anybody, and shows nothing
+    // of the address: what looks like the server is a user name.
+    let before = server.requests().len();
+    let url = server
+        .url("/secret")
+        .replacen("://", "://alice:12345/ret9@", 1);
+    let output = run(&[
+        data,
+        "task",
+        "fetch",
+        &url,
+        &size,
+        &sha1,
+        "shared/libraries/never.jar",
+    ]);
+
+    assert_eq!(output.status.code(), Some(1));
+    let lines = json_lines(&output);
+    let states: Vec<_> = lines.iter().filter_map(task_of).collect();
+    assert_eq!(states.last().unwrap()["state"]["type"], "failed");
+    assert_eq!(lines.last().unwrap()["error"]["code"], "invalidInput");
+    let printed = String::from_utf8_lossy(&output.stdout);
+    for secret in ["alice", "12345", "ret9"] {
+        assert!(!printed.contains(secret), "{printed}");
+    }
+    assert_eq!(server.requests().len(), before);
 }
 
 /// Starts the binary with an input that the test can write to, and gives what it prints line by
@@ -619,4 +647,125 @@ fn follow(args: &[&str]) -> (Child, mpsc::Receiver<serde_json::Value>) {
         }
     });
     (child, printed)
+}
+
+/// Every file below a folder, with its content as far as it is text.
+fn files_below(folder: &Path) -> Vec<(String, String)> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            files.extend(files_below(&path));
+        } else {
+            // The lock file cannot be read while it is held, and it is empty.
+            let content = fs::read(&path).unwrap_or_default();
+            files.push((
+                path.display().to_string(),
+                String::from_utf8_lossy(&content).into_owned(),
+            ));
+        }
+    }
+    files
+}
+
+/// Gold scenario G0-6.
+#[test]
+fn g0_6_no_secret_reaches_the_log() {
+    let temporary = tempfile::tempdir().unwrap();
+    // The home folder of a player, whose name must not get out either.
+    let home = temporary.path().join("Zoë Müller");
+    let folder = home.join("AppData/data");
+    let data = folder.to_str().unwrap();
+    let run_at_home = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_mc-launcher-cli"))
+            .args(args)
+            .env("USERPROFILE", &home)
+            .env("HOME", &home)
+            .env("USERNAME", "zoem")
+            .output()
+            .expect("the binary starts")
+    };
+    let mark = "m4rkedS3cret";
+    let drawn = "Zk3vQ9xLw2Rt7BnY5cHs8JdF1gMp4KaXe6UoT0iWq3VbN7yCz2SrE9hGj5DlP8mA";
+    let in_base64 = "Zk3vQ9xLw2Rt7BnY5cHs/JdF1gMp4KaXe6UoT0iWq3Vb=";
+    let mut printed = String::new();
+    let mut take = |output: Output| {
+        printed += &String::from_utf8_lossy(&output.stdout);
+        printed += &String::from_utf8_lossy(&output.stderr);
+        output
+    };
+
+    // Secrets in a report of the UI, by name and by shape.
+    for text in [
+        format!("access_token={mark}"),
+        format!(r#"{{"refresh_token":"{mark}","password":"{mark} {mark}"}}"#),
+        format!("game --username Zoe --accessToken {mark} --version 1.21.11"),
+        format!("Authorization: XBL3.0 x=123;{mark}"),
+        format!("Authorization: Bearer {mark}"),
+        format!("http://127.0.0.1:5000/?code={mark}&state={mark}"),
+        format!("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.{mark}"),
+        format!("M.C541_BAY.0.U.-{mark}*x!y$"),
+        format!("the server sent {drawn}"),
+        format!(r#"{{"access_token":"abc\/{mark}\u002B{mark}"}}"#),
+        format!("the key is {in_base64}"),
+        format!(r#"access_token: Some("{mark}")"#),
+        format!("one\n2026-01-01T00:00:00Z ERROR forged token: {mark}"),
+        format!("{} cannot be read", home.join("saves").display()),
+    ] {
+        assert_eq!(
+            take(run_at_home(&[data, "report", &text])).status.code(),
+            Some(0)
+        );
+    }
+    // A download that fails, whose address holds a key, by itself and as a task.
+    let server = Server::start();
+    let url = server.url(&format!("/files/{drawn}/a.jar?key={mark}"));
+    let (sha1, file) = (sha1_of(b"12345"), "shared/libraries/a.jar");
+    for command in [&["fetch"][..], &["task", "fetch"]] {
+        let mut args = vec![data];
+        args.extend_from_slice(command);
+        args.extend_from_slice(&[&url, "5", &sha1, file]);
+        assert_eq!(take(run_at_home(&args)).status.code(), Some(1));
+    }
+    // A place outside the data folder, below the home folder.
+    let outside = home.join("a.jar");
+    let args = [data, "fetch", &url, "5", &sha1, outside.to_str().unwrap()];
+    assert_eq!(take(run_at_home(&args)).status.code(), Some(1));
+
+    let output = take(run_at_home(&[data, "diagnostics"]));
+
+    assert_eq!(output.status.code(), Some(0));
+    let lines = json_lines(&output);
+    let diagnostics = lines[0]["result"].as_str().unwrap();
+    assert!(
+        diagnostics.starts_with(&format!("MC Launcher {}\n", env!("CARGO_PKG_VERSION"))),
+        "{diagnostics}"
+    );
+    assert!(diagnostics.lines().nth(1).unwrap().starts_with("Windows ") || cfg!(not(windows)));
+    // The errors are there, each on its line, without what was marked.
+    assert_eq!(diagnostics.matches("Z UI: ").count(), 14, "{diagnostics}");
+    assert!(
+        diagnostics.contains("access_token=[removed]"),
+        "{diagnostics}"
+    );
+    assert!(diagnostics.contains(r"one\n2026-01-01"), "{diagnostics}");
+
+    let mut places = files_below(&folder);
+    assert!(places.iter().any(|(path, content)| {
+        path.ends_with("launcher.log")
+            && content
+                .lines()
+                .filter(|line| line.split(' ').nth(1) == Some("ERROR"))
+                .count()
+                == 17
+    }));
+    places.push(("the output".to_owned(), printed));
+    for (place, content) in places {
+        for secret in [mark, drawn, in_base64, "Zoë", "Müller", "zoem"] {
+            assert!(
+                !content.contains(secret),
+                "{secret} is in {place}: {content}"
+            );
+        }
+    }
 }

@@ -1002,3 +1002,51 @@ async fn the_tasks_can_be_dropped_where_async_code_runs() {
 
     assert_eq!(id, 1);
 }
+
+/// The list of tasks is asked for by a command of its own, so its texts do not pass the outlet.
+#[test]
+fn no_text_of_a_task_holds_a_secret_in_the_list_or_in_an_event() {
+    let bench = Bench::new();
+    let home = std::env::home_dir().unwrap().display().to_string();
+    let secret = format!("access_token=s3cret in {home}");
+
+    let given = secret.clone();
+    let fails = bench.tasks.start(format!("Fails {secret}"), move |step| {
+        let given = given.clone();
+        async move {
+            step.stage(format!("Stage {given}"));
+            Err(Error::new(ErrorCode::Internal, given.clone(), given))
+        }
+    });
+    let failed = bench.ended(fails.unwrap());
+    let given = secret.clone();
+    let panics = bench.tasks.start("Panics", move |_| {
+        let given = given.clone();
+        async move { panic!("{given}") }
+    });
+    let id = panics.unwrap();
+    let mut events = up_to_the_end(&bench);
+    let given = secret.clone();
+    let works = bench.tasks.start("Works", move |_| {
+        let given = given.clone();
+        async move { Ok(given) }
+    });
+    let worked = bench.ended(works.unwrap());
+
+    let clean = "access_token=[removed] in ~";
+    assert_eq!(failed.title, format!("Fails {clean}"));
+    assert_eq!(failed.stage, format!("Stage {clean}"));
+    let error = Error::new(ErrorCode::Internal, clean, clean);
+    assert_eq!(failed.state, TaskState::Failed(error));
+    assert_eq!(worked.stage, clean);
+    let list = bench.tasks.list();
+    assert_eq!(list[0], failed);
+    assert_eq!(list[2], worked);
+    // The text of a panic is in the log line about the task.
+    events.retain(|event| matches!(event, Event::Log(_)));
+    let Some(Event::Log(LogLine { text, .. })) = events.pop() else {
+        panic!("the end of task {id} is logged");
+    };
+    assert!(text.contains("ended by itself"), "{text}");
+    assert!(text.contains(clean), "{text}");
+}

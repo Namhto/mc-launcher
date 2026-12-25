@@ -1,0 +1,28 @@
+import { expect, inject, test } from "vitest";
+import { startApp } from "./app";
+
+test("G0-11 Copy diagnostics on the Settings screen gives the clipboard the text of the core", async () => {
+  const app = await startApp(inject("executable"));
+  // The clipboard is the one of the user who works on this computer meanwhile, so nothing is written
+  // to it. That the page may write to it is asked without doing it.
+  await app.page.evaluate(() => {
+    const page = window as unknown as { copied: string[] };
+    page.copied = [];
+    navigator.clipboard.writeText = (text) => {
+      page.copied.push(text);
+      return Promise.resolve();
+    };
+  });
+  const allowed = await app.page.evaluate(
+    async () => (await navigator.permissions.query({ name: "clipboard-write" as PermissionName })).state,
+  );
+  expect(allowed).toBe("granted");
+
+  await app.page.getByRole("link", { name: "Settings" }).click();
+  await app.page.getByRole("button", { name: "Copy diagnostics" }).click();
+  await app.page.getByText("Copied. You can paste it now.").waitFor();
+
+  const copied = await app.page.evaluate(() => (window as unknown as { copied: string[] }).copied);
+  expect(copied).toEqual([expect.stringMatching(/^MC Launcher \d+\.\d+\.\d+\nWindows /)]);
+  await app.finish();
+});
