@@ -19,8 +19,7 @@ test.skipIf(!inject("testBuild"))("G1-13 A sign-in that fails says at which step
     [200, { access_token: "marked-access", refresh_token: "marked-refresh", expires_in: 3600 }],
   ];
   await page.getByRole("link", { name: "Account Not signed in" }).click();
-  await page.setViewportSize({ width: 960, height: 600 });
-
+  
   // The player asks for the steps, with the keyboard.
   microsoft.answers.push(
     microsoftIsDone[0]!,
@@ -29,8 +28,15 @@ test.skipIf(!inject("testBuild"))("G1-13 A sign-in that fails says at which step
     xboxLive,
     [401, { Identity: "0", XErr: 2148916238, Message: "marked", Redirect: "https://start.ui.xboxlive.com/x" }],
   );
+  // Nothing in the left half moves up or down when the link for the code goes away.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const place = () => page.getByRole("button", { name: "Sign in with Microsoft" }).boundingBox();
+  const before = await place();
   await useCode.click();
   await page.getByText("Step 1 of 4: Microsoft sign-in").waitFor();
+  await useCode.waitFor({ state: "detached" });
+  expect(await place()).toEqual(before);
+  await page.setViewportSize({ width: 960, height: 600 });
   expect(await steps.first().isVisible()).toBe(false);
   await page.locator("summary").press("Enter");
   await page.getByText("in progress").waitFor();

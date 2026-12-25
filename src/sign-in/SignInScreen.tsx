@@ -113,21 +113,23 @@ export function SignInScreen({ signIn, heading }: Props) {
                 <path d="M5 12h14M13 6l6 6-6 6" />
               </Icon>
             </Button>
-            {/* Also while the browser is open: it is the way on for whom it does not come back. */}
-            {(type === "signedOut" || type === "inBrowser") && (
-              <button
-                type="button"
-                className="sign-in-link"
-                {...passing}
-                onClick={() => void press(commands.startSignInWithCode)}
-              >
-                {say("sign-in.use-code")}
-              </button>
-            )}
             {!signedIn && (
-              <a href={addressOf("instances")} onClick={openHere}>
-                {say("sign-in.not-now")}
-              </a>
+              <div className="sign-in-links">
+                {/* Also while the browser is open: it is the way on for whom it does not come back. */}
+                {(type === "signedOut" || type === "inBrowser") && (
+                  <button
+                    type="button"
+                    className="sign-in-link"
+                    {...passing}
+                    onClick={() => void press(commands.startSignInWithCode)}
+                  >
+                    {say("sign-in.use-code")}
+                  </button>
+                )}
+                <a href={addressOf("instances")} onClick={openHere}>
+                  {say("sign-in.not-now")}
+                </a>
+              </div>
             )}
           </div>
         </div>
