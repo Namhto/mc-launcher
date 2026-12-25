@@ -121,12 +121,15 @@ test("an answer from before a change does not take the change back", async () =>
 
 test("after a change that broke, the next one is still saved", async () => {
   // Not an error of the core, which is an answer, but a mistake in the program.
-  const later = new Promise((done) => setTimeout(done, 100));
+  let breakNow = () => {};
+  const later = new Promise<void>((done) => (breakNow = done));
   refuse = (value) => value === "close" && later.then(() => new Error("no such command"));
   render(<Settings />);
 
   await choose("close");
   await choose("minimise");
+  // Only now, so that the second change always waits behind it.
+  breakNow();
 
   await waitFor(() => expect(saved.settings.whenGameStarts).toBe("minimise"));
 });
