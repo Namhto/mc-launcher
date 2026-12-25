@@ -175,6 +175,9 @@ test("the tray lists what runs, what needs the player and what has finished", as
     "Dismiss",
   ]);
   expect(failed.queryByRole("progressbar")).toBeNull();
+  // Retry is the filled button of the row.
+  const filled = failed.getAllByRole("button").filter((each) => each.matches(".button-primary"));
+  expect(filled.map((each) => each.textContent)).toEqual(["Retry"]);
 
   // A finished one: when, and what came of it. A cancelled one says so.
   const finished = within(rowOf(backup.title));

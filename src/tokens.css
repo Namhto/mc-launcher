@@ -1,0 +1,71 @@
+/* The one place for colours, type, spacing and shape. Every other style sheet takes its values from
+   here, and src/tokens.test.ts fails when one does not. What each is for is written down in
+   docs/knowledge/ui-conventions.md. */
+:root {
+  color-scheme: dark;
+
+  /* Colours. --window is also in src-tauri/tauri.conf.json, for the moment before the page is there. */
+  --window: #1f2128;
+  --sidebar: #191b21;
+  --surface: #272a33;
+  --tile: #343846;
+  --hover: #30343f;
+  --raised: #2c303a;
+  --line: #3a3f4c;
+  --line-strong: #4a4f5c;
+  --text: #eceae4;
+  --muted: #aeb2be;
+  --accent: #b197f7;
+  --accent-hover: #cdbbfb;
+  --accent-dim: #5b4a9e;
+  --accent-soft: #2a2540;
+  --on-accent: #17122b;
+  --attention: #e39a62;
+  --attention-line: #8a6444;
+  --attention-soft: #2e2a27;
+  --danger: #f2a29c;
+
+  /* Type. The fonts come with the app, see src/main.tsx. */
+  --font: "Inter Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", Consolas, monospace;
+  --font-title: "Jersey 20", "Arial Narrow", sans-serif;
+  --size-label: 12px;
+  --size-secondary: 13px;
+  --size-text: 14px;
+  --size-heading: 18px;
+  --size-brand: 25px;
+  --size-title: 36px;
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-strong: 600;
+  --leading: 1.45;
+  --leading-title: 1;
+  --tracking-brand: 0.02em;
+
+  /* Spacing, from the smallest step to the largest. */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 10px;
+  --space-6: 12px;
+  --space-7: 14px;
+  --space-8: 16px;
+  --space-9: 18px;
+  --space-10: 20px;
+  --space-11: 24px;
+  --space-12: 28px;
+  --space-13: 32px;
+  --space-14: 36px;
+
+  /* Shape. */
+  --radius-tag: 3px;
+  --radius-control: 4px;
+  --radius-card: 6px;
+  --shadow-menu: 0 10px 28px rgb(0 0 0 / 45%);
+  --focus-ring: 2px solid var(--accent-hover);
+
+  /* Sizes that more than one part has to know. */
+  --target: 44px;
+  --sidebar-width: 216px;
+}

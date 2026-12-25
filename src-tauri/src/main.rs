@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
+mod navigation;
 mod start;
 mod system;
 
@@ -18,7 +19,7 @@ fn main() -> ExitCode {
         .and_then(|root| start::start(&root, start::PATIENCE, system::bring_to_front));
     match started {
         Ok(Start::First(data)) => {
-            bridge::connect(tauri::Builder::default(), data)
+            bridge::connect(tauri::Builder::default().plugin(navigation::guard()), data)
                 .run(context)
                 .expect("the app could not start");
             ExitCode::SUCCESS

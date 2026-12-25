@@ -39,8 +39,8 @@ export function progress(task: Task): string {
 }
 
 /**
- * How a language writes a time of day: "14:20" and "09:05" where the day has 24 hours, "2:20 PM"
- * and "9:05 AM" where it has twice 12. Without a language it is the one of this computer.
+ * How a language writes a time of day in its short form, for example "14:20" in French and "2:20 PM"
+ * in American English. Without a language it is the one of this computer.
  */
 export function timeOfDay(language?: string, timeZone?: string): Intl.DateTimeFormat {
   return new Intl.DateTimeFormat(language, { timeStyle: "short", timeZone });
