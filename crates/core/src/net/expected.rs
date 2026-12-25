@@ -147,7 +147,7 @@ fn unhex<const N: usize>(text: &str) -> Result<[u8; N]> {
         let shown: String = text.chars().take(2 * N + 8).collect();
         Error::new(
             ErrorCode::InvalidInput,
-            "MC Launcher got a hash that it cannot read.",
+            "MC Launcher got a faulty description of a file, so it cannot download it.",
             format!("{shown:?} is not {} hexadecimal digits", 2 * N),
         )
     };

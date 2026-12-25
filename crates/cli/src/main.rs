@@ -11,7 +11,7 @@ use std::process::ExitCode;
 
 use mc_launcher_core::Core;
 use mc_launcher_core::error::{Error, ErrorCode, Result};
-use mc_launcher_core::net::{CancellationToken, Download, Expected, Transfer};
+use mc_launcher_core::net::{CancellationToken, Download, Expected, Settings, Transfer};
 use mc_launcher_core::store::{self, DataFolder, Document};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -61,8 +61,16 @@ fn with_core<T: Serialize>(folder: &str, command: impl FnOnce(&Core) -> Result<T
     let Ok(folder) = std::path::absolute(folder) else {
         return wrong_call();
     };
-    let answer = DataFolder::open(folder)
-        .and_then(|data| command(&Core::new(data, |event| print("event", event))));
+    // The test server speaks plain http on this computer, which the launcher itself never asks.
+    let network = Settings {
+        http_to_this_computer: true,
+        ..Settings::default()
+    };
+    let answer = DataFolder::open(folder).and_then(|data| {
+        command(&Core::with_network(data, network, |event| {
+            print("event", event)
+        }))
+    });
     match answer {
         Ok(result) => {
             print("result", result);

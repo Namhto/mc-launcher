@@ -71,17 +71,29 @@ pub struct Core {
     data: DataFolder,
     out: Arc<Outlet>,
     reports: Mutex<Throttle>,
+    net_settings: net::Settings,
     net: OnceLock<Result<Net>>,
 }
 
 impl Core {
     pub fn new(data: DataFolder, events: impl Fn(Event) + Send + Sync + 'static) -> Self {
+        Self::with_network(data, net::Settings::default(), events)
+    }
+
+    /// A core whose network works by other numbers than the usual ones. The tests and the
+    /// command-line binary use it to reach the test server on this computer.
+    pub fn with_network(
+        data: DataFolder,
+        net_settings: net::Settings,
+        events: impl Fn(Event) + Send + Sync + 'static,
+    ) -> Self {
         Self {
             data,
             out: Arc::new(Outlet {
                 listener: Box::new(events),
             }),
             reports: Mutex::new(Throttle::new(REPORTS_PER_MINUTE, Duration::from_secs(60))),
+            net_settings,
             net: OnceLock::new(),
         }
     }
@@ -108,7 +120,7 @@ impl Core {
             let out = Arc::clone(&self.out);
             Net::new(
                 self.data.root().join(UNFINISHED_DOWNLOADS),
-                net::Settings::default(),
+                self.net_settings.clone(),
                 move |level, text| out.log(level, text),
             )
         });
@@ -168,10 +180,22 @@ mod tests {
     use super::*;
 
     fn core() -> (Core, mpsc::Receiver<Event>) {
+        core_with(net::Settings::default())
+    }
+
+    /// A core that may ask the test server, which speaks plain http on this computer.
+    fn core_beside_the_test_server() -> (Core, mpsc::Receiver<Event>) {
+        core_with(net::Settings {
+            http_to_this_computer: true,
+            ..net::Settings::default()
+        })
+    }
+
+    fn core_with(settings: net::Settings) -> (Core, mpsc::Receiver<Event>) {
         let (sender, events) = mpsc::channel();
         let folder = tempfile::tempdir().unwrap();
         let data = DataFolder::open(folder.path()).unwrap();
-        let core = Core::new(data, move |event| {
+        let core = Core::with_network(data, settings, move |event| {
             let _keep = &folder;
             sender.send(event).unwrap();
         });
@@ -284,7 +308,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_network_writes_into_the_launcher_log_when_a_try_fails() {
-        let (core, events) = core();
+        let (core, events) = core_beside_the_test_server();
         let server = Server::start();
         server.serve("/file", [Answer::status(503), Answer::file("the file")]);
         let file = download(&core, &server, b"the file");
@@ -307,7 +331,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_unfinished_download_waits_in_the_cache_of_the_data_folder() {
-        let (core, _events) = core();
+        let (core, _events) = core_beside_the_test_server();
         let server = Server::start();
         server.serve("/file", [Answer::file("the file").stall_after(4)]);
         let file = download(&core, &server, b"the file");
@@ -340,6 +364,25 @@ mod tests {
         assert!(named_part);
         assert_eq!(error.code, ErrorCode::Cancelled);
         assert_eq!(parts(), [] as [std::path::PathBuf; 0]);
+        assert!(!file.target.exists());
+    }
+
+    #[tokio::test]
+    async fn the_launcher_itself_does_not_ask_over_plain_http() {
+        let (core, _events) = core();
+        let server = Server::start();
+        server.serve("/file", [Answer::file("the file")]);
+        let file = download(&core, &server, b"the file");
+
+        let error = core
+            .net()
+            .unwrap()
+            .download(&file, &net::Transfer::new(), &net::CancellationToken::new())
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+        assert!(server.requests().is_empty());
         assert!(!file.target.exists());
     }
 

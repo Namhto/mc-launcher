@@ -203,9 +203,11 @@ fn names_in(folder: &Path) -> Vec<String> {
 /// Gold scenario G0-3.
 #[test]
 fn g0_3_a_download_is_verified() {
-    let folder = tempfile::tempdir().unwrap();
-    let data = folder.path().to_str().unwrap();
-    let unfinished = folder.path().join("cache/downloads");
+    let temporary = tempfile::tempdir().unwrap();
+    // A data folder sits below the name of the player, which can hold a space and any letter.
+    let folder = temporary.path().join("Zoë Müller données");
+    let data = folder.to_str().unwrap();
+    let unfinished = folder.join("cache/downloads");
     let server = Server::start();
     let content: Vec<u8> = (0..200_000usize)
         .map(|at| (at * 7 + at / 253) as u8)
@@ -218,13 +220,30 @@ fn g0_3_a_download_is_verified() {
 
     // A file with the right hash is stored.
     server.serve("/right", [Answer::file(content.clone())]);
-    let output = fetch("/right", &sha1, "shared/libraries/right.jar");
+    let output = fetch("/right", &sha1, "shared/libraries/right é ж.jar");
 
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(json_lines(&output), [json!({ "result": null })]);
-    let stored = folder.path().join("shared/libraries/right.jar");
+    let stored = folder.join("shared/libraries/right é ж.jar");
     assert_eq!(fs::read(stored).unwrap(), content);
     assert_eq!(names_in(&unfinished), [] as [&str; 0]);
+
+    // A server that fails once is asked again, and the log says so.
+    server.serve(
+        "/again",
+        [Answer::status(503), Answer::file(content.clone())],
+    );
+    let output = fetch("/again", &sha1, "shared/libraries/again.jar");
+
+    assert_eq!(output.status.code(), Some(0));
+    let lines = json_lines(&output);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0]["event"]["data"]["level"], "warning");
+    let logged = lines[0]["event"]["data"]["text"].as_str().unwrap();
+    assert!(logged.contains("status 503. Try 2 of 5"), "{logged}");
+    assert_eq!(lines[1], json!({ "result": null }));
+    let stored = folder.join("shared/libraries/again.jar");
+    assert_eq!(fs::read(stored).unwrap(), content);
 
     // A file with a wrong hash is refused, and nothing is left in its place.
     let mut other = content.clone();
@@ -238,10 +257,9 @@ fn g0_3_a_download_is_verified() {
     let logged = lines[0]["event"]["data"]["text"].as_str().unwrap();
     assert!(logged.contains("its SHA-1 is"), "{logged}");
     assert_eq!(lines[1]["error"]["code"], "wrongContent");
-    assert_eq!(
-        names_in(&folder.path().join("shared/libraries")),
-        ["right.jar"]
-    );
+    let mut stored = names_in(&folder.join("shared/libraries"));
+    stored.sort();
+    assert_eq!(stored, ["again.jar", "right é ж.jar"]);
     assert_eq!(names_in(&unfinished), [] as [&str; 0]);
 
     // An interrupted download is finished on a second try. The server sends the first 80 000
@@ -269,13 +287,13 @@ fn g0_3_a_download_is_verified() {
     }
     waiting.kill().unwrap();
     waiting.wait().unwrap();
-    assert!(!folder.path().join("shared/libraries/cut.jar").exists());
+    assert!(!folder.join("shared/libraries/cut.jar").exists());
 
     server.serve("/cut", [Answer::file(content.clone())]);
     let output = fetch("/cut", &sha1, "shared/libraries/cut.jar");
 
     assert_eq!(output.status.code(), Some(0));
-    let stored = folder.path().join("shared/libraries/cut.jar");
+    let stored = folder.join("shared/libraries/cut.jar");
     assert_eq!(fs::read(stored).unwrap(), content);
     assert_eq!(names_in(&unfinished), [] as [&str; 0]);
     // The second try asked for the rest only.

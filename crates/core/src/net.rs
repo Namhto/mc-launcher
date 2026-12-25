@@ -18,7 +18,6 @@ use std::time::Duration;
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
-use address::Address;
 use download::{Stopped, Stops};
 use host::{Busy, Host, lock};
 use reqwest::Client;
@@ -58,6 +57,9 @@ pub struct Settings {
     /// The longest time a server may ask the launcher to wait. When it asks for more, the
     /// download ends with an error that says so.
     pub longest_wait: Duration,
+    /// Whether plain http is allowed to an address of this computer written as a number. The
+    /// tests switch it on for their server. The launcher itself asks over https only.
+    pub http_to_this_computer: bool,
 }
 
 impl Default for Settings {
@@ -70,6 +72,7 @@ impl Default for Settings {
             first_pause: Duration::from_millis(500),
             longest_pause: Duration::from_secs(8),
             longest_wait: Duration::from_secs(5 * 60),
+            http_to_this_computer: false,
         }
     }
 }
@@ -95,10 +98,11 @@ struct Inner {
 }
 
 impl Inner {
-    fn host(&self, address: &Address) -> Arc<Host> {
+    /// The server with this name and port, as `Address::key` has it.
+    fn host(&self, key: &str) -> Arc<Host> {
         let mut hosts = lock(&self.hosts);
         let host = hosts
-            .entry(address.key.clone())
+            .entry(key.to_owned())
             .or_insert_with(|| Arc::new(Host::new(self.settings.at_once_per_host)));
         Arc::clone(host)
     }
@@ -113,16 +117,18 @@ impl Net {
         settings: Settings,
         notes: impl Fn(LogLevel, String) + Send + Sync + 'static,
     ) -> Result<Self> {
+        let local_http = settings.http_to_this_computer;
         let client = |proxy: bool| {
             let mut builder = Client::builder()
                 .user_agent(USER_AGENT)
                 .connect_timeout(settings.connect_timeout)
                 .referer(false)
-                .redirect(Policy::custom(|attempt| {
+                .redirect(Policy::custom(move |attempt| {
                     let first = attempt.previous().first().cloned();
                     if attempt.previous().len() > MOST_REDIRECTS {
                         attempt.error("the server sent the launcher on too many times")
-                    } else if first.is_some_and(|first| address::may_follow(&first, attempt.url()))
+                    } else if first
+                        .is_some_and(|first| address::may_follow(&first, attempt.url(), local_http))
                     {
                         attempt.follow()
                     } else {
@@ -136,7 +142,7 @@ impl Net {
             builder.build().map_err(|error| {
                 Error::new(
                     ErrorCode::Network,
-                    "MC Launcher cannot use the network.",
+                    "MC Launcher cannot use the network. Close MC Launcher and start it again.",
                     format!("the HTTP client could not be made: {error}"),
                 )
             })

@@ -18,7 +18,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
-use super::address::Address;
+use super::address::{self, Address};
 use super::expected::Expected;
 use super::host::Host;
 use super::{Inner, retry};
@@ -106,17 +106,33 @@ enum Try {
 struct Again {
     /// For the log.
     reason: String,
-    /// The server gave an answer, so the connection is not what is wrong.
-    answered: bool,
-    /// How long to wait, when it is not the usual pause.
-    wait: Option<Duration>,
+    /// What is wrong, as far as the try told.
+    trouble: Trouble,
+    wait: Wait,
+}
+
+enum Trouble {
+    /// No answer, or one that broke off.
+    Connection,
+    /// The server answered that it cannot help right now.
+    Server,
+    /// The server answered that it is asked too often.
+    Busy,
+}
+
+/// How long to wait before the next try.
+enum Wait {
+    /// The usual pause, or what the server asked for when that is longer.
+    AtLeast(Duration),
+    /// No pause: the next try asks in another way than this one did.
+    No,
 }
 
 fn again(reason: impl Into<String>) -> Try {
     Try::Again(Again {
         reason: reason.into(),
-        answered: false,
-        wait: None,
+        trouble: Trouble::Connection,
+        wait: Wait::AtLeast(Duration::ZERO),
     })
 }
 
@@ -145,13 +161,14 @@ pub(super) async fn fetch(
     transfer: &Transfer,
     stops: Stops<'_>,
 ) -> Result<(), Stopped> {
-    let address = Address::parse(&file.url).map_err(Stopped::Failed)?;
+    let address =
+        Address::parse(&file.url, net.settings.http_to_this_computer).map_err(Stopped::Failed)?;
     let name = format!("{}.part", file.expected.name());
     let _alone = stops.unless(net.busy.take(&name)).await?;
     let mut job = Job {
         net,
         file,
-        host: net.host(&address),
+        host: net.host(&address.key),
         address,
         partial: net.partials.join(name),
         transfer,
@@ -174,16 +191,20 @@ impl Job<'_> {
         let host = Arc::clone(&self.host);
         let size = self.file.expected.size();
         let mut failures = 0;
+        // The most bytes the unfinished file ever had during this call.
+        let mut furthest = None;
         loop {
             let have = self.have().await?;
             self.count(have);
+            let reached = *furthest.get_or_insert(have);
             if have == size {
                 let Some(different) = self.place().await? else {
                     return Ok(());
                 };
                 let in_one_answer = self.one_answer;
                 self.forget().await;
-                if in_one_answer || self.begun_anew {
+                // Nothing came in parts when there is nothing to come.
+                if in_one_answer || self.begun_anew || size == 0 {
                     return Err(Stopped::Failed(self.wrong_content(different)));
                 }
                 // A part from an earlier try may belong to a file that the server has replaced
@@ -204,23 +225,30 @@ impl Job<'_> {
             let Try::Again(again) = tried else {
                 continue;
             };
-            // A try that brought new bytes is no step towards giving up: a large file on a bad
-            // connection arrives in many parts.
-            if self.length().await? > have {
+            // A try that got the file further than it ever was is no step towards giving up: a
+            // large file on a bad connection arrives in many parts. Getting as far as before does
+            // not count, or a server that sends the file from its start each time, and is cut each
+            // time, would be asked forever.
+            let length = self.length().await?;
+            if length > reached {
+                furthest = Some(length);
                 failures = 0;
             }
             failures += 1;
             if failures >= settings.tries {
                 return Err(Stopped::Failed(self.gave_up(&again, failures)));
             }
-            let pause = again.wait.unwrap_or_else(|| {
-                retry::pause(
+            let pause = match again.wait {
+                Wait::No => Duration::ZERO,
+                // A server that asks for no time at all, or for a moment that has passed by this
+                // computer's clock, still gets the usual pause.
+                Wait::AtLeast(asked) => asked.max(retry::pause(
                     failures,
                     settings.first_pause,
                     settings.longest_pause,
                     fastrand::f64(),
-                )
-            });
+                )),
+            };
             self.note(format!(
                 "{}: {}. Try {} of {} follows in {} ms",
                 self.address.shown(),
@@ -299,13 +327,22 @@ impl Job<'_> {
                         return Err(Stopped::Failed(self.asks_too_long(status, wait)));
                     }
                     if limited {
-                        self.host.quiet_for(wait);
+                        // The server that answered, which is another one when the launcher was
+                        // sent on.
+                        let answered = address::key_of(response.url());
+                        let host =
+                            answered.map_or_else(|| Arc::clone(&self.host), |key| net.host(&key));
+                        host.quiet_for(wait);
                     }
                 }
                 return Ok(Try::Again(Again {
                     reason: format!("status {status}"),
-                    answered: true,
-                    wait,
+                    trouble: if limited {
+                        Trouble::Busy
+                    } else {
+                        Trouble::Server
+                    },
+                    wait: Wait::AtLeast(wait.unwrap_or_default()),
                 }));
             }
             _ => {
@@ -378,8 +415,8 @@ impl Job<'_> {
     fn anew(&self, reason: &str) -> Try {
         Try::Again(Again {
             reason: reason.to_owned(),
-            answered: true,
-            wait: Some(Duration::ZERO),
+            trouble: Trouble::Server,
+            wait: Wait::No,
         })
     }
 
@@ -475,13 +512,13 @@ impl Job<'_> {
 
     fn gave_up(&self, last: &Again, tries: u32) -> Error {
         let host = &self.address.host;
-        let message = if last.answered {
-            format!("The server {host} has a problem. Try again later.")
-        } else {
-            format!(
+        let message = match last.trouble {
+            Trouble::Busy => format!("The server {host} is busy. Try again later."),
+            Trouble::Server => format!("The server {host} has a problem. Try again later."),
+            Trouble::Connection => format!(
                 "MC Launcher could not download a file from {host}. Check your internet \
                  connection and try again."
-            )
+            ),
         };
         Error::new(
             ErrorCode::Network,
@@ -498,9 +535,9 @@ impl Job<'_> {
         Error::new(
             ErrorCode::Network,
             format!(
-                "The server {} is busy and asks to wait {} minutes. Try again later.",
+                "The server {} is busy and asks to wait {}. Try again later.",
                 self.address.host,
-                wait.as_secs().div_ceil(60)
+                retry::spoken(wait)
             ),
             format!(
                 "{}: status {status}, and the server asks to wait {} s",

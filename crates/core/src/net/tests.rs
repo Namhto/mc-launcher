@@ -53,6 +53,7 @@ fn quick() -> Settings {
         first_pause: Duration::from_millis(10),
         longest_pause: Duration::from_millis(40),
         longest_wait: Duration::from_secs(5),
+        http_to_this_computer: true,
     }
 }
 
@@ -316,6 +317,8 @@ async fn an_empty_file_is_checked_too_and_needs_no_request() {
     assert!(!wrong.target.exists());
     assert_eq!(bench.partials(), [] as [&str; 0]);
     assert_eq!(server.requests().len(), 0);
+    // Nothing was fetched, so the log does not speak of parts or of fetching anew.
+    assert_eq!(bench.notes(), [] as [&str; 0]);
 }
 
 // Trying again
@@ -383,6 +386,45 @@ async fn a_server_that_keeps_failing_ends_the_download_after_the_last_try() {
     );
     assert_eq!(server.requests().len(), 4);
     assert!(!file.target.exists());
+}
+
+#[tokio::test]
+async fn an_answer_that_the_request_took_too_long_is_tried_again() {
+    let server = Server::start();
+    let bench = Bench::new(quick());
+    let content = some_bytes(5_000, 1);
+    server.serve(
+        "/file",
+        [Answer::status(408), Answer::file(content.clone())],
+    );
+    let file = bench.file(&server, "/file", &content);
+
+    bench.download(&file).await.unwrap();
+
+    assert_eq!(fs::read(&file.target).unwrap(), content);
+    assert_eq!(server.requests().len(), 2);
+    assert!(bench.notes()[0].contains("status 408"));
+}
+
+#[tokio::test]
+async fn a_part_that_nobody_asked_for_is_not_taken() {
+    let server = Server::start();
+    let bench = Bench::new(quick());
+    let content = some_bytes(5_000, 1);
+    server.serve(
+        "/file",
+        [Answer::status(206)
+            .header("Content-Range", "bytes 0-4999/5000")
+            .body(content.clone())],
+    );
+    let file = bench.file(&server, "/file", &content);
+
+    let error = bench.download(&file).await.unwrap_err();
+
+    assert_eq!(error.code, ErrorCode::Unavailable);
+    assert!(error.detail.ends_with("status 206"), "{}", error.detail);
+    assert!(!file.target.exists());
+    assert_eq!(server.requests().len(), 1);
 }
 
 #[tokio::test]
@@ -548,16 +590,24 @@ async fn while_a_server_asks_to_wait_no_other_download_asks_it_either() {
         ],
     );
     server.serve("/second", [Answer::file(second.clone())]);
-    let files = vec![
+    let (first, second) = (
         bench.file(&server, "/first", &first),
         bench.file(&server, "/second", &second),
-    ];
+    );
 
-    bench.download_all(&files).await.0.unwrap();
+    let refused = {
+        let (net, first) = (bench.net.clone(), first.clone());
+        tokio::spawn(async move {
+            net.download(&first, &Transfer::new(), &CancellationToken::new())
+                .await
+        })
+    };
+    until("the server has asked to wait", || !bench.notes().is_empty()).await;
+    bench.download(&second).await.unwrap();
+    timeout(TOO_LONG, refused).await.unwrap().unwrap().unwrap();
 
     let refused = server.requests_for("/first")[0].at;
     let other = server.requests_for("/second")[0].at;
-    assert!(other > refused);
     let waited = other.duration_since(refused);
     assert!(waited >= Duration::from_millis(1000), "{waited:?}");
 }
@@ -619,6 +669,121 @@ async fn a_server_that_asks_to_wait_longer_than_the_limit_ends_the_download() {
         )
     );
     assert_eq!(server.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn a_reset_time_too_large_to_be_a_moment_ends_the_download_with_an_error() {
+    let server = Server::start();
+    let bench = Bench::new(quick());
+    let files: Vec<_> = ["1798761660000", "18446744073709551615"]
+        .into_iter()
+        .map(|reset| {
+            let path = format!("/reset-{reset}");
+            let refusal = Answer::status(429).header("X-Ratelimit-Reset", reset);
+            server.serve(&path, [refusal]);
+            bench.file(&server, &path, b"12345")
+        })
+        .collect();
+
+    for file in &files {
+        let error = bench.download(file).await.unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::Network);
+        assert_eq!(
+            error.message,
+            format!(
+                "The server {} is busy and asks to wait a long time. Try again later.",
+                server.host()
+            )
+        );
+    }
+    let (ended, _) = bench.download_all(&files).await;
+    assert_eq!(ended.unwrap_err().code, ErrorCode::Network);
+}
+
+#[tokio::test]
+async fn a_server_that_asks_to_wait_no_time_at_all_still_gets_the_usual_pause() {
+    let server = Server::start();
+    let bench = Bench::new(Settings {
+        first_pause: Duration::from_millis(200),
+        longest_pause: Duration::from_millis(200),
+        ..quick()
+    });
+    let content = some_bytes(5_000, 1);
+    server.serve(
+        "/file",
+        [
+            Answer::status(503).header("Retry-After", "0"),
+            Answer::status(429).header("Retry-After", "Thu, 01 Jan 2026 00:00:00 GMT"),
+            Answer::file(content.clone()),
+        ],
+    );
+    let file = bench.file(&server, "/file", &content);
+
+    bench.download(&file).await.unwrap();
+
+    let requests = server.requests();
+    assert_eq!(requests.len(), 3);
+    for pair in requests.windows(2) {
+        let waited = pair[1].at.duration_since(pair[0].at);
+        assert!(waited >= Duration::from_millis(100), "{waited:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_server_that_keeps_saying_it_is_asked_too_often_is_called_busy() {
+    let server = Server::start();
+    let bench = Bench::new(quick());
+    server.serve("/file", [Answer::status(429)]);
+    let file = bench.file(&server, "/file", b"12345");
+
+    let error = bench.download(&file).await.unwrap_err();
+
+    assert_eq!(error.code, ErrorCode::Network);
+    assert_eq!(
+        error.message,
+        format!("The server {} is busy. Try again later.", server.host())
+    );
+    assert_eq!(server.requests().len(), 4);
+}
+
+#[tokio::test]
+async fn the_server_that_was_asked_too_often_is_the_one_left_alone_also_after_being_sent_on() {
+    let (first, second) = (Server::start(), Server::start());
+    let bench = Bench::new(quick());
+    let (moved, direct) = (some_bytes(5_000, 1), some_bytes(5_000, 2));
+    first.serve("/moved", [Answer::redirect(&second.url("/file"))]);
+    second.serve(
+        "/file",
+        [
+            Answer::status(429).header("Retry-After", "1"),
+            Answer::file(moved.clone()),
+        ],
+    );
+    second.serve("/direct", [Answer::file(direct.clone())]);
+    let (moved, direct) = (
+        bench.file(&first, "/moved", &moved),
+        bench.file(&second, "/direct", &direct),
+    );
+
+    let sent_on = {
+        let (net, moved) = (bench.net.clone(), moved.clone());
+        tokio::spawn(async move {
+            net.download(&moved, &Transfer::new(), &CancellationToken::new())
+                .await
+        })
+    };
+    until("the second server has asked to wait", || {
+        !bench.notes().is_empty()
+    })
+    .await;
+    bench.download(&direct).await.unwrap();
+    timeout(TOO_LONG, sent_on).await.unwrap().unwrap().unwrap();
+
+    let refused = second.requests_for("/file")[0].at;
+    let other = second.requests_for("/direct")[0].at;
+    let waited = other.duration_since(refused);
+    assert!(waited >= Duration::from_millis(1000), "{waited:?}");
 }
 
 // Going on from where a download stopped
@@ -719,6 +884,34 @@ async fn a_try_that_brought_new_bytes_does_not_count_towards_giving_up() {
 
     assert_eq!(fs::read(&file.target).unwrap(), content);
     assert_eq!(server.requests().len(), 6);
+}
+
+#[tokio::test]
+async fn getting_only_as_far_as_before_counts_towards_giving_up() {
+    let server = Server::start();
+    let bench = Bench::new(quick());
+    let content = some_bytes(100_000, 1);
+    // A server without ranges sends the file from its start each time. Its connections are cut in
+    // turn after 30 000 and after 20 000 bytes, so every second try gets further than the one
+    // before it, and none gets further than the first.
+    let mut answers = Vec::new();
+    for _ in 0..20 {
+        for cut in [30_000, 20_000] {
+            answers.push(
+                Answer::file(content.clone())
+                    .without_ranges()
+                    .cut_after(cut),
+            );
+        }
+    }
+    server.serve("/file", answers);
+    let file = bench.file(&server, "/file", &content);
+
+    let error = bench.download(&file).await.unwrap_err();
+
+    assert_eq!(error.code, ErrorCode::Network);
+    assert_eq!(server.requests().len(), 4);
+    assert!(!file.target.exists());
 }
 
 #[tokio::test]
@@ -1015,14 +1208,16 @@ async fn a_download_that_is_cancelled_before_it_begins_asks_nobody() {
 
 #[tokio::test]
 async fn cancelling_many_downloads_leaves_no_unfinished_file_and_keeps_what_was_done() {
-    let server = Server::start();
+    // The file that gets done has a server of its own, so that it does not wait for a place
+    // behind the ones that stall.
+    let (server, other) = (Server::start(), Server::start());
     let bench = Bench::new(Settings {
         at_once_per_host: 2,
         ..quick()
     });
     let done = some_bytes(20_000, 1);
-    server.serve("/done", [Answer::file(done.clone())]);
-    let mut files = vec![bench.file(&server, "/done", &done)];
+    other.serve("/done", [Answer::file(done.clone())]);
+    let mut files = vec![bench.file(&other, "/done", &done)];
     for number in 2..=6 {
         let content = some_bytes(20_000, number);
         let path = format!("/stalls-{number}");
@@ -1061,7 +1256,8 @@ async fn cancelling_many_downloads_leaves_no_unfinished_file_and_keeps_what_was_
     assert_eq!(bench.partials(), [] as [&str; 0]);
     assert_eq!(names_in(&bench.target("")), ["done"]);
     // The three that waited for a place never asked.
-    assert_eq!(server.requests().len(), 3);
+    assert_eq!(server.requests().len(), 2);
+    assert_eq!(server.most_at_once(), 2);
 }
 
 // Side by side
@@ -1256,6 +1452,38 @@ async fn a_server_that_sends_the_launcher_in_circles_is_given_up() {
     assert_eq!(error.code, ErrorCode::Unavailable);
     assert!(error.detail.contains("too many times"), "{}", error.detail);
     assert_eq!(server.requests().len(), MOST_REDIRECTS + 1);
+}
+
+#[tokio::test]
+async fn plain_http_to_this_computer_is_refused_unless_it_is_switched_on() {
+    let server = Server::start();
+    let bench = Bench::new(Settings {
+        http_to_this_computer: false,
+        ..quick()
+    });
+    server.serve("/file", [Answer::file("12345")]);
+    let file = bench.file(&server, "/file", b"12345");
+
+    let error = bench.download(&file).await.unwrap_err();
+
+    assert_eq!(error.code, ErrorCode::InvalidInput);
+    assert!(error.detail.contains("switched off"), "{}", error.detail);
+    assert_eq!(server.requests().len(), 0);
+    assert!(!file.target.exists());
+}
+
+#[test]
+fn the_numbers_the_launcher_works_by_are_the_ones_the_documents_name() {
+    let settings = Settings::default();
+
+    assert_eq!(settings.at_once_per_host, 8);
+    assert_eq!(settings.tries, 5);
+    assert_eq!(settings.connect_timeout, Duration::from_secs(15));
+    assert_eq!(settings.silence, Duration::from_secs(30));
+    assert_eq!(settings.first_pause, Duration::from_millis(500));
+    assert_eq!(settings.longest_pause, Duration::from_secs(8));
+    assert_eq!(settings.longest_wait, Duration::from_secs(300));
+    assert!(!settings.http_to_this_computer);
 }
 
 #[tokio::test]
