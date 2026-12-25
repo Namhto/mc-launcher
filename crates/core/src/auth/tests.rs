@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::mpsc::{Receiver, channel};
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use mc_launcher_test_server::{Answer, Server};
 use reqwest::Url;
@@ -31,20 +31,41 @@ impl Trial {
     }
 
     fn with(patience: Duration, browser_works: bool) -> Self {
+        Self::with_silence(patience, browser_works, Duration::from_secs(5))
+    }
+
+    fn with_silence(patience: Duration, browser_works: bool, silence: Duration) -> Self {
         let server = Server::start();
+        // Xbox Live and Minecraft say yes, unless a test has them say something else.
+        let pass = |token: &str| {
+            Answer::status(200).body(format!(
+                r#"{{"NotAfter":"2027-01-01T00:00:00Z","Token":"{token}","DisplayClaims":{{"xui":[{{"uhs":"4711"}}]}}}}"#
+            ))
+        };
+        server.serve("/xbox", [pass("secret-user")]);
+        server.serve("/xsts", [pass("secret-xsts")]);
+        server.serve(
+            "/minecraft",
+            [Answer::status(200).body(
+                r#"{"username":"x","access_token":"secret-minecraft","token_type":"Bearer","expires_in":86400}"#,
+            )],
+        );
         let folder = tempfile::tempdir().unwrap();
         let (open, opened) = channel();
         let (send, events) = channel();
         let outside = Outside {
             net: net::Settings {
                 http_to_this_computer: true,
-                silence: Duration::from_secs(5),
+                silence,
                 ..net::Settings::default()
             },
             sign_in: Services {
                 authorize: server.url("/authorize"),
                 token: server.url("/token"),
                 code: server.url("/devicecode"),
+                xbox: server.url("/xbox"),
+                xsts: server.url("/xsts"),
+                minecraft: server.url("/minecraft"),
                 least_pause: Duration::from_millis(20),
                 ask_less_by: Duration::from_millis(200),
                 patience,
@@ -121,11 +142,26 @@ impl Trial {
         self.opened.try_recv().is_err()
     }
 
+    /// Microsoft is done, and the rest of the way goes well.
+    fn goes_on_to_the_end(&mut self) {
+        assert_eq!(self.next(), SignIn::AskingXbox);
+        assert_eq!(self.next(), SignIn::AskingMinecraft);
+        assert_eq!(self.next(), SignIn::SignedIn);
+        let session = lock(&self.core.auth.now).session.clone().unwrap();
+        assert_eq!(session.refresh, Secret::new("secret-refresh"));
+        assert_eq!(session.minecraft.token, Secret::new("secret-minecraft"));
+        let day = Duration::from_secs(24 * 60 * 60);
+        let left = session.minecraft.until.duration_since(SystemTime::now());
+        let left = left.unwrap();
+        assert!(left <= day && left > day - 3 * SOON, "{left:?}");
+    }
+
     /// The problem of a sign-in that ended without the player being signed in.
     fn problem(&mut self) -> Error {
         match self.next() {
             SignIn::SignedOut {
                 problem: Some(problem),
+                ..
             } => problem,
             other => panic!("the sign-in goes on: {other:?}"),
         }
@@ -197,6 +233,14 @@ fn a_client_id_has_the_shape_microsoft_gives_it() {
 fn the_page_is_microsofts_own_for_personal_accounts() {
     let services = Services::default();
 
+    assert_eq!(
+        [&services.xbox, &services.xsts, &services.minecraft],
+        [
+            "https://user.auth.xboxlive.com/user/authenticate",
+            "https://xsts.auth.xboxlive.com/xsts/authorize",
+            "https://api.minecraftservices.com/authentication/login_with_xbox",
+        ]
+    );
     for address in [&services.authorize, &services.token, &services.code] {
         assert!(
             address.starts_with("https://login.microsoftonline.com/consumers/oauth2/v2.0/"),
@@ -222,7 +266,10 @@ fn a_player_signs_in_in_the_browser_and_the_launcher_gets_the_tokens() {
     trial.gives_tokens();
     assert_eq!(
         trial.core.sign_in_state(),
-        SignIn::SignedOut { problem: None }
+        SignIn::SignedOut {
+            problem: None,
+            failed: None
+        }
     );
 
     trial.core.start_sign_in().unwrap();
@@ -238,15 +285,8 @@ fn a_player_signs_in_in_the_browser_and_the_launcher_gets_the_tokens() {
     page.comes_back_with_a_code();
 
     assert_eq!(trial.next(), SignIn::Finishing);
-    assert_eq!(trial.next(), SignIn::SignedIn);
+    trial.goes_on_to_the_end();
     assert_eq!(trial.core.sign_in_state(), SignIn::SignedIn);
-    assert_eq!(
-        lock(&trial.core.auth.now).tokens,
-        Some(Tokens {
-            access: Secret::new("secret-access"),
-            refresh: Secret::new("secret-refresh"),
-        })
-    );
     let asked = &trial.server.requests_for("/token")[0];
     let sent = form(&asked.body);
     assert_eq!(asked.method, "POST");
@@ -326,7 +366,7 @@ fn cancel_ends_the_wait_at_once_and_a_new_sign_in_works() {
     assert_ne!(page.state(), given_up.state());
     page.comes_back_with_a_code();
     assert_eq!(trial.next(), SignIn::Finishing);
-    assert_eq!(trial.next(), SignIn::SignedIn);
+    trial.goes_on_to_the_end();
 }
 
 #[test]
@@ -354,7 +394,7 @@ fn cancel_while_microsoft_is_asked_counts_and_its_late_answer_does_not() {
             .try_iter()
             .any(|event| matches!(event, Event::SignIn(_)))
     );
-    assert_eq!(lock(&trial.core.auth.now).tokens, None);
+    assert_eq!(lock(&trial.core.auth.now).session, None);
 }
 
 #[test]
@@ -442,13 +482,17 @@ fn a_sign_in_that_was_given_up_cannot_change_the_one_after_it() {
     };
 
     // Its answer came at the very moment it was given up.
-    given_up.end(Ok(Tokens {
-        access: Secret::new("secret-access"),
+    given_up.goes_on("Microsoft", SignIn::AskingXbox);
+    given_up.end(Ok(Session {
         refresh: Secret::new("secret-refresh"),
+        minecraft: Minecraft {
+            token: Secret::new("secret-minecraft"),
+            until: SystemTime::now(),
+        },
     }));
 
     assert_eq!(trial.core.sign_in_state(), SignIn::InBrowser);
-    assert_eq!(lock(&trial.core.auth.now).tokens, None);
+    assert_eq!(lock(&trial.core.auth.now).session, None);
     trial.gives_tokens();
     page.comes_back_with_a_code();
     while trial.next() != SignIn::SignedIn {}
@@ -505,8 +549,8 @@ fn an_exchange_that_fails_is_said_without_what_was_sent_or_answered() {
         ),
         (
             Answer::status(503).body("<html>secret-text"),
-            "Microsoft could not finish",
-            "nothing that can be read, status 503",
+            "has a problem",
+            "status 503",
         ),
         (
             Answer::status(200).body(r#"{"access_token":"secret-text","refresh_token":5}"#),
@@ -579,14 +623,7 @@ fn a_player_signs_in_with_a_code_and_the_tokens_are_in_the_same_place() {
 
     assert_eq!(trial.next(), SignIn::GettingCode);
     assert_eq!(trial.next(), with_code());
-    assert_eq!(trial.next(), SignIn::SignedIn);
-    assert_eq!(
-        lock(&trial.core.auth.now).tokens,
-        Some(Tokens {
-            access: Secret::new("secret-access"),
-            refresh: Secret::new("secret-refresh"),
-        })
-    );
+    trial.goes_on_to_the_end();
     let asked = form(&trial.server.requests_for("/devicecode")[0].body);
     assert_eq!(asked["client_id"], MICROSOFT_CLIENT_ID);
     assert_eq!(asked["scope"], "XboxLive.signin offline_access");
@@ -633,6 +670,26 @@ fn the_pause_between_two_questions_is_the_one_that_microsoft_names() {
 }
 
 #[test]
+fn a_microsoft_that_asks_for_quiet_gets_it_and_the_code_stays_good() {
+    let mut trial = Trial::with_silence(SOON, true, Duration::from_millis(300));
+    trial.gives_a_code(
+        900,
+        [
+            Answer::status(429).header("Retry-After", "2"),
+            Answer::status(200).body(GIVEN),
+        ],
+    );
+
+    trial.core.start_sign_in_with_code().unwrap();
+    while trial.next() != with_code() {}
+    trial.goes_on_to_the_end();
+
+    let asked = trial.server.requests_for("/token");
+    assert_eq!(asked.len(), 2);
+    assert!(asked[1].at - asked[0].at >= Duration::from_secs(2));
+}
+
+#[test]
 fn a_code_that_is_refused_or_too_old_ends_the_sign_in() {
     for (seconds, answer, code, message) in [
         (
@@ -666,6 +723,12 @@ fn a_code_that_is_refused_or_too_old_ends_the_sign_in() {
         let problem = trial.problem();
 
         assert!(shown.elapsed() < Duration::from_secs(5), "{answer}");
+        // The player's own no is no failure.
+        let at = (code != ErrorCode::Cancelled).then_some(Step::Microsoft);
+        match trial.core.sign_in_state() {
+            SignIn::SignedOut { failed, .. } => assert_eq!(failed, at, "{answer}"),
+            other => panic!("the sign-in goes on: {other:?}"),
+        }
         assert_eq!(problem.code, code, "{answer}");
         assert!(problem.message.contains(message), "{problem}");
         assert!(!problem.to_string().contains("secret"), "{problem}");
@@ -718,6 +781,28 @@ fn without_a_code_the_sign_in_ends() {
     assert!(problem.message.contains("in your browser"), "{problem}");
 }
 
+/// The browser would end at the same service, so the player is not sent there.
+#[test]
+fn a_microsoft_too_busy_to_give_a_code_asks_the_player_to_wait() {
+    for (answer, words) in [
+        (Answer::status(429), "is busy"),
+        (
+            Answer::status(503).header("Retry-After", "120"),
+            "asks to wait 2 minutes",
+        ),
+    ] {
+        let mut trial = Trial::new();
+        trial.server.serve("/devicecode", [answer]);
+
+        trial.core.start_sign_in_with_code().unwrap();
+
+        assert_eq!(trial.next(), SignIn::GettingCode);
+        let problem = trial.problem();
+        assert!(problem.message.contains(words), "{problem}");
+        assert!(!problem.message.contains("browser"), "{problem}");
+    }
+}
+
 #[test]
 fn a_code_takes_the_place_of_a_browser_that_does_not_come_back() {
     let mut trial = Trial::new();
@@ -744,7 +829,7 @@ fn a_code_takes_the_place_of_a_browser_that_does_not_come_back() {
     trial
         .server
         .serve("/token", [Answer::status(200).body(GIVEN)]);
-    assert_eq!(trial.next(), SignIn::SignedIn);
+    trial.goes_on_to_the_end();
     assert_eq!(trial.server.requests_for("/devicecode").len(), 1);
 }
 
@@ -778,4 +863,224 @@ fn cancel_ends_the_questions_about_a_code() {
     let asked = trial.server.requests_for("/token").len();
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(trial.server.requests_for("/token").len(), asked);
+}
+
+// Xbox Live and Minecraft
+
+/// Begins a sign-in and does what the player has to do in the browser.
+fn in_the_browser(trial: &Trial) {
+    trial.gives_tokens();
+    trial.core.start_sign_in().unwrap();
+    trial.page().comes_back_with_a_code();
+}
+
+#[test]
+fn the_steps_after_microsoft_are_asked_with_what_the_one_before_gave() {
+    let mut trial = Trial::new();
+    in_the_browser(&trial);
+    while trial.next() != SignIn::SignedIn {}
+
+    let question = |path: &str| -> serde_json::Value {
+        let asked = trial.server.requests_for(path);
+        assert_eq!(asked.len(), 1, "{path}");
+        serde_json::from_slice(&asked[0].body).unwrap()
+    };
+
+    assert_eq!(
+        question("/xbox"),
+        serde_json::json!({
+            "Properties": {
+                "AuthMethod": "RPS",
+                "SiteName": "user.auth.xboxlive.com",
+                "RpsTicket": "d=secret-access",
+            },
+            "RelyingParty": "http://auth.xboxlive.com",
+            "TokenType": "JWT",
+        })
+    );
+    assert_eq!(
+        question("/xsts"),
+        serde_json::json!({
+            "Properties": { "SandboxId": "RETAIL", "UserTokens": ["secret-user"] },
+            "RelyingParty": "rp://api.minecraftservices.com/",
+            "TokenType": "JWT",
+        })
+    );
+    assert_eq!(
+        question("/minecraft"),
+        serde_json::json!({ "identityToken": "XBL3.0 x=4711;secret-xsts" })
+    );
+    for done in ["Microsoft", "Xbox Live", "Minecraft"] {
+        let line = format!("Sign-in: {done} is done");
+        assert!(trial.log.contains(&line), "{line}: {:?}", trial.log);
+    }
+    assert!(!trial.log.iter().any(|line| line.contains("secret")));
+}
+
+/// Signs in while the service at `path` gives this answer. The problem, and the step it is at.
+fn fails(path: &str, answer: Answer) -> (Error, Option<Step>) {
+    let mut trial = Trial::new();
+    trial.server.serve(path, [answer]);
+    in_the_browser(&trial);
+    loop {
+        if let SignIn::SignedOut { problem, failed } = trial.next() {
+            let problem = problem.expect("the sign-in says why it ended");
+            for text in [&problem.to_string(), &trial.log.join("\n")] {
+                assert!(!text.contains("secret"), "{text}");
+            }
+            assert_eq!(lock(&trial.core.auth.now).session, None);
+            return (problem, failed);
+        }
+    }
+}
+
+#[test]
+fn each_reason_of_xbox_live_has_its_message() {
+    for (number, message) in [
+        (2_148_916_227_u64, "has banned this account"),
+        (2_148_916_233, "has no Xbox profile yet"),
+        (2_148_916_235, "not available in the country or region"),
+        (2_148_916_236, "is an adult"),
+        (2_148_916_237, "is an adult"),
+        (2_148_916_238, "belongs to a child"),
+        (2_148_916_262, "Xbox Live could not finish the sign-in"),
+    ] {
+        let answer = Answer::status(401).body(format!(
+            r#"{{"Identity":"0","XErr":{number},"Message":"secret","Redirect":"https://start.ui.xboxlive.com/secret"}}"#
+        ));
+
+        let (problem, failed) = fails("/xsts", answer);
+
+        assert_eq!(problem.code, ErrorCode::SignIn);
+        assert!(problem.message.contains(message), "{number}: {problem}");
+        assert!(problem.detail.contains(&number.to_string()), "{problem}");
+        assert_eq!(failed, Some(Step::Xbox));
+    }
+}
+
+#[test]
+fn an_answer_that_is_of_no_use_ends_the_sign_in_at_its_step() {
+    let xbox = |token: &str, player: &str| {
+        format!(r#"{{"Token":"{token}","DisplayClaims":{{"xui":[{{"uhs":"{player}"}}]}}}}"#)
+    };
+    let ask_xbox = "Xbox Live could not finish the sign-in";
+    let ask_minecraft = "Minecraft could not finish the sign-in";
+    for (path, status, body, message, step) in [
+        ("/xbox", 400, String::new(), ask_xbox, Step::Xbox),
+        ("/xbox", 401, "secret".into(), ask_xbox, Step::Xbox),
+        ("/xbox", 200, "<secret>".into(), ask_xbox, Step::Xbox),
+        ("/xsts", 200, xbox("", "1"), ask_xbox, Step::Xbox),
+        ("/xsts", 200, xbox("secret", ""), ask_xbox, Step::Xbox),
+        // It would end the name of the player where the token begins.
+        ("/xsts", 200, xbox("secret", "1;2"), ask_xbox, Step::Xbox),
+        (
+            "/xsts",
+            200,
+            r#"{"Token":"secret","DisplayClaims":{"xui":[]}}"#.into(),
+            ask_xbox,
+            Step::Xbox,
+        ),
+        (
+            "/minecraft",
+            401,
+            "secret".into(),
+            ask_minecraft,
+            Step::Licence,
+        ),
+        (
+            "/minecraft",
+            403,
+            r#"{"errorMessage":"Forbidden secret"}"#.into(),
+            ask_minecraft,
+            Step::Licence,
+        ),
+        (
+            "/minecraft",
+            403,
+            r#"{"path":"/x","errorMessage":"Invalid app registration, see https://aka.ms/AppRegInfo"}"#
+                .into(),
+            "Mojang has not approved MC Launcher",
+            Step::Licence,
+        ),
+        (
+            "/minecraft",
+            200,
+            r#"{"access_token":"","expires_in":86400}"#.into(),
+            ask_minecraft,
+            Step::Licence,
+        ),
+        (
+            "/minecraft",
+            200,
+            format!(
+                r#"{{"access_token":"secret","expires_in":{}}}"#,
+                u64::MAX
+            ),
+            ask_minecraft,
+            Step::Licence,
+        ),
+    ] {
+        let said = format!("{path} {status} {body}");
+
+        let (problem, failed) = fails(path, Answer::status(status).body(body));
+
+        assert_eq!(problem.code, ErrorCode::SignIn, "{said}");
+        assert!(problem.message.contains(message), "{said}: {problem}");
+        assert_eq!(failed, Some(step), "{said}");
+    }
+}
+
+#[test]
+fn a_service_that_is_busy_or_broken_ends_the_sign_in_at_its_step() {
+    for (path, step) in [
+        ("/token", Step::Microsoft),
+        ("/xbox", Step::Xbox),
+        ("/xsts", Step::Xbox),
+        ("/minecraft", Step::Licence),
+    ] {
+        for (status, trouble) in [(429, "is busy"), (500, "has a problem")] {
+            let mut trial = Trial::new();
+            trial.gives_tokens();
+            trial.server.serve(path, [Answer::status(status)]);
+            trial.core.start_sign_in().unwrap();
+            trial.page().comes_back_with_a_code();
+
+            let ended = loop {
+                match trial.next() {
+                    SignIn::SignedOut { problem, failed } => break (problem.unwrap(), failed),
+                    SignIn::SignedIn => panic!("{path} {status} is no reason to stop"),
+                    _ => {}
+                }
+            };
+
+            assert_eq!(ended.0.code, ErrorCode::Network);
+            assert!(ended.0.message.contains(trouble), "{path}: {}", ended.0);
+            assert_eq!(ended.1, Some(step));
+        }
+    }
+}
+
+#[test]
+fn cancel_while_xbox_live_is_asked_ends_the_sign_in() {
+    let mut trial = Trial::new();
+    trial
+        .server
+        .serve("/xbox", [Answer::status(200).stall_after(0).body("x")]);
+    in_the_browser(&trial);
+    while trial.next() != SignIn::AskingXbox {}
+    // Neither way begins a second sign-in meanwhile.
+    trial.core.start_sign_in().unwrap();
+    trial.core.start_sign_in_with_code().unwrap();
+    assert_eq!(trial.core.sign_in_state(), SignIn::AskingXbox);
+
+    trial.core.cancel_sign_in();
+
+    match trial.next() {
+        SignIn::SignedOut { problem, failed } => {
+            assert_eq!(problem.unwrap().code, ErrorCode::Cancelled);
+            // The player stopped it, so no step failed.
+            assert_eq!(failed, None);
+        }
+        other => panic!("the sign-in goes on: {other:?}"),
+    }
 }

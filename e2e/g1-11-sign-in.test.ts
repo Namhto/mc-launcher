@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
-import { files, standIn } from "./microsoft";
+import { files, restOfTheWay, standIn } from "./microsoft";
 import { filledActions, TECHNICAL } from "./screen-rules";
 
 test.skipIf(!inject("testBuild"))("G1-11 The sign-in goes to the browser and back", async () => {
@@ -69,14 +69,19 @@ test.skipIf(!inject("testBuild"))("G1-11 The sign-in goes to the browser and bac
   await expect.poll(() => alert.innerText()).toMatch(/^Microsoft could not finish the sign-in\./);
 
   // It works.
-  microsoft.answers.push([200, { access_token: "marked-access", refresh_token: "marked-refresh", expires_in: 3600 }]);
+  const before = microsoft.forms.length;
+  microsoft.answers.push(
+    [200, { access_token: "marked-access", refresh_token: "marked-refresh", expires_in: 3600 }],
+    ...restOfTheWay,
+  );
   await signIn.click();
   const last = await pageOf(5);
   expect(await comeBack(last, { code: "marked-code" })).toContain("You can close this tab");
-  await expect.poll(() => page.getByRole("heading", { level: 1 }).innerText()).toBe("Signed in");
+  await page.getByRole("heading", { level: 1, name: "Signed in" }).waitFor();
   expect(await filledActions(page)).toEqual(["Go to your instances"]);
   expect(await alert.innerText()).toBe("");
-  const sent = microsoft.forms.at(-1)!;
+  expect(microsoft.paths.slice(before)).toEqual(["/token", "/xbox", "/xsts", "/minecraft"]);
+  const sent = microsoft.forms[before]!;
   expect(sent.get("code")).toBe("marked-code");
   expect(createHash("sha256").update(sent.get("code_verifier")!).digest("base64url")).toBe(
     last.searchParams.get("code_challenge"),

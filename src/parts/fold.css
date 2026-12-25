@@ -1,11 +1,11 @@
-/* The section "More options" of the mockups, with the tag of the mockup "Instance: settings". */
-.more-options {
+/* A section that opens, such as "More options" of the mockups, with the tag of the mockup "Instance: settings". */
+.fold {
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   background: var(--section);
 }
 
-.more-options > summary {
+.fold > summary {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -18,19 +18,19 @@
   cursor: pointer;
 }
 
-.more-options > summary:hover {
+.fold > summary:hover {
   background: var(--section-hover);
 }
 
-.more-options > summary > svg {
+.fold > summary > svg {
   flex: 0 0 14px;
 }
 
-.more-options[open] > summary > svg {
+.fold[open] > summary > svg {
   transform: rotate(90deg);
 }
 
-.more-options-hint {
+.fold-hint {
   flex: 1 1 220px;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -39,7 +39,7 @@
   font-weight: var(--weight-normal);
 }
 
-.more-options-changed {
+.fold-changed {
   padding: 0 var(--space-4);
   border: 1px solid var(--accent);
   border-radius: var(--radius-tag);
@@ -49,7 +49,7 @@
   white-space: nowrap;
 }
 
-.more-options-inside {
+.fold-inside {
   display: flex;
   flex-direction: column;
   gap: var(--space-6);

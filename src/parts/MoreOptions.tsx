@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { say } from "../text/say";
-import { Icon } from "./Icon";
-import "./moreOptions.css";
+import { Fold } from "./Fold";
 
 interface Props {
   /** What the section holds, in one line. It is read while the section is closed. */
@@ -18,16 +17,12 @@ interface Props {
  */
 export function MoreOptions({ hint, changed = false, children }: Props) {
   return (
-    // The browser opens and closes it, by mouse and keyboard, and tells a screen reader which it is.
-    <details className="more-options">
-      <summary>
-        <Icon size={14} strokeWidth={2.5}>
-          <path d="m9 6 6 6-6 6" />
-        </Icon>
-        {say("more-options.title")} <span className="more-options-hint">{hint}</span>{" "}
-        {changed && <span className="more-options-changed">{say("more-options.changed")}</span>}
-      </summary>
-      <div className="more-options-inside">{children}</div>
-    </details>
+    <Fold
+      title={say("more-options.title")}
+      hint={hint}
+      tag={changed && <span className="fold-changed">{say("more-options.changed")}</span>}
+    >
+      {children}
+    </Fold>
   );
 }

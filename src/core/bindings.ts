@@ -185,8 +185,11 @@ export type Settings = {
 
 /**  How far the sign-in is, for the screen. */
 export type SignIn = 
-/**  Nobody is signed in, and no sign-in is going on. `problem` says how the last one ended. */
-{ type: "signedOut"; problem?: CoreError | null } | 
+/**
+ *  Nobody is signed in, and no sign-in is going on. `problem` says how the last one ended, and
+ *  `failed` at which step, unless the player stopped it.
+ */
+{ type: "signedOut"; problem?: CoreError | null; failed?: Step | null } | 
 /**  Microsoft's page is open in the browser. */
 { type: "inBrowser" } | 
 /**  The player is done in the browser, and the launcher asks Microsoft for the rest. */
@@ -195,8 +198,15 @@ export type SignIn =
 { type: "gettingCode" } | 
 /**  The player types the code at the address, on whatever device they like. */
 { type: "withCode"; code: string; address: string } | 
-/**  Microsoft knows the player. */
+/**  Microsoft knows the player, and Xbox Live is asked. */
+{ type: "askingXbox" } | 
+/**  Xbox Live knows the player, and Minecraft's services are asked. */
+{ type: "askingMinecraft" } | 
+/**  The launcher has what starts the game. */
 { type: "signedIn" };
+
+/**  The steps of a sign-in as the screen lists them. The last one, profile and skin, comes with E3-4. */
+export type Step = "microsoft" | "xbox" | "licence";
 
 /**  One piece of long work, as the UI shows it. */
 export type Task = {

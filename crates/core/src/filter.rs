@@ -58,6 +58,12 @@ impl Filter {
                 format!(r#"{named}\\["'])(?:[^"'\\\r\n]|{ESCAPED}|\\\\.)+"#),
                 removed.clone(),
             ),
+            // A list with one token, as Xbox Live takes it: `"UserTokens":["..."]`.
+            (
+                r#"(?i)\b([a-z0-9_-]*tokens\\?["']?\s*[:=]\s*\[\s*\\?["'])(?:[^"'\\\r\n]|\\.)+"#
+                    .to_owned(),
+                removed.clone(),
+            ),
             // How the Xbox and the Minecraft services take a token.
             (
                 r#"(?i)\b(XBL3\.0\s+x=)[^\s"'\\,\[][^\s"'\\,]*"#.to_owned(),
@@ -410,6 +416,39 @@ mod tests {
             ),
         ] {
             assert_eq!(clean(&text), expected);
+        }
+    }
+
+    /// The tokens in it are short here, so that only the names in front of them can tell.
+    #[test]
+    fn what_the_sign_in_sends_and_gets_loses_its_tokens() {
+        for (text, expected) in [
+            (
+                r#"{"token_type":"Bearer","scope":"XboxLive.signin","expires_in":3600,"access_token":"abc","refresh_token":"M.def"}"#,
+                r#"{"token_type":"Bearer","scope":"XboxLive.signin","expires_in":3600,"access_token":"[removed]","refresh_token":"[removed]"}"#,
+            ),
+            (
+                r#"{"NotAfter":"2027-01-01T00:00:00Z","Token":"abc","DisplayClaims":{"xui":[{"uhs":"1"}]}}"#,
+                r#"{"NotAfter":"2027-01-01T00:00:00Z","Token":"[removed]","DisplayClaims":{"xui":[{"uhs":"1"}]}}"#,
+            ),
+            (
+                r#"{"username":"x","roles":[],"access_token":"abc","token_type":"Bearer","expires_in":86400}"#,
+                r#"{"username":"x","roles":[],"access_token":"[removed]","token_type":"Bearer","expires_in":86400}"#,
+            ),
+            (
+                r#"{"AuthMethod":"RPS","RpsTicket":"d=abc"}"#,
+                r#"{"AuthMethod":"RPS","RpsTicket":"[removed]"}"#,
+            ),
+            (
+                r#"{"identityToken":"XBL3.0 x=1;abc"}"#,
+                r#"{"identityToken":"[removed]"}"#,
+            ),
+            (
+                r#"{"SandboxId":"RETAIL","UserTokens":["abc"]}"#,
+                r#"{"SandboxId":"RETAIL","UserTokens":["[removed]"]}"#,
+            ),
+        ] {
+            assert_eq!(clean(text), expected);
         }
     }
 

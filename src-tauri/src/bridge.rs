@@ -364,7 +364,10 @@ mod tests {
         // This core has no browser, so nothing opens and nobody is asked.
         let (window, events, _folder) = window();
         let state = || call(&window, "sign_in_state", json!({})).expect("there is a state");
-        assert_eq!(state(), json!({ "type": "signedOut", "problem": null }));
+        assert_eq!(
+            state(),
+            json!({ "type": "signedOut", "problem": null, "failed": null })
+        );
 
         assert_eq!(call(&window, "start_sign_in", json!({})), Ok(Value::Null));
 
@@ -380,6 +383,7 @@ mod tests {
         assert_eq!(heard[0], json!({ "type": "inBrowser" }));
         assert_eq!(heard[1]["type"], "signedOut");
         assert_eq!(heard[1]["problem"]["code"], "unavailable");
+        assert_eq!(heard[1]["failed"], "microsoft");
         assert_eq!(state(), heard[1]);
         // Nothing is going on, so these two have nothing to do.
         assert_eq!(

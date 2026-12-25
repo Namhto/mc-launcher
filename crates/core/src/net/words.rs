@@ -13,6 +13,14 @@ pub(super) fn busy(service: Option<&str>) -> Text {
     }
 }
 
+/// A service that is asked no second time is busy, and may have said for how long.
+pub(super) fn busy_perhaps_for(wait: Option<Duration>, service: Option<&str>) -> Text {
+    match wait {
+        Some(wait) if wait > Duration::from_secs(60) => busy_for(wait, service),
+        _ => busy(service),
+    }
+}
+
 /// The server asks to wait longer than the launcher does by itself. The time is rounded up, and is in
 /// minutes up to an hour and a half. The texts have no form for one minute: a wait that short is never
 /// said, see `longest_wait`.

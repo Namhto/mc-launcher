@@ -45,7 +45,9 @@ pub(super) fn read(reply: &Reply) -> Result<Given> {
     }
 
     if reply.status != 200 {
-        return Err(no_code(refusal(reply).detail));
+        // The other way to sign in asks the same service, so whoever has to wait is told to.
+        let busy = reply.trouble().filter(|_| reply.asks_to_wait());
+        return Err(busy.unwrap_or_else(|| no_code(refusal(reply).detail)));
     }
     let answer: Answer = serde_json::from_slice(&reply.body)
         .map_err(|_| no_code("Microsoft says: an answer without a code"))?;
@@ -135,6 +137,9 @@ mod tests {
         Reply {
             status,
             body: body.as_bytes().to_vec(),
+            wait: None,
+            service: None,
+            asked: String::new(),
         }
     }
 

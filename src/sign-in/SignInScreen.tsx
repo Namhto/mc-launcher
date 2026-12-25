@@ -8,6 +8,7 @@ import { openHere } from "../shell/openHere";
 import { addressOf } from "../shell/route";
 import { say } from "../text/say";
 import { CopyCode } from "./CopyCode";
+import { Steps } from "./Steps";
 import "./signIn.css";
 
 interface Props {
@@ -32,6 +33,10 @@ function progress(signIn: SignIn | undefined): { title?: string; line?: string; 
       };
     case "finishing":
       return { title: say("sign-in.finishing.title"), line: say("sign-in.finishing") };
+    case "askingXbox":
+      return { title: say("sign-in.finishing.title"), line: say("sign-in.asking-xbox") };
+    case "askingMinecraft":
+      return { title: say("sign-in.finishing.title"), line: say("sign-in.asking-minecraft") };
     case "signedIn":
       return { title: say("sign-in.signed-in.title"), line: say("sign-in.signed-in") };
     case "signedOut":
@@ -108,21 +113,23 @@ export function SignInScreen({ signIn, heading }: Props) {
                 <path d="M5 12h14M13 6l6 6-6 6" />
               </Icon>
             </Button>
-            {/* Also while the browser is open: it is the way on for whom it does not come back. */}
-            {(type === "signedOut" || type === "inBrowser") && (
-              <button
-                type="button"
-                className="sign-in-link"
-                {...passing}
-                onClick={() => void press(commands.startSignInWithCode)}
-              >
-                {say("sign-in.use-code")}
-              </button>
-            )}
             {!signedIn && (
-              <a href={addressOf("instances")} onClick={openHere}>
-                {say("sign-in.not-now")}
-              </a>
+              <div className="sign-in-links">
+                {/* Also while the browser is open: it is the way on for whom it does not come back. */}
+                {(type === "signedOut" || type === "inBrowser") && (
+                  <button
+                    type="button"
+                    className="sign-in-link"
+                    {...passing}
+                    onClick={() => void press(commands.startSignInWithCode)}
+                  >
+                    {say("sign-in.use-code")}
+                  </button>
+                )}
+                <a href={addressOf("instances")} onClick={openHere}>
+                  {say("sign-in.not-now")}
+                </a>
+              </div>
             )}
           </div>
         </div>
@@ -150,6 +157,7 @@ export function SignInScreen({ signIn, heading }: Props) {
             </div>
           )}
         </div>
+        <Steps signIn={signIn} passing={passing} />
         {!signedIn && (
           <p className="sign-in-safe">
             <Icon size={18}>
