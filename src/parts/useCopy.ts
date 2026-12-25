@@ -24,6 +24,12 @@ export function useCopy(text: () => string | Promise<string>, of = "") {
       forgetLast = () => setSaid("");
       setSaid(say("copy.done"));
     } catch {
+      // The clipboard still holds the text of the copy before, so its line stays as well.
+      const forgetEarlier = forgetLast;
+      forgetLast = () => {
+        forgetEarlier();
+        setSaid("");
+      };
       setSaid(say("copy.failed"));
     }
     copying.current = false;

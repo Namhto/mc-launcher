@@ -18,7 +18,7 @@ export const TECHNICAL = new RegExp(
     /\b[a-z]:[\\/]/, // C:\Games, and not https://
     /\\\w/, // \\server\games and instances\fabric
     /%\w+%/, // %APPDATA%
-    /~\/\w|(^|[\s("'])\/\w+\/\w/, // ~/games and /home/player
+    /~\/\w|(^|[\s("'])(\/\w+|\.{1,2})\/\w/, // ~/games, /home/player and ../mods
     /\b[0-9a-f]{8}-[0-9a-f]{4}-/,
     /\b[0-9a-f]{32,}\b/,
     /(fabric|quilt|forge|loader)[a-z-]*-\d|\d-(neo)?forge/, // fabric-loader-0.16.14

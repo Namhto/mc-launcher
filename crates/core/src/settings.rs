@@ -90,7 +90,7 @@ impl SettingsFile {
                 store::set_aside(&self.path)?;
                 Settings::default()
             }
-            Err(error) => return Err(error),
+            Err(error) => return Err(error.with_state(say("settings.not-saved"))),
         };
         match change {
             SettingChange::WhenGameStarts(value) => settings.when_game_starts = value,
@@ -184,7 +184,27 @@ mod tests {
         let (_folder, file) = file(Some(newer));
 
         assert_eq!(file.current().problem.unwrap().code, ErrorCode::NewerFile);
-        assert_eq!(file.change(CLOSE).unwrap_err().code, ErrorCode::NewerFile);
+        let refusal = file.change(CLOSE).unwrap_err();
+        assert_eq!(refusal.code, ErrorCode::NewerFile);
+        assert!(
+            refusal
+                .message
+                .ends_with("The usual settings are used for now, and your change was not saved."),
+            "{}",
+            refusal.message
+        );
         assert_eq!(fs::read_to_string(&file.path).unwrap(), newer);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_stays_too() {
+        let (folder, file) = file(None);
+        // Reading a folder fails, as reading a file does that another program holds.
+        fs::create_dir(&file.path).unwrap();
+
+        assert_eq!(file.current().problem.unwrap().code, ErrorCode::Storage);
+        assert_eq!(file.change(CLOSE).unwrap_err().code, ErrorCode::Storage);
+        assert!(file.path.is_dir());
+        assert!(!folder.path().join("launcher.json.damaged").exists());
     }
 }

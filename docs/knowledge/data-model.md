@@ -66,7 +66,7 @@ The settings of the launcher as a whole (`crates/core/src/settings.rs`).
 ```
 
 - `whenGameStarts` is `keepOpen`, `minimise` or `close`. The game start of story E6-3 follows it.
-- A setting that the file does not have has its usual value, so a story that adds one does not change the schema.
+- A setting that the file does not have has its usual value, so a story that adds one does not change the schema. The price is accepted: when a player goes back to an older launcher and changes a setting there, the settings that launcher does not know are lost, and a value it does not know makes the file a damaged one for it.
 - The file appears with the first change. It is read whenever the settings are asked for.
 - When it is damaged, cannot be read or comes from a newer launcher, the usual settings hold and the Settings screen says why. A change then puts a damaged file aside and begins a new one. In the other two cases the change is refused, because the file may be in order.
 

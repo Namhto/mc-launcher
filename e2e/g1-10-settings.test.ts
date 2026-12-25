@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "playwright-core";
 import { expect, inject, test } from "vitest";
@@ -29,11 +29,23 @@ test("G1-10 A setting is there after a restart, and the data folder is one step 
   const folder = again.getByText(dataFolder, { exact: true });
   await folder.waitFor({ state: "attached" });
   expect(await folder.isVisible()).toBe(false);
+  expect(await again.locator("summary").innerText()).toMatch(/^More options\s+Where MC Launcher keeps /);
   await again.locator("summary").focus();
   await again.keyboard.press("Enter");
   expect(await folder.isVisible()).toBe(true);
   await again.keyboard.press("Tab");
   expect(await again.evaluate(() => document.activeElement!.getAttribute("aria-label"))).toBe("Copy: Data folder");
   expect(await again.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+
+  // A damaged file is said, and is put aside when a setting is changed.
+  await writeFile(file, "{");
+  await again.getByRole("link", { name: "Servers" }).click();
+  await again.getByRole("link", { name: "Settings" }).click();
+  await again.getByText("The file launcher.json is damaged. The usual settings are used for now.").waitFor();
+  expect(await choice(again).inputValue()).toBe("keepOpen");
+  await choice(again).selectOption("Close the launcher");
+  await expect.poll(saved).toEqual({ schema: 1, whenGameStarts: "close" });
+  await expect.poll(() => again.getByRole("alert").innerText()).toBe("");
+  expect(await readFile(`${file}.damaged`, "utf8")).toBe("{");
   await second.finish();
 });

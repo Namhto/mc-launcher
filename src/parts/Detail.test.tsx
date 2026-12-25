@@ -60,6 +60,26 @@ test("a copy that takes long and ends last is the one that says so", async () =>
   await expect.poll(said).toEqual([COPIED, ""]);
 });
 
+test("a failed copy leaves the line of the one before, and the next copy takes both away", async () => {
+  const FAILED = "It could not be copied. Try again.";
+  const writeText = vi.fn((text: string) => (text === "two" ? Promise.reject(new Error("no")) : Promise.resolve()));
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  render(
+    <>
+      <Detail name="Folder" value="one" />
+      <Detail name="Player ID" value="two" />
+      <Detail name="Build" value="three" />
+    </>,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Copy: Folder" }));
+  await expect.poll(said).toEqual([COPIED, "", ""]);
+  fireEvent.click(screen.getByRole("button", { name: "Copy: Player ID" }));
+  await expect.poll(said).toEqual([COPIED, FAILED, ""]);
+  fireEvent.click(screen.getByRole("button", { name: "Copy: Build" }));
+  await expect.poll(said).toEqual(["", "", COPIED]);
+});
+
 test("another value has not been copied", async () => {
   clipboard();
   const { rerender } = render(<Detail name="Folder" value="one" />);

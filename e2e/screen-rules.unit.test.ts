@@ -10,6 +10,8 @@ test("a technical value is told from the words and versions of a screen", () => 
     "%LOCALAPPDATA%",
     "/home/player/.minecraft",
     "~/games",
+    "../mods/a.jar",
+    "./config/x",
     "069a79f4-44e9-4726-a5be-fca90e38aaf5",
     "069a79f444e94726a5befca90e38aaf5",
     "da39a3ee5e6b4b0d3255bfef95601890afd80709",
