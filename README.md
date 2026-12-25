@@ -49,12 +49,12 @@ The full rules are in [Security and compliance](docs/knowledge/architecture.md#s
 
 ## Where the project stands
 
-The design is finished and written down. Implementation has just started: the app opens an empty window, and the foundations come next.
+The design is finished and written down, and the foundations are built: the app opens its window with the screens still empty, keeps its data folder in order, downloads and verifies files, and writes a log that holds no secrets. Next come sign-in and playing vanilla Minecraft.
 
 | Milestone | What it brings |
 |---|---|
-| **M0 Foundations** (in progress) | The app shell, verified downloads, safe file storage |
-| M1 Play vanilla | Sign-in, installing and starting any release |
+| M0 Foundations (done) | The app shell, verified downloads, safe file storage |
+| **M1 Play vanilla** (in progress) | Sign-in, installing and starting any release |
 | M2 Fabric, mods and presets | Mods from Modrinth, presets for every game version |
 | M3 Packs, modpacks and worlds | Resource packs, shader packs, modpacks, backups, world upgrades |
 | M4 Profile, servers and polish | Skins, several accounts, a shared server list |

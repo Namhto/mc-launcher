@@ -138,3 +138,4 @@ One line per run of the whole set at a milestone.
 
 | Date | Milestone | Commit | Passed | Failed | Not run | Notes |
 |---|---|---|---|---|---|---|
+| 25 Dec 2026 | M0 | `07863c2` | 10 | 0 | 1 | G0-9 is manual and goes to the user, as do the real clipboard and the look of the title bar. |
