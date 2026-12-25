@@ -1,0 +1,62 @@
+/* The mockup "Settings": two columns, which become one where there is no room. */
+.settings-columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-10);
+}
+
+.settings-columns > * {
+  flex: 1 1 400px;
+  min-width: 0;
+}
+
+.settings-columns > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-8) var(--space-9);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.settings-section h2 {
+  margin: 0;
+  font-size: var(--size-section);
+  font-weight: var(--weight-strong);
+}
+
+.settings-section p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+.settings-problem {
+  padding: var(--space-6) var(--space-7);
+  border: 1px solid var(--attention-line);
+  border-radius: var(--radius-card);
+  background: var(--attention-soft);
+  color: var(--attention);
+}
+
+/* It stays in the page, so that a screen reader hears what appears in it. */
+.settings-problem:empty {
+  position: absolute;
+  padding: 0;
+  border: 0;
+}
+
+.diagnostics-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+}

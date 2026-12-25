@@ -17,6 +17,18 @@ export const commands = {
 	 * the last errors of the launcher log. It reads files, so it does not run in the thread of the window.
 	 */
 	diagnostics: (options?: InvokeOptions) => __TAURI_INVOKE<string>("diagnostics", undefined, options),
+	/**
+	 * The settings of the launcher. They are read from their file, so this does not run in the thread of
+	 * the window.
+	 */
+	settings: (options?: InvokeOptions) => __TAURI_INVOKE<CurrentSettings>("settings", undefined, options),
+	/**
+	 * Saves one setting. Two changes at the same time can end in either order, so the UI waits for the
+	 * first before it sends the second.
+	 */
+	changeSetting: (change: SettingChange, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("change_setting", { change }, options)),
+	/** The full path of the data folder. */
+	dataFolder: (options?: InvokeOptions) => __TAURI_INVOKE<string>("data_folder", undefined, options),
 	/** The long work of the launcher as it is now: what runs, what failed and what has finished. */
 	tasks: (options?: InvokeOptions) => __TAURI_INVOKE<Task[]>("tasks", undefined, options),
 	/** Stops a running task. */
@@ -87,6 +99,13 @@ export type CoreError = {
 /**  The one Tauri event that carries every event of the core. */
 export type CoreEvent = Event;
 
+/**  The settings that hold now. */
+export type CurrentSettings = {
+	settings: Settings,
+	/**  Why these are the usual settings and not the ones of the player: their file cannot be used. */
+	problem?: CoreError | null,
+};
+
 /**  What kind of failure it is. The UI decides by this what to offer, never by the wording. */
 export type ErrorCode = 
 /**  The caller asked for something that makes no sense, such as an empty name. */
@@ -129,6 +148,17 @@ export type LogLine = {
 	text: string,
 };
 
+/**  One setting and its new value. The name of each kind is the name of its field in [`Settings`]. */
+export type SettingChange = { type: "whenGameStarts"; data: WhenGameStarts };
+
+/**
+ *  What the player can set for the whole launcher. A field that a file does not have yet has its
+ *  usual value, so a new one needs no new schema.
+ */
+export type Settings = {
+	whenGameStarts?: WhenGameStarts,
+};
+
 /**  One piece of long work, as the UI shows it. */
 export type Task = {
 	id: number,
@@ -153,6 +183,9 @@ export type Task = {
 export type TaskState = { type: "running" } | 
 /**  Cancel was asked for, and the task is tidying up. */
 { type: "cancelling" } | { type: "finished" } | { type: "cancelled" } | { type: "failed"; error: CoreError };
+
+/**  What the window of the launcher does when a game starts. */
+export type WhenGameStarts = "keepOpen" | "minimise" | "close";
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {

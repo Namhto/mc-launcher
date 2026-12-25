@@ -1,0 +1,21 @@
+/* A line of a section on the mockup "Settings". */
+.choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-6);
+  min-height: 52px;
+}
+
+.choice select {
+  flex: 0 1 220px;
+  min-width: 0;
+  height: var(--target);
+  padding: 0 var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--window);
+  color: var(--text);
+  font: inherit;
+}

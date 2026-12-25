@@ -12,6 +12,7 @@ pub mod event;
 mod filter;
 mod log;
 pub mod net;
+pub mod settings;
 pub mod store;
 pub mod task;
 pub mod text;
@@ -28,6 +29,7 @@ use event::{Event, LogLevel, LogLine};
 use filter::Filter;
 use log::LogFile;
 use net::Net;
+use settings::{CurrentSettings, SettingChange, SettingsFile};
 use store::DataFolder;
 use task::{Task, TaskState, Tasks};
 use text::{Text, say};
@@ -154,6 +156,7 @@ pub struct Core {
     system: String,
     out: Arc<Outlet>,
     reports: Mutex<Throttle>,
+    settings: SettingsFile,
     net_settings: net::Settings,
     net: OnceLock<Result<Net>>,
     tasks: Tasks,
@@ -180,6 +183,7 @@ impl Core {
         });
         let out = Arc::new(Outlet::to(events).with_file(file));
         Self {
+            settings: SettingsFile::at(data.root().join(settings::FILE)),
             data,
             system,
             tasks: Tasks::new(Arc::clone(&out), task::TICK),
@@ -192,6 +196,21 @@ impl Core {
 
     pub fn data(&self) -> &DataFolder {
         &self.data
+    }
+
+    /// The settings of the launcher as they are on the disk. When their file cannot be used, the usual
+    /// ones hold, and the answer says why.
+    pub fn settings(&self) -> CurrentSettings {
+        let current = self.settings.current();
+        if let Some(problem) = &current.problem {
+            self.log(LogLevel::Error, format!("settings: {problem}"));
+        }
+        current
+    }
+
+    /// Saves one setting of the launcher.
+    pub fn change_setting(&self, change: SettingChange) -> Result<()> {
+        self.settings.change(change)
     }
 
     /// Tells the listener what happened. It must not take long: it runs in the caller's thread.
@@ -357,6 +376,25 @@ mod tests {
 
         let sent: Vec<_> = events.try_iter().collect();
         assert_eq!(sent, [error_line("UI: it broke")]);
+    }
+
+    #[test]
+    fn settings_that_cannot_be_read_are_logged_with_the_detail() {
+        let (core, events) = core();
+        std::fs::write(core.data().root().join("launcher.json"), "{").unwrap();
+
+        assert!(core.settings().problem.is_some());
+
+        let Event::Log(line) = events.try_recv().unwrap() else {
+            panic!("it is a log line");
+        };
+        assert_eq!(line.level, LogLevel::Error);
+        assert!(
+            line.text.starts_with("settings: DamagedFile"),
+            "{}",
+            line.text
+        );
+        assert!(line.text.contains("EOF"), "{}", line.text);
     }
 
     #[test]

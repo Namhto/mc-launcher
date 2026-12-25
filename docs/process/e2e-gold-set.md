@@ -38,7 +38,7 @@ A switch exists in test builds only. A scenario that needs one runs against the 
 
 | Mark | Scenarios |
 |---|---|
-| Needs no switch, runs against the user's executable as well | G0-1, G0-7, G0-8, G0-10, G0-11 |
+| Needs no switch, runs against the user's executable as well | G0-1, G0-7, G0-8, G0-10, G0-11, G1-10 |
 | Needs the demo launch (E6-5), because it starts the game without an account | G1-3, G1-5, G1-6, G2-1, G2-6, G3-6, G4-6, G4-7, G4-8, G5-2 |
 | Needs a way past the sign-in screen or to the local test server, to be settled by its story | G1-9, G2-5, G4-3, G5-4, G5-5, G6-2 |
 | Drives the command-line binary, which is not part of the installed app | every scenario of the kind Core, and G1-2, G1-8, G2-2, G2-3 |
@@ -75,6 +75,7 @@ State of a scenario: **planned** (written here, not automated), **automated**, o
 | G1-7 | Play for real | The user presses Play, reaches the title screen, opens a world and quits. The launcher is back on the instance. | User | planned |
 | G1-8 | The newest snapshot still parses | The version file of the newest snapshot in the live manifest is parsed with no field left unread (the live check of story E4-2). | Live | planned |
 | G1-9 | The task tray follows an install | While an instance installs against the local test server, the sidebar button says "1 task running" and the tray shows its stage, percent and bytes. Cancel ends it as cancelled with no file left. With the server failing, the task is under "Needs you" with its message, and Retry finishes it. Closing the launcher while it runs asks first. When the last task is dismissed with the keyboard, the keyboard is on the current item of the sidebar, with its ring. In a window of 960 by 600 the open tray is inside the window. (For the first story that starts a task in the app; proposed by QA on E1-5.) | App | planned |
+| G1-10 | A setting survives a restart | On the Settings screen "When a game starts" is changed to "Minimise the launcher". `launcher.json` then holds the choice, and after the app is closed and started again the screen shows it. More options is closed and the data folder cannot be seen. Enter opens it, Tab goes on to Copy beside the folder, and in a window of 960 by 600 pixels nothing scrolls sideways. With a damaged `launcher.json` the screen says so and shows the usual settings; a change is saved, the message goes away, and the damaged file is kept as `launcher.json.damaged`. | App | automated |
 
 ## M2 Fabric, mods and presets
 

@@ -5,4 +5,4 @@ mod json;
 
 pub use folder::DataFolder;
 pub(crate) use json::patiently;
-pub use json::{Document, read, write};
+pub use json::{Document, read, set_aside, write};

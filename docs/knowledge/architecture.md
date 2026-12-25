@@ -176,6 +176,7 @@ The Windows installer is NSIS only and installs per user. On a computer without 
 | history | History points and going back to one, and the search for a broken mod. Both work on the lockfile and the on and off state of mods. | E20 |
 | gallery | The index of screenshots across instances and their thumbnails. | E21 |
 | import | Finding and reading other launchers' folders on first run. Read-only towards them. | E22 |
+| settings | The settings of the launcher as a whole, in `launcher.json`. | E2 E19 |
 | net · task · store · log | Shared services: verified downloads with retries and rate limits, the task queue with progress and cancel, atomic JSON files with schema numbers and locks, the launcher log with its filter. | E1 |
 
 ## Outside services
