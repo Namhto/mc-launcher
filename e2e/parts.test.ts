@@ -123,7 +123,7 @@ test("long names stay inside a menu and a section, whatever stands around them",
   const facts = await page.evaluate(() => {
     document.querySelector<HTMLElement>("#tabs")!.style.font = "600 18px/2 serif";
     const long = "x".repeat(200);
-    document.querySelector(".more-options-hint")!.textContent = long;
+    document.querySelector(".fold-hint")!.textContent = long;
     const menu = document.querySelector("[role=menu]")!;
     const entry = menu.querySelector("button")!;
     entry.textContent = long;

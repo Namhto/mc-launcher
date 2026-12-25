@@ -128,8 +128,10 @@ impl Outlet {
             Event::TasksGone(gone) => Event::TasksGone(gone),
             Event::SignIn(SignIn::SignedOut {
                 problem: Some(problem),
+                failed,
             }) => Event::SignIn(SignIn::SignedOut {
                 problem: Some(self.clean_error(problem)),
+                failed,
             }),
             Event::SignIn(state) => Event::SignIn(state),
         };
@@ -608,6 +610,7 @@ mod tests {
                     format!("message {text}"),
                     format!("detail {text}"),
                 )),
+                failed: Some(auth::Step::Xbox),
             })
         };
 

@@ -28,6 +28,21 @@ export async function standIn() {
   return { address: `http://127.0.0.1:${port}`, forms, paths, answers };
 }
 
+const pass = (token: string): [number, object] => [
+  200,
+  { NotAfter: "2027-01-01T00:00:00Z", Token: token, DisplayClaims: { xui: [{ uhs: "4711" }] } },
+];
+
+/** What Xbox Live says to Microsoft's token. */
+export const xboxLive = pass("marked-user");
+
+/** What the three questions after Microsoft get when all is well. */
+export const restOfTheWay: [number, object][] = [
+  xboxLive,
+  pass("marked-xsts"),
+  [200, { username: "x", access_token: "marked-minecraft", token_type: "Bearer", expires_in: 86400 }],
+];
+
 /** Every file in a folder, with its path. */
 export async function files(folder: string) {
   const entries = await readdir(folder, { recursive: true, withFileTypes: true });

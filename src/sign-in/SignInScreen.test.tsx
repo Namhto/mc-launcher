@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { App } from "../App";
 import type { SignIn } from "../core/bindings";
 
-const signedOut: SignIn = { type: "signedOut", problem: null };
+const signedOut: SignIn = { type: "signedOut", problem: null, failed: null };
 let state: SignIn;
 let asked: string[];
 /** Holds up the answer to "how far is it". */
@@ -84,7 +84,7 @@ test("while the browser is open, the page can be opened again and the wait can b
   await press("Open the page again");
   button("Cancel").focus();
   await press("Cancel");
-  await now({ type: "signedOut", problem: { code: "cancelled", message: "The sign-in was cancelled." } });
+  await now({ type: "signedOut", problem: { code: "cancelled", message: "The sign-in was cancelled." }, failed: null });
 
   expect(asked).toEqual(["start_sign_in", "open_sign_in_page", "cancel_sign_in"]);
   expect(document.activeElement).toBe(button("Sign in with Microsoft"));
@@ -113,7 +113,7 @@ test("the keyboard stays on the screen when the sign-in goes on", async () => {
   await now({ type: "inBrowser" });
   button("Cancel").focus();
   button("Cancel").blur();
-  await now({ type: "signedOut", problem: null });
+  await now(signedOut);
   expect(document.activeElement).toBe(document.body);
 });
 
@@ -121,7 +121,7 @@ test("how a sign-in ended is said, and is gone with the next one", async () => {
   await open();
   const message = "Microsoft could not finish the sign-in. Sign in again.";
 
-  await now({ type: "signedOut", problem: { code: "signIn", message } });
+  await now({ type: "signedOut", problem: { code: "signIn", message }, failed: "xbox" });
   expect(screen.getByRole("alert").textContent).toBe(message);
   expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   expect(button("Sign in with Microsoft").getAttribute("aria-disabled")).toBe("false");
@@ -154,7 +154,7 @@ test("a press that does not work says why, until something else happens", async 
   // Or the sign-in ends, and its own reason counts.
   await now({ type: "inBrowser" });
   await press("Open the page again");
-  await now({ type: "signedOut", problem: { code: "signIn", message: "Sign in again." } });
+  await now({ type: "signedOut", problem: { code: "signIn", message: "Sign in again." }, failed: "microsoft" });
   expect(alert()).toBe("Sign in again.");
 });
 
@@ -249,4 +249,78 @@ test("a sign-in that began before the screen was there is shown", async () => {
   await open();
 
   screen.getByText("Waiting for your browser");
+});
+
+const fold = () => screen.getByRole<HTMLDetailsElement>("group");
+/** The steps as they are read, each with its line. */
+const listed = () => [...fold().querySelectorAll("li strong")].map((each) => each.textContent.trim());
+
+test("the steps are listed when the player asks, and say how far the sign-in is", async () => {
+  await open();
+  expect(screen.queryByRole("group")).toBeNull();
+
+  await now({ type: "inBrowser" });
+  expect(fold().open).toBe(false);
+  expect(fold().querySelector("summary")!.textContent.trim()).toBe(
+    "What is MC Launcher doing? Step 1 of 4: Microsoft sign-in",
+  );
+  fireEvent.click(fold().querySelector("summary")!);
+  expect(fold().open).toBe(true);
+  expect(listed()).toEqual(["Microsoft sign-in · in progress", "Xbox Live", "Minecraft licence", "Profile and skin"]);
+  for (const type of ["gettingCode", "finishing"] as const) {
+    await now({ type });
+    screen.getByText("Step 1 of 4: Microsoft sign-in");
+  }
+
+  await now({ type: "askingXbox" });
+  screen.getByText("MC Launcher is asking Xbox Live about your account.");
+  screen.getByText("Step 2 of 4: Xbox Live");
+  expect(listed().slice(0, 2)).toEqual(["Microsoft sign-in · done", "Xbox Live · in progress"]);
+  expect(fold().querySelector("[aria-current=step]")!.textContent).toContain("Xbox Live");
+  // Cancel is there to the end.
+  button("Cancel");
+
+  await now({ type: "askingMinecraft" });
+  screen.getByText("MC Launcher is signing you in to Minecraft.");
+  screen.getByText("Step 3 of 4: Minecraft licence");
+  // It stays as the player left it.
+  expect(fold().open).toBe(true);
+
+  await now({ type: "signedIn" });
+  expect(screen.queryByRole("group")).toBeNull();
+});
+
+test("the steps open by themselves when one fails, and can be closed again", async () => {
+  await open();
+  await now({ type: "askingXbox" });
+  expect(fold().open).toBe(false);
+
+  await now({ type: "signedOut", problem: { code: "signIn", message: "No Xbox profile." }, failed: "xbox" });
+
+  expect(screen.getByRole("alert").textContent).toBe("No Xbox profile.");
+  expect(fold().open).toBe(true);
+  screen.getByText("Step 2 of 4 did not work: Xbox Live");
+  expect(listed()).toEqual([
+    "Microsoft sign-in · done",
+    "Xbox Live · did not work",
+    "Minecraft licence",
+    "Profile and skin",
+  ]);
+  fireEvent.click(fold().querySelector("summary")!);
+  expect(fold().open).toBe(false);
+
+  // The next one that fails is a new one.
+  await now({ type: "inBrowser" });
+  await now({ type: "signedOut", problem: { code: "network", message: "No answer." }, failed: "licence" });
+  expect(fold().open).toBe(true);
+  screen.getByText("Step 3 of 4 did not work: Minecraft licence");
+});
+
+test("a sign-in that the player stopped lists no steps", async () => {
+  await open();
+  await now({ type: "askingXbox" });
+
+  await now({ type: "signedOut", problem: { code: "cancelled", message: "Cancelled." }, failed: null });
+
+  expect(screen.queryByRole("group")).toBeNull();
 });

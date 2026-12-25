@@ -8,6 +8,7 @@
 //! When the browser does not find the way back, the player types a short code on another device instead
 //! (`code.rs`). Both ways end with the same tokens in the same place.
 
+mod chain;
 mod code;
 mod doorway;
 mod secret;
@@ -30,6 +31,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
 use crate::net::{Net, address};
 use crate::text::{fill, say};
+use chain::Minecraft;
 use code::Standing;
 use doorway::{Arrival, Doorway, word};
 use secret::Secret;
@@ -79,6 +81,12 @@ pub struct Services {
     pub token: String,
     /// Where a code for another device comes from.
     pub code: String,
+    /// Where Xbox Live takes Microsoft's token.
+    pub xbox: String,
+    /// Where Xbox Live's token becomes one for Minecraft.
+    pub xsts: String,
+    /// Where Minecraft's services take that one.
+    pub minecraft: String,
     /// The shortest pause between two questions whether that code was used.
     pub least_pause: Duration,
     /// How much longer the pause gets each time Microsoft wants to be asked less often.
@@ -96,6 +104,9 @@ impl Default for Services {
             authorize: format!("{TENANT}/authorize"),
             token: format!("{TENANT}/token"),
             code: format!("{TENANT}/devicecode"),
+            xbox: "https://user.auth.xboxlive.com/user/authenticate".into(),
+            xsts: "https://xsts.auth.xboxlive.com/xsts/authorize".into(),
+            minecraft: "https://api.minecraftservices.com/authentication/login_with_xbox".into(),
             least_pause: Duration::from_secs(1),
             ask_less_by: Duration::from_secs(5),
             patience: Duration::from_secs(15 * 60),
@@ -107,8 +118,12 @@ impl Default for Services {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum SignIn {
-    /// Nobody is signed in, and no sign-in is going on. `problem` says how the last one ended.
-    SignedOut { problem: Option<Error> },
+    /// Nobody is signed in, and no sign-in is going on. `problem` says how the last one ended, and
+    /// `failed` at which step, unless the player stopped it.
+    SignedOut {
+        problem: Option<Error>,
+        failed: Option<Step>,
+    },
     /// Microsoft's page is open in the browser.
     InBrowser,
     /// The player is done in the browser, and the launcher asks Microsoft for the rest.
@@ -117,8 +132,35 @@ pub enum SignIn {
     GettingCode,
     /// The player types the code at the address, on whatever device they like.
     WithCode { code: String, address: String },
-    /// Microsoft knows the player.
+    /// Microsoft knows the player, and Xbox Live is asked.
+    AskingXbox,
+    /// Xbox Live knows the player, and Minecraft's services are asked.
+    AskingMinecraft,
+    /// The launcher has what starts the game.
     SignedIn,
+}
+
+impl SignIn {
+    /// The step that is going on.
+    fn step(&self) -> Option<Step> {
+        match self {
+            Self::SignedOut { .. } | Self::SignedIn => None,
+            Self::InBrowser | Self::Finishing | Self::GettingCode | Self::WithCode { .. } => {
+                Some(Step::Microsoft)
+            }
+            Self::AskingXbox => Some(Step::Xbox),
+            Self::AskingMinecraft => Some(Step::Licence),
+        }
+    }
+}
+
+/// The steps of a sign-in as the screen lists them. The last one, profile and skin, comes with E3-4.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Step {
+    Microsoft,
+    Xbox,
+    Licence,
 }
 
 /// How the player signs in.
@@ -133,11 +175,19 @@ pub(crate) enum Way {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Tokens {
     /// For Xbox Live, valid for about an hour.
-    #[allow(dead_code, reason = "story E3-3 exchanges it")]
     access: Secret,
     /// For new access tokens without the player.
+    refresh: Secret,
+}
+
+/// What the launcher has while a player is signed in. It is in memory only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Session {
+    /// Microsoft's, for a new session without the player.
     #[allow(dead_code, reason = "story E3-5 keeps it in the credential store")]
     refresh: Secret,
+    #[allow(dead_code, reason = "stories E3-4 and E6-1 use it")]
+    minecraft: Minecraft,
 }
 
 struct Now {
@@ -148,8 +198,8 @@ struct Now {
     stop: CancellationToken,
     /// The address of Microsoft's page for this sign-in, to open it again.
     page: Option<String>,
-    #[allow(dead_code, reason = "story E3-3 goes on with them")]
-    tokens: Option<Tokens>,
+    #[allow(dead_code, reason = "stories E3-4 to E3-6 go on with it")]
+    session: Option<Session>,
 }
 
 /// The sign-in of the player.
@@ -167,11 +217,14 @@ impl Auth {
             browser,
             out,
             now: Arc::new(Mutex::new(Now {
-                state: SignIn::SignedOut { problem: None },
+                state: SignIn::SignedOut {
+                    problem: None,
+                    failed: None,
+                },
                 number: 0,
                 stop: CancellationToken::new(),
                 page: None,
-                tokens: None,
+                session: None,
             })),
         }
     }
@@ -243,7 +296,9 @@ impl Auth {
             say("sign-in.cancelled"),
             "cancelled by the player",
         ));
-        self.out.show(&mut now, SignIn::SignedOut { problem });
+        let failed = None;
+        self.out
+            .show(&mut now, SignIn::SignedOut { problem, failed });
     }
 }
 
@@ -271,11 +326,25 @@ struct Attempt {
 }
 
 impl Attempt {
-    async fn run(&self, way: Way) -> Result<Tokens> {
-        match way {
-            Way::Browser => self.by_browser().await,
-            Way::Code => self.by_code().await,
-        }
+    async fn run(&self, way: Way) -> Result<Session> {
+        let tokens = match way {
+            Way::Browser => self.by_browser().await?,
+            Way::Code => self.by_code().await?,
+        };
+        self.goes_on("Microsoft", SignIn::AskingXbox);
+        let pass = chain::xbox(&self.net, &self.services, &tokens.access).await?;
+        self.goes_on("Xbox Live", SignIn::AskingMinecraft);
+        let minecraft = chain::minecraft(&self.net, &self.services, &pass).await?;
+        Ok(Session {
+            refresh: tokens.refresh,
+            minecraft,
+        })
+    }
+
+    fn goes_on(&self, done: &str, next: SignIn) {
+        self.out
+            .log(LogLevel::Info, format!("Sign-in: {done} is done"));
+        self.now_mine(|now| self.out.show(now, next));
     }
 
     async fn by_browser(&self) -> Result<Tokens> {
@@ -352,6 +421,9 @@ impl Attempt {
                 ],
             )
             .await?;
+        if let Some(trouble) = reply.trouble() {
+            return Err(trouble);
+        }
         tokens(reply.status, &reply.body)
     }
 
@@ -387,10 +459,12 @@ impl Attempt {
                     ],
                 )
                 .await;
-            let standing = match asked {
-                Ok(reply) => code::standing(&reply)?,
-                Err(error) => Standing::Unknown(error),
+            let (standing, wait) = match asked {
+                Ok(reply) => (code::standing(&reply)?, reply.wait),
+                Err(error) => (Standing::Unknown(error), None),
             };
+            // The code goes on being good meanwhile.
+            sleep(wait.unwrap_or_default()).await;
             match standing {
                 Standing::Used(tokens) => return Ok(tokens),
                 Standing::NotYet => unknown = 0,
@@ -416,24 +490,24 @@ impl Attempt {
         }
     }
 
-    fn end(&self, ended: Result<Tokens>) {
+    fn end(&self, ended: Result<Session>) {
         self.now_mine(|now| {
             now.page = None;
             match ended {
-                Ok(tokens) => {
-                    now.tokens = Some(tokens);
+                Ok(session) => {
+                    now.session = Some(session);
                     self.out
-                        .log(LogLevel::Info, "Sign-in: Microsoft is done".into());
+                        .log(LogLevel::Info, "Sign-in: Minecraft is done".into());
                     self.out.show(now, SignIn::SignedIn);
                 }
                 Err(error) => {
-                    let level = match error.code {
-                        ErrorCode::Cancelled => LogLevel::Info,
-                        _ => LogLevel::Error,
+                    let (level, failed) = match error.code {
+                        ErrorCode::Cancelled => (LogLevel::Info, None),
+                        _ => (LogLevel::Error, now.state.step()),
                     };
                     self.out.log(level, format!("Sign-in: {error}"));
                     let problem = Some(error);
-                    self.out.show(now, SignIn::SignedOut { problem });
+                    self.out.show(now, SignIn::SignedOut { problem, failed });
                 }
             }
         });

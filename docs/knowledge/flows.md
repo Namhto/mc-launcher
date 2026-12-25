@@ -7,7 +7,7 @@ Taken on 24 Dec 2026 from the original plan page, which no longer exists. Each f
 1. **Microsoft.** The system browser opens the authorize page for personal accounts with PKCE and scope `XboxLive.signin offline_access`. The launcher receives the code on a loopback port, checks the `state` value and exchanges the code together with the PKCE verifier. Cancel, a refusal on Microsoft's page and 15 minutes without an answer all lead back to the sign-in screen, which says what happened. A player whose browser does not come back asks for a code instead, before or during the wait: the launcher shows it with the address, the player types it there on any device, and the launcher asks Microsoft until it is used, refused or too old. The steps after this one are the same.
 2. **Xbox Live.** The Microsoft token is exchanged at `user.auth.xboxlive.com` for an Xbox Live token and a user hash.
 3. **XSTS.** That token is exchanged at `xsts.auth.xboxlive.com` for the Minecraft relying party. Its error codes become plain messages, for example a child account that an adult must add to a family.
-4. **Minecraft.** `login_with_xbox` at `api.minecraftservices.com` returns the game access token, valid for 24 hours.
+4. **Minecraft.** `login_with_xbox` at `api.minecraftservices.com` returns the game access token, valid for 24 hours. A step that fails is named on the screen with what to do about it.
 5. **Licence and profile.** Entitlements and `/minecraft/profile` give ownership, player name, UUID, skins and capes.
 6. **Keep and renew.** Only the Microsoft refresh token is stored, in the OS credential store. Before a launch, steps 2 to 4 run again silently when the game token is close to expiry.
 

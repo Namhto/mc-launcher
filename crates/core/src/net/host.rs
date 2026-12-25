@@ -43,6 +43,13 @@ impl Host {
         }
     }
 
+    /// How long the server still wants to be left alone.
+    pub fn quiet_left(&self) -> Duration {
+        lock(&self.quiet_until).map_or(Duration::ZERO, |until| {
+            until.saturating_duration_since(Instant::now())
+        })
+    }
+
     /// Waits until the server may be asked again.
     pub async fn may_be_asked(&self) {
         loop {

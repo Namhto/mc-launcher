@@ -202,6 +202,11 @@ impl Net {
         post::form(&self.inner, url, fields).await
     }
 
+    /// The same with JSON, which is what Xbox Live and Minecraft's services take.
+    pub async fn post_json(&self, url: &str, question: &serde_json::Value) -> Result<Reply> {
+        post::json(&self.inner, url, question).await
+    }
+
     /// Fetches many files side by side, as many at a time as each server is allowed. The first
     /// error ends all of them and is the answer. The call returns when every download has come to
     /// rest, so after `cancel` no unfinished file is left.

@@ -709,6 +709,8 @@ fn g0_6_no_secret_reaches_the_log() {
         format!(r#"{{"access_token":"abc\/{mark}\u002B{mark}"}}"#),
         format!("the key is {in_base64}"),
         format!(r#"access_token: Some("{mark}")"#),
+        format!(r#"{{"Token":"{mark}","DisplayClaims":{{"xui":[{{"uhs":"1"}}]}}}}"#),
+        format!(r#"{{"identityToken":"XBL3.0 x=1;{mark}"}}"#),
         format!("one\n2026-01-01T00:00:00Z ERROR forged token: {mark}"),
         format!("{} cannot be read", home.join("saves").display()),
     ] {
@@ -743,7 +745,7 @@ fn g0_6_no_secret_reaches_the_log() {
     );
     assert!(diagnostics.lines().nth(1).unwrap().starts_with("Windows ") || cfg!(not(windows)));
     // The errors are there, each on its line, without what was marked.
-    assert_eq!(diagnostics.matches("Z UI: ").count(), 14, "{diagnostics}");
+    assert_eq!(diagnostics.matches("Z UI: ").count(), 16, "{diagnostics}");
     assert!(
         diagnostics.contains("access_token=[removed]"),
         "{diagnostics}"
@@ -757,7 +759,7 @@ fn g0_6_no_secret_reaches_the_log() {
                 .lines()
                 .filter(|line| line.split(' ').nth(1) == Some("ERROR"))
                 .count()
-                == 17
+                == 19
     }));
     places.push(("the output".to_owned(), printed));
     for (place, content) in places {

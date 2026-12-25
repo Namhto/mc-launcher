@@ -135,6 +135,8 @@ mod tests {
         Reply {
             status,
             body: body.as_bytes().to_vec(),
+            wait: None,
+            service: None,
         }
     }
 

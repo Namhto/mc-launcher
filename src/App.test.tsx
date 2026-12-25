@@ -27,7 +27,7 @@ async function openWindow(tasks: Task[] = []) {
       asked ||= command === "tasks";
       if (command === "settings") return { settings: { whenGameStarts: "keepOpen" }, problem: null };
       if (command === "data_folder") return "";
-      if (command === "sign_in_state") return { type: "signedOut", problem: null };
+      if (command === "sign_in_state") return { type: "signedOut", problem: null, failed: null };
       return command === "tasks" ? tasks : null;
     },
     { shouldMockEvents: true },

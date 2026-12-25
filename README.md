@@ -46,7 +46,7 @@ These show the intended design. The instances, versions and numbers on them are 
 
 ## Sign-in, game files and privacy
 
-This is how the launcher is designed to work with Microsoft's and Mojang's services. So far the sign-in goes as far as Microsoft; Xbox Live and Minecraft come next.
+This is how the launcher is designed to work with Microsoft's and Mojang's services. So far the sign-in goes as far as the token for Minecraft; the licence and the profile come next.
 
 - **Players sign in with their own Microsoft account, on Microsoft's own page in their browser.** The launcher uses the authorization code flow with PKCE as a public client. It never sees the password, and there is no client secret. Signing in with a code on another device is the fallback.
 - **It asks for as little as possible:** the `XboxLive.signin` scope, and `offline_access` so that a player stays signed in.
@@ -74,10 +74,10 @@ The design is finished and written down, and the first milestone is done. You ca
 - downloads that are checked by size and hash, go on where they were cut off, and try again by themselves
 - long work as tasks, with progress, cancel and retry
 - files that are never left half written, in a data folder of its own
-- the first step of the sign-in, on Microsoft's page in the browser or with a code on another device
+- the sign-in, on Microsoft's page in the browser or with a code on another device, up to the token for Minecraft
 - a launcher log behind a filter that takes out passwords, tokens and the name of the user
 
-Next come the rest of the sign-in and playing vanilla Minecraft.
+Next come the licence, the profile and playing vanilla Minecraft.
 
 | Milestone | What it brings |
 |---|---|

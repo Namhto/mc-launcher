@@ -1,0 +1,62 @@
+/* The four steps of the mockup "Sign in". */
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin: 0;
+  padding: var(--space-5) 0 0;
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  gap: var(--space-7);
+  align-items: flex-start;
+}
+
+.step-number {
+  flex: 0 0 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--size-secondary);
+}
+
+.step-now .step-number {
+  border: 2px solid var(--accent);
+  color: var(--accent);
+}
+
+.step-done .step-number {
+  border-color: var(--accent-dim);
+  color: var(--accent);
+}
+
+.step-failed .step-number {
+  border: 2px solid var(--attention);
+  color: var(--attention);
+}
+
+.step strong {
+  display: block;
+  font-weight: var(--weight-strong);
+}
+
+.step-word {
+  color: var(--accent);
+  font-weight: var(--weight-medium);
+}
+
+.step-failed .step-word {
+  color: var(--attention);
+}
+
+.step-line {
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}

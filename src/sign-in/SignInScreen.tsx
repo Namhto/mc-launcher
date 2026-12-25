@@ -8,6 +8,7 @@ import { openHere } from "../shell/openHere";
 import { addressOf } from "../shell/route";
 import { say } from "../text/say";
 import { CopyCode } from "./CopyCode";
+import { Steps } from "./Steps";
 import "./signIn.css";
 
 interface Props {
@@ -32,6 +33,10 @@ function progress(signIn: SignIn | undefined): { title?: string; line?: string; 
       };
     case "finishing":
       return { title: say("sign-in.finishing.title"), line: say("sign-in.finishing") };
+    case "askingXbox":
+      return { title: say("sign-in.finishing.title"), line: say("sign-in.asking-xbox") };
+    case "askingMinecraft":
+      return { title: say("sign-in.finishing.title"), line: say("sign-in.asking-minecraft") };
     case "signedIn":
       return { title: say("sign-in.signed-in.title"), line: say("sign-in.signed-in") };
     case "signedOut":
@@ -150,6 +155,7 @@ export function SignInScreen({ signIn, heading }: Props) {
             </div>
           )}
         </div>
+        <Steps signIn={signIn} />
         {!signedIn && (
           <p className="sign-in-safe">
             <Icon size={18}>

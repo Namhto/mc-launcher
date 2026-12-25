@@ -25,6 +25,8 @@ function accountLine(signIn: SignIn | undefined) {
     case "gettingCode":
     case "withCode":
     case "finishing":
+    case "askingXbox":
+    case "askingMinecraft":
       return say("sidebar.signing-in");
     case "signedIn":
       return say("sidebar.signed-in");

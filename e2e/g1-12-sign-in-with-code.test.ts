@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
-import { files, standIn } from "./microsoft";
+import { files, restOfTheWay, standIn } from "./microsoft";
 import { filledActions, TECHNICAL } from "./screen-rules";
 
 test.skipIf(!inject("testBuild"))("G1-12 The sign-in goes on with a code on another device", async () => {
@@ -57,12 +57,13 @@ test.skipIf(!inject("testBuild"))("G1-12 The sign-in goes on with a code on anot
     200,
     { access_token: "marked-access", refresh_token: "marked-refresh", expires_in: 3600 },
   ]);
+  microsoft.answers.push(...restOfTheWay);
   await useCode.click();
   await page.getByText("THIRD234").waitFor();
   await page.getByRole("heading", { level: 1, name: "Signed in" }).waitFor();
   expect(await alert.innerText()).toBe("");
-  expect(microsoft.paths.slice(before)).toEqual(["/devicecode", "/token", "/token"]);
-  expect(microsoft.forms.at(-1)!.get("device_code")).toBe("marked-device");
+  expect(microsoft.paths.slice(before)).toEqual(["/devicecode", "/token", "/token", "/xbox", "/xsts", "/minecraft"]);
+  expect(microsoft.forms[before + 2]!.get("device_code")).toBe("marked-device");
   await page.getByRole("button", { name: "Go to your instances" }).click();
   await page.getByRole("link", { name: "Account Signed in" }).waitFor();
 
