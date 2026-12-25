@@ -1,12 +1,14 @@
 # Rules of the local check that tools/test.sh tests on their own. Sourced, not run.
 
-# A reviewer file has a name, a description and one model line, which says opus (user decision).
+# A reviewer file has a name, a description and one model line. It says fable for the architecture reviewer, which runs once an epic,
+# and opus for all others, which run on every pull request (user decisions).
 # Any second line that a YAML reader could take for a model key counts, however it is written.
 reviewer_file_ok() {
   perl -0777 -ne '
     my ($fm) = /\A---\r?\n(.*?)^---\s*$/ms;
     my @models = defined $fm ? $fm =~ /^\s*["\x27]?model["\x27]?\s*:/mig : ();
-    $ok = 1 if @models == 1 && $fm =~ /^name: \S/m && $fm =~ /^description: \S/m && $fm =~ /^model: opus\s*$/m;
+    my $model = defined $fm && $fm =~ /^name: architecture-reviewer\s*$/m ? "fable" : "opus";
+    $ok = 1 if @models == 1 && $fm =~ /^name: \S/m && $fm =~ /^description: \S/m && $fm =~ /^model: $model\s*$/m;
     END { exit($ok ? 0 : 1) }' < "$1"
 }
 

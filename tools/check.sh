@@ -26,7 +26,7 @@ if [ -f .claude/settings.json ]; then
   perl -MJSON::PP -e 'local $/; open(my $f, "<", $ARGV[0]) or exit 1; eval { decode_json(<$f>); 1 } or exit 1' .claude/settings.json || bad ".claude/settings.json is not valid JSON"
 fi
 for f in .claude/agents/*.md; do [ -e "$f" ] || continue
-  reviewer_file_ok "$f" || bad "agent file without name and description, or without exactly one model line that says 'model: opus': $f"
+  reviewer_file_ok "$f" || bad "agent file without name and description, or without exactly one model line that says 'model: opus' ('model: fable' for the architecture reviewer): $f"
 done
 bash tools/test.sh || bad "tools/test.sh"
 echo "tools and settings read"
