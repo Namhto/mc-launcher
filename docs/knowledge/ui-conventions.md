@@ -36,6 +36,7 @@ Other wording rules:
 - Labels say what a choice does, in plain words. Memory is "6 GB", not `-Xmx6144m`.
 - The app shows this line: "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft." Minecraft is never the main name of the app.
 - No emoji in the interface.
+- A message about a download that failed names the service as the player knows it: Mojang, Modrinth, Fabric, GitHub or GitLab. For any other server it says "the download server". It never shows the name of a server; that is in the detail and in the log (user decision, 25 Dec 2026).
 
 ## Colours
 

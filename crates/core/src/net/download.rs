@@ -208,8 +208,10 @@ impl Job<'_> {
                     return Err(Stopped::Failed(self.wrong_content(different)));
                 }
                 // A part from an earlier try may belong to a file that the server has replaced
-                // since. One fresh start tells.
+                // since. One fresh start tells. It happens once, and how far the file got is
+                // counted from the start again.
                 self.begun_anew = true;
+                furthest = None;
                 self.note(format!(
                     "the parts of {} did not fit together ({different}), it is fetched anew",
                     self.address.shown()
@@ -290,6 +292,7 @@ impl Job<'_> {
         };
 
         let status = response.status().as_u16();
+        let elsewhere = self.elsewhere(response.url());
         let from = match status {
             200 => {
                 if let Some(length) = response.content_length()
@@ -324,7 +327,8 @@ impl Job<'_> {
                 let wait = retry::asked(response.headers(), SystemTime::now(), limited);
                 if let Some(wait) = wait {
                     if wait > settings.longest_wait {
-                        return Err(Stopped::Failed(self.asks_too_long(status, wait)));
+                        let asked = format!("status {status}{elsewhere}");
+                        return Err(Stopped::Failed(self.asks_too_long(&asked, wait)));
                     }
                     if limited {
                         // The server that answered, which is another one when the launcher was
@@ -336,18 +340,19 @@ impl Job<'_> {
                     }
                 }
                 return Ok(Try::Again(Again {
-                    reason: format!("status {status}"),
-                    trouble: if limited {
-                        Trouble::Busy
-                    } else {
-                        Trouble::Server
+                    reason: format!("status {status}{elsewhere}"),
+                    trouble: match status {
+                        429 => Trouble::Busy,
+                        // The server waited too long for the request, which is the way to it.
+                        408 => Trouble::Connection,
+                        _ => Trouble::Server,
                     },
                     wait: Wait::AtLeast(wait.unwrap_or_default()),
                 }));
             }
             _ => {
                 return Err(Stopped::Failed(
-                    self.unavailable(format!("status {status}")),
+                    self.unavailable(format!("status {status}{elsewhere}")),
                 ));
             }
         };
@@ -510,14 +515,28 @@ impl Job<'_> {
         (self.net.notes)(LogLevel::Warning, format!("Download: {text}"));
     }
 
+    /// For the detail of an error and for the log: which server answered, when it is not the one
+    /// that was asked. A server may send the launcher on to another one.
+    fn elsewhere(&self, answered: &reqwest::Url) -> String {
+        match address::key_of(answered) {
+            Some(key) if key != self.address.key => {
+                format!(", answered by {}", address::cut(&key))
+            }
+            _ => String::new(),
+        }
+    }
+
+    // The messages name the service, as the player knows it, and never the server. The server is
+    // in the detail, with the address.
+
     fn gave_up(&self, last: &Again, tries: u32) -> Error {
-        let host = &self.address.host;
         let message = match last.trouble {
-            Trouble::Busy => format!("The server {host} is busy. Try again later."),
-            Trouble::Server => format!("The server {host} has a problem. Try again later."),
+            Trouble::Busy => format!("{} is busy. Try again later.", self.address.who()),
+            Trouble::Server => format!("{} has a problem. Try again later.", self.address.who()),
             Trouble::Connection => format!(
-                "MC Launcher could not download a file from {host}. Check your internet \
-                 connection and try again."
+                "MC Launcher could not download a file from {}. Check your internet connection \
+                 and try again.",
+                self.address.whom()
             ),
         };
         Error::new(
@@ -531,16 +550,16 @@ impl Job<'_> {
         )
     }
 
-    fn asks_too_long(&self, status: u16, wait: Duration) -> Error {
+    fn asks_too_long(&self, asked: &str, wait: Duration) -> Error {
         Error::new(
             ErrorCode::Network,
             format!(
-                "The server {} is busy and asks to wait {}. Try again later.",
-                self.address.host,
+                "{} is busy and asks to wait {}. Try again later.",
+                self.address.who(),
                 retry::spoken(wait)
             ),
             format!(
-                "{}: status {status}, and the server asks to wait {} s",
+                "{}: {asked}, and the server asks to wait {} s",
                 self.address.shown(),
                 wait.as_secs()
             ),
@@ -552,7 +571,7 @@ impl Job<'_> {
             ErrorCode::Unavailable,
             format!(
                 "A file that MC Launcher needs is not available on {}.",
-                self.address.host
+                self.address.whom()
             ),
             format!("{}: {reason}", self.address.shown()),
         )
@@ -564,7 +583,7 @@ impl Job<'_> {
             format!(
                 "A file from {} is not the one MC Launcher expected, so it was not kept. Try \
                  again later.",
-                self.address.host
+                self.address.whom()
             ),
             format!("{}: {different}", self.address.shown()),
         )

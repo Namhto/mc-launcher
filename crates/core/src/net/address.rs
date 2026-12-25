@@ -10,14 +10,27 @@ use crate::error::{Error, ErrorCode, Result};
 /// and one can be as long as its writer likes.
 const LONGEST_SHOWN: usize = 200;
 
+/// The services the launcher downloads from, as a player knows them, by the end of the name of
+/// their servers. A message for the player names the service and never the server (user decision,
+/// 25 Dec 2026); the server is in the detail and in the log.
+const SERVICES: [(&str, &str); 7] = [
+    ("mojang.com", "Mojang"),
+    ("minecraft.net", "Mojang"),
+    ("modrinth.com", "Modrinth"),
+    ("fabricmc.net", "Fabric"),
+    ("github.com", "GitHub"),
+    ("githubusercontent.com", "GitHub"),
+    ("gitlab.com", "GitLab"),
+];
+
 /// An address the launcher may ask.
 #[derive(Debug, Clone)]
 pub(super) struct Address {
     pub url: Url,
     /// The server by name and port. The limit on requests at the same time is counted per such key.
     pub key: String,
-    /// The server as a player reads it: the name, and the port when it is not the usual one.
-    pub host: String,
+    /// The service the server belongs to, when it is one the launcher knows.
+    pub service: Option<&'static str>,
     /// On this computer. Such a request never goes through a proxy.
     pub local: bool,
 }
@@ -25,20 +38,24 @@ pub(super) struct Address {
 impl Address {
     /// `local_http` says whether plain http to this computer is allowed, as the tests need it.
     pub fn parse(text: &str, local_http: bool) -> Result<Self> {
-        let refused = |reason: &str| {
+        let refused = |shown: &str, reason: &str| {
             Error::new(
                 ErrorCode::InvalidInput,
                 "MC Launcher got a faulty description of a file, so it cannot download it.",
-                format!("{:?}: {reason}", without_secrets(text)),
+                format!("{shown:?}: {reason}"),
             )
         };
-        let url = Url::parse(text).map_err(|error| refused(&error.to_string()))?;
+        let url = Url::parse(text).map_err(|error| refused(&unread(text), &error.to_string()))?;
+        let Some(key) = key_of(&url) else {
+            return Err(refused(&unread(text), "an address without a server"));
+        };
+        // From here on the address is shown as it was read, part by part. The text itself can be
+        // written in ways that hide where a user name ends.
+        let shown = shown(&url);
+        let refused = |reason: &str| refused(&shown, reason);
         if !url.username().is_empty() || url.password().is_some() {
             return Err(refused("an address with a user name or a password"));
         }
-        let (Some(name), Some(key)) = (url.host_str(), key_of(&url)) else {
-            return Err(refused("an address without a server"));
-        };
         let local = is_local(&url);
         match url.scheme() {
             "https" => {}
@@ -46,28 +63,51 @@ impl Address {
             "http" if local => return Err(refused("plain http to this computer is switched off")),
             _ => return Err(refused("only https is allowed")),
         }
-        let host = match url.port() {
-            Some(port) => format!("{name}:{port}"),
-            None => name.to_owned(),
-        };
         Ok(Self {
             key,
-            host,
+            service: service_of(&url),
             local,
             url,
         })
     }
 
-    /// The address without what can hold a key, the query and the fragment, and not longer than
-    /// a line of the log should be.
+    /// The address for the log and for the detail of an error: without what can hold a key, the
+    /// query and the fragment, and not longer than a line of the log should be.
     pub fn shown(&self) -> String {
-        cut(&format!(
-            "{}://{}{}",
-            self.url.scheme(),
-            self.host,
-            self.url.path()
-        ))
+        shown(&self.url)
     }
+
+    /// Who the file comes from, as a sentence for the player begins with it.
+    pub fn who(&self) -> &'static str {
+        self.service.unwrap_or("The download server")
+    }
+
+    /// Who the file comes from, in the middle of a sentence for the player.
+    pub fn whom(&self) -> &'static str {
+        self.service.unwrap_or("the download server")
+    }
+}
+
+/// The scheme, the server and the path of an address that has a server. The port is named when
+/// it is not the usual one.
+fn shown(url: &Url) -> String {
+    let name = url.host_str().unwrap_or_default();
+    let server = match url.port() {
+        Some(port) => format!("{name}:{port}"),
+        None => name.to_owned(),
+    };
+    cut(&format!("{}://{server}{}", url.scheme(), url.path()))
+}
+
+fn service_of(url: &Url) -> Option<&'static str> {
+    let name = url.host_str()?.trim_end_matches('.');
+    SERVICES
+        .iter()
+        .find(|(end, _)| {
+            name.strip_suffix(end)
+                .is_some_and(|before| before.is_empty() || before.ends_with('.'))
+        })
+        .map(|(_, service)| *service)
 }
 
 /// The server of an address by name and port, as `Address::key` has it.
@@ -76,30 +116,19 @@ pub(super) fn key_of(url: &Url) -> Option<String> {
     url.host_str().map(|name| format!("{name}:{port}"))
 }
 
-fn cut(text: &str) -> String {
+pub(super) fn cut(text: &str) -> String {
     match text.char_indices().nth(LONGEST_SHOWN) {
         Some((end, _)) => format!("{}...", &text[..end]),
         None => text.to_owned(),
     }
 }
 
-/// A text that was refused as an address, for the log: without the query and the fragment, which
-/// can hold a key, and without a user name and a password.
-fn without_secrets(text: &str) -> String {
+/// A text that could not be read as an address with a server, for the log: without the query and
+/// the fragment, which can hold a key, and without anything before its last @. Where the server
+/// begins in such a text nobody can tell, and a user name and a password always end with an @.
+fn unread(text: &str) -> String {
     let text = text.split(['?', '#']).next().unwrap_or_default();
-    let (scheme, rest) = match text.split_once("://") {
-        Some((scheme, rest)) => (Some(scheme), rest),
-        None => (None, text),
-    };
-    // The server ends at the first slash, of either kind. Whatever is before the last @ in it is
-    // a user name, with or without a password.
-    let end = rest.find(['/', '\\']).unwrap_or(rest.len());
-    let (server, path) = rest.split_at(end);
-    let server = server.rsplit_once('@').map_or(server, |(_, server)| server);
-    cut(&match scheme {
-        Some(scheme) => format!("{scheme}://{server}{path}"),
-        None => format!("{server}{path}"),
-    })
+    cut(text.rsplit_once('@').map_or(text, |(_, rest)| rest))
 }
 
 fn ip_of(url: &Url) -> Option<IpAddr> {
@@ -169,7 +198,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(address.key, "resources.download.minecraft.net:443");
-        assert_eq!(address.host, "resources.download.minecraft.net");
+        assert_eq!(address.service, Some("Mojang"));
         assert!(!address.local);
         assert_eq!(
             address.shown(),
@@ -182,7 +211,7 @@ mod tests {
         let address = Address::parse("https://example.org:8443/file", false).unwrap();
 
         assert_eq!(address.key, "example.org:8443");
-        assert_eq!(address.host, "example.org:8443");
+        assert_eq!(address.service, None);
         assert_eq!(address.shown(), "https://example.org:8443/file");
         assert_eq!(key_of(&address.url), Some("example.org:8443".to_owned()));
     }
@@ -235,6 +264,25 @@ mod tests {
             "alice:hunter2@example.org/file",
             "https://alice:hunter2@example.org\\file",
             "https://alice:p@ss:hunter2@example.org/file",
+            // The reader of addresses takes all of these as "https://", and so reads a user name
+            // and a password in them.
+            "https:/alice:hunter2@example.org/file",
+            "https:///alice:hunter2@example.org/file?k=1",
+            "https:////alice:hunter2@example.org/file",
+            "https:\\\\alice:hunter2@example.org/file",
+            "https:/\\alice:hunter2@example.org/file",
+            "https://\\alice:hunter2@example.org/file",
+            "https:alice:hunter2@example.org/file",
+            "https:\t//alice:hunter2@example.org/file",
+            "https:/\n/alice:hunter2@example.org/file",
+            "  https:////alice:hunter2@example.org/file",
+            "ftp:///alice:hunter2@example.org/file",
+            "http:///alice:hunter2@example.org/file",
+            "https:///alice:hunter2@exa mple.org/file",
+            // And these are no addresses with a server at all.
+            "//alice:hunter2@example.org/file",
+            "mailto:alice:hunter2@example.org",
+            "alice:hunter2@@example.org/file",
         ] {
             let error = Address::parse(address, false).unwrap_err();
 
@@ -256,6 +304,57 @@ mod tests {
             "{}",
             error.detail
         );
+    }
+
+    #[test]
+    fn a_refused_address_is_shown_as_it_was_read() {
+        let error =
+            Address::parse("ftp:\\\\example.org:2121\\folder/file?key=secret", false).unwrap_err();
+
+        assert_eq!(
+            error.detail,
+            "\"ftp://example.org:2121/folder/file\": only https is allowed"
+        );
+    }
+
+    #[test]
+    fn a_known_service_is_named_and_any_other_server_is_not() {
+        for (address, service) in [
+            (
+                "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json",
+                "Mojang",
+            ),
+            ("https://libraries.minecraft.net/a/b.jar", "Mojang"),
+            ("https://cdn.modrinth.com/data/a/b.jar", "Modrinth"),
+            ("https://api.modrinth.com./v2/project/a", "Modrinth"),
+            ("https://modrinth.com/mod/a", "Modrinth"),
+            ("https://maven.fabricmc.net/a/b.jar", "Fabric"),
+            (
+                "https://github.com/a/b/releases/download/v1/b.jar",
+                "GitHub",
+            ),
+            ("https://raw.githubusercontent.com/a/b/main/b.jar", "GitHub"),
+            ("https://gitlab.com/a/b/-/raw/main/b.jar", "GitLab"),
+        ] {
+            let address = Address::parse(address, false).unwrap();
+
+            assert_eq!(address.service, Some(service), "{}", address.shown());
+            assert_eq!(address.who(), service);
+            assert_eq!(address.whom(), service);
+        }
+        for address in [
+            "https://example.org/file",
+            "https://notmodrinth.com/file",
+            "https://modrinth.com.example.org/file",
+            "https://módrinth.com/file",
+            "https://127.0.0.1:8443/file",
+        ] {
+            let address = Address::parse(address, false).unwrap();
+
+            assert_eq!(address.service, None, "{}", address.shown());
+            assert_eq!(address.who(), "The download server");
+            assert_eq!(address.whom(), "the download server");
+        }
     }
 
     #[test]

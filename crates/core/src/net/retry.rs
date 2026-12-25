@@ -138,16 +138,15 @@ mod tests {
     }
 
     #[test]
-    fn a_moment_too_far_away_to_exist_is_a_wait_without_an_end() {
-        // The first is a moment in milliseconds, which some servers send.
+    fn a_moment_too_far_away_is_a_wait_of_ages_and_no_crash() {
+        // The first is a moment in milliseconds, which some servers send. Whether the clock of the
+        // system can hold such a moment differs: Windows cannot, and the wait has no end then.
         for reset in ["1798761660000", "18446744073709551615"] {
             let headers = headers(&[("x-ratelimit-reset", reset)]);
 
-            assert_eq!(
-                asked(&headers, new_year(), true),
-                Some(Duration::MAX),
-                "{reset}"
-            );
+            let wait = asked(&headers, new_year(), true).unwrap();
+
+            assert!(wait > S(1_000_000_000_000), "{reset}: {wait:?}");
         }
     }
 

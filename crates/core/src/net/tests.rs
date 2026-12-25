@@ -198,7 +198,13 @@ async fn a_file_with_another_hash_is_refused_and_nothing_is_left() {
     let error = bench.download(&file).await.unwrap_err();
 
     assert_eq!(error.code, ErrorCode::WrongContent);
-    assert!(error.message.contains(&server.host()), "{}", error.message);
+    assert_eq!(
+        error.message,
+        "A file from the download server is not the one MC Launcher expected, so it was not \
+         kept. Try again later."
+    );
+    // The server is named in the detail, and not in the message for the player.
+    assert!(error.detail.contains(&server.host()), "{}", error.detail);
     assert!(error.detail.contains("its SHA-1 is"), "{}", error.detail);
     assert!(!file.target.exists());
     assert_eq!(bench.partials(), [] as [&str; 0]);
@@ -374,11 +380,9 @@ async fn a_server_that_keeps_failing_ends_the_download_after_the_last_try() {
     assert_eq!(error.code, ErrorCode::Network);
     assert_eq!(
         error.message,
-        format!(
-            "The server {} has a problem. Try again later.",
-            server.host()
-        )
+        "The download server has a problem. Try again later."
     );
+    assert!(error.detail.contains(&server.host()), "{}", error.detail);
     assert!(
         error.detail.ends_with("/file: status 503, after 4 tries"),
         "{}",
@@ -404,6 +408,76 @@ async fn an_answer_that_the_request_took_too_long_is_tried_again() {
     assert_eq!(fs::read(&file.target).unwrap(), content);
     assert_eq!(server.requests().len(), 2);
     assert!(bench.notes()[0].contains("status 408"));
+}
+
+#[tokio::test]
+async fn a_server_that_keeps_waiting_too_long_for_the_request_is_a_problem_of_the_connection() {
+    let server = Server::start();
+    let bench = Bench::new(quick());
+    server.serve("/file", [Answer::status(408)]);
+    let file = bench.file(&server, "/file", b"12345");
+
+    let error = bench.download(&file).await.unwrap_err();
+
+    assert_eq!(error.code, ErrorCode::Network);
+    assert_eq!(
+        error.message,
+        "MC Launcher could not download a file from the download server. Check your internet \
+         connection and try again."
+    );
+    assert_eq!(server.requests().len(), 4);
+}
+
+#[tokio::test]
+async fn the_detail_names_the_server_that_answered_after_being_sent_on() {
+    let (first, second) = (Server::start(), Server::start());
+    let bench = Bench::new(quick());
+    first.serve("/gone", [Answer::redirect(&second.url("/gone"))]);
+    first.serve("/fails", [Answer::redirect(&second.url("/fails"))]);
+    first.serve("/waits", [Answer::redirect(&second.url("/waits"))]);
+    second.serve("/gone", [Answer::status(404)]);
+    second.serve("/fails", [Answer::status(500)]);
+    second.serve(
+        "/waits",
+        [Answer::status(429).header("Retry-After", "3600")],
+    );
+    let answered = format!(", answered by {}", second.host());
+
+    let gone = bench.file(&first, "/gone", b"12345");
+    let error = bench.download(&gone).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Unavailable);
+    assert_eq!(
+        error.message,
+        "A file that MC Launcher needs is not available on the download server."
+    );
+    assert_eq!(
+        error.detail,
+        format!("{}: status 404{answered}", first.url("/gone"))
+    );
+
+    let fails = bench.file(&first, "/fails", b"12345");
+    let error = bench.download(&fails).await.unwrap_err();
+    assert_eq!(
+        error.detail,
+        format!(
+            "{}: status 500{answered}, after 4 tries",
+            first.url("/fails")
+        )
+    );
+
+    let waits = bench.file(&first, "/waits", b"12345");
+    let error = bench.download(&waits).await.unwrap_err();
+    assert_eq!(
+        error.detail,
+        format!(
+            "{}: status 429{answered}, and the server asks to wait 3600 s",
+            first.url("/waits")
+        )
+    );
+    // No message for the player names a server.
+    for server in [&first, &second] {
+        assert!(!error.message.contains(&server.host()), "{}", error.message);
+    }
 }
 
 #[tokio::test]
@@ -482,7 +556,6 @@ async fn a_server_that_cannot_be_reached_is_a_problem_of_the_connection() {
     // The port of a server that has ended: nobody listens there.
     let gone = Server::start();
     let url = gone.url("/file");
-    let host = gone.host();
     drop(gone);
     let bench = Bench::new(Settings {
         tries: 2,
@@ -500,10 +573,8 @@ async fn a_server_that_cannot_be_reached_is_a_problem_of_the_connection() {
     assert_eq!(error.code, ErrorCode::Network);
     assert_eq!(
         error.message,
-        format!(
-            "MC Launcher could not download a file from {host}. Check your internet connection \
-             and try again."
-        )
+        "MC Launcher could not download a file from the download server. Check your internet \
+         connection and try again."
     );
     assert!(error.detail.contains("after 2 tries"), "{}", error.detail);
     assert_eq!(bench.notes().len(), 1);
@@ -663,10 +734,7 @@ async fn a_server_that_asks_to_wait_longer_than_the_limit_ends_the_download() {
     assert_eq!(error.code, ErrorCode::Network);
     assert_eq!(
         error.message,
-        format!(
-            "The server {} is busy and asks to wait 60 minutes. Try again later.",
-            server.host()
-        )
+        "The download server is busy and asks to wait 60 minutes. Try again later."
     );
     assert_eq!(server.requests().len(), 1);
 }
@@ -691,10 +759,7 @@ async fn a_reset_time_too_large_to_be_a_moment_ends_the_download_with_an_error()
         assert_eq!(error.code, ErrorCode::Network);
         assert_eq!(
             error.message,
-            format!(
-                "The server {} is busy and asks to wait a long time. Try again later.",
-                server.host()
-            )
+            "The download server is busy and asks to wait a long time. Try again later."
         );
     }
     let (ended, _) = bench.download_all(&files).await;
@@ -742,7 +807,7 @@ async fn a_server_that_keeps_saying_it_is_asked_too_often_is_called_busy() {
     assert_eq!(error.code, ErrorCode::Network);
     assert_eq!(
         error.message,
-        format!("The server {} is busy. Try again later.", server.host())
+        "The download server is busy. Try again later."
     );
     assert_eq!(server.requests().len(), 4);
 }
@@ -961,6 +1026,36 @@ async fn a_part_of_another_file_is_noticed_and_the_file_is_fetched_anew() {
         .collect();
     assert_eq!(ranges, [Some("bytes=30000-".to_owned()), None]);
     assert!(bench.notes()[0].contains("did not fit together"));
+}
+
+#[tokio::test]
+async fn after_a_fresh_start_new_bytes_count_as_getting_further_again() {
+    let server = Server::start();
+    let bench = Bench::new(quick());
+    let content = some_bytes(100_000, 1);
+    // The rest of the old part, then the file from its start on a connection that is cut after
+    // every 15 000 bytes: seven tries, each of which brings something new.
+    let mut answers = vec![Answer::file(content.clone())];
+    answers.extend((0..6).map(|_| Answer::file(content.clone()).cut_after(15_000)));
+    answers.push(Answer::file(content.clone()));
+    server.serve("/file", answers);
+    let file = bench.file(&server, "/file", &content);
+    // What an earlier run left, from a file that the server has replaced since.
+    fs::create_dir_all(bench.folder.path().join("partials")).unwrap();
+    fs::write(bench.partial(&file), some_bytes(90_000, 9)).unwrap();
+
+    bench.download(&file).await.unwrap();
+
+    assert_eq!(fs::read(&file.target).unwrap(), content);
+    let ranges: Vec<_> = server
+        .requests()
+        .iter()
+        .map(|request| request.header("range").map(str::to_owned))
+        .collect();
+    assert_eq!(ranges.len(), 8);
+    assert_eq!(ranges[0], Some("bytes=90000-".to_owned()));
+    assert_eq!(ranges[1], None);
+    assert_eq!(ranges[7], Some("bytes=90000-".to_owned()));
 }
 
 #[tokio::test]
