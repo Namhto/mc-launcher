@@ -120,7 +120,7 @@ field() { printf '%s\n' "$in" | sed -n "s/^data-urlencode = \"$1=\(.*\)\"\$/ $1=
 case "$in" in
   *"/cards/${REFUSE:-none}\""*'request = "PUT"'*) printf 'no\n400'; exit;;
   *'request = "POST"'*) path=$(printf '%s\n' "$in" | sed -n 's/^url = ".*com\/1\(.*\)"$/\1/p')
-    echo "POST $path$(field idCard)$(field idLabels)$(field idList)$(field name)$(field pos)" >> "$CALLS"
+    echo "POST $path$(field desc)$(field idCard)$(field idLabels)$(field idList)$(field name)$(field pos)" >> "$CALLS"
     case "$path" in /cards) echo '{"id":"cnew","shortUrl":"u"}';; *) echo '{"id":"lnew"}';; esac;;
   *'request = "PUT"'*) echo "PUT $(printf '%s\n' "$in" | sed -n 's/^url = ".*\/1\(.*\)"$/\1/p')$(field idList)$(field pos)" >> "$CALLS"; echo '{}';;
   # The moves come in pages of 1000, the newest first; the second page is asked for with the id of the last move of the first.
@@ -180,16 +180,19 @@ case "$out" in *"Epic E"*) ok 1 "a ticket of that review does not ask for the ne
 
 # ---------------------------------------------------------------- a ticket for tech debt
 MILESTONES=1 board debt E2 M "One way to save" "As the team, we save in one place." "The core saves." "The é is kept."; ok $rc "debt answers: $out"
-expected="POST /cards idLabels=m1,e2 idList=r name=E2-2 Tech debt: One way to save
+expected="POST /cards desc=As the team, we save in one place.\\n\\n**Size:** M\\n idLabels=m1,e2 idList=r name=E2-2 Tech debt: One way to save
 PUT /cards/cnew idList=r pos=65538
 POST /checklists idCard=cnew name=Acceptance criteria
 POST /checklists/lnew/checkItems name=The core saves. pos=bottom
 POST /checklists/lnew/checkItems name=The é is kept. pos=bottom"
-[ "$calls" = "$expected" ];                   ok $? "the ticket is the next story of its epic, in its place in Ready, with its criteria. Changed: $calls"
+[ "$calls" = "$expected" ];                   ok $? "the ticket is the next story of its epic, in its place in Ready, with its goal, size and criteria. Changed: $calls"
 has "and is named" "E2-2 Tech debt: One way to save -> Ready"
 MILESTONES=1 board debt E9 S t g c; [ $rc -ne 0 ] && [ -z "$calls" ]; ok $? "an epic that is not on the board is refused: $out"
 MILESTONES=1 board debt E2 XL t g c; [ $rc -ne 0 ] && [ -z "$calls" ]; ok $? "a size that does not exist is refused: $out"
 MILESTONES=1 board debt E2 S t g; [ $rc -ne 0 ] && [ -z "$calls" ]; ok $? "a ticket without a criterion is refused: $out"
+board debt E2 S t g c; [ $rc -ne 0 ] && [ -z "$calls" ]; ok $? "an epic whose stories have no labels is refused: $out"
+MILESTONES=1 REFUSE=cnew board debt E2 S t g c; [ $rc -ne 0 ]; ok $? "a ticket that Trello takes only in part is a failure: $out"
+has "and says what to do" "The card E2-2 is on the board, but not complete. Finish it by hand: u"
 
 # ---------------------------------------------------------------- the review before a story, and going on after one
 # Copies of the scripts in the trial repository, on the project's own board, so that the note is where it really lives.

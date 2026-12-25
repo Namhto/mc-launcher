@@ -15,7 +15,7 @@ One or more epics, such as `E4`, whose stories are all merged, and the folder wh
 
 1. Read `CLAUDE.md` and all of `docs/knowledge/architecture.md` and `docs/knowledge/data-model.md`. Read `product.md`, `flows.md`, `rules.md` and `ui-conventions.md` where the epic touches them.
 2. Read the stories of the epic: `perl tools/trello-backlog.pl find <epic>-` lists them, `show <id>` prints one with its comments.
-3. Find what the epic changed: `git log --oneline origin/main` names the stories in the titles of the commits. Read the code as it stands now, not only the differences, and the code around it that existed before.
+3. Find what the epic changed: `git log --oneline HEAD` names the stories in the titles of the commits. Read the code as it stands now, not only the differences, and the code around it that existed before.
 4. Read the cards of the next stories that build on this code (`perl tools/trello-backlog.pl remaining`), so that you can say what a weakness will cost.
 
 ## What to look for
@@ -43,7 +43,8 @@ A taste, a name you would have chosen otherwise, or a possible future need is no
 ## Rules
 
 - Do not edit, create or delete files in the repository. Do not commit, push, merge or change the Trello board. Scratch copies go in the session's scratch folder; before you delete anything there, check that you made it.
-- Do not start the app outside the end-to-end harness, and send no requests to outside services.
+- Do not start the app outside the end-to-end harness.
+- Requests to outside services are only those the project's own code and commands make in normal use. Try made-up or hostile input against a local stand-in, never against the real service, and check that the stand-in is what your run will reach before you start it.
 - Report only what you verified by reading the code or running a command. If you could not check something, say so.
 - No findings is a good result. Do not look for something to say.
 

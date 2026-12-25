@@ -7,7 +7,7 @@ The development process of MC Launcher, decided by the user on 24 Dec 2026. It a
 1. One story, one branch, one pull request, one commit on `main`.
 2. `main` only receives squash merges of pull requests. Its history is a straight line, one commit per story.
 3. Unit tests are written with the code and run before every push. They are never skipped.
-4. Every pull request is reviewed by independent subagents before it is merged: code review, QA, a security scan, and a UX review when the interface changes.
+4. Every pull request is reviewed by independent subagents before it is merged: code review, QA, a security scan, and a UX review when the interface changes. After each epic one more looks at the architecture as a whole.
 5. Claude opens the pull requests and merges them itself once every gate is passed.
 6. After each milestone the whole end-to-end gold set runs, the native executable is built, and the user is told so that they can test it.
 7. There is no CI service for now. The local check and the git hooks do its job.
