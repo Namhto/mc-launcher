@@ -67,6 +67,7 @@ More rules:
 - The UI never touches files, the network or tokens. It sends typed commands to the core and draws the events it gets back.
 - Everything a player can change sits in the instance's own folder. Shared game files are read-only and verified by hash.
 - Tokens exist only in memory and the OS credential store, never in files or logs.
+- Every text a player reads is in `text/en/`, never in the code ("Writing a text" in `ui-conventions.md`).
 - Simple by default: common controls first, the rest behind "More options", a More menu or a details switch.
 - Fixed wording: "More options", "Vanilla", "Logs", "Instances", "Go back" (history), "Restore" (world backups only). The accent colour is violet, never green or teal.
 - The stack is Tauri 2 with a Rust core and a React and TypeScript UI (confirmed by the user). Every design decision is settled by the user and written into `docs/knowledge/product.md`, which also lists what was left out on purpose.

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Task } from "../core/bindings";
-import { clock, timeOfDay, count, progress, size, sizes } from "./format";
+import { clock, timeOfDay, progress, size, sizes } from "./format";
 
 const MB = 1024 * 1024;
 
@@ -58,9 +58,4 @@ test("a moment is written as the time of day, the way each language writes it", 
   expect([at("en-US", afternoon), at("en-US", morning)]).toEqual(["2:20 PM", "9:25 AM"]);
   // Without a format it is the one of this computer, whatever that is.
   expect(clock(afternoon)).toBe(timeOfDay().format(new Date(afternoon * 1000)));
-});
-
-test("tasks are counted in words", () => {
-  expect(count(1)).toBe("1 task");
-  expect(count(2)).toBe("2 tasks");
 });

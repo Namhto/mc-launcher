@@ -39,6 +39,15 @@ Other wording rules:
 - The button that copies what a problem report needs is called **Copy diagnostics**. It sits on the Settings screen under "When something goes wrong", which says in plain words what is copied. The Settings mockup does not draw it; E19-1 finds its final place.
 - A message about a download that failed names the service as the player knows it: Mojang, Modrinth, Fabric, GitHub or GitLab. For any other server it says "the download server". It never shows the name of a server; that is in the detail and in the log (user decision, 25 Dec 2026).
 
+## Writing a text
+
+Every text a player reads or hears from a screen reader is in `text/en/ui.json`, or in `text/en/core.json` when the core says it (user decision, 25 Dec 2026). The code names it by its key; how that works is in `architecture.md` under "Texts".
+
+- A key names the place and the use, not the words: `task.cancel`, `screen.presets.line`. The texts of one part stand together.
+- A sentence is one text, with names in braces for what changes: `"Stopped at {time}"`. It is never put together from pieces, because another language orders them differently.
+- Two places share a text only when they mean the same thing. Two buttons that both say "Cancel" for different reasons may need two words in another language.
+- A text with a number has an entry for one and for more: `{ "one": "{count} task running", "other": "{count} tasks running" }`.
+
 ## Colours
 
 The values below are in `src/tokens.css`, the one file that every style sheet takes them from.

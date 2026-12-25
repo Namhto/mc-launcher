@@ -1,0 +1,36 @@
+{
+  "start.no-data-folder": "MC Launcher cannot find the folder for its data. Restart the computer, then try again.",
+  "start.window-does-not-open": "MC Launcher is already running, but its window does not open. End it in the Task Manager or restart the computer, then try again.",
+
+  "folder.not-absolute": "MC Launcher needs the full path of its data folder.",
+  "folder.already-running": "MC Launcher is already running.",
+  "folder.unusable": "MC Launcher cannot use its data folder. Check that the disk is not full and that you may write to this folder:\n\n{folder}",
+
+  "file.unreadable": "MC Launcher cannot read the file {file}.",
+  "file.newer": "The file {file} comes from a newer version of MC Launcher. Update MC Launcher to use it.",
+  "file.not-written": "MC Launcher could not save the file {file}.",
+  "file.not-saved": "MC Launcher could not save the file {file}. Check that the disk is not full.",
+  "file.damaged": "The file {file} is damaged.",
+
+  "download.server": "the download server",
+  "download.server-first": "The download server",
+  "download.faulty": "MC Launcher got a faulty description of a file, so it cannot download it.",
+  "download.busy": "{service} is busy. Try again later.",
+  "download.busy-wait": "{service} is busy and asks to wait {time}. Try again later.",
+  "download.server-problem": "{service} has a problem. Try again later.",
+  "download.no-connection": "MC Launcher could not get a file from {service}. Check your internet connection and try again.",
+  "download.unavailable": "A file that MC Launcher needs is not available from {service}.",
+  "download.wrong-content": "A file from {service} is not the one MC Launcher expected, so it was not kept. Try again later.",
+  "download.not-saved": "MC Launcher could not save a file it downloaded. Check that the disk is not full.",
+  "download.cancelled": "The download was cancelled.",
+  "network.unusable": "MC Launcher cannot use the network. Close MC Launcher and start it again.",
+
+  "time.minute": "a minute",
+  "time.minutes": "{minutes} minutes",
+  "time.hours": "{hours} hours",
+  "time.long": "a long time",
+
+  "task.no-runtime": "MC Launcher could not start the work. Close MC Launcher and start it again.",
+  "task.broken": "Something went wrong inside MC Launcher. Try again.",
+  "report.empty": "There is nothing to report."
+}

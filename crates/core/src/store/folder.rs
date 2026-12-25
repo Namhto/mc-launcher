@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use super::json::replace;
 use crate::error::{Error, ErrorCode, Result};
+use crate::text::{fill, say};
 
 /// The folders that exist from the first run on. The files beside them, and what is inside, come
 /// with whatever writes them. The whole layout is in docs/knowledge/data-model.md.
@@ -43,7 +44,7 @@ impl DataFolder {
         if !root.is_absolute() {
             return Err(Error::new(
                 ErrorCode::InvalidInput,
-                "MC Launcher needs the full path of its data folder.",
+                say("folder.not-absolute"),
                 format!("{} is not absolute", root.display()),
             ));
         }
@@ -61,7 +62,7 @@ impl DataFolder {
             Err(TryLockError::WouldBlock) => {
                 return Err(Error::new(
                     ErrorCode::AlreadyRunning,
-                    "MC Launcher is already running.",
+                    say("folder.already-running"),
                     format!("{} is locked", path.display()),
                 ));
             }
@@ -95,10 +96,9 @@ impl DataFolder {
 fn unusable(root: &Path, path: &Path, reason: impl std::fmt::Display) -> Error {
     Error::new(
         ErrorCode::Storage,
-        format!(
-            "MC Launcher cannot use its data folder. Check that the disk is not full and that you \
-             may write to this folder:\n\n{}",
-            root.display()
+        fill(
+            "folder.unusable",
+            &[("folder", &root.display().to_string())],
         ),
         format!("{}: {reason}", path.display()),
     )

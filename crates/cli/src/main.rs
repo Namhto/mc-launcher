@@ -17,6 +17,7 @@ use mc_launcher_core::error::{Error, ErrorCode, Result};
 use mc_launcher_core::net::{CancellationToken, Download, Expected, Settings, Transfer};
 use mc_launcher_core::store::{self, DataFolder, Document};
 use mc_launcher_core::task::{Task, TaskState};
+use mc_launcher_core::text::Text;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -148,7 +149,7 @@ fn download(core: &Core, address: &str, size: u64, sha1: &str, file: &str) -> Re
     if file.is_empty() || !inside {
         return Err(Error::new(
             ErrorCode::InvalidInput,
-            "The file has to be inside the data folder.",
+            Text::unlisted("The file has to be inside the data folder."),
             format!("{file:?} is not a path below the data folder"),
         ));
     }
@@ -211,7 +212,7 @@ fn fetch_as_a_task(core: &Core, address: &str, size: u64, sha1: &str, file: &str
             TaskState::Cancelled => {
                 return Err(Error::new(
                     ErrorCode::Cancelled,
-                    "The task was cancelled.",
+                    Text::unlisted("The task was cancelled."),
                     "a line on the input asked for it",
                 ));
             }
@@ -223,13 +224,14 @@ fn fetch_as_a_task(core: &Core, address: &str, size: u64, sha1: &str, file: &str
 fn begin(core: &Core, address: &str, size: u64, sha1: &str, file: &str) -> Result<u32> {
     let download = download(core, address, size, sha1, file)?;
     let net = core.net()?.clone();
-    core.tasks().start(format!("Fetch of {file}"), move |step| {
-        let (net, download) = (net.clone(), download.clone());
-        async move {
-            step.stage("Downloading");
-            net.download(&download, step.transfer(), step.stop())
-                .await?;
-            Ok("Downloaded and checked".to_owned())
-        }
-    })
+    core.tasks()
+        .start(Text::unlisted(format!("Fetch of {file}")), move |step| {
+            let (net, download) = (net.clone(), download.clone());
+            async move {
+                step.stage(Text::unlisted("Downloading"));
+                net.download(&download, step.transfer(), step.stop())
+                    .await?;
+                Ok(Text::unlisted("Downloaded and checked"))
+            }
+        })
 }

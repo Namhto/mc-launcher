@@ -14,6 +14,7 @@ mod log;
 pub mod net;
 pub mod store;
 pub mod task;
+pub mod text;
 mod throttle;
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -29,6 +30,7 @@ use log::LogFile;
 use net::Net;
 use store::DataFolder;
 use task::{Task, TaskState, Tasks};
+use text::say;
 use throttle::{Pass, Throttle};
 
 /// What the launcher says about itself.
@@ -286,7 +288,7 @@ impl Core {
         if text.is_empty() {
             return Err(Error::new(
                 ErrorCode::InvalidInput,
-                "There is nothing to report.",
+                say("report.empty"),
                 "the UI reported a problem without a text",
             ));
         }

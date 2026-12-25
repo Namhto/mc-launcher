@@ -4,6 +4,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use reqwest::header::{HeaderMap, RETRY_AFTER};
 
+use crate::text::{fill, say};
+
 /// A count of seconds this large is a moment, written in seconds since 1970, and not a wait.
 const A_MOMENT: u64 = 1_000_000_000;
 
@@ -52,12 +54,13 @@ pub(super) fn asked(headers: &HeaderMap, now: SystemTime, limited: bool) -> Opti
 pub(super) fn spoken(wait: Duration) -> String {
     let minutes = wait.as_secs().div_ceil(60);
     let hours = minutes.div_ceil(60);
-    match (minutes, hours) {
-        (0..=1, _) => "a minute".to_owned(),
-        (2..=90, _) => format!("{minutes} minutes"),
-        (_, 2..=48) => format!("{hours} hours"),
-        _ => "a long time".to_owned(),
-    }
+    let words = match (minutes, hours) {
+        (0..=1, _) => say("time.minute"),
+        (2..=90, _) => fill("time.minutes", &[("minutes", &minutes.to_string())]),
+        (_, 2..=48) => fill("time.hours", &[("hours", &hours.to_string())]),
+        _ => say("time.long"),
+    };
+    words.into()
 }
 
 #[cfg(test)]

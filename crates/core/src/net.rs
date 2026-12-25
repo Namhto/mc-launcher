@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
+use crate::text::say;
 use download::{Stopped, Stops};
 use host::{Busy, Host, lock};
 use reqwest::Client;
@@ -142,7 +143,7 @@ impl Net {
             builder.build().map_err(|error| {
                 Error::new(
                     ErrorCode::Network,
-                    "MC Launcher cannot use the network. Close MC Launcher and start it again.",
+                    say("network.unusable"),
                     format!("the HTTP client could not be made: {error}"),
                 )
             })
@@ -234,7 +235,7 @@ impl From<Stopped> for Error {
             Stopped::Failed(error) => error,
             Stopped::Cancelled | Stopped::Halted => Error::new(
                 ErrorCode::Cancelled,
-                "The download was cancelled.",
+                say("download.cancelled"),
                 "cancelled by whoever asked for it",
             ),
         }

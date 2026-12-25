@@ -109,7 +109,7 @@ mod windows {
     /// Shows a message in a window of the system, for when the launcher cannot open its own.
     pub fn show_error(message: &str) {
         let text = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
-        let (message, title) = (text(message), text("MC Launcher"));
+        let (message, title) = (text(message), text(mc_launcher_core::app_info().name));
         // SAFETY: both texts end with a zero and live until the call returns.
         unsafe {
             MessageBoxW(
