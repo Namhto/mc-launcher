@@ -1284,6 +1284,65 @@ async fn cancelling_during_a_pause_ends_at_once_and_removes_the_part_that_came()
 }
 
 #[tokio::test]
+async fn a_download_that_is_cancelled_before_it_begins_removes_what_an_earlier_try_left() {
+    let server = Server::start();
+    let bench = Bench::new(Settings {
+        tries: 1,
+        ..quick()
+    });
+    let content = some_bytes(100_000, 1);
+    server.serve("/file", [Answer::file(content.clone()).cut_after(40_000)]);
+    let file = bench.file(&server, "/file", &content);
+    bench.download(&file).await.unwrap_err();
+    assert_eq!(bench.partials().len(), 1);
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+
+    let error = bench
+        .net
+        .download(&file, &Transfer::new(), &cancel)
+        .await
+        .unwrap_err();
+
+    assert_eq!(error.code, ErrorCode::Cancelled);
+    assert_eq!(bench.partials(), [] as [&str; 0]);
+    assert_eq!(server.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn a_download_that_is_cancelled_while_another_one_writes_its_file_leaves_that_file_alone() {
+    let server = Server::start();
+    let bench = Bench::new(quick());
+    let content = some_bytes(100_000, 1);
+    server.serve("/file", [Answer::file(content.clone()).stall_after(40_000)]);
+    let file = bench.file(&server, "/file", &content);
+    let first = {
+        let (net, file) = (bench.net.clone(), file.clone());
+        tokio::spawn(async move {
+            net.download(&file, &Transfer::new(), &CancellationToken::new())
+                .await
+        })
+    };
+    let partial = bench.partial(&file);
+    until("the first one has written", || {
+        fs::metadata(&partial).is_ok_and(|part| part.len() == 40_000)
+    })
+    .await;
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+
+    let error = bench
+        .net
+        .download(&file, &Transfer::new(), &cancel)
+        .await
+        .unwrap_err();
+
+    assert_eq!(error.code, ErrorCode::Cancelled);
+    assert_eq!(fs::metadata(&partial).unwrap().len(), 40_000);
+    first.abort();
+}
+
+#[tokio::test]
 async fn a_download_that_is_cancelled_before_it_begins_asks_nobody() {
     let server = Server::start();
     let bench = Bench::new(quick());

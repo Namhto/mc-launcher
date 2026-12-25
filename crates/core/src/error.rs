@@ -19,13 +19,15 @@ pub enum ErrorCode {
     NewerFile,
     /// A server could not be reached, kept failing, or asks to wait. Trying again later can help.
     Network,
-    /// A server answered that it will not give the file, for example because it is gone. Trying
-    /// again does not help.
+    /// A server answered that it will not give the file, for example because it is gone. A second
+    /// try helps only when the file has come back there.
     Unavailable,
     /// What a server sent is not the file its service described, so it was not kept.
     WrongContent,
     /// Whoever asked for the work stopped it.
     Cancelled,
+    /// The launcher itself made a mistake. The log says which.
+    Internal,
 }
 
 /// Why something did not work.
@@ -47,6 +49,14 @@ impl Error {
             message: message.into(),
             detail: detail.into(),
         }
+    }
+
+    /// The same error with one more sentence for the player. Long work says with it what state
+    /// things are in after the failure: "Nothing was changed, the old Jade is still in place."
+    pub fn with_state(mut self, sentence: &str) -> Self {
+        self.message.push(' ');
+        self.message.push_str(sentence);
+        self
     }
 }
 
@@ -75,6 +85,15 @@ mod tests {
             serde_json::to_value(error()).unwrap(),
             serde_json::json!({ "code": "invalidInput", "message": "Type a name." })
         );
+    }
+
+    #[test]
+    fn a_sentence_on_the_state_of_things_follows_the_message() {
+        let error = error().with_state("Nothing was changed.");
+
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+        assert_eq!(error.message, "Type a name. Nothing was changed.");
+        assert_eq!(error.detail, "name was \"\"");
     }
 
     #[test]

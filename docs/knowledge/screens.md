@@ -32,7 +32,7 @@ The mockups are on a design canvas, one artboard per screen: [Minecraft launcher
 | Settings | Language, theme, what happens when a game starts, memory, window size, storage. | Java runtimes, default Java options, backups and history, game settings kept in step, the data folder, safety switches and Always show more options, all under More options. |
 | First-run import | Everything that can come over, already ticked. | The choice per instance, and Look in another folder. |
 | Help after a crash | The likely cause in one sentence and one action. | Going back, Find the broken mod, the file check and memory under More options. The log lines and the crash report sit beside it. |
-| Task tray | What is running, with progress and Cancel. What failed, with Retry. | Finished tasks further down the same list. |
+| Task tray | What is running, with progress and Cancel. What failed, with Retry. The button that opens it is in the sidebar only while there is a task to show. | Finished tasks further down the same list. |
 | Instance from a modpack | The player's own changes first, then the mods of the pack. One banner when the pack has an update. | Update the modpack and Detach from the modpack in More. |
 | Update a modpack | Five lines that say what changes and what is kept, and one button. | The pack version and the choice per changed settings file under More options. |
 | World details | Name, game mode, difficulty, cheats, seed, data packs, backups. | Upgrade, copy, export, show in folder and delete in More. |

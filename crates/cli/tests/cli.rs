@@ -2,9 +2,10 @@
 
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{BufRead, BufReader, ErrorKind};
+use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use mc_launcher_test_server::{Answer, Server};
@@ -47,6 +48,23 @@ fn anything_else_prints_the_usage_and_fails() {
             "file",
         ],
         &["folder", "fetch", "https://example.org/file", "5", "00"],
+        &[
+            "folder",
+            "task",
+            "fetch",
+            "https://example.org/file",
+            "five",
+            "00",
+            "file",
+        ],
+        &[
+            "folder",
+            "task",
+            "https://example.org/file",
+            "5",
+            "00",
+            "file",
+        ],
     ] {
         let output = run(args);
 
@@ -350,22 +368,249 @@ fn a_fetched_file_cannot_leave_the_data_folder() {
     let data = folder.path().join("data");
     let outside = folder.path().join("outside.txt");
 
+    let (address, sha1) = ("http://127.0.0.1:9/file", sha1_of(b"12345"));
     for file in ["../outside.txt", outside.to_str().unwrap(), ""] {
-        let output = run(&[
-            data.to_str().unwrap(),
-            "fetch",
-            "http://127.0.0.1:9/file",
-            "5",
-            &sha1_of(b"12345"),
-            file,
-        ]);
+        // As a download by itself and as a task. Either way the refusal is the answer of a
+        // command, so the log gets its detail and no task is started.
+        for command in [&["fetch"][..], &["task", "fetch"]] {
+            let mut args = vec![data.to_str().unwrap()];
+            args.extend_from_slice(command);
+            args.extend_from_slice(&[address, "5", &sha1, file]);
+            let output = run(&args);
 
-        assert_eq!(output.status.code(), Some(1), "{file:?}");
-        assert_eq!(
-            json_lines(&output)[1]["error"]["code"],
-            "invalidInput",
-            "{file:?}"
-        );
+            assert_eq!(output.status.code(), Some(1), "{command:?} {file:?}");
+            let lines = json_lines(&output);
+            assert_eq!(lines.len(), 2, "{command:?} {file:?}: {lines:?}");
+            let logged = lines[0]["event"]["data"]["text"].as_str().unwrap();
+            assert!(
+                logged.contains("is not a path below the data folder"),
+                "{logged}"
+            );
+            assert_eq!(lines[1]["error"]["code"], "invalidInput");
+        }
     }
     assert!(!outside.exists());
+}
+
+#[test]
+fn g0_4_a_task_shows_progress_and_can_be_cancelled() {
+    let temporary = tempfile::tempdir().unwrap();
+    let folder = temporary.path().join("data");
+    let data = folder.to_str().unwrap();
+    let unfinished = folder.join("cache/downloads");
+    let server = Server::start();
+    let content: Vec<u8> = (0..200_000_u32)
+        .map(|place| (place % 239) as u8 ^ (place / 239) as u8)
+        .collect();
+    let (size, sha1) = (content.len().to_string(), sha1_of(&content));
+    let task_of = |line: &serde_json::Value| {
+        (line["event"]["type"] == "task").then(|| line["event"]["data"].clone())
+    };
+
+    // A task that runs to its end says how far it is on the way, and what came of it.
+    server.serve("/whole", [Answer::file(content.clone())]);
+    let url = server.url("/whole");
+    let output = run(&[
+        data,
+        "task",
+        "fetch",
+        &url,
+        &size,
+        &sha1,
+        "shared/libraries/whole.jar",
+    ]);
+
+    assert_eq!(output.status.code(), Some(0));
+    let lines = json_lines(&output);
+    let states: Vec<_> = lines.iter().filter_map(task_of).collect();
+    assert_eq!(states[0]["title"], "Fetch of shared/libraries/whole.jar");
+    assert_eq!(states[0]["state"]["type"], "running");
+    assert_eq!(states[0]["percent"], json!(null));
+    assert_eq!(states[1]["stage"], "Downloading");
+    let percents: Vec<u64> = states
+        .iter()
+        .filter_map(|task| task["percent"].as_u64())
+        .collect();
+    assert!(percents.is_sorted(), "{percents:?}");
+    let last = states.last().unwrap();
+    assert_eq!(last["state"]["type"], "finished");
+    assert_eq!(last["stage"], "Downloaded and checked");
+    assert_eq!(last["percent"], 100);
+    assert_eq!(last["doneBytes"], 200_000);
+    assert_eq!(last["totalBytes"], 200_000);
+    assert_eq!(lines.last().unwrap(), &json!({ "result": last }));
+    assert_eq!(
+        fs::read(folder.join("shared/libraries/whole.jar")).unwrap(),
+        content
+    );
+
+    // A task that is cancelled in the middle leaves no file behind. The server sends the first
+    // 80 000 bytes and then nothing.
+    server.serve("/slow", [Answer::file(content.clone()).stall_after(80_000)]);
+    let url = server.url("/slow");
+    let (mut waiting, printed) = follow(&[
+        data,
+        "task",
+        "fetch",
+        &url,
+        &size,
+        &sha1,
+        "shared/libraries/slow.jar",
+    ]);
+    let next = || printed.recv_timeout(Duration::from_secs(60)).ok();
+
+    let halfway = loop {
+        let line = next().expect("the task gets to 80 000 bytes");
+        if let Some(task) = task_of(&line)
+            && task["doneBytes"] == 80_000
+        {
+            break task;
+        }
+    };
+    assert_eq!(halfway["state"]["type"], "running");
+    assert_eq!(halfway["stage"], "Downloading");
+    assert_eq!(halfway["percent"], 40);
+    assert_eq!(halfway["totalBytes"], 200_000);
+    assert_eq!(names_in(&unfinished), [format!("{sha1}.part")]);
+
+    // A line that says nothing, and one that is not even text, are passed over.
+    let mut input = waiting.stdin.take().unwrap();
+    input.write_all(b"stop\n\xff\xfe\xfd\ncancel\n").unwrap();
+    drop(input);
+    let rest: Vec<_> = std::iter::from_fn(next).collect();
+
+    assert_eq!(waiting.wait().unwrap().code(), Some(1));
+    let states: Vec<_> = rest
+        .iter()
+        .filter_map(task_of)
+        .map(|task| task["state"]["type"].clone())
+        .collect();
+    assert_eq!(states, ["cancelling", "cancelled"]);
+    let last = rest.iter().filter_map(task_of).next_back().unwrap();
+    assert_eq!(last["doneBytes"], json!(null));
+    assert_eq!(last["percent"], json!(null));
+    assert_eq!(rest.last().unwrap()["error"]["code"], "cancelled");
+    assert_eq!(names_in(&unfinished), [] as [&str; 0]);
+    assert_eq!(names_in(&folder.join("shared/libraries")), ["whole.jar"]);
+    assert_eq!(server.requests_for("/slow").len(), 1);
+
+    // A task that fails stays and says what failed, and a second try goes on from what the first
+    // one fetched. The server sends 30 000 of 100 000 bytes, cuts the connection, and answers
+    // the request for the rest with 404.
+    let half = content[..100_000].to_vec();
+    let (size, sha1) = (half.len().to_string(), sha1_of(&half));
+    server.serve(
+        "/gone",
+        [
+            Answer::file(half.clone()).cut_after(30_000),
+            Answer::status(404),
+            Answer::file(half.clone()),
+        ],
+    );
+    let url = server.url("/gone");
+    let (mut waiting, printed) = follow(&[
+        data,
+        "task",
+        "fetch",
+        &url,
+        &size,
+        &sha1,
+        "shared/libraries/gone.jar",
+    ]);
+    let next = || printed.recv_timeout(Duration::from_secs(60)).ok();
+
+    let mut before = Vec::new();
+    let failed = loop {
+        let line = next().expect("the task fails");
+        match task_of(&line) {
+            Some(task) if task["state"]["type"] == "failed" => break task,
+            _ => before.push(line),
+        }
+    };
+    assert_eq!(
+        failed["state"]["error"],
+        json!({ "code": "unavailable", "message":
+            "A file that MC Launcher needs is not available from the download server." })
+    );
+    assert_eq!(failed["stage"], "Downloading");
+    assert_eq!(failed["percent"], 30);
+    assert_eq!(failed["doneBytes"], 30_000);
+    // The line of the log before it names the task and holds the detail.
+    let logged = before.last().unwrap()["event"]["data"]["text"]
+        .as_str()
+        .expect("a line of the log comes before the end of the task");
+    assert!(
+        logged.starts_with("Task \"Fetch of shared/libraries/gone.jar\": Unavailable: "),
+        "{logged}"
+    );
+    assert!(logged.contains("404"), "{logged}");
+    assert_eq!(names_in(&unfinished), [format!("{sha1}.part")]);
+
+    // The process waits for its input: a moment later it still runs.
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(waiting.try_wait().unwrap(), None);
+    assert!(printed.try_recv().is_err());
+
+    let mut input = waiting.stdin.take().unwrap();
+    input.write_all(b"retry\n").unwrap();
+    drop(input);
+    let rest: Vec<_> = std::iter::from_fn(next).collect();
+
+    assert_eq!(waiting.wait().unwrap().code(), Some(0));
+    let states: Vec<_> = rest.iter().filter_map(task_of).collect();
+    assert_eq!(states[0]["id"], failed["id"]);
+    assert_eq!(states[0]["state"]["type"], "running");
+    assert_eq!(states[0]["percent"], json!(null));
+    let last = states.last().unwrap();
+    assert_eq!(last["state"]["type"], "finished");
+    assert_eq!(last["doneBytes"], 100_000);
+    assert_eq!(rest.last().unwrap(), &json!({ "result": last }));
+    let asked = server.requests_for("/gone");
+    assert_eq!(asked.len(), 3);
+    assert_eq!(asked[2].header("range"), Some("bytes=30000-"));
+    assert_eq!(
+        fs::read(folder.join("shared/libraries/gone.jar")).unwrap(),
+        half
+    );
+    assert_eq!(names_in(&unfinished), [] as [&str; 0]);
+
+    // A task that fails with nobody there to try it again ends the process with its error.
+    server.serve("/never", [Answer::status(404)]);
+    let url = server.url("/never");
+    let output = run(&[
+        data,
+        "task",
+        "fetch",
+        &url,
+        &size,
+        &sha1,
+        "shared/libraries/never.jar",
+    ]);
+
+    assert_eq!(output.status.code(), Some(1));
+    let lines = json_lines(&output);
+    assert_eq!(lines.last().unwrap()["error"]["code"], "unavailable");
+    assert!(!folder.join("shared/libraries/never.jar").exists());
+}
+
+/// Starts the binary with an input that the test can write to, and gives what it prints line by
+/// line while it runs.
+fn follow(args: &[&str]) -> (Child, mpsc::Receiver<serde_json::Value>) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mc-launcher-cli"))
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the binary starts");
+    let (sender, printed) = mpsc::channel();
+    let output = BufReader::new(child.stdout.take().unwrap());
+    std::thread::spawn(move || {
+        for line in output.lines().map_while(|line| line.ok()) {
+            let line: serde_json::Value = serde_json::from_str(&line).expect("lines are JSON");
+            if sender.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    (child, printed)
 }

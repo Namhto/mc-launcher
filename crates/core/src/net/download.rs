@@ -8,7 +8,7 @@
 use std::fs::{self, File};
 use std::future::Future;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
@@ -153,6 +153,25 @@ struct Job<'a> {
     begun_anew: bool,
 }
 
+/// Removes an unfinished file. When that does not work, the log says so.
+async fn discard(net: &Inner, address: &Address, partial: &Path) {
+    let file = partial.to_owned();
+    let removed = tokio::task::spawn_blocking(move || patiently(|| fs::remove_file(&file)))
+        .await
+        .expect("removing a file does not panic");
+    match removed {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => (net.notes)(
+            LogLevel::Warning,
+            format!(
+                "Download: the unfinished file of {} could not be removed: {error}",
+                address.shown()
+            ),
+        ),
+    }
+}
+
 /// Fetches one file. On `Cancelled` nothing of it is left; after any other end the unfinished
 /// file may stay for the next try.
 pub(super) async fn fetch(
@@ -164,13 +183,25 @@ pub(super) async fn fetch(
     let address =
         Address::parse(&file.url, net.settings.http_to_this_computer).map_err(Stopped::Failed)?;
     let name = format!("{}.part", file.expected.name());
-    let _alone = stops.unless(net.busy.take(&name)).await?;
+    let partial = net.partials.join(&name);
+    let _alone = match stops.unless(net.busy.take(&name)).await {
+        Ok(alone) => alone,
+        // Cancelled before it began. What an earlier try left of the file goes as well, unless
+        // another download is writing it just now: that one decides about it.
+        Err(Stopped::Cancelled) => {
+            if let Some(_alone) = net.busy.try_take(&name) {
+                discard(net, &address, &partial).await;
+            }
+            return Err(Stopped::Cancelled);
+        }
+        Err(stopped) => return Err(stopped),
+    };
     let mut job = Job {
         net,
         file,
         host: net.host(&address.key),
         address,
-        partial: net.partials.join(name),
+        partial,
         transfer,
         stops,
         counted: 0,
@@ -483,18 +514,7 @@ impl Job<'_> {
     async fn forget(&mut self) {
         self.count(0);
         self.one_answer = false;
-        let partial = self.partial.clone();
-        let removed = tokio::task::spawn_blocking(move || patiently(|| fs::remove_file(&partial)))
-            .await
-            .expect("removing a file does not panic");
-        match removed {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => self.note(format!(
-                "the unfinished file of {} could not be removed: {error}",
-                self.address.shown()
-            )),
-        }
+        discard(self.net, &self.address, &self.partial).await;
     }
 
     /// Brings `transfer.done` to where this file has `bytes` on the disk.

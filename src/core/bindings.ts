@@ -12,6 +12,16 @@ export const commands = {
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
 	/** Takes a script error of the UI into the launcher log. */
 	reportProblem: (text: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("report_problem", { text }, options)),
+	/** The long work of the launcher as it is now: what runs, what failed and what has finished. */
+	tasks: (options?: InvokeOptions) => __TAURI_INVOKE<Task[]>("tasks", undefined, options),
+	/** Stops a running task. */
+	cancelTask: (task: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_task", { task }, options),
+	/** Runs a failed task again. */
+	retryTask: (task: number, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("retry_task", { task }, options)),
+	/** Takes a task that has ended out of the list. */
+	dismissTask: (task: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("dismiss_task", { task }, options),
+	/** Takes the finished and the cancelled tasks out of the list. */
+	clearFinishedTasks: (options?: InvokeOptions) => __TAURI_INVOKE<void>("clear_finished_tasks", undefined, options),
 };
 
 /** Events */
@@ -87,21 +97,23 @@ export type ErrorCode =
 /**  A server could not be reached, kept failing, or asks to wait. Trying again later can help. */
 "network" | 
 /**
- *  A server answered that it will not give the file, for example because it is gone. Trying
- *  again does not help.
+ *  A server answered that it will not give the file, for example because it is gone. A second
+ *  try helps only when the file has come back there.
  */
 "unavailable" | 
 /**  What a server sent is not the file its service described, so it was not kept. */
 "wrongContent" | 
 /**  Whoever asked for the work stopped it. */
-"cancelled";
+"cancelled" | 
+/**  The launcher itself made a mistake. The log says which. */
+"internal";
 
-/**  One message from the core. On its way to the UI it is `{ "type": "progress", "data": { ... } }`. */
+/**  One message from the core. On its way to the UI it is `{ "type": "task", "data": { ... } }`. */
 export type Event = 
-/**  A task got further. */
-{ type: "progress"; data: Progress } | 
-/**  A task began or ended. */
-{ type: "state"; data: TaskChange } | 
+/**  A task began, got further or ended. It carries the whole task as it is now. */
+{ type: "task"; data: Task } | 
+/**  Tasks were taken out of the list. These are their numbers. */
+{ type: "tasksGone"; data: number[] } | 
 /**  A line was added to the launcher log. */
 { type: "log"; data: LogLine };
 
@@ -112,22 +124,30 @@ export type LogLine = {
 	text: string,
 };
 
-/**  How far a task is. What is not known yet is `None`. */
-export type Progress = {
-	task: number,
-	/**  What the task is doing now, for the player. */
+/**  One piece of long work, as the UI shows it. */
+export type Task = {
+	id: number,
+	/**  What the task is for, for the player: "Snapshot testing: getting the game". */
+	title: string,
+	state: TaskState,
+	/**  What the task is doing now, for the player. Once it has finished: what came of it. */
 	stage: string,
+	/**  What is not known is `None`. */
 	percent?: number | null,
 	doneBytes?: number | null,
 	totalBytes?: number | null,
+	/**  When the task ended, in seconds since 1970. */
+	ended?: number | null,
+	/**
+	 *  The how-manieth ending of a task this one was, counted over all tasks. Two tasks can end
+	 *  in the same second, so this is what says which of them ended last.
+	 */
+	ending?: number | null,
 };
 
-export type TaskChange = {
-	task: number,
-	state: TaskState,
-};
-
-export type TaskState = { type: "running" } | { type: "finished" } | { type: "cancelled" } | { type: "failed"; error: CoreError };
+export type TaskState = { type: "running" } | 
+/**  Cancel was asked for, and the task is tidying up. */
+{ type: "cancelling" } | { type: "finished" } | { type: "cancelled" } | { type: "failed"; error: CoreError };
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {

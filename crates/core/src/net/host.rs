@@ -79,6 +79,20 @@ impl Busy {
         }
     }
 
+    /// The same without a wait: nothing when somebody else writes the file of this name.
+    pub fn try_take(&self, name: &str) -> Option<Alone<'_>> {
+        let one = Arc::clone(lock(&self.names).entry(name.to_owned()).or_default());
+        let name = Name {
+            busy: self,
+            name: name.to_owned(),
+        };
+        let held = one.try_lock_owned().ok()?;
+        Some(Alone {
+            _held: held,
+            _name: name,
+        })
+    }
+
     #[cfg(test)]
     fn names(&self) -> usize {
         lock(&self.names).len()
@@ -206,6 +220,21 @@ mod tests {
 
         drop(first);
         assert!(timeout(SOON, busy.take("a.part")).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_name_is_taken_without_a_wait_only_when_it_is_free() {
+        let busy = Busy::default();
+
+        let first = busy.try_take("a.part").expect("it is free");
+
+        assert!(busy.try_take("a.part").is_none());
+        assert!(busy.try_take("b.part").is_some());
+        assert_eq!(busy.names(), 1);
+
+        drop(first);
+        assert!(busy.try_take("a.part").is_some());
+        assert_eq!(busy.names(), 0);
     }
 
     #[tokio::test]

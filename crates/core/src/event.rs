@@ -3,46 +3,18 @@
 use serde::Serialize;
 use specta::Type;
 
-use crate::error::Error;
+use crate::task::Task;
 
-/// One message from the core. On its way to the UI it is `{ "type": "progress", "data": { ... } }`.
+/// One message from the core. On its way to the UI it is `{ "type": "task", "data": { ... } }`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "type", content = "data", rename_all = "camelCase")]
 pub enum Event {
-    /// A task got further.
-    Progress(Progress),
-    /// A task began or ended.
-    State(TaskChange),
+    /// A task began, got further or ended. It carries the whole task as it is now.
+    Task(Task),
+    /// Tasks were taken out of the list. These are their numbers.
+    TasksGone(Vec<u32>),
     /// A line was added to the launcher log.
     Log(LogLine),
-}
-
-/// How far a task is. What is not known yet is `None`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct Progress {
-    pub task: u32,
-    /// What the task is doing now, for the player.
-    pub stage: String,
-    pub percent: Option<u8>,
-    pub done_bytes: Option<u64>,
-    pub total_bytes: Option<u64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct TaskChange {
-    pub task: u32,
-    pub state: TaskState,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
-#[serde(tag = "type", content = "error", rename_all = "camelCase")]
-pub enum TaskState {
-    Running,
-    Finished,
-    Cancelled,
-    Failed(Error),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]

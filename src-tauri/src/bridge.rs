@@ -7,6 +7,7 @@
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
 use mc_launcher_core::store::DataFolder;
+use mc_launcher_core::task::Task;
 use mc_launcher_core::{AppInfo, Core};
 use serde::Serialize;
 use specta::Type;
@@ -40,9 +41,47 @@ fn report_problem(core: State<'_, Core>, text: String) -> Result<()> {
     core.answer("report_problem", core.report_problem(&text))
 }
 
+/// The long work of the launcher as it is now: what runs, what failed and what has finished.
+#[tauri::command]
+fn tasks(core: State<'_, Core>) -> Vec<Task> {
+    core.tasks().list()
+}
+
+/// Stops a running task.
+#[tauri::command]
+fn cancel_task(core: State<'_, Core>, task: u32) {
+    core.tasks().cancel(task);
+}
+
+/// Runs a failed task again.
+#[tauri::command]
+fn retry_task(core: State<'_, Core>, task: u32) -> Result<()> {
+    core.answer("retry_task", core.tasks().retry(task))
+}
+
+/// Takes a task that has ended out of the list.
+#[tauri::command]
+fn dismiss_task(core: State<'_, Core>, task: u32) {
+    core.tasks().dismiss(task);
+}
+
+/// Takes the finished and the cancelled tasks out of the list.
+#[tauri::command]
+fn clear_finished_tasks(core: State<'_, Core>) {
+    core.tasks().clear_finished();
+}
+
 fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
     tauri_specta::Builder::new()
-        .commands(collect_commands![app_info, report_problem])
+        .commands(collect_commands![
+            app_info,
+            report_problem,
+            tasks,
+            cancel_task,
+            retry_task,
+            dismiss_task,
+            clear_finished_tasks
+        ])
         .events(collect_events![CoreEvent])
         .error_handling(ErrorHandlingMode::Result)
         .typed_error_impl(TYPED_ERROR)
@@ -75,7 +114,8 @@ mod tests {
     use std::sync::mpsc;
 
     use mc_launcher_core::error::{Error, ErrorCode};
-    use mc_launcher_core::event::{LogLevel, Progress, TaskChange, TaskState};
+    use mc_launcher_core::event::LogLevel;
+    use mc_launcher_core::task::TaskState;
     use serde_json::{Value, json};
     use tauri::ipc::{CallbackFn, InvokeBody};
     use tauri::test::{INVOKE_KEY, MockRuntime, mock_builder, mock_context, noop_assets};
@@ -164,34 +204,109 @@ mod tests {
         let (window, events, _folder) = window();
         let core = window.state::<Core>();
 
-        core.send(Event::Progress(Progress {
-            task: 7,
+        let task = Task {
+            id: 7,
+            title: "Getting the game".into(),
+            state: TaskState::Running,
             stage: "Downloading".into(),
             percent: Some(50),
             done_bytes: Some(5_000_000_000),
             total_bytes: None,
-        }));
-        core.send(Event::State(TaskChange {
-            task: 7,
+            ended: None,
+            ending: None,
+        };
+        core.send(Event::Task(task.clone()));
+        core.send(Event::Task(Task {
             state: TaskState::Failed(Error::new(ErrorCode::InvalidInput, "No.", "for the log")),
+            ended: Some(1_798_200_000),
+            ending: Some(3),
+            ..task
         }));
-        core.send(Event::State(TaskChange {
-            task: 8,
-            state: TaskState::Running,
-        }));
+        core.send(Event::TasksGone(vec![7, 8]));
         core.log(LogLevel::Info, "hello");
 
+        let running = json!({
+            "id": 7, "title": "Getting the game", "state": { "type": "running" },
+            "stage": "Downloading", "percent": 50, "doneBytes": 5_000_000_000_u64,
+            "totalBytes": null, "ended": null, "ending": null });
+        let mut failed = running.clone();
+        failed["state"] = json!({
+            "type": "failed", "error": { "code": "invalidInput", "message": "No." } });
+        failed["ended"] = json!(1_798_200_000);
+        failed["ending"] = json!(3);
         assert_eq!(
             events.try_iter().collect::<Vec<_>>(),
             [
-                json!({ "type": "progress", "data": {
-                    "task": 7, "stage": "Downloading", "percent": 50,
-                    "doneBytes": 5_000_000_000_u64, "totalBytes": null } }),
-                json!({ "type": "state", "data": { "task": 7, "state": {
-                    "type": "failed", "error": { "code": "invalidInput", "message": "No." } } } }),
-                json!({ "type": "state", "data": { "task": 8, "state": { "type": "running" } } }),
+                json!({ "type": "task", "data": running }),
+                json!({ "type": "task", "data": failed }),
+                json!({ "type": "tasksGone", "data": [7, 8] }),
                 json!({ "type": "log", "data": { "level": "info", "text": "hello" } }),
             ]
+        );
+    }
+
+    /// Waits until an event of a task fits, and gives that task.
+    fn task_event(events: &mpsc::Receiver<Value>, fits: impl Fn(&Value) -> bool) -> Value {
+        loop {
+            let event = events
+                .recv_timeout(std::time::Duration::from_secs(20))
+                .expect("an event comes");
+            if event["type"] == "task" && fits(&event["data"]) {
+                return event["data"].clone();
+            }
+        }
+    }
+
+    #[test]
+    fn the_ui_sees_the_tasks_and_can_cancel_try_again_and_take_them_out() {
+        let (window, events, _folder) = window();
+        let core = window.state::<Core>();
+        assert_eq!(call(&window, "tasks", json!({})), Ok(json!([])));
+
+        // A task that fails the first time, and then runs until it is stopped.
+        let tries = std::sync::atomic::AtomicU32::new(0);
+        let id = core
+            .tasks()
+            .start("Backup of Oakridge", move |step| {
+                let first = tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0;
+                async move {
+                    if first {
+                        return Err(Error::new(
+                            ErrorCode::Storage,
+                            "The disk is full.",
+                            "a test",
+                        ));
+                    }
+                    step.stage("Copying");
+                    step.stop().cancelled().await;
+                    Err(Error::new(ErrorCode::Cancelled, "Cancelled.", "a test"))
+                }
+            })
+            .expect("the task starts");
+        let failed = task_event(&events, |task| task["state"]["type"] == "failed");
+        assert_eq!(failed["state"]["error"]["message"], "The disk is full.");
+        assert_eq!(call(&window, "tasks", json!({})), Ok(json!([failed])));
+
+        assert_eq!(
+            call(&window, "retry_task", json!({ "task": id })),
+            Ok(Value::Null)
+        );
+        task_event(&events, |task| task["stage"] == "Copying");
+        assert_eq!(
+            call(&window, "cancel_task", json!({ "task": id })),
+            Ok(Value::Null)
+        );
+        let cancelled = task_event(&events, |task| task["state"]["type"] == "cancelled");
+        assert_eq!(call(&window, "tasks", json!({})), Ok(json!([cancelled])));
+
+        assert_eq!(
+            call(&window, "clear_finished_tasks", json!({})),
+            Ok(Value::Null)
+        );
+        assert_eq!(call(&window, "tasks", json!({})), Ok(json!([])));
+        assert_eq!(
+            call(&window, "dismiss_task", json!({ "task": id })),
+            Ok(Value::Null)
         );
     }
 
