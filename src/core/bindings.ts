@@ -97,8 +97,8 @@ export type ErrorCode =
 /**  A server could not be reached, kept failing, or asks to wait. Trying again later can help. */
 "network" | 
 /**
- *  A server answered that it will not give the file, for example because it is gone. Trying
- *  again does not help.
+ *  A server answered that it will not give the file, for example because it is gone. A second
+ *  try helps only when the file has come back there.
  */
 "unavailable" | 
 /**  What a server sent is not the file its service described, so it was not kept. */
@@ -138,6 +138,11 @@ export type Task = {
 	totalBytes?: number | null,
 	/**  When the task ended, in seconds since 1970. */
 	ended?: number | null,
+	/**
+	 *  The how-manieth ending of a task this one was, counted over all tasks. Two tasks can end
+	 *  in the same second, so this is what says which of them ended last.
+	 */
+	ending?: number | null,
 };
 
 export type TaskState = { type: "running" } | 

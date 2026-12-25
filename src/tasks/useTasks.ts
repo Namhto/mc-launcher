@@ -36,7 +36,9 @@ export function useTasks(): Task[] {
         const known = told ?? new Set<number>();
         told = null;
         if (!active) return;
-        setTasks((now) => list.filter((task) => !known.has(task.id)).reduce(withTask, now));
+        setTasks((now) =>
+          list.filter((task) => !known.has(task.id)).reduce(withTask, now),
+        );
       });
 
     return () => {

@@ -28,7 +28,8 @@ const USAGE: &str = "usage: mc-launcher-cli info
        mc-launcher-cli <data folder> task fetch <address> <size> <sha1> <file>
                                                 the same as a task; on its input, a line \"cancel\"
                                                 stops it and a line \"retry\" runs it again after
-                                                it has failed";
+                                                it has failed; a failed task waits for that line
+                                                until the input ends";
 
 fn main() -> ExitCode {
     // `args_os`, because `args` panics on an argument that is not valid Unicode.

@@ -54,8 +54,8 @@
   background: var(--accent);
 }
 
-/* No number yet: a part of the bar moves along it. Where movement is not wanted, the whole bar
-   is filled in the dim accent instead. */
+/* No number yet: a part of the bar moves along it. Where movement is not wanted, the bar is
+   dashed over its whole length instead, so that it reads neither as empty nor as done. */
 .task-bar-unknown > span {
   width: 30%;
   border-radius: 3px;
@@ -75,7 +75,11 @@
 @media (prefers-reduced-motion: reduce) {
   .task-bar-unknown > span {
     width: 100%;
-    background: var(--accent-dim);
+    background: repeating-linear-gradient(
+      90deg,
+      var(--accent-dim) 0 8px,
+      transparent 8px 16px
+    );
     animation: none;
   }
 }
@@ -236,7 +240,8 @@
   outline-offset: 2px;
 }
 
-/* The tray itself takes the keyboard when the button it was on has gone. */
+/* A row or the tray itself takes the keyboard when the button it was on has gone. */
+.task-row:focus-visible,
 .task-tray:focus-visible {
   outline: 2px solid var(--accent-hover);
   outline-offset: -2px;

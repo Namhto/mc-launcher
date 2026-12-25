@@ -19,8 +19,8 @@ pub enum ErrorCode {
     NewerFile,
     /// A server could not be reached, kept failing, or asks to wait. Trying again later can help.
     Network,
-    /// A server answered that it will not give the file, for example because it is gone. Trying
-    /// again does not help.
+    /// A server answered that it will not give the file, for example because it is gone. A second
+    /// try helps only when the file has come back there.
     Unavailable,
     /// What a server sent is not the file its service described, so it was not kept.
     WrongContent,
@@ -50,9 +50,7 @@ impl Error {
             detail: detail.into(),
         }
     }
-}
 
-impl Error {
     /// The same error with one more sentence for the player. Long work says with it what state
     /// things are in after the failure: "Nothing was changed, the old Jade is still in place."
     pub fn with_state(mut self, sentence: &str) -> Self {

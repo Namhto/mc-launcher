@@ -548,6 +548,11 @@ fn g0_4_a_task_shows_progress_and_can_be_cancelled() {
     assert!(logged.contains("404"), "{logged}");
     assert_eq!(names_in(&unfinished), [format!("{sha1}.part")]);
 
+    // The process waits for its input: a moment later it still runs.
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(waiting.try_wait().unwrap(), None);
+    assert!(printed.try_recv().is_err());
+
     let mut input = waiting.stdin.take().unwrap();
     input.write_all(b"retry\n").unwrap();
     drop(input);

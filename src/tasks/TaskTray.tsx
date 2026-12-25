@@ -1,4 +1,10 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { commands, type Task } from "../core/bindings";
 import { clock, count, progress } from "./format";
 import "./tasks.css";
@@ -6,13 +12,15 @@ import { useTasks } from "./useTasks";
 
 type Kind = Task["state"]["type"];
 
-const isGoing = (task: Task) => task.state.type === "running" || task.state.type === "cancelling";
+const isGoing = (task: Task) =>
+  task.state.type === "running" || task.state.type === "cancelling";
 const hasFailed = (task: Task) => task.state.type === "failed";
-const isOver = (task: Task) => task.state.type === "finished" || task.state.type === "cancelled";
+const isOver = (task: Task) =>
+  task.state.type === "finished" || task.state.type === "cancelled";
 
-/** The task that ended last comes first. */
+/** The task that ended last comes first. The core numbers the endings as they come. */
 const newestFirst = (one: Task, other: Task) =>
-  (other.ended ?? 0) - (one.ended ?? 0) || other.id - one.id;
+  (other.ending ?? 0) - (one.ending ?? 0);
 
 /**
  * Whether a second try can end differently from the first. A task that was refused for what it
@@ -94,14 +102,18 @@ function wordsOf(task: Task): { aside: string; line: string } {
     case "finished":
       return { aside: ended, line: task.stage };
     case "cancelled":
-      return { aside: ended, line: "Cancelled by you. No file was left behind." };
+      return {
+        aside: ended,
+        line: "Cancelled by you. No file was left behind.",
+      };
   }
 }
 
 function Row({ task }: { task: Task }) {
   const { aside, line } = wordsOf(task);
   return (
-    <li className="task-row" data-task={task.id}>
+    // A row can take the keyboard, though Tab does not stop at it: see `TaskTray`.
+    <li className="task-row" data-task={task.id} tabIndex={-1}>
       <Drawing kind={task.state.type} />
       <span className="task-words">
         <span className="task-head">
@@ -109,7 +121,9 @@ function Row({ task }: { task: Task }) {
           {aside && <span className="task-aside">{aside}</span>}
         </span>
         {line && <span className="task-line">{line}</span>}
-        {isGoing(task) && <Bar name={task.title} percent={task.percent ?? null} />}
+        {isGoing(task) && (
+          <Bar name={task.title} percent={task.percent ?? null} />
+        )}
       </span>
       {isGoing(task) && (
         <button
@@ -151,11 +165,23 @@ function Row({ task }: { task: Task }) {
   );
 }
 
-function Group({ name, tasks, needsYou }: { name: string; tasks: Task[]; needsYou?: boolean }) {
+function Group({
+  name,
+  tasks,
+  needsYou,
+}: {
+  name: string;
+  tasks: Task[];
+  needsYou?: boolean;
+}) {
   if (tasks.length === 0) return null;
   return (
     <>
-      <h2 className={needsYou ? "task-group task-group-needs-you" : "task-group"}>{name}</h2>
+      <h2
+        className={needsYou ? "task-group task-group-needs-you" : "task-group"}
+      >
+        {name}
+      </h2>
       <ul className="task-list">
         {tasks.map((task) => (
           <Row key={task.id} task={task} />
@@ -163,6 +189,24 @@ function Group({ name, tasks, needsYou }: { name: string; tasks: Task[]; needsYo
       </ul>
     </>
   );
+}
+
+/** Where in the tray the keyboard is: on which element, and to which rows it goes from there. */
+interface Held {
+  element: Element;
+  rows: string[];
+}
+
+/** The tasks whose rows take the keyboard when `element` goes: its own, the next, the one before. */
+function rowsAround(tray: HTMLElement, element: Element): string[] {
+  const all = [...tray.querySelectorAll<HTMLElement>("[data-task]")];
+  const at = all.findIndex((row) => row.contains(element));
+  if (at < 0) return [];
+  const near = [
+    ...all.slice(at, at + 2),
+    ...all.slice(Math.max(at - 1, 0), at),
+  ];
+  return near.flatMap((row) => row.dataset.task ?? []);
 }
 
 /**
@@ -174,8 +218,7 @@ export function TaskTray() {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const tray = useRef<HTMLElement>(null);
-  // Where in the tray the keyboard is: on which element, and in the row of which task.
-  const held = useRef<{ element: Element; task: string | null } | null>(null);
+  const held = useRef<Held | null>(null);
 
   // With the last task the tray goes, and it stays closed when the next task comes.
   if (open && tasks.length === 0) setOpen(false);
@@ -184,7 +227,8 @@ export function TaskTray() {
     if (!open) return;
     const onPress = (event: PointerEvent) => {
       const where = event.target as Node;
-      if (!tray.current?.contains(where) && !button.current?.contains(where)) setOpen(false);
+      if (!tray.current?.contains(where) && !button.current?.contains(where))
+        setOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -193,9 +237,8 @@ export function TaskTray() {
     };
     const onFocus = (event: FocusEvent) => {
       const where = event.target as Element;
-      const row = where.closest<HTMLElement>("[data-task]");
       held.current = tray.current?.contains(where)
-        ? { element: where, task: row?.dataset.task ?? null }
+        ? { element: where, rows: rowsAround(tray.current, where) }
         : null;
     };
     document.addEventListener("pointerdown", onPress);
@@ -210,15 +253,24 @@ export function TaskTray() {
   }, [open]);
 
   // A button goes away with what it was for: Retry when the task runs again, Cancel when it has
-  // ended, Dismiss with its row. The keyboard then stays in the tray: on the first button of the
-  // same task where it has one, and on the tray itself otherwise.
+  // ended, Dismiss with its row. The keyboard then stays where it was in the tray: on the row of
+  // the same task, or on the row that came after it, or on the one before. It goes to the row and
+  // not to a button in it, so that a key held down cannot press what has just appeared there.
+  // Only when no such row is left does it go to the tray itself.
   useLayoutEffect(() => {
     const was = held.current;
-    if (!was || was.element.isConnected || !tray.current) return;
-    const row = was.task === null ? null : tray.current.querySelector(`[data-task="${was.task}"]`);
-    const next = row?.querySelector("button") ?? tray.current;
+    const all = tray.current;
+    if (!was || !all) return;
+    if (was.element.isConnected) {
+      was.rows = rowsAround(all, was.element);
+      return;
+    }
+    const rows = was.rows.map((task) =>
+      all.querySelector<HTMLElement>(`[data-task="${task}"]`),
+    );
+    const next = rows.find((row) => row !== null) ?? all;
     next.focus();
-    held.current = { element: next, task: row ? was.task : null };
+    held.current = { element: next, rows: rowsAround(all, next) };
   });
 
   if (tasks.length === 0) return null;
@@ -229,7 +281,10 @@ export function TaskTray() {
   // The share of all running work that is done. A task that has no number yet counts as not
   // begun; when none has one, the bar shows only that work goes on.
   const overall = going.some((task) => task.percent != null)
-    ? Math.floor(going.reduce((sum, task) => sum + (task.percent ?? 0), 0) / going.length)
+    ? Math.floor(
+        going.reduce((sum, task) => sum + (task.percent ?? 0), 0) /
+          going.length,
+      )
     : null;
 
   return (
@@ -243,13 +298,23 @@ export function TaskTray() {
         onClick={() => setOpen(!open)}
       >
         <span className="task-tray-counts">
-          <span>{going.length === 0 ? "Tasks" : `${count(going.length)} running`}</span>{" "}
-          {failed.length > 0 && <span className="task-tray-failed">{failed.length} failed</span>}
+          <span>
+            {going.length === 0 ? "Tasks" : `${count(going.length)} running`}
+          </span>{" "}
+          {failed.length > 0 && (
+            <span className="task-tray-failed">{failed.length} failed</span>
+          )}
         </span>
         {going.length > 0 && <Bar name="All running tasks" percent={overall} />}
       </button>
       {open && (
-        <section ref={tray} id="task-tray" aria-label="Tasks" tabIndex={-1} className="task-tray">
+        <section
+          ref={tray}
+          id="task-tray"
+          aria-label="Tasks"
+          tabIndex={-1}
+          className="task-tray"
+        >
           <Group name="Running" tasks={going} />
           <Group name="Needs you" tasks={failed} needsYou />
           <Group name="Finished" tasks={over} />

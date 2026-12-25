@@ -213,11 +213,13 @@ mod tests {
             done_bytes: Some(5_000_000_000),
             total_bytes: None,
             ended: None,
+            ending: None,
         };
         core.send(Event::Task(task.clone()));
         core.send(Event::Task(Task {
             state: TaskState::Failed(Error::new(ErrorCode::InvalidInput, "No.", "for the log")),
             ended: Some(1_798_200_000),
+            ending: Some(3),
             ..task
         }));
         core.send(Event::TasksGone(vec![7, 8]));
@@ -226,11 +228,12 @@ mod tests {
         let running = json!({
             "id": 7, "title": "Getting the game", "state": { "type": "running" },
             "stage": "Downloading", "percent": 50, "doneBytes": 5_000_000_000_u64,
-            "totalBytes": null, "ended": null });
+            "totalBytes": null, "ended": null, "ending": null });
         let mut failed = running.clone();
         failed["state"] = json!({
             "type": "failed", "error": { "code": "invalidInput", "message": "No." } });
         failed["ended"] = json!(1_798_200_000);
+        failed["ending"] = json!(3);
         assert_eq!(
             events.try_iter().collect::<Vec<_>>(),
             [

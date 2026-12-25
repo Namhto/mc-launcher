@@ -24,20 +24,34 @@ test("a part and its whole are written in the unit of the whole", () => {
 });
 
 test("the progress of a task says as much as is known", () => {
-  const task: Task = { id: 1, title: "A task", state: { type: "running" }, stage: "" };
+  const task: Task = {
+    id: 1,
+    title: "A task",
+    state: { type: "running" },
+    stage: "",
+  };
 
   expect(progress(task)).toBe("");
   expect(progress({ ...task, percent: 62 })).toBe("62%");
-  expect(progress({ ...task, percent: 62, doneBytes: 148 * MB, totalBytes: 239 * MB })).toBe(
-    "62% · 148 of 239 MB",
+  expect(
+    progress({
+      ...task,
+      percent: 62,
+      doneBytes: 148 * MB,
+      totalBytes: 239 * MB,
+    }),
+  ).toBe("62% · 148 of 239 MB");
+  expect(
+    progress({ ...task, percent: null, doneBytes: 3 * MB, totalBytes: null }),
+  ).toBe("3.0 MB");
+  expect(progress({ ...task, percent: 0, doneBytes: 0, totalBytes: 0 })).toBe(
+    "0%",
   );
-  expect(progress({ ...task, percent: null, doneBytes: 3 * MB, totalBytes: null })).toBe("3.0 MB");
-  expect(progress({ ...task, percent: 0, doneBytes: 0, totalBytes: 0 })).toBe("0%");
 });
 
 test("a moment is written as the time of day", () => {
   const inLondon = new Intl.DateTimeFormat("en-GB", {
-    hour: "2-digit",
+    hour: "numeric",
     minute: "2-digit",
     timeZone: "UTC",
   });

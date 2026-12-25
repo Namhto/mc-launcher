@@ -47,6 +47,9 @@ pub struct Task {
     pub total_bytes: Option<u64>,
     /// When the task ended, in seconds since 1970.
     pub ended: Option<u64>,
+    /// The how-manieth ending of a task this one was, counted over all tasks. Two tasks can end
+    /// in the same second, so this is what says which of them ended last.
+    pub ending: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -131,8 +134,6 @@ struct Entry {
     said: Option<u8>,
     /// How often the work was started again.
     r#try: u32,
-    /// The how-manieth ending of a task this one was. The moment in `task` counts seconds only.
-    ending: u64,
 }
 
 impl Entry {
@@ -214,8 +215,8 @@ impl List {
         let stopped = entry.task.state == TaskState::Cancelling;
         // Whatever the work has left running is told to stop.
         entry.stop.cancel();
-        entry.ending = ending;
         entry.task.ended = Some(now());
+        entry.task.ending = Some(ending);
         // The event leaves the detail of an error out, so it is logged here.
         let title = &entry.task.title;
         match result {
@@ -257,7 +258,7 @@ impl List {
             .all
             .iter()
             .filter(|entry| entry.task.state.is_over())
-            .map(|entry| (entry.ending, entry.task.id))
+            .map(|entry| (entry.task.ending.unwrap_or_default(), entry.task.id))
             .collect();
         ended.sort_unstable();
         let too_many = ended.len().saturating_sub(MOST_ENDED);
@@ -341,6 +342,7 @@ impl Tasks {
                 done_bytes: None,
                 total_bytes: None,
                 ended: None,
+                ending: None,
             };
             self.list.out.send(Event::Task(task.clone()));
             entries.all.push(Entry {
@@ -350,7 +352,6 @@ impl Tasks {
                 transfer: Arc::new(Transfer::new()),
                 said: None,
                 r#try: 0,
-                ending: 0,
             });
             entries.last
         };
@@ -443,6 +444,7 @@ impl Tasks {
                 done_bytes: None,
                 total_bytes: None,
                 ended: None,
+                ending: None,
             };
         });
         if again { self.run(id) } else { Ok(()) }

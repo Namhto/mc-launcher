@@ -272,6 +272,58 @@ fn a_download_reports_its_bytes_and_cancel_leaves_no_file_behind() {
 }
 
 #[test]
+fn the_bytes_of_a_task_are_not_read_while_it_is_being_cancelled() {
+    let bench = Bench::new();
+    let server = Server::start();
+    let content = some_bytes(200_000, 1);
+    server.serve(
+        "/game.jar",
+        [Answer::file(content.clone()).stall_after(80_000)],
+    );
+    let file = Download {
+        url: server.url("/game.jar"),
+        target: bench.folder.path().join("files/game.jar"),
+        expected: Expected::sha1(200_000, &sha1_of(&content)).unwrap(),
+    };
+    let net = bench.net.clone();
+
+    let id = bench
+        .tasks
+        .start("Getting the game", move |step| {
+            let (net, file) = (net.clone(), file.clone());
+            async move {
+                let fetched = net.download(&file, step.transfer(), step.stop()).await;
+                // The unfinished file is gone and its bytes are counted back. The work takes a
+                // while longer, in which many ticks come.
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                fetched.map(|()| String::new())
+            }
+        })
+        .unwrap();
+    bench.until("80 000 bytes are there", |task| {
+        task.done_bytes == Some(80_000)
+    });
+    bench.tasks.cancel(id);
+    let events = up_to_the_end(&bench);
+
+    // Nothing was said in between: the numbers going back to nothing are no news for the player.
+    let said: Vec<_> = events
+        .iter()
+        .map(|event| match event {
+            Event::Task(task) => (&task.state, task.done_bytes),
+            other => panic!("only the task has something to say: {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (&TaskState::Cancelling, Some(80_000)),
+            (&TaskState::Cancelled, None)
+        ]
+    );
+}
+
+#[test]
 fn cancel_is_shown_at_once_and_the_task_ends_when_its_work_has() {
     let bench = Bench::new();
     let (may_end, asked) = mpsc::channel::<()>();
@@ -339,7 +391,10 @@ fn a_failed_task_says_what_failed_and_can_be_tried_again() {
     let again = bench.until("it runs again", |task| task.id == id);
 
     assert_eq!(again.state, TaskState::Running);
-    assert_eq!((again.percent, again.ended), (None, None));
+    assert_eq!(
+        (again.percent, again.ended, again.ending),
+        (None, None, None)
+    );
     let last = bench.ended(id);
     assert_eq!(last.state, TaskState::Finished);
     assert_eq!(last.stage, "Downloaded and checked");
@@ -531,6 +586,9 @@ fn a_task_that_ends_late_is_kept_before_the_ones_that_ended_earlier() {
     assert_eq!(list.len(), MOST_ENDED);
     assert_eq!(list[0].id, long);
     assert_eq!(list[0].state, TaskState::Finished);
+    // Every ending has its number, and the one that came last has the highest.
+    assert_eq!(list[0].ending, Some(MOST_ENDED as u64 + 1));
+    assert_eq!(list[1].ending, Some(2));
 }
 
 #[test]
