@@ -48,18 +48,6 @@ pub(super) fn asked(headers: &HeaderMap, now: SystemTime, limited: bool) -> Opti
     None
 }
 
-/// A time to wait, in words for the player.
-pub(super) fn spoken(wait: Duration) -> String {
-    let minutes = wait.as_secs().div_ceil(60);
-    let hours = minutes.div_ceil(60);
-    match (minutes, hours) {
-        (0..=1, _) => "a minute".to_owned(),
-        (2..=90, _) => format!("{minutes} minutes"),
-        (_, 2..=48) => format!("{hours} hours"),
-        _ => "a long time".to_owned(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,32 +150,6 @@ mod tests {
         let headers = headers(&[("retry-after", "Fri, 31 Dec 9999 23:59:59 GMT")]);
 
         assert!(asked(&headers, new_year(), false).unwrap() > S(200_000_000_000));
-    }
-
-    #[test]
-    fn a_wait_is_said_in_minutes_then_in_hours_and_then_not_in_numbers() {
-        let said: Vec<_> = [0, 1, 60, 61, 300, 5400, 5401, 86_400, 172_800, 172_801]
-            .into_iter()
-            .map(|seconds| spoken(S(seconds)))
-            .collect();
-
-        assert_eq!(
-            said,
-            [
-                "a minute",
-                "a minute",
-                "a minute",
-                "2 minutes",
-                "5 minutes",
-                "90 minutes",
-                "2 hours",
-                "24 hours",
-                "48 hours",
-                "a long time"
-            ]
-        );
-        assert_eq!(spoken(S(u64::MAX)), "a long time");
-        assert_eq!(spoken(Duration::MAX), "a long time");
     }
 
     #[test]

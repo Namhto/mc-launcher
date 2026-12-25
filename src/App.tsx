@@ -5,6 +5,7 @@ import { useScreen } from "./shell/route";
 import { ABOUT } from "./shell/screens";
 import "./shell/shell.css";
 import { Sidebar } from "./shell/Sidebar";
+import { say } from "./text/say";
 
 /** The whole window: the sidebar, and beside it the screen that is open. */
 export function App() {
@@ -26,18 +27,17 @@ export function App() {
   return (
     <>
       <Sidebar open={open} current={current} onTrayGone={() => current.current?.focus()} />
-      <main aria-label="MC Launcher">
+      <main aria-label={say("app.name")}>
         <div className="screen-head">
           <h1 ref={heading} tabIndex={-1}>
-            {title}
+            {say(title)}
           </h1>
-          {line && <p>{line}</p>}
+          {line && <p>{say(line)}</p>}
         </div>
         {/* Stands in for what the stories of each screen build. */}
         <p className="not-here-yet">
           <Icon size={26}>{drawing}</Icon>
-          {open === "settings" ? "The rest of this screen" : "This screen"} comes with a later
-          version of MC Launcher.
+          {say(open === "settings" ? "screen.rest-later" : "screen.later")}
         </p>
         {open === "settings" && <Diagnostics />}
       </main>

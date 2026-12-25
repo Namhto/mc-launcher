@@ -95,7 +95,7 @@ impl Bench {
             async move {
                 step.stage("Downloading");
                 net.download(&file, step.transfer(), step.stop()).await?;
-                Ok("Downloaded and checked".to_owned())
+                Ok("Downloaded and checked".into())
             }
         });
         (id.unwrap(), target)
@@ -129,7 +129,7 @@ fn names_in(folder: &Path) -> Vec<String> {
 }
 
 /// Work that goes on until it is stopped, and then says that it was.
-async fn until_stopped(step: Step) -> Result<String> {
+async fn until_stopped(step: Step) -> Result<Text> {
     step.stop().cancelled().await;
     Err(cancelled())
 }
@@ -162,7 +162,7 @@ fn a_task_says_what_it_is_doing_how_far_it_is_and_what_came_of_it() {
             step.percent(40);
             step.stage("Packing");
             step.percent(250);
-            Ok("1.4 GB, kept in the instance".to_owned())
+            Ok("1.4 GB, kept in the instance".into())
         })
         .unwrap();
     let last = bench.ended(id);
@@ -194,7 +194,7 @@ fn every_change_of_a_task_is_an_event_with_the_whole_task_in_order() {
             // Saying the same again is no change.
             step.stage("Copying");
             step.percent(40);
-            Ok("Done".to_owned())
+            Ok("Done".into())
         })
         .unwrap();
     let mut seen = Vec::new();
@@ -213,10 +213,10 @@ fn every_change_of_a_task_is_an_event_with_the_whole_task_in_order() {
     assert_eq!(
         seen,
         [
-            (running.clone(), String::new(), None),
-            (running.clone(), "Copying".to_owned(), None),
-            (running, "Copying".to_owned(), Some(40)),
-            (TaskState::Finished, "Done".to_owned(), Some(100)),
+            (running.clone(), "".into(), None),
+            (running.clone(), "Copying".into(), None),
+            (running, "Copying".into(), Some(40)),
+            (TaskState::Finished, "Done".into(), Some(100)),
         ]
     );
 }
@@ -296,7 +296,7 @@ fn the_bytes_of_a_task_are_not_read_while_it_is_being_cancelled() {
                 // The unfinished file is gone and its bytes are counted back. The work takes a
                 // while longer, in which many ticks come.
                 tokio::time::sleep(Duration::from_millis(100)).await;
-                fetched.map(|()| String::new())
+                fetched.map(|()| Text::default())
             }
         })
         .unwrap();
@@ -523,7 +523,7 @@ fn work_that_gets_done_while_it_is_cancelled_has_finished() {
         .tasks
         .start("Backup", |step| async move {
             step.stop().cancelled().await;
-            Ok("Done after all".to_owned())
+            Ok("Done after all".into())
         })
         .unwrap();
     bench.tasks.cancel(id);
@@ -566,14 +566,14 @@ fn a_task_that_ends_late_is_kept_before_the_ones_that_ended_earlier() {
                     .await
                     .unwrap()
                     .unwrap();
-                Ok("Done".to_owned())
+                Ok("Done".into())
             }
         })
         .unwrap();
     for number in 0..MOST_ENDED {
         let id = bench
             .tasks
-            .start(format!("Quick {number}"), |_| async { Ok(String::new()) })
+            .start(format!("Quick {number}"), |_| async { Ok(Text::default()) })
             .unwrap();
         bench.ended(id);
     }
@@ -614,7 +614,7 @@ fn a_second_try_forgets_the_percent_that_the_first_one_said() {
                     return Err(Error::new(ErrorCode::Storage, "No.", "by a test"));
                 }
                 net.download(&file, step.transfer(), step.stop()).await?;
-                Ok("Done".to_owned())
+                Ok("Done".into())
             }
         })
         .unwrap();
@@ -704,7 +704,7 @@ fn work_that_breaks_down_ends_as_a_failed_task() {
         .start("Backup", |step| async move {
             step.stage("Copying");
             // A place that is not there, as a mistake in the launcher would ask for it.
-            let places: Vec<String> = Vec::new();
+            let places: Vec<Text> = Vec::new();
             Ok(places[step.transfer().total() as usize].clone())
         })
         .unwrap();
@@ -723,9 +723,9 @@ fn work_that_breaks_down_ends_as_a_failed_task() {
 #[test]
 fn work_that_breaks_down_before_it_begins_ends_as_a_failed_task_too() {
     let bench = Bench::new();
-    fn begin(step: Step) -> std::future::Ready<Result<String>> {
+    fn begin(step: Step) -> std::future::Ready<Result<Text>> {
         // A place that is not there, asked for before there is anything to wait for.
-        let places: Vec<String> = Vec::new();
+        let places: Vec<Text> = Vec::new();
         std::future::ready(Ok(places[step.transfer().total() as usize].clone()))
     }
 
@@ -811,7 +811,7 @@ fn the_percent_that_the_work_says_counts_before_the_bytes() {
                     .await
                     .unwrap()
                     .unwrap();
-                Ok("Done".to_owned())
+                Ok("Done".into())
             }
         })
         .unwrap();
@@ -833,7 +833,7 @@ fn only_a_running_task_is_cancelled_and_only_a_failed_one_is_tried_again() {
         .tasks
         .start("Backup", move |_| {
             counted.fetch_add(1, Ordering::SeqCst);
-            async { Ok("Done".to_owned()) }
+            async { Ok("Done".into()) }
         })
         .unwrap();
     let last = bench.ended(finished);
@@ -880,7 +880,7 @@ fn a_task_that_has_ended_can_be_taken_out_of_the_list_and_a_running_one_cannot()
 #[test]
 fn clearing_takes_the_finished_and_the_cancelled_and_leaves_what_runs_or_failed() {
     let bench = Bench::new();
-    let ends = |result: Result<String>| move |_: Step| std::future::ready(result.clone());
+    let ends = |result: Result<Text>| move |_: Step| std::future::ready(result.clone());
 
     let finished = bench.tasks.start("One", ends(Ok("Done".into()))).unwrap();
     let failed = bench
@@ -935,7 +935,7 @@ fn the_list_keeps_the_newest_finished_tasks_and_every_failed_one() {
     for number in 0..MOST_ENDED + 2 {
         bench
             .tasks
-            .start(format!("Task {number}"), |_| async { Ok(String::new()) })
+            .start(format!("Task {number}"), |_| async { Ok(Text::default()) })
             .unwrap();
         wait_until(&|list| list.iter().all(|task| !task.state.is_going()));
     }
@@ -965,7 +965,7 @@ fn tasks_run_side_by_side_and_keep_the_order_they_were_started_in() {
     let second = bench.tasks.start("Two", waits).unwrap();
     let third = bench
         .tasks
-        .start("Three", |_| async { Ok("Done".to_owned()) })
+        .start("Three", |_| async { Ok("Done".into()) })
         .unwrap();
     bench.ended(third);
 
@@ -992,7 +992,7 @@ async fn the_tasks_can_be_dropped_where_async_code_runs() {
     let bench = Bench::new();
     let id = bench
         .tasks
-        .start("Backup", |_| async { Ok(String::new()) })
+        .start("Backup", |_| async { Ok(Text::default()) })
         .unwrap();
     while bench.tasks.list()[0].state.is_going() {
         tokio::time::sleep(Duration::from_millis(2)).await;
@@ -1029,13 +1029,13 @@ fn no_text_of_a_task_holds_a_secret_in_the_list_or_in_an_event() {
     let given = secret.clone();
     let works = bench.tasks.start("Works", move |_| {
         let given = given.clone();
-        async move { Ok(given) }
+        async move { Ok(given.into()) }
     });
     let worked = bench.ended(works.unwrap());
 
     let clean = "access_token=[removed] in ~";
-    assert_eq!(failed.title, format!("Fails {clean}"));
-    assert_eq!(failed.stage, format!("Stage {clean}"));
+    assert_eq!(*failed.title, format!("Fails {clean}"));
+    assert_eq!(*failed.stage, format!("Stage {clean}"));
     let error = Error::new(ErrorCode::Internal, clean, clean);
     assert_eq!(failed.state, TaskState::Failed(error));
     assert_eq!(worked.stage, clean);

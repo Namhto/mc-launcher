@@ -15,7 +15,7 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
-    include: ["src/**/*.test.{ts,tsx}", "e2e/**/*.unit.test.ts"],
+    include: ["src/**/*.test.{ts,tsx}", "tools/**/*.test.js", "e2e/**/*.unit.test.ts"],
     setupFiles: ["src/test-setup.ts"],
     // Vitest gives an empty text for a style sheet, unless it is told not to. A test reads them.
     css: { include: [/\.css\?raw$/] },

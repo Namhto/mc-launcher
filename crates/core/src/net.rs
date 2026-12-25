@@ -10,6 +10,7 @@ mod download;
 mod expected;
 mod host;
 mod retry;
+mod words;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -18,6 +19,7 @@ use std::time::Duration;
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
+use crate::text::say;
 use download::{Stopped, Stops};
 use host::{Busy, Host, lock};
 use reqwest::Client;
@@ -55,7 +57,8 @@ pub struct Settings {
     pub first_pause: Duration,
     pub longest_pause: Duration,
     /// The longest time a server may ask the launcher to wait. When it asks for more, the
-    /// download ends with an error that says so.
+    /// download ends with an error that says so. More than a minute, because the text of that error
+    /// has no form for one.
     pub longest_wait: Duration,
     /// Whether plain http is allowed to an address of this computer written as a number. The
     /// tests switch it on for their server. The launcher itself asks over https only.
@@ -142,7 +145,7 @@ impl Net {
             builder.build().map_err(|error| {
                 Error::new(
                     ErrorCode::Network,
-                    "MC Launcher cannot use the network. Close MC Launcher and start it again.",
+                    say("network.unusable"),
                     format!("the HTTP client could not be made: {error}"),
                 )
             })
@@ -234,7 +237,7 @@ impl From<Stopped> for Error {
             Stopped::Failed(error) => error,
             Stopped::Cancelled | Stopped::Halted => Error::new(
                 ErrorCode::Cancelled,
-                "The download was cancelled.",
+                say("download.cancelled"),
                 "cancelled by whoever asked for it",
             ),
         }

@@ -3,6 +3,8 @@
 use serde::Serialize;
 use specta::Type;
 
+use crate::text::Text;
+
 /// What kind of failure it is. The UI decides by this what to offer, never by the wording.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -36,14 +38,15 @@ pub enum ErrorCode {
 pub struct Error {
     pub code: ErrorCode,
     /// For the player: what is wrong in one sentence, and what to do about it if there is something.
-    pub message: String,
+    #[specta(type = String)]
+    pub message: Text,
     /// What a developer needs to know. It is for the log, and not part of the answer to the UI.
     #[serde(skip)]
     pub detail: String,
 }
 
 impl Error {
-    pub fn new(code: ErrorCode, message: impl Into<String>, detail: impl Into<String>) -> Self {
+    pub fn new(code: ErrorCode, message: impl Into<Text>, detail: impl Into<String>) -> Self {
         Self {
             code,
             message: message.into(),
@@ -53,9 +56,8 @@ impl Error {
 
     /// The same error with one more sentence for the player. Long work says with it what state
     /// things are in after the failure: "Nothing was changed, the old Jade is still in place."
-    pub fn with_state(mut self, sentence: &str) -> Self {
-        self.message.push(' ');
-        self.message.push_str(sentence);
+    pub fn with_state(mut self, sentence: impl Into<Text>) -> Self {
+        self.message = self.message.and(sentence.into());
         self
     }
 }

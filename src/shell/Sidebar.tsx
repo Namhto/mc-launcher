@@ -1,6 +1,7 @@
 import type { MouseEvent, Ref } from "react";
 import { Icon } from "../parts/Icon";
 import { TaskTray } from "../tasks/TaskTray";
+import { say } from "../text/say";
 import { addressOf, type Screen, SCREENS } from "./route";
 import { ABOUT } from "./screens";
 
@@ -41,16 +42,16 @@ export function Sidebar({ open, current, onTrayGone }: Props) {
     onClick: openHere,
   });
   return (
-    <nav aria-label="Main" className="sidebar">
+    <nav aria-label={say("sidebar.name")} className="sidebar">
       <div className="brand">
         <Mark />
-        MC Launcher
+        {say("app.name")}
       </div>
       <div className="sidebar-screens">
         {SCREENS.filter((screen) => screen !== "account").map((screen) => (
           <a key={screen} className="sidebar-screen" {...link(screen)}>
             <Icon size={18}>{ABOUT[screen].drawing}</Icon>
-            {ABOUT[screen].name}
+            {say(ABOUT[screen].name)}
           </a>
         ))}
       </div>
@@ -60,8 +61,8 @@ export function Sidebar({ open, current, onTrayGone }: Props) {
           <Icon size={20}>{ABOUT.account.drawing}</Icon>
         </span>
         <span className="sidebar-account-words">
-          <span className="sidebar-account-name">{ABOUT.account.name}</span>{" "}
-          <span className="sidebar-account-line">Not signed in</span>
+          <span className="sidebar-account-name">{say(ABOUT.account.name)}</span>{" "}
+          <span className="sidebar-account-line">{say("sidebar.not-signed-in")}</span>
         </span>
       </a>
     </nav>

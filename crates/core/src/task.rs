@@ -19,6 +19,7 @@ use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
 use crate::net::{CancellationToken, Transfer};
+use crate::text::{Text, say};
 
 /// How often a running task is looked at for new numbers. The UI gets an event only when they
 /// changed.
@@ -37,10 +38,12 @@ const THREADS: usize = 4;
 pub struct Task {
     pub id: u32,
     /// What the task is for, for the player: "Snapshot testing: getting the game".
-    pub title: String,
+    #[specta(type = String)]
+    pub title: Text,
     pub state: TaskState,
     /// What the task is doing now, for the player. Once it has finished: what came of it.
-    pub stage: String,
+    #[specta(type = String)]
+    pub stage: Text,
     /// What is not known is `None`.
     pub percent: Option<u8>,
     pub done_bytes: Option<u64>,
@@ -88,8 +91,8 @@ pub struct Step {
 
 impl Step {
     /// Says what the task is doing now, in words for the player.
-    pub fn stage(&self, text: impl Into<String>) {
-        let text = self.list.out.clean(&text.into());
+    pub fn stage(&self, text: impl Into<Text>) {
+        let text = self.list.out.clean_text(&text.into());
         self.list.change(self.id, |entry| {
             if entry.hears(self) {
                 entry.task.stage = text;
@@ -122,7 +125,7 @@ impl Step {
     }
 }
 
-type Working = Pin<Box<dyn Future<Output = Result<String>> + Send>>;
+type Working = Pin<Box<dyn Future<Output = Result<Text>> + Send>>;
 type Work = Arc<dyn Fn(Step) -> Working + Send + Sync>;
 
 struct Entry {
@@ -206,7 +209,7 @@ impl List {
     /// cancelled whatever error the work answers with: the player stopped it, so it does not ask
     /// for the player under "Needs you". Without that, every error is a failure, also one that
     /// says "cancelled".
-    fn end(&self, id: u32, result: Result<String>) {
+    fn end(&self, id: u32, result: Result<Text>) {
         let mut entries = self.entries();
         entries.endings += 1;
         let ending = entries.endings;
@@ -224,7 +227,7 @@ impl List {
             Ok(came_of_it) => {
                 entry.read_bytes();
                 entry.task.state = TaskState::Finished;
-                entry.task.stage = self.out.clean(&came_of_it);
+                entry.task.stage = self.out.clean_text(&came_of_it);
                 entry.task.percent = Some(100);
             }
             Err(error) if stopped => {
@@ -236,7 +239,7 @@ impl List {
                 }
                 // A cancelled task shows no numbers: its work has removed what it had begun.
                 entry.task.state = TaskState::Cancelled;
-                entry.task.stage = String::new();
+                entry.task.stage = Text::default();
                 entry.task.percent = None;
                 entry.task.done_bytes = None;
                 entry.task.total_bytes = None;
@@ -312,8 +315,7 @@ impl Tasks {
                 .map_err(|error| {
                     Error::new(
                         ErrorCode::Internal,
-                        "MC Launcher could not start the work. Close MC Launcher and start it \
-                         again.",
+                        say("task.no-runtime"),
                         format!("the runtime for tasks could not be made: {error}"),
                     )
                 })
@@ -324,10 +326,10 @@ impl Tasks {
     /// Starts a piece of long work and gives its number. `work` is called once for every try, and
     /// what it answers with is the line that says what came of the task: "Downloaded and
     /// checked". It reports and is stopped through the `Step` it gets.
-    pub fn start<W, F>(&self, title: impl Into<String>, work: W) -> Result<u32>
+    pub fn start<W, F>(&self, title: impl Into<Text>, work: W) -> Result<u32>
     where
         W: Fn(Step) -> F + Send + Sync + 'static,
-        F: Future<Output = Result<String>> + Send + 'static,
+        F: Future<Output = Result<Text>> + Send + 'static,
     {
         self.runtime()?;
         let work: Work = Arc::new(move |step| Box::pin(work(step)));
@@ -336,9 +338,9 @@ impl Tasks {
             entries.last += 1;
             let task = Task {
                 id: entries.last,
-                title: self.list.out.clean(&title.into()),
+                title: self.list.out.clean_text(&title.into()),
                 state: TaskState::Running,
-                stage: String::new(),
+                stage: Text::default(),
                 percent: None,
                 done_bytes: None,
                 total_bytes: None,
@@ -392,7 +394,7 @@ impl Tasks {
             let result = ended.unwrap_or_else(|panic| {
                 Err(Error::new(
                     ErrorCode::Internal,
-                    "Something went wrong inside MC Launcher. Try again.",
+                    say("task.broken"),
                     format!("the work of the task ended by itself: {panic}"),
                 ))
             });
@@ -440,7 +442,7 @@ impl Tasks {
                 id,
                 title: std::mem::take(&mut entry.task.title),
                 state: TaskState::Running,
-                stage: String::new(),
+                stage: Text::default(),
                 percent: None,
                 done_bytes: None,
                 total_bytes: None,

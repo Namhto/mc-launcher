@@ -5,6 +5,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use reqwest::Url;
 
 use crate::error::{Error, ErrorCode, Result};
+use crate::text::say;
 
 /// The longest address in a log line or in the detail of an error. Addresses come from outside,
 /// and one can be as long as its writer likes.
@@ -29,7 +30,8 @@ pub(super) struct Address {
     pub url: Url,
     /// The server by name and port. The limit on requests at the same time is counted per such key.
     pub key: String,
-    /// The service the server belongs to, when it is one the launcher knows.
+    /// The service the server belongs to, when it is one the launcher knows. A message for the player
+    /// names it, and has a sentence of its own for any other server.
     pub service: Option<&'static str>,
     /// On this computer. Such a request never goes through a proxy.
     pub local: bool,
@@ -41,7 +43,7 @@ impl Address {
         let refused = |shown: &str, reason: &str| {
             Error::new(
                 ErrorCode::InvalidInput,
-                "MC Launcher got a faulty description of a file, so it cannot download it.",
+                say("download.faulty"),
                 format!("{shown:?}: {reason}"),
             )
         };
@@ -88,16 +90,6 @@ impl Address {
     /// query and the fragment, and not longer than a line of the log should be.
     pub fn shown(&self) -> String {
         shown(&self.url)
-    }
-
-    /// Who the file comes from, as a sentence for the player begins with it.
-    pub fn who(&self) -> &'static str {
-        self.service.unwrap_or("The download server")
-    }
-
-    /// Who the file comes from, in the middle of a sentence for the player.
-    pub fn whom(&self) -> &'static str {
-        self.service.unwrap_or("the download server")
     }
 }
 
@@ -464,8 +456,6 @@ mod tests {
             let address = Address::parse(address, false).unwrap();
 
             assert_eq!(address.service, Some(service), "{}", address.shown());
-            assert_eq!(address.who(), service);
-            assert_eq!(address.whom(), service);
         }
         for address in [
             "https://example.org/file",
@@ -477,8 +467,6 @@ mod tests {
             let address = Address::parse(address, false).unwrap();
 
             assert_eq!(address.service, None, "{}", address.shown());
-            assert_eq!(address.who(), "The download server");
-            assert_eq!(address.whom(), "the download server");
         }
     }
 

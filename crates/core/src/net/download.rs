@@ -21,10 +21,11 @@ use tokio_util::sync::CancellationToken;
 use super::address::{self, Address};
 use super::expected::Expected;
 use super::host::Host;
-use super::{Inner, retry};
+use super::{Inner, retry, words};
 use crate::error::{Error, ErrorCode};
 use crate::event::LogLevel;
 use crate::store::patiently;
+use crate::text::say;
 
 /// One file to fetch.
 #[derive(Debug, Clone)]
@@ -550,14 +551,11 @@ impl Job<'_> {
     // in the detail, with the address.
 
     fn gave_up(&self, last: &Again, tries: u32) -> Error {
+        let service = self.address.service;
         let message = match last.trouble {
-            Trouble::Busy => format!("{} is busy. Try again later.", self.address.who()),
-            Trouble::Server => format!("{} has a problem. Try again later.", self.address.who()),
-            Trouble::Connection => format!(
-                "MC Launcher could not get a file from {}. Check your internet connection and \
-                 try again.",
-                self.address.whom()
-            ),
+            Trouble::Busy => words::busy(service),
+            Trouble::Server => words::server_problem(service),
+            Trouble::Connection => words::no_connection(service),
         };
         Error::new(
             ErrorCode::Network,
@@ -573,11 +571,7 @@ impl Job<'_> {
     fn asks_too_long(&self, asked: &str, wait: Duration) -> Error {
         Error::new(
             ErrorCode::Network,
-            format!(
-                "{} is busy and asks to wait {}. Try again later.",
-                self.address.who(),
-                retry::spoken(wait)
-            ),
+            words::busy_for(wait, self.address.service),
             format!(
                 "{}: {asked}, and the server asks to wait {} s",
                 self.address.shown(),
@@ -589,10 +583,7 @@ impl Job<'_> {
     fn unavailable(&self, reason: String) -> Error {
         Error::new(
             ErrorCode::Unavailable,
-            format!(
-                "A file that MC Launcher needs is not available from {}.",
-                self.address.whom()
-            ),
+            words::unavailable(self.address.service),
             format!("{}: {reason}", self.address.shown()),
         )
     }
@@ -600,11 +591,7 @@ impl Job<'_> {
     fn wrong_content(&self, different: String) -> Error {
         Error::new(
             ErrorCode::WrongContent,
-            format!(
-                "A file from {} is not the one MC Launcher expected, so it was not kept. Try \
-                 again later.",
-                self.address.whom()
-            ),
+            words::wrong_content(self.address.service),
             format!("{}: {different}", self.address.shown()),
         )
     }
@@ -612,7 +599,7 @@ impl Job<'_> {
     fn not_saved(&self, path: &std::path::Path, error: io::Error) -> Stopped {
         Stopped::Failed(Error::new(
             ErrorCode::Storage,
-            "MC Launcher could not save a file it downloaded. Check that the disk is not full.",
+            say("download.not-saved"),
             format!("{}: {}: {error}", self.address.shown(), path.display()),
         ))
     }

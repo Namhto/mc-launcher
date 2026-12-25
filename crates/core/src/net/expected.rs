@@ -8,6 +8,7 @@ use sha1::{Digest, Sha1};
 use sha2::Sha512;
 
 use crate::error::{Error, ErrorCode, Result};
+use crate::text::say;
 
 /// The size and the hash of a file, as the metadata of its service gives them. There is always at
 /// least one hash. With two, the file has to match both.
@@ -147,7 +148,7 @@ fn unhex<const N: usize>(text: &str) -> Result<[u8; N]> {
         let shown: String = text.chars().take(2 * N + 8).collect();
         Error::new(
             ErrorCode::InvalidInput,
-            "MC Launcher got a faulty description of a file, so it cannot download it.",
+            say("download.faulty"),
             format!("{shown:?} is not {} hexadecimal digits", 2 * N),
         )
     };

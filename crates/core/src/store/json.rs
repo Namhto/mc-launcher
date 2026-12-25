@@ -12,6 +12,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::error::{Error, ErrorCode, Result};
+use crate::text::fill;
 
 /// The content of one kind of JSON file, without the `schema` number, which `read` and `write`
 /// take care of.
@@ -36,7 +37,7 @@ pub fn read<T: Document>(path: &Path) -> Result<Option<T>> {
         Err(error) => {
             return Err(Error::new(
                 ErrorCode::Storage,
-                format!("MC Launcher cannot read the file {}.", name(path)),
+                fill("file.unreadable", &[("file", &name(path))]),
                 format!("{}: {error}", path.display()),
             ));
         }
@@ -51,10 +52,7 @@ pub fn read<T: Document>(path: &Path) -> Result<Option<T>> {
     if schema > T::SCHEMA {
         return Err(Error::new(
             ErrorCode::NewerFile,
-            format!(
-                "The file {} comes from a newer version of MC Launcher. Update MC Launcher to use it.",
-                name(path)
-            ),
+            fill("file.newer", &[("file", &name(path))]),
             format!(
                 "{}: schema {schema}, known is {}",
                 path.display(),
@@ -87,7 +85,7 @@ pub fn write<T: Document>(path: &Path, content: &T) -> Result<()> {
     let mut bytes = serde_json::to_vec_pretty(&numbered).map_err(|error| {
         Error::new(
             ErrorCode::InvalidInput,
-            format!("MC Launcher could not save the file {}.", name(path)),
+            fill("file.not-written", &[("file", &name(path))]),
             format!("{}: {error}", path.display()),
         )
     })?;
@@ -161,7 +159,7 @@ fn name(path: &Path) -> String {
 fn damaged(path: &Path, reason: impl std::fmt::Display) -> Error {
     Error::new(
         ErrorCode::DamagedFile,
-        format!("The file {} is damaged.", name(path)),
+        fill("file.damaged", &[("file", &name(path))]),
         format!("{}: {reason}", path.display()),
     )
 }
@@ -169,10 +167,7 @@ fn damaged(path: &Path, reason: impl std::fmt::Display) -> Error {
 fn not_saved(path: &Path, reason: impl std::fmt::Display) -> Error {
     Error::new(
         ErrorCode::Storage,
-        format!(
-            "MC Launcher could not save the file {}. Check that the disk is not full.",
-            name(path)
-        ),
+        fill("file.not-saved", &[("file", &name(path))]),
         format!("{}: {reason}", path.display()),
     )
 }

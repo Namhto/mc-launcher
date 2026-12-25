@@ -14,6 +14,7 @@ mod log;
 pub mod net;
 pub mod store;
 pub mod task;
+pub mod text;
 mod throttle;
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -29,6 +30,7 @@ use log::LogFile;
 use net::Net;
 use store::DataFolder;
 use task::{Task, TaskState, Tasks};
+use text::{Text, say};
 use throttle::{Pass, Throttle};
 
 /// What the launcher says about itself.
@@ -110,8 +112,8 @@ impl Outlet {
                 Event::Log(line)
             }
             Event::Task(task) => Event::Task(Task {
-                title: self.clean(&task.title),
-                stage: self.clean(&task.stage),
+                title: self.clean_text(&task.title),
+                stage: self.clean_text(&task.stage),
                 state: match task.state {
                     TaskState::Failed(error) => TaskState::Failed(self.clean_error(error)),
                     state => state,
@@ -128,10 +130,14 @@ impl Outlet {
         self.filter.clean(text)
     }
 
+    pub(crate) fn clean_text(&self, text: &Text) -> Text {
+        text.cleaned(&self.filter)
+    }
+
     pub(crate) fn clean_error(&self, error: Error) -> Error {
         Error {
             code: error.code,
-            message: self.clean(&error.message),
+            message: self.clean_text(&error.message),
             detail: self.clean(&error.detail),
         }
     }
@@ -286,7 +292,7 @@ impl Core {
         if text.is_empty() {
             return Err(Error::new(
                 ErrorCode::InvalidInput,
-                "There is nothing to report.",
+                say("report.empty"),
                 "the UI reported a problem without a text",
             ));
         }
@@ -456,13 +462,13 @@ mod tests {
         let (core, events) = core();
         let task = |text: &str| Task {
             id: 1,
-            title: format!("title {text}"),
+            title: format!("title {text}").into(),
             state: TaskState::Failed(Error::new(
                 ErrorCode::Internal,
                 format!("message {text}"),
                 format!("detail {text}"),
             )),
-            stage: format!("stage {text}"),
+            stage: format!("stage {text}").into(),
             percent: Some(5),
             done_bytes: None,
             total_bytes: None,

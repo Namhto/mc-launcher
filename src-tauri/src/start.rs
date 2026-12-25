@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use mc_launcher_core::error::{Error, ErrorCode, Result};
 use mc_launcher_core::store::DataFolder;
+use mc_launcher_core::text::say;
 
 /// Names another data folder. The end-to-end tests use it to stay away from the player's own.
 pub const DATA_FOLDER_VARIABLE: &str = "MC_LAUNCHER_DATA";
@@ -31,7 +32,7 @@ pub fn data_folder(given: Option<OsString>, identifier: &str) -> Result<PathBuf>
     let local = dirs::data_local_dir().ok_or_else(|| {
         Error::new(
             ErrorCode::Storage,
-            "MC Launcher cannot find the folder for its data. Restart the computer, then try again.",
+            say("start.no-data-folder"),
             "the system names no local data folder for this user",
         )
     })?;
@@ -59,8 +60,7 @@ pub fn start(
                 if began.elapsed() >= patience {
                     return Err(Error::new(
                         error.code,
-                        "MC Launcher is already running, but its window does not open. End it in \
-                         the Task Manager or restart the computer, then try again.",
+                        say("start.window-does-not-open"),
                         error.detail,
                     ));
                 }

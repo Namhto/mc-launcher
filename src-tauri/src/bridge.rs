@@ -124,6 +124,7 @@ mod tests {
     use mc_launcher_core::error::{Error, ErrorCode};
     use mc_launcher_core::event::LogLevel;
     use mc_launcher_core::task::TaskState;
+    use mc_launcher_core::text::Text;
     use serde_json::{Value, json};
     use tauri::ipc::{CallbackFn, InvokeBody};
     use tauri::test::{INVOKE_KEY, MockRuntime, mock_builder, mock_context, noop_assets};
@@ -226,9 +227,9 @@ mod tests {
 
         let task = Task {
             id: 7,
-            title: "Getting the game".into(),
+            title: Text::unlisted("Getting the game"),
             state: TaskState::Running,
-            stage: "Downloading".into(),
+            stage: Text::unlisted("Downloading"),
             percent: Some(50),
             done_bytes: Some(5_000_000_000),
             total_bytes: None,
@@ -237,7 +238,11 @@ mod tests {
         };
         core.send(Event::Task(task.clone()));
         core.send(Event::Task(Task {
-            state: TaskState::Failed(Error::new(ErrorCode::InvalidInput, "No.", "for the log")),
+            state: TaskState::Failed(Error::new(
+                ErrorCode::InvalidInput,
+                Text::unlisted("No."),
+                "for the log",
+            )),
             ended: Some(1_798_200_000),
             ending: Some(3),
             ..task
@@ -287,19 +292,23 @@ mod tests {
         let tries = std::sync::atomic::AtomicU32::new(0);
         let id = core
             .tasks()
-            .start("Backup of Oakridge", move |step| {
+            .start(Text::unlisted("Backup of Oakridge"), move |step| {
                 let first = tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0;
                 async move {
                     if first {
                         return Err(Error::new(
                             ErrorCode::Storage,
-                            "The disk is full.",
+                            Text::unlisted("The disk is full."),
                             "a test",
                         ));
                     }
-                    step.stage("Copying");
+                    step.stage(Text::unlisted("Copying"));
                     step.stop().cancelled().await;
-                    Err(Error::new(ErrorCode::Cancelled, "Cancelled.", "a test"))
+                    Err(Error::new(
+                        ErrorCode::Cancelled,
+                        Text::unlisted("Cancelled."),
+                        "a test",
+                    ))
                 }
             })
             .expect("the task starts");

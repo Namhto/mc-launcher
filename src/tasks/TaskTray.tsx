@@ -2,7 +2,8 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { commands, type Task } from "../core/bindings";
 import { Button } from "../parts/Button";
 import { Icon } from "../parts/Icon";
-import { clock, count, progress } from "./format";
+import { say } from "../text/say";
+import { clock, progress } from "./format";
 import "./tasks.css";
 import { useTasks } from "./useTasks";
 
@@ -78,18 +79,15 @@ function wordsOf(task: Task): { aside: string; line: string } {
   const ended = task.ended == null ? "" : clock(task.ended);
   switch (task.state.type) {
     case "running":
-      return { aside: progress(task), line: task.stage || "Starting" };
+      return { aside: progress(task), line: task.stage || say("task.starting") };
     case "cancelling":
-      return { aside: "", line: "Cancelling" };
+      return { aside: "", line: say("task.cancelling") };
     case "failed":
-      return { aside: `Stopped at ${ended}`, line: task.state.error.message };
+      return { aside: say("task.stopped-at", { time: ended }), line: task.state.error.message };
     case "finished":
       return { aside: ended, line: task.stage };
     case "cancelled":
-      return {
-        aside: ended,
-        line: "Cancelled by you. No file was left behind.",
-      };
+      return { aside: ended, line: say("task.cancelled") };
   }
 }
 
@@ -109,13 +107,13 @@ function Row({ task }: { task: Task }) {
       </span>
       {isGoing(task) && (
         <Button
-          aria-label={`Cancel ${task.title}`}
+          aria-label={say("task.cancel-which", { task: task.title })}
           // Not `disabled`, which would take the focus away from the button just pressed. The
           // core leaves a task alone that is being cancelled already.
           aria-disabled={task.state.type === "cancelling"}
           onClick={() => void commands.cancelTask(task.id)}
         >
-          Cancel
+          {say("task.cancel")}
         </Button>
       )}
       {hasFailed(task) && (
@@ -123,18 +121,18 @@ function Row({ task }: { task: Task }) {
           {canBeRetried(task) && (
             <Button
               primary
-              aria-label={`Retry ${task.title}`}
+              aria-label={say("task.retry-which", { task: task.title })}
               // A try that cannot begin leaves the task as it is, and the core logs why.
               onClick={() => void commands.retryTask(task.id)}
             >
-              Retry
+              {say("task.retry")}
             </Button>
           )}
           <Button
-            aria-label={`Dismiss ${task.title}`}
+            aria-label={say("task.dismiss-which", { task: task.title })}
             onClick={() => void commands.dismissTask(task.id)}
           >
-            Dismiss
+            {say("task.dismiss")}
           </Button>
         </span>
       )}
@@ -283,20 +281,30 @@ export function TaskTray({ onGone }: { onGone?: () => void }) {
         onClick={() => setOpen(!open)}
       >
         <span className="task-tray-counts">
-          <span>{going.length === 0 ? "Tasks" : `${count(going.length)} running`}</span>{" "}
-          {failed.length > 0 && <span className="task-tray-failed">{failed.length} failed</span>}
+          <span>
+            {going.length === 0
+              ? say("tasks.title")
+              : say("tasks.running-count", { count: going.length })}
+          </span>{" "}
+          {failed.length > 0 && (
+            <span className="task-tray-failed">
+              {say("tasks.failed-count", { count: failed.length })}
+            </span>
+          )}
         </span>
-        {going.length > 0 && <Bar name="All running tasks" percent={overall} />}
+        {going.length > 0 && <Bar name={say("tasks.all-running")} percent={overall} />}
       </button>
       {open && (
-        <section ref={tray} id="task-tray" aria-label="Tasks" tabIndex={-1} className="task-tray">
-          <Group name="Running" tasks={going} />
-          <Group name="Needs you" tasks={failed} needsYou />
-          <Group name="Finished" tasks={over} />
+        <section ref={tray} id="task-tray" aria-label={say("tasks.title")} tabIndex={-1} className="task-tray">
+          <Group name={say("tasks.running")} tasks={going} />
+          <Group name={say("tasks.needs-you")} tasks={failed} needsYou />
+          <Group name={say("tasks.finished")} tasks={over} />
           {over.length > 0 && (
             <div className="task-tray-foot">
-              <span>Finished tasks are cleared when the launcher closes.</span>
-              <Button onClick={() => void commands.clearFinishedTasks()}>Clear finished</Button>
+              <span>{say("tasks.clear-line")}</span>
+              <Button onClick={() => void commands.clearFinishedTasks()}>
+                {say("tasks.clear")}
+              </Button>
             </div>
           )}
         </section>
