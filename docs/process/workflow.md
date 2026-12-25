@@ -70,7 +70,7 @@ The reviewers are subagents defined in `.claude/agents/`. They only read and run
 
 How to run them:
 
-- The reviewers run on Fable, whatever model the session itself uses (user decision, 24 Dec 2026): the `model` line in each file of `.claude/agents/` says so. The review is the last look before `main`, so it keeps the strongest model even when the implementation runs on a cheaper one.
+- The reviewers run on Opus, whatever model the session itself uses (user decision, 25 Dec 2026; before that they ran on Fable): the `model` line in each file of `.claude/agents/` says so.
 - Start them after the pull request is open and the check passes. They can run at the same time.
 - Tell a reviewer only the branch name and the story id (or "chore"; for a fix, the branch and the pull request number, since a fix has no card). Do not tell it why the change is right or what to conclude. It reads the card and the code itself.
 - Post each report on the pull request as a comment (`gh pr comment`), verdict first, so the trail stays with the change. The comments are public: take out home paths, scratch folders and anything private before posting.
@@ -146,7 +146,7 @@ A milestone is complete when every one of its stories is in Done. `perl tools/tr
 | Squash merges only, branches deleted on merge, commit text taken from the pull request | The GitHub repository settings (merge commits and rebase merges are switched off) |
 | No commit on `main`, branch names | `.githooks/pre-commit` |
 | No push to `main`, the check before every push | `.githooks/pre-push`, and for `main` also the GitHub ruleset |
-| Format, lint, unit tests, tests come with the code. Packages match the lock files. The scripts in `tools/` pass their own tests (`tools/test.sh`). Also: the scripts and hooks parse, the settings file is valid, every reviewer file has a name, a description and the line `model: fable`, and the documents hold no em dash (the house style of this repository's documents) | `tools/check.sh` |
+| Format, lint, unit tests, tests come with the code. Packages match the lock files. The scripts in `tools/` pass their own tests (`tools/test.sh`). Also: the scripts and hooks parse, the settings file is valid, every reviewer file has a name, a description and the line `model: opus`, and the documents hold no em dash (the house style of this repository's documents) | `tools/check.sh` |
 | The user hears of a size L story before it begins | `start` in `tools/trello-backlog.pl` refuses it until `--user-told` is added, and `status` marks it |
 | The backlog is reviewed before a story is taken | `start` in `tools/trello-backlog.pl` refuses a story until `--backlog-reviewed` is added. That the review was really done rests on whoever adds it. |
 | A session goes on after a finished story | `tools/keep-going.sh`, the Stop hook in `.claude/settings.json`, holds a turn up once when `done` left a note and no story was started since |
