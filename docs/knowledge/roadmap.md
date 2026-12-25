@@ -23,6 +23,7 @@ perl tools/trello-backlog.pl tick E1-2 1 3    ticks acceptance criteria 1 and 3 
 perl tools/trello-backlog.pl review E1-2      moves the card to In review; refused while a criterion is not ticked
 perl tools/trello-backlog.pl done E1-2        moves the card to the top of Done, then moves to Ready the stories that were waiting for it
 perl tools/trello-backlog.pl note E1-2 "text" adds a comment to the card
+perl tools/trello-backlog.pl debt E4 S "title" "goal" "criterion"   adds a ticket for what the architecture review of an epic found
 perl tools/trello-backlog.pl sort             puts the cards of every list in their order
 ```
 
