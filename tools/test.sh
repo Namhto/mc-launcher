@@ -17,15 +17,15 @@ no()  { local name=$1; shift; if "$@"; then ok 1 "$name"; else ok 0 "$name"; fi;
 has() { local name=$1 text=$2; case "$out" in *"$text"*) ok 0 "$name";; *) ok 1 "$name: no \"$text\" in: $out";; esac; }
 
 # ---------------------------------------------------------------- the reviewer file rule
-reviewer() { printf -- '---\nname: x\ndescription: y\n%s\n---\ntext\nmodel: opus\n' "$1" > "$tmp/r.md"; }
-reviewer 'model: fable';                      yes "one fable line passes" reviewer_file_ok "$tmp/r.md"
+reviewer() { printf -- '---\nname: x\ndescription: y\n%s\n---\ntext\nmodel: fable\n' "$1" > "$tmp/r.md"; }
+reviewer 'model: opus';                       yes "one opus line passes" reviewer_file_ok "$tmp/r.md"
 reviewer 'tools: Read';                       no "no model line" reviewer_file_ok "$tmp/r.md"
-reviewer 'model: opus';                       no "another model" reviewer_file_ok "$tmp/r.md"
-for second in 'model: opus' 'model : opus' '"model": opus' 'Model: opus' ' model: opus' 'model: fable'; do
-  reviewer "model: fable
+reviewer 'model: fable';                      no "another model" reviewer_file_ok "$tmp/r.md"
+for second in 'model: fable' 'model : fable' '"model": fable' 'Model: fable' ' model: fable' 'model: opus'; do
+  reviewer "model: opus
 $second";                                     no "second model line '$second'" reviewer_file_ok "$tmp/r.md"
 done
-printf 'model: fable\n' > "$tmp/r.md";        no "no front matter" reviewer_file_ok "$tmp/r.md"
+printf 'model: opus\n' > "$tmp/r.md";         no "no front matter" reviewer_file_ok "$tmp/r.md"
 
 # ---------------------------------------------------------------- when packages are installed again
 mkdir -p "$tmp/p/node_modules"; cd "$tmp/p" || exit 1
