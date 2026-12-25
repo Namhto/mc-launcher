@@ -194,7 +194,8 @@ impl Server {
         requests
     }
 
-    /// The highest number of requests that were being answered at the same moment.
+    /// The highest number of requests that were being answered at the same moment. The time in which an
+    /// answer leaves is not counted, except for one that stalls.
     pub fn most_at_once(&self) -> usize {
         self.shared.most_at_once.load(Ordering::SeqCst)
     }

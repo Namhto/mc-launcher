@@ -20,10 +20,11 @@ At each milestone a server is set up as below in a folder for temporary files, a
 
 The set-up, with nothing installed. Compare each download with the hash that its publisher names:
 
-1. JDK 21, SonarQube Community Build 26.12 and SonarScanner CLI 8.5, each as a ZIP file.
-2. The [community Rust plugin](https://github.com/SonarQubeCommunity/sonar-rust/releases) in `extensions/plugins`. Since 26.11 the free edition reads no Rust without it, and Sonar no longer maintains it.
-3. In `conf/sonar.properties`: `sonar.web.host=127.0.0.1`, `sonar.search.host=127.0.0.1`, `sonar.web.javaAdditionalOpts=-Dh2.bindAddress=127.0.0.1`, `sonar.telemetry.enable=false`, `sonar.updatecenter.activate=false`.
-4. Start it with `java -jar lib/sonar-application-<version>.jar`, change the password of `admin`, and make a token. Stop the server when the script has ended.
+1. `SONAR_USER_HOME` set to a folder inside the temporary one, because the scanner keeps its cache in the home folder otherwise.
+2. JDK 21, SonarQube Community Build 26.12 and SonarScanner CLI 8.5, each as a ZIP file.
+3. The [community Rust plugin](https://github.com/SonarQubeCommunity/sonar-rust/releases) in `extensions/plugins`. Since 26.11 the free edition reads no Rust without it, and Sonar no longer maintains it.
+4. In `conf/sonar.properties`: `sonar.web.host=127.0.0.1`, `sonar.search.host=127.0.0.1`, `sonar.web.javaAdditionalOpts=-Dh2.bindAddress=127.0.0.1`, `sonar.telemetry.enable=false`, `sonar.updatecenter.activate=false`.
+5. Start it with `java -jar lib/sonar-application-<version>.jar`, change the password of `admin`, and make a token. Stop the server when the script has ended.
 
 ## No Wiz
 

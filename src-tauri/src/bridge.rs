@@ -117,7 +117,7 @@ fn cancel_task(core: State<'_, Core>, task: u32) {
 }
 
 /// Runs a failed task again.
-#[tauri::command]
+#[tauri::command(async)]
 fn retry_task(core: State<'_, Core>, task: u32) -> Result<()> {
     core.answer("retry_task", core.tasks().retry(task))
 }
