@@ -11,7 +11,8 @@ This is the rule the user set for the whole interface: "Default options should b
 - Less common controls sit one step deeper, in one of three places, the same on every screen:
   - a closed **More options** section, which says in one line what it holds and shows a **Changed** tag when a value inside differs from its default;
   - a **More** menu, at the end of a tab row or as a "⋯" button on a list row;
-  - a details switch that adds columns to a list.
+  - a details switch that adds columns to a list. It is an entry of the More menu of that list.
+- Nothing is reachable only by a shortcut or a right-click. Each setting and action is at most two steps away from its screen, through controls that can be seen: open the More menu, choose; or open More options, change.
 - Every option stays reachable. One switch in Settings, **Always show more options**, opens every More options section and every details column.
 - Default views show no folder paths, build names, player IDs or hashes. Those sit in details. One exception, decided by the user on 25 Dec 2026: the message at the start that the data folder cannot be used names that folder, because it is hidden and the player has to find it.
 - An empty list shows one sentence that says what the list is for, and one button. There is no tour.
@@ -59,6 +60,7 @@ The mockups are drawn in a dark theme. The accent is violet. The user asked to d
 | Window background | `#1F2128` |
 | Sidebar | `#191B21` |
 | Surface (cards, tables, sections) | `#272A33` |
+| More options section; its hover | `#23262E`, `#2A2D37` |
 | Tile; hover; menus and the current item of the sidebar | `#343846`, `#30343F`, `#2C303A` |
 | Lines and borders; around menus and in dashed frames | `#3A3F4C`; `#4A4F5C` |
 | Text | `#ECEAE4` |
@@ -92,8 +94,9 @@ Build each of these once and use it everywhere.
 - **Primary button.** One per screen: accent background, dark text, 44px high. Other actions are outlined buttons or sit in a More menu. Both are `src/parts/Button.tsx`.
 - **Row for a mod, modpack, resource pack, shader pack or data pack.** The project's own icon (28px), its name, one line of plain words, then status and a switch. The same row in every list. A server shows the icon it sends in its status reply.
 - **Switch.** A real button with `role="switch"` and a label that names what it switches.
-- **More options section.** A closed `details` element with a one-line hint and the Changed tag, as described above.
-- **More menu.** A menu that opens under its button and stays inside the window. Only one menu is open at a time. Destructive entries (Delete, Remove, Detach) come last, after a divider, in the danger colour.
+- **More options section** (`src/parts/MoreOptions.tsx`). A closed `details` element with a one-line hint and the Changed tag, as described above. The part has no way to give it another label. The screen says what the line is and whether a value inside differs from its default; both stay when the section is open.
+- **More menu** (`src/parts/MoreMenu.tsx`). A menu that opens under its button, aligned with the right edge of it, and stays inside the window: where there is no room it opens above the button or towards the right. Its button is outlined, or looks like a tab at the end of a tab row, or is the "⋯" of a list row, which is then called "More for Sodium". Only one menu is open at a time. Destructive entries (Delete, Remove, Detach) come last, after a divider, in the danger colour. Enter, Space or the arrow down opens it at its first entry, the arrow up at its last; the arrows, Home and End move in it; Escape, Tab, a press elsewhere and a chosen entry close it, and the keyboard goes back to the button.
+- **Details switch.** An entry of the More menu of a list that shows or hides its extra columns, named after them: "Show versions and sources", as the mockups have it. It has a tick while the columns are shown, and a screen reader says whether it is on.
 - **Plan lines.** Before a change that touches many files (apply a preset, update a modpack, move up, go back), the screen shows a few lines that say what will happen and one button. The full list sits one step deeper.
 - **Status words.** Up to date, Update available, Installed, Too old, Changed, Needs you. Status is always a word, never colour alone.
 - **Task tray.** Long work runs as a task with progress and Cancel. A failed task stays in the tray with Retry. The tray opens beside the sidebar from the button at its bottom, and closes on a click elsewhere, on Escape and on the button. The button says "2 tasks running" and "1 failed", or "Tasks" when nothing runs, and is not there when the launcher has no task to show; it has the soft accent background of the mockup only while its tray is open. The groups are Running, Needs you and Finished, the last with the task that ended last on top. A task that has no number yet says "Starting" and its bar moves instead of showing a share. Each failed row has its own filled Retry, as the mockup draws it: the rule of one primary button per screen does not count the rows of the tray. Retry is not offered when the task was refused for what it asked (`invalidInput`), since a second try ends the same way; such a row has Dismiss only. When a button goes away with what it was for, the keyboard stays in the tray: on the row of the same task, or else on the row after it, or the one before, and on the tray itself when no such row is left. It goes to the row and not to a button in it, so that a key held down does not press what has just appeared there (Cancel in the place of Retry). Where movement is not wanted, the bar of a task without a number is dashed and stands still. A size is written in KB, MB or GB with 1024 as the step, as Windows does, and is cut off and not rounded ("148 of 239 MB"); a time of day is written in the short form of the language of the computer ("14:20" and "09:05", or "2:20 PM" and "9:05 AM").
