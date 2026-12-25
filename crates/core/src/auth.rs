@@ -4,7 +4,11 @@
 //! It is the authorization code flow with PKCE for a public client. The launcher opens a port on this
 //! computer (`doorway.rs`), sends the browser to Microsoft, and waits there for the code. The code is
 //! worth nothing without the verifier, which never leaves the launcher except to Microsoft.
+//!
+//! When the browser does not find the way back, the player types a short code on another device instead
+//! (`code.rs`). Both ways end with the same tokens in the same place.
 
+mod code;
 mod doorway;
 mod secret;
 
@@ -17,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use specta::Type;
 use tokio::runtime::Runtime;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
 use crate::Outlet;
@@ -26,6 +30,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
 use crate::net::{Net, address};
 use crate::text::{fill, say};
+use code::Standing;
 use doorway::{Arrival, Doorway, word};
 use secret::Secret;
 
@@ -43,6 +48,10 @@ const _: () = assert!(
 
 /// What the launcher may do with the sign-in: ask Xbox Live, and renew it without the player.
 const SCOPE: &str = "XboxLive.signin offline_access";
+
+/// How often in a row Microsoft may give no answer about a code before the sign-in ends. One lost
+/// connection does not cost the player the code.
+const MOST_UNKNOWN: usize = 5;
 
 const fn is_a_client_id(id: &str) -> bool {
     let id = id.as_bytes();
@@ -67,6 +76,12 @@ pub struct Services {
     pub authorize: String,
     /// Where the code is exchanged for the tokens.
     pub token: String,
+    /// Where a code for another device comes from.
+    pub code: String,
+    /// The shortest pause between two questions whether that code was used.
+    pub least_pause: Duration,
+    /// How much longer the pause gets each time Microsoft wants to be asked less often.
+    pub ask_less_by: Duration,
     /// How long the player has in the browser, in whole minutes for the text that says so. It is long
     /// enough to set a new password on the way.
     pub patience: Duration,
@@ -79,6 +94,9 @@ impl Default for Services {
         Self {
             authorize: format!("{TENANT}/authorize"),
             token: format!("{TENANT}/token"),
+            code: format!("{TENANT}/devicecode"),
+            least_pause: Duration::from_secs(1),
+            ask_less_by: Duration::from_secs(5),
             patience: Duration::from_secs(15 * 60),
         }
     }
@@ -94,8 +112,20 @@ pub enum SignIn {
     InBrowser,
     /// The player is done in the browser, and the launcher asks Microsoft for the rest.
     Finishing,
+    /// Microsoft is asked for a code that the player can type on another device.
+    GettingCode,
+    /// The player types the code at the address, on whatever device they like.
+    WithCode { code: String, address: String },
     /// Microsoft knows the player.
     SignedIn,
+}
+
+/// How the player signs in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Way {
+    Browser,
+    /// With a code on another device.
+    Code,
 }
 
 /// What Microsoft gives for the code.
@@ -150,16 +180,27 @@ impl Auth {
     }
 
     /// Begins a sign-in in the background. While one is going on, or when the player is signed in, this
-    /// does nothing.
-    pub fn start(&self, net: &Net, runtime: &Runtime) {
+    /// does nothing. Only a code may take the place of a browser that does not come back.
+    pub fn start(&self, way: Way, net: &Net, runtime: &Runtime) {
         let (number, stop) = {
             let mut now = lock(&self.now);
-            if !matches!(now.state, SignIn::SignedOut { .. }) {
+            let may_begin = match now.state {
+                SignIn::SignedOut { .. } => true,
+                SignIn::InBrowser => way == Way::Code,
+                _ => false,
+            };
+            if !may_begin {
                 return;
             }
+            now.stop.cancel();
+            now.page = None;
             now.number += 1;
             now.stop = CancellationToken::new();
-            self.out.show(&mut now, SignIn::InBrowser);
+            let first = match way {
+                Way::Browser => SignIn::InBrowser,
+                Way::Code => SignIn::GettingCode,
+            };
+            self.out.show(&mut now, first);
             (now.number, now.stop.clone())
         };
         let attempt = Attempt {
@@ -174,7 +215,7 @@ impl Auth {
             tokio::select! {
                 biased;
                 () = stop.cancelled() => {}
-                ended = attempt.run() => attempt.end(ended),
+                ended = attempt.run(way) => attempt.end(ended),
             }
         });
     }
@@ -189,7 +230,7 @@ impl Auth {
     /// Gives up the sign-in that is going on.
     pub fn cancel(&self) {
         let mut now = lock(&self.now);
-        if !matches!(now.state, SignIn::InBrowser | SignIn::Finishing) {
+        if matches!(now.state, SignIn::SignedOut { .. } | SignIn::SignedIn) {
             return;
         }
         now.stop.cancel();
@@ -229,7 +270,14 @@ struct Attempt {
 }
 
 impl Attempt {
-    async fn run(&self) -> Result<Tokens> {
+    async fn run(&self, way: Way) -> Result<Tokens> {
+        match way {
+            Way::Browser => self.by_browser().await,
+            Way::Code => self.by_code().await,
+        }
+    }
+
+    async fn by_browser(&self) -> Result<Tokens> {
         let doorway = Doorway::open().await.map_err(|error| {
             Error::new(
                 ErrorCode::Internal,
@@ -255,13 +303,8 @@ impl Attempt {
             .map_err(|_| too_late(patience))?;
         let code = match arrival {
             Arrival::Code(code) => code,
-            // The player said no there, which is no fault.
             Arrival::Refused(reason) if reason == "access_denied" => {
-                return Err(Error::new(
-                    ErrorCode::Cancelled,
-                    say("sign-in.refused"),
-                    "Microsoft says access_denied",
-                ));
+                return Err(refused_there(&reason));
             }
             Arrival::Refused(reason) => return Err(microsoft_problem(&reason)),
         };
@@ -311,6 +354,59 @@ impl Attempt {
         tokens(reply.status, &reply.body)
     }
 
+    async fn by_code(&self) -> Result<Tokens> {
+        let fields = [("client_id", MICROSOFT_CLIENT_ID), ("scope", SCOPE)];
+        let reply = self.net.post_form(&self.services.code, &fields).await?;
+        let given = code::read(&reply)?;
+        self.now_mine(|now| {
+            let (code, address) = (given.code.clone(), given.address.clone());
+            self.out.show(now, SignIn::WithCode { code, address });
+        });
+        self.out
+            .log(LogLevel::Info, "Sign-in: a code was shown".into());
+        timeout(given.lasts, self.until_used(&given))
+            .await
+            .unwrap_or_else(|_| Err(code::too_late()))
+    }
+
+    /// Asks Microsoft until the code was used or refused.
+    async fn until_used(&self, given: &code::Given) -> Result<Tokens> {
+        let mut pause = given.pause.max(self.services.least_pause);
+        let mut unknown = 0;
+        loop {
+            sleep(pause).await;
+            let asked = self
+                .net
+                .post_form(
+                    &self.services.token,
+                    &[
+                        ("client_id", MICROSOFT_CLIENT_ID),
+                        ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+                        ("device_code", given.device.expose()),
+                    ],
+                )
+                .await;
+            let standing = match asked {
+                Ok(reply) => code::standing(&reply)?,
+                Err(error) => Standing::Unknown(error),
+            };
+            match standing {
+                Standing::Used(tokens) => return Ok(tokens),
+                Standing::NotYet => unknown = 0,
+                Standing::AskLess => {
+                    unknown = 0;
+                    pause += self.services.ask_less_by;
+                }
+                Standing::Unknown(error) => {
+                    unknown += 1;
+                    if unknown == MOST_UNKNOWN {
+                        return Err(error);
+                    }
+                }
+            }
+        }
+    }
+
     /// Changes the state, unless this sign-in was given up meanwhile.
     fn now_mine(&self, change: impl FnOnce(&mut Now)) {
         let mut now = lock(&self.now);
@@ -349,6 +445,15 @@ fn too_late(patience: Duration) -> Error {
         ErrorCode::SignIn,
         fill("sign-in.too-late", &[("minutes", &minutes)]),
         format!("the browser did not come back in {patience:?}"),
+    )
+}
+
+/// The player said no on Microsoft's page, which is no fault.
+fn refused_there(reason: &str) -> Error {
+    Error::new(
+        ErrorCode::Cancelled,
+        say("sign-in.refused"),
+        format!("Microsoft says {reason}"),
     )
 }
 

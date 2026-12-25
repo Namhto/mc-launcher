@@ -22,6 +22,8 @@ interface Props {
 function accountLine(signIn: SignIn | undefined) {
   switch (signIn?.type) {
     case "inBrowser":
+    case "gettingCode":
+    case "withCode":
     case "finishing":
       return say("sidebar.signing-in");
     case "signedIn":

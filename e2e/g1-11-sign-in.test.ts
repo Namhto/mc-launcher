@@ -1,39 +1,9 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
-import path from "node:path";
-import { afterEach, expect, inject, test } from "vitest";
+import { readFile } from "node:fs/promises";
+import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
+import { files, standIn } from "./microsoft";
 import { filledActions, TECHNICAL } from "./screen-rules";
-
-const cleanups: (() => void)[] = [];
-afterEach(() => cleanups.splice(0).forEach((clean) => clean()));
-
-/** Stands in for Microsoft: answers each question for tokens and keeps what was sent. */
-async function standIn() {
-  const forms: URLSearchParams[] = [];
-  const answers: [number, object][] = [];
-  const server = createServer((request, response) => {
-    let body = "";
-    request.on("data", (part) => (body += String(part)));
-    request.on("end", () => {
-      forms.push(new URLSearchParams(body));
-      const [status, answer] = answers.shift() ?? [404, {}];
-      response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(answer));
-    });
-  });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  cleanups.push(() => server.close());
-  const { port } = server.address() as AddressInfo;
-  return { address: `http://127.0.0.1:${port}`, forms, answers };
-}
-
-/** Every file in a folder, with its path. */
-async function files(folder: string) {
-  const entries = await readdir(folder, { recursive: true, withFileTypes: true });
-  return entries.filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name));
-}
 
 test.skipIf(!inject("testBuild"))("G1-11 The sign-in goes to the browser and back", async () => {
   const microsoft = await standIn();

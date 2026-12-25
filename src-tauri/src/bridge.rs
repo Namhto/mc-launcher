@@ -84,6 +84,13 @@ fn start_sign_in(core: State<'_, Core>) -> Result<()> {
     core.answer("start_sign_in", core.start_sign_in())
 }
 
+/// Asks Microsoft for a code that the player can type on another device, and waits until it was used.
+/// The code comes with an event. This makes the network ready, like `start_sign_in`.
+#[tauri::command(async)]
+fn start_sign_in_with_code(core: State<'_, Core>) -> Result<()> {
+    core.answer("start_sign_in_with_code", core.start_sign_in_with_code())
+}
+
 /// Opens that page once more. The system can take a moment for it, so this does not run in the thread
 /// of the window.
 #[tauri::command(async)]
@@ -138,6 +145,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             data_folder,
             sign_in_state,
             start_sign_in,
+            start_sign_in_with_code,
             open_sign_in_page,
             cancel_sign_in,
             tasks,

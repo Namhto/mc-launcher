@@ -44,6 +44,9 @@ impl Trial {
             sign_in: Services {
                 authorize: server.url("/authorize"),
                 token: server.url("/token"),
+                code: server.url("/devicecode"),
+                least_pause: Duration::from_millis(20),
+                ask_less_by: Duration::from_millis(200),
                 patience,
             },
             browser: Box::new(move |address| {
@@ -79,6 +82,16 @@ impl Trial {
                 r#"{"token_type":"bearer","expires_in":3600,"access_token":"secret-access","refresh_token":"secret-refresh"}"#,
             )],
         );
+    }
+
+    /// Microsoft gives a code that lasts this many seconds, and answers the questions about it so.
+    fn gives_a_code(&self, seconds: u32, answers: impl IntoIterator<Item = Answer>) {
+        let code = format!(
+            r#"{{"device_code":"secret-device","user_code":"ABCD2345","verification_uri":"https://www.microsoft.com/link","expires_in":{seconds},"interval":0}}"#
+        );
+        self.server
+            .serve("/devicecode", [Answer::status(200).body(code)]);
+        self.server.serve("/token", answers);
     }
 
     /// The page that the launcher opened, taken apart.
@@ -184,12 +197,15 @@ fn a_client_id_has_the_shape_microsoft_gives_it() {
 fn the_page_is_microsofts_own_for_personal_accounts() {
     let services = Services::default();
 
-    for address in [&services.authorize, &services.token] {
+    for address in [&services.authorize, &services.token, &services.code] {
         assert!(
             address.starts_with("https://login.microsoftonline.com/consumers/oauth2/v2.0/"),
             "{address}"
         );
     }
+    // Microsoft is not asked without a pause, and the RFC names the second number.
+    assert_eq!(services.least_pause, Duration::from_secs(1));
+    assert_eq!(services.ask_less_by, Duration::from_secs(5));
     // Long enough to set a new password on the way.
     assert_eq!(services.patience, Duration::from_secs(15 * 60));
     let problem = too_late(services.patience);
@@ -511,4 +527,238 @@ fn an_exchange_that_fails_is_said_without_what_was_sent_or_answered() {
         assert!(!problem.to_string().contains("secret"), "{problem}");
         assert_eq!(trial.server.requests_for("/token").len(), 1);
     }
+}
+
+// With a code on another device
+
+const GIVEN: &str = r#"{"access_token":"secret-access","refresh_token":"secret-refresh"}"#;
+
+fn says(word: &str) -> Answer {
+    Answer::status(400).body(format!(
+        r#"{{"error":"{word}","error_description":"secret-text"}}"#
+    ))
+}
+
+fn with_code() -> SignIn {
+    SignIn::WithCode {
+        code: "ABCD2345".into(),
+        address: "www.microsoft.com/link".into(),
+    }
+}
+
+#[test]
+fn a_player_signs_in_with_a_code_and_the_tokens_are_in_the_same_place() {
+    let mut trial = Trial::new();
+    trial.gives_a_code(
+        900,
+        [
+            says("authorization_pending"),
+            says("slow_down"),
+            Answer::status(503).body("busy"),
+            Answer::status(200).body(GIVEN),
+        ],
+    );
+
+    trial.core.start_sign_in_with_code().unwrap();
+
+    assert_eq!(trial.next(), SignIn::GettingCode);
+    assert_eq!(trial.next(), with_code());
+    assert_eq!(trial.next(), SignIn::SignedIn);
+    assert_eq!(
+        lock(&trial.core.auth.now).tokens,
+        Some(Tokens {
+            access: Secret::new("secret-access"),
+            refresh: Secret::new("secret-refresh"),
+        })
+    );
+    let asked = form(&trial.server.requests_for("/devicecode")[0].body);
+    assert_eq!(asked["client_id"], MICROSOFT_CLIENT_ID);
+    assert_eq!(asked["scope"], "XboxLive.signin offline_access");
+    let questions = trial.server.requests_for("/token");
+    assert_eq!(questions.len(), 4);
+    let sent = form(&questions[0].body);
+    assert_eq!(sent["client_id"], MICROSOFT_CLIENT_ID);
+    assert_eq!(sent["device_code"], "secret-device");
+    assert_eq!(
+        sent["grant_type"],
+        "urn:ietf:params:oauth:grant-type:device_code"
+    );
+    // Never without a pause, although Microsoft names none, and less often after the second answer.
+    assert!(questions[1].at - questions[0].at >= Duration::from_millis(20));
+    for pair in questions[1..].windows(2) {
+        assert!(pair[1].at - pair[0].at >= Duration::from_millis(200));
+    }
+    // No page was opened, and nothing of it is in the log.
+    assert!(trial.opened.try_recv().is_err());
+    for secret in ["secret", "ABCD2345"] {
+        assert!(!trial.log.iter().any(|line| line.contains(secret)));
+    }
+}
+
+#[test]
+fn the_pause_between_two_questions_is_the_one_that_microsoft_names() {
+    let mut trial = Trial::new();
+    trial.gives_a_code(900, [Answer::status(200).body(GIVEN)]);
+    trial.server.serve(
+        "/devicecode",
+        [Answer::status(200).body(
+            r#"{"device_code":"d","user_code":"ABCD2345","verification_uri":"https://www.microsoft.com/link","expires_in":900,"interval":1}"#,
+        )],
+    );
+
+    trial.core.start_sign_in_with_code().unwrap();
+    while trial.next() != SignIn::SignedIn {}
+
+    let (code, asked) = (
+        trial.server.requests_for("/devicecode"),
+        trial.server.requests_for("/token"),
+    );
+    assert!(asked[0].at - code[0].at >= Duration::from_secs(1));
+}
+
+#[test]
+fn a_code_that_is_refused_or_too_old_ends_the_sign_in() {
+    for (seconds, answer, code, message) in [
+        (
+            900,
+            "authorization_declined",
+            ErrorCode::Cancelled,
+            "cancelled on Microsoft's page",
+        ),
+        (900, "expired_token", ErrorCode::SignIn, "no longer works"),
+        // Nobody uses it, and its time is over.
+        (
+            1,
+            "authorization_pending",
+            ErrorCode::SignIn,
+            "no longer works",
+        ),
+        (
+            900,
+            "invalid_client",
+            ErrorCode::SignIn,
+            "Microsoft could not finish",
+        ),
+    ] {
+        let mut trial = Trial::new();
+        trial.gives_a_code(seconds, [says(answer)]);
+        trial.core.start_sign_in_with_code().unwrap();
+        assert_eq!(trial.next(), SignIn::GettingCode);
+        assert_eq!(trial.next(), with_code());
+        let shown = Instant::now();
+
+        let problem = trial.problem();
+
+        assert!(shown.elapsed() < Duration::from_secs(5), "{answer}");
+        assert_eq!(problem.code, code, "{answer}");
+        assert!(problem.message.contains(message), "{problem}");
+        assert!(!problem.to_string().contains("secret"), "{problem}");
+    }
+}
+
+#[test]
+fn a_microsoft_that_stays_away_ends_the_sign_in_with_a_code() {
+    let mut trial = Trial::new();
+    let away = || Answer::status(200).body("x").cut_after(0);
+    // An answer in between begins the count again.
+    trial.gives_a_code(
+        900,
+        [
+            away(),
+            away(),
+            away(),
+            away(),
+            says("authorization_pending"),
+            away(),
+            away(),
+            away(),
+            away(),
+            says("slow_down"),
+            away(),
+        ],
+    );
+    trial.core.start_sign_in_with_code().unwrap();
+    assert_eq!(trial.next(), SignIn::GettingCode);
+    assert_eq!(trial.next(), with_code());
+
+    assert_eq!(trial.problem().code, ErrorCode::Network);
+
+    assert_eq!(trial.server.requests_for("/token").len(), 10 + MOST_UNKNOWN);
+}
+
+#[test]
+fn without_a_code_the_sign_in_ends() {
+    let mut trial = Trial::new();
+    trial.server.serve(
+        "/devicecode",
+        [Answer::status(400).body(r#"{"error":"unauthorized_client"}"#)],
+    );
+
+    trial.core.start_sign_in_with_code().unwrap();
+
+    assert_eq!(trial.next(), SignIn::GettingCode);
+    let problem = trial.problem();
+    assert!(problem.detail.contains("unauthorized_client"), "{problem}");
+}
+
+#[test]
+fn a_code_takes_the_place_of_a_browser_that_does_not_come_back() {
+    let mut trial = Trial::new();
+    trial.gives_a_code(900, [says("authorization_pending")]);
+    trial.core.start_sign_in().unwrap();
+    let page = trial.page();
+    assert_eq!(trial.next(), SignIn::InBrowser);
+    // The page can be opened again a moment after it was opened.
+    while trial.has_no_page() {}
+
+    trial.core.start_sign_in_with_code().unwrap();
+
+    assert_eq!(trial.next(), SignIn::GettingCode);
+    assert!(page.port_closes());
+    assert!(trial.has_no_page());
+    // The browser does not take the place of a code, and a second press gets no second code.
+    let press_both = |trial: &Trial| {
+        trial.core.start_sign_in().unwrap();
+        trial.core.start_sign_in_with_code().unwrap();
+    };
+    press_both(&trial);
+    assert_eq!(trial.next(), with_code());
+    press_both(&trial);
+    trial
+        .server
+        .serve("/token", [Answer::status(200).body(GIVEN)]);
+    assert_eq!(trial.next(), SignIn::SignedIn);
+    assert_eq!(trial.server.requests_for("/devicecode").len(), 1);
+}
+
+#[test]
+fn cancel_ends_the_question_for_a_code() {
+    let mut trial = Trial::new();
+    trial.server.serve(
+        "/devicecode",
+        [Answer::status(200).body("x").stall_after(0)],
+    );
+    trial.core.start_sign_in_with_code().unwrap();
+    assert_eq!(trial.next(), SignIn::GettingCode);
+
+    trial.core.cancel_sign_in();
+
+    assert_eq!(trial.problem().code, ErrorCode::Cancelled);
+}
+
+#[test]
+fn cancel_ends_the_questions_about_a_code() {
+    let mut trial = Trial::new();
+    trial.gives_a_code(900, [says("authorization_pending")]);
+    trial.core.start_sign_in_with_code().unwrap();
+    while trial.next() != with_code() {}
+
+    trial.core.cancel_sign_in();
+
+    assert_eq!(trial.problem().code, ErrorCode::Cancelled);
+    // One question may be on its way.
+    std::thread::sleep(Duration::from_millis(100));
+    let asked = trial.server.requests_for("/token").len();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(trial.server.requests_for("/token").len(), asked);
 }

@@ -145,14 +145,15 @@ The Windows installer is NSIS only and installs per user. On a computer without 
 
 ### The sign-in
 
-`crates/core/src/auth.rs`. So far it goes as far as Microsoft's tokens (story E3-1); Xbox Live and Minecraft follow in E3-3.
+`crates/core/src/auth.rs`. So far it goes as far as Microsoft's tokens (stories E3-1 and E3-2); Xbox Live and Minecraft follow in E3-3.
 
 - **The way.** The authorization code flow with PKCE for a public client. `Core::start_sign_in` opens a port, sends the browser to Microsoft with a drawn `state` and the SHA-256 of a drawn verifier, waits for the code, and exchanges the code and the verifier for the tokens. The page always asks which account it should be (`prompt=select_account`).
 - **The port** (`auth/doorway.rs`) is drawn anew for each sign-in, listens on `127.0.0.1` and `[::1]` only, and is closed when the sign-in ends. When another program holds the same number at the other address, another port is drawn, because the browser may try either for `localhost`. Only a request with the right `state` counts; anything else gets an error page and the wait goes on. The page the browser shows at the end has no script and says that the tab can be closed.
-- **How far it is.** The state is `signedOut` (with the problem that ended the last sign-in), `inBrowser`, `finishing` or `signedIn`. Every change is one `signIn` event, and the command `sign_in_state` gives the present one. The state holds no token and nothing made of one.
+- **The code for another device** (`auth/code.rs`) is the way for a player whose browser does not come back. `Core::start_sign_in_with_code` asks Microsoft for a code (the device authorization grant, RFC 8628), shows it with the address to type it at, and asks for the tokens until the code is used, refused or too old. It waits between two questions as long as Microsoft says, and 5 seconds longer each time Microsoft wants to be asked less often. Five questions in a row without a proper answer end it. It takes the place of a sign-in in the browser that is going on, whose port is closed then; the browser never takes the place of a code. Both ways end with the same tokens in the same place. The code and the address are shown only when they look like some, and the code that stands for the launcher (`device_code`) is a `Secret`.
+- **How far it is.** The state is `signedOut` (with the problem that ended the last sign-in), `inBrowser`, `finishing`, `gettingCode`, `withCode` (with the code and the address) or `signedIn`. Every change is one `signIn` event, and the command `sign_in_state` gives the present one. The state holds no token and nothing made of one.
 - **How it ends without a player.** The launcher cannot see that a tab was closed. The screen offers Open the page again and Cancel all the while, and after 15 minutes the sign-in ends by itself and says so. That is long enough to set a new password on the way.
 - **Tokens** are of the type `Secret` (`auth/secret.rs`), which prints as `[secret]` and cannot be serialised. They are in memory only until E3-5.
-- **Commands** for the UI: `sign_in_state`, `start_sign_in`, `open_sign_in_page`, `cancel_sign_in`.
+- **Commands** for the UI: `sign_in_state`, `start_sign_in`, `start_sign_in_with_code`, `open_sign_in_page`, `cancel_sign_in`.
 - **Crates.** base64 (the form PKCE wants) and getrandom (the drawn values, from the system).
 
 ### Tasks
