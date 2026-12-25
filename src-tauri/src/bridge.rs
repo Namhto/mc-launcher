@@ -4,12 +4,13 @@
 //! answer. `src/core/bindings.ts` is generated from this file and the core's types; after a change
 //! run `npm run bindings` and look at the difference.
 
+use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
 use mc_launcher_core::settings::{CurrentSettings, SettingChange};
 use mc_launcher_core::store::DataFolder;
 use mc_launcher_core::task::Task;
-use mc_launcher_core::{AppInfo, Core};
+use mc_launcher_core::{AppInfo, Core, Outside};
 use serde::Serialize;
 use specta::Type;
 use tauri::{Manager, Runtime, State};
@@ -69,6 +70,31 @@ fn data_folder(core: State<'_, Core>) -> String {
     core.data().root().display().to_string()
 }
 
+/// How far the sign-in of the player is.
+#[tauri::command]
+fn sign_in_state(core: State<'_, Core>) -> SignIn {
+    core.sign_in_state()
+}
+
+/// Opens Microsoft's page in the player's browser and waits for them. How it goes on comes as events.
+#[tauri::command]
+fn start_sign_in(core: State<'_, Core>) -> Result<()> {
+    core.answer("start_sign_in", core.start_sign_in())
+}
+
+/// Opens that page once more. The system can take a moment for it, so this does not run in the thread
+/// of the window.
+#[tauri::command(async)]
+fn open_sign_in_page(core: State<'_, Core>) -> Result<()> {
+    core.answer("open_sign_in_page", core.open_sign_in_page())
+}
+
+/// Stops waiting for the player.
+#[tauri::command]
+fn cancel_sign_in(core: State<'_, Core>) {
+    core.cancel_sign_in();
+}
+
 /// The long work of the launcher as it is now: what runs, what failed and what has finished.
 #[tauri::command]
 fn tasks(core: State<'_, Core>) -> Vec<Task> {
@@ -108,6 +134,10 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             settings,
             change_setting,
             data_folder,
+            sign_in_state,
+            start_sign_in,
+            open_sign_in_page,
+            cancel_sign_in,
             tasks,
             cancel_task,
             retry_task,
@@ -125,13 +155,17 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
 
 /// Adds the commands and the core to the app. It uses the one setup hook that Tauri has, so anything
 /// else that has to happen at the start goes in here too.
-pub fn connect<R: Runtime>(app: tauri::Builder<R>, data: DataFolder) -> tauri::Builder<R> {
+pub fn connect<R: Runtime>(
+    app: tauri::Builder<R>,
+    data: DataFolder,
+    outside: Outside,
+) -> tauri::Builder<R> {
     let definition = definition();
     app.invoke_handler(definition.invoke_handler())
         .setup(move |app| {
             definition.mount_events(app)?;
             let handle = app.handle().clone();
-            app.manage(Core::new(data, move |event| {
+            app.manage(Core::with_outside(data, outside, move |event| {
                 // This fails only while the app ends, when nobody listens any more.
                 let _ = CoreEvent(event).emit(&handle);
             }));
@@ -162,7 +196,7 @@ mod tests {
     fn window() -> (WebviewWindow<MockRuntime>, mpsc::Receiver<Value>, TempDir) {
         let folder = tempfile::tempdir().expect("there is a temporary folder");
         let data = DataFolder::open(folder.path()).expect("the data folder opens");
-        let mut app = connect(mock_builder(), data)
+        let mut app = connect(mock_builder(), data, Outside::default())
             .build(mock_context(noop_assets()))
             .expect("the app builds");
         // The setup runs with the first turn of the event loop.
@@ -313,6 +347,37 @@ mod tests {
                 json!({ "type": "log", "data": { "level": "info", "text": "hello" } }),
             ]
         );
+    }
+
+    #[test]
+    fn the_ui_starts_a_sign_in_and_hears_how_it_ends() {
+        // This core has no browser, so nothing opens and nobody is asked.
+        let (window, events, _folder) = window();
+        let state = || call(&window, "sign_in_state", json!({})).expect("there is a state");
+        assert_eq!(state(), json!({ "type": "signedOut", "problem": null }));
+
+        assert_eq!(call(&window, "start_sign_in", json!({})), Ok(Value::Null));
+
+        let mut heard = Vec::new();
+        while heard.len() < 2 {
+            let event = events
+                .recv_timeout(std::time::Duration::from_secs(20))
+                .expect("an event comes");
+            if event["type"] == "signIn" {
+                heard.push(event["data"].clone());
+            }
+        }
+        assert_eq!(heard[0], json!({ "type": "inBrowser" }));
+        assert_eq!(heard[1]["type"], "signedOut");
+        assert_eq!(heard[1]["problem"]["code"], "unavailable");
+        assert_eq!(state(), heard[1]);
+        // Nothing is going on, so these two have nothing to do.
+        assert_eq!(
+            call(&window, "open_sign_in_page", json!({})),
+            Ok(Value::Null)
+        );
+        assert_eq!(call(&window, "cancel_sign_in", json!({})), Ok(Value::Null));
+        assert_eq!(state(), heard[1]);
     }
 
     /// Waits until an event of a task fits, and gives that task.

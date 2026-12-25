@@ -6,6 +6,8 @@ declare module "vitest" {
   interface ProvidedContext {
     /** Full path of the app under test. */
     executable: string;
+    /** Whether it was built for the scenarios, so that its switches for tests are there. */
+    testBuild: boolean;
   }
 }
 
@@ -17,4 +19,5 @@ export default async function setup(project: TestProject) {
   const executable = chooseExecutable(process.env.MC_LAUNCHER_E2E_EXE, buildTestApp);
   console.log(`Scenarios run against ${executable}`);
   project.provide("executable", executable);
+  project.provide("testBuild", !process.env.MC_LAUNCHER_E2E_EXE);
 }

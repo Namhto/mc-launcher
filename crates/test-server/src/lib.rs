@@ -13,8 +13,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle, sleep};
 use std::time::{Duration, Instant};
 
-/// The longest request head the server reads.
+/// The longest request head the server reads, and the longest body.
 const LONGEST_HEAD: usize = 64 * 1024;
+const LONGEST_BODY: usize = 1024 * 1024;
 
 /// How long a client may take to send its request.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -113,6 +114,8 @@ pub struct Request {
     pub path: String,
     /// In the order they came, names in lower case.
     pub headers: Vec<(String, String)>,
+    /// What came after the headers, as long as `Content-Length` says.
+    pub body: Vec<u8>,
     pub at: Instant,
 }
 
@@ -332,33 +335,53 @@ fn wait_for_the_end(stream: &mut TcpStream, shared: &Shared) {
     }
 }
 
-/// Reads the request line and the headers. `None` when the client sent nothing that can be read
+/// Reads the request line, the headers and the body. `None` when the client sent nothing that can be read
 /// as a request, as the connection does that wakes the server to end it.
 fn read_request(stream: &mut TcpStream) -> std::io::Result<Option<Request>> {
     let mut head = Vec::new();
     let mut buffer = [0; 1024];
-    while !head.windows(4).any(|window| window == b"\r\n\r\n") {
+    let end = loop {
+        if let Some(end) = head.windows(4).position(|window| window == b"\r\n\r\n") {
+            break end + 4;
+        }
         let read = stream.read(&mut buffer)?;
         if read == 0 || head.len() > LONGEST_HEAD {
             return Ok(None);
         }
         head.extend_from_slice(&buffer[..read]);
-    }
+    };
+    let mut body = head.split_off(end);
     let head = String::from_utf8_lossy(&head);
     let mut lines = head.split("\r\n");
     let mut first = lines.next().unwrap_or_default().split(' ');
     let (Some(method), Some(path)) = (first.next(), first.next()) else {
         return Ok(None);
     };
-    let headers = lines
+    let headers: Vec<(String, String)> = lines
         .take_while(|line| !line.is_empty())
         .filter_map(|line| line.split_once(':'))
         .map(|(name, value)| (name.trim().to_ascii_lowercase(), value.trim().to_owned()))
         .collect();
+    let length = headers
+        .iter()
+        .find(|(name, _)| name == "content-length")
+        .and_then(|(_, length)| length.parse().ok())
+        .unwrap_or(0);
+    if length > LONGEST_BODY {
+        return Ok(None);
+    }
+    while body.len() < length {
+        let read = stream.read(&mut buffer)?;
+        if read == 0 {
+            return Ok(None);
+        }
+        body.extend_from_slice(&buffer[..read]);
+    }
     Ok(Some(Request {
         method: method.to_owned(),
         path: path.to_owned(),
         headers,
+        body,
         at: Instant::now(),
     }))
 }
@@ -423,6 +446,24 @@ mod tests {
                 .collect(),
             body: answer[end + 4..].to_vec(),
         }
+    }
+
+    #[test]
+    fn the_body_of_a_request_is_kept_also_when_it_comes_later() {
+        let server = Server::start();
+        server.serve("/form", [Answer::status(200)]);
+        let mut stream = TcpStream::connect(server.address).unwrap();
+
+        stream
+            .write_all(b"POST /form HTTP/1.1\r\nContent-Length: 7\r\n\r\na=1")
+            .unwrap();
+        sleep(Duration::from_millis(30));
+        stream.write_all(b"&b=2").unwrap();
+        stream.read_to_end(&mut Vec::new()).unwrap();
+
+        let asked = &server.requests()[0];
+        assert_eq!(asked.method, "POST");
+        assert_eq!(asked.body, b"a=1&b=2");
     }
 
     #[test]

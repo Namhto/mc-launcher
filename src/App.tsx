@@ -1,16 +1,18 @@
 import { useEffect, useRef } from "react";
 import { Icon } from "./parts/Icon";
 import { Settings } from "./settings/Settings";
-import { useScreen } from "./shell/route";
+import { SIGN_IN, useScreen } from "./shell/route";
 import { ABOUT } from "./shell/screens";
 import "./shell/shell.css";
 import { Sidebar } from "./shell/Sidebar";
+import { SignInScreen } from "./sign-in/SignInScreen";
+import { useSignIn } from "./sign-in/useSignIn";
 import { say } from "./text/say";
 
-/** The whole window: the sidebar, and beside it the screen that is open. */
+/** The whole window: the sidebar, and beside it the screen that is open. The sign-in has it alone. */
 export function App() {
   const open = useScreen();
-  const { name, title = name, line, drawing } = ABOUT[open];
+  const signIn = useSignIn();
   const current = useRef<HTMLAnchorElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -24,9 +26,12 @@ export function App() {
     heading.current?.focus();
   }, [open]);
 
+  if (open === SIGN_IN) return <SignInScreen signIn={signIn} heading={heading} />;
+
+  const { name, title = name, line, drawing } = ABOUT[open];
   return (
     <>
-      <Sidebar open={open} current={current} onTrayGone={() => current.current?.focus()} />
+      <Sidebar open={open} signIn={signIn} current={current} onTrayGone={() => current.current?.focus()} />
       <main aria-label={say("app.name")}>
         <div className="screen-head">
           <h1 ref={heading} tabIndex={-1}>

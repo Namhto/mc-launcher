@@ -30,6 +30,8 @@ export interface App {
   debuggingAddress: string;
   /** The data folder of this app alone. */
   dataFolder: string;
+  /** The file with the addresses that a test build would have opened in the browser, one per line. */
+  browserFile: string;
   /** The title of the visible window, or an empty string when there is none. */
   windowTitle(): Promise<string>;
   isMinimized(): Promise<boolean>;
@@ -47,17 +49,25 @@ export interface App {
  * Starts the app with a web view profile and, unless one is given, a data folder of its own. It runs
  * on a separate desktop, where it cannot take the user's focus. WebView2 opens a debugging port when
  * this environment variable asks for one, in any build, so the scenarios can run against the very
- * executable a player gets.
+ * executable a player gets. A test build writes the addresses for the browser into a file, so no
+ * scenario ever opens one in front of the user, and `more` can switch on other things in it.
  */
-export async function startApp(executable: string, givenDataFolder?: string): Promise<App> {
+export async function startApp(
+  executable: string,
+  givenDataFolder?: string,
+  more: Record<string, string> = {},
+): Promise<App> {
   const deadline = Date.now() + START_TIMEOUT;
   const folder = await mkdtemp(path.join(tmpdir(), FOLDER_PREFIX));
   // The web view's own processes let go of the folder a moment after the app has ended.
   cleanups.push(() => rm(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
 
   const dataFolder = givenDataFolder ?? path.join(folder, "data");
+  const browserFile = path.join(folder, "browser.txt");
   const program = startHidden(executable, {
     ...process.env,
+    ...more,
+    MC_LAUNCHER_TEST_BROWSER: browserFile,
     MC_LAUNCHER_DATA: dataFolder,
     WEBVIEW2_USER_DATA_FOLDER: folder,
     // Port 0 lets the system pick a free one. The web view writes it to a file in its profile.
@@ -81,6 +91,7 @@ export async function startApp(executable: string, givenDataFolder?: string): Pr
     page,
     debuggingAddress,
     dataFolder,
+    browserFile,
     windowTitle: () => program.title(),
     isMinimized: () => program.isMinimized(),
     minimize: () => program.minimize(),

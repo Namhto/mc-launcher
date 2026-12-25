@@ -7,6 +7,7 @@
 //! core. The TypeScript types of both are generated from the types here.
 
 pub mod auth;
+pub mod browser;
 pub mod error;
 pub mod event;
 mod filter;
@@ -24,6 +25,8 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use specta::Type;
 
+use auth::{Auth, SignIn};
+use browser::{Browser, Opener};
 use error::{Error, ErrorCode, Result};
 use event::{Event, LogLevel, LogLine};
 use filter::Filter;
@@ -123,6 +126,12 @@ impl Outlet {
                 ..task
             }),
             Event::TasksGone(gone) => Event::TasksGone(gone),
+            Event::SignIn(SignIn::SignedOut {
+                problem: Some(problem),
+            }) => Event::SignIn(SignIn::SignedOut {
+                problem: Some(self.clean_error(problem)),
+            }),
+            Event::SignIn(state) => Event::SignIn(state),
         };
         (self.listener)(event);
     }
@@ -149,6 +158,25 @@ impl Outlet {
     }
 }
 
+/// What the core reaches outside of itself. The app has the real services and the browser of the
+/// player; a test has its own.
+pub struct Outside {
+    pub net: net::Settings,
+    pub sign_in: auth::Services,
+    pub browser: Opener,
+}
+
+impl Default for Outside {
+    /// The real services, and no browser.
+    fn default() -> Self {
+        Self {
+            net: net::Settings::default(),
+            sign_in: auth::Services::default(),
+            browser: Box::new(|_| Err(std::io::Error::other("this core has no browser"))),
+        }
+    }
+}
+
 /// The running core. Whoever creates it opens the data folder and says where the events go.
 pub struct Core {
     data: DataFolder,
@@ -160,6 +188,7 @@ pub struct Core {
     net_settings: net::Settings,
     net: OnceLock<Result<Net>>,
     tasks: Tasks,
+    auth: Auth,
 }
 
 impl Core {
@@ -171,9 +200,27 @@ impl Core {
     /// command-line binary use it to reach the test server on this computer.
     pub fn with_network(
         data: DataFolder,
-        net_settings: net::Settings,
+        net: net::Settings,
         events: impl Fn(Event) + Send + Sync + 'static,
     ) -> Self {
+        let outside = Outside {
+            net,
+            ..Outside::default()
+        };
+        Self::with_outside(data, outside, events)
+    }
+
+    pub fn with_outside(
+        data: DataFolder,
+        outside: Outside,
+        events: impl Fn(Event) + Send + Sync + 'static,
+    ) -> Self {
+        let Outside {
+            net: net_settings,
+            sign_in,
+            browser,
+        } = outside;
+        let browser = Browser::new(browser, net_settings.http_to_this_computer);
         let system = os_info::get().to_string();
         let file = LogFile::in_folder(data.root().join(log::FOLDER));
         // Only in the file: it is no news for a screen.
@@ -187,6 +234,7 @@ impl Core {
             data,
             system,
             tasks: Tasks::new(Arc::clone(&out), task::TICK),
+            auth: Auth::new(sign_in, Arc::new(browser), Arc::clone(&out)),
             out,
             reports: Mutex::new(Throttle::new(REPORTS_PER_MINUTE, Duration::from_secs(60))),
             net_settings,
@@ -241,6 +289,27 @@ impl Core {
     /// The long work of the launcher: what runs, what failed and what has finished.
     pub fn tasks(&self) -> &Tasks {
         &self.tasks
+    }
+
+    /// How far the sign-in of the player is. Every change is an event as well.
+    pub fn sign_in_state(&self) -> SignIn {
+        self.auth.state()
+    }
+
+    /// Opens Microsoft's page in the player's browser and waits for them in the background.
+    pub fn start_sign_in(&self) -> Result<()> {
+        self.auth.start(self.net()?, self.tasks.runtime()?);
+        Ok(())
+    }
+
+    /// Opens that page once more while the launcher waits.
+    pub fn open_sign_in_page(&self) -> Result<()> {
+        self.auth.open_page_again()
+    }
+
+    /// Stops waiting.
+    pub fn cancel_sign_in(&self) {
+        self.auth.cancel();
     }
 
     /// Prepares the result of a command for whoever called it. The answer leaves out the detail of an

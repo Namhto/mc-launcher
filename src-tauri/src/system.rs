@@ -2,11 +2,16 @@
 //! Windows only so far; macOS and Linux come with story E25-3.
 
 #[cfg(windows)]
-pub use self::windows::{bring_to_front, show_error};
+pub use self::windows::{bring_to_front, open_in_browser, show_error};
 
 #[cfg(not(windows))]
 pub fn bring_to_front(_process: u32) -> bool {
     false
+}
+
+#[cfg(not(windows))]
+pub fn open_in_browser(_address: &str) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
 }
 
 #[cfg(not(windows))]
@@ -17,18 +22,24 @@ pub fn show_error(message: &str) {
 #[cfg(windows)]
 mod windows {
     use std::ffi::OsString;
+    use std::io;
     use std::os::windows::ffi::OsStringExt;
     use std::path::PathBuf;
-    use std::ptr::null_mut;
+    use std::ptr::{null, null_mut};
 
     use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+    use windows_sys::Win32::System::Com::{
+        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+    };
     use windows_sys::Win32::System::Threading::{
         OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
         QueryFullProcessImageNameW,
     };
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-        MB_ICONERROR, MB_OK, MessageBoxW, SW_RESTORE, SetForegroundWindow, ShowWindow,
+        MB_ICONERROR, MB_OK, MessageBoxW, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow,
+        ShowWindow,
     };
     use windows_sys::core::BOOL;
 
@@ -116,6 +127,47 @@ mod windows {
         found.then(|| OsString::from_wide(&path[..length as usize]).into())
     }
 
+    /// Opens a web address in the default browser. Windows would start a program for whatever else it is
+    /// given here, so anything that does not begin like a web address is refused once more: the core has
+    /// checked it already.
+    pub fn open_in_browser(address: &str) -> io::Result<()> {
+        if !["https://", "http://"]
+            .iter()
+            .any(|web| address.starts_with(web))
+            || address.contains('\0')
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let text = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
+        let (open, address) = (text("open"), text(address));
+        // SAFETY: both texts end with a zero and live until the call returns, and the thread lets go of
+        // COM as often as it took it.
+        let answer = unsafe {
+            let com = CoInitializeEx(
+                null(),
+                (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32,
+            );
+            let answer = ShellExecuteW(
+                null_mut(),
+                open.as_ptr(),
+                address.as_ptr(),
+                null(),
+                null(),
+                SW_SHOWNORMAL,
+            );
+            if com >= 0 {
+                CoUninitialize();
+            }
+            answer as usize
+        };
+        // A number above 32 means that it worked, and one below names the reason.
+        if answer > 32 {
+            Ok(())
+        } else {
+            Err(io::Error::other(format!("ShellExecuteW answered {answer}")))
+        }
+    }
+
     /// Shows a message in a window of the system, for when the launcher cannot open its own.
     pub fn show_error(message: &str) {
         let text = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
@@ -158,6 +210,18 @@ mod windows {
             assert!(is_launcher(std::process::id()));
             // The system itself, which nobody may open.
             assert!(!is_launcher(4));
+        }
+
+        /// A web address is not tried here, because it would open a page in front of whoever runs this.
+        #[test]
+        fn only_a_web_address_reaches_windows() {
+            for other in ["calc.exe", "file:///C:/a.exe", "", "https://a.example/\0b"] {
+                assert_eq!(
+                    open_in_browser(other).unwrap_err().kind(),
+                    io::ErrorKind::InvalidInput,
+                    "{other:?}"
+                );
+            }
         }
 
         #[test]

@@ -3,6 +3,7 @@
 use serde::Serialize;
 use specta::Type;
 
+use crate::auth::SignIn;
 use crate::task::Task;
 
 /// One message from the core. On its way to the UI it is `{ "type": "task", "data": { ... } }`.
@@ -13,6 +14,8 @@ pub enum Event {
     Task(Task),
     /// Tasks were taken out of the list. These are their numbers.
     TasksGone(Vec<u32>),
+    /// The sign-in got further or ended. It carries how far it is now.
+    SignIn(SignIn),
     /// A line was added to the launcher log.
     Log(LogLine),
 }

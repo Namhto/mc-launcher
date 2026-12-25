@@ -26,6 +26,8 @@ pub enum ErrorCode {
     Unavailable,
     /// What a server sent is not the file its service described, so it was not kept.
     WrongContent,
+    /// The player is not signed in after a sign-in that began. Another one can work.
+    SignIn,
     /// Whoever asked for the work stopped it.
     Cancelled,
     /// The launcher itself made a mistake. The log says which.

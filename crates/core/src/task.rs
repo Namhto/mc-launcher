@@ -305,7 +305,8 @@ impl Tasks {
         }
     }
 
-    fn runtime(&self) -> Result<&Runtime> {
+    /// Where work goes on in the background. The sign-in, which is no task of the tray, runs here too.
+    pub(crate) fn runtime(&self) -> Result<&Runtime> {
         let runtime = self.runtime.get_or_init(|| {
             tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(THREADS)

@@ -1,0 +1,135 @@
+/* The mockup "Sign in". Both halves share the window, and stand below each other where it is narrow. */
+
+.sign-in {
+  flex-flow: row wrap;
+  gap: 0;
+  min-height: 100vh;
+  padding: 0;
+}
+
+.sign-in-side {
+  flex: 1 1 420px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-14);
+  padding: var(--space-15);
+  border-right: 1px solid var(--tile);
+  background: var(--sidebar);
+}
+
+.sign-in-side .brand {
+  padding: 0;
+  font-size: var(--size-brand-large);
+}
+
+.sign-in p {
+  margin: 0;
+}
+
+.sign-in-tagline {
+  max-width: 340px;
+  padding-top: var(--space-6);
+  font-size: var(--size-section);
+  font-weight: var(--weight-medium);
+}
+
+.sign-in-start {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+}
+
+.sign-in-start h1 {
+  margin: 0;
+  font-family: var(--font-title);
+  font-size: var(--size-title-large);
+  font-weight: var(--weight-normal);
+  line-height: var(--leading-title);
+}
+
+.sign-in-start p {
+  max-width: 400px;
+  color: var(--muted);
+  font-size: var(--size-lead);
+}
+
+.sign-in-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.sign-in-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  padding: 0 var(--space-2);
+  color: var(--accent);
+  font-weight: var(--weight-medium);
+}
+
+.sign-in-actions a:hover {
+  color: var(--accent-hover);
+}
+
+.sign-in-notice {
+  color: var(--muted);
+  font-size: var(--size-label);
+}
+
+.sign-in-state {
+  flex: 999 1 480px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-8);
+  padding: var(--space-15) var(--space-16);
+}
+
+.sign-in-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-8) var(--space-9);
+  border: 1px solid var(--accent-dim);
+  border-radius: var(--radius-card);
+  background: var(--accent-soft);
+}
+
+.sign-in-panel strong {
+  font-size: var(--size-lead);
+  font-weight: var(--weight-strong);
+}
+
+.sign-in-panel span {
+  color: var(--muted);
+}
+
+.sign-in-panel-problem {
+  border-color: var(--attention-line);
+  background: var(--attention-soft);
+}
+
+.sign-in-panel-problem span {
+  color: var(--text);
+}
+
+.sign-in-wait {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.sign-in-safe svg {
+  flex: none;
+}
+
+.sign-in-safe {
+  display: flex;
+  gap: var(--space-5);
+  align-items: flex-start;
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}

@@ -86,7 +86,7 @@ Text and its background keep a contrast of at least 4.5 to 1. A light theme is p
 
 - **Inter** for the interface (weights 400, 500, 600). Most text is 14px, secondary lines 13px, table heads and small labels 12px, the title of a section on a screen 15px.
 - **JetBrains Mono** for versions, file names, paths, IDs and log lines.
-- **Jersey 20** for the app name and screen titles (25px for the app name in the sidebar, 36px for a screen title, larger on sign-in and on the first-run import).
+- **Jersey 20** for the app name and screen titles (25px for the app name in the sidebar, 36px for a screen title, 28px and 56px on sign-in, larger also on the first-run import).
 - Corners: 4px on buttons and fields, 6px on cards, sections and menus, 3px on small tags.
 - Every click target is at least 44px high and wide. Inline text links are the exception.
 - What has the keyboard shows a ring of 2px in the hover colour of the accent, the same on every control. A part may move the ring and never removes it.
@@ -96,7 +96,7 @@ Text and its background keep a contrast of at least 4.5 to 1. A light theme is p
 
 Build each of these once and use it everywhere.
 
-- **Sidebar.** The app name, then Instances, Presets, Modpacks, Servers, Screenshots and Settings. Below them: what is running now, the task tray button ("2 tasks running", and "1 failed" beside it in copper), and the signed-in account. The mark beside the app name is the play mark of the app icon, as in the pictures of the README, and not the block of the mockups. While nobody is signed in, the account item says "Account" and "Not signed in" with a plain silhouette. The current item has its own background; the account item also gets a border in the accent colour. When the last task is taken away while the keyboard is in the task tray, the keyboard goes to the current item.
+- **Sidebar.** The app name, then Instances, Presets, Modpacks, Servers, Screenshots and Settings. Below them: what is running now, the task tray button ("2 tasks running", and "1 failed" beside it in copper), and the signed-in account. The sign-in screen has the whole window and no sidebar. The mark beside the app name is the play mark of the app icon, as in the pictures of the README, and not the block of the mockups. While nobody is signed in, the account item says "Account" and "Not signed in" with a plain silhouette. The current item has its own background; the account item also gets a border in the accent colour. When the last task is taken away while the keyboard is in the task tray, the keyboard goes to the current item.
 - **Primary button.** For the main action only: accent background, dark text, 44px high. Other actions are outlined buttons or sit in a More menu. Both are `src/parts/Button.tsx`.
 - **Row for a mod, modpack, resource pack, shader pack or data pack.** The project's own icon (28px), its name, one line of plain words, then status and a switch. The same row in every list. A server shows the icon it sends in its status reply.
 - **Choice** (`src/parts/Choice.tsx`). A line of a settings screen: the name on the left and a select of 220px on the right, which goes below the name where there is no room. A change applies at once; there is no Save button. When it cannot be saved, the old value is back and a message at the top of the screen says why.

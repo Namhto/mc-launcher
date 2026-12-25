@@ -629,7 +629,7 @@ fn content_range(headers: &HeaderMap) -> Option<(u64, Option<u64>)> {
 
 /// An error of the network with everything that led to it, without the address: that is named
 /// beside it, in a form that holds no key.
-fn chain(error: reqwest::Error) -> String {
+pub(super) fn chain(error: reqwest::Error) -> String {
     use std::error::Error;
 
     let error = error.without_url();

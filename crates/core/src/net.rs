@@ -1,14 +1,15 @@
 //! The network: the only place in the launcher that sends a request.
 //!
-//! So far it fetches files. Each one is checked against the size and the hash that its service
+//! It fetches files, and it asks a service a question whose answer stays in memory (`post.rs`). Each file is checked against the size and the hash that its service
 //! gave for it, and is moved to its place only when both fit. Requests to one server run side by
 //! side up to a limit, a try that fails is repeated after a pause, and a server that asks to be
 //! left alone for a while is left alone. How one download goes is in `download.rs`.
 
-mod address;
+pub(crate) mod address;
 mod download;
 mod expected;
 mod host;
+mod post;
 mod retry;
 mod words;
 
@@ -20,7 +21,7 @@ use std::time::Duration;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::text::say;
-use download::{Stopped, Stops};
+use download::{Stopped, Stops, chain};
 use host::{Busy, Host, lock};
 use reqwest::Client;
 use reqwest::redirect::Policy;
@@ -28,6 +29,7 @@ use tokio::task::JoinSet;
 
 pub use download::{Download, Transfer};
 pub use expected::Expected;
+pub use post::Reply;
 /// The signal that cancels downloads. Whoever asks for them keeps a copy and calls `cancel` on it.
 pub use tokio_util::sync::CancellationToken;
 
@@ -92,6 +94,10 @@ struct Inner {
     web: Client,
     /// For addresses on this computer, which a proxy could not reach.
     local: Client,
+    /// The same two for what is sent to a service. They never follow a server that sends the launcher
+    /// on, because what is sent holds the player's sign-in.
+    web_direct: Client,
+    local_direct: Client,
     settings: Settings,
     /// The folder of the unfinished files.
     partials: PathBuf,
@@ -121,24 +127,29 @@ impl Net {
         notes: impl Fn(LogLevel, String) + Send + Sync + 'static,
     ) -> Result<Self> {
         let local_http = settings.http_to_this_computer;
-        let client = |proxy: bool| {
+        let client = |proxy: bool, follow: bool| {
             let mut builder = Client::builder()
                 .user_agent(USER_AGENT)
                 .connect_timeout(settings.connect_timeout)
                 .referer(false)
-                .redirect(Policy::custom(move |attempt| {
-                    let first = attempt.previous().first().cloned();
-                    if attempt.previous().len() > MOST_REDIRECTS {
-                        attempt.error("the server sent the launcher on too many times")
-                    } else if first
-                        .is_some_and(|first| address::may_follow(&first, attempt.url(), local_http))
-                    {
-                        attempt.follow()
-                    } else {
-                        attempt
-                            .error("the server sent the launcher on to an address it may not ask")
-                    }
-                }));
+                .redirect(if !follow {
+                    Policy::none()
+                } else {
+                    Policy::custom(move |attempt| {
+                        let first = attempt.previous().first().cloned();
+                        if attempt.previous().len() > MOST_REDIRECTS {
+                            attempt.error("the server sent the launcher on too many times")
+                        } else if first.is_some_and(|first| {
+                            address::may_follow(&first, attempt.url(), local_http)
+                        }) {
+                            attempt.follow()
+                        } else {
+                            attempt.error(
+                                "the server sent the launcher on to an address it may not ask",
+                            )
+                        }
+                    })
+                });
             if !proxy {
                 builder = builder.no_proxy();
             }
@@ -152,8 +163,10 @@ impl Net {
         };
         Ok(Self {
             inner: Arc::new(Inner {
-                web: client(true)?,
-                local: client(false)?,
+                web: client(true, true)?,
+                local: client(false, true)?,
+                web_direct: client(true, false)?,
+                local_direct: client(false, false)?,
                 settings,
                 partials: partials.into(),
                 hosts: Mutex::default(),
@@ -180,6 +193,12 @@ impl Net {
         download::fetch(&self.inner, file, transfer, stops)
             .await
             .map_err(Error::from)
+    }
+
+    /// Sends a form to a service and reads its answer, whatever its status is. It is asked once. An
+    /// error means that there was no whole answer; it never holds anything of the form or the answer.
+    pub async fn post_form(&self, url: &str, fields: &[(&str, &str)]) -> Result<Reply> {
+        post::form(&self.inner, url, fields).await
     }
 
     /// Fetches many files side by side, as many at a time as each server is allowed. The first

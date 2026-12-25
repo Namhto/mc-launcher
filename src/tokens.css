@@ -35,9 +35,12 @@
   --size-secondary: 13px;
   --size-text: 14px;
   --size-section: 15px;
+  --size-lead: 16px;
   --size-heading: 18px;
   --size-brand: 25px;
+  --size-brand-large: 28px;
   --size-title: 36px;
+  --size-title-large: 56px;
   --weight-normal: 400;
   --weight-medium: 500;
   --weight-strong: 600;
@@ -60,6 +63,8 @@
   --space-12: 28px;
   --space-13: 32px;
   --space-14: 36px;
+  --space-15: 48px;
+  --space-16: 56px;
 
   /* Shape. */
   --radius-tag: 3px;
