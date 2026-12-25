@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
+import { Button } from "../../src/parts/Button";
 import { Detail } from "../../src/parts/Detail";
 import { MoreMenu } from "../../src/parts/MoreMenu";
 import { MoreOptions } from "../../src/parts/MoreOptions";
@@ -60,11 +61,12 @@ function Sample() {
         </table>
       </div>
       <MoreOptions hint="Fabric Loader 0.20.1 · game settings from Fabric Performance · 4 GB memory" changed>
-        <button type="button" className="button">
-          Loader version
-        </button>
+        <Button primary>Loader version</Button>
         <Detail name="Folder" value={FOLDER} />
       </MoreOptions>
+      <div>
+        <Button primary>Play</Button> <Button primary>Play</Button>
+      </div>
     </div>
   );
 }

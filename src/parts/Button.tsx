@@ -2,7 +2,7 @@ import type { ComponentProps } from "react";
 import "./button.css";
 
 interface Props extends Omit<ComponentProps<"button">, "className" | "type"> {
-  /** The filled button for the main action. A screen has one. */
+  /** The filled button for the main action. No other action on the screen has one. */
   primary?: boolean;
 }
 

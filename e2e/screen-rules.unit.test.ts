@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { TECHNICAL } from "./technical";
+import { TECHNICAL } from "./screen-rules";
 
 test("a technical value is told from the words and versions of a screen", () => {
   const technical = [

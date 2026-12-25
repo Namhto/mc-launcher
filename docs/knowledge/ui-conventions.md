@@ -15,7 +15,7 @@ This is the rule the user set for the whole interface: "Default options should b
 - Nothing is reachable only by a shortcut or a right-click. Each setting and action is at most two steps away from its screen, through controls that can be seen: open the More menu, choose; or open More options, change.
 - Every option stays reachable. One switch in Settings, **Always show more options**, opens every More options section and every details column.
 - Default views show no folder paths, build names, player IDs or hashes. Those sit in details, where each can be copied (`src/parts/Detail.tsx`). One exception, decided by the user on 25 Dec 2026: the message at the start that the data folder cannot be used names that folder, because it is hidden and the player has to find it.
-- Each screen has one main action, and that is its only filled button. A screen whose list is empty has its one button as the main action. The task tray lies over the screen and does not count.
+- Each screen has one main action, and only that action has a filled button. It may repeat on each card or row. On Instances and inside an instance it is Play, so New instance and the actions of a tab, such as Add mods, are outlined (user decision, 25 Dec 2026). Some mockups still fill both; this rule goes before them. On Instances without any instance, and on every other screen outside an instance whose list is empty, the one button is the main action. The task tray lies over the screen and does not count.
 - An empty list shows one sentence that says what the list is for, and one button. There is no tour.
 
 ## Fixed wording
@@ -97,7 +97,7 @@ Text and its background keep a contrast of at least 4.5 to 1. A light theme is p
 Build each of these once and use it everywhere.
 
 - **Sidebar.** The app name, then Instances, Presets, Modpacks, Servers, Screenshots and Settings. Below them: what is running now, the task tray button ("2 tasks running", and "1 failed" beside it in copper), and the signed-in account. The mark beside the app name is the play mark of the app icon, as in the pictures of the README, and not the block of the mockups. While nobody is signed in, the account item says "Account" and "Not signed in" with a plain silhouette. The current item has its own background; the account item also gets a border in the accent colour. When the last task is taken away while the keyboard is in the task tray, the keyboard goes to the current item.
-- **Primary button.** One per screen: accent background, dark text, 44px high. Other actions are outlined buttons or sit in a More menu. Both are `src/parts/Button.tsx`.
+- **Primary button.** For the main action only: accent background, dark text, 44px high. Other actions are outlined buttons or sit in a More menu. Both are `src/parts/Button.tsx`.
 - **Row for a mod, modpack, resource pack, shader pack or data pack.** The project's own icon (28px), its name, one line of plain words, then status and a switch. The same row in every list. A server shows the icon it sends in its status reply.
 - **Switch.** A real button with `role="switch"` and a label that names what it switches.
 - **More options section** (`src/parts/MoreOptions.tsx`). A closed `details` element with a one-line hint and the Changed tag, as described above. The part has no way to give it another label. The screen says what the line is and whether a value inside differs from its default; both stay when the section is open.
