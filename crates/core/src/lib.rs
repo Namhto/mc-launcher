@@ -131,7 +131,7 @@ impl Outlet {
     }
 
     pub(crate) fn clean_text(&self, text: &Text) -> Text {
-        text.changed(|text| self.clean(text))
+        text.cleaned(&self.filter)
     }
 
     pub(crate) fn clean_error(&self, error: Error) -> Error {

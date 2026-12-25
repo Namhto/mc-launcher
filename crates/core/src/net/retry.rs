@@ -48,28 +48,6 @@ pub(super) fn asked(headers: &HeaderMap, now: SystemTime, limited: bool) -> Opti
     None
 }
 
-/// A time to wait as a message for the player says it: rounded up, and in minutes up to an hour and a
-/// half.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Said {
-    Minutes(u64),
-    Hours(u64),
-    /// More than two days.
-    Long,
-}
-
-impl From<Duration> for Said {
-    fn from(wait: Duration) -> Self {
-        let minutes = wait.as_secs().div_ceil(60);
-        let hours = minutes.div_ceil(60);
-        match (minutes, hours) {
-            (..=90, _) => Self::Minutes(minutes),
-            (_, ..=48) => Self::Hours(hours),
-            _ => Self::Long,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -172,32 +150,6 @@ mod tests {
         let headers = headers(&[("retry-after", "Fri, 31 Dec 9999 23:59:59 GMT")]);
 
         assert!(asked(&headers, new_year(), false).unwrap() > S(200_000_000_000));
-    }
-
-    #[test]
-    fn a_wait_is_said_in_minutes_then_in_hours_and_then_not_in_numbers() {
-        let said: Vec<_> = [0, 1, 60, 61, 300, 5400, 5401, 86_400, 172_800, 172_801]
-            .into_iter()
-            .map(|seconds| Said::from(S(seconds)))
-            .collect();
-
-        assert_eq!(
-            said,
-            [
-                Said::Minutes(0),
-                Said::Minutes(1),
-                Said::Minutes(1),
-                Said::Minutes(2),
-                Said::Minutes(5),
-                Said::Minutes(90),
-                Said::Hours(2),
-                Said::Hours(24),
-                Said::Hours(48),
-                Said::Long,
-            ]
-        );
-        assert_eq!(Said::from(S(u64::MAX)), Said::Long);
-        assert_eq!(Said::from(Duration::MAX), Said::Long);
     }
 
     #[test]

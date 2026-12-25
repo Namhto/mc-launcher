@@ -4,6 +4,16 @@
 #[cfg(windows)]
 pub use self::windows::{bring_to_front, show_error};
 
+#[cfg(not(windows))]
+pub fn bring_to_front(_process: u32) -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+pub fn show_error(message: &str) {
+    eprintln!("{message}");
+}
+
 #[cfg(windows)]
 mod windows {
     use std::ffi::OsString;
@@ -155,14 +165,4 @@ mod windows {
             assert!(!bring_to_front(std::process::id()));
         }
     }
-}
-
-#[cfg(not(windows))]
-pub fn bring_to_front(_process: u32) -> bool {
-    false
-}
-
-#[cfg(not(windows))]
-pub fn show_error(message: &str) {
-    eprintln!("{message}");
 }

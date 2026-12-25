@@ -10,6 +10,7 @@ mod download;
 mod expected;
 mod host;
 mod retry;
+mod words;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -56,7 +57,8 @@ pub struct Settings {
     pub first_pause: Duration,
     pub longest_pause: Duration,
     /// The longest time a server may ask the launcher to wait. When it asks for more, the
-    /// download ends with an error that says so.
+    /// download ends with an error that says so. More than a minute, because the text of that error
+    /// has no form for one.
     pub longest_wait: Duration,
     /// Whether plain http is allowed to an address of this computer written as a number. The
     /// tests switch it on for their server. The launcher itself asks over https only.

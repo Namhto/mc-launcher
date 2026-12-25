@@ -18,15 +18,14 @@ use tokio::io::AsyncWriteExt;
 use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
-use super::Inner;
 use super::address::{self, Address};
 use super::expected::Expected;
 use super::host::Host;
-use super::retry::{self, Said};
+use super::{Inner, retry, words};
 use crate::error::{Error, ErrorCode};
 use crate::event::LogLevel;
 use crate::store::patiently;
-use crate::text::{fill, say};
+use crate::text::say;
 
 /// One file to fetch.
 #[derive(Debug, Clone)]
@@ -552,17 +551,11 @@ impl Job<'_> {
     // in the detail, with the address.
 
     fn gave_up(&self, last: &Again, tries: u32) -> Error {
-        let message = match (&last.trouble, self.address.service) {
-            (Trouble::Busy, Some(service)) => fill("download.busy", &[("service", service)]),
-            (Trouble::Busy, None) => say("download.busy.unnamed"),
-            (Trouble::Server, Some(service)) => {
-                fill("download.server-problem", &[("service", service)])
-            }
-            (Trouble::Server, None) => say("download.server-problem.unnamed"),
-            (Trouble::Connection, Some(service)) => {
-                fill("download.no-connection", &[("service", service)])
-            }
-            (Trouble::Connection, None) => say("download.no-connection.unnamed"),
+        let service = self.address.service;
+        let message = match last.trouble {
+            Trouble::Busy => words::busy(service),
+            Trouble::Server => words::server_problem(service),
+            Trouble::Connection => words::no_connection(service),
         };
         Error::new(
             ErrorCode::Network,
@@ -576,29 +569,9 @@ impl Job<'_> {
     }
 
     fn asks_too_long(&self, asked: &str, wait: Duration) -> Error {
-        let message = match (Said::from(wait), self.address.service) {
-            (Said::Minutes(minutes), Some(service)) => fill(
-                "download.busy-minutes",
-                &[("service", service), ("minutes", &minutes.to_string())],
-            ),
-            (Said::Minutes(minutes), None) => fill(
-                "download.busy-minutes.unnamed",
-                &[("minutes", &minutes.to_string())],
-            ),
-            (Said::Hours(hours), Some(service)) => fill(
-                "download.busy-hours",
-                &[("service", service), ("hours", &hours.to_string())],
-            ),
-            (Said::Hours(hours), None) => fill(
-                "download.busy-hours.unnamed",
-                &[("hours", &hours.to_string())],
-            ),
-            (Said::Long, Some(service)) => fill("download.busy-long", &[("service", service)]),
-            (Said::Long, None) => say("download.busy-long.unnamed"),
-        };
         Error::new(
             ErrorCode::Network,
-            message,
+            words::busy_for(wait, self.address.service),
             format!(
                 "{}: {asked}, and the server asks to wait {} s",
                 self.address.shown(),
@@ -608,25 +581,17 @@ impl Job<'_> {
     }
 
     fn unavailable(&self, reason: String) -> Error {
-        let message = match self.address.service {
-            Some(service) => fill("download.unavailable", &[("service", service)]),
-            None => say("download.unavailable.unnamed"),
-        };
         Error::new(
             ErrorCode::Unavailable,
-            message,
+            words::unavailable(self.address.service),
             format!("{}: {reason}", self.address.shown()),
         )
     }
 
     fn wrong_content(&self, different: String) -> Error {
-        let message = match self.address.service {
-            Some(service) => fill("download.wrong-content", &[("service", service)]),
-            None => say("download.wrong-content.unnamed"),
-        };
         Error::new(
             ErrorCode::WrongContent,
-            message,
+            words::wrong_content(self.address.service),
             format!("{}: {different}", self.address.shown()),
         )
     }

@@ -60,4 +60,8 @@ test.each([
   'if (["Enter", "Escape"].includes(event.key)) press();',
   '<Button aria-keyshortcuts="Control+K" className="button wide" />',
   '<input type="radio" value="vanilla" />',
+  '<p style={{ margin: "0 auto", transition: "opacity 200ms" }} />',
+  'const box = "0 0 24 24";',
+  'document.addEventListener("DOMContentLoaded", go);',
+  'const format = { timeZone: "UTC" };',
 ])("what is for the program alone is left in peace: %s", (code) => expect(finds(code)).toBe(false));

@@ -6,9 +6,10 @@
 // between them, or it puts words around a value.
 
 const LETTER = /\p{L}/u;
-const LIKE_A_LABEL = /^\s*\p{Lu}[\p{L}\s]/u;
+const LIKE_A_LABEL = /^\s*\p{Lu}[\p{Ll}\s]/u;
+const ALL_CAPITALS = /^\p{Lu}{2,}$/u;
 const LIKE_A_SENTENCE = /\p{L}[^\n]* [^\n]*\p{L}[.!?]$/u;
-const ONLY_WORDS = /^[\p{L}\d'’]+( [\p{L}\d'’]+)+$/u;
+const ONLY_WORDS = /^(?=.*\p{L})[\p{L}\d'’]+( [\p{L}\d'’]+)+$/u;
 const WORD_BESIDE_A_VALUE = /\s\p{L}{2,}|\p{L}{2,}\s/u;
 
 /** The attributes whose value a player sees or hears, on an element or on a component of ours. */
@@ -39,7 +40,7 @@ function goal(node) {
   return { value: at, parent: at.parent, added };
 }
 
-/** Whether the value is for the program alone: a comparison, a name of a module, an error. */
+/** Whether the value is for the program alone: a comparison, a name of a module, a style, an error. */
 function isForTheProgram({ value, parent }) {
   switch (parent.type) {
     case "BinaryExpression":
@@ -55,7 +56,7 @@ function isForTheProgram({ value, parent }) {
       // ["Enter", "Escape"].includes(event.key)
       return parent.parent.type === "MemberExpression";
     case "Property":
-      return parent.key === value;
+      return parent.key === value || goal(parent.parent).parent.name?.name === "style";
     case "NewExpression":
       return /Error$/.test(parent.callee.name ?? "");
     case "ExpressionStatement":
@@ -78,6 +79,8 @@ function isForThePlayer(node, pieces, around) {
     const ofTheBrowser = element.type === "JSXIdentifier" && /^[a-z]/.test(element.name);
     if (ofTheBrowser && !DRAWN.test(to.parent.name.name)) return false;
     if (/^(aria-|class|id$|key$)/.test(to.parent.name.name)) return false;
+    // Anywhere else it is a name of the program, such as "UTC".
+    if (ALL_CAPITALS.test(pieces[0])) return true;
   }
   if (isForTheProgram(to)) return false;
   return (

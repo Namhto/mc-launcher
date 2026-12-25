@@ -14,6 +14,8 @@ use std::sync::LazyLock;
 
 use serde::Serialize;
 
+use crate::filter::Filter;
+
 static ENGLISH: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../text/en/core.json"))
         .expect("a test reads the file of texts")
@@ -78,9 +80,9 @@ impl Text {
         Self(format!("{} {}", self.0, sentence.0))
     }
 
-    /// What a filter leaves of the text.
-    pub(crate) fn changed(&self, change: impl FnOnce(&str) -> String) -> Self {
-        Self(change(&self.0))
+    /// What the filter leaves of the text.
+    pub(crate) fn cleaned(&self, filter: &Filter) -> Self {
+        Self(filter.clean(&self.0))
     }
 }
 
