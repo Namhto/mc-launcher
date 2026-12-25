@@ -104,7 +104,7 @@ test("text can be read on every background it stands on", () => {
   expect(contrast("#ffffff", "#000000")).toBe(21);
 
   const pairs = [
-    ...["--window", "--sidebar", "--surface", "--tile", "--hover", "--current", "--accent-soft"].flatMap(
+    ...["--window", "--sidebar", "--surface", "--tile", "--hover", "--raised", "--accent-soft"].flatMap(
       (background) => [["--text", background] as const, ["--muted", background] as const],
     ),
     ["--on-accent", "--accent"] as const,
@@ -115,7 +115,7 @@ test("text can be read on every background it stands on", () => {
     ["--attention", "--accent-soft"] as const,
     ["--attention", "--attention-soft"] as const,
     ["--danger", "--surface"] as const,
-    ["--danger", "--current"] as const,
+    ["--danger", "--raised"] as const,
   ];
   const weak = pairs.filter(
     ([text, background]) => contrast(tokens.get(text)!, tokens.get(background)!) < 4.5,

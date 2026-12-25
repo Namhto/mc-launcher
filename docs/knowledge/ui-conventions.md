@@ -49,8 +49,8 @@ The mockups are drawn in a dark theme. The accent is violet. The user asked to d
 | Window background | `#1F2128` |
 | Sidebar | `#191B21` |
 | Surface (cards, tables, sections) | `#272A33` |
-| Tile, hover, and menus with the current item of the sidebar | `#343846`, `#30343F`, `#2C303A` |
-| Lines and borders | `#3A3F4C` |
+| Tile; hover; menus and the current item of the sidebar | `#343846`, `#30343F`, `#2C303A` |
+| Lines and borders; around menus and in dashed frames | `#3A3F4C`; `#4A4F5C` |
 | Text | `#ECEAE4` |
 | Muted text | `#AEB2BE` |
 | Accent (primary button, selected tab, links) | `#B197F7` |

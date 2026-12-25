@@ -64,7 +64,7 @@
 }
 
 .sidebar-screen[aria-current="page"] {
-  background: var(--current);
+  background: var(--raised);
   color: var(--text);
   font-weight: var(--weight-strong);
 }
@@ -82,7 +82,7 @@
 
 .sidebar-account[aria-current="page"] {
   border-color: var(--accent);
-  background: var(--current);
+  background: var(--raised);
 }
 
 .sidebar-face {
@@ -149,7 +149,7 @@ main {
   gap: var(--space-6);
   margin: 0;
   padding: var(--space-14) var(--space-11);
-  border: 1px dashed var(--line-dashed);
+  border: 1px dashed var(--line-strong);
   border-radius: var(--radius-card);
   color: var(--muted);
   text-align: center;
