@@ -12,7 +12,7 @@ The UI talks only to the core. The core is the only part that reaches the intern
 
 ## System diagram
 
-The same as a picture, with every module and its milestone, is `docs/images/architecture.svg`, which the README shows. It is written by hand: a module that is added, renamed or moved to another milestone is changed there, in the table "Core modules" and below, in the same pull request.
+The same as a picture, with every module and its milestone, is `docs/images/architecture.svg`, which the README shows. It is written by hand: a module that is added, renamed or moved to another milestone is changed there, in the diagram below and in the table "Core modules", in the same pull request.
 
 ```
 Launcher window: React UI in a Tauri web view

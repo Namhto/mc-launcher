@@ -29,9 +29,9 @@ text { font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Aria
 <text class="h" x="742" y="45">Command-line test tool</text>
 <text class="s" x="742" y="67">calls the same core, for tests</text>
 <path class="way" d="M200 82L200 126"/>
-<text class="l" x="211" y="109">commands</text>
+<text x="211" y="109">commands</text>
 <path class="way" d="M460 128L460 85"/>
-<text class="l" x="471" y="109">events: tasks, log lines</text>
+<text x="471" y="109">events: tasks, log lines</text>
 <path class="way" d="M842 82L842 126"/>
 <rect class="zone core" x="20" y="130" width="940" height="288" rx="5"/>
 <text class="h" x="36" y="154">Core: a Rust library with no UI code</text>
@@ -121,13 +121,13 @@ text { font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Aria
 <text class="ms" x="934" y="374" text-anchor="end">M0</text>
 <text class="s" x="735.5" y="393">launcher log, no secrets</text>
 <path class="way" d="M145 418L145 473"/>
-<text class="l" x="156" y="451">HTTPS, only from net</text>
+<text x="156" y="451">HTTPS, only from net</text>
 <path class="way" d="M361 418L361 473"/>
-<text class="l" x="372" y="451">tokens</text>
-<path class="way" d="M597 418L597 473"/>
-<text class="l" x="608" y="451">reads and writes</text>
+<text x="372" y="451">tokens</text>
+<path class="way" d="M565 418L565 473"/>
+<text x="576" y="451">reads and writes</text>
 <path class="way" d="M859 418L859 473"/>
-<text class="l" x="849" y="451" text-anchor="end">starts, watches, stops</text>
+<text x="849" y="451" text-anchor="end">starts, watches, stops</text>
 <rect class="zone" x="20" y="477" width="250" height="163" rx="5"/>
 <text class="h" x="34" y="501">Internet services</text>
 <text class="s" x="34" y="523">Microsoft and Xbox sign-in</text>
@@ -145,16 +145,16 @@ text { font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Aria
 <text class="h" x="466" y="501">Data folder</text>
 <rect class="box" x="464" y="512" width="266" height="48" rx="5"/>
 <text class="b" x="476" y="532">shared/</text>
-<text class="s" x="476" y="550">game files, read-only, hash-verified</text>
+<text class="s" x="476" y="550">game files and Java, read-only, verified</text>
 <rect class="box own" x="464" y="570" width="266" height="48" rx="5"/>
 <text class="b" x="476" y="590">instances/&lt;id&gt;/</text>
 <text class="s" x="476" y="608">mods, packs, options, worlds</text>
-<text class="ms" x="466" y="633">also java/, presets/, cache/ and logs/</text>
+<text class="ms" x="466" y="633">also presets/, cache/ and logs/</text>
 <rect class="zone" x="758" y="477" width="202" height="163" rx="5"/>
 <text class="h" x="772" y="501">Game process (Java)</text>
 <text class="s" x="772" y="520">one per running instance</text>
 <path class="way" d="M758 539L735 539"/>
-<text class="l" x="772" y="543">reads shared files</text>
+<text x="772" y="543">reads shared files</text>
 <path class="way only" d="M758 594L735 594"/>
 <text class="a" x="772" y="598">writes only here</text>
 </svg>
