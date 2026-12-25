@@ -218,12 +218,21 @@ export function TaskTray({ onGone }: { onGone?: () => void }) {
   // Whether the keyboard is on the tray or its button. An element that is taken away says nothing of
   // it, so this still holds when the two have just gone.
   useEffect(() => {
+    const isInside = (event: Event) =>
+      [tray, button].some((part) => part.current?.contains(event.target as Element));
     const onFocus = (event: FocusEvent) => {
-      const where = event.target as Element;
-      hadKeyboard.current = [tray, button].some((part) => part.current?.contains(where));
+      hadKeyboard.current = isInside(event);
+    };
+    // A press on an empty place takes the keyboard away, and nothing else gets it.
+    const onPress = (event: PointerEvent) => {
+      if (!isInside(event)) hadKeyboard.current = false;
     };
     document.addEventListener("focusin", onFocus);
-    return () => document.removeEventListener("focusin", onFocus);
+    document.addEventListener("pointerdown", onPress);
+    return () => {
+      document.removeEventListener("focusin", onFocus);
+      document.removeEventListener("pointerdown", onPress);
+    };
   }, []);
 
   const none = tasks.length === 0;

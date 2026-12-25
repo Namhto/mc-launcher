@@ -19,5 +19,5 @@ body {
    takes it away. */
 :focus-visible {
   outline: var(--focus-ring);
-  outline-offset: 2px;
+  outline-offset: var(--space-1);
 }

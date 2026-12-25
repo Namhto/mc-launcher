@@ -92,6 +92,21 @@ test("each link opens its screen, whose title takes the keyboard", async () => {
   ]);
 });
 
+test("a click with Ctrl or Shift held opens the screen here, and not in a new window", async () => {
+  await openWindow();
+
+  for (const [at, held] of [[1, { ctrlKey: true }], [2, { shiftKey: true }]] as const) {
+    const link = links()[at]!;
+    const moved = new Promise((done) =>
+      window.addEventListener("hashchange", done, { once: true }),
+    );
+    // False: the web view is kept from what it would do with such a click.
+    expect(fireEvent.click(link, held)).toBe(false);
+    await act(() => moved);
+    expect(current()).toEqual([link]);
+  }
+});
+
 test("a screen begins at its top", async () => {
   await openWindow();
   document.documentElement.scrollTop = 300;
@@ -119,6 +134,15 @@ test("when the last task goes with the keyboard on it, the keyboard is on the op
   screen.getByRole("button", { name: "Tasks" }).focus();
   await gone();
   expect(document.activeElement).toBe(servers);
+
+  // A press on an empty place has taken it from there, and nothing has it.
+  await again();
+  const button = screen.getByRole("button", { name: "Tasks" });
+  button.focus();
+  fireEvent.pointerDown(document.body);
+  button.blur();
+  await gone();
+  expect(document.activeElement).toBe(document.body);
 
   // A keyboard that is elsewhere is left alone.
   await again();

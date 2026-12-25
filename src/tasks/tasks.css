@@ -82,13 +82,13 @@
 /* The tray opens beside the sidebar, from its bottom, and stays inside the window. */
 .task-tray {
   position: fixed;
-  left: calc(var(--sidebar-width) + 8px);
-  bottom: 16px;
+  left: calc(var(--sidebar-width) + var(--space-4));
+  bottom: var(--space-8);
   z-index: 5;
   display: flex;
   flex-direction: column;
-  width: min(640px, 100vw - var(--sidebar-width) - 24px);
-  max-height: calc(100vh - 32px);
+  width: min(640px, 100vw - var(--sidebar-width) - var(--space-11));
+  max-height: calc(100vh - var(--space-13));
   overflow-y: auto;
   padding: var(--space-4) var(--space-9) var(--space-6);
   border: 1px solid var(--line);
@@ -193,12 +193,11 @@
 
 /* A row or the tray itself takes the keyboard when the button it was on has gone. */
 .task-tray:focus-visible {
-  outline-offset: -2px;
+  outline-offset: calc(0px - var(--space-1));
 }
 
 /* Around the row, clear of the drawing and the buttons in it, and of the heading above it. */
 .task-row:focus-visible {
-  outline-offset: 2px;
   border-radius: var(--radius-control);
 }
 

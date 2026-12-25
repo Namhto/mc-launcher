@@ -1,4 +1,6 @@
-import { expect, inject, test } from "vitest";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { expect, inject, onTestFinished, test } from "vitest";
 import { startApp } from "./app";
 
 test("the window stays on the page of the launcher and behaves like an app", async () => {
@@ -6,11 +8,18 @@ test("the window stays on the page of the launcher and behaves like an app", asy
   const { page } = app;
   const address = page.url();
 
-  // Nobody listens on this port. The window refuses the address before it is asked for.
-  await page.evaluate(() => {
-    window.location.href = "http://127.0.0.1:9/";
+  // A page of someone else, on this computer. The web view may ask for it, but may not show it.
+  const other = createServer((_, answer) => {
+    answer.setHeader("Content-Type", "text/html");
+    answer.end("<h1>Another page</h1>");
   });
-  const opened = await page.evaluate(() => window.open("http://127.0.0.1:9/") !== null);
+  await new Promise<void>((done) => other.listen(0, "127.0.0.1", done));
+  onTestFinished(() => void other.close());
+  const foreign = `http://127.0.0.1:${(other.address() as AddressInfo).port}/`;
+  await page.evaluate((foreign) => {
+    window.location.href = foreign;
+  }, foreign);
+  const opened = await page.evaluate((foreign) => window.open(foreign) !== null, foreign);
   await new Promise((done) => setTimeout(done, 1_000));
 
   expect(opened).toBe(false);

@@ -5,10 +5,12 @@
   min-height: 100vh;
 }
 
-/* Stays in place while a long screen scrolls, and scrolls by itself when the window is too low. */
+/* Stays in place while a long screen scrolls, and scrolls by itself when the window is too low. It is
+   above the screen beside it, because the task tray opens out of it and over that screen. */
 .sidebar {
   position: sticky;
   top: 0;
+  z-index: 1;
   flex: 0 0 var(--sidebar-width);
   display: flex;
   flex-direction: column;
@@ -111,7 +113,9 @@
   font-size: var(--size-label);
 }
 
+/* What a screen lays over itself stays inside it, and below the task tray. */
 main {
+  isolation: isolate;
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;

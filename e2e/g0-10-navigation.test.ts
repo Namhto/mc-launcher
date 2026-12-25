@@ -37,7 +37,7 @@ test("G0-10 The player moves between the screens", async () => {
   // With the mouse, in the size the window opens with.
   for (const [name, heading] of [...SCREENS.slice(1), SCREENS[0]]) {
     await link(page, name).click();
-    expect(await title(page).innerText()).toBe(heading);
+    await expect.poll(() => title(page).innerText()).toBe(heading);
     expect(await link(page, name).getAttribute("aria-current")).toBe("page");
     expect(await page.locator("[aria-current]").count()).toBe(1);
   }
@@ -57,6 +57,7 @@ test("G0-10 The player moves between the screens", async () => {
   }
 
   // With the keyboard: Tab reaches every item, each shows where the keyboard is, and Enter opens it.
+  await link(page, "Instances").click();
   await page.reload();
   for (const [name, heading] of SCREENS) {
     await link(page, "Instances").focus();
@@ -66,8 +67,9 @@ test("G0-10 The player moves between the screens", async () => {
     expect(await keyboard(page)).toEqual({ name, ring: true, inWindow: true });
     await page.keyboard.press("Enter");
     await expect.poll(() => title(page).innerText()).toBe(heading);
-    if (name !== "Account Not signed in") continue;
-    // The title of the new screen has the keyboard, so Tab goes on in the screen.
+    // The title of the new screen has the keyboard, so Tab goes on in the screen. Instances was open
+    // already.
+    if (name === "Instances") continue;
     expect(await keyboard(page)).toEqual({ name: heading, ring: true, inWindow: true });
   }
 

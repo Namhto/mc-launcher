@@ -41,3 +41,8 @@
   color: var(--muted);
   cursor: default;
 }
+
+.button-primary[aria-disabled="true"] {
+  border-color: var(--hover);
+  background: var(--hover);
+}

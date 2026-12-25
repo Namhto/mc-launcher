@@ -1,6 +1,10 @@
 //! Keeps the window on the launcher's own page. The page may call the core, so no link, no dropped
 //! file and no script may bring another page into its place. A page that asks for a new window gets
 //! none: that is what Tauri does when nobody says otherwise.
+//!
+//! This is a second line of defence. The web view may already have sent the request when the answer is
+//! refused here, and an address that Tauri cannot read is let through without asking. So an address
+//! from outside never becomes a link or a location of the page.
 
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::{Manager, Runtime, Url};

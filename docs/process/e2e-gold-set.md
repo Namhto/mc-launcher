@@ -73,7 +73,7 @@ State of a scenario: **planned** (written here, not automated), **automated**, o
 | G1-6 | A damaged file is repaired | After a game file is deleted and another is corrupted, Play fetches both again and the game starts. | Live | planned |
 | G1-7 | Play for real | The user presses Play, reaches the title screen, opens a world and quits. The launcher is back on the instance. | User | planned |
 | G1-8 | The newest snapshot still parses | The version file of the newest snapshot in the live manifest is parsed with no field left unread (the live check of story E4-2). | Live | planned |
-| G1-9 | The task tray follows an install | While an instance installs against the local test server, the sidebar button says "1 task running" and the tray shows its stage, percent and bytes. Cancel ends it as cancelled with no file left. With the server failing, the task is under "Needs you" with its message, and Retry finishes it. Closing the launcher while it runs asks first. (For the first story that starts a task in the app; proposed by QA on E1-5.) | App | planned |
+| G1-9 | The task tray follows an install | While an instance installs against the local test server, the sidebar button says "1 task running" and the tray shows its stage, percent and bytes. Cancel ends it as cancelled with no file left. With the server failing, the task is under "Needs you" with its message, and Retry finishes it. Closing the launcher while it runs asks first. When the last task is dismissed with the keyboard, the keyboard is on the current item of the sidebar, with its ring. In a window of 960 by 600 the open tray is inside the window. (For the first story that starts a task in the app; proposed by QA on E1-5.) | App | planned |
 
 ## M2 Fabric, mods and presets
 

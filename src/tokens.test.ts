@@ -17,25 +17,29 @@ const tokens = new Map(
   ),
 );
 
-/** A colour written out, instead of the name of one. */
-const COLOUR = /#[0-9a-f]{3,8}\b|\b(rgb|hsl|hwb|lab|lch|oklab|oklch|color)a?\(|\b(white|black|red|gr[ae]y)\b/i;
-/** The properties of type, spacing and shape. For these a number of its own is no better. */
+/** A colour written as a number or as a function. */
+const COLOUR = /#[0-9a-f]{3,8}\b|\b(rgb|hsl|hwb|lab|lch|oklab|oklch|color|color-mix)a?\(/i;
+/** The properties that take a colour, and the words they may have beside a token: no name of one. */
+const COLOURED = /^(color|background|border|outline|fill|stroke|box-shadow|(background|(border|outline)(-[a-z]+)?|text-decoration)-color|border-(top|right|bottom|left))$/;
+const WORDS = /^(px|deg|solid|dashed|none|inherit|transparent|currentcolor|repeating-linear-gradient)$/i;
+/** The properties of type, spacing, place and shape. For these a number of its own is no better. */
 const MEASURED =
-  /^(font(-size|-weight|-family)?|line-height|letter-spacing|(row-|column-)?gap|(padding|margin)(-[a-z]+)*|border(-[a-z]+)*-radius|box-shadow)$/;
+  /^(font(-size|-weight|-family)?|line-height|letter-spacing|(row-|column-)?gap|(padding|margin)(-[a-z]+)*|border(-[a-z]+)*-radius|box-shadow|top|right|bottom|left|inset|outline-offset)$/;
 /** 0 and a share of the whole, such as 70%, need no token. */
 const NUMBER = /(^|[\s(,])-?(?!0(?![\d.]))[\d.]+(?!%|[\d.]*%)/;
 
 /** What a style sheet writes out although there is a token for it, and tokens that do not exist. */
 function problems(css: string): string[] {
-  return [...withoutComments(css).matchAll(/([\w-]+):\s*([^;{}]+);/g)].flatMap(
-    ([declaration, property, value]) => {
+  return [...withoutComments(css).matchAll(/([\w-]+):\s*([^;{}]+)[;}]/g)].flatMap(
+    ([, property, value]) => {
       const unknown = [...value!.matchAll(/var\((--[\w-]+)/g)].some(([, name]) => !tokens.has(name!));
       const own = value!.replace(/var\(--[\w-]+\)/g, "");
       const literal =
         COLOUR.test(own) ||
+        (COLOURED.test(property!) && (own.match(/[a-z][a-z-]*/gi) ?? []).some((word) => !WORDS.test(word))) ||
         (MEASURED.test(property!) && NUMBER.test(own)) ||
         (property === "font-family" && own.trim() !== "");
-      return unknown || literal ? [declaration] : [];
+      return unknown || literal ? [`${property}: ${value!.trim()};`] : [];
     },
   );
 }
@@ -50,13 +54,16 @@ test("every style sheet takes its colours, type, spacing and corners from the to
   );
   // Nor does a component write a colour into its markup.
   const drawn = code.filter(([file]) => !file.endsWith(".test.tsx"));
-  expect(drawn.filter(([, text]) => /["'`]#[0-9a-f]{3,8}["'`]/i.test(text)).map(([file]) => file)).toEqual([]);
+  expect(drawn.filter(([, text]) => /["'`]#[0-9a-f]{3,8}["'`]|\b(rgb|hsl)a?\(/i.test(text)).map(([file]) => file)).toEqual([]);
 });
 
 test("a value that is written out is noticed", () => {
   const wrong = [
     "color: #fff;",
     "background: rgb(0 0 0 / 45%);",
+    "color: teal;",
+    "background: mediumseagreen;",
+    "border: 1px solid orange;",
     "border: 1px solid #3a3f4c;",
     "font-size: 13px;",
     "font-weight: 600;",
@@ -65,6 +72,8 @@ test("a value that is written out is noticed", () => {
     "margin-top: -4px;",
     "gap: 0.5rem;",
     "border-radius: 4px;",
+    "top: 13px;",
+    "outline-offset: 2px;",
     "color: var(--no-such-token);",
   ];
   const right = [
@@ -74,10 +83,14 @@ test("a value that is written out is noticed", () => {
     "padding: 0 var(--space-4);",
     "border: 1px solid var(--line);",
     "font: inherit;",
+    "background: transparent;",
+    "left: calc(var(--sidebar-width) + var(--space-4));",
     "width: 32px;",
   ];
 
   expect(problems(`a { ${[...wrong, ...right].join(" ")} }`)).toEqual(wrong);
+  // The last one of a block may go without its semicolon.
+  expect(problems("a { color: teal }")).toEqual(["color: teal;"]);
 });
 
 test("the window has its colour before the page is there", () => {

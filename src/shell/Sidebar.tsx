@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import type { MouseEvent, Ref } from "react";
 import { Icon } from "../parts/Icon";
 import { TaskTray } from "../tasks/TaskTray";
 import { addressOf, type Screen, SCREENS } from "./route";
@@ -12,6 +12,16 @@ function Mark() {
       <path d="M400 304 L736 512 L400 720 Z" />
     </svg>
   );
+}
+
+/**
+ * With Ctrl or Shift held, the web view would open the link in a new window, which the launcher
+ * refuses. The screen opens here as with any other click.
+ */
+function openHere(event: MouseEvent<HTMLAnchorElement>) {
+  if (!event.ctrlKey && !event.shiftKey) return;
+  event.preventDefault();
+  window.location.hash = event.currentTarget.hash;
 }
 
 interface Props {
@@ -29,6 +39,7 @@ export function Sidebar({ open, current, onTrayGone }: Props) {
     href: addressOf(screen),
     "aria-current": screen === open ? ("page" as const) : undefined,
     ref: screen === open ? current : undefined,
+    onClick: openHere,
   });
   return (
     <nav aria-label="Main" className="sidebar">
