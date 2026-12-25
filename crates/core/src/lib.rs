@@ -11,6 +11,7 @@ pub mod error;
 pub mod event;
 pub mod net;
 pub mod store;
+pub mod task;
 mod throttle;
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -23,6 +24,7 @@ use error::{Error, ErrorCode, Result};
 use event::{Event, LogLevel, LogLine};
 use net::Net;
 use store::DataFolder;
+use task::Tasks;
 use throttle::{Pass, Throttle};
 
 /// What the launcher says about itself.
@@ -52,16 +54,22 @@ const REPORTS_PER_MINUTE: u32 = 20;
 const UNFINISHED_DOWNLOADS: &str = "cache/downloads";
 
 /// Where every event leaves the core, whichever part of it has something to say.
-struct Outlet {
+pub(crate) struct Outlet {
     listener: Box<dyn Fn(Event) + Send + Sync>,
 }
 
 impl Outlet {
-    fn send(&self, event: Event) {
+    pub(crate) fn to(listener: impl Fn(Event) + Send + Sync + 'static) -> Self {
+        Self {
+            listener: Box::new(listener),
+        }
+    }
+
+    pub(crate) fn send(&self, event: Event) {
         (self.listener)(event);
     }
 
-    fn log(&self, level: LogLevel, text: String) {
+    pub(crate) fn log(&self, level: LogLevel, text: String) {
         self.send(Event::Log(LogLine { level, text }));
     }
 }
@@ -73,6 +81,7 @@ pub struct Core {
     reports: Mutex<Throttle>,
     net_settings: net::Settings,
     net: OnceLock<Result<Net>>,
+    tasks: Tasks,
 }
 
 impl Core {
@@ -87,11 +96,11 @@ impl Core {
         net_settings: net::Settings,
         events: impl Fn(Event) + Send + Sync + 'static,
     ) -> Self {
+        let out = Arc::new(Outlet::to(events));
         Self {
             data,
-            out: Arc::new(Outlet {
-                listener: Box::new(events),
-            }),
+            tasks: Tasks::new(Arc::clone(&out), task::TICK),
+            out,
             reports: Mutex::new(Throttle::new(REPORTS_PER_MINUTE, Duration::from_secs(60))),
             net_settings,
             net: OnceLock::new(),
@@ -125,6 +134,11 @@ impl Core {
             )
         });
         net.as_ref().map_err(Error::clone)
+    }
+
+    /// The long work of the launcher: what runs, what failed and what has finished.
+    pub fn tasks(&self) -> &Tasks {
+        &self.tasks
     }
 
     /// Prepares the result of a command for whoever called it. The answer leaves out the detail of an

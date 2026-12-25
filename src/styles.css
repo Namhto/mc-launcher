@@ -1,6 +1,50 @@
 /* Colours are the ones in docs/knowledge/ui-conventions.md. Story E1-6 moves them to one token file. */
+:root {
+  --window: #1f2128;
+  --sidebar: #191b21;
+  --surface: #272a33;
+  --tile: #343846;
+  --hover: #30343f;
+  --line: #3a3f4c;
+  --text: #eceae4;
+  --muted: #aeb2be;
+  --accent: #b197f7;
+  --accent-hover: #cdbbfb;
+  --accent-dim: #5b4a9e;
+  --accent-soft: #2a2540;
+  --on-accent: #17122b;
+  --attention: #e39a62;
+  --sidebar-width: 216px;
+}
+
 body {
   margin: 0;
-  background: #1f2128;
-  color: #eceae4;
+  background: var(--window);
+  color: var(--text);
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+#root {
+  display: flex;
+  min-height: 100vh;
+}
+
+/* What the sidebar holds sits at its bottom until E1-6 puts the navigation above it. */
+.sidebar {
+  flex: 0 0 var(--sidebar-width);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 20px;
+  box-sizing: border-box;
+  padding: 20px 12px 16px;
+  border-right: 1px solid var(--tile);
+  background: var(--sidebar);
+}
+
+main {
+  flex: 1 1 auto;
+  min-width: 0;
 }

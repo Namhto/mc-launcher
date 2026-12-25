@@ -51,7 +51,7 @@ test("a subscriber gets the events of its type until it stops", async () => {
   await ready;
 
   await send({ type: "log", data: { level: "info", text: "one" } });
-  await send({ type: "state", data: { task: 1, state: { type: "running" } } });
+  await send({ type: "tasksGone", data: [1] });
   await send({ type: "log", data: { level: "error", text: "two" } });
   stop();
   await send({ type: "log", data: { level: "info", text: "three" } });

@@ -83,7 +83,7 @@ Build each of these once and use it everywhere.
 - **More menu.** A menu that opens under its button and stays inside the window. Only one menu is open at a time. Destructive entries (Delete, Remove, Detach) come last, after a divider, in the danger colour.
 - **Plan lines.** Before a change that touches many files (apply a preset, update a modpack, move up, go back), the screen shows a few lines that say what will happen and one button. The full list sits one step deeper.
 - **Status words.** Up to date, Update available, Installed, Too old, Changed, Needs you. Status is always a word, never colour alone.
-- **Task tray.** Long work runs as a task with progress and Cancel. A failed task stays in the tray with Retry.
+- **Task tray.** Long work runs as a task with progress and Cancel. A failed task stays in the tray with Retry. The tray opens beside the sidebar from the button at its bottom, and closes on a click elsewhere, on Escape and on the button. The button says "2 tasks running" and "1 failed", or "Tasks" when nothing runs, and is not there when the launcher has no task to show. A size is written in KB, MB or GB with 1024 as the step, as Windows does, and is cut off and not rounded ("148 of 239 MB"); a time of day is written the way the computer is set up.
 
 Accessibility is part of every story, not a later pass: real buttons, links and labelled inputs, a name on every control, keyboard reach for everything a mouse can do, and the contrast and target sizes above. E19 holds the stories that test this across the app.
 

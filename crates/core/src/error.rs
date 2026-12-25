@@ -26,6 +26,8 @@ pub enum ErrorCode {
     WrongContent,
     /// Whoever asked for the work stopped it.
     Cancelled,
+    /// The launcher itself made a mistake. The log says which.
+    Internal,
 }
 
 /// Why something did not work.

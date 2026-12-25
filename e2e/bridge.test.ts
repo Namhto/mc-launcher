@@ -26,6 +26,11 @@ test("the page gets answers, errors and events from the core, and nothing it may
     return {
       info: await outcome("app_info"),
       empty: await outcome("report_problem", { text: "" }),
+      tasks: await outcome("tasks"),
+      cancel: await outcome("cancel_task", { task: 1 }),
+      retry: await outcome("retry_task", { task: 1 }),
+      dismiss: await outcome("dismiss_task", { task: 1 }),
+      clear: await outcome("clear_finished_tasks"),
       emit: await outcome("plugin:event|emit", { event: "core-event", payload: null }),
       close: await outcome("plugin:window|close", { label: "main" }),
     };
@@ -37,6 +42,11 @@ test("the page gets answers, errors and events from the core, and nothing it may
   expect(answers.empty).toEqual({
     error: { code: "invalidInput", message: "There is nothing to report." },
   });
+  // The launcher has no task yet, and the page may ask for each thing the task tray does.
+  expect(answers.tasks).toEqual({ data: [] });
+  for (const answer of [answers.cancel, answers.retry, answers.dismiss, answers.clear]) {
+    expect(answer).toEqual({ data: null });
+  }
   expect(answers.emit).toEqual({ error: expect.stringContaining("not allowed") as string });
   expect(answers.close).toEqual({ error: expect.stringContaining("not allowed") as string });
 

@@ -1,0 +1,307 @@
+import { emit } from "@tauri-apps/api/event";
+import { mockIPC } from "@tauri-apps/api/mocks";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { expect, test } from "vitest";
+import type { CoreEvent, Task } from "../core/bindings";
+import { clock } from "./format";
+import { TaskTray } from "./TaskTray";
+
+const MB = 1024 * 1024;
+
+const game: Task = {
+  id: 1,
+  title: "Snapshot testing: getting the game",
+  state: { type: "running" },
+  stage: "Downloading game files, step 2 of 4",
+  percent: 62,
+  doneBytes: 148 * MB,
+  totalBytes: 239 * MB,
+  ended: null,
+};
+const mods: Task = {
+  id: 2,
+  title: "Fabric Performance: updating 3 mods",
+  state: { type: "running" },
+  stage: "Sodium done. Now Iris Shaders",
+  percent: 48,
+  doneBytes: null,
+  totalBytes: null,
+  ended: null,
+};
+const jade: Task = {
+  id: 3,
+  title: "Survival with friends: update of Jade",
+  state: {
+    type: "failed",
+    error: { code: "network", message: "Modrinth has a problem. Try again later." },
+  },
+  stage: "Downloading",
+  percent: 10,
+  doneBytes: null,
+  totalBytes: null,
+  ended: 1_798_208_400,
+};
+const backup: Task = {
+  id: 4,
+  title: "Long-term survival: backup of Oakridge",
+  state: { type: "finished" },
+  stage: "1.4 GB, kept in the instance",
+  percent: 100,
+  doneBytes: null,
+  totalBytes: null,
+  ended: 1_798_207_920,
+};
+const preset: Task = {
+  id: 5,
+  title: "Classic 1.20.1: preset applied",
+  state: { type: "cancelled" },
+  stage: "",
+  percent: null,
+  doneBytes: null,
+  totalBytes: null,
+  ended: 1_798_206_480,
+};
+
+/** Stands in for the core: it has these tasks, and notes what the tray asks of it. */
+function core(tasks: Task[] | Promise<Task[]>) {
+  const asked: [string, unknown][] = [];
+  mockIPC(
+    (command, args) => {
+      if (command === "tasks") return tasks;
+      asked.push([command, args]);
+      return command === "retry_task" ? null : undefined;
+    },
+    { shouldMockEvents: true },
+  );
+  return asked;
+}
+
+const send = (event: CoreEvent) => act(() => emit("core-event", event));
+
+/** Draws the tray button of a core with these tasks and waits until it is there. */
+async function trayButton(tasks: Task[]) {
+  const asked = core(tasks);
+  render(<TaskTray />);
+  const button = await screen.findByRole("button", { expanded: false });
+  return { asked, button };
+}
+
+/** The same, with the tray opened. */
+async function openTray(tasks: Task[]) {
+  const { asked, button } = await trayButton(tasks);
+  fireEvent.click(button);
+  return { asked, button, tray: screen.getByRole("region", { name: "Tasks" }) };
+}
+
+const rowOf = (title: string) => screen.getByText(title).closest("li")!;
+
+test("nothing is drawn while the launcher has no task", async () => {
+  let asked = false;
+  mockIPC(
+    (command) => {
+      asked ||= command === "tasks";
+      return [];
+    },
+    { shouldMockEvents: true },
+  );
+
+  const { container } = render(<TaskTray />);
+  await expect.poll(() => asked).toBe(true);
+
+  expect(container.childElementCount).toBe(0);
+});
+
+test("the button says how many tasks run, how many failed, and how far the running ones are", async () => {
+  const { button } = await trayButton([game, mods, jade, backup]);
+
+  expect(button.textContent).toBe("2 tasks running 1 failed");
+  const bar = within(button).getByRole("progressbar", { name: "All running tasks" });
+  expect(bar.getAttribute("aria-valuenow")).toBe("55");
+  expect(button.getAttribute("aria-controls")).toBe("task-tray");
+  expect(screen.queryByRole("region", { name: "Tasks" })).toBeNull();
+});
+
+test("the button counts one task in the singular and has no bar when nothing runs", async () => {
+  const { button } = await trayButton([game]);
+  expect(button.textContent?.trim()).toBe("1 task running");
+
+  await send({ type: "task", data: { ...game, state: { type: "finished" }, ended: 1 } });
+
+  expect(button.textContent?.trim()).toBe("Tasks");
+  expect(within(button).queryByRole("progressbar")).toBeNull();
+});
+
+test("the tray lists what runs, what needs the player and what has finished", async () => {
+  const { tray, button } = await openTray([game, mods, jade, backup, preset]);
+
+  expect(button.getAttribute("aria-expanded")).toBe("true");
+  expect(tray.id).toBe("task-tray");
+  const groups = within(tray).getAllByRole("heading", { level: 2 });
+  expect(groups.map((group) => group.textContent)).toEqual(["Running", "Needs you", "Finished"]);
+  const titles = within(tray)
+    .getAllByRole("listitem")
+    .map((row) => row.querySelector(".task-title")?.textContent);
+  expect(titles).toEqual([game.title, mods.title, jade.title, backup.title, preset.title]);
+
+  // A running task: how far it is, what it is doing, a bar and Cancel.
+  const running = within(rowOf(game.title));
+  running.getByText("62% · 148 of 239 MB");
+  running.getByText("Downloading game files, step 2 of 4");
+  const bar = running.getByRole("progressbar", { name: game.title });
+  expect(bar.getAttribute("aria-valuenow")).toBe("62");
+  running.getByRole("button", { name: `Cancel ${game.title}` });
+  within(rowOf(mods.title)).getByText("48%");
+
+  // A failed one: when it stopped, what failed, Retry and Dismiss.
+  const failed = within(rowOf(jade.title));
+  failed.getByText(`Stopped at ${clock(1_798_208_400)}`);
+  failed.getByText("Modrinth has a problem. Try again later.");
+  expect(failed.getAllByRole("button").map((each) => each.textContent)).toEqual([
+    "Retry",
+    "Dismiss",
+  ]);
+  expect(failed.queryByRole("progressbar")).toBeNull();
+
+  // A finished one: when, and what came of it. A cancelled one says so.
+  const finished = within(rowOf(backup.title));
+  finished.getByText(clock(1_798_207_920));
+  finished.getByText("1.4 GB, kept in the instance");
+  expect(finished.queryByRole("button")).toBeNull();
+  within(rowOf(preset.title)).getByText("Cancelled by you. No file was left behind.");
+
+  within(tray).getByText("Finished tasks are cleared when the launcher closes.");
+});
+
+test("a group without tasks is left out, and so is the line about finished tasks", async () => {
+  const { tray } = await openTray([game]);
+
+  const groups = within(tray).getAllByRole("heading", { level: 2 });
+  expect(groups.map((group) => group.textContent)).toEqual(["Running"]);
+  expect(within(tray).queryByText(/Finished tasks are cleared/)).toBeNull();
+  expect(within(tray).queryByRole("button", { name: "Clear finished" })).toBeNull();
+});
+
+test("a task that gets further, a new one and one that ends are drawn as the core reports them", async () => {
+  const { button } = await openTray([game]);
+
+  await send({ type: "task", data: { ...game, percent: 80, doneBytes: 191 * MB } });
+  within(rowOf(game.title)).getByText("80% · 191 of 239 MB");
+
+  await send({ type: "task", data: { ...mods, percent: null, stage: "" } });
+  expect(button.textContent?.trim()).toBe("2 tasks running");
+  const bar = within(rowOf(mods.title)).getByRole("progressbar", { name: mods.title });
+  expect(bar.hasAttribute("aria-valuenow")).toBe(false);
+
+  await send({ type: "task", data: { ...game, state: jade.state, ended: 1_798_208_400 } });
+  expect(button.textContent).toBe("1 task running 1 failed");
+  within(rowOf(game.title)).getByRole("button", { name: `Retry ${game.title}` });
+});
+
+test("Cancel stops the task, and the row says so until the task has ended", async () => {
+  const { asked } = await openTray([game]);
+  const cancel = screen.getByRole("button", { name: `Cancel ${game.title}` });
+
+  fireEvent.click(cancel);
+  expect(asked).toEqual([["cancel_task", { task: 1 }]]);
+
+  await send({ type: "task", data: { ...game, state: { type: "cancelling" } } });
+  const row = within(rowOf(game.title));
+  row.getByText("Cancelling");
+  expect(row.queryByText("62% · 148 of 239 MB")).toBeNull();
+  expect(cancel.getAttribute("aria-disabled")).toBe("true");
+  // The button stays where it is, so the focus of a keyboard is not lost.
+  expect(cancel.isConnected).toBe(true);
+
+  await send({ type: "task", data: { ...preset, id: 1, title: game.title } });
+  within(rowOf(game.title)).getByText("Cancelled by you. No file was left behind.");
+  expect(screen.queryByRole("button", { name: `Cancel ${game.title}` })).toBeNull();
+});
+
+test("Retry runs a failed task again and Dismiss takes it out of the list", async () => {
+  const { asked } = await openTray([jade, backup]);
+
+  fireEvent.click(screen.getByRole("button", { name: `Retry ${jade.title}` }));
+  fireEvent.click(screen.getByRole("button", { name: `Dismiss ${jade.title}` }));
+  expect(asked).toEqual([
+    ["retry_task", { task: 3 }],
+    ["dismiss_task", { task: 3 }],
+  ]);
+
+  await send({ type: "tasksGone", data: [3] });
+  expect(screen.queryByText(jade.title)).toBeNull();
+  screen.getByText(backup.title);
+});
+
+test("Clear finished empties the list, and the tray goes with the last task", async () => {
+  const { asked } = await openTray([backup, preset]);
+
+  fireEvent.click(screen.getByRole("button", { name: "Clear finished" }));
+  expect(asked).toEqual([["clear_finished_tasks", {}]]);
+
+  await send({ type: "tasksGone", data: [4, 5] });
+  expect(screen.queryByRole("region", { name: "Tasks" })).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
+
+  // The next task brings the button back, and the tray stays closed until it is asked for.
+  await send({ type: "task", data: game });
+  expect(screen.getByRole("button").getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("region", { name: "Tasks" })).toBeNull();
+});
+
+test("the tray closes on a click elsewhere, on Escape and on its button, and not on a click inside", async () => {
+  const { tray, button } = await openTray([game]);
+
+  fireEvent.pointerDown(tray);
+  fireEvent.pointerDown(screen.getByText(game.title));
+  expect(tray.isConnected).toBe(true);
+
+  fireEvent.pointerDown(document.body);
+  expect(screen.queryByRole("region", { name: "Tasks" })).toBeNull();
+
+  fireEvent.click(button);
+  fireEvent.keyDown(document.body, { key: "a" });
+  screen.getByRole("region", { name: "Tasks" });
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(screen.queryByRole("region", { name: "Tasks" })).toBeNull();
+  expect(document.activeElement).toBe(button);
+
+  fireEvent.click(button);
+  fireEvent.pointerDown(button);
+  fireEvent.click(button);
+  expect(screen.queryByRole("region", { name: "Tasks" })).toBeNull();
+});
+
+test("what an event said while the list was on its way counts more than the list", async () => {
+  let arrive: (list: Task[]) => void = () => {};
+  core(new Promise((resolve) => (arrive = resolve)));
+  render(<TaskTray />);
+
+  // The task ended and another one was taken out, both after the core had read its list.
+  await send({ type: "task", data: { ...game, state: { type: "finished" }, stage: "Done" } });
+  await send({ type: "tasksGone", data: [3] });
+  await act(async () => {
+    arrive([game, mods, jade]);
+    await Promise.resolve();
+  });
+
+  const button = screen.getByRole("button");
+  expect(button.textContent?.trim()).toBe("1 task running");
+  fireEvent.click(button);
+  const titles = screen
+    .getAllByRole("listitem")
+    .map((row) => row.querySelector(".task-title")?.textContent);
+  expect(titles).toEqual([mods.title, game.title]);
+  within(rowOf(game.title)).getByText("Done");
+});
+
+test("the tray stops listening when it is taken away", async () => {
+  const { button } = await trayButton([game]);
+  const { unmount } = render(<TaskTray />);
+  unmount();
+
+  await send({ type: "task", data: { ...game, percent: 99 } });
+
+  // The first tray still follows; the second one is gone and did not fail.
+  fireEvent.click(button);
+  within(rowOf(game.title)).getByText("99% · 148 of 239 MB");
+});

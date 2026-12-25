@@ -6,13 +6,17 @@
 //! event and then one for the answer. The exit code is 0 for a result, 1 for an error of the core
 //! and 2 for a wrong call.
 
+use std::io::BufRead;
 use std::path::{Component, Path};
 use std::process::ExitCode;
+use std::sync::mpsc;
+use std::time::Duration;
 
 use mc_launcher_core::Core;
 use mc_launcher_core::error::{Error, ErrorCode, Result};
 use mc_launcher_core::net::{CancellationToken, Download, Expected, Settings, Transfer};
 use mc_launcher_core::store::{self, DataFolder, Document};
+use mc_launcher_core::task::{Task, TaskState};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -20,7 +24,10 @@ const USAGE: &str = "usage: mc-launcher-cli info
        mc-launcher-cli <data folder> report <text>
        mc-launcher-cli <data folder> rewrite    writes trial.json over and over until it is killed
        mc-launcher-cli <data folder> fetch <address> <size> <sha1> <file>
-                                                downloads a file to a place inside the data folder";
+                                                downloads a file to a place inside the data folder
+       mc-launcher-cli <data folder> task fetch <address> <size> <sha1> <file>
+                                                the same as a task; a line \"cancel\" on its input
+                                                stops it";
 
 fn main() -> ExitCode {
     // `args_os`, because `args` panics on an argument that is not valid Unicode.
@@ -45,6 +52,15 @@ fn main() -> ExitCode {
             };
             with_core(folder, |core| {
                 core.answer("fetch", fetch(core, address, size, sha1, file))
+            })
+        }
+        Some([folder, "task", "fetch", address, size, sha1, file]) => {
+            let Ok(size) = size.parse() else {
+                return wrong_call();
+            };
+            // The task has logged its own failure, so the answer is not logged again.
+            with_core(folder, |core| {
+                fetch_as_a_task(core, address, size, sha1, file)
             })
         }
         _ => wrong_call(),
@@ -113,6 +129,16 @@ fn rewrite(path: &Path) -> Result<()> {
 /// Downloads one file the way the launcher downloads all of them: checked against its size and
 /// its hash, and moved to its place only when both fit.
 fn fetch(core: &Core, address: &str, size: u64, sha1: &str, file: &str) -> Result<()> {
+    let download = download(core, address, size, sha1, file)?;
+    let net = core.net()?;
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("the runtime starts")
+        .block_on(net.download(&download, &Transfer::new(), &CancellationToken::new()))
+}
+
+fn download(core: &Core, address: &str, size: u64, sha1: &str, file: &str) -> Result<Download> {
     let inside = Path::new(file)
         .components()
         .all(|part| matches!(part, Component::Normal(_)));
@@ -123,15 +149,66 @@ fn fetch(core: &Core, address: &str, size: u64, sha1: &str, file: &str) -> Resul
             format!("{file:?} is not a path below the data folder"),
         ));
     }
-    let download = Download {
+    Ok(Download {
         url: address.to_owned(),
         target: core.data().root().join(file),
         expected: Expected::sha1(size, sha1)?,
-    };
-    let net = core.net()?;
-    tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .expect("the runtime starts")
-        .block_on(net.download(&download, &Transfer::new(), &CancellationToken::new()))
+    })
+}
+
+/// The same download as a task of the core, the way the launcher runs all long work. Every change
+/// of the task is printed as an event. A line "cancel" on the input stops the task. The answer is
+/// the task as it ended, or the error it failed with.
+fn fetch_as_a_task(core: &Core, address: &str, size: u64, sha1: &str, file: &str) -> Result<Task> {
+    let download = download(core, address, size, sha1, file)?;
+    let net = core.net()?.clone();
+    let id = core
+        .tasks()
+        .start(format!("Fetch of {file}"), move |step| {
+            let (net, download) = (net.clone(), download.clone());
+            async move {
+                step.stage("Downloading");
+                net.download(&download, step.transfer(), step.stop())
+                    .await?;
+                Ok("Downloaded and checked".to_owned())
+            }
+        })?;
+
+    // The input is read in a thread of its own, which ends with the process: a read that waits
+    // cannot be given up.
+    let (said, lines) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines().map_while(|line| line.ok()) {
+            if said.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    loop {
+        match lines.recv_timeout(Duration::from_millis(10)) {
+            Ok(line) if line.trim() == "cancel" => core.tasks().cancel(id),
+            Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+            // The input has ended, so there is nothing to wait for there.
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        let list = core.tasks().list();
+        let task = list.into_iter().find(|task| task.id == id);
+        let Some(task) = task else {
+            unreachable!("nothing takes the task out of the list");
+        };
+        match &task.state {
+            TaskState::Running | TaskState::Cancelling => {}
+            TaskState::Finished => return Ok(task),
+            TaskState::Failed(error) => return Err(error.clone()),
+            TaskState::Cancelled => {
+                return Err(Error::new(
+                    ErrorCode::Cancelled,
+                    "The task was cancelled.",
+                    "a line on the input asked for it",
+                ));
+            }
+        }
+    }
 }
