@@ -37,8 +37,8 @@ fn app_info() -> AppInfo {
     mc_launcher_core::app_info()
 }
 
-/// Takes a script error of the UI into the launcher log.
-#[tauri::command]
+/// Takes a script error of the UI into the launcher log, which is a file.
+#[tauri::command(async)]
 fn report_problem(core: State<'_, Core>, text: String) -> Result<()> {
     core.answer("report_problem", core.report_problem(&text))
 }
@@ -77,7 +77,9 @@ fn sign_in_state(core: State<'_, Core>) -> SignIn {
 }
 
 /// Opens Microsoft's page in the player's browser and waits for them. How it goes on comes as events.
-#[tauri::command]
+/// The first request of the launcher makes the network ready, so this does not run in the thread of the
+/// window.
+#[tauri::command(async)]
 fn start_sign_in(core: State<'_, Core>) -> Result<()> {
     core.answer("start_sign_in", core.start_sign_in())
 }
@@ -89,8 +91,8 @@ fn open_sign_in_page(core: State<'_, Core>) -> Result<()> {
     core.answer("open_sign_in_page", core.open_sign_in_page())
 }
 
-/// Stops waiting for the player.
-#[tauri::command]
+/// Stops waiting for the player. It writes into the launcher log, which is a file.
+#[tauri::command(async)]
 fn cancel_sign_in(core: State<'_, Core>) {
     core.cancel_sign_in();
 }

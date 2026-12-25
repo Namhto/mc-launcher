@@ -203,9 +203,12 @@ impl Server {
 impl Drop for Server {
     fn drop(&mut self) {
         self.shared.closing.store(true, Ordering::SeqCst);
-        // Wakes the thread that waits for the next connection.
-        let _ = TcpStream::connect(self.address);
         if let Some(accepting) = self.accepting.take() {
+            // Wakes the thread that waits for the next connection. A system that is short of ports for a
+            // moment refuses this one too, and the thread would wait forever.
+            while TcpStream::connect(self.address).is_err() && !accepting.is_finished() {
+                sleep(TICK);
+            }
             let _ = accepting.join();
         }
     }
@@ -234,7 +237,9 @@ fn accept(listener: &TcpListener, shared: &Arc<Shared>) {
     }
 }
 
-/// Counts a request as being answered for as long as it lives.
+/// Counts a request as being answered for as long as it lives. That ends just before the answer leaves:
+/// a client that has all of it may ask again before this thread gets to run, and would seem to have
+/// asked for more at once than it did.
 struct Answering<'a>(&'a Shared);
 
 impl<'a> Answering<'a> {
@@ -256,7 +261,7 @@ fn answer(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     let Some(request) = read_request(&mut stream)? else {
         return Ok(());
     };
-    let _answering = Answering::begin(shared);
+    let answering = Answering::begin(shared);
     let range = request.header("range").map(str::to_owned);
     let path = request.path.clone();
     lock(&shared.requests).push(request);
@@ -307,6 +312,8 @@ fn answer(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         head.push_str(&format!("{name}: {value}\r\n"));
     }
     head.push_str("\r\n");
+    // An answer that stalls never comes to its end, so it counts until the client goes.
+    let _stalling = answer.stall_after.map(|_| answering);
     stream.write_all(head.as_bytes())?;
 
     let limit = answer
