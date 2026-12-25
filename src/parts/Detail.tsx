@@ -6,6 +6,7 @@ import { useCopy } from "./useCopy";
 interface Props {
   /** What the value is, in plain words: "Player ID". */
   name: string;
+  /** While it is empty there is nothing to show, and the row is not there. */
   value: string;
 }
 
@@ -15,17 +16,18 @@ interface Props {
  */
 export function Detail({ name, value }: Props) {
   const { copy, said } = useCopy(() => value);
+  if (value === "") return null;
 
   return (
     <div className="detail">
-      <span className="detail-name">{name}</span>
-      <span className="detail-rest">
-        <span role="status">{said}</span>
+      <div className="detail-row">
+        <span className="detail-name">{name}</span>
         <span className="detail-value">{value}</span>
         <Button aria-label={say("copy.which", { name })} onClick={copy}>
           {say("copy.button")}
         </Button>
-      </span>
+      </div>
+      <div role="status">{said}</div>
     </div>
   );
 }

@@ -26,7 +26,7 @@
   "more-menu.of": "More for {name}",
 
   "copy.button": "Copy",
-  "copy.which": "Copy {name}",
+  "copy.which": "Copy: {name}",
   "copy.done": "Copied. You can paste it now.",
   "copy.failed": "It could not be copied. Try again.",
 

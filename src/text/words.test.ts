@@ -4,7 +4,7 @@ import core from "../../text/en/core.json";
 import ui from "../../text/en/ui.json";
 
 /** Every text for the player, each form of those that count. */
-const texts = Object.entries({ ...ui, ...core }).flatMap(([key, entry]) =>
+const texts = [...Object.entries(ui), ...Object.entries(core)].flatMap(([key, entry]) =>
   (typeof entry === "string" ? [entry] : Object.values(entry)).map((text) => [key, text] as const),
 );
 
@@ -29,9 +29,13 @@ test("no text uses a word that the list rules out", () => {
   expect(texts.flatMap(([key, text]) => wrong.filter((word) => uses(text, word)).map((word) => `${key}: ${word}`))).toEqual([]);
 });
 
-// The one message that names a folder is the exception that the user decided on.
-test("no text has a place for a folder, an ID or a hash", () => {
-  const technical = texts.filter(([, text]) => /\{(\w*-)?(folder|path|id|uuid|hash|address)\}/i.test(text));
+// A new name goes into this list only when no folder path, build name, ID or hash can stand there:
+// those belong into a Detail. The one message that names a folder is an exception the user decided on.
+test("no text has a place for a technical value", () => {
+  const plain = "count done file hours minutes name percent service size task time total".split(" ");
+  const others = texts.flatMap(([key, text]) =>
+    [...text.matchAll(/\{([^{}]+)\}/g)].filter(([, name]) => !plain.includes(name!)).map(([place]) => key + place),
+  );
 
-  expect(technical.map(([key]) => key)).toEqual(["folder.unusable"]);
+  expect(others).toEqual(["folder.unusable{folder}"]);
 });

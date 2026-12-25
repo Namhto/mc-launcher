@@ -3,6 +3,7 @@ import type { Page } from "playwright-core";
 import { build, type Rolldown } from "vite";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
+import { TECHNICAL } from "./technical";
 
 // The shared parts of src/parts, in the web view that players have. The place of a menu, what lies
 // over what and the way of the keyboard are the browser's work, which no unit test sees.
@@ -195,6 +196,9 @@ test("the parts work with the mouse and with the keyboard alone", async () => {
   expect(await summary.innerText()).toMatch(/^More options\s+Fabric Loader .* 4 GB memory\s+Changed$/);
   expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   expect(await inside.isVisible()).toBe(false);
+  // The look that G0-10 takes at every screen sees a technical value once the section is open.
+  const shown = () => page.locator("body").innerText();
+  expect(await shown()).not.toMatch(TECHNICAL);
   const expanded = async () => {
     const debug = await page.context().newCDPSession(page);
     const { nodes } = await debug.send("Accessibility.getFullAXTree");
@@ -205,6 +209,7 @@ test("the parts work with the mouse and with the keyboard alone", async () => {
   await summary.focus();
   await page.keyboard.press("Enter");
   expect(await inside.isVisible()).toBe(true);
+  expect(await shown()).toMatch(TECHNICAL);
   expect(await expanded()).toBe(true);
   await page.keyboard.press("Tab");
   expect(await keyboard(page)).toBe("Loader version");
@@ -217,9 +222,14 @@ test("the parts work with the mouse and with the keyboard alone", async () => {
       return Promise.resolve();
     };
   });
-  await page.getByRole("button", { name: "Copy Folder" }).click();
+  const copy = page.getByRole("button", { name: "Copy: Folder" });
+  const place = await copy.boundingBox();
+  await copy.click();
   await page.getByText("Copied. You can paste it now.").waitFor();
-  expect((await chosen()).at(-1)).toBe("C:\\Games\\instances\\fabric-performance");
+  expect((await chosen()).at(-1)).toMatch(/^C:\\Users\\.*\\fabric-performance$/);
+  // The button stays under the pointer.
+  expect(await copy.boundingBox()).toEqual(place);
+  expect((await page.locator(".detail-row").boundingBox())!.height).toBe(44);
 
   await app.finish();
 });

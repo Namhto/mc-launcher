@@ -102,7 +102,11 @@ export function MoreMenu({ groups, danger = [], of, tab = false }: Props) {
 
   const filled = [...groups, danger].filter((group) => group.length > 0);
 
-  if (filled.length === 0) return null;
+  if (filled.length === 0) {
+    // Else the menu would be half open when entries come back.
+    if (open) setOpen(undefined);
+    return null;
+  }
 
   return (
     <div className="more-menu" onKeyDown={onKey}>

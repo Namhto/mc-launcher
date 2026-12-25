@@ -9,6 +9,9 @@ const chosen: string[] = [];
 Object.assign(window, { chosen });
 const action = (name: string) => ({ name, onChoose: () => chosen.push(name) });
 
+const FOLDER =
+  "C:\\Users\\Player\\AppData\\Local\\io.github.namhto.mc-launcher-data\\instances\\fabric-performance";
+
 /** A made-up screen that uses the shared parts as the mockups do: a tab row, a list, a section. */
 function Sample() {
   const [versions, setVersions] = useState(false);
@@ -60,7 +63,7 @@ function Sample() {
         <button type="button" className="button">
           Loader version
         </button>
-        <Detail name="Folder" value="C:\Games\instances\fabric-performance" />
+        <Detail name="Folder" value={FOLDER} />
       </MoreOptions>
     </div>
   );

@@ -154,6 +154,17 @@ test("the button looks as its place asks, and is not there when the menu is empt
   ]);
 });
 
+test("a menu that lost its entries while it was open is closed when they come back", () => {
+  const { rerender } = render(<MoreMenu groups={some} />);
+  fireEvent.click(button());
+
+  rerender(<MoreMenu groups={[]} />);
+  rerender(<MoreMenu groups={some} />);
+
+  expect(button().getAttribute("aria-expanded")).toBe("false");
+  expect(menu()).toBeNull();
+});
+
 test("Escape closes the menu and nothing around it", () => {
   const around = vi.fn();
   document.addEventListener("keydown", around);
