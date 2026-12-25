@@ -44,6 +44,8 @@ pub(super) struct Doorway {
     port: u16,
     /// How long a visitor may take.
     patience: Duration,
+    /// How many visitors are looked at side by side.
+    most_at_once: usize,
 }
 
 impl Doorway {
@@ -81,6 +83,7 @@ impl Doorway {
             v6,
             port,
             patience: PATIENCE,
+            most_at_once: MOST_AT_ONCE,
         })
     }
 
@@ -96,10 +99,10 @@ impl Doorway {
         let mut visitors = JoinSet::new();
         loop {
             tokio::select! {
-                stream = accept(&self.v4), if visitors.len() < MOST_AT_ONCE => {
+                stream = accept(&self.v4), if visitors.len() < self.most_at_once => {
                     visitors.spawn(visit(stream, state.clone(), self.patience));
                 }
-                stream = accept_or_never(self.v6.as_ref()), if visitors.len() < MOST_AT_ONCE => {
+                stream = accept_or_never(self.v6.as_ref()), if visitors.len() < self.most_at_once => {
                     visitors.spawn(visit(stream, state.clone(), self.patience));
                 }
                 Some(visitor) = visitors.join_next() => {
@@ -330,10 +333,13 @@ mod tests {
         let mut doorway = Doorway::open().await.unwrap();
         assert_eq!(doorway.patience, Duration::from_secs(10));
         doorway.patience = Duration::from_millis(100);
+        // Few are enough here, and a busy system does not run out of connections.
+        assert_eq!(doorway.most_at_once, 32);
+        doorway.most_at_once = 3;
         let v4 = (Ipv4Addr::LOCALHOST, doorway.port);
         let waiting = tokio::spawn(async move { doorway.arrival(&state()).await });
         let mut silent = Vec::new();
-        for _ in 0..MOST_AT_ONCE {
+        for _ in 0..3 {
             silent.push(TcpStream::connect(v4).await.unwrap());
         }
 

@@ -10,7 +10,7 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 export const commands = {
 	/** The launcher's name and version. */
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
-	/** Takes a script error of the UI into the launcher log. */
+	/** Takes a script error of the UI into the launcher log, which is a file. */
 	reportProblem: (text: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("report_problem", { text }, options)),
 	/**
 	 * What a report of a problem needs, as a text to copy: the version of the launcher, the system and
@@ -31,14 +31,18 @@ export const commands = {
 	dataFolder: (options?: InvokeOptions) => __TAURI_INVOKE<string>("data_folder", undefined, options),
 	/** How far the sign-in of the player is. */
 	signInState: (options?: InvokeOptions) => __TAURI_INVOKE<SignIn>("sign_in_state", undefined, options),
-	/** Opens Microsoft's page in the player's browser and waits for them. How it goes on comes as events. */
+	/**
+	 * Opens Microsoft's page in the player's browser and waits for them. How it goes on comes as events.
+	 * The first request of the launcher makes the network ready, so this does not run in the thread of the
+	 * window.
+	 */
 	startSignIn: (options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("start_sign_in", undefined, options)),
 	/**
 	 * Opens that page once more. The system can take a moment for it, so this does not run in the thread
 	 * of the window.
 	 */
 	openSignInPage: (options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("open_sign_in_page", undefined, options)),
-	/** Stops waiting for the player. */
+	/** Stops waiting for the player. It writes into the launcher log, which is a file. */
 	cancelSignIn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_sign_in", undefined, options),
 	/** The long work of the launcher as it is now: what runs, what failed and what has finished. */
 	tasks: (options?: InvokeOptions) => __TAURI_INVOKE<Task[]>("tasks", undefined, options),

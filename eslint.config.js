@@ -5,7 +5,7 @@ import tseslint from "typescript-eslint";
 import { ownText } from "./tools/eslint/own-text.js";
 
 export default defineConfig([
-  globalIgnores(["dist/", "target/", "builds/", "docs/", "src-tauri/", "src/core/bindings.ts"]),
+  globalIgnores([".claude/", "dist/", "target/", "builds/", "docs/", "src-tauri/", "src/core/bindings.ts"]),
   js.configs.recommended,
   {
     files: ["**/*.{ts,tsx}"],

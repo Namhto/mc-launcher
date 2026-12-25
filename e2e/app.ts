@@ -190,7 +190,6 @@ async function waitFor<T>(
 }
 
 /** Asks the window to close, as its close button does, and waits for the app to end. */
-/** Asks the window to close, as its close button does, and waits for the app to end. */
 async function closeWindow(program: HiddenProgram) {
   program.close();
   const end = Date.now() + CLOSE_TIMEOUT;

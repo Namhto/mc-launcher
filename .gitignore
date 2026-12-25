@@ -12,8 +12,9 @@ dist/
 # Schemas that the Tauri build writes for editors
 src-tauri/gen/
 
-# Personal Claude Code settings
+# Personal Claude Code settings, and the working copies of its subagents
 .claude/settings.local.json
+.claude/worktrees/
 
 # The Trello credentials file belongs in the home folder, never here
 .trello-mc-launcher
