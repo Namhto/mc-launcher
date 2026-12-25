@@ -188,7 +188,7 @@ esac
 printf '\n%s' "$CODE"
 S
 # A key and a token as long as the real ones: the request repeated as it came then carries the token across the 200th character.
-key=Kq7Zx2Lm9Rt4Wb6Yc1Nd8Vf3Hg5Js0Pa; token=Tz4Qw8Er2Ty6Ui0Op3As7Df1Gh5Jk9Lz2Xc6Vb0Nm4Qa8Ws3Ed7Rf1Tg5Yh9Uj2Ik6Ol0Pq4Zx8
+key=Kq7Zx2Lm9Rt4Wb6Yc1Nd8Vf3Hg5Js0Pa; token=Tz4Qw8Er2Ty6Ui0Op3As7Df1Gh5Jk9Lz2Xc6Vb0Nm4Qa8Ws3Ed7Rf1Tg5Yh9Uj2Ik6Ol0Pq4Zx8C
 answer() { local says=$1 code=$2; shift 2; out=$(PATH="$tmp/bin:$PATH" SAYS=$says CODE=$code TRELLO_KEY=$key TRELLO_TOKEN=$token perl "$repo/tools/trello-backlog.pl" "$@" --board trial 2>&1); rc=$?; }
 # No five characters in a row of the key or the token are in what was printed.
 nothing_shown() { local name=$1 secret i; for secret in "$key" "$token"; do for ((i = 0; i + 5 <= ${#secret}; i++)); do
