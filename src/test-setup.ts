@@ -11,3 +11,13 @@ afterEach(async () => {
   // The tests of the harness run without a window, and have nothing that stands in for the core.
   if (typeof window !== "undefined") clearMocks();
 });
+
+// jsdom has no top layer, and hides what belongs there. Here it is shown in its place on the page.
+if (typeof HTMLElement !== "undefined") {
+  HTMLElement.prototype.showPopover = function () {
+    this.style.display = "block";
+  };
+  HTMLElement.prototype.hidePopover = function () {
+    this.style.display = "";
+  };
+}

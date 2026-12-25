@@ -117,9 +117,11 @@ test("text can be read on every background it stands on", () => {
   expect(contrast("#ffffff", "#000000")).toBe(21);
 
   const pairs = [
-    ...["--window", "--sidebar", "--surface", "--tile", "--hover", "--raised", "--accent-soft"].flatMap(
+    ...["--window", "--sidebar", "--surface", "--tile", "--hover", "--raised", "--accent-soft", "--section", "--section-hover"].flatMap(
       (background) => [["--text", background] as const, ["--muted", background] as const],
     ),
+    ["--accent", "--section"] as const,
+    ["--accent", "--section-hover"] as const,
     ["--on-accent", "--accent"] as const,
     ["--on-accent", "--accent-hover"] as const,
     ["--attention", "--surface"] as const,
@@ -136,7 +138,7 @@ test("text can be read on every background it stands on", () => {
   expect(weak).toEqual([]);
 
   // The ring around what has the keyboard is no text, and needs 3 to 1.
-  for (const background of ["--window", "--sidebar", "--surface"]) {
+  for (const background of ["--window", "--sidebar", "--surface", "--section", "--raised"]) {
     expect(contrast(tokens.get("--accent-hover")!, tokens.get(background)!)).toBeGreaterThan(3);
   }
 });

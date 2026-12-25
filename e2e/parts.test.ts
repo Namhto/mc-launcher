@@ -1,0 +1,167 @@
+import path from "node:path";
+import type { Page } from "playwright-core";
+import { build, type Rolldown } from "vite";
+import { expect, inject, test } from "vitest";
+import { startApp } from "./app";
+
+// The shared parts of src/parts, in the web view that players have. The place of a menu, what lies
+// over what and the way of the keyboard are the browser's work, which no unit test sees.
+
+/** Puts the made-up screen of parts/sample.tsx into the running app. */
+async function showSample(page: Page) {
+  const { output } = (await build({
+    root: import.meta.dirname,
+    configFile: false,
+    // Vitest sets NODE_ENV to "test", for which Vite would take the React of development.
+    oxc: { jsx: { runtime: "automatic", development: false } },
+    logLevel: "error",
+    define: { "process.env.NODE_ENV": '"production"' },
+    build: {
+      write: false,
+      cssCodeSplit: false,
+      lib: { entry: path.join(import.meta.dirname, "parts/sample.tsx"), name: "sample", formats: ["iife"], cssFileName: "sample" },
+    },
+  }).then((result) => (Array.isArray(result) ? result[0] : result))) as Rolldown.RolldownOutput;
+  const code = output.find((file) => file.type === "chunk")!.code;
+  const css = output.filter((file) => file.type === "asset").map((file) => String(file.source)).join("\n");
+  await page.evaluate((css) => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(css);
+    document.adoptedStyleSheets = [sheet];
+  }, css);
+  await page.evaluate(code);
+  await page.locator("#sample").waitFor();
+}
+
+const menu = (page: Page) => page.getByRole("menu");
+const tab = (page: Page) => page.locator("#tabs button").first();
+const keyboard = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement).innerText);
+
+/** Where a menu is, and whether each of its entries can be seen and pressed. */
+const layout = (page: Page, button: string) =>
+  page.evaluate((button) => {
+    const menu = document.querySelector("[role=menu]")!;
+    const box = menu.getBoundingClientRect();
+    const from = document.querySelector(button)!.getBoundingClientRect();
+    const entries = [...menu.querySelectorAll("button")];
+    return {
+      inWindow: box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth,
+      side: box.top >= from.bottom ? "below" : box.bottom <= from.top ? "above" : "over",
+      alignedRight: Math.abs(box.right - from.right) < 1,
+      alignedLeft: Math.abs(box.left - from.left) < 1,
+      covered: entries.filter((entry) => {
+        const { left, top, width, height } = entry.getBoundingClientRect();
+        return !entry.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+      }).length,
+      small: entries.filter((entry) => entry.getBoundingClientRect().height < 44).length,
+    };
+  }, button);
+
+test("a More menu opens under its button, over everything, and stays inside the window", async () => {
+  const app = await startApp(inject("executable"));
+  const { page } = app;
+  await showSample(page);
+  const good = { inWindow: true, covered: 0, small: 0 };
+
+  await tab(page).click();
+  expect(await layout(page, "#tabs button")).toMatchObject({ ...good, side: "below", alignedRight: true });
+  // The smallest window, and one row at its lower edge.
+  await page.setViewportSize({ width: 960, height: 600 });
+  expect(await layout(page, "#tabs button")).toMatchObject({ ...good, side: "below", alignedRight: true });
+  await page.keyboard.press("Escape");
+
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>("#sample")!.style.paddingTop = "330px";
+  });
+  await page.getByRole("button", { name: "More for Iris" }).scrollIntoViewIfNeeded();
+  await page.getByRole("button", { name: "More for Iris" }).click();
+  expect(await layout(page, "[aria-label='More for Iris']")).toMatchObject({ ...good, side: "above", alignedRight: true });
+  await page.keyboard.press("Escape");
+
+  // At the left of the window there is no room to the left of a button.
+  await page.evaluate(() => {
+    const tools = document.querySelector<HTMLElement>("#tools")!;
+    Object.assign(tools.style, { position: "fixed", left: "0", top: "0", zIndex: "9" });
+    document.querySelector("nav")!.style.visibility = "hidden";
+  });
+  await page.locator("#tools button").first().click();
+  expect(await layout(page, "#tools button")).toMatchObject({ ...good, side: "below", alignedLeft: true });
+  await page.keyboard.press("Escape");
+  // In the middle of the height a long menu fits neither above nor below.
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>("#sample")!.style.paddingTop = "230px";
+  });
+  await tab(page).click();
+  expect(await layout(page, "#tabs button")).toMatchObject(good);
+
+  await app.finish();
+});
+
+test("the parts work with the mouse and with the keyboard alone", async () => {
+  const app = await startApp(inject("executable"));
+  const { page } = app;
+  await showSample(page);
+  const chosen = () => page.evaluate(() => (window as unknown as { chosen: string[] }).chosen);
+
+  // One menu at a time, and a press elsewhere closes it.
+  await page.getByRole("button", { name: "More for Iris" }).click();
+  await page.getByRole("button", { name: "More for Sodium" }).click();
+  expect(await menu(page).count()).toBe(1);
+  await page.getByRole("menuitem", { name: "Remove Sodium" }).click();
+  expect(await chosen()).toEqual(["Remove Sodium"]);
+  await tab(page).click();
+  await page.getByText("Sodium", { exact: true }).click();
+  expect(await menu(page).count()).toBe(0);
+
+  // The keyboard: Enter opens at the first entry, Tab goes on behind the button.
+  await tab(page).focus();
+  await page.keyboard.press("Enter");
+  expect(await keyboard(page)).toBe("History");
+  await page.keyboard.press("ArrowUp");
+  expect(await keyboard(page)).toBe("Delete");
+  await page.keyboard.press("Tab");
+  expect(await menu(page).count()).toBe(0);
+  expect(await page.evaluate(() => document.activeElement!.closest("#tools") !== null)).toBe(true);
+  await page.keyboard.press("Shift+Tab");
+  expect(await tab(page).evaluate((button) => button === document.activeElement)).toBe(true);
+  // Enter held down opens the menu and chooses nothing.
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  expect(await keyboard(page)).toBe("History");
+  expect(await chosen()).toEqual(["Remove Sodium"]);
+  await page.keyboard.press("Escape");
+
+  // The details switch, with the space bar.
+  expect(await page.getByRole("columnheader", { name: "Version" }).count()).toBe(0);
+  await page.locator("#tools button").first().focus();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Space");
+  await page.getByRole("columnheader", { name: "Version" }).waitFor();
+  await page.locator("#tools button").first().click();
+  await page.getByRole("menuitemcheckbox", { name: "Show versions", checked: true }).waitFor();
+  await page.keyboard.press("Escape");
+
+  // The section: closed, with its line and its tag. The keyboard passes by what is inside.
+  const summary = page.locator("summary");
+  const inside = page.getByRole("button", { name: "Loader version" });
+  expect(await summary.innerText()).toMatch(/^More options\s+Fabric Loader .* 4 GB memory\s+Changed$/);
+  expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect(await inside.isVisible()).toBe(false);
+  const expanded = async () => {
+    const debug = await page.context().newCDPSession(page);
+    const { nodes } = await debug.send("Accessibility.getFullAXTree");
+    const node = nodes.find((node) => String(node.name?.value).startsWith("More options"));
+    return node?.properties?.find((property) => property.name === "expanded")?.value.value as unknown;
+  };
+  expect(await expanded()).toBe(false);
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  expect(await inside.isVisible()).toBe(true);
+  expect(await expanded()).toBe(true);
+  await page.keyboard.press("Tab");
+  expect(await keyboard(page)).toBe("Loader version");
+
+  await app.finish();
+});

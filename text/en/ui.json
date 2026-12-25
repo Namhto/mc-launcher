@@ -20,6 +20,11 @@
   "screen.later": "This screen comes with a later version of MC Launcher.",
   "screen.rest-later": "The rest of this screen comes with a later version of MC Launcher.",
 
+  "more-options.title": "More options",
+  "more-options.changed": "Changed",
+  "more-menu.title": "More",
+  "more-menu.of": "More for {name}",
+
   "diagnostics.title": "When something goes wrong",
   "diagnostics.line": "Copy what a problem report needs: the version of MC Launcher, the version of your system and the latest errors. Your user name is taken out of folder names.",
   "diagnostics.copy": "Copy diagnostics",
