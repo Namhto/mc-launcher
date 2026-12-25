@@ -30,6 +30,7 @@ fn with_stand_ins(mut outside: Outside, given: impl Fn(&str) -> Option<String>) 
         outside.net.http_to_this_computer = true;
         outside.sign_in.authorize = format!("{server}/authorize");
         outside.sign_in.token = format!("{server}/token");
+        outside.sign_in.code = format!("{server}/devicecode");
     }
     if let Some(file) = given(BROWSER_VARIABLE) {
         outside.browser = Box::new(move |address| {
@@ -77,6 +78,7 @@ mod tests {
 
         assert_eq!(outside.sign_in.authorize, "http://127.0.0.1:5000/authorize");
         assert_eq!(outside.sign_in.token, "http://127.0.0.1:5000/token");
+        assert_eq!(outside.sign_in.code, "http://127.0.0.1:5000/devicecode");
         assert_eq!(
             std::fs::read_to_string(file).unwrap(),
             "http://127.0.0.1:5000/a\nhttp://127.0.0.1:5000/b\n"

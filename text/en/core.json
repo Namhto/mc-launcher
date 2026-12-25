@@ -40,8 +40,10 @@
 
   "sign-in.cancelled": "The sign-in was cancelled. You can start it again at any time.",
   "sign-in.refused": "The sign-in was cancelled on Microsoft's page. Sign in again and accept what Microsoft asks about MC Launcher.",
+  "sign-in.no-code": "Microsoft did not give a code. Try again, or sign in in your browser.",
+  "sign-in.code-too-late": "The code was not used in time and no longer works. Get a new one, or sign in in your browser.",
   "sign-in.too-late": "The sign-in was not finished in {minutes} minutes, so MC Launcher stopped waiting. Sign in again.",
-  "sign-in.no-port": "MC Launcher could not connect to your browser for the sign-in. Restart the computer, then sign in again.",
+  "sign-in.no-port": "MC Launcher could not connect to your browser for the sign-in. Use a code on another device instead.",
   "sign-in.microsoft-problem": "Microsoft could not finish the sign-in. Sign in again.",
   "sign-in.page.done.title": "You can close this tab",
   "sign-in.page.done": "Go back to MC Launcher. It goes on with the sign-in there.",

@@ -38,6 +38,11 @@ export const commands = {
 	 */
 	startSignIn: (options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("start_sign_in", undefined, options)),
 	/**
+	 * Asks Microsoft for a code that the player can type on another device, and waits until it was used.
+	 * The code comes with an event. This makes the network ready, like `start_sign_in`.
+	 */
+	startSignInWithCode: (options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("start_sign_in_with_code", undefined, options)),
+	/**
 	 * Opens that page once more. The system can take a moment for it, so this does not run in the thread
 	 * of the window.
 	 */
@@ -186,6 +191,10 @@ export type SignIn =
 { type: "inBrowser" } | 
 /**  The player is done in the browser, and the launcher asks Microsoft for the rest. */
 { type: "finishing" } | 
+/**  Microsoft is asked for a code that the player can type on another device. */
+{ type: "gettingCode" } | 
+/**  The player types the code at the address, on whatever device they like. */
+{ type: "withCode"; code: string; address: string } | 
 /**  Microsoft knows the player. */
 { type: "signedIn" };
 

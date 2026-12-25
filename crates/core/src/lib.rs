@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use specta::Type;
 
-use auth::{Auth, SignIn};
+use auth::{Auth, SignIn, Way};
 use browser::{Browser, Opener};
 use error::{Error, ErrorCode, Result};
 use event::{Event, LogLevel, LogLine};
@@ -298,7 +298,17 @@ impl Core {
 
     /// Opens Microsoft's page in the player's browser and waits for them in the background.
     pub fn start_sign_in(&self) -> Result<()> {
-        self.auth.start(self.net()?, self.tasks.runtime()?);
+        self.start(Way::Browser)
+    }
+
+    /// Asks Microsoft for a code that the player can type on another device, and waits until it was
+    /// used. It takes the place of a sign-in in the browser that is going on.
+    pub fn start_sign_in_with_code(&self) -> Result<()> {
+        self.start(Way::Code)
+    }
+
+    fn start(&self, way: Way) -> Result<()> {
+        self.auth.start(way, self.net()?, self.tasks.runtime()?);
         Ok(())
     }
 

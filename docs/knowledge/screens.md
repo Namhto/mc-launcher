@@ -16,7 +16,7 @@ The mockups are on a design canvas, one artboard per screen: [Minecraft launcher
 
 | Screen | Shown first | One step deeper |
 |---|---|---|
-| Sign in | One button and one line of progress, in the whole window without the sidebar. The account item of the sidebar leads there while nobody is signed in, and Not now leads back; a sign-in that is going on goes on, and Cancel stops it. The first version (E3-1) ends at Microsoft. | The four steps of the sign-in chain (E3-3). The code for another device is a link (E3-2). |
+| Sign in | One button and one line of progress, in the whole window without the sidebar. The account item of the sidebar leads there while nobody is signed in, and Not now leads back; a sign-in that is going on goes on, and Cancel stops it. "Use a code on another device" is a link beside the button, also while the launcher waits for the browser; the card then shows the code and the address, with Cancel and Copy the code. The sign-in ends at Microsoft so far (E3-1, E3-2). | The four steps of the sign-in chain (E3-3). |
 | Instances | Each instance with its name, version, Play and Manage. | Duplicate, move up, open folder and delete, in the instance's More menu. |
 | New instance | Latest release, vanilla or with mods, the preset to start from, the name. | Other versions and snapshots under Another version. Loader version, game settings, memory and folder name under More options. |
 | Instance tabs | Mods, Resource packs, Shader packs, Worlds, Settings. | History, Logs, Find the broken mod, Move up, Duplicate, Open folder and Delete under More. |

@@ -63,7 +63,7 @@ The design is finished and written down, and the first milestone is done. You ca
 - downloads that are checked by size and hash, go on where they were cut off, and try again by themselves
 - long work as tasks, with progress, cancel and retry
 - files that are never left half written, in a data folder of its own
-- the first step of the sign-in, on Microsoft's page in the browser
+- the first step of the sign-in, on Microsoft's page in the browser or with a code on another device
 - a launcher log behind a filter that takes out passwords, tokens and the name of the user
 
 Next come the rest of the sign-in and playing vanilla Minecraft.

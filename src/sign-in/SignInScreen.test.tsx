@@ -58,7 +58,10 @@ test("the sign-in has the window alone, with one button and a way out", async ()
   await open();
 
   expect(screen.queryByRole("navigation")).toBeNull();
-  expect(screen.getAllByRole("button").map((each) => each.textContent)).toEqual(["Sign in with Microsoft"]);
+  expect(screen.getAllByRole("button").map((each) => each.textContent)).toEqual([
+    "Sign in with Microsoft",
+    "Use a code on another device",
+  ]);
   screen.getByText(/^Not an official Minecraft product\./);
   screen.getByText(/Your password never reaches MC Launcher\./);
   expect(screen.getByRole("alert").textContent).toBe("");
@@ -186,6 +189,58 @@ test("after the browser the launcher finishes, and the way goes on to the instan
 
   const account = await screen.findByRole("link", { name: "Account Signed in" });
   expect(account.getAttribute("href")).toBe("#/account");
+});
+
+test("a code for another device is shown with its address, and can be copied", async () => {
+  const copied: string[] = [];
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: (text: string) => Promise.resolve(copied.push(text)) },
+  });
+  await open();
+
+  button("Use a code on another device").focus();
+  await press("Use a code on another device");
+  expect(asked).toEqual(["start_sign_in_with_code"]);
+  await now({ type: "gettingCode" });
+  // The link is gone, and the keyboard is not.
+  expect(screen.queryByRole("button", { name: "Use a code on another device" })).toBeNull();
+  const main = button("Sign in with Microsoft");
+  expect(document.activeElement).toBe(main);
+  expect(main.getAttribute("aria-disabled")).toBe("true");
+  const cancel = button("Cancel");
+  cancel.focus();
+
+  await now({ type: "withCode", code: "ABCD2345", address: "www.microsoft.com/link" });
+  const card = screen.getAllByRole("status")[0]!;
+  expect(card.textContent).toMatch(/open this address and type the code\..*www\.microsoft\.com\/linkABCD2345$/);
+  expect(document.activeElement).toBe(cancel);
+  expect(screen.queryByRole("button", { name: "Open the page again" })).toBeNull();
+  await press("Copy the code");
+  expect(copied).toEqual(["ABCD2345"]);
+  await screen.findByText("Copied. You can paste it now.");
+
+  await now({ type: "signedIn" });
+  expect(screen.queryByText("ABCD2345")).toBeNull();
+});
+
+test("a code can take the place of a browser that does not come back", async () => {
+  await open();
+  await now({ type: "inBrowser" });
+
+  await press("Use a code on another device");
+
+  expect(asked).toEqual(["start_sign_in_with_code"]);
+});
+
+test("the sidebar says that a sign-in with a code goes on", async () => {
+  await open();
+  await now({ type: "gettingCode" });
+  fireEvent.click(screen.getByRole("link", { name: "Not now" }));
+
+  await screen.findByRole("link", { name: "Account Signing in" });
+  await now({ type: "withCode", code: "ABCD2345", address: "www.microsoft.com/link" });
+  screen.getByRole("link", { name: "Account Signing in" });
 });
 
 test("a sign-in that began before the screen was there is shown", async () => {
