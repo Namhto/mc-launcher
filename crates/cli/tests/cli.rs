@@ -473,12 +473,10 @@ fn g0_4_a_task_shows_progress_and_can_be_cancelled() {
     assert_eq!(halfway["totalBytes"], 200_000);
     assert_eq!(names_in(&unfinished), [format!("{sha1}.part")]);
 
-    waiting
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(b"cancel\n")
-        .unwrap();
+    // A line that says nothing, and one that is not even text, are passed over.
+    let mut input = waiting.stdin.take().unwrap();
+    input.write_all(b"stop\n\xff\xfe\xfd\ncancel\n").unwrap();
+    drop(input);
     let rest: Vec<_> = std::iter::from_fn(next).collect();
 
     assert_eq!(waiting.wait().unwrap().code(), Some(1));

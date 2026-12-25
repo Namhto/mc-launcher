@@ -13,9 +13,7 @@ function unitOf(bytes: number): number {
 /** Cut off, not rounded, so that a download never shows more than it has. */
 function inUnit(bytes: number, unit: number): string {
   const tenths = Math.floor((bytes / KB ** (unit + 1)) * 10) / 10;
-  return tenths > 0 && tenths < 10
-    ? tenths.toFixed(1)
-    : String(Math.floor(tenths));
+  return tenths > 0 && tenths < 10 ? tenths.toFixed(1) : String(Math.floor(tenths));
 }
 
 /** "1.4 GB", "239 MB", "0.5 KB". */
@@ -35,23 +33,23 @@ export function progress(task: Task): string {
   const { percent, doneBytes: done, totalBytes: total } = task;
   const parts: string[] = [];
   if (percent != null) parts.push(`${percent}%`);
-  if (done != null && total != null && total > 0)
-    parts.push(sizes(done, total));
+  if (done != null && total != null && total > 0) parts.push(sizes(done, total));
   else if (done != null && done > 0) parts.push(size(done));
   return parts.join(" · ");
 }
 
-// The hour as the language of the computer writes it: "14:20", and "2:20 PM" without a zero.
-const HOURS_AND_MINUTES = new Intl.DateTimeFormat(undefined, {
-  hour: "numeric",
-  minute: "2-digit",
-});
+/**
+ * How a language writes a time of day: "14:20" and "09:05" where the day has 24 hours, "2:20 PM"
+ * and "9:05 AM" where it has twice 12. Without a language it is the one of this computer.
+ */
+export function timeOfDay(language?: string, timeZone?: string): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat(language, { timeStyle: "short", timeZone });
+}
+
+const HERE = timeOfDay();
 
 /** The time of day of a moment given in seconds since 1970, the way this computer writes it. */
-export function clock(
-  seconds: number,
-  format: Intl.DateTimeFormat = HOURS_AND_MINUTES,
-): string {
+export function clock(seconds: number, format: Intl.DateTimeFormat = HERE): string {
   return format.format(new Date(seconds * 1000));
 }
 

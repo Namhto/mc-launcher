@@ -105,9 +105,7 @@ const rowOf = (title: string) => screen.getByText(title).closest("li")!;
 
 /** The titles of the rows, from the top of the tray to its bottom. */
 const titles = () =>
-  screen
-    .getAllByRole("listitem")
-    .map((row) => row.querySelector(".task-title")?.textContent);
+  screen.getAllByRole("listitem").map((row) => row.querySelector(".task-title")?.textContent);
 
 test("nothing is drawn while the launcher has no task", async () => {
   let asked = false;
@@ -156,18 +154,8 @@ test("the tray lists what runs, what needs the player and what has finished", as
   expect(button.getAttribute("aria-expanded")).toBe("true");
   expect(tray.id).toBe("task-tray");
   const groups = within(tray).getAllByRole("heading", { level: 2 });
-  expect(groups.map((group) => group.textContent)).toEqual([
-    "Running",
-    "Needs you",
-    "Finished",
-  ]);
-  expect(titles()).toEqual([
-    game.title,
-    mods.title,
-    jade.title,
-    backup.title,
-    preset.title,
-  ]);
+  expect(groups.map((group) => group.textContent)).toEqual(["Running", "Needs you", "Finished"]);
+  expect(titles()).toEqual([game.title, mods.title, jade.title, backup.title, preset.title]);
 
   // A running task: how far it is, what it is doing, a bar and Cancel.
   const running = within(rowOf(game.title));
@@ -182,9 +170,10 @@ test("the tray lists what runs, what needs the player and what has finished", as
   const failed = within(rowOf(jade.title));
   failed.getByText(`Stopped at ${clock(1_798_208_400)}`);
   failed.getByText("Modrinth has a problem. Try again later.");
-  expect(failed.getAllByRole("button").map((each) => each.textContent)).toEqual(
-    ["Retry", "Dismiss"],
-  );
+  expect(failed.getAllByRole("button").map((each) => each.textContent)).toEqual([
+    "Retry",
+    "Dismiss",
+  ]);
   expect(failed.queryByRole("progressbar")).toBeNull();
 
   // A finished one: when, and what came of it. A cancelled one says so.
@@ -192,13 +181,9 @@ test("the tray lists what runs, what needs the player and what has finished", as
   finished.getByText(clock(1_798_207_920));
   finished.getByText("1.4 GB, kept in the instance");
   expect(finished.queryByRole("button")).toBeNull();
-  within(rowOf(preset.title)).getByText(
-    "Cancelled by you. No file was left behind.",
-  );
+  within(rowOf(preset.title)).getByText("Cancelled by you. No file was left behind.");
 
-  within(tray).getByText(
-    "Finished tasks are cleared when the launcher closes.",
-  );
+  within(tray).getByText("Finished tasks are cleared when the launcher closes.");
 });
 
 test("a group without tasks is left out, and so is the line about finished tasks", async () => {
@@ -207,9 +192,7 @@ test("a group without tasks is left out, and so is the line about finished tasks
   const groups = within(tray).getAllByRole("heading", { level: 2 });
   expect(groups.map((group) => group.textContent)).toEqual(["Running"]);
   expect(within(tray).queryByText(/Finished tasks are cleared/)).toBeNull();
-  expect(
-    within(tray).queryByRole("button", { name: "Clear finished" }),
-  ).toBeNull();
+  expect(within(tray).queryByRole("button", { name: "Clear finished" })).toBeNull();
 });
 
 test("a task that gets further, a new one and one that ends are drawn as the core reports them", async () => {
@@ -247,8 +230,7 @@ test("a task without a number says that it is starting, and its bar shows no val
   expect(bar.hasAttribute("aria-valuenow")).toBe(false);
   expect(bar.className).toBe("task-bar task-bar-unknown");
   // The bar for all tasks has no value either while no task has one.
-  const overall = () =>
-    within(button).getByRole("progressbar", { name: "All running tasks" });
+  const overall = () => within(button).getByRole("progressbar", { name: "All running tasks" });
   expect(overall().hasAttribute("aria-valuenow")).toBe(false);
 
   // Beside a task that has a number, one without counts as not begun, and the share is cut off.
@@ -258,37 +240,28 @@ test("a task without a number says that it is starting, and its bar shows no val
 });
 
 test("the finished tasks are listed from the one that ended last", async () => {
-  const early = {
-    ...backup,
-    id: 6,
-    title: "Ended first",
-    ended: 100,
-    ending: 7,
-  };
-  const between = {
-    ...preset,
-    id: 5,
-    title: "Ended in between",
-    ended: 200,
-    ending: 8,
-  };
-  const late = { ...backup, id: 7, title: "Ended late", ended: 300, ending: 9 };
-  // Two can end in the same second: the core has counted which of them came last.
-  const last = {
+  const early = { ...backup, id: 6, title: "Ended first", ended: 100, ending: 7 };
+  const between = { ...preset, id: 5, title: "Ended in between", ended: 200, ending: 8 };
+  // Several can end in the same second: the core has counted which of them came last. Neither
+  // the number of a task nor its place in the list says it.
+  const late = { ...backup, id: 8, title: "Ended late", ended: 300, ending: 9 };
+  const later = {
     ...backup,
     id: 4,
-    title: "Ended last, in the same second",
+    title: "Ended later, in the same second",
     ended: 300,
     ending: 10,
   };
-  await openTray([last, between, early, late]);
+  const last = {
+    ...backup,
+    id: 7,
+    title: "Ended last, in the same second",
+    ended: 300,
+    ending: 11,
+  };
+  await openTray([later, between, early, last, late]);
 
-  expect(titles()).toEqual([
-    last.title,
-    late.title,
-    between.title,
-    early.title,
-  ]);
+  expect(titles()).toEqual([last.title, later.title, late.title, between.title, early.title]);
 });
 
 test("Retry is not offered for a task that would be refused the same way again", async () => {
@@ -298,8 +271,7 @@ test("Retry is not offered for a task that would be refused the same way again",
       type: "failed",
       error: {
         code: "invalidInput",
-        message:
-          "MC Launcher got a faulty description of a file, so it cannot download it.",
+        message: "MC Launcher got a faulty description of a file, so it cannot download it.",
       },
     },
   };
@@ -365,12 +337,28 @@ test("after the last row of the tray, the keyboard goes to the row before it", a
   expect(tray.contains(document.activeElement)).toBe(true);
 });
 
-test("the keyboard is left alone when it was not in the tray", async () => {
-  const { button } = await openTray([game, jade]);
+test("the rows beside the keyboard are the ones that are there when its button goes", async () => {
+  await openTray([game, jade, backup]);
 
-  button.focus();
+  // While the keyboard is on Dismiss, another task ends and takes the top of Finished.
+  screen.getByRole("button", { name: `Dismiss ${jade.title}` }).focus();
+  await send({ type: "task", data: { ...preset, ending: 4 } });
   await send({ type: "tasksGone", data: [jade.id] });
 
+  expect(document.activeElement).toBe(rowOf(preset.title));
+});
+
+test("the keyboard is left alone when it was not in the tray", async () => {
+  const { button } = await openTray([game, jade, backup]);
+
+  button.focus();
+  await send({ type: "tasksGone", data: [backup.id] });
+  expect(document.activeElement).toBe(button);
+
+  // Nor is it fetched back once it has left the tray.
+  screen.getByRole("button", { name: `Dismiss ${jade.title}` }).focus();
+  button.focus();
+  await send({ type: "tasksGone", data: [jade.id] });
   expect(document.activeElement).toBe(button);
 });
 
@@ -414,21 +402,15 @@ test("Cancel stops the task, and the row says so until the task has ended", asyn
   expect(cancel.isConnected).toBe(true);
 
   await send({ type: "task", data: { ...preset, id: 1, title: game.title } });
-  within(rowOf(game.title)).getByText(
-    "Cancelled by you. No file was left behind.",
-  );
-  expect(
-    screen.queryByRole("button", { name: `Cancel ${game.title}` }),
-  ).toBeNull();
+  within(rowOf(game.title)).getByText("Cancelled by you. No file was left behind.");
+  expect(screen.queryByRole("button", { name: `Cancel ${game.title}` })).toBeNull();
 });
 
 test("Retry runs a failed task again and Dismiss takes it out of the list", async () => {
   const { asked } = await openTray([jade, backup]);
 
   fireEvent.click(screen.getByRole("button", { name: `Retry ${jade.title}` }));
-  fireEvent.click(
-    screen.getByRole("button", { name: `Dismiss ${jade.title}` }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: `Dismiss ${jade.title}` }));
   expect(asked).toEqual([
     ["retry_task", { task: 3 }],
     ["dismiss_task", { task: 3 }],
@@ -451,9 +433,7 @@ test("Clear finished empties the list, and the tray goes with the last task", as
 
   // The next task brings the button back, and the tray stays closed until it is asked for.
   await send({ type: "task", data: game });
-  expect(screen.getByRole("button").getAttribute("aria-expanded")).toBe(
-    "false",
-  );
+  expect(screen.getByRole("button").getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByRole("region", { name: "Tasks" })).toBeNull();
 });
 

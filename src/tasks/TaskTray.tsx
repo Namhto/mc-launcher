@@ -1,10 +1,4 @@
-import {
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commands, type Task } from "../core/bindings";
 import { clock, count, progress } from "./format";
 import "./tasks.css";
@@ -12,15 +6,12 @@ import { useTasks } from "./useTasks";
 
 type Kind = Task["state"]["type"];
 
-const isGoing = (task: Task) =>
-  task.state.type === "running" || task.state.type === "cancelling";
+const isGoing = (task: Task) => task.state.type === "running" || task.state.type === "cancelling";
 const hasFailed = (task: Task) => task.state.type === "failed";
-const isOver = (task: Task) =>
-  task.state.type === "finished" || task.state.type === "cancelled";
+const isOver = (task: Task) => task.state.type === "finished" || task.state.type === "cancelled";
 
 /** The task that ended last comes first. The core numbers the endings as they come. */
-const newestFirst = (one: Task, other: Task) =>
-  (other.ending ?? 0) - (one.ending ?? 0);
+const newestFirst = (one: Task, other: Task) => (other.ending ?? 0) - (one.ending ?? 0);
 
 /**
  * Whether a second try can end differently from the first. A task that was refused for what it
@@ -121,9 +112,7 @@ function Row({ task }: { task: Task }) {
           {aside && <span className="task-aside">{aside}</span>}
         </span>
         {line && <span className="task-line">{line}</span>}
-        {isGoing(task) && (
-          <Bar name={task.title} percent={task.percent ?? null} />
-        )}
+        {isGoing(task) && <Bar name={task.title} percent={task.percent ?? null} />}
       </span>
       {isGoing(task) && (
         <button
@@ -165,23 +154,11 @@ function Row({ task }: { task: Task }) {
   );
 }
 
-function Group({
-  name,
-  tasks,
-  needsYou,
-}: {
-  name: string;
-  tasks: Task[];
-  needsYou?: boolean;
-}) {
+function Group({ name, tasks, needsYou }: { name: string; tasks: Task[]; needsYou?: boolean }) {
   if (tasks.length === 0) return null;
   return (
     <>
-      <h2
-        className={needsYou ? "task-group task-group-needs-you" : "task-group"}
-      >
-        {name}
-      </h2>
+      <h2 className={needsYou ? "task-group task-group-needs-you" : "task-group"}>{name}</h2>
       <ul className="task-list">
         {tasks.map((task) => (
           <Row key={task.id} task={task} />
@@ -202,10 +179,7 @@ function rowsAround(tray: HTMLElement, element: Element): string[] {
   const all = [...tray.querySelectorAll<HTMLElement>("[data-task]")];
   const at = all.findIndex((row) => row.contains(element));
   if (at < 0) return [];
-  const near = [
-    ...all.slice(at, at + 2),
-    ...all.slice(Math.max(at - 1, 0), at),
-  ];
+  const near = [...all.slice(at, at + 2), ...all.slice(Math.max(at - 1, 0), at)];
   return near.flatMap((row) => row.dataset.task ?? []);
 }
 
@@ -227,8 +201,7 @@ export function TaskTray() {
     if (!open) return;
     const onPress = (event: PointerEvent) => {
       const where = event.target as Node;
-      if (!tray.current?.contains(where) && !button.current?.contains(where))
-        setOpen(false);
+      if (!tray.current?.contains(where) && !button.current?.contains(where)) setOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -265,9 +238,7 @@ export function TaskTray() {
       was.rows = rowsAround(all, was.element);
       return;
     }
-    const rows = was.rows.map((task) =>
-      all.querySelector<HTMLElement>(`[data-task="${task}"]`),
-    );
+    const rows = was.rows.map((task) => all.querySelector<HTMLElement>(`[data-task="${task}"]`));
     const next = rows.find((row) => row !== null) ?? all;
     next.focus();
     held.current = { element: next, rows: rowsAround(all, next) };
@@ -281,10 +252,7 @@ export function TaskTray() {
   // The share of all running work that is done. A task that has no number yet counts as not
   // begun; when none has one, the bar shows only that work goes on.
   const overall = going.some((task) => task.percent != null)
-    ? Math.floor(
-        going.reduce((sum, task) => sum + (task.percent ?? 0), 0) /
-          going.length,
-      )
+    ? Math.floor(going.reduce((sum, task) => sum + (task.percent ?? 0), 0) / going.length)
     : null;
 
   return (
@@ -298,23 +266,13 @@ export function TaskTray() {
         onClick={() => setOpen(!open)}
       >
         <span className="task-tray-counts">
-          <span>
-            {going.length === 0 ? "Tasks" : `${count(going.length)} running`}
-          </span>{" "}
-          {failed.length > 0 && (
-            <span className="task-tray-failed">{failed.length} failed</span>
-          )}
+          <span>{going.length === 0 ? "Tasks" : `${count(going.length)} running`}</span>{" "}
+          {failed.length > 0 && <span className="task-tray-failed">{failed.length} failed</span>}
         </span>
         {going.length > 0 && <Bar name="All running tasks" percent={overall} />}
       </button>
       {open && (
-        <section
-          ref={tray}
-          id="task-tray"
-          aria-label="Tasks"
-          tabIndex={-1}
-          className="task-tray"
-        >
+        <section ref={tray} id="task-tray" aria-label="Tasks" tabIndex={-1} className="task-tray">
           <Group name="Running" tasks={going} />
           <Group name="Needs you" tasks={failed} needsYou />
           <Group name="Finished" tasks={over} />

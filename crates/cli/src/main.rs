@@ -170,10 +170,16 @@ fn fetch_as_a_task(core: &Core, address: &str, size: u64, sha1: &str, file: &str
     // cannot be given up.
     let (said, lines) = mpsc::channel();
     std::thread::spawn(move || {
-        for line in std::io::stdin().lock().lines().map_while(|line| line.ok()) {
-            if said.send(line).is_err() {
+        // A line that is no text is a line like any other that says nothing.
+        let (mut input, mut line) = (std::io::stdin().lock(), Vec::new());
+        while matches!(input.read_until(b'\n', &mut line), Ok(read) if read > 0) {
+            if said
+                .send(String::from_utf8_lossy(&line).into_owned())
+                .is_err()
+            {
                 break;
             }
+            line.clear();
         }
     });
     let mut input_has_ended = false;

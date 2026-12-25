@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Task } from "../core/bindings";
-import { clock, count, progress, size, sizes } from "./format";
+import { clock, timeOfDay, count, progress, size, sizes } from "./format";
 
 const MB = 1024 * 1024;
 
@@ -41,24 +41,23 @@ test("the progress of a task says as much as is known", () => {
       totalBytes: 239 * MB,
     }),
   ).toBe("62% · 148 of 239 MB");
-  expect(
-    progress({ ...task, percent: null, doneBytes: 3 * MB, totalBytes: null }),
-  ).toBe("3.0 MB");
-  expect(progress({ ...task, percent: 0, doneBytes: 0, totalBytes: 0 })).toBe(
-    "0%",
-  );
+  expect(progress({ ...task, percent: null, doneBytes: 3 * MB, totalBytes: null })).toBe("3.0 MB");
+  expect(progress({ ...task, percent: 0, doneBytes: 0, totalBytes: 0 })).toBe("0%");
 });
 
-test("a moment is written as the time of day", () => {
-  const inLondon = new Intl.DateTimeFormat("en-GB", {
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: "UTC",
-  });
+test("a moment is written as the time of day, the way each language writes it", () => {
+  const afternoon = 1_798_208_400;
+  const morning = afternoon - 5 * 3600 + 5 * 60;
+  // The space before "PM" is a narrow one that does not break.
+  const at = (language: string, seconds: number) =>
+    clock(seconds, timeOfDay(language, "UTC")).replace(/\s/g, " ");
 
-  expect(clock(1_798_208_400, inLondon)).toBe("14:20");
+  expect([at("en-GB", afternoon), at("en-GB", morning)]).toEqual(["14:20", "09:25"]);
+  expect([at("fr-FR", afternoon), at("fr-FR", morning)]).toEqual(["14:20", "09:25"]);
+  expect([at("de-DE", afternoon), at("de-DE", morning)]).toEqual(["14:20", "09:25"]);
+  expect([at("en-US", afternoon), at("en-US", morning)]).toEqual(["2:20 PM", "9:25 AM"]);
   // Without a format it is the one of this computer, whatever that is.
-  expect(clock(1_798_208_400)).toMatch(/\d{1,2}.\d{2}/);
+  expect(clock(afternoon)).toMatch(/\d{1,2}.\d{2}/);
 });
 
 test("tasks are counted in words", () => {

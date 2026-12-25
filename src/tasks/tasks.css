@@ -75,11 +75,7 @@
 @media (prefers-reduced-motion: reduce) {
   .task-bar-unknown > span {
     width: 100%;
-    background: repeating-linear-gradient(
-      90deg,
-      var(--accent-dim) 0 8px,
-      transparent 8px 16px
-    );
+    background: repeating-linear-gradient(90deg, var(--accent-dim) 0 8px, transparent 8px 16px);
     animation: none;
   }
 }
@@ -241,10 +237,16 @@
 }
 
 /* A row or the tray itself takes the keyboard when the button it was on has gone. */
-.task-row:focus-visible,
 .task-tray:focus-visible {
   outline: 2px solid var(--accent-hover);
   outline-offset: -2px;
+}
+
+/* Around the row, clear of the drawing and the buttons in it. */
+.task-row:focus-visible {
+  outline: 2px solid var(--accent-hover);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 .task-tray-foot {
