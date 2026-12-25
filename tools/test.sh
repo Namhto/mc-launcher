@@ -84,6 +84,78 @@ done
 touch stray; build; [ $rc -ne 0 ];            ok $? "an untracked file is refused"; rm stray
 git switch -q -c other; build; [ $rc -ne 0 ]; ok $? "another branch than main is refused"
 
+# ---------------------------------------------------------------- the pills of the README, with stand-ins
+mkdir -p "$tmp/pills/bin" "$tmp/s/tools" "$tmp/s/crates/a/src" "$tmp/s/crates/test-server/src" "$tmp/s/src"
+cat > "$tmp/pills/bin/cargo" <<'S'
+#!/usr/bin/env bash
+[ "cargo $1" != "${FAIL:-}" ] || exit 1
+case "$1" in
+  audit) printf '%s' "${CRATES-{\"vulnerabilities\":{\"count\":0\}\}}"; [ -z "${CRATES:-}" ];;
+  llvm-cov) # 7 lines of code of which 5 ran, the test lines 3 to 6 and 9 to 12, and the crate that only tests use
+    { printf 'SF:%s\\crates\\a\\src\\lib.rs\n' "$PWD"; for l in 1,1 2,1 4,1 5,1 7,2 8,0 10,1 11,1 13,1 14,1 15,0; do echo "DA:$l"; done; echo end_of_record
+      printf 'SF:crates/test-server/src/lib.rs\nDA:1,0\nend_of_record\n'; } > target/scan/rust.info;;
+esac
+S
+cat > "$tmp/pills/bin/npm" <<'S'
+#!/usr/bin/env bash
+printf '{\n"metadata":{"vulnerabilities":{"total":%s}}\n}\n' "${PACKAGES:-0}"; [ -z "${PACKAGES:-}" ]
+S
+cat > "$tmp/pills/bin/npx" <<'S'
+#!/usr/bin/env bash
+[ npx != "${FAIL:-}" ] || exit 1
+rm -rf target/scan/ui; mkdir -p target/scan/ui; { echo 'SF:src\a.ts'; for l in 1,1 2,1 3,0; do echo "DA:$l"; done; } > target/scan/ui/lcov.info
+S
+cat > "$tmp/pills/bin/sonar-scanner" <<'S'
+#!/usr/bin/env bash
+cp target/scan/rust-code.info "$CALLS"; mkdir -p target/scan/sonar; echo ceTaskId=t-1 > target/scan/sonar/report-task.txt
+S
+cat > "$tmp/pills/bin/curl" <<'S'
+#!/usr/bin/env bash
+case "$*" in
+  *"-u trialtoken: http://127.0.0.1:19000/api/ce/task?id=t-1") printf '{"task":{"status":"%s"}}' "${TASK:-SUCCESS}";;
+  *"-u trialtoken: http://127.0.0.1:19000/api/measures/"*) echo '{"component":{"measures":[{"metric":"coverage","value":"95.0"},{"metric":"bugs","value":"1"},{"metric":"vulnerabilities","value":"0"},{"metric":"code_smells","value":"2"}]}}';;
+esac
+S
+chmod +x "$tmp/pills/bin/"*
+cd "$tmp/s" || exit 1
+cp "$repo/tools/scan-pills.pl" tools/; echo 'target/' > .gitignore; echo x > src/a.ts; echo x > crates/test-server/src/lib.rs
+printf 'fn a() {\n}\n#[cfg(test)]\nimpl A {\n    a\n}\nfn b() {}\nfn c() {}\n#[cfg(test)]\nmod t {\n    b;\n}\nfn d() {\n    d\n}\n' > crates/a/src/lib.rs
+printf '# App\n\n<!-- pills: written -->\nold\n<!-- end of pills -->\n\nrest\n' > README.md
+{ git init -q -b main . && git config core.hooksPath none && git config user.name t && git config user.email t@example.invalid &&
+  git config core.autocrlf false && git add -A && git commit -q -m one && git update-ref refs/remotes/origin/main HEAD; } >/dev/null 2>&1; ok $? "the repository for the pills is set up"
+sha=$(git rev-parse HEAD | cut -c1-7)
+pills() { git checkout -q README.md; rm -rf docs; out=$(env -u SONAR_HOST_URL -u SONAR_TOKEN PATH="$tmp/pills/bin:$PATH" "$@" perl tools/scan-pills.pl 2>&1); rc=$?; said=$out; out=$(cat README.md); }
+untouched() { [ $rc -ne 0 ] && [ -z "$(git status --porcelain)" ]; }
+
+pills;                                        ok $rc "the pills are written: $said"
+has "Rust coverage leaves tests out, rounded down" "![Rust line coverage: 71.4%](docs/images/pills/coverage-rust.svg)"
+has "UI coverage" "![UI line coverage: 66.6%](docs/images/pills/coverage-ui.svg)"
+has "the crates" "![cargo audit: 0 known vulnerabilities](docs/images/pills/cargo-audit.svg)"
+has "the packages" "![npm audit: 0 known vulnerabilities](docs/images/pills/npm-audit.svg)"
+has "the commit is named" "for the code of commit \`$sha\`"; has "the rest of the README stays" "<!-- end of pills -->
+
+rest"
+case "$out" in *old*|*Sonar*) ok 1 "nothing old and no Sonar is left: $out";; *) ok 0 "nothing old";; esac
+out=$(cat docs/images/pills/coverage-rust.svg); has "the picture has a text for screen readers" 'aria-label="Rust line coverage: 71.4%"'
+pills CRATES='{"vulnerabilities":{"count":1}}' PACKAGES=2; ok $rc "vulnerabilities that are found are written, not hidden: $said"
+has "one crate" "cargo audit: 1 known vulnerability]"; has "two packages" "npm audit: 2 known vulnerabilities]"
+pills CRATES='no answer';                     yes "an audit without an answer changes nothing: $said" untouched
+for step in "cargo llvm-cov" npx; do
+  pills FAIL="$step";                         yes "a failing '$step' changes nothing: $said" untouched
+done
+pills SONAR_HOST_URL=http://127.0.0.1:19000 SONAR_TOKEN=trialtoken; ok $rc "Sonar is asked when it is there: $said"
+has "its coverage" "![Sonar coverage: 95.0%](docs/images/pills/sonar-coverage.svg)"
+has "its findings" "![Sonar: 1 bug, 0 vulnerabilities, 2 code smells](docs/images/pills/sonar-findings.svg)"
+[ "$(grep -c '^DA:' "$CALLS")" = 7 ] && no "Sonar gets no test crate" grep -q test-server "$CALLS"; ok $? "Sonar gets the 7 lines of code only"
+pills SONAR_HOST_URL=http://127.0.0.1:19000 SONAR_TOKEN=trialtoken TASK=FAILED; yes "a scan that fails in the server changes nothing: $said" untouched
+for url in https://sonarcloud.io http://127.0.0.1.example.com:9000 http://127.0.0.1:9000@example.com; do
+  pills SONAR_HOST_URL=$url SONAR_TOKEN=trialtoken; yes "the source is not sent to $url: $said" untouched
+done
+echo y > src/a.ts; out=$(PATH="$tmp/pills/bin:$PATH" perl tools/scan-pills.pl 2>&1); [ $? -ne 0 ]; ok $? "uncommitted changes are refused"
+has "in words" "uncommitted"
+git commit -qam two; out=$(PATH="$tmp/pills/bin:$PATH" perl tools/scan-pills.pl 2>&1); [ $? -ne 0 ]; ok $? "a branch that changes the code is refused"
+has "in its words" "changes the code"
+
 # ---------------------------------------------------------------- the size marks of the board status, with a stand-in for Trello
 cat > "$tmp/bin/curl" <<'S'
 #!/usr/bin/env bash
