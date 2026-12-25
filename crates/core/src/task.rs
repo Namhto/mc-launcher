@@ -64,6 +64,11 @@ impl TaskState {
     fn is_going(&self) -> bool {
         matches!(self, Self::Running | Self::Cancelling)
     }
+
+    /// Ended, and not waiting for the player.
+    fn is_over(&self) -> bool {
+        matches!(self, Self::Finished | Self::Cancelled)
+    }
 }
 
 /// What a piece of work gets to report with and to be stopped by. It is handed over anew for
@@ -107,7 +112,8 @@ impl Step {
     }
 
     /// Is cancelled when the player stops the task. The work then ends as soon as it can, removes
-    /// what it had begun, and answers with the code `cancelled`.
+    /// what it had begun, and answers with the code `cancelled`. It is cancelled as well when the
+    /// try has ended, so that nothing the work started goes on by itself.
     pub fn stop(&self) -> &CancellationToken {
         &self.stop
     }
@@ -125,6 +131,8 @@ struct Entry {
     said: Option<u8>,
     /// How often the work was started again.
     r#try: u32,
+    /// The how-manieth ending of a task this one was. The moment in `task` counts seconds only.
+    ending: u64,
 }
 
 impl Entry {
@@ -157,6 +165,8 @@ struct List {
 #[derive(Default)]
 struct Entries {
     last: u32,
+    /// How many times a task has ended.
+    endings: u64,
     all: Vec<Entry>,
 }
 
@@ -190,66 +200,69 @@ impl List {
         });
     }
 
+    /// Ends a task with what its work answered. Once Cancel was asked for, the task ends as
+    /// cancelled whatever error the work answers with: the player stopped it, so it does not ask
+    /// for the player under "Needs you". Without that, every error is a failure, also one that
+    /// says "cancelled".
     fn end(&self, id: u32, result: Result<String>) {
-        if let Err(error) = &result
-            && error.code != ErrorCode::Cancelled
-        {
-            // The event leaves the detail of the error out, so it is logged here.
-            let title = self
-                .entries()
-                .all
-                .iter()
-                .find(|entry| entry.task.id == id)
-                .map(|entry| entry.task.title.clone())
-                .unwrap_or_default();
-            self.out
-                .log(LogLevel::Error, format!("Task {title:?}: {error}"));
-        }
-        self.change(id, |entry| {
-            entry.task.ended = Some(now());
-            match result {
-                Ok(came_of_it) => {
-                    entry.read_bytes();
-                    entry.task.state = TaskState::Finished;
-                    entry.task.stage = came_of_it;
-                    entry.task.percent = Some(100);
-                }
-                // Nothing is left of a cancelled task, so it shows no numbers.
-                Err(error) if error.code == ErrorCode::Cancelled => {
-                    entry.task.state = TaskState::Cancelled;
-                    entry.task.stage = String::new();
-                    entry.task.percent = None;
-                    entry.task.done_bytes = None;
-                    entry.task.total_bytes = None;
-                }
-                // The numbers of a failed task say where it stopped.
-                Err(error) => {
-                    entry.read_bytes();
-                    entry.task.state = TaskState::Failed(error);
-                }
+        let mut entries = self.entries();
+        entries.endings += 1;
+        let ending = entries.endings;
+        let Some(entry) = entries.all.iter_mut().find(|entry| entry.task.id == id) else {
+            return;
+        };
+        let stopped = entry.task.state == TaskState::Cancelling;
+        // Whatever the work has left running is told to stop.
+        entry.stop.cancel();
+        entry.ending = ending;
+        entry.task.ended = Some(now());
+        // The event leaves the detail of an error out, so it is logged here.
+        let title = &entry.task.title;
+        match result {
+            Ok(came_of_it) => {
+                entry.read_bytes();
+                entry.task.state = TaskState::Finished;
+                entry.task.stage = came_of_it;
+                entry.task.percent = Some(100);
             }
-        });
-        self.forget_the_oldest();
+            Err(error) if stopped => {
+                if error.code != ErrorCode::Cancelled {
+                    self.out.log(
+                        LogLevel::Warning,
+                        format!("Task {title:?} failed while it was being cancelled: {error}"),
+                    );
+                }
+                // A cancelled task shows no numbers: its work has removed what it had begun.
+                entry.task.state = TaskState::Cancelled;
+                entry.task.stage = String::new();
+                entry.task.percent = None;
+                entry.task.done_bytes = None;
+                entry.task.total_bytes = None;
+            }
+            Err(error) => {
+                self.out
+                    .log(LogLevel::Error, format!("Task {title:?}: {error}"));
+                // The numbers of a failed task say where it stopped.
+                entry.read_bytes();
+                entry.task.state = TaskState::Failed(error);
+            }
+        }
+        self.out.send(Event::Task(entry.task.clone()));
+        self.forget_the_oldest(&mut entries);
     }
 
-    fn forget_the_oldest(&self) {
-        let mut entries = self.entries();
-        let ended =
-            |entry: &Entry| matches!(entry.task.state, TaskState::Finished | TaskState::Cancelled);
-        let too_many = entries
+    /// Keeps the finished and cancelled tasks that ended last.
+    fn forget_the_oldest(&self, entries: &mut Entries) {
+        let mut ended: Vec<(u64, u32)> = entries
             .all
             .iter()
-            .filter(|entry| ended(entry))
-            .count()
-            .saturating_sub(MOST_ENDED);
-        let gone: Vec<u32> = entries
-            .all
-            .iter()
-            .filter(|entry| ended(entry))
-            .take(too_many)
-            .map(|entry| entry.task.id)
+            .filter(|entry| entry.task.state.is_over())
+            .map(|entry| (entry.ending, entry.task.id))
             .collect();
-        self.remove(&mut entries, &gone);
+        ended.sort_unstable();
+        let too_many = ended.len().saturating_sub(MOST_ENDED);
+        let gone: Vec<u32> = ended[..too_many].iter().map(|(_, id)| *id).collect();
+        self.remove(entries, &gone);
     }
 
     fn remove(&self, entries: &mut Entries, gone: &[u32]) {
@@ -337,6 +350,7 @@ impl Tasks {
                 transfer: Arc::new(Transfer::new()),
                 said: None,
                 r#try: 0,
+                ending: 0,
             });
             entries.last
         };
@@ -416,6 +430,7 @@ impl Tasks {
             }
             again = true;
             entry.r#try += 1;
+            // The signal of the try before was set when that try ended.
             entry.stop = CancellationToken::new();
             entry.transfer = Arc::new(Transfer::new());
             entry.said = None;
@@ -451,7 +466,7 @@ impl Tasks {
         let gone: Vec<u32> = entries
             .all
             .iter()
-            .filter(|entry| matches!(entry.task.state, TaskState::Finished | TaskState::Cancelled))
+            .filter(|entry| entry.task.state.is_over())
             .map(|entry| entry.task.id)
             .collect();
         self.list.remove(&mut entries, &gone);

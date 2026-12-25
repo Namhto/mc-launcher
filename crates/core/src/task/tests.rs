@@ -25,6 +25,11 @@ struct Bench {
 
 impl Bench {
     fn new() -> Self {
+        Self::with_tick(Duration::from_millis(5))
+    }
+
+    /// A bench whose tasks are looked at for new numbers this often.
+    fn with_tick(tick: Duration) -> Self {
         let (sender, events) = mpsc::channel();
         let out = Arc::new(Outlet::to(move |event| {
             // Nobody listens once the test has ended.
@@ -40,7 +45,7 @@ impl Bench {
         };
         let net = Net::new(folder.path().join("partials"), settings, |_, _| {}).unwrap();
         Self {
-            tasks: Tasks::new(out, Duration::from_millis(5)),
+            tasks: Tasks::new(out, tick),
             events,
             folder,
             net,
@@ -121,6 +126,25 @@ fn names_in(folder: &Path) -> Vec<String> {
     entries
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect()
+}
+
+/// Work that goes on until it is stopped, and then says that it was.
+async fn until_stopped(step: Step) -> Result<String> {
+    step.stop().cancelled().await;
+    Err(cancelled())
+}
+
+/// Every event up to the one that says that a task has ended.
+fn up_to_the_end(bench: &Bench) -> Vec<Event> {
+    let mut events = Vec::new();
+    loop {
+        let event = bench.next();
+        let ended = matches!(&event, Event::Task(task) if task.ended.is_some());
+        events.push(event);
+        if ended {
+            return events;
+        }
+    }
 }
 
 fn cancelled() -> Error {
@@ -368,19 +392,217 @@ fn the_detail_of_a_failure_goes_to_the_log_and_not_to_the_ui() {
 fn a_cancelled_task_is_not_logged_as_a_failure() {
     let bench = Bench::new();
 
-    let id = bench
-        .tasks
-        .start("Backup", |_| async { Err(cancelled()) })
-        .unwrap();
-    let last = bench.ended(id);
+    let id = bench.tasks.start("Backup", until_stopped).unwrap();
+    bench.tasks.cancel(id);
+    let events = up_to_the_end(&bench);
 
-    assert_eq!(last.state, TaskState::Cancelled);
+    let states: Vec<&TaskState> = events
+        .iter()
+        .map(|event| match event {
+            Event::Task(task) => &task.state,
+            other => panic!("only the task has something to say: {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        states,
+        [
+            &TaskState::Running,
+            &TaskState::Cancelling,
+            &TaskState::Cancelled
+        ]
+    );
     assert_eq!(bench.so_far(), []);
 }
 
 #[test]
-fn a_try_again_goes_on_from_what_was_fetched() {
+fn work_that_fails_while_it_is_cancelled_ends_as_cancelled_and_the_log_says_why() {
     let bench = Bench::new();
+
+    let id = bench
+        .tasks
+        .start("Backup", |step| async move {
+            step.stop().cancelled().await;
+            Err(Error::new(ErrorCode::Storage, "No.", "by a test"))
+        })
+        .unwrap();
+    bench.tasks.cancel(id);
+    let events = up_to_the_end(&bench);
+
+    let [.., Event::Log(line), Event::Task(last)] = &events[..] else {
+        panic!("a line of the log and then the end: {events:?}");
+    };
+    assert_eq!(line.level, LogLevel::Warning);
+    assert_eq!(
+        line.text,
+        "Task \"Backup\" failed while it was being cancelled: Storage: No. (by a test)"
+    );
+    // The player stopped it, so it does not wait for the player.
+    assert_eq!(last.state, TaskState::Cancelled);
+}
+
+#[test]
+fn work_that_says_it_was_cancelled_when_nobody_asked_has_failed() {
+    let bench = Bench::new();
+
+    bench
+        .tasks
+        .start("Backup", |_| async { Err(cancelled()) })
+        .unwrap();
+    let events = up_to_the_end(&bench);
+
+    let [.., Event::Log(line), Event::Task(last)] = &events[..] else {
+        panic!("a line of the log and then the end: {events:?}");
+    };
+    assert_eq!(line.level, LogLevel::Error);
+    assert!(
+        matches!(&last.state, TaskState::Failed(error) if error.code == ErrorCode::Cancelled),
+        "{last:?}"
+    );
+}
+
+#[test]
+fn work_that_gets_done_while_it_is_cancelled_has_finished() {
+    let bench = Bench::new();
+
+    let id = bench
+        .tasks
+        .start("Backup", |step| async move {
+            step.stop().cancelled().await;
+            Ok("Done after all".to_owned())
+        })
+        .unwrap();
+    bench.tasks.cancel(id);
+    let last = bench.ended(id);
+
+    assert_eq!(last.state, TaskState::Finished);
+    assert_eq!(last.stage, "Done after all");
+}
+
+#[test]
+fn a_percent_above_a_hundred_is_a_hundred() {
+    let bench = Bench::new();
+
+    let id = bench
+        .tasks
+        .start("Backup", |step| async move {
+            step.percent(250);
+            until_stopped(step).await
+        })
+        .unwrap();
+    let said = bench.until("the work says its percent", |task| task.percent.is_some());
+
+    assert_eq!(said.state, TaskState::Running);
+    assert_eq!(said.percent, Some(100));
+    bench.tasks.cancel(id);
+}
+
+#[test]
+fn a_task_that_ends_late_is_kept_before_the_ones_that_ended_earlier() {
+    let bench = Bench::new();
+    let (may_end, asked) = mpsc::channel::<()>();
+    let asked = Arc::new(Mutex::new(asked));
+
+    let long = bench
+        .tasks
+        .start("Long", move |_| {
+            let asked = Arc::clone(&asked);
+            async move {
+                tokio::task::spawn_blocking(move || asked.lock().unwrap().recv())
+                    .await
+                    .unwrap()
+                    .unwrap();
+                Ok("Done".to_owned())
+            }
+        })
+        .unwrap();
+    for number in 0..MOST_ENDED {
+        let id = bench
+            .tasks
+            .start(format!("Quick {number}"), |_| async { Ok(String::new()) })
+            .unwrap();
+        bench.ended(id);
+    }
+    may_end.send(()).unwrap();
+    bench.ended(long);
+
+    // The first of the quick ones ended longest ago, so it is the one that goes.
+    assert_eq!(bench.next(), Event::TasksGone(vec![long + 1]));
+    let list = bench.tasks.list();
+    assert_eq!(list.len(), MOST_ENDED);
+    assert_eq!(list[0].id, long);
+    assert_eq!(list[0].state, TaskState::Finished);
+}
+
+#[test]
+fn a_second_try_forgets_the_percent_that_the_first_one_said() {
+    let bench = Bench::new();
+    let server = Server::start();
+    let content = some_bytes(10_000, 1);
+    server.serve("/file", [Answer::file(content.clone()).stall_after(4_000)]);
+    let file = Download {
+        url: server.url("/file"),
+        target: bench.folder.path().join("files/file"),
+        expected: Expected::sha1(10_000, &sha1_of(&content)).unwrap(),
+    };
+    let net = bench.net.clone();
+
+    let id = bench
+        .tasks
+        .start("Two tries", move |step| {
+            let (net, file) = (net.clone(), file.clone());
+            async move {
+                if step.r#try == 0 {
+                    step.percent(80);
+                    return Err(Error::new(ErrorCode::Storage, "No.", "by a test"));
+                }
+                net.download(&file, step.transfer(), step.stop()).await?;
+                Ok("Done".to_owned())
+            }
+        })
+        .unwrap();
+    assert_eq!(bench.ended(id).percent, Some(80));
+    bench.tasks.retry(id).unwrap();
+    let fetching = bench.until("4 000 bytes are there", |task| {
+        task.done_bytes == Some(4_000)
+    });
+
+    // The percent follows the bytes again.
+    assert_eq!(fetching.percent, Some(40));
+    bench.tasks.cancel(id);
+    assert_eq!(bench.ended(id).state, TaskState::Cancelled);
+}
+
+#[test]
+fn a_second_try_that_is_cancelled_at_once_takes_the_file_of_the_first_one_with_it() {
+    let bench = Bench::new();
+    let server = Server::start();
+    let content = some_bytes(100_000, 1);
+    server.serve(
+        "/game.jar",
+        [
+            Answer::file(content.clone()).cut_after(30_000),
+            Answer::status(404),
+            Answer::file(content.clone()).stall_after(1),
+        ],
+    );
+
+    let (id, target) = bench.fetch(&server, "/game.jar", &content);
+    bench.ended(id);
+    assert_eq!(bench.partials().len(), 1);
+
+    bench.tasks.retry(id).unwrap();
+    bench.tasks.cancel(id);
+    let last = bench.ended(id);
+
+    assert_eq!(last.state, TaskState::Cancelled);
+    assert_eq!(bench.partials(), [] as [&str; 0]);
+    assert!(!target.exists());
+}
+
+#[test]
+fn a_try_again_goes_on_from_what_was_fetched() {
+    // No tick comes in between, so the numbers are the ones that are read when a try ends.
+    let bench = Bench::with_tick(Duration::from_secs(3600));
     let server = Server::start();
     let content = some_bytes(100_000, 1);
     server.serve(
@@ -482,7 +704,8 @@ fn what_an_earlier_try_left_running_cannot_change_the_task() {
     let failed = bench.ended(id);
     let first = steps.recv_timeout(TOO_LONG).unwrap();
 
-    // The task has ended.
+    // The task has ended, and what its work may have left running is told to stop.
+    assert!(first.stop().is_cancelled());
     first.stage("Too late");
     first.percent(99);
     assert_eq!(bench.tasks.list(), [failed]);
@@ -491,7 +714,9 @@ fn what_an_earlier_try_left_running_cannot_change_the_task() {
     let running = bench.until("the second try speaks", |task| task.stage == "Second try");
     let second = steps.recv_timeout(TOO_LONG).unwrap();
 
-    // The task runs again, and it is the second try that it listens to.
+    // The task runs again with a stop signal of its own, and it is the second try that it
+    // listens to.
+    assert!(!second.stop().is_cancelled());
     first.stage("From the first try");
     first.percent(99);
     assert_eq!(bench.tasks.list(), [running]);
@@ -607,17 +832,14 @@ fn clearing_takes_the_finished_and_the_cancelled_and_leaves_what_runs_or_failed(
             ends(Err(Error::new(ErrorCode::Storage, "No.", "by a test"))),
         )
         .unwrap();
-    let cancelled = bench.tasks.start("Three", ends(Err(cancelled()))).unwrap();
-    let running = bench
-        .tasks
-        .start("Four", |step| async move {
-            step.stop().cancelled().await;
-            Err(self::cancelled())
-        })
-        .unwrap();
+    let cancelled = bench.tasks.start("Three", until_stopped).unwrap();
+    bench.tasks.cancel(cancelled);
+    let running = bench.tasks.start("Four", until_stopped).unwrap();
+    let began = Instant::now();
     for id in [finished, failed, cancelled] {
         // The three end in any order.
         while bench.tasks.list()[id as usize - 1].state.is_going() {
+            assert!(began.elapsed() < TOO_LONG, "task {id} does not end");
             std::thread::sleep(Duration::from_millis(2));
         }
     }

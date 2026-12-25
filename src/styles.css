@@ -14,6 +14,8 @@
   --accent-soft: #2a2540;
   --on-accent: #17122b;
   --attention: #e39a62;
+  --shadow-menu: 0 10px 28px rgb(0 0 0 / 45%);
+  --font-mono: "JetBrains Mono", Consolas, monospace;
   --sidebar-width: 216px;
 }
 

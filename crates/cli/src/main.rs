@@ -26,8 +26,9 @@ const USAGE: &str = "usage: mc-launcher-cli info
        mc-launcher-cli <data folder> fetch <address> <size> <sha1> <file>
                                                 downloads a file to a place inside the data folder
        mc-launcher-cli <data folder> task fetch <address> <size> <sha1> <file>
-                                                the same as a task; a line \"cancel\" on its input
-                                                stops it";
+                                                the same as a task; on its input, a line \"cancel\"
+                                                stops it and a line \"retry\" runs it again after
+                                                it has failed";
 
 fn main() -> ExitCode {
     // `args_os`, because `args` panics on an argument that is not valid Unicode.
@@ -58,7 +59,6 @@ fn main() -> ExitCode {
             let Ok(size) = size.parse() else {
                 return wrong_call();
             };
-            // The task has logged its own failure, so the answer is not logged again.
             with_core(folder, |core| {
                 fetch_as_a_task(core, address, size, sha1, file)
             })
@@ -157,22 +157,13 @@ fn download(core: &Core, address: &str, size: u64, sha1: &str, file: &str) -> Re
 }
 
 /// The same download as a task of the core, the way the launcher runs all long work. Every change
-/// of the task is printed as an event. A line "cancel" on the input stops the task. The answer is
-/// the task as it ended, or the error it failed with.
+/// of the task is printed as an event. On the input, a line "cancel" stops the task, and a line
+/// "retry" runs it again once it has failed; a failed task waits for that line until the input
+/// ends. The answer is the task as it ended, or the error it failed with.
 fn fetch_as_a_task(core: &Core, address: &str, size: u64, sha1: &str, file: &str) -> Result<Task> {
-    let download = download(core, address, size, sha1, file)?;
-    let net = core.net()?.clone();
-    let id = core
-        .tasks()
-        .start(format!("Fetch of {file}"), move |step| {
-            let (net, download) = (net.clone(), download.clone());
-            async move {
-                step.stage("Downloading");
-                net.download(&download, step.transfer(), step.stop())
-                    .await?;
-                Ok("Downloaded and checked".to_owned())
-            }
-        })?;
+    // What goes wrong before there is a task is logged like the error of any command. The failure
+    // of the task itself is logged by the task.
+    let id = core.answer("task fetch", begin(core, address, size, sha1, file))?;
 
     // The input is read in a thread of its own, which ends with the process: a read that waits
     // cannot be given up.
@@ -184,12 +175,16 @@ fn fetch_as_a_task(core: &Core, address: &str, size: u64, sha1: &str, file: &str
             }
         }
     });
+    let mut input_has_ended = false;
     loop {
         match lines.recv_timeout(Duration::from_millis(10)) {
             Ok(line) if line.trim() == "cancel" => core.tasks().cancel(id),
+            Ok(line) if line.trim() == "retry" => {
+                core.answer("task retry", core.tasks().retry(id))?;
+            }
             Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
-            // The input has ended, so there is nothing to wait for there.
             Err(mpsc::RecvTimeoutError::Disconnected) => {
+                input_has_ended = true;
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
@@ -201,7 +196,9 @@ fn fetch_as_a_task(core: &Core, address: &str, size: u64, sha1: &str, file: &str
         match &task.state {
             TaskState::Running | TaskState::Cancelling => {}
             TaskState::Finished => return Ok(task),
-            TaskState::Failed(error) => return Err(error.clone()),
+            TaskState::Failed(error) if input_has_ended => return Err(error.clone()),
+            // A line "retry" can still come.
+            TaskState::Failed(_) => {}
             TaskState::Cancelled => {
                 return Err(Error::new(
                     ErrorCode::Cancelled,
@@ -211,4 +208,19 @@ fn fetch_as_a_task(core: &Core, address: &str, size: u64, sha1: &str, file: &str
             }
         }
     }
+}
+
+/// Starts the download as a task and gives the number of the task.
+fn begin(core: &Core, address: &str, size: u64, sha1: &str, file: &str) -> Result<u32> {
+    let download = download(core, address, size, sha1, file)?;
+    let net = core.net()?.clone();
+    core.tasks().start(format!("Fetch of {file}"), move |step| {
+        let (net, download) = (net.clone(), download.clone());
+        async move {
+            step.stage("Downloading");
+            net.download(&download, step.transfer(), step.stop())
+                .await?;
+            Ok("Downloaded and checked".to_owned())
+        }
+    })
 }

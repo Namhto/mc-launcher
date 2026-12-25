@@ -52,6 +52,16 @@ impl Error {
     }
 }
 
+impl Error {
+    /// The same error with one more sentence for the player. Long work says with it what state
+    /// things are in after the failure: "Nothing was changed, the old Jade is still in place."
+    pub fn with_state(mut self, sentence: &str) -> Self {
+        self.message.push(' ');
+        self.message.push_str(sentence);
+        self
+    }
+}
+
 /// The text for the log: all three parts.
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -77,6 +87,15 @@ mod tests {
             serde_json::to_value(error()).unwrap(),
             serde_json::json!({ "code": "invalidInput", "message": "Type a name." })
         );
+    }
+
+    #[test]
+    fn a_sentence_on_the_state_of_things_follows_the_message() {
+        let error = error().with_state("Nothing was changed.");
+
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+        assert_eq!(error.message, "Type a name. Nothing was changed.");
+        assert_eq!(error.detail, "name was \"\"");
     }
 
     #[test]

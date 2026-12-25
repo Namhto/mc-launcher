@@ -95,6 +95,10 @@ async function openTray(tasks: Task[]) {
 
 const rowOf = (title: string) => screen.getByText(title).closest("li")!;
 
+/** The titles of the rows, from the top of the tray to its bottom. */
+const titles = () =>
+  screen.getAllByRole("listitem").map((row) => row.querySelector(".task-title")?.textContent);
+
 test("nothing is drawn while the launcher has no task", async () => {
   let asked = false;
   mockIPC(
@@ -138,10 +142,7 @@ test("the tray lists what runs, what needs the player and what has finished", as
   expect(tray.id).toBe("task-tray");
   const groups = within(tray).getAllByRole("heading", { level: 2 });
   expect(groups.map((group) => group.textContent)).toEqual(["Running", "Needs you", "Finished"]);
-  const titles = within(tray)
-    .getAllByRole("listitem")
-    .map((row) => row.querySelector(".task-title")?.textContent);
-  expect(titles).toEqual([game.title, mods.title, jade.title, backup.title, preset.title]);
+  expect(titles()).toEqual([game.title, mods.title, jade.title, backup.title, preset.title]);
 
   // A running task: how far it is, what it is doing, a bar and Cancel.
   const running = within(rowOf(game.title));
@@ -189,12 +190,121 @@ test("a task that gets further, a new one and one that ends are drawn as the cor
 
   await send({ type: "task", data: { ...mods, percent: null, stage: "" } });
   expect(button.textContent?.trim()).toBe("2 tasks running");
-  const bar = within(rowOf(mods.title)).getByRole("progressbar", { name: mods.title });
-  expect(bar.hasAttribute("aria-valuenow")).toBe(false);
+  // The tasks stay in the order they were started in, whichever of them the core speaks of.
+  await send({ type: "task", data: { ...game, percent: 81 } });
+  expect(titles()).toEqual([game.title, mods.title]);
 
   await send({ type: "task", data: { ...game, state: jade.state, ended: 1_798_208_400 } });
   expect(button.textContent).toBe("1 task running 1 failed");
   within(rowOf(game.title)).getByRole("button", { name: `Retry ${game.title}` });
+});
+
+test("a task without a number says that it is starting, and its bar shows no value", async () => {
+  const fresh = { ...mods, percent: null, stage: "" };
+  const { button } = await openTray([fresh]);
+
+  const row = within(rowOf(mods.title));
+  row.getByText("Starting");
+  const bar = row.getByRole("progressbar", { name: mods.title });
+  expect(bar.hasAttribute("aria-valuenow")).toBe(false);
+  expect(bar.className).toBe("task-bar task-bar-unknown");
+  // The bar for all tasks has no value either while no task has one.
+  const overall = () => within(button).getByRole("progressbar", { name: "All running tasks" });
+  expect(overall().hasAttribute("aria-valuenow")).toBe(false);
+
+  // Beside a task that has a number, one without counts as not begun, and the share is cut off.
+  await send({ type: "task", data: { ...game, percent: 63 } });
+  expect(overall().getAttribute("aria-valuenow")).toBe("31");
+  expect(overall().className).toBe("task-bar");
+});
+
+test("the finished tasks are listed from the one that ended last", async () => {
+  const early = { ...backup, id: 6, title: "Ended first", ended: 100 };
+  const late = { ...backup, id: 4, title: "Ended last", ended: 300 };
+  const between = { ...preset, id: 5, title: "Ended in between", ended: 200 };
+  const same = { ...backup, id: 7, title: "Ended in the same second", ended: 300 };
+  await openTray([late, between, early, same]);
+
+  expect(titles()).toEqual([same.title, late.title, between.title, early.title]);
+});
+
+test("Retry is not offered for a task that would be refused the same way again", async () => {
+  const refused: Task = {
+    ...jade,
+    state: {
+      type: "failed",
+      error: {
+        code: "invalidInput",
+        message: "MC Launcher got a faulty description of a file, so it cannot download it.",
+      },
+    },
+  };
+  await openTray([refused]);
+
+  const buttons = within(rowOf(jade.title)).getAllByRole("button");
+  expect(buttons.map((each) => each.textContent)).toEqual(["Dismiss"]);
+});
+
+test("the keyboard stays in the tray when the button it was on goes away", async () => {
+  const { tray } = await openTray([game, jade, backup]);
+
+  // Retry: the task runs again, and the keyboard is on its Cancel.
+  screen.getByRole("button", { name: `Retry ${jade.title}` }).focus();
+  await send({ type: "task", data: { ...jade, state: { type: "running" }, ended: null } });
+  const cancel = screen.getByRole("button", { name: `Cancel ${jade.title}` });
+  expect(document.activeElement).toBe(cancel);
+
+  // Cancel: the row stays while the task is being cancelled, and has no button once it is.
+  await send({ type: "task", data: { ...jade, state: { type: "cancelling" }, ended: null } });
+  expect(document.activeElement).toBe(cancel);
+  await send({ type: "task", data: { ...jade, state: { type: "cancelled" } } });
+  expect(document.activeElement).toBe(tray);
+
+  // Dismiss and Clear finished: the row and the button go, the tray stays.
+  await send({ type: "task", data: jade });
+  screen.getByRole("button", { name: `Dismiss ${jade.title}` }).focus();
+  await send({ type: "tasksGone", data: [jade.id] });
+  expect(document.activeElement).toBe(tray);
+  screen.getByRole("button", { name: "Clear finished" }).focus();
+  await send({ type: "tasksGone", data: [backup.id] });
+  expect(document.activeElement).toBe(tray);
+
+  // A button that is still there keeps the keyboard, whatever else changes.
+  const stays = screen.getByRole("button", { name: `Cancel ${game.title}` });
+  stays.focus();
+  await send({ type: "task", data: mods });
+  await send({ type: "tasksGone", data: [mods.id] });
+  expect(document.activeElement).toBe(stays);
+});
+
+test("the keyboard is left alone when it was not in the tray", async () => {
+  const { button } = await openTray([game, jade]);
+
+  button.focus();
+  await send({ type: "tasksGone", data: [jade.id] });
+
+  expect(document.activeElement).toBe(button);
+});
+
+test("the tray listens to the core before it asks for the list", async () => {
+  // A core that takes a moment to hear a listener, and notes how many it has when it is asked.
+  let listeners = 0;
+  const hadListeners: number[] = [];
+  mockIPC(async (command, args) => {
+    if (command === "plugin:event|listen") {
+      await new Promise((done) => setTimeout(done, 20));
+      listeners += 1;
+      return (args as { handler: number }).handler;
+    }
+    if (command === "tasks") hadListeners.push(listeners);
+    return command === "tasks" ? [game] : null;
+  });
+  render(<TaskTray />);
+
+  await screen.findByRole("button", { expanded: false });
+
+  // One listener for the tasks that change and one for those that go.
+  expect(hadListeners).toEqual([2]);
 });
 
 test("Cancel stops the task, and the row says so until the task has ended", async () => {
@@ -287,10 +397,7 @@ test("what an event said while the list was on its way counts more than the list
   const button = screen.getByRole("button");
   expect(button.textContent?.trim()).toBe("1 task running");
   fireEvent.click(button);
-  const titles = screen
-    .getAllByRole("listitem")
-    .map((row) => row.querySelector(".task-title")?.textContent);
-  expect(titles).toEqual([mods.title, game.title]);
+  expect(titles()).toEqual([mods.title, game.title]);
   within(rowOf(game.title)).getByText("Done");
 });
 
