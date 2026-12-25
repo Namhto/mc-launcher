@@ -92,7 +92,7 @@ Git rules:
 
 Small work that belongs to no story (a tool, a document, the process itself) goes the same way on a branch `chore/<short-words>`, and a defect on `fix/<short-words>`. Say in the pull request that it has no story. `code-reviewer` always runs; `security-reviewer` and `qa` run when the table above says so. Anything larger than a small fix is proposed to the user as a story first.
 
-A defect found in a story that is already Done gets a comment on that story's card, a failing test first, and a new step or scenario in the gold set, so that the set would catch it next time.
+A defect found in a story that is already Done gets a comment on that story's card, a failing test first, and a new step or scenario in the gold set, so that the set would catch it next time. A defect in a script of `tools/` gets its test in `tools/test.sh` and no scenario: the gold set covers the launcher, and the check runs the tools tests before every push (user decision, 25 Dec 2026).
 
 ## Closing a milestone
 

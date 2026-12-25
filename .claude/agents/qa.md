@@ -18,7 +18,7 @@ You are given a story id such as `E1-2` and its branch.
 5. Check the unit tests. Every piece of new or changed logic needs tests that would fail if the logic were wrong. List logic that has none. A story never passes with missing unit tests unless it changes no logic at all, and then you say that explicitly.
 6. Try to break it: empty input, very long input, paths with spaces and non-ASCII characters, no network, a cancelled task, a second run of the same action.
 7. Run the gold scenarios this story touches, where they are automated.
-8. Decide whether the gold set should grow. A story that adds a step on a core path of the player, or fixes a defect that the gold set missed, needs a new or extended scenario. Propose its text.
+8. Decide whether the gold set should grow. A story that adds a step on a core path of the player, or fixes a defect that the gold set missed, needs a new or extended scenario (for a defect in a script of `tools/`, a test in `tools/test.sh` in its place). Propose its text.
 
 ## Fix mode
 
@@ -28,7 +28,7 @@ You are given a `fix/` branch and its pull request number. There is no card.
 2. Run the local check.
 3. Find the test that was written for the defect. Confirm that it fails without the fix (read it against `origin/main`, or run it there in a scratch copy) and passes with it.
 4. Reproduce the defect as described and confirm it is gone. Try the cases next to it.
-5. Check that the gold set gained the step or scenario that would have caught the defect.
+5. Check that the gold set gained the step or scenario that would have caught the defect. For a defect in a script of `tools/`, check in its place that `tools/test.sh` gained the test: the gold set covers the launcher.
 
 Report as in story mode, with the defect in place of the criteria table.
 

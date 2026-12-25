@@ -24,7 +24,7 @@ The process is decided by the user and written in full in `docs/process/workflow
 - **The reviewers run on Fable** whatever model the session uses: each file in `.claude/agents/` says `model: fable`, and the check fails when one says anything else. Do not change that line without the user's decision.
 - **You open and merge the pull requests yourself** when the gates in `workflow.md` are passed: the check passes, every criterion is ticked on evidence, every reviewer that applies has given its passing verdict on the current head. Always `gh pr merge --squash --delete-branch`. The pull request's title and description become the commit.
 - **There is no CI service for now** (user decision). Do not add one unless asked.
-- **The gold set** of end-to-end scenarios is in `docs/process/e2e-gold-set.md`. Automate or extend the scenarios a story touches in that story's pull request, and add one whenever a defect got past it.
+- **The gold set** of end-to-end scenarios is in `docs/process/e2e-gold-set.md`. Automate or extend the scenarios a story touches in that story's pull request, and add one whenever a defect got past it. A defect in a script of `tools/` gets a test in `tools/test.sh` in its place (user decision, 25 Dec 2026).
 - **When a milestone is complete** (`done` says so), run "Closing a milestone" from `workflow.md` before the next story: the whole gold set, `bash tools/milestone-build.sh <M>` for the native executable and installer, a tag, a note on the milestone card, and a message to the user with the full path of the build and what to test.
 
 ## The backlog is in Trello
