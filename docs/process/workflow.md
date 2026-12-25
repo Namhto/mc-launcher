@@ -119,7 +119,7 @@ A milestone is complete when every one of its stories is in Done. `perl tools/tr
 | No push to `main`, the check before every push | `.githooks/pre-push`, and for `main` also the GitHub ruleset |
 | Format, lint, unit tests, tests come with the code. Packages match the lock files. The scripts in `tools/` pass their own tests (`tools/test.sh`). Also: the scripts and hooks parse, the settings file is valid, every reviewer file has a name, a description and the line `model: fable`, and the documents hold no em dash (the house style of this repository's documents) | `tools/check.sh` |
 | The user hears of a size L story before it begins | `start` in `tools/trello-backlog.pl` refuses it until `--user-told` is added, and `status` marks it |
-| The lists of the board stay sorted: Backlog by epic and number, Ready in the order the stories are taken, Done from the latest | The commands of `tools/trello-backlog.pl` place a card as they move it, `status` and `check` say when a list is out of order, and `sort` puts it right |
+| The lists of the board stay sorted: Backlog by epic and number, Ready in the order the stories are taken, Done from the latest | The commands of `tools/trello-backlog.pl` place a card as they move it, `status` (for every list but Done) and `check` say when a list is out of order, and `sort` puts it right |
 | The hooks are active in a clone | `git config core.hooksPath .githooks`, which the session-start hook in `.claude/settings.json` sets each time |
 | Reviews, ticks on evidence, the milestone routine | This document and `CLAUDE.md`. Nothing mechanical: they hold because they are followed. |
 

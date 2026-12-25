@@ -148,13 +148,15 @@ sub notes { my $cid = shift; my $max = 20;
   return @out; }
 # When each card came into its list, read from the moves the board has recorded: card id => the moment of the latest one. For a card
 # that is in Done, that move was the one into Done.
+# The moves come in pages of 1000, the newest first; the next page is the one before the last move of this one.
 sub done_dates { my (%when, $before);
-  for (1 .. 50) {
+  for my $page (1 .. 51) {
+    die "The board has more than 50 000 recorded moves, more than this script reads. Nothing was changed.\n" if $page > 50;
     my $acts = get("/boards/$board->{id}/actions", filter => 'updateCard:idList', fields => 'data,date', memberCreator => 'false', limit => 1000, ($before ? (before => $before) : ()));
     for my $a (@$acts) { my $d = ref $a->{data} eq 'HASH' ? $a->{data} : {};
       next unless ref $d->{card} eq 'HASH' && defined $d->{card}{id} && defined $a->{date};
       $when{$d->{card}{id}} = $a->{date} if ($when{$d->{card}{id}} // '') lt $a->{date}; }
-    last if @$acts < 1000; $before = $acts->[-1]{date} // last; }
+    last if @$acts < 1000; $before = $acts->[-1]{id} // last; }
   return \%when; }
 # The stories of a list in the order that list keeps. Done needs the moments from done_dates; a card whose move was not recorded comes last.
 sub wanted { my ($list, $when) = @_; my @in = grep { $_->{list} eq $list } @S;   # @S is in story order
@@ -300,7 +302,9 @@ elsif ($cmd eq 'sort') {
   for my $l (grep { $STATUS{$_->{name}} } @lists) { my @w = wanted($l->{name}, $when);
     if (in_order(@w)) { print "$l->{name}: in order\n"; next; }
     # The whole list gets new places, one after the other. A card that is not a story stays where it is.
-    my ($pos, $moved) = (0, 0); for my $s (@w) { $pos += 65536; next if $s->{pos} == $pos; call('PUT', "/cards/$s->{cid}", pos => $pos); $s->{pos} = $pos; $moved++; }
+    my ($pos, $moved) = (0, 0); for my $s (@w) { $pos += 65536; next if $s->{pos} == $pos;
+      eval { call('PUT', "/cards/$s->{cid}", pos => $pos); 1 } or die $@ . "$l->{name} is only partly in order now. Run sort again: it finishes the job.\n";
+      $s->{pos} = $pos; $moved++; }
     print "$l->{name}: put in order, $moved of ", scalar(@w), " cards moved\n"; }
 }
 elsif ($cmd eq 'note') {

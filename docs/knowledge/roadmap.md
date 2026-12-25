@@ -18,8 +18,9 @@ perl tools/trello-backlog.pl json             everything as JSON
 perl tools/trello-backlog.pl start E1-2       moves the card to In progress; refused while a dependency is not Done, and for size L until --user-told
 perl tools/trello-backlog.pl tick E1-2 1 3    ticks acceptance criteria 1 and 3 (or: all); untick takes them back
 perl tools/trello-backlog.pl review E1-2      moves the card to In review; refused while a criterion is not ticked
-perl tools/trello-backlog.pl done E1-2        moves the card to Done, then moves to Ready the stories that were waiting for it
+perl tools/trello-backlog.pl done E1-2        moves the card to the top of Done, then moves to Ready the stories that were waiting for it
 perl tools/trello-backlog.pl note E1-2 "text" adds a comment to the card
+perl tools/trello-backlog.pl sort             puts the cards of every list in their order
 ```
 
 It reads the Trello key and token from `~/.trello-mc-launcher` or from `TRELLO_KEY` and `TRELLO_TOKEN`. Never print or copy them.
@@ -33,12 +34,13 @@ Before starting a story: `show` it and the stories it depends on, read the mocku
 | On the board | What it means |
 |---|---|
 | List | The status of a story: Backlog, Ready, In progress, In review or Done. The first list, Milestones, holds one card per milestone with the state that ends it and the epics it contains. |
+| Order in a list | Backlog by epic and number, so that the stories of an epic stay together. Ready, In progress and In review in the order the stories will be taken, which is by epic and number as well. Done from the story completed last to the one completed first (user decision, 25 Dec 2026). The commands place a card as they move it; `sort` puts a list right after a move by hand. |
 | Card name | The story number, then its title, as in `E2-3 Settings screen, first version`. The number before the dash is the epic. |
 | Labels | Two per story: its milestone and its epic. |
 | Description | The goal in one sentence, then `**Size:**` S, M or L, `**Depends on:**` with links to the cards it needs, and `**Mockup:**` with a link to its artboard when it has one. |
 | Checklist | The acceptance criteria. |
 
-Rules the backlog keeps, tested by `check`: each epic sits in one milestone; epics are numbered in working order; story numbers have no gaps inside an epic; a story never depends on a later one; every story has a size and at least one acceptance criterion. A new story takes the next free number in its epic and both labels.
+Rules the backlog keeps, tested by `check`: each epic sits in one milestone; epics are numbered in working order; story numbers have no gaps inside an epic; a story never depends on a later one; every story has a size and at least one acceptance criterion; every list is in its order. A new story takes the next free number in its epic and both labels.
 
 Sizes are for one developer: S is one to two days, M three to five days, L one to two weeks.
 

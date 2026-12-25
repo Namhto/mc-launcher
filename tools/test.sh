@@ -102,28 +102,30 @@ has "a small story has no mark" "E1-1 Story  [0 of 0 criteria ticked]
 has "a large story is marked" "E1-2 Story  [0 of 0 criteria ticked]  SIZE L
 "
 has "an unreadable size is marked" "E1-3 Story  [0 of 0 criteria ticked]  SIZE UNKNOWN, treated as L"
+case "$out" in *ORDER*) ok 1 "status says nothing of the order of a board that is in order: $out";; *) ok 0 "no word on the order";; esac
 
 # ---------------------------------------------------------------- the order of the lists, with a stand-in that notes what is changed
 cat > "$tmp/bin/curl" <<'S'
 #!/usr/bin/env bash
 in=$(cat)
 card() { printf '{"id":"c%s","name":"E%s Story","desc":"Goal\\n\\n**Size:** S","idList":"%s","idLabels":[],"pos":%s,"shortUrl":"u"}' "${1/-/}" "$1" "$2" "$3"; }
-came() { printf '{"date":"2026-01-0%sT10:00:00.000Z","data":{"card":{"id":"%s"}}}' "$1" "$2"; }
+came() { printf '{"id":"a%s","date":"2026-01-0%sT10:00:00.000Z","data":{"card":{"id":"%s"}}}' "${3:-0}" "$1" "$2"; }
 field() { printf '%s\n' "$in" | sed -n "s/^data-urlencode = \"$1=\(.*\)\"\$/ $1=\1/p" | tr -d '\n'; }
 case "$in" in
+  *"/cards/${REFUSE:-none}\""*'request = "PUT"'*) printf 'no\n400'; exit;;
   *'request = "PUT"'*) echo "PUT $(printf '%s\n' "$in" | sed -n 's/^url = ".*\/1\(.*\)"$/\1/p')$(field idList)$(field pos)" >> "$CALLS"; echo '{}';;
-  # The moves come in pages of 1000, the newest first; the second page is asked for with the moment of the last move of the first.
-  */actions*before=2026-01-03T*) echo "[{\"date\":\"2026-01-02T12:00:00.000Z\",\"data\":{}},$(came 2 c34),$(came 1 c32)]";;
-  */actions*) echo "[$(printf "$(came 5 c32),%.0s" $(seq 999))$(came 3 c31)]";;
+  # The moves come in pages of 1000, the newest first; the second page is asked for with the id of the last move of the first.
+  */actions*before=a7*) echo "[{\"id\":\"a8\",\"date\":\"2026-01-02T12:00:00.000Z\",\"data\":{}},$(came 2 c34),$(came 1 c32)]";;
+  */actions*) echo "[$(printf "$(came 5 c32),%.0s" $(seq 999))$(came 3 c31 ${ENDLESS:-7})]";;
   */checklists*) echo '[]';;
-  */cards*) echo "[$(card 2-1 b 1),$(card 1-3 b 2),$(card 1-1 r 1),$(card 1-2 r 2),$(card 3-1 d 4),$(card 3-2 d 6),$(card 3-3 d 8),$(card 3-4 d 9)]";;
+  */cards*) echo "[$(card 2-1 b 1),$(card 1-3 b 2),$(card 1-1 r 1),$(card 1-2 r 2),$(card 3-1 d 6),$(card 3-2 d 4),$(card 3-3 d 8),$(card 3-4 d 9)]";;
   */labels*) echo '[]';;
   */lists*) echo '[{"id":"b","name":"Backlog","pos":1},{"id":"r","name":"Ready","pos":2},{"id":"d","name":"Done","pos":3}]';;
   *) echo '{"id":"b","name":"trial","shortUrl":"u"}';;
 esac
 printf '\n200'
 S
-board() { : > "$tmp/calls"; out=$(PATH="$tmp/bin:$PATH" CALLS="$tmp/calls" TRELLO_KEY=k TRELLO_TOKEN=t perl "$repo/tools/trello-backlog.pl" "$@" --board trial 2>&1); rc=$?; calls=$(cat "$tmp/calls"); }
+board() { : > "$tmp/calls"; out=$(PATH="$tmp/bin:$PATH" REFUSE="${REFUSE:-}" ENDLESS="${ENDLESS:-}" CALLS="$tmp/calls" TRELLO_KEY=k TRELLO_TOKEN=t perl "$repo/tools/trello-backlog.pl" "$@" --board trial 2>&1); rc=$?; calls=$(cat "$tmp/calls"); }
 
 board sort;                                   ok $rc "sort answers: $out"
 expected="PUT /cards/c13 pos=65536
@@ -136,14 +138,24 @@ PUT /cards/c33 pos=262144"
 has "a list in order is left alone" "Ready: in order"
 has "a list out of order is named" "Done: put in order, 4 of 4 cards moved"
 
-board check; [ $rc -ne 0 ];                   ok $? "check fails while a list is out of order"
-has "and names Backlog" "the list Backlog is not in its order: run sort"
+REFUSE=c31 board sort; [ $rc -ne 0 ];         ok $? "sort stops when a change is refused: $out"
+has "and says how to go on" "Done is only partly in order now. Run sort again"
+[ "$calls" = "PUT /cards/c13 pos=65536
+PUT /cards/c21 pos=131072
+PUT /cards/c32 pos=65536" ];                  ok $? "nothing is changed after the refusal. Changed: $calls"
+
+ENDLESS=0 board sort; [ $rc -ne 0 ];          ok $? "moves without an end are given up: $out"
+has "with the reason" "more than 50 000 recorded moves"
+[ -z "$calls" ];                              ok $? "and nothing is changed then"
+
+board check
+has "check names Backlog" "the list Backlog is not in its order: run sort"
 has "and Done" "the list Done is not in its order: run sort"
 case "$out" in *"the list Ready"*) ok 1 "check does not name Ready, which is in order: $out";; *) ok 0 "Ready is not named";; esac
 [ -z "$calls" ];                              ok $? "check changes nothing"
 
 board status;                                 ok $rc "status answers with lists out of order: $out"
-has "status names the list it can judge without asking more" "ORDER: the cards of Backlog are not in story order."
+has "status names the list it can judge without asking more, and not Done, whose cards are not in story order by intent" "ORDER: the cards of Backlog are not in story order."
 
 board done E1-1;                              ok $rc "done answers: $out"
 expected="PUT /cards/c11 idList=d pos=top
