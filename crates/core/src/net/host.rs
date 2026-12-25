@@ -190,16 +190,17 @@ mod tests {
     async fn a_quiet_that_grows_while_someone_waits_is_waited_out() {
         let host = Arc::new(Host::new(1));
         let began = Instant::now();
-        host.quiet_for(Duration::from_millis(60));
+        host.quiet_for(Duration::from_millis(200));
 
-        let longer = Arc::clone(&host);
-        tokio::spawn(async move {
-            sleep(Duration::from_millis(20)).await;
-            longer.quiet_for(Duration::from_millis(150));
-        });
-        host.may_be_asked().await;
+        let waiting = Arc::clone(&host);
+        let waiter = tokio::spawn(async move { waiting.may_be_asked().await });
+        // The waiter begins to wait for the short quiet. Only a computer that stands still for all
+        // of it, right here, could change the result.
+        tokio::task::yield_now().await;
+        host.quiet_for(Duration::from_millis(300));
+        waiter.await.expect("the wait ends");
 
-        assert!(began.elapsed() >= Duration::from_millis(170));
+        assert!(began.elapsed() >= Duration::from_millis(300));
     }
 
     #[tokio::test]

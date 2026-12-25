@@ -4,7 +4,7 @@
 
 The backlog is kept on the Trello board [mc-launcher](https://trello.com/b/PGuyKfqV/mc-launcher) and nowhere else (user decision, 24 Dec 2026). Every story, its status, size, dependencies and acceptance criteria are on its card. **Do not keep a copy of the stories or their status in this repository.** This file holds only the outline that changes rarely: milestones, epics and the order of work.
 
-Read and update the board with `tools/trello-backlog.pl`. Its commands change the status of a story, its ticks and its comments; they never change what a story asks for.
+Read and update the board with `tools/trello-backlog.pl`. Its commands change the status of a story, its ticks and its comments; they never change what a story asks for. One command adds a card: `debt`, for a tech debt ticket from the architecture review of an epic.
 
 ```
 perl tools/trello-backlog.pl summary          cards per list; stories, sizes and days per milestone
@@ -23,12 +23,13 @@ perl tools/trello-backlog.pl tick E1-2 1 3    ticks acceptance criteria 1 and 3 
 perl tools/trello-backlog.pl review E1-2      moves the card to In review; refused while a criterion is not ticked
 perl tools/trello-backlog.pl done E1-2        moves the card to the top of Done, then moves to Ready the stories that were waiting for it
 perl tools/trello-backlog.pl note E1-2 "text" adds a comment to the card
+perl tools/trello-backlog.pl debt E4 S "title" "goal" "criterion"   adds a ticket for what the architecture review of an epic found
 perl tools/trello-backlog.pl sort             puts the cards of every list in their order
 ```
 
 It reads the Trello key and token from `~/.trello-mc-launcher` or from `TRELLO_KEY` and `TRELLO_TOKEN`. Never print or copy them.
 
-The status on the board is kept current by whoever does the work, as it happens: a story moves to In progress when work on it begins, its criteria are ticked as each one is met and checked, it moves to In review when all are ticked and its pull request is open, and to Done when the pull request is merged. The exact rules are in the repository's `CLAUDE.md`, section "Keep the board current". Changing what a story asks for (title, goal, criteria, dependencies), or adding and removing cards, follows a decision by the user.
+The status on the board is kept current by whoever does the work, as it happens: a story moves to In progress when work on it begins, its criteria are ticked as each one is met and checked, it moves to In review when all are ticked and its pull request is open, and to Done when the pull request is merged. The exact rules are in the repository's `CLAUDE.md`, section "Keep the board current". Changing what a story asks for (title, goal, criteria, dependencies), or adding and removing cards, follows a decision by the user. The tech debt tickets of the architecture review are decided for good ("The architecture review after an epic" in `docs/process/workflow.md`).
 
 Before starting a story: review the remaining ones ("Review the backlog before each story" in `docs/process/workflow.md`), `show` it and the stories it depends on, read the mockup it links to, and work against its acceptance criteria. A story is done when every criterion is ticked, its pull request is squash-merged into `main` and its card is in Done. How a story gets there is in `docs/process/workflow.md`.
 

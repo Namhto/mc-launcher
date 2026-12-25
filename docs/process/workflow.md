@@ -7,7 +7,7 @@ The development process of MC Launcher, decided by the user on 24 Dec 2026. It a
 1. One story, one branch, one pull request, one commit on `main`.
 2. `main` only receives squash merges of pull requests. Its history is a straight line, one commit per story.
 3. Unit tests are written with the code and run before every push. They are never skipped.
-4. Every pull request is reviewed by independent subagents before it is merged: code review, QA, a security scan, and a UX review when the interface changes.
+4. Every pull request is reviewed by independent subagents before it is merged: code review, QA, a security scan, and a UX review when the interface changes. After each epic one more looks at the architecture as a whole.
 5. Claude opens the pull requests and merges them itself once every gate is passed.
 6. After each milestone the whole end-to-end gold set runs, the native executable is built, and the user is told so that they can test it.
 7. There is no CI service for now. The local check and the git hooks do its job.
@@ -25,8 +25,9 @@ The development process of MC Launcher, decided by the user on 24 Dec 2026. It a
 | 5. Pull request | `git push -u origin <branch>` (the hook runs the check), then `gh pr create`. | `review <id>`, and `note <id> "PR <link>"` |
 | 6. Reviews | Run the reviewers (next section). Fix what they find on the same branch, push, and ask the reviewer who found it to look again. | `untick` what a reviewer shows is not met |
 | 7. Merge | When every gate below is passed: `gh pr merge --squash --delete-branch`, then `git switch main && git pull`. | `done <id>` |
-| 8. Milestone | If `done` says the milestone is complete, run "Closing a milestone" below before starting the next story. | |
-| 9. Go on | Begin again at step 1 in the same turn (see "Going on" below). | |
+| 8. Epic | If `done` says the epic is complete, start the architecture review (see below). The next story does not wait for it. | |
+| 9. Milestone | If `done` says the milestone is complete, run "Closing a milestone" below before starting the next story. | |
+| 10. Go on | Begin again at step 1 in the same turn (see "Going on" below). | |
 
 Work on one story at a time. Start a second one only when the first waits on something outside (the user, a service), and note what it waits for on its card.
 
@@ -70,7 +71,7 @@ The reviewers are subagents defined in `.claude/agents/`. They only read and run
 
 How to run them:
 
-- The reviewers run on Opus, whatever model the session itself uses (user decision, 25 Dec 2026; before that they ran on Fable): the `model` line in each file of `.claude/agents/` says so.
+- These four run on Opus, whatever model the session itself uses (user decision, 25 Dec 2026; before that they ran on Fable): the `model` line in each file of `.claude/agents/` says so.
 - Start them after the pull request is open and the check passes. They can run at the same time.
 - Tell a reviewer only the branch name and the story id (or "chore"; for a fix, the branch and the pull request number, since a fix has no card). Do not tell it why the change is right or what to conclude. It reads the card and the code itself.
 - Post each report on the pull request as a comment (`gh pr comment`), verdict first, so the trail stays with the change. The comments are public: take out home paths, scratch folders and anything private before posting.
@@ -83,6 +84,20 @@ How to run them:
 - A fix gets the same care as the change: test it before pushing. A careless fix costs a whole round.
 - A report ends with what the reviewer ran and touched. Read that part too.
 - A reviewer that could not check something says so. What nobody could verify is listed in the pull request, and at the milestone it becomes something the user is asked to try.
+
+## The architecture review after an epic
+
+User decision, 25 Dec 2026. A reviewer of a pull request sees one change. The `architecture-reviewer` sees what the stories of an epic have become together, and compares it with the written decisions. It runs on Fable, once an epic, so that the strongest model is used where it reads the most and runs the least.
+
+1. When `done` says that an epic is complete, check out `main` in a folder of its own, so that the next story can begin meanwhile: `git worktree add --detach ../mc-launcher-main origin/main`. Start the reviewer with the epic and that folder, and nothing else. Remove the folder when it has reported (`git worktree remove`).
+2. Act on the three groups of its report:
+   - **Small fixes** go together into one `chore/` pull request.
+   - **Tech debt** becomes a ticket in the epic that was reviewed, without asking the user: `perl tools/trello-backlog.pl debt E4 S "<title>" "<goal>" "<criterion>" ...`. Each one names the decision, the places in the code and the harm; what does not is not a ticket. Put the places and the harm on the card with `note`.
+   - **Questions**, where the decision may be out of date, go to the user with both sides and a recommendation.
+3. A ticket is a story like any other, taken in the order of the numbers, so it usually comes next. It may wait when the next story would change the same code anyway. The milestone is not closed without it.
+4. Tell the user the verdict and the tickets in the next message. The tickets of an epic do not call for another review of it.
+
+Only one architecture review runs at a time. When two epics end close together, one run looks at both, and the tickets go into the later one.
 
 ## Tests
 
@@ -127,13 +142,14 @@ A defect found in a story that is already Done gets a comment on that story's ca
 
 A milestone is complete when every one of its stories is in Done. `perl tools/trello-backlog.pl done <id>` says so when the last one lands, and `perl tools/trello-backlog.pl milestone M1` shows it at any time.
 
-1. **Main is current.** `git switch main && git pull`. The tree is clean.
+1. **Main is current.** `git switch main && git pull`. The tree is clean. The architecture review of every epic of the milestone has reported, and its tickets are Done.
 2. **Check.** `bash tools/check.sh` passes.
 3. **Gold set.** Run the `qa` reviewer in milestone mode: every scenario of this milestone and of all earlier ones. Automated ones run with `bash tools/check.sh --e2e`, on a test build of this commit; manual ones are walked through where possible. A live check that a story defines is a Live scenario of the gold set (the newest-snapshot check of E4-2 is G1-8), so it runs here with the others.
 4. **Fix.** A failed scenario is a defect: fix it through a `fix/` pull request, add what the gold set was missing, and run the set again. A milestone is not closed on a failing gold set.
 5. **Build.** `bash tools/milestone-build.sh M1` builds the native executable and the installer, runs against that executable the gold scenarios that need no development switch, G0-1 first, and prints the full paths and SHA-256 sums. The files land in `builds/`, which is not kept in git. The script also stops when a Rust crate or an npm package has a known vulnerability (`cargo audit`, `npm audit`): update the package, or bring it to the user when there is no fix.
 6. **Tag.** `git tag -a m1 -m "M1 Play vanilla" && git push origin m1`, so the build can be traced to its commit.
 7. **Record.** Add the run to "Run history" in `e2e-gold-set.md` and bring "Where the project stands" in `README.md` up to date (through a `chore/` pull request) and put a comment on the milestone card: `perl tools/trello-backlog.pl note M1 "<commit, gold set result, where the build is>"`.
+   **Only for M1, on trial** (user decision, 25 Dec 2026): before the user tries the build, a subagent on Fable uses the app as a new player. It gets tasks from the first-use test (E19-7), such as "give the game more memory", and none of the design documents, and works through the end-to-end harness. It reports where it hesitated, what it pressed wrongly and which words it did not understand, and checks the launcher against complaints about the official and the other launchers that it can name a source for. It acts out no mood and makes no tickets: its report goes to the user with the build. Whether it becomes a fixed part of a milestone is decided on what that report was worth.
 8. **Tell the user.** In the message that ends the turn, and with a push notification when that tool is available: the milestone, the full path of the installer and the executable, what is new since the last milestone, the gold set result, and the manual scenarios the user should try themselves (anything that needs a real Microsoft account, or a judgement by eye).
 9. **Do not wait for the test.** The message ends the turn. The next milestone begins in the next turn, whether or not the user has tried the build. What they report from their test becomes `fix/` work or new stories, by their decision.
 
@@ -146,7 +162,7 @@ A milestone is complete when every one of its stories is in Done. `perl tools/tr
 | Squash merges only, branches deleted on merge, commit text taken from the pull request | The GitHub repository settings (merge commits and rebase merges are switched off) |
 | No commit on `main`, branch names | `.githooks/pre-commit` |
 | No push to `main`, the check before every push | `.githooks/pre-push`, and for `main` also the GitHub ruleset |
-| Format, lint, unit tests, tests come with the code. Packages match the lock files. The scripts in `tools/` pass their own tests (`tools/test.sh`). Also: the scripts and hooks parse, the settings file is valid, every reviewer file has a name, a description and the line `model: opus`, and the documents hold no em dash (the house style of this repository's documents) | `tools/check.sh` |
+| Format, lint, unit tests, tests come with the code. Packages match the lock files. The scripts in `tools/` pass their own tests (`tools/test.sh`). Also: the scripts and hooks parse, the settings file is valid, every reviewer file has a name, a description and the model that was decided for it, and the documents hold no em dash (the house style of this repository's documents) | `tools/check.sh` |
 | The user hears of a size L story before it begins | `start` in `tools/trello-backlog.pl` refuses it until `--user-told` is added, and `status` marks it |
 | The backlog is reviewed before a story is taken | `start` in `tools/trello-backlog.pl` refuses a story until `--backlog-reviewed` is added. That the review was really done rests on whoever adds it. |
 | A session goes on after a finished story | `tools/keep-going.sh`, the Stop hook in `.claude/settings.json`, holds a turn up once when `done` left a note and no story was started since |
