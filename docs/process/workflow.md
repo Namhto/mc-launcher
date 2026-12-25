@@ -41,7 +41,7 @@ User decision, 25 Dec 2026. Every story teaches something about the ones after i
    - **Coherence.** Do two stories build the same thing, or contradict each other, a decision in `docs/knowledge/product.md`, or what has been built since the card was written? Does something that was found out in the last story belong on a card?
 3. Act on what was found:
    - Nothing: go on, and say in one line of the next message to the user that the review found nothing.
-   - Something to know for a later story: put it on that card with `note`, and go on.
+   - Something to know for a later story: put it on that card with `note`, and go on. `remaining` does not print the comments; `show` does, when the story is taken.
    - A change to what a story asks for, to its dependencies, to the order or to the set of stories is the user's decision. Propose the exact change in the next message. Wait for the answer only when it decides what the next story is or what it has to do; otherwise go on.
 4. `start <id> --backlog-reviewed`. The option says that this review was done just before, so never add it without having done it.
 
@@ -55,7 +55,7 @@ User decision, 25 Dec 2026. A finished story does not end the turn. The report o
 - a milestone has just been closed: the message about its build ends the turn, so that the user sees it. The next milestone begins in the next turn, without waiting for what they report from their test;
 - the user asked for something else, or to stop.
 
-`done` leaves a note of what comes next in the folder of git, and `tools/keep-going.sh`, which Claude Code runs when a turn is about to end, holds the turn up once when that note is still there. `start` takes the note away. A next story of size L leaves none.
+`done` leaves a note of what comes next in the folder of git, and `tools/keep-going.sh`, which Claude Code runs when a turn is about to end, holds the turn up once when that note is still there. `start` takes the note away, and so does the comment on the milestone card (step 7 of "Closing a milestone"), so that the message about a build is not held up. A note older than four hours counts for nothing. A next story of size L leaves none.
 
 ## The reviewers
 
@@ -135,7 +135,7 @@ A milestone is complete when every one of its stories is in Done. `perl tools/tr
 6. **Tag.** `git tag -a m1 -m "M1 Play vanilla" && git push origin m1`, so the build can be traced to its commit.
 7. **Record.** Add the run to "Run history" in `e2e-gold-set.md` and bring "Where the project stands" in `README.md` up to date (through a `chore/` pull request) and put a comment on the milestone card: `perl tools/trello-backlog.pl note M1 "<commit, gold set result, where the build is>"`.
 8. **Tell the user.** In the message that ends the turn, and with a push notification when that tool is available: the milestone, the full path of the installer and the executable, what is new since the last milestone, the gold set result, and the manual scenarios the user should try themselves (anything that needs a real Microsoft account, or a judgement by eye).
-9. **Wait for nothing.** The next milestone starts right away. What the user reports from their test becomes `fix/` work or new stories, by their decision.
+9. **Do not wait for the test.** The message ends the turn. The next milestone begins in the next turn, whether or not the user has tried the build. What they report from their test becomes `fix/` work or new stories, by their decision.
 
 **When a milestone waits on one story.** A story can stay open for a reason outside the work, for example E1-9, which is the user's own task. Work does not stop: once a milestone has nothing left in Backlog, `done` also moves to Ready the stories of the next milestone whose dependencies are Done (one milestone ahead, no further). `done` names the stories a milestone still waits for once one or two are left. Tell the user then that the milestone build waits for them. When the last story closes, run the routine at once, on `main` as it is at that moment, and say in the message which stories of the next milestone the build already contains.
 

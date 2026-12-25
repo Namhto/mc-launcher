@@ -19,7 +19,8 @@
 #   perl trello-backlog.pl tick E1-2 1 3      ticks acceptance criteria 1 and 3 (or: all). untick takes them back.
 #   perl trello-backlog.pl review E1-2        moves the card to In review. Refused while a criterion is not ticked.
 #   perl trello-backlog.pl done E1-2          moves the card to the top of Done, then moves to Ready the Backlog stories whose dependencies are all Done: those of the current milestone, and those of the next one once the current one has nothing left in Backlog.
-#                                             It leaves a note for tools/keep-going.sh when there is a next story to go on with; start takes the note away.
+#                                             It leaves a note for tools/keep-going.sh when there is something to go on with. start, ready, backlog and a
+#                                             note on a milestone card take it away.
 #   perl trello-backlog.pl ready E1-2  |  backlog E1-2     moves a card back
 #   perl trello-backlog.pl note E1-2 "text"   adds a comment to the card
 #   perl trello-backlog.pl note M1 "text"     the same on a milestone card
@@ -48,7 +49,7 @@
 use strict; use warnings;
 use JSON::PP; use IPC::Open2; use Encode qw(encode);
 
-my $BOARD = 'PGuyKfqV';
+my $OWN = 'PGuyKfqV'; my $BOARD = $OWN;
 my @args = @ARGV; my @rest;
 while (@args) { my $x = shift @args; if ($x eq '--board') { $BOARD = shift(@args) // ''; } else { push @rest, $x; } }
 $BOARD = $1 if $BOARD =~ m{trello\.com/b/([A-Za-z0-9]+)};
@@ -189,13 +190,13 @@ sub move_card { my ($s, $target) = @_;
   call('PUT', "/cards/$s->{cid}", idList => $listid{$target}, pos => $pos);
   $s->{list} = $target; $s->{status} = $STATUS{$target}; $s->{pos} = $pos; }
 
-# The note for tools/keep-going.sh, in the folder of git: what a session goes on with. An empty text takes it away. Another board than
-# the project's own leaves no note, unless NEXT_STORY_NOTE names a file for it, as the tests do.
-sub go_on { my $text = shift; my $file = $ENV{NEXT_STORY_NOTE};
-  if (!$file) { return if $BOARD ne 'PGuyKfqV'; require File::Basename; my $here = File::Basename::dirname(__FILE__);
-    open(my $git, '-|', 'git', '-C', $here, 'rev-parse', '--path-format=absolute', '--git-path', 'next-story') or return; $file = <$git>; close $git; return unless defined $file; $file =~ s/\r?\n\z//; }
-  if (!length $text) { unlink $file; return; }
-  open(my $out, '>', $file) or return; print $out "$text\n"; close $out; }
+# The note for tools/keep-going.sh, in the folder of git: the id of the story that is next, or of the milestone to close. An empty text
+# takes it away. Only the project's own board leaves one.
+sub go_on { my $id = shift; return if $BOARD ne $OWN; require File::Basename;
+  open(my $git, '-|', 'git', '-C', File::Basename::dirname(__FILE__), 'rev-parse', '--path-format=absolute', '--git-path', 'next-story') or return;
+  my $file = <$git> // ''; close $git; $file =~ s/\r?\n\z//; return unless length $file;
+  if (!length $id) { unlink $file; return; }
+  open(my $out, '>', $file) or return; print $out "$id\n"; close $out; }
 
 # ------------------------------------------------------------------ commands
 if ($cmd eq 'summary') {
@@ -292,14 +293,14 @@ elsif ($MOVE{$cmd}) {
     if ($s->{list} eq $target) { print "$id is already in $target\n"; next; }
     if ($cmd eq 'start' && !$force) { my @open = grep { !$st{$_} || $st{$_}{list} ne 'Done' } @{$s->{deps}};
       die "$id not started: it depends on " . join(', ', map { $_ . ' (' . ($st{$_} ? $st{$_}{list} : 'not on the board') . ')' } @open) . ". Finish those first, or add --force.\n" if @open; }
-    die "$id not started: " . ($s->{size} ? "it is size $s->{size}" : "its size cannot be read, so it is treated as size L") . ". The user asked to be told before a story this large begins, so that they can switch the session to Fable with /model.\n"
-      . "Stop and tell them now. When they have answered, or if this session already runs on Fable (then say so in your report), run: start $id --user-told\n"
-      if $cmd eq 'start' && big($s) && !$told;
     die "$id not started: the remaining stories are reviewed just before a new one is taken (user decision). Run check and remaining, and read them as\n"
       . "\"Review the backlog before each story\" in docs/process/workflow.md says. Then run: start $id --backlog-reviewed\n" if $cmd eq 'start' && !$reviewed;
+    die "$id not started: " . ($s->{size} ? "it is size $s->{size}" : "its size cannot be read, so it is treated as size L") . ". The user asked to be told before a story this large begins, so that they can switch the session to Fable with /model.\n"
+      . "Stop and tell them now. When they have answered, or if this session already runs on Fable (then say so in your report), run: start $id --backlog-reviewed --user-told\n"
+      if $cmd eq 'start' && big($s) && !$told;
     if (($cmd eq 'review' || $cmd eq 'done') && !$force) { my @open = grep { !$_->{done} } @{$s->{ac}};
       die "$id not moved: " . scalar(@open) . " acceptance criteria are not ticked. Tick what is met, or add --force.\n" . join('', map { "  [ ] $_->{text}\n" } @open) if @open; }
-    move_card($s, $target); print "$id -> $target\n"; go_on('') if $cmd eq 'start';
+    move_card($s, $target); print "$id -> $target\n"; go_on('') if $cmd eq 'start' || $cmd eq 'ready' || $cmd eq 'backlog';
   }
   if ($cmd eq 'done') {
     my ($cur) = sort map { $_->{ms} // 'M9' } grep { $_->{list} ne 'Done' } @S;
@@ -313,8 +314,8 @@ elsif ($MOVE{$cmd}) {
     %seen = (); for my $id (@ids) { my $mid = $st{$id}{ms} or next; next if $seen{$mid}++; my @open = grep { ($_->{ms} // '') eq $mid && $_->{list} ne 'Done' } @S; next unless @open && @open <= 2;
       print "Milestone $mid: only ", join(' and ', map { "$_->{id} ($_->{list})" } @open), " still open. If it waits on the user, tell them: the milestone build waits for it.\n"; }
     # What comes next, for the hook that keeps a session from ending its turn here. A story of size L waits for the user, so it leaves no note.
-    my ($next) = grep { $_->{list} eq 'Ready' } @S; my $whole = grep { my $m = $st{$_}{ms} // ''; !grep { ($_->{ms} // '') eq $m && $_->{list} ne 'Done' } @S } @ids;
-    go_on($whole ? 'A milestone is complete: "Closing a milestone" in docs/process/workflow.md comes now.' : $next && !big($next) ? "$next->{id} is the next story in Ready." : '');
+    my ($next) = grep { $_->{list} eq 'Ready' } @S; my ($whole) = grep { my $m = $_; !grep { ($_->{ms} // '') eq $m && $_->{list} ne 'Done' } @S } map { $st{$_}{ms} // () } @ids;
+    go_on($whole // ($next && !big($next) ? $next->{id} : ''));
   }
 }
 elsif ($cmd eq 'tick' || $cmd eq 'untick') {
@@ -345,6 +346,6 @@ elsif ($cmd eq 'sort') {
 elsif ($cmd eq 'note') {
   my $id = shift @rest; my $s = $st{$id // ''} // (grep { $_->{id} eq ($id // '') } @MS)[0] or die "note needs a story or milestone id and a text, for example: note E1-9 \"Form sent on 2 Jan\"\n";
   my $text = join(' ', @rest); die "note needs a text\n" unless length $text;
-  call('POST', "/cards/$s->{cid}/actions/comments", text => Encode::decode('UTF-8', $text)); print "$id: comment added\n";
+  call('POST', "/cards/$s->{cid}/actions/comments", text => Encode::decode('UTF-8', $text)); print "$id: comment added\n"; go_on('') if $id =~ /^M/;
 }
 else { die "unknown command $cmd. Use summary, status, milestone, show, find, check, remaining, json, start, tick, untick, review, done, ready, backlog, note or sort.\n"; }

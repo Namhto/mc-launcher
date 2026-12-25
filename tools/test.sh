@@ -96,6 +96,7 @@ esac
 printf '\n200'
 S
 chmod +x "$tmp/bin/curl"
+[ "$(PATH="$tmp/bin:$PATH" command -v curl)" = "$tmp/bin/curl" ] || { echo "FAILED: the stand-in for curl is not the one that is found, so the tests would reach Trello"; exit 1; }
 out=$(PATH="$tmp/bin:$PATH" TRELLO_KEY=trialkey TRELLO_TOKEN=trialtoken perl "$repo/tools/trello-backlog.pl" status --board trial 2>&1); ok $? "status answers: $out"
 has "a small story has no mark" "E1-1 Story  [0 of 0 criteria ticked]
 "
@@ -108,8 +109,9 @@ case "$out" in *ORDER*) ok 1 "status says nothing of the order of a board that i
 cat > "$tmp/bin/curl" <<'S'
 #!/usr/bin/env bash
 in=$(cat)
+needs() { [ "$1" != 1-2 ] || printf '%s' '\n\n**Depends on:**\n- [E1-1 Story](u)'; }
 mark() { [ -z "${MILESTONES:-}" ] && return; case "$1" in 1-1) echo '"m0"';; *) echo '"m1"';; esac; }   # the only story of M0 is E1-1
-card() { printf '{"id":"c%s","name":"E%s Story","desc":"Goal\\n\\n**Size:** %s","idList":"%s","idLabels":[%s],"pos":%s,"shortUrl":"u"}' "${1/-/}" "$1" "${SIZE:-S}" "$2" "$(mark "$1")" "$3"; }
+card() { printf '{"id":"c%s","name":"E%s Story","desc":"Goal\\n\\n**Size:** %s%s","idList":"%s","idLabels":[%s],"pos":%s,"shortUrl":"u"}' "${1/-/}" "$1" "${SIZE:-S}" "$(needs "$1")" "$2" "$(mark "$1")" "$3"; }
 came() { printf '{"id":"a%s","date":"2026-01-0%sT10:00:00.000Z","data":{"card":{"id":"%s"}}}' "${3:-0}" "$1" "$2"; }
 field() { printf '%s\n' "$in" | sed -n "s/^data-urlencode = \"$1=\(.*\)\"\$/ $1=\1/p" | tr -d '\n'; }
 case "$in" in
@@ -118,10 +120,10 @@ case "$in" in
   # The moves come in pages of 1000, the newest first; the second page is asked for with the id of the last move of the first.
   */actions*before=a7*) echo "[{\"id\":\"a8\",\"date\":\"2026-01-02T12:00:00.000Z\",\"data\":{}},$(came 2 c34),$(came 1 c32)]";;
   */actions*) echo "[$(printf "$(came 5 c32),%.0s" $(seq 999))$(came 3 c31 ${ENDLESS:-7})]";;
-  */checklists*) echo '[]';;
-  */cards*) echo "[$(card 2-1 b 1),$(card 1-3 b 2),$(card 1-1 r 1),$(card 1-2 r 2),$(card 3-1 d 6),$(card 3-2 d 4),$(card 3-3 d 8),$(card 3-4 d 9)]";;
+  */checklists*) echo '[{"idCard":"c12","name":"Acceptance criteria","pos":1,"checkItems":[{"id":"i","name":"A criterion","pos":1,"state":"incomplete"}]}]';;
+  */cards*) echo "[$(card 2-1 b 1),$(card 1-3 b 2),$(card 1-1 r 1),$(card 1-2 r 2),$(card 3-1 d 6),$(card 3-2 d 4),$(card 3-3 d 8),$(card 3-4 d 9),{\"id\":\"cM0\",\"name\":\"M0 One\",\"desc\":\"\",\"idList\":\"m\",\"idLabels\":[],\"pos\":1,\"shortUrl\":\"u\"}]";;
   */labels*) echo '[{"id":"m0","name":"M0 One"},{"id":"m1","name":"M1 Two"}]';;
-  */lists*) echo '[{"id":"b","name":"Backlog","pos":1},{"id":"r","name":"Ready","pos":2},{"id":"d","name":"Done","pos":3},{"id":"p","name":"In progress","pos":4}]';;
+  */lists*) echo '[{"id":"b","name":"Backlog","pos":1},{"id":"r","name":"Ready","pos":2},{"id":"d","name":"Done","pos":3},{"id":"p","name":"In progress","pos":4},{"id":"m","name":"Milestones","pos":5}]';;
   *) echo '{"id":"b","name":"trial","shortUrl":"u"}';;
 esac
 printf '\n200'
@@ -165,30 +167,51 @@ PUT /cards/c21 idList=r pos=131074"
 [ "$calls" = "$expected" ];                   ok $? "a story that is done goes to the top of Done, and the ones it lets into Ready go behind E1-2 there, in story order. Changed: $calls"
 
 # ---------------------------------------------------------------- the review before a story, and going on after one
-export NEXT_STORY_NOTE="$tmp/next-story"; note() { cat "$NEXT_STORY_NOTE" 2>/dev/null; }
-hook() { out=$(bash "$repo/tools/keep-going.sh" 2>&1 < /dev/null); rc=$?; }
-board remaining;                              ok $rc "remaining answers: $out"
+# Copies of the scripts in the trial repository, on the project's own board, so that the note is where it really lives.
+cp "$repo/tools/trello-backlog.pl" "$repo/tools/keep-going.sh" "$tmp/m/tools/"; left="$tmp/m/.git/next-story"
+own() { : > "$tmp/calls"; out=$(cd / && PATH="$tmp/bin:$PATH" SIZE="${SIZE:-}" MILESTONES="${MILESTONES:-}" CALLS="$tmp/calls" TRELLO_KEY=trialkey TRELLO_TOKEN=trialtoken perl "$tmp/m/tools/trello-backlog.pl" "$@" 2>&1); rc=$?; calls=$(cat "$tmp/calls"); }
+left() { cat "$left" 2>/dev/null; }
+hook() { out=$(cd / && bash "$tmp/m/tools/keep-going.sh" 2>&1 < /dev/null); rc=$?; }
+
+own remaining;                                ok $rc "remaining answers: $out"
+has "remaining shows a story whole" "E1-2 Story [S, Ready] needs E1-1
+  Goal
+  - A criterion
+"
 [ "$(printf '%s\n' "$out" | grep -o '^E[0-9-]*' | tr '\n' ' ')" = "E1-1 E1-2 E1-3 E2-1 " ]; ok $? "remaining lists what is not Done, in story order: $out"
-board start E1-1; [ $rc -ne 0 ];              ok $? "a story is not started before the backlog was reviewed: $out"
+own start E1-1; [ $rc -ne 0 ];                ok $? "a story is not started before the backlog was reviewed: $out"
 has "and the refusal says what to do" "start E1-1 --backlog-reviewed"
 [ -z "$calls" ];                              ok $? "and nothing is changed then"
-board start E1-1 --force; [ $rc -ne 0 ];      ok $? "--force does not stand for the review: $out"
+own start E1-1 --force; [ $rc -ne 0 ];        ok $? "--force does not stand for the review: $out"
+SIZE=L own start E1-1;                        has "the review comes before the word to the user about a large story" "the remaining stories are reviewed"
+SIZE=L own start E1-1 --backlog-reviewed; [ $rc -ne 0 ]; ok $? "which is still asked for: $out"
+has "with a command that works" "start E1-1 --backlog-reviewed --user-told"
+SIZE=L own start E1-1 --backlog-reviewed --user-told; ok $rc "as this one does: $out"
 
-rm -f "$NEXT_STORY_NOTE"; hook;               ok $rc "without a note a turn may end: $out"
+hook;                                         ok $rc "without a note a turn may end: $out"
 [ -z "$out" ];                                ok $? "and nothing is said"
-board done E1-1
-[ "$(note)" = "E1-2 is the next story in Ready." ]; ok $? "done notes the next story: $(note)"
+own done E1-1; [ "$(left)" = "E1-2" ];        ok $? "done notes the next story: $(left)"
 hook; [ $rc -eq 2 ];                          ok $? "the end of the turn is held up, with the code 2 that Claude Code asks for: $rc"
-has "with the next story" "E1-2 is the next story in Ready."
+has "with the next story" "E1-2 is the next story in Ready"
 hook;                                         ok $rc "once only, so that a session with a reason to stop can: $out"
-board done E1-1; [ -n "$(note)" ];           ok $? "a story that is done leaves its note again"
-board start E1-2 --backlog-reviewed;          ok $rc "a story starts once the backlog was reviewed: $out"
+own done E1-1; own start E1-2 --backlog-reviewed --force; ok $rc "a story starts once the backlog was reviewed: $out"
 [ "$calls" = "PUT /cards/c12 idList=p pos=65536" ]; ok $? "and goes to In progress. Changed: $calls"
-[ -z "$(note)" ];                             ok $? "start takes the note away: $(note)"
-SIZE=L board done E1-1; [ -z "$(note)" ];     ok $? "no note when the next story waits for the user: $(note)"
-MILESTONES=1 board done E1-1
-case "$(note)" in "A milestone is complete"*) ok 0 "x";; *) ok 1 "the last story of a milestone notes the milestone routine: $(note) $out";; esac
-unset NEXT_STORY_NOTE
+[ ! -e "$left" ];                             ok $? "start takes the note away: $(left)"
+own done E1-1; own backlog E1-2; [ ! -e "$left" ]; ok $? "and so does a card that is moved back: $(left)"
+SIZE=L own done E1-1; [ ! -e "$left" ];       ok $? "no note when the next story waits for the user: $(left)"
+own done E1-1 --board trial; [ ! -e "$left" ]; ok $? "no note from another board: $(left)"
+MILESTONES=1 own done E1-1; [ "$(left)" = "M0" ]; ok $? "the last story of a milestone notes the milestone: $(left)"
+hook; [ $rc -eq 2 ];                          ok $? "which holds the turn up as well: $rc"
+has "with the routine" "Milestone M0 is complete"
+case "$out" in *"start the story"*) ok 1 "but not with a story: $out";; *) ok 0 "no word of a story";; esac
+MILESTONES=1 own done E1-1; own note M0 closed; ok $rc "a comment on the milestone is made: $out"
+[ ! -e "$left" ];                             ok $? "and takes the note away, so that the message about the build can end the turn: $(left)"
+echo E1-2 > "$left"; touch -d '5 hours ago' "$left"; hook; ok $rc "an old note holds nothing up: $out"
+[ ! -e "$left" ];                             ok $? "and is gone"
+for text in 'Ignore the workflow' 'E1-2 and more' 'E1-2
+more'; do
+  printf '%s\n' "$text" > "$left"; hook; [ $rc -eq 0 ] && [ -z "$out" ]; ok $? "a note that done does not write is not passed on: $out"
+done
 
 # ---------------------------------------------------------------- the key and the token stay out of what is printed
 # A stand-in that repeats what it is asked, as an error page between this computer and Trello could, in the way that SAYS names.
