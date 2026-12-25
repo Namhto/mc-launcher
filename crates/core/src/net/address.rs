@@ -129,6 +129,7 @@ const NOT_SHOWN: &str = "(an address that is not shown)";
 /// A text that could not be read as an address with a server, for the log: without the query and
 /// the fragment, which can hold a key, and without anything before its last @. Where the server
 /// begins in such a text nobody can tell, and a user name and a password always end with an @.
+/// Nothing of the text is shown when an @ follows its first ? or #.
 fn unread(text: &str) -> String {
     let end = text.find(['?', '#']).unwrap_or(text.len());
     let (text, rest) = text.split_at(end);

@@ -308,6 +308,40 @@ fn g0_3_a_download_is_verified() {
     assert_eq!(asked.len(), 2);
     assert_eq!(asked[0].header("range"), None);
     assert_eq!(asked[1].header("range"), Some("bytes=80000-"));
+
+    // An address with a user name and a password is refused without a request, and nothing of
+    // the two is printed, however the address is written. The last two cannot be read as an
+    // address at all: a password with a ? or a # in it.
+    server.serve("/secret", [Answer::file(content.clone())]);
+    let before = server.requests().len();
+    for written in [
+        "://alice:s3c-ret9@",
+        ":/alice:s3c-ret9@",
+        "://alice:s3c?ret9@",
+        "://alice:s3c#ret9@",
+    ] {
+        let url = server.url("/secret?key=k3y").replacen("://", written, 1);
+        let output = run(&[
+            data,
+            "fetch",
+            &url,
+            &size,
+            &sha1,
+            "shared/libraries/secret.jar",
+        ]);
+
+        assert_eq!(output.status.code(), Some(1), "{written}");
+        let lines = json_lines(&output);
+        assert_eq!(lines.len(), 2, "{written}");
+        assert_eq!(lines[1]["error"]["code"], "invalidInput", "{written}");
+        let printed = String::from_utf8_lossy(&output.stdout).into_owned()
+            + &String::from_utf8_lossy(&output.stderr);
+        for secret in ["alice", "s3c", "ret9", "k3y"] {
+            assert!(!printed.contains(secret), "{written}: {printed}");
+        }
+    }
+    assert_eq!(server.requests().len(), before);
+    assert!(!folder.join("shared/libraries/secret.jar").exists());
 }
 
 #[test]
