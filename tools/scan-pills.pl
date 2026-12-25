@@ -35,7 +35,7 @@ stop('git does not answer.') if $?;
 stop('there are uncommitted or untracked files, and the pills name a commit.') if length $changes;
 chomp(my $commit = `git merge-base origin/main HEAD`);
 stop('git finds no commit that this branch has in common with origin/main.') if $? || $commit !~ /^[0-9a-f]{40}$/;
-system("git diff --quiet $commit HEAD -- crates src src-tauri Cargo.toml Cargo.lock") == 0 or stop('this branch changes the code. Merge that first.');
+system("git diff --quiet $commit HEAD -- crates src src-tauri Cargo.toml Cargo.lock package.json package-lock.json") == 0 or stop('this branch changes the code or its packages. Merge that first.');
 $commit = substr $commit, 0, 7;
 
 # ---------------------------------------------------------------- known vulnerabilities
@@ -51,18 +51,20 @@ unlink "$work/rust.info", "$work/ui/lcov.info";
 # Vitest empties the folder it writes to, so it has one of its own.
 sub run { my ($command) = @_; system($command) == 0 or stop("'$command' failed.") }
 run("cargo llvm-cov --locked --workspace --lcov --output-path $work/rust.info");
-run("npx vitest run --coverage --coverage.provider=istanbul --coverage.reporter=lcovonly --coverage.reportsDirectory=$work/ui '--coverage.include=src/**/*.{ts,tsx}'");
+# --no: what is not installed is not fetched, because it would be another version than the locked one.
+run("npx --no -- vitest run --coverage --coverage.provider=istanbul --coverage.reporter=lcovonly --coverage.reportsDirectory=$work/ui '--coverage.include=src/**/*.{ts,tsx}'");
 
 # Rust keeps unit tests in the file they test. Their lines always run, and would make the coverage look better than it is.
 # rustfmt puts the end of an item at the indentation of its attribute.
 sub test_lines {
   my @lines = split /\n/, slurp($_[0]);
   my (%test, $indent);
+  my $only_tests = qr/test|all\((?:[^()]*,\s*)?test\s*(?:,[^()]*)?\)/;
   for my $i (0 .. $#lines) {
-    $indent = $1 if !defined $indent && $lines[$i] =~ /^(\s*)#\[cfg\(test\)\]\s*$/;
+    $indent = $1 if !defined $indent && $lines[$i] =~ /^(\s*)#\[cfg\((?:$only_tests)\)\]\s*$/;
     next unless defined $indent;
     $test{$i + 1} = 1;
-    undef $indent if $lines[$i] =~ /^$indent(?:\}|[^\s#\/}].*;\s*$)/;
+    undef $indent if $lines[$i] =~ /^$indent(?:\}|[^\s#\/}].*[;}]\s*$)/;
   }
   \%test;
 }
@@ -91,7 +93,8 @@ $_->[2] =~ s/^1 known vulnerabilities$/1 known vulnerability/ for @pills;
 
 # ---------------------------------------------------------------- Sonar
 # The settings of the scan are in sonar-project.properties. The server works on the result after the scanner has ended.
-sub sonar { ask(qq(curl -sS -u "\$SONAR_TOKEN:" '$sonar/api/$_[0]')) }
+# curl gets the token on its standard input, never on a command line, and asks no proxy.
+sub sonar { ask(qq(printf 'user = "%s:"' "\$SONAR_TOKEN" | curl -q -sS --noproxy '*' -K - '$sonar/api/$_[0]')) }
 if ($sonar) {
   run('sonar-scanner');
   my ($task) = slurp("$work/sonar/report-task.txt") =~ /^ceTaskId=([\w-]+)$/m or stop('the scanner names no task.');

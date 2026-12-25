@@ -12,18 +12,18 @@ The pictures are files of this repository, so that neither reading nor writing t
 | Sonar coverage | A local SonarQube, from the two reports above | Lines and conditions together, by Sonar's own formula |
 | Sonar | A local SonarQube | What its rules find in our own code. These are not known vulnerabilities of packages. |
 
-The script needs `cargo-audit`, `cargo-llvm-cov` and `rustup component add llvm-tools`. It writes nothing when a measurement fails, when there are uncommitted changes, or when the branch changes the code.
+The script needs `cargo-audit`, `cargo-llvm-cov` and `rustup component add llvm-tools`. It writes nothing when a measurement fails, when there are uncommitted changes, or when the branch changes the code or its packages.
 
 ## With Sonar
 
-Without a server the two pills of Sonar are left out, so that no old value stays. With one, set `SONAR_HOST_URL` (only `http://127.0.0.1:<port>` is accepted, because the scan sends the source there) and `SONAR_TOKEN`, and have `sonar-scanner` on the PATH. The settings of the scan are in `sonar-project.properties`.
+At each milestone a server is set up as below in a folder for temporary files, and the folder is deleted after the measurement (user decision, 25 Dec 2026: the pills are kept up to date, and nothing of the scan stays on the computer). Without a server the two pills of Sonar are left out, so that no old value stays. With one, set `SONAR_HOST_URL` (only `http://127.0.0.1:<port>` is accepted, because the scan sends the source there) and `SONAR_TOKEN`, and have `sonar-scanner` on the PATH. The settings of the scan are in `sonar-project.properties`.
 
-It was set up like this, in a folder of its own and with nothing installed:
+The set-up, with nothing installed. Compare each download with the hash that its publisher names:
 
 1. JDK 21, SonarQube Community Build 26.12 and SonarScanner CLI 8.5, each as a ZIP file.
 2. The [community Rust plugin](https://github.com/SonarQubeCommunity/sonar-rust/releases) in `extensions/plugins`. Since 26.11 the free edition reads no Rust without it, and Sonar no longer maintains it.
 3. In `conf/sonar.properties`: `sonar.web.host=127.0.0.1`, `sonar.search.host=127.0.0.1`, `sonar.web.javaAdditionalOpts=-Dh2.bindAddress=127.0.0.1`, `sonar.telemetry.enable=false`, `sonar.updatecenter.activate=false`.
-4. Start it with `java -jar lib/sonar-application-<version>.jar`, change the password of `admin`, and make a token.
+4. Start it with `java -jar lib/sonar-application-<version>.jar`, change the password of `admin`, and make a token. Stop the server when the script has ended.
 
 ## No Wiz
 
