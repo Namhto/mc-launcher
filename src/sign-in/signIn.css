@@ -134,8 +134,17 @@
   color: var(--muted);
 }
 
+.sign-in-card .sign-in-address {
+  padding-top: var(--space-4);
+  color: var(--text);
+  font-size: var(--size-lead);
+  font-weight: var(--weight-strong);
+  /* It is Microsoft's word, and can be long. */
+  overflow-wrap: anywhere;
+}
+
 .sign-in-card .sign-in-code {
-  padding: var(--space-4) 0;
+  padding-bottom: var(--space-4);
   color: var(--text);
   font-family: var(--font-mono);
   font-size: var(--size-title);

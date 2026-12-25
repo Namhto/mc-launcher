@@ -50,7 +50,8 @@ const _: () = assert!(
 const SCOPE: &str = "XboxLive.signin offline_access";
 
 /// How often in a row Microsoft may give no answer about a code before the sign-in ends. One lost
-/// connection does not cost the player the code.
+/// connection does not cost the player the code, and the limit stands in for the longer and longer
+/// pauses that the RFC proposes after an answer that did not come.
 const MOST_UNKNOWN: usize = 5;
 
 const fn is_a_client_id(id: &str) -> bool {
@@ -259,7 +260,7 @@ impl Outlet {
     }
 }
 
-/// One sign-in, from the port to the tokens.
+/// One sign-in, up to the tokens.
 struct Attempt {
     services: Services,
     browser: Arc<Browser>,

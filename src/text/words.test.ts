@@ -37,6 +37,5 @@ test("no text has a place for a technical value", () => {
     [...text.matchAll(/\{([^{}]+)\}/g)].filter(([, name]) => !plain.includes(name!)).map(([place]) => key + place),
   );
 
-  // The player types the address on another device.
-  expect(others.sort()).toEqual(["folder.unusable{folder}", "sign-in.with-code{address}"]);
+  expect(others).toEqual(["folder.unusable{folder}"]);
 });

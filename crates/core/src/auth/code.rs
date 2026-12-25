@@ -45,10 +45,10 @@ pub(super) fn read(reply: &Reply) -> Result<Given> {
     }
 
     if reply.status != 200 {
-        return Err(refusal(reply));
+        return Err(no_code(refusal(reply).detail));
     }
     let answer: Answer = serde_json::from_slice(&reply.body)
-        .map_err(|_| microsoft_problem("an answer without a code"))?;
+        .map_err(|_| no_code("Microsoft says: an answer without a code"))?;
     let code_fits = (4..=20).contains(&answer.user_code.len())
         && answer
             .user_code
@@ -68,7 +68,7 @@ pub(super) fn read(reply: &Reply) -> Result<Given> {
             lasts: Duration::from_secs(answer.expires_in).min(LONGEST_LIFE),
             pause: Duration::from_secs(answer.interval.unwrap_or(USUAL_PAUSE)),
         }),
-        _ => Err(microsoft_problem("a code or an address that is none")),
+        _ => Err(no_code("Microsoft says: a code or an address that is none")),
     }
 }
 
@@ -96,6 +96,11 @@ pub(super) fn standing(reply: &Reply) -> Result<Standing> {
         (_, Some("expired_token")) => Err(too_late()),
         _ => Err(refusal(reply)),
     }
+}
+
+/// The other way to sign in is still there.
+fn no_code(detail: impl Into<String>) -> Error {
+    Error::new(ErrorCode::SignIn, say("sign-in.no-code"), detail)
 }
 
 pub(super) fn too_late() -> Error {

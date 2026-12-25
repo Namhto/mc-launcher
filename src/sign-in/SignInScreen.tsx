@@ -17,7 +17,7 @@ interface Props {
 }
 
 /** What the card says about how far the sign-in is. It is empty when there is nothing to say. */
-function progress(signIn: SignIn | undefined): { title?: string; line?: string; code?: string } {
+function progress(signIn: SignIn | undefined): { title?: string; line?: string; address?: string; code?: string } {
   switch (signIn?.type) {
     case "inBrowser":
       return { title: say("sign-in.in-browser.title"), line: say("sign-in.in-browser") };
@@ -26,7 +26,8 @@ function progress(signIn: SignIn | undefined): { title?: string; line?: string; 
     case "withCode":
       return {
         title: say("sign-in.with-code.title"),
-        line: say("sign-in.with-code", { address: signIn.address }),
+        line: say("sign-in.with-code"),
+        address: signIn.address,
         code: signIn.code,
       };
     case "finishing":
@@ -54,7 +55,7 @@ export function SignInScreen({ signIn, heading }: Props) {
   const underWay = type !== undefined && type !== "signedOut" && !signedIn;
   const ended = signIn?.type === "signedOut" && signIn.problem?.code !== "cancelled" ? signIn.problem?.message : undefined;
   const problem = refusal && refusal.at === signIn ? refusal.message : ended;
-  const { title, line, code } = progress(signIn);
+  const { title, line, address, code } = progress(signIn);
   const passing = {
     onFocus: () => (onPassing.current = true),
     onBlur: ({ target }: FocusEvent) => {
@@ -134,6 +135,7 @@ export function SignInScreen({ signIn, heading }: Props) {
           <div role="status">
             {title && <strong>{title}</strong>}
             {line && <span>{line}</span>}
+            {address && <span className="sign-in-address">{address}</span>}
             {code && <span className="sign-in-code">{code}</span>}
           </div>
           {underWay && (

@@ -203,6 +203,7 @@ fn the_page_is_microsofts_own_for_personal_accounts() {
             "{address}"
         );
     }
+    assert!(services.code.ends_with("/v2.0/devicecode"));
     // Microsoft is not asked without a pause, and the RFC names the second number.
     assert_eq!(services.least_pause, Duration::from_secs(1));
     assert_eq!(services.ask_less_by, Duration::from_secs(5));
@@ -369,6 +370,21 @@ fn a_second_press_does_not_open_a_second_page() {
 
     assert!(trial.opened.try_recv().is_err());
     assert_eq!(trial.core.sign_in_state(), SignIn::SignedIn);
+}
+
+#[test]
+fn a_press_while_the_page_is_open_does_not_open_a_second_one() {
+    let mut trial = Trial::new();
+    trial.gives_tokens();
+    trial.core.start_sign_in().unwrap();
+    let page = trial.page();
+
+    trial.core.start_sign_in().unwrap();
+
+    // The first page still counts, and it is the only one.
+    page.comes_back_with_a_code();
+    while trial.next() != SignIn::SignedIn {}
+    assert!(trial.opened.try_recv().is_err());
 }
 
 #[test]
@@ -699,6 +715,7 @@ fn without_a_code_the_sign_in_ends() {
     assert_eq!(trial.next(), SignIn::GettingCode);
     let problem = trial.problem();
     assert!(problem.detail.contains("unauthorized_client"), "{problem}");
+    assert!(problem.message.contains("in your browser"), "{problem}");
 }
 
 #[test]

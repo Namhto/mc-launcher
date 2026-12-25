@@ -34,7 +34,9 @@ test.skipIf(!inject("testBuild"))("G1-12 The sign-in goes on with a code on anot
   microsoft.answers.push(givesCode("FIRST234"), says("authorization_pending"), says("authorization_declined"));
   await useCode.press("Enter");
   await page.getByText("FIRST234").waitFor();
-  await page.getByText("open www.microsoft.com/link and type the code").waitFor();
+  await page.getByText("www.microsoft.com/link", { exact: true }).waitFor();
+  // Nobody waits for the browser any more.
+  await expect(fetch(new URL(opened.trim()).searchParams.get("redirect_uri")!)).rejects.toThrow();
   expect(await filledActions(page)).toEqual(["Sign in with Microsoft"]);
   expect(await page.locator("body").innerText()).not.toMatch(TECHNICAL);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);

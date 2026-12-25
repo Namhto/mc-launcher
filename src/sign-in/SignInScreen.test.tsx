@@ -213,7 +213,7 @@ test("a code for another device is shown with its address, and can be copied", a
 
   await now({ type: "withCode", code: "ABCD2345", address: "www.microsoft.com/link" });
   const card = screen.getAllByRole("status")[0]!;
-  expect(card.textContent).toMatch(/open www\.microsoft\.com\/link and type the code\..*ABCD2345$/);
+  expect(card.textContent).toMatch(/open this address and type the code\..*www\.microsoft\.com\/linkABCD2345$/);
   expect(document.activeElement).toBe(cancel);
   expect(screen.queryByRole("button", { name: "Open the page again" })).toBeNull();
   await press("Copy the code");
