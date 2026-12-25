@@ -84,7 +84,7 @@ Text and its background keep a contrast of at least 4.5 to 1. A light theme is p
 
 ## Type and shape
 
-- **Inter** for the interface (weights 400, 500, 600). Most text is 14px, secondary lines 13px, table heads and small labels 12px, the title of a section on a screen 15px.
+- **Inter** for the interface (weights 400, 500, 600). Most text is 14px, secondary lines 13px, table heads and small labels 12px, the title of a section on a screen 15px, the opening line and the card title of sign-in 16px.
 - **JetBrains Mono** for versions, file names, paths, IDs and log lines.
 - **Jersey 20** for the app name and screen titles (25px for the app name in the sidebar, 36px for a screen title, 28px and 56px on sign-in, larger also on the first-run import).
 - Corners: 4px on buttons and fields, 6px on cards, sections and menus, 3px on small tags.

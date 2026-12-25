@@ -102,9 +102,12 @@ mod tests {
 
     /// The error of a question that has no answer.
     async fn refused(server: &Server) -> Error {
-        let asked = net()
-            .post_form(&server.url("/token"), &[("code", "secret-code")])
-            .await;
+        let (net, address) = (net(), server.url("/token"));
+        let question = net.post_form(&address, &[("code", "secret-code")]);
+        // Longer than the silence that ends it, so that a wait without an end fails here.
+        let asked = timeout(Duration::from_secs(4), question)
+            .await
+            .expect("the question comes to an end");
         match asked {
             Ok(reply) => panic!("there is an answer with status {}", reply.status),
             Err(error) => error,

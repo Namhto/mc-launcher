@@ -252,14 +252,7 @@ impl Attempt {
         let patience = self.services.patience;
         let arrival = timeout(patience, doorway.arrival(&state))
             .await
-            .map_err(|_| {
-                let minutes = (patience.as_secs() / 60).to_string();
-                Error::new(
-                    ErrorCode::SignIn,
-                    fill("sign-in.too-late", &[("minutes", &minutes)]),
-                    format!("the browser did not come back in {patience:?}"),
-                )
-            })?;
+            .map_err(|_| too_late(patience))?;
         let code = match arrival {
             Arrival::Code(code) => code,
             // The player said no there, which is no fault.
@@ -348,6 +341,15 @@ impl Attempt {
             }
         });
     }
+}
+
+fn too_late(patience: Duration) -> Error {
+    let minutes = (patience.as_secs() / 60).to_string();
+    Error::new(
+        ErrorCode::SignIn,
+        fill("sign-in.too-late", &[("minutes", &minutes)]),
+        format!("the browser did not come back in {patience:?}"),
+    )
 }
 
 fn microsoft_problem(detail: &str) -> Error {

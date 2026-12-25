@@ -192,6 +192,11 @@ fn the_page_is_microsofts_own_for_personal_accounts() {
     }
     // Long enough to set a new password on the way.
     assert_eq!(services.patience, Duration::from_secs(15 * 60));
+    let problem = too_late(services.patience);
+    assert!(
+        problem.message.contains("not finished in 15 minutes"),
+        "{problem}"
+    );
 }
 
 #[test]

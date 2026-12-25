@@ -31,7 +31,7 @@ text { font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Aria
 <path class="way" d="M200 82L200 126"/>
 <text x="211" y="109">commands</text>
 <path class="way" d="M460 128L460 85"/>
-<text x="471" y="109">events: tasks, log lines</text>
+<text x="471" y="109">events: tasks, sign-in, log lines</text>
 <path class="way" d="M842 82L842 126"/>
 <rect class="zone core" x="20" y="130" width="940" height="288" rx="5"/>
 <text class="h" x="36" y="154">Core: a Rust library with no UI code</text>

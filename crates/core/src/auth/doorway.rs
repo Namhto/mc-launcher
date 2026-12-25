@@ -286,6 +286,12 @@ mod tests {
 
     /// Sends a request to the port as a browser does, and gives the whole answer.
     async fn ask(address: (std::net::IpAddr, u16), target: &str) -> String {
+        timeout(PATIENCE * 2, answer(address, target))
+            .await
+            .expect("there is an answer")
+    }
+
+    async fn answer(address: (std::net::IpAddr, u16), target: &str) -> String {
         let mut stream = TcpStream::connect(address).await.unwrap();
         let request = format!("GET {target} HTTP/1.1\r\nHost: localhost\r\n\r\n");
         stream.write_all(request.as_bytes()).await.unwrap();
