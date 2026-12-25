@@ -589,6 +589,24 @@ mod tests {
     }
 
     #[test]
+    fn the_problem_of_a_sign_in_is_filtered() {
+        let (core, events) = core();
+        let ended = |text: &str| {
+            Event::SignIn(SignIn::SignedOut {
+                problem: Some(Error::new(
+                    ErrorCode::SignIn,
+                    format!("message {text}"),
+                    format!("detail {text}"),
+                )),
+            })
+        };
+
+        core.send(ended("token=abc"));
+
+        assert_eq!(events.try_recv(), Ok(ended("token=[removed]")));
+    }
+
+    #[test]
     fn diagnostics_name_the_version_the_system_and_the_last_errors() {
         let (core, _events) = core();
         let lines = || -> Vec<String> { core.diagnostics().lines().map(str::to_owned).collect() };

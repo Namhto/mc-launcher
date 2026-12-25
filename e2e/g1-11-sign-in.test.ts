@@ -72,7 +72,10 @@ test.skipIf(!inject("testBuild"))("G1-11 The sign-in goes to the browser and bac
   expect(first.searchParams.get("scope")).toBe("XboxLive.signin offline_access");
   expect(await page.locator("body").innerText()).not.toMatch(TECHNICAL);
   await page.getByRole("button", { name: "Cancel" }).press("Enter");
-  await expect.poll(() => alert.innerText()).toMatch(/^The sign-in was cancelled\./);
+  await page.getByText("The sign-in was cancelled.").waitFor();
+  expect(await alert.innerText()).toBe("");
+  // The port that the browser would come back to is closed.
+  await expect(comeBack(first, { code: "too-late" })).rejects.toThrow();
   expect(await page.evaluate(() => (document.activeElement as HTMLElement).innerText)).toBe("Sign in with Microsoft");
 
   // The player says no on Microsoft's page, after opening it once more.
@@ -80,6 +83,11 @@ test.skipIf(!inject("testBuild"))("G1-11 The sign-in goes to the browser and bac
   const second = await pageOf(2);
   await page.getByRole("button", { name: "Open the page again" }).click();
   expect((await pageOf(3)).href).toBe(second.href);
+  // Whoever does not know the state changes nothing.
+  const forged = new URL(second.searchParams.get("redirect_uri")!);
+  forged.search = "code=forged&state=wrong";
+  expect((await fetch(forged)).status).toBe(404);
+  await page.getByText("Waiting for your browser").waitFor();
   expect(await comeBack(second, { error: "access_denied" })).toContain("The sign-in was not finished");
   await expect.poll(() => alert.innerText()).toMatch(/cancelled on Microsoft's page/);
 
@@ -94,14 +102,15 @@ test.skipIf(!inject("testBuild"))("G1-11 The sign-in goes to the browser and bac
   await signIn.click();
   const last = await pageOf(5);
   expect(await comeBack(last, { code: "marked-code" })).toContain("You can close this tab");
-  await page.getByText("Microsoft knows who you are").waitFor();
+  await expect.poll(() => page.getByRole("heading", { level: 1 }).innerText()).toBe("Signed in");
+  expect(await filledActions(page)).toEqual(["Go to your instances"]);
   expect(await alert.innerText()).toBe("");
   const sent = microsoft.forms.at(-1)!;
   expect(sent.get("code")).toBe("marked-code");
   expect(createHash("sha256").update(sent.get("code_verifier")!).digest("base64url")).toBe(
     last.searchParams.get("code_challenge"),
   );
-  await page.getByRole("link", { name: "Go to your instances" }).click();
+  await page.getByRole("button", { name: "Go to your instances" }).click();
   await page.getByRole("link", { name: "Account Signed in" }).waitFor();
 
   // Nothing of it is in a file of the launcher.

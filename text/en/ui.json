@@ -19,8 +19,10 @@
   "sign-in.open-again": "Open the page again",
   "sign-in.cancel": "Cancel",
   "sign-in.finishing.title": "Signing you in",
-  "sign-in.finishing": "You can close the page in your browser. MC Launcher asks Microsoft for the rest.",
-  "sign-in.signed-in.title": "Microsoft knows who you are",
+  "sign-in.finishing": "You can close the page in your browser. MC Launcher is checking your account with Microsoft.",
+  "sign-in.done": "Signed in",
+  "sign-in.done.line": "The sign-in lasts until you close MC Launcher.",
+  "sign-in.signed-in.title": "Microsoft confirmed your account",
   "sign-in.signed-in": "Your player name and your skin come with a later version of MC Launcher.",
 
   "screen.instances": "Instances",

@@ -39,21 +39,6 @@
   font-size: var(--size-secondary);
 }
 
-.settings-problem {
-  padding: var(--space-6) var(--space-7);
-  border: 1px solid var(--attention-line);
-  border-radius: var(--radius-card);
-  background: var(--attention-soft);
-  color: var(--attention);
-}
-
-/* It stays in the page, so that a screen reader hears what appears in it. */
-.settings-problem:empty {
-  position: absolute;
-  padding: 0;
-  border: 0;
-}
-
 .diagnostics-copy {
   display: flex;
   flex-wrap: wrap;

@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::mpsc::{Receiver, channel};
+use std::time::Instant;
 
 use mc_launcher_test_server::{Answer, Server};
 use reqwest::Url;
@@ -134,6 +135,20 @@ impl Page {
         answer
     }
 
+    /// Whether the port that the browser would come back to is closed, now or in a moment.
+    fn port_closes(&self) -> bool {
+        let back = Url::parse(&self.values["redirect_uri"]).unwrap();
+        // Well before the wait for the player would end by itself.
+        let until = Instant::now() + SOON / 4;
+        while TcpStream::connect(("127.0.0.1", back.port().unwrap())).is_ok() {
+            if Instant::now() > until {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        true
+    }
+
     fn comes_back_with_a_code(&self) {
         self.comes_back(&format!("code=secret-code&state={}", self.state()));
     }
@@ -169,8 +184,8 @@ fn the_page_is_microsofts_own_for_personal_accounts() {
             "{address}"
         );
     }
-    // The text has no form for a single minute.
-    assert!(services.patience >= Duration::from_secs(120));
+    // Long enough to set a new password on the way.
+    assert_eq!(services.patience, Duration::from_secs(15 * 60));
 }
 
 #[test]
@@ -190,6 +205,8 @@ fn a_player_signs_in_in_the_browser_and_the_launcher_gets_the_tokens() {
     assert_eq!(page.values["response_type"], "code");
     assert_eq!(page.values["scope"], "XboxLive.signin offline_access");
     assert_eq!(page.values["code_challenge_method"], "S256");
+    assert_eq!(page.values["response_mode"], "query");
+    assert_eq!(page.values["prompt"], "select_account");
     page.comes_back_with_a_code();
 
     assert_eq!(trial.next(), SignIn::Finishing);
@@ -270,6 +287,7 @@ fn cancel_ends_the_wait_at_once_and_a_new_sign_in_works() {
     let problem = trial.problem();
     assert_eq!(problem.code, ErrorCode::Cancelled);
     assert!(problem.message.contains("cancelled"), "{problem}");
+    assert!(given_up.port_closes());
     // Nobody is there to be cancelled any more.
     trial.core.cancel_sign_in();
 
@@ -280,6 +298,33 @@ fn cancel_ends_the_wait_at_once_and_a_new_sign_in_works() {
     page.comes_back_with_a_code();
     assert_eq!(trial.next(), SignIn::Finishing);
     assert_eq!(trial.next(), SignIn::SignedIn);
+}
+
+#[test]
+fn cancel_while_microsoft_is_asked_counts_and_its_late_answer_does_not() {
+    let mut trial = Trial::new();
+    let late = Duration::from_millis(300);
+    trial.server.serve(
+        "/token",
+        [Answer::status(200)
+            .body(r#"{"access_token":"secret-access","refresh_token":"secret-refresh"}"#)
+            .after(late)],
+    );
+    trial.core.start_sign_in().unwrap();
+    trial.page().comes_back_with_a_code();
+    while trial.next() != SignIn::Finishing {}
+
+    trial.core.cancel_sign_in();
+
+    assert_eq!(trial.problem().code, ErrorCode::Cancelled);
+    std::thread::sleep(late * 2);
+    assert!(
+        !trial
+            .events
+            .try_iter()
+            .any(|event| matches!(event, Event::SignIn(_)))
+    );
+    assert_eq!(lock(&trial.core.auth.now).tokens, None);
 }
 
 #[test]
@@ -331,9 +376,7 @@ fn a_tab_that_was_closed_ends_with_the_time() {
 
     assert_eq!(problem.code, ErrorCode::SignIn);
     assert!(problem.message.contains("stopped waiting"), "{problem}");
-    // The port is closed.
-    let back = Url::parse(&page.values["redirect_uri"]).unwrap();
-    assert!(TcpStream::connect(("127.0.0.1", back.port().unwrap())).is_err());
+    assert!(page.port_closes());
 }
 
 #[test]
@@ -383,6 +426,16 @@ fn an_exchange_that_fails_is_said_without_what_was_sent_or_answered() {
         ),
         (
             Answer::status(200).body(r#"{"access_token":"secret-text","refresh_token":5}"#),
+            "Microsoft could not finish",
+            "an answer without the tokens",
+        ),
+        (
+            Answer::status(200).body(r#"{"access_token":"","refresh_token":"secret-text"}"#),
+            "Microsoft could not finish",
+            "an answer without the tokens",
+        ),
+        (
+            Answer::status(200).body(r#"{"access_token":"secret-text","refresh_token":""}"#),
             "Microsoft could not finish",
             "an answer without the tokens",
         ),

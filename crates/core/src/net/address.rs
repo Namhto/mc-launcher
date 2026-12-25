@@ -490,6 +490,10 @@ mod tests {
             ),
             ("https://raw.githubusercontent.com/a/b/main/b.jar", "GitHub"),
             ("https://gitlab.com/a/b/-/raw/main/b.jar", "GitLab"),
+            (
+                "https://login.microsoftonline.com/consumers/oauth2/v2.0/token",
+                "Microsoft",
+            ),
         ] {
             let address = Address::parse(address, false).unwrap();
 

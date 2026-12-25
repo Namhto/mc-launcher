@@ -49,29 +49,32 @@ impl Doorway {
     pub async fn open() -> io::Result<Self> {
         let mut last = None;
         for _ in 0..TRIES {
-            let v4 = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
-            let port = v4.local_addr()?.port();
-            match TcpListener::bind((Ipv6Addr::LOCALHOST, port)).await {
-                Ok(v6) => {
-                    return Ok(Self {
-                        v4,
-                        v6: Some(v6),
-                        port,
-                    });
-                }
-                // Another program would get the code of the player there.
-                Err(error)
-                    if matches!(
-                        error.kind(),
-                        io::ErrorKind::AddrInUse | io::ErrorKind::PermissionDenied
-                    ) =>
-                {
-                    last = Some(error);
-                }
-                Err(_) => return Ok(Self { v4, v6: None, port }),
+            match Self::beside(TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?).await {
+                Ok(doorway) => return Ok(doorway),
+                Err(error) => last = Some(error),
             }
         }
         Err(last.expect("there was a try"))
+    }
+
+    /// Opens the same port at the other loopback address too. It fails when another program has it
+    /// there, which would get the code of the player.
+    async fn beside(v4: TcpListener) -> io::Result<Self> {
+        let port = v4.local_addr()?.port();
+        let v6 = match TcpListener::bind((Ipv6Addr::LOCALHOST, port)).await {
+            Ok(v6) => Some(v6),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::AddrInUse | io::ErrorKind::PermissionDenied
+                ) =>
+            {
+                return Err(error);
+            }
+            // This computer has no such address.
+            Err(_) => None,
+        };
+        Ok(Self { v4, v6, port })
     }
 
     /// Where Microsoft sends the browser. The registration has `http://localhost`, which stands for
@@ -161,7 +164,8 @@ async fn read_head(stream: &mut TcpStream) -> Option<String> {
         }
         head.extend_from_slice(&buffer[..read]);
     }
-    String::from_utf8(head).ok()
+    // Only the first line is read. A cookie of another program on this computer may be anything.
+    Some(String::from_utf8_lossy(&head).into_owned())
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -307,10 +311,10 @@ mod tests {
 
     #[tokio::test]
     async fn the_browser_may_come_by_the_other_address_of_this_computer() {
-        let doorway = Doorway::open().await.unwrap();
-        if doorway.v6.is_none() {
+        if std::net::TcpListener::bind((Ipv6Addr::LOCALHOST, 0)).is_err() {
             return; // This computer has no such address.
         }
+        let doorway = Doorway::open().await.unwrap();
         let v6 = (Ipv6Addr::LOCALHOST.into(), doorway.port);
         let waiting = tokio::spawn(async move { doorway.arrival(&state()).await });
 
@@ -321,6 +325,42 @@ mod tests {
             waiting.await.unwrap(),
             Arrival::Refused("access_denied".into())
         );
+    }
+
+    #[tokio::test]
+    async fn a_port_that_another_program_has_at_the_other_address_is_not_taken() {
+        let Ok(other) = TcpListener::bind((Ipv6Addr::LOCALHOST, 0)).await else {
+            return; // This computer has no such address.
+        };
+        let port = other.local_addr().unwrap().port();
+        let Ok(v4) = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await else {
+            return; // Somebody else has it here as well.
+        };
+
+        assert!(Doorway::beside(v4).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_request_may_hold_any_signs_and_has_a_longest_length() {
+        let doorway = Doorway::open().await.unwrap();
+        let v4 = (Ipv4Addr::LOCALHOST, doorway.port);
+        let waiting = tokio::spawn(async move { doorway.arrival(&state()).await });
+        let send = |head: Vec<u8>| async move {
+            let mut stream = TcpStream::connect(v4).await.unwrap();
+            let _ = stream.write_all(&head).await;
+            let mut answer = Vec::new();
+            let _ = stream.read_to_end(&mut answer).await;
+            String::from_utf8(answer).unwrap()
+        };
+        let mut long = b"GET /?code=long&state=right HTTP/1.1\r\nCookie: ".to_vec();
+        long.resize(LONGEST_HEAD + 1, b'a');
+        long.extend_from_slice(b"\r\n\r\n");
+
+        assert_eq!(send(long).await, "");
+        let odd = b"GET /?code=abc&state=right HTTP/1.1\r\nCookie: a=\xff\xfe\r\n\r\n".to_vec();
+        assert!(send(odd).await.starts_with("HTTP/1.1 200 OK"));
+
+        assert_eq!(waiting.await.unwrap(), Arrival::Code(Secret::new("abc")));
     }
 
     #[tokio::test]

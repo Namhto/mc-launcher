@@ -1,0 +1,13 @@
+.problem {
+  padding: var(--space-6) var(--space-7);
+  border: 1px solid var(--attention-line);
+  border-radius: var(--radius-card);
+  background: var(--attention-soft);
+  color: var(--attention);
+}
+
+.problem:empty {
+  position: absolute;
+  padding: 0;
+  border: 0;
+}

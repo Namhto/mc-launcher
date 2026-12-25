@@ -1,9 +1,10 @@
 //! The network: the only place in the launcher that sends a request.
 //!
-//! It fetches files, and it asks a service a question whose answer stays in memory (`post.rs`). Each file is checked against the size and the hash that its service
-//! gave for it, and is moved to its place only when both fit. Requests to one server run side by
-//! side up to a limit, a try that fails is repeated after a pause, and a server that asks to be
-//! left alone for a while is left alone. How one download goes is in `download.rs`.
+//! It fetches files, and it asks a service a question whose answer stays in memory (`post.rs`). Each
+//! file is checked against the size and the hash that its service gave for it, and is moved to its
+//! place only when both fit. Requests to one server run side by side up to a limit, a try that fails
+//! is repeated after a pause, and a server that asks to be left alone for a while is left alone. How
+//! one download goes is in `download.rs`.
 
 pub(crate) mod address;
 mod download;
