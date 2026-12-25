@@ -49,6 +49,19 @@ impl Address {
         let Some(key) = key_of(&url) else {
             return Err(refused(&unread(text), "an address without a server"));
         };
+        // An @ after the server is what is left of a user name and a password that were written
+        // with a sign that ends the server: a /, a ? or a #, or a number that reads as a port.
+        // What then looks like the server is the user name, so nothing of the address is shown,
+        // and nothing is asked of a server that was never meant. An address that needs the sign
+        // there can write it as %40.
+        let after_the_server = [Some(url.path()), url.query(), url.fragment()];
+        if after_the_server
+            .iter()
+            .flatten()
+            .any(|part| part.contains('@'))
+        {
+            return Err(refused(NOT_SHOWN, "an address with an @ after its server"));
+        }
         // From here on the address is shown as it was read, part by part. The text itself can be
         // written in ways that hide where a user name ends.
         let shown = shown(&url);
@@ -329,6 +342,40 @@ mod tests {
                 assert!(!error.detail.contains(secret), "{}", error.detail);
             }
         }
+    }
+
+    #[test]
+    fn an_address_with_an_at_sign_after_its_server_is_refused_and_not_shown_at_all() {
+        for text in [
+            // A password written with a sign in it that ends the server. The reader of addresses
+            // takes "alice" as the server of all of them.
+            "https://alice/hunter2@example.org/file",
+            "https://alice:8080?hunter2@example.org/file",
+            "https://alice:8080/hunter2@example.org/file?key=hunter2",
+            "https://alice:8080#hunter2@example.org/file",
+            "http://alice:8080?hunter2@127.0.0.1:9000/file",
+            "ftp://alice/hunter2@example.org/file",
+            // A user name before it does not change that.
+            "https://bob:hunter2@alice/hunter2@example.org/file",
+        ] {
+            let error = Address::parse(text, true).unwrap_err();
+
+            assert_eq!(error.code, ErrorCode::InvalidInput, "{text}");
+            assert_eq!(
+                error.detail,
+                "\"(an address that is not shown)\": an address with an @ after its server",
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_at_sign_written_as_a_code_is_part_of_an_address_like_any_other_sign() {
+        let address =
+            Address::parse("https://example.org/a%40b/mod%401.0.jar?mail=a%40b", false).unwrap();
+
+        assert_eq!(address.key, "example.org:443");
+        assert_eq!(address.shown(), "https://example.org/a%40b/mod%401.0.jar");
     }
 
     #[test]

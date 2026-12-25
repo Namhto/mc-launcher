@@ -328,8 +328,9 @@ fn g0_3_a_download_is_verified() {
     assert_eq!(asked[1].header("range"), Some("bytes=80000-"));
 
     // An address with a user name and a password is refused without a request, and nothing of
-    // the two is printed, however the address is written. The last two cannot be read as an
-    // address at all: a password with a ? or a # in it.
+    // the two is printed, however the address is written. The third and the fourth cannot be
+    // read as an address at all: a password with a ? or a # in it. The last three are read as
+    // an address of the server "alice": a password with a /, and one that begins like a port.
     server.serve("/secret", [Answer::file(content.clone())]);
     let before = server.requests().len();
     for written in [
@@ -337,6 +338,9 @@ fn g0_3_a_download_is_verified() {
         ":/alice:s3c-ret9@",
         "://alice:s3c?ret9@",
         "://alice:s3c#ret9@",
+        "://alice:s3c/ret9@",
+        "://alice:7391?ret9@",
+        "://alice:7391/ret9@",
     ] {
         let url = server.url("/secret?key=k3y").replacen("://", written, 1);
         let output = run(&[
@@ -354,7 +358,7 @@ fn g0_3_a_download_is_verified() {
         assert_eq!(lines[1]["error"]["code"], "invalidInput", "{written}");
         let printed = String::from_utf8_lossy(&output.stdout).into_owned()
             + &String::from_utf8_lossy(&output.stderr);
-        for secret in ["alice", "s3c", "ret9", "k3y"] {
+        for secret in ["alice", "s3c", "7391", "ret9", "k3y"] {
             assert!(!printed.contains(secret), "{written}: {printed}");
         }
     }
