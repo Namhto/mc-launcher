@@ -1,0 +1,190 @@
+//! The settings of the launcher as a whole, kept in `launcher.json` in the data folder. A story that
+//! brings a setting adds a field to [`Settings`] and a kind of [`SettingChange`].
+
+use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
+
+use serde::{Deserialize, Serialize};
+use specta::Type;
+
+use crate::error::{Error, ErrorCode, Result};
+use crate::store::{self, Document};
+use crate::text::say;
+
+/// The name of the file in the data folder.
+pub(crate) const FILE: &str = "launcher.json";
+
+/// What the player can set for the whole launcher. A field that a file does not have yet has its
+/// usual value, so a new one needs no new schema.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub when_game_starts: WhenGameStarts,
+}
+
+impl Document for Settings {
+    const SCHEMA: u32 = 1;
+}
+
+/// What the window of the launcher does when a game starts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum WhenGameStarts {
+    #[default]
+    KeepOpen,
+    Minimise,
+    Close,
+}
+
+/// One setting and its new value. The name of each kind is the name of its field in [`Settings`].
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
+#[serde(tag = "type", content = "data", rename_all = "camelCase")]
+pub enum SettingChange {
+    WhenGameStarts(WhenGameStarts),
+}
+
+/// The settings that hold now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct CurrentSettings {
+    pub settings: Settings,
+    /// Why these are the usual settings and not the ones of the player: their file cannot be used.
+    pub problem: Option<Error>,
+}
+
+/// The file of the settings. It is read whenever someone asks, so what is on the disk is what holds.
+pub(crate) struct SettingsFile {
+    path: PathBuf,
+    /// A change reads the file and writes it again, and nothing may come in between.
+    changing: Mutex<()>,
+}
+
+impl SettingsFile {
+    pub(crate) fn at(path: PathBuf) -> Self {
+        Self {
+            path,
+            changing: Mutex::new(()),
+        }
+    }
+
+    pub(crate) fn current(&self) -> CurrentSettings {
+        match store::read(&self.path) {
+            Ok(settings) => CurrentSettings {
+                settings: settings.unwrap_or_default(),
+                problem: None,
+            },
+            Err(error) => CurrentSettings {
+                settings: Settings::default(),
+                problem: Some(error.with_state(say("settings.usual"))),
+            },
+        }
+    }
+
+    /// Saves one setting and leaves the others. A damaged file is put aside first, so that the player
+    /// can set things again and nothing is lost. A file that a newer launcher wrote, or that cannot be
+    /// read at the moment, may be in order, so it stays and nothing is saved.
+    pub(crate) fn change(&self, change: SettingChange) -> Result<()> {
+        let _alone = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut settings: Settings = match store::read(&self.path) {
+            Ok(settings) => settings.unwrap_or_default(),
+            Err(error) if error.code == ErrorCode::DamagedFile => {
+                store::set_aside(&self.path)?;
+                Settings::default()
+            }
+            Err(error) => return Err(error),
+        };
+        match change {
+            SettingChange::WhenGameStarts(value) => settings.when_game_starts = value,
+        }
+        store::write(&self.path, &settings)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use tempfile::TempDir;
+
+    use super::*;
+
+    const CLOSE: SettingChange = SettingChange::WhenGameStarts(WhenGameStarts::Close);
+
+    fn file(content: Option<&str>) -> (TempDir, SettingsFile) {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join(FILE);
+        if let Some(content) = content {
+            fs::write(&path, content).unwrap();
+        }
+        (folder, SettingsFile::at(path))
+    }
+
+    #[test]
+    fn without_a_file_the_usual_settings_hold_and_none_is_made() {
+        let (folder, file) = file(None);
+
+        let now = file.current();
+
+        assert_eq!(now.settings.when_game_starts, WhenGameStarts::KeepOpen);
+        assert_eq!(now.problem, None);
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_change_is_in_the_file_and_there_after_a_restart() {
+        let (_folder, file) = file(None);
+
+        file.change(CLOSE).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(&file.path).unwrap(),
+            "{\n  \"schema\": 1,\n  \"whenGameStarts\": \"close\"\n}\n"
+        );
+        let after = SettingsFile::at(file.path.clone()).current();
+        assert_eq!(after.settings.when_game_starts, WhenGameStarts::Close);
+        assert_eq!(after.problem, None);
+    }
+
+    #[test]
+    fn a_setting_that_the_file_does_not_have_yet_has_its_usual_value() {
+        let (_folder, file) = file(Some(r#"{ "schema": 1 }"#));
+
+        let now = file.current();
+
+        assert_eq!((now.settings, now.problem), (Settings::default(), None));
+    }
+
+    #[test]
+    fn a_damaged_file_is_said_and_is_put_aside_with_the_next_change() {
+        let damaged = r#"{ "schema": 1, "whenGameStarts": "explode" }"#;
+        let (folder, file) = file(Some(damaged));
+
+        let now = file.current();
+
+        assert_eq!(now.settings, Settings::default());
+        let problem = now.problem.unwrap();
+        assert_eq!(problem.code, ErrorCode::DamagedFile);
+        assert_eq!(
+            problem.message,
+            "The file launcher.json is damaged. The usual settings are used for now."
+        );
+        assert_eq!(fs::read_to_string(&file.path).unwrap(), damaged);
+
+        file.change(CLOSE).unwrap();
+
+        let now = file.current();
+        assert_eq!(now.settings.when_game_starts, WhenGameStarts::Close);
+        assert_eq!(now.problem, None);
+        let aside = folder.path().join("launcher.json.damaged");
+        assert_eq!(fs::read_to_string(aside).unwrap(), damaged);
+    }
+
+    #[test]
+    fn a_file_of_a_newer_launcher_is_said_and_stays() {
+        let newer = r#"{ "schema": 2, "whenGameStarts": "close" }"#;
+        let (_folder, file) = file(Some(newer));
+
+        assert_eq!(file.current().problem.unwrap().code, ErrorCode::NewerFile);
+        assert_eq!(file.change(CLOSE).unwrap_err().code, ErrorCode::NewerFile);
+        assert_eq!(fs::read_to_string(&file.path).unwrap(), newer);
+    }
+}

@@ -15,14 +15,14 @@ export async function filledActions(page: Page) {
  */
 export const TECHNICAL = new RegExp(
   [
-    /[a-z]:[\\/]/, // C:\Games
+    /\b[a-z]:[\\/]/, // C:\Games, and not https://
     /\\\w/, // \\server\games and instances\fabric
     /%\w+%/, // %APPDATA%
-    /(^|\s)(~|\.{1,2})?\/\w+/, // /home/player and ~/games
+    /~\/\w|(^|[\s("'])\/\w+\/\w/, // ~/games and /home/player
     /\b[0-9a-f]{8}-[0-9a-f]{4}-/,
     /\b[0-9a-f]{32,}\b/,
-    /[a-z]-\d+(\.\d+)+-\w/,
-    /\d\+\w/,
+    /(fabric|quilt|forge|loader)[a-z-]*-\d|\d-(neo)?forge/, // fabric-loader-0.16.14
+    /\.\d+\+\w/, // 0.16.14+build.3
   ]
     .map((each) => each.source)
     .join("|"),

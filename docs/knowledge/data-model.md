@@ -51,8 +51,24 @@ The `store` module does this for every JSON file of the launcher.
 
 - **Writing.** The content goes to a temporary file beside the target (`launcher.json.tmp`), is flushed to the disk, and is renamed over the target. After a crash or a power cut the file has its old or its new content. A leftover temporary file is overwritten by the next write.
 - **Schema.** `schema` is the version of the format of that one file. The type in Rust says which one it writes and how a file of each earlier format becomes the next. Reading migrates in memory; the file changes with the next write.
-- **A file from a newer launcher** is refused with a sentence that says so, and **a damaged file** is refused too. Neither is touched, so nothing is lost by opening it.
+- **A file from a newer launcher** is refused with a sentence that says so, and **a damaged file** is refused too. Neither is touched, so nothing is lost by opening it. Where the launcher has to go on without the content, as with `launcher.json`, the damaged file is renamed to `launcher.json.damaged` before a new one is written.
 - **One launcher at a time** uses a data folder. It holds a lock on `launcher.lock`, which the system releases when the process ends, however it ends. A second launcher brings the window of the first to the front and ends.
+
+## launcher.json
+
+The settings of the launcher as a whole (`crates/core/src/settings.rs`).
+
+```
+{
+  "schema": 1,
+  "whenGameStarts": "keepOpen"
+}
+```
+
+- `whenGameStarts` is `keepOpen`, `minimise` or `close`. The game start of story E6-3 follows it.
+- A setting that the file does not have has its usual value, so a story that adds one does not change the schema.
+- The file appears with the first change. It is read whenever the settings are asked for.
+- When it is damaged, cannot be read or comes from a newer launcher, the usual settings hold and the Settings screen says why. A change then puts a damaged file aside and begins a new one. In the other two cases the change is refused, because the file may be in order.
 
 ## instance.json
 

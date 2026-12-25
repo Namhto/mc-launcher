@@ -93,6 +93,12 @@ pub fn write<T: Document>(path: &Path, content: &T) -> Result<()> {
     replace(path, &bytes)
 }
 
+/// Renames a damaged file, so that a new one can take its place and nothing is lost. The name says what
+/// it is: `launcher.json.damaged`. One that was put aside earlier is replaced.
+pub fn set_aside(path: &Path) -> Result<()> {
+    patiently(|| fs::rename(path, beside(path, ".damaged"))).map_err(|error| not_saved(path, error))
+}
+
 /// Writes a temporary file beside the target and renames it over the target.
 pub(super) fn replace(path: &Path, bytes: &[u8]) -> Result<()> {
     // The temporary file has a fixed name, so what a crash leaves behind is overwritten by the next
@@ -120,8 +126,12 @@ fn replace_alone(path: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 fn temporary(path: &Path) -> PathBuf {
+    beside(path, ".tmp")
+}
+
+fn beside(path: &Path, ending: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
-    name.push(".tmp");
+    name.push(ending);
     name.into()
 }
 
@@ -303,6 +313,20 @@ mod tests {
             assert_eq!(error.code, ErrorCode::DamagedFile, "{content}");
             assert_eq!(fs::read_to_string(path).unwrap(), content);
         }
+    }
+
+    #[test]
+    fn a_file_that_is_put_aside_keeps_its_content_and_replaces_an_earlier_one() {
+        let (temp, path) = file("first");
+        set_aside(&path).unwrap();
+        fs::write(&path, "second").unwrap();
+
+        set_aside(&path).unwrap();
+
+        assert_eq!(files_in(temp.path()), ["launcher.json.damaged"]);
+        let aside = temp.path().join("launcher.json.damaged");
+        assert_eq!(fs::read_to_string(aside).unwrap(), "second");
+        assert_eq!(set_aside(&path).unwrap_err().code, ErrorCode::Storage);
     }
 
     #[test]

@@ -15,7 +15,7 @@ interface Props {
  * such a value only in its details: a More options section, a details column or a screen of details.
  */
 export function Detail({ name, value }: Props) {
-  const { copy, said } = useCopy(() => value);
+  const { copy, said } = useCopy(() => value, value);
   if (value === "") return null;
 
   return (

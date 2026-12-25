@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Icon } from "./parts/Icon";
-import { Diagnostics } from "./settings/Diagnostics";
+import { Settings } from "./settings/Settings";
 import { useScreen } from "./shell/route";
 import { ABOUT } from "./shell/screens";
 import "./shell/shell.css";
@@ -34,12 +34,15 @@ export function App() {
           </h1>
           {line && <p>{say(line)}</p>}
         </div>
-        {/* Stands in for what the stories of each screen build. */}
-        <p className="not-here-yet">
-          <Icon size={26}>{drawing}</Icon>
-          {say(open === "settings" ? "screen.rest-later" : "screen.later")}
-        </p>
-        {open === "settings" && <Diagnostics />}
+        {open === "settings" ? (
+          <Settings />
+        ) : (
+          // Stands in for what the stories of each screen build.
+          <p className="not-here-yet">
+            <Icon size={26}>{drawing}</Icon>
+            {say("screen.later")}
+          </p>
+        )}
       </main>
     </>
   );

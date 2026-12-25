@@ -6,6 +6,7 @@
 
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
+use mc_launcher_core::settings::{CurrentSettings, SettingChange};
 use mc_launcher_core::store::DataFolder;
 use mc_launcher_core::task::Task;
 use mc_launcher_core::{AppInfo, Core};
@@ -48,6 +49,26 @@ fn diagnostics(core: State<'_, Core>) -> String {
     core.diagnostics()
 }
 
+/// The settings of the launcher. They are read from their file, so this does not run in the thread of
+/// the window.
+#[tauri::command(async)]
+fn settings(core: State<'_, Core>) -> CurrentSettings {
+    core.settings()
+}
+
+/// Saves one setting. Two changes at the same time can end in either order, so the UI waits for the
+/// first before it sends the second.
+#[tauri::command(async)]
+fn change_setting(core: State<'_, Core>, change: SettingChange) -> Result<()> {
+    core.answer("change_setting", core.change_setting(change))
+}
+
+/// The full path of the data folder.
+#[tauri::command]
+fn data_folder(core: State<'_, Core>) -> String {
+    core.data().root().display().to_string()
+}
+
 /// The long work of the launcher as it is now: what runs, what failed and what has finished.
 #[tauri::command]
 fn tasks(core: State<'_, Core>) -> Vec<Task> {
@@ -84,6 +105,9 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             app_info,
             report_problem,
             diagnostics,
+            settings,
+            change_setting,
+            data_folder,
             tasks,
             cancel_task,
             retry_task,
@@ -93,7 +117,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
         .events(collect_events![CoreEvent])
         .error_handling(ErrorHandlingMode::Result)
         .typed_error_impl(TYPED_ERROR)
-        // The core's types only travel towards the UI, so one TypeScript type each is enough.
+        // Every type of the core looks the same in both directions, so one TypeScript type each is enough.
         .disable_serde_phases()
         // For byte counts and the like. JavaScript is exact up to 9 petabytes.
         .dangerously_cast_bigints_to_number()
@@ -218,6 +242,27 @@ mod tests {
         let text = answer.as_str().expect("it is a text");
         assert!(text.starts_with("MC Launcher "), "{text}");
         assert!(text.ends_with("Z it broke\n"), "{text}");
+    }
+
+    #[test]
+    fn the_ui_reads_and_changes_the_settings() {
+        let (window, _events, folder) = window();
+        let settings =
+            |value: &str| Ok(json!({ "settings": { "whenGameStarts": value }, "problem": null }));
+        assert_eq!(call(&window, "settings", json!({})), settings("keepOpen"));
+
+        let change = |value: &str| {
+            let change = json!({ "type": "whenGameStarts", "data": value });
+            call(&window, "change_setting", json!({ "change": change }))
+        };
+        assert_eq!(change("minimise"), Ok(Value::Null));
+        assert!(change("explode").is_err());
+
+        assert_eq!(call(&window, "settings", json!({})), settings("minimise"));
+        assert_eq!(
+            call(&window, "data_folder", json!({})),
+            Ok(json!(folder.path().display().to_string()))
+        );
     }
 
     #[test]

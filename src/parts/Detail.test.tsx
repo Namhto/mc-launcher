@@ -40,6 +40,37 @@ test("only the value that was copied last says so", async () => {
   await expect.poll(said).toEqual(["", COPIED]);
 });
 
+test("a copy that takes long and ends last is the one that says so", async () => {
+  const waiting: (() => void)[] = [];
+  const writeText = vi.fn(() => new Promise<void>((done) => waiting.push(done)));
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  render(
+    <>
+      <Detail name="Folder" value="one" />
+      <Detail name="Player ID" value="two" />
+    </>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Copy: Folder" }));
+  fireEvent.click(screen.getByRole("button", { name: "Copy: Player ID" }));
+  await expect.poll(() => waiting.length).toBe(2);
+
+  waiting[1]!();
+  await expect.poll(said).toEqual(["", COPIED]);
+  waiting[0]!();
+  await expect.poll(said).toEqual([COPIED, ""]);
+});
+
+test("another value has not been copied", async () => {
+  clipboard();
+  const { rerender } = render(<Detail name="Folder" value="one" />);
+  fireEvent.click(screen.getByRole("button", { name: "Copy: Folder" }));
+  await expect.poll(said).toEqual([COPIED]);
+
+  rerender(<Detail name="Folder" value="two" />);
+
+  expect(said()).toEqual([""]);
+});
+
 test("without a value there is no row", () => {
   render(<Detail name="Folder" value="" />);
 

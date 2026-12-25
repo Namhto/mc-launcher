@@ -25,6 +25,8 @@ async function openWindow(tasks: Task[] = []) {
   mockIPC(
     (command) => {
       asked ||= command === "tasks";
+      if (command === "settings") return { settings: { whenGameStarts: "keepOpen" }, problem: null };
+      if (command === "data_folder") return "";
       return command === "tasks" ? tasks : null;
     },
     { shouldMockEvents: true },

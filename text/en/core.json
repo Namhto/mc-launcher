@@ -12,6 +12,8 @@
   "file.not-saved": "MC Launcher could not save the file {file}. Check that the disk is not full.",
   "file.damaged": "The file {file} is damaged.",
 
+  "settings.usual": "The usual settings are used for now.",
+
   "download.faulty": "MC Launcher got a faulty description of a file, so it cannot download it.",
   "download.busy": "{service} is busy. Try again later.",
   "download.busy.unnamed": "The download server is busy. Try again later.",
