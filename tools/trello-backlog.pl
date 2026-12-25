@@ -26,7 +26,7 @@
 # Credentials: TRELLO_KEY and TRELLO_TOKEN in the environment, or a file ~/.trello-mc-launcher with the lines
 #   TRELLO_KEY=...
 #   TRELLO_TOKEN=...
-# They are passed to curl on its standard input, never on a command line, and never printed.
+# They are passed to curl on its standard input, never on a command line, and never printed: also not when an answer repeats them.
 #
 # The board is the only copy of the backlog: there is no local backlog file.
 # How the board is read:
@@ -71,6 +71,9 @@ sub scrub { my ($d, $key) = @_;
   elsif (ref $d eq 'ARRAY') { $_ = scrub($_, $key) for @$d; }
   elsif (!ref $d && defined $d) { $d =~ s/[\x00-\x08\x0b-\x1f\x7f-\x{9f}\x{061c}\x{200b}-\x{200f}\x{202a}-\x{202e}\x{2060}\x{2066}-\x{2069}\x{2028}\x{2029}\x{feff}\x{e0000}-\x{e007f}]//g; $d =~ s/[\n\t]+/ /g if ($key // '') eq 'name'; }
   return $d; }
+# An answer may repeat the request it refuses, and the request carries the key and the token. They are taken out of every text of an
+# answer that is printed, before that text is cut to its length.
+sub hide { my $t = shift // ''; for my $secret ($KEY, $TOKEN) { $t =~ s/\Q$secret\E/[hidden]/g if length($secret // ''); } return $t; }
 sub get { return call('GET', @_); }
 sub call {
   my ($method, $path, %p) = @_;
@@ -84,9 +87,10 @@ sub call {
     print $in encode('UTF-8', $cfg); close $in;
     my $res = do { local $/; <$out> }; close $out; waitpid($pid, 0);
     $res //= ''; my $code = $res =~ s/\n(\d{3})$// ? $1 : 0;
-    return scrub($J->decode($res)) if $code == 200;
+    if ($code == 200) { my $d = eval { $J->decode($res) }; return scrub($d) if defined $d;
+      die "Trello answered $method $path with something that is not JSON: " . scrub(substr(hide(Encode::decode('UTF-8', $res)), 0, 200), 'name') . "\n"; }
     if ($code == 429 || $code >= 500 || $code == 0) { last if $try == $tries; sleep(2 * $try); next; }
-    die "Trello answered $code to $method $path: " . scrub(substr(Encode::decode('UTF-8', $res), 0, 200), 'name') . "\n";
+    die "Trello answered $code to $method $path: " . scrub(substr(hide(Encode::decode('UTF-8', $res)), 0, 200), 'name') . "\n";
   }
   die "Trello did not accept $method $path after $tries " . ($tries == 1 ? 'try' : 'tries') . "." . ($method eq 'GET' ? '' : " The change may still have been made: look at the card before repeating it.") . "\n";
 }

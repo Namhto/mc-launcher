@@ -163,6 +163,21 @@ PUT /cards/c13 idList=r pos=65538
 PUT /cards/c21 idList=r pos=131074"
 [ "$calls" = "$expected" ];                   ok $? "a story that is done goes to the top of Done, and the ones it lets into Ready go behind E1-2 there, in story order. Changed: $calls"
 
+# ---------------------------------------------------------------- the key and the token stay out of what is printed
+# A stand-in that repeats the request it gets, as an error page between this computer and Trello could.
+cat > "$tmp/bin/curl" <<'S'
+#!/usr/bin/env bash
+in=$(cat)
+printf '%s\n%s\n%s' "$(printf '%s\n' "$in" | grep token=)" "$in" "$CODE"
+S
+for code in 400 200; do
+  out=$(PATH="$tmp/bin:$PATH" CODE=$code TRELLO_KEY=PROBEKEY12 TRELLO_TOKEN=PROBETOKEN34 perl "$repo/tools/trello-backlog.pl" status --board trial 2>&1)
+  [ $? -ne 0 ];                               ok $? "an answer $code that is no board ends the command: $out"
+  has "the text of the answer $code is still shown" "data-urlencode"
+  case "$out" in *PROBEKEY12*|*PROBETOKEN34*) ok 1 "an answer $code that repeats the request shows the key or the token: $out";; *) ok 0 "no key and no token";; esac
+  has "their place in the answer $code is marked" "token=[hidden]"
+done
+
 [ $failed -eq 0 ] && echo "tools tests passed: $count"
 
 exit $failed
