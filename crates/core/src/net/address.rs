@@ -49,6 +49,19 @@ impl Address {
         let Some(key) = key_of(&url) else {
             return Err(refused(&unread(text), "an address without a server"));
         };
+        // An @ after the server is what is left of a user name and a password that were written
+        // with a sign that ends the server: a /, a ? or a #, or a number that reads as a port.
+        // What then looks like the server is the user name, so nothing of the address is shown,
+        // and nothing is asked of a server that was never meant. An address that needs the sign
+        // there can write it as %40.
+        let after_the_server = [Some(url.path()), url.query(), url.fragment()];
+        if after_the_server
+            .iter()
+            .flatten()
+            .any(|part| part.contains('@'))
+        {
+            return Err(refused(NOT_SHOWN, "an address with an @ after its server"));
+        }
         // From here on the address is shown as it was read, part by part. The text itself can be
         // written in ways that hide where a user name ends.
         let shown = shown(&url);
@@ -125,20 +138,24 @@ pub(super) fn cut(text: &str) -> String {
 
 /// What is shown in place of a text of which no part can be shown.
 const NOT_SHOWN: &str = "(an address that is not shown)";
+const AT_AS_CODE: &str = "%40";
 
 /// A text that could not be read as an address with a server, for the log: without the query and
 /// the fragment, which can hold a key, and without anything before its last @. Where the server
 /// begins in such a text nobody can tell, and a user name and a password always end with an @.
-/// Nothing of the text is shown when an @ follows its first ? or #.
+/// Nothing of the text is shown when an @ follows its first ? or #. An @ written as the code %40
+/// counts as one here: whoever wrote the user name and the password in codes wrote it so too.
 fn unread(text: &str) -> String {
     let end = text.find(['?', '#']).unwrap_or(text.len());
     let (text, rest) = text.split_at(end);
     // An @ after the first ? or # can end a password that was written with such a sign in it, and
     // it can be part of a key in a query. Nobody can tell which, so nothing of the text is shown.
-    if rest.contains('@') {
+    if rest.contains('@') || rest.contains(AT_AS_CODE) {
         return NOT_SHOWN.to_owned();
     }
-    cut(text.rsplit_once('@').map_or(text, |(_, rest)| rest))
+    let after_sign = text.rfind('@').map(|at| at + 1);
+    let after_code = text.rfind(AT_AS_CODE).map(|at| at + AT_AS_CODE.len());
+    cut(&text[after_sign.max(after_code).unwrap_or(0)..])
 }
 
 fn ip_of(url: &Url) -> Option<IpAddr> {
@@ -329,6 +346,76 @@ mod tests {
                 assert!(!error.detail.contains(secret), "{}", error.detail);
             }
         }
+    }
+
+    #[test]
+    fn a_text_that_cannot_be_read_is_shown_from_its_last_at_sign_also_when_it_is_written_as_a_code()
+    {
+        for text in [
+            "https://alice:hunter2%40example.org/file",
+            "https://alice%3Ahunter2%40example.org/file",
+            // The later of the two kinds counts, whichever it is.
+            "https://bob@alice:hunter2%40example.org/file",
+            "https://alice%40hunter2:x@exa mple.org/file",
+        ] {
+            let error = Address::parse(text, false).unwrap_err();
+
+            assert_eq!(error.code, ErrorCode::InvalidInput, "{text}");
+            for secret in ["alice", "hunter2", "bob", "%40", "@"] {
+                assert!(!error.detail.contains(secret), "{}", error.detail);
+            }
+            assert!(error.detail.contains("mple.org/file\""), "{}", error.detail);
+        }
+
+        // After the first ? or #, the code hides the whole text, as the sign does.
+        for text in [
+            "https://alice:hun?ter2%40example.org/file",
+            "alice:hun#ter2%40example.org/file",
+        ] {
+            let error = Address::parse(text, false).unwrap_err();
+
+            assert!(
+                error
+                    .detail
+                    .starts_with("\"(an address that is not shown)\": "),
+                "{}",
+                error.detail
+            );
+        }
+    }
+
+    #[test]
+    fn an_address_with_an_at_sign_after_its_server_is_refused_and_not_shown_at_all() {
+        for text in [
+            // A password written with a sign in it that ends the server. The reader of addresses
+            // takes "alice" as the server of all of them.
+            "https://alice/hunter2@example.org/file",
+            "https://alice:8080?hunter2@example.org/file",
+            "https://alice:8080/hunter2@example.org/file?key=hunter2",
+            "https://alice:8080#hunter2@example.org/file",
+            "http://alice:8080?hunter2@127.0.0.1:9000/file",
+            "ftp://alice/hunter2@example.org/file",
+            // A user name before it does not change that.
+            "https://bob:hunter2@alice/hunter2@example.org/file",
+        ] {
+            let error = Address::parse(text, true).unwrap_err();
+
+            assert_eq!(error.code, ErrorCode::InvalidInput, "{text}");
+            assert_eq!(
+                error.detail,
+                "\"(an address that is not shown)\": an address with an @ after its server",
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_at_sign_written_as_a_code_is_part_of_an_address_like_any_other_sign() {
+        let address =
+            Address::parse("https://example.org/a%40b/mod%401.0.jar?mail=a%40b", false).unwrap();
+
+        assert_eq!(address.key, "example.org:443");
+        assert_eq!(address.shown(), "https://example.org/a%40b/mod%401.0.jar");
     }
 
     #[test]
