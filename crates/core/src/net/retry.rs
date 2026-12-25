@@ -4,8 +4,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use reqwest::header::{HeaderMap, RETRY_AFTER};
 
-use crate::text::{fill, say};
-
 /// A count of seconds this large is a moment, written in seconds since 1970, and not a wait.
 const A_MOMENT: u64 = 1_000_000_000;
 
@@ -50,17 +48,26 @@ pub(super) fn asked(headers: &HeaderMap, now: SystemTime, limited: bool) -> Opti
     None
 }
 
-/// A time to wait, in words for the player.
-pub(super) fn spoken(wait: Duration) -> String {
-    let minutes = wait.as_secs().div_ceil(60);
-    let hours = minutes.div_ceil(60);
-    let words = match (minutes, hours) {
-        (0..=1, _) => say("time.minute"),
-        (2..=90, _) => fill("time.minutes", &[("minutes", &minutes.to_string())]),
-        (_, 2..=48) => fill("time.hours", &[("hours", &hours.to_string())]),
-        _ => say("time.long"),
-    };
-    words.into()
+/// A time to wait as a message for the player says it: rounded up, and in minutes up to an hour and a
+/// half.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Said {
+    Minutes(u64),
+    Hours(u64),
+    /// More than two days.
+    Long,
+}
+
+impl From<Duration> for Said {
+    fn from(wait: Duration) -> Self {
+        let minutes = wait.as_secs().div_ceil(60);
+        let hours = minutes.div_ceil(60);
+        match (minutes, hours) {
+            (..=90, _) => Self::Minutes(minutes),
+            (_, ..=48) => Self::Hours(hours),
+            _ => Self::Long,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -171,26 +178,26 @@ mod tests {
     fn a_wait_is_said_in_minutes_then_in_hours_and_then_not_in_numbers() {
         let said: Vec<_> = [0, 1, 60, 61, 300, 5400, 5401, 86_400, 172_800, 172_801]
             .into_iter()
-            .map(|seconds| spoken(S(seconds)))
+            .map(|seconds| Said::from(S(seconds)))
             .collect();
 
         assert_eq!(
             said,
             [
-                "a minute",
-                "a minute",
-                "a minute",
-                "2 minutes",
-                "5 minutes",
-                "90 minutes",
-                "2 hours",
-                "24 hours",
-                "48 hours",
-                "a long time"
+                Said::Minutes(0),
+                Said::Minutes(1),
+                Said::Minutes(1),
+                Said::Minutes(2),
+                Said::Minutes(5),
+                Said::Minutes(90),
+                Said::Hours(2),
+                Said::Hours(24),
+                Said::Hours(48),
+                Said::Long,
             ]
         );
-        assert_eq!(spoken(S(u64::MAX)), "a long time");
-        assert_eq!(spoken(Duration::MAX), "a long time");
+        assert_eq!(Said::from(S(u64::MAX)), Said::Long);
+        assert_eq!(Said::from(Duration::MAX), Said::Long);
     }
 
     #[test]

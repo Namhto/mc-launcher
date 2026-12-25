@@ -37,7 +37,7 @@ export function sizes(done: number, total: number): string {
 export function progress(task: Task): string {
   const { percent, doneBytes: done, totalBytes: total } = task;
   const parts: string[] = [];
-  if (percent != null) parts.push(say("percent", { percent }));
+  if (percent != null) parts.push(say("size.percent", { percent }));
   if (done != null && total != null && total > 0) parts.push(sizes(done, total));
   else if (done != null && done > 0) parts.push(size(done));
   return parts.join(" · ");

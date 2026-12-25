@@ -33,10 +33,12 @@ test("a value that is missing, and one that has no place, are reported", () => {
 
   expect(putIn("{a} and {b}", { b: 2 })).toBe("{a} and 2");
   expect(putIn("none", { c: 1 })).toBe("none");
+  expect(putIn("{a-b}", {})).toBe("{a-b}");
 
   expect(report.mock.calls.map(([error]) => error.message)).toEqual([
     "a does not fit the text: {a} and {b}",
     "c does not fit the text: none",
+    "a-b does not fit the text: {a-b}",
   ]);
 });
 
@@ -48,4 +50,6 @@ test("the file has no text that nothing uses", () => {
   );
 
   expect(unused).toEqual([]);
+  // With a dot in it, a key looks like no class, command or id that the code names as well.
+  expect(Object.keys(english).filter((key) => !key.includes("."))).toEqual([]);
 });

@@ -30,6 +30,15 @@ test.each([
   'const line = "it could not be copied.";',
   "const words = `${tasks} tasks`;",
   'const words = "Stopped at " + time;',
+  'const words = "stopped at " + time;',
+  '<Group name="A new instance" />',
+  '<Group name="OK" />',
+  '<Row hint="what this mod does" />',
+  '<input type="button" value="Play" />',
+  '<textarea defaultValue="type your words here" />',
+  'const said = { copied: "A copy is on the clipboard" };',
+  'const line = "not signed in";',
+  'setLine("0 tasks");',
 ])("words for the player in the code are found: %s", (code) => expect(finds(code)).toBe(true));
 
 test.each([
@@ -48,4 +57,7 @@ test.each([
   'row.querySelector(`[data-task="${task}"]`);',
   'window.addEventListener("hashchange", moved);',
   'const units = ["size.kb", "size.mb"];',
+  'if (["Enter", "Escape"].includes(event.key)) press();',
+  '<Button aria-keyshortcuts="Control+K" className="button wide" />',
+  '<input type="radio" value="vanilla" />',
 ])("what is for the program alone is left in peace: %s", (code) => expect(finds(code)).toBe(false));

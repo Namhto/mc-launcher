@@ -42,7 +42,7 @@ export function Sidebar({ open, current, onTrayGone }: Props) {
     onClick: openHere,
   });
   return (
-    <nav aria-label={say("sidebar")} className="sidebar">
+    <nav aria-label={say("sidebar.name")} className="sidebar">
       <div className="brand">
         <Mark />
         {say("app.name")}

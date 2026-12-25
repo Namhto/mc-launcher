@@ -283,7 +283,7 @@ export function TaskTray({ onGone }: { onGone?: () => void }) {
         <span className="task-tray-counts">
           <span>
             {going.length === 0
-              ? say("tasks")
+              ? say("tasks.title")
               : say("tasks.running-count", { count: going.length })}
           </span>{" "}
           {failed.length > 0 && (
@@ -295,7 +295,7 @@ export function TaskTray({ onGone }: { onGone?: () => void }) {
         {going.length > 0 && <Bar name={say("tasks.all-running")} percent={overall} />}
       </button>
       {open && (
-        <section ref={tray} id="task-tray" aria-label={say("tasks")} tabIndex={-1} className="task-tray">
+        <section ref={tray} id="task-tray" aria-label={say("tasks.title")} tabIndex={-1} className="task-tray">
           <Group name={say("tasks.running")} tasks={going} />
           <Group name={say("tasks.needs-you")} tasks={failed} needsYou />
           <Group name={say("tasks.finished")} tasks={over} />

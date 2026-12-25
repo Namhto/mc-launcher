@@ -43,10 +43,10 @@ Other wording rules:
 
 Every text a player reads or hears from a screen reader is in `text/en/ui.json`, or in `text/en/core.json` when the core says it (user decision, 25 Dec 2026). The code names it by its key; how that works is in `architecture.md` under "Texts".
 
-- A key names the place and the use, not the words: `task.cancel`, `screen.presets.line`. The texts of one part stand together.
-- A sentence is one text, with names in braces for what changes: `"Stopped at {time}"`. It is never put together from pieces, because another language orders them differently.
+- A key names the place and the use, not the words, with a dot between: `task.cancel`, `screen.presets.line`. The texts of one part stand together.
+- A sentence is one text, with names in braces for what changes: `"Stopped at {time}"`. It is never put together from pieces, because another language orders and bends them differently: a server without a name has a sentence of its own beside `"{service} is busy."`. Only names and numbers go into braces.
 - Two places share a text only when they mean the same thing. Two buttons that both say "Cancel" for different reasons may need two words in another language.
-- A text with a number has an entry for one and for more: `{ "one": "{count} task running", "other": "{count} tasks running" }`.
+- A text of the UI with a number has an entry for one and for more: `{ "one": "{count} task running", "other": "{count} tasks running" }`.
 
 ## Colours
 

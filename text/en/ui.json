@@ -1,7 +1,7 @@
 {
   "app.name": "MC Launcher",
 
-  "sidebar": "Main",
+  "sidebar.name": "Main",
   "sidebar.not-signed-in": "Not signed in",
 
   "screen.instances": "Instances",
@@ -20,13 +20,13 @@
   "screen.later": "This screen comes with a later version of MC Launcher.",
   "screen.rest-later": "The rest of this screen comes with a later version of MC Launcher.",
 
-  "diagnostics": "When something goes wrong",
+  "diagnostics.title": "When something goes wrong",
   "diagnostics.line": "Copy what a problem report needs: the version of MC Launcher, the version of your system and the latest errors. Your user name is taken out of folder names.",
   "diagnostics.copy": "Copy diagnostics",
   "diagnostics.copied": "Copied. You can paste it now.",
   "diagnostics.failed": "It could not be copied. Try again.",
 
-  "tasks": "Tasks",
+  "tasks.title": "Tasks",
   "tasks.running-count": { "one": "{count} task running", "other": "{count} tasks running" },
   "tasks.failed-count": { "one": "{count} failed", "other": "{count} failed" },
   "tasks.all-running": "All running tasks",
@@ -53,5 +53,5 @@
   "size.of-kb": "{done} of {total} KB",
   "size.of-mb": "{done} of {total} MB",
   "size.of-gb": "{done} of {total} GB",
-  "percent": "{percent}%"
+  "size.percent": "{percent}%"
 }

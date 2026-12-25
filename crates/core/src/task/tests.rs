@@ -213,10 +213,10 @@ fn every_change_of_a_task_is_an_event_with_the_whole_task_in_order() {
     assert_eq!(
         seen,
         [
-            (running.clone(), String::new(), None),
-            (running.clone(), "Copying".to_owned(), None),
-            (running, "Copying".to_owned(), Some(40)),
-            (TaskState::Finished, "Done".to_owned(), Some(100)),
+            (running.clone(), "".into(), None),
+            (running.clone(), "Copying".into(), None),
+            (running, "Copying".into(), Some(40)),
+            (TaskState::Finished, "Done".into(), Some(100)),
         ]
     );
 }
@@ -1034,8 +1034,8 @@ fn no_text_of_a_task_holds_a_secret_in_the_list_or_in_an_event() {
     let worked = bench.ended(works.unwrap());
 
     let clean = "access_token=[removed] in ~";
-    assert_eq!(failed.title, format!("Fails {clean}"));
-    assert_eq!(failed.stage, format!("Stage {clean}"));
+    assert_eq!(*failed.title, format!("Fails {clean}"));
+    assert_eq!(*failed.stage, format!("Stage {clean}"));
     let error = Error::new(ErrorCode::Internal, clean, clean);
     assert_eq!(failed.state, TaskState::Failed(error));
     assert_eq!(worked.stage, clean);

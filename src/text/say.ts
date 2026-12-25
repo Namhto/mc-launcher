@@ -24,7 +24,7 @@ function formOf(entry: Entry, values: Values): string | undefined {
  */
 export function putIn(text: string, values: Values): string {
   const used = new Set<string>();
-  const filled = text.replace(/\{(\w+)\}/g, (inBraces, name: string) => {
+  const filled = text.replace(/\{([^{}]+)\}/g, (inBraces, name: string) => {
     used.add(name);
     return String(values[name] ?? inBraces);
   });

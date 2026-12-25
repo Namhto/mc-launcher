@@ -227,9 +227,9 @@ mod tests {
 
         let task = Task {
             id: 7,
-            title: "Getting the game".into(),
+            title: Text::unlisted("Getting the game"),
             state: TaskState::Running,
-            stage: "Downloading".into(),
+            stage: Text::unlisted("Downloading"),
             percent: Some(50),
             done_bytes: Some(5_000_000_000),
             total_bytes: None,

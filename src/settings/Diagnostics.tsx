@@ -32,7 +32,7 @@ export function Diagnostics() {
 
   return (
     <section className="diagnostics" aria-labelledby="diagnostics">
-      <h2 id="diagnostics">{say("diagnostics")}</h2>
+      <h2 id="diagnostics">{say("diagnostics.title")}</h2>
       <p>{say("diagnostics.line")}</p>
       <div className="diagnostics-copy">
         <Button onClick={() => void copy()}>{say("diagnostics.copy")}</Button>

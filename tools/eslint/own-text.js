@@ -2,16 +2,20 @@
 // text/en/ui.json, and `say` of src/text/say.ts gives them out.
 //
 // Whatever is drawn as text, or read out by a screen reader, is one for sure. Anywhere else a text is
-// taken for one when it looks like it: it begins like a sentence or a label, it ends like a sentence,
-// or it puts words around a value.
+// taken for one when it looks like it: it begins with a capital like a label, it is words with spaces
+// between them, or it puts words around a value.
 
 const LETTER = /\p{L}/u;
-const LIKE_A_LABEL = /^\s*\p{Lu}\p{Ll}/u;
+const LIKE_A_LABEL = /^\s*\p{Lu}[\p{L}\s]/u;
 const LIKE_A_SENTENCE = /\p{L}[^\n]* [^\n]*\p{L}[.!?]$/u;
+const ONLY_WORDS = /^[\p{L}\d'’]+( [\p{L}\d'’]+)+$/u;
 const WORD_BESIDE_A_VALUE = /\s\p{L}{2,}|\p{L}{2,}\s/u;
 
 /** The attributes whose value a player sees or hears, on an element or on a component of ours. */
 const SPOKEN = /^(aria-(label|description|placeholder|roledescription|valuetext)|title|alt|placeholder|label)$/;
+
+/** What a field or a button of the browser shows of its attributes. On a radio button it is a mere name. */
+const DRAWN = /^(value|defaultValue)$/;
 
 /** What only passes its value on, so that what counts is where that goes. */
 const PASSES_ON = new Set([
@@ -27,10 +31,12 @@ const PASSES_ON = new Set([
 /** Where the value of an expression ends up: the first thing around it that does something with it. */
 function goal(node) {
   let at = node;
+  let added = false;
   while (PASSES_ON.has(at.parent.type) || (at.parent.type === "BinaryExpression" && at.parent.operator === "+")) {
     at = at.parent;
+    added ||= at.type === "BinaryExpression";
   }
-  return { value: at, parent: at.parent };
+  return { value: at, parent: at.parent, added };
 }
 
 /** Whether the value is for the program alone: a comparison, a name of a module, an error. */
@@ -45,6 +51,9 @@ function isForTheProgram({ value, parent }) {
     case "TSLiteralType":
     case "MemberExpression":
       return true;
+    case "ArrayExpression":
+      // ["Enter", "Escape"].includes(event.key)
+      return parent.parent.type === "MemberExpression";
     case "Property":
       return parent.key === value;
     case "NewExpression":
@@ -66,13 +75,16 @@ function isForThePlayer(node, pieces, around) {
     if (SPOKEN.test(to.parent.name.name)) return pieces.some((piece) => LETTER.test(piece));
     // The class, the lines of a drawing and the like. A component of ours may show what it is given.
     const element = to.parent.parent.name;
-    if (element.type === "JSXIdentifier" && /^[a-z]/.test(element.name)) return false;
+    const ofTheBrowser = element.type === "JSXIdentifier" && /^[a-z]/.test(element.name);
+    if (ofTheBrowser && !DRAWN.test(to.parent.name.name)) return false;
+    if (/^(aria-|class|id$|key$)/.test(to.parent.name.name)) return false;
   }
   if (isForTheProgram(to)) return false;
   return (
     LIKE_A_LABEL.test(pieces[0]) ||
     LIKE_A_SENTENCE.test(pieces.join("x")) ||
-    (around && pieces.some((piece) => WORD_BESIDE_A_VALUE.test(piece)))
+    (pieces.length === 1 && ONLY_WORDS.test(pieces[0])) ||
+    ((around || to.added) && pieces.some((piece) => WORD_BESIDE_A_VALUE.test(piece)))
   );
 }
 
