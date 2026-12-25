@@ -13,6 +13,9 @@ const SCREENS = [
   ["Account Not signed in", "Account and skin"],
 ] as const;
 
+/** A folder path of Windows, an ID or a hash. */
+const TECHNICAL = /[a-z]:\\|%\w+%|\b[0-9a-f]{8}-[0-9a-f]{4}-|\b[0-9a-f]{32,}\b/i;
+
 const link = (page: Page, name: string) =>
   page.getByRole("navigation", { name: "Main" }).getByRole("link", { name, exact: true });
 const title = (page: Page) => page.getByRole("heading", { level: 1 });
@@ -40,6 +43,9 @@ test("G0-10 The player moves between the screens", async () => {
     await expect.poll(() => title(page).innerText()).toBe(heading);
     expect(await link(page, name).getAttribute("aria-current")).toBe("page");
     expect(await page.locator("[aria-current]").count()).toBe(1);
+    // One main action at most, and nothing technical: no folder path, no ID and no hash.
+    expect(await page.locator("main .button-primary").count()).toBeLessThanOrEqual(1);
+    expect(await page.locator("body").innerText()).not.toMatch(TECHNICAL);
   }
 
   // The smallest window: nothing is cut off, and every target is large enough.

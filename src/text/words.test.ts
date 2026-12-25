@@ -1,0 +1,37 @@
+import { expect, test } from "vitest";
+import conventions from "../../docs/knowledge/ui-conventions.md?raw";
+import core from "../../text/en/core.json";
+import ui from "../../text/en/ui.json";
+
+/** Every text for the player, each form of those that count. */
+const texts = Object.entries({ ...ui, ...core }).flatMap(([key, entry]) =>
+  (typeof entry === "string" ? [entry] : Object.values(entry)).map((text) => [key, text] as const),
+);
+
+/** The word list of the launcher: the table under "Fixed wording". */
+const rows = [...conventions.matchAll(/^\| Use \| Not \| Notes \|\n.*\n((?:\|.*\n)+)/gm)]
+  .flatMap(([, table]) => table!.trim().split("\n"))
+  .map((row) => row.split("|").map((cell) => cell.trim()));
+/** The words that no text may use. One with a note in brackets is wrong in one place only. */
+const wrong = rows.flatMap(([, , not]) => not!.split(", ")).filter((word) => word && !word.includes("("));
+
+const uses = (text: string, word: string) => new RegExp(`\\b${word}\\b`, "i").test(text);
+
+test("the word list names the terms of the launcher", () => {
+  expect(rows.map(([, use]) => use)).toEqual(
+    expect.arrayContaining(["Instance", "Vanilla", "Preset", "Modpack", "Data pack", "Shelf", "Logs", "More options"]),
+  );
+  expect(wrong).toEqual(expect.arrayContaining(["Advanced", "Console", "Roll back"]));
+});
+
+test("no text uses a word that the list rules out", () => {
+  expect(uses("Open the console.", "Console")).toBe(true);
+  expect(texts.flatMap(([key, text]) => wrong.filter((word) => uses(text, word)).map((word) => `${key}: ${word}`))).toEqual([]);
+});
+
+// The one message that names a folder is the exception that the user decided on.
+test("no text has a place for a folder, an ID or a hash", () => {
+  const technical = texts.filter(([, text]) => /\{(\w*-)?(folder|path|id|uuid|hash|address)\}/i.test(text));
+
+  expect(technical.map(([key]) => key)).toEqual(["folder.unusable"]);
+});

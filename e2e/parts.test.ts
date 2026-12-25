@@ -87,13 +87,54 @@ test("a More menu opens under its button, over everything, and stays inside the 
   await page.locator("#tools button").first().click();
   expect(await layout(page, "#tools button")).toMatchObject({ ...good, side: "below", alignedLeft: true });
   await page.keyboard.press("Escape");
-  // In the middle of the height a long menu fits neither above nor below.
-  await page.evaluate(() => {
-    document.querySelector<HTMLElement>("#sample")!.style.paddingTop = "230px";
-  });
-  await tab(page).click();
-  expect(await layout(page, "#tabs button")).toMatchObject(good);
+  // In the middle of the height a long menu fits neither above nor below. Nor does it on a page that
+  // is higher than the window, before it is scrolled and after.
+  for (const { below, scrolled } of [
+    { below: 0, scrolled: 0 },
+    { below: 900, scrolled: 0 },
+    { below: 900, scrolled: 60 },
+  ]) {
+    await page.evaluate(
+      ({ below, scrolled }) => {
+        const { style } = document.querySelector<HTMLElement>("#sample")!;
+        style.paddingTop = `${230 + scrolled}px`;
+        style.paddingBottom = `${below}px`;
+        document.documentElement.scrollTop = scrolled;
+      },
+      { below, scrolled },
+    );
+    await tab(page).focus();
+    await page.keyboard.press("Enter");
+    expect(await layout(page, "#tabs button")).toMatchObject({ ...good, alignedRight: true });
+    await page.keyboard.press("Escape");
+  }
 
+  await app.finish();
+});
+
+test("long names stay inside a menu and a section, whatever stands around them", async () => {
+  const app = await startApp(inject("executable"));
+  const { page } = app;
+  await showSample(page);
+  await page.setViewportSize({ width: 960, height: 600 });
+  await tab(page).click();
+
+  const facts = await page.evaluate(() => {
+    document.querySelector<HTMLElement>("#tabs")!.style.font = "600 18px/2 serif";
+    const long = "x".repeat(200);
+    document.querySelector(".more-options-hint")!.textContent = long;
+    const menu = document.querySelector("[role=menu]")!;
+    const entry = menu.querySelector("button")!;
+    entry.textContent = long;
+    const { fontSize, fontWeight, lineHeight } = getComputedStyle(entry);
+    return {
+      type: [fontSize, fontWeight, lineHeight],
+      width: menu.getBoundingClientRect().width,
+      sideways: [menu, document.documentElement].map((part) => part.scrollWidth - part.clientWidth),
+    };
+  });
+
+  expect(facts).toEqual({ type: ["14px", "400", "20.3px"], width: 400, sideways: [0, 0] });
   await app.finish();
 });
 
@@ -103,6 +144,11 @@ test("the parts work with the mouse and with the keyboard alone", async () => {
   await showSample(page);
   const chosen = () => page.evaluate(() => (window as unknown as { chosen: string[] }).chosen);
 
+  // A second press on the button closes the menu.
+  await tab(page).click();
+  expect(await menu(page).count()).toBe(1);
+  await tab(page).click();
+  expect(await menu(page).count()).toBe(0);
   // One menu at a time, and a press elsewhere closes it.
   await page.getByRole("button", { name: "More for Iris" }).click();
   await page.getByRole("button", { name: "More for Sodium" }).click();
@@ -162,6 +208,18 @@ test("the parts work with the mouse and with the keyboard alone", async () => {
   expect(await expanded()).toBe(true);
   await page.keyboard.press("Tab");
   expect(await keyboard(page)).toBe("Loader version");
+
+  // A technical value is in there, and can be copied. The clipboard is the one of the user who works
+  // on this computer meanwhile, so nothing is written to it.
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = (text) => {
+      (window as unknown as { chosen: string[] }).chosen.push(text);
+      return Promise.resolve();
+    };
+  });
+  await page.getByRole("button", { name: "Copy Folder" }).click();
+  await page.getByText("Copied. You can paste it now.").waitFor();
+  expect((await chosen()).at(-1)).toBe("C:\\Games\\instances\\fabric-performance");
 
   await app.finish();
 });

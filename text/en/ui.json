@@ -25,11 +25,14 @@
   "more-menu.title": "More",
   "more-menu.of": "More for {name}",
 
+  "copy.button": "Copy",
+  "copy.which": "Copy {name}",
+  "copy.done": "Copied. You can paste it now.",
+  "copy.failed": "It could not be copied. Try again.",
+
   "diagnostics.title": "When something goes wrong",
   "diagnostics.line": "Copy what a problem report needs: the version of MC Launcher, the version of your system and the latest errors. Your user name is taken out of folder names.",
   "diagnostics.copy": "Copy diagnostics",
-  "diagnostics.copied": "Copied. You can paste it now.",
-  "diagnostics.failed": "It could not be copied. Try again.",
 
   "tasks.title": "Tasks",
   "tasks.running-count": { "one": "{count} task running", "other": "{count} tasks running" },

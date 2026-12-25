@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
+import { Detail } from "../../src/parts/Detail";
 import { MoreMenu } from "../../src/parts/MoreMenu";
 import { MoreOptions } from "../../src/parts/MoreOptions";
 
@@ -59,6 +60,7 @@ function Sample() {
         <button type="button" className="button">
           Loader version
         </button>
+        <Detail name="Folder" value="C:\Games\instances\fabric-performance" />
       </MoreOptions>
     </div>
   );

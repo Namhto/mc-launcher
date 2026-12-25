@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { say } from "../text/say";
+import "./button.css";
 import { Icon } from "./Icon";
 import "./moreMenu.css";
 
@@ -28,10 +29,10 @@ interface Props {
   tab?: boolean;
 }
 
-/** Where the keyboard goes from entry `at` of `count`. */
+/** Where the keyboard goes from entry `at` of `count`, or from the button, for which `at` is -1. */
 const MOVES: Record<string, (at: number, count: number) => number> = {
   ArrowDown: (at, count) => (at + 1) % count,
-  ArrowUp: (at, count) => (at - 1 + count) % count,
+  ArrowUp: (at, count) => (at <= 0 ? count : at) - 1,
   Home: () => 0,
   End: (_, count) => count - 1,
 };
@@ -100,6 +101,8 @@ export function MoreMenu({ groups, danger = [], of, tab = false }: Props) {
   };
 
   const filled = [...groups, danger].filter((group) => group.length > 0);
+
+  if (filled.length === 0) return null;
 
   return (
     <div className="more-menu" onKeyDown={onKey}>

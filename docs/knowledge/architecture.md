@@ -235,6 +235,7 @@ The Windows installer is NSIS only and installs per user. On a computer without 
 | A file needed to go back is gone from Modrinth | The plan checks that every file is available before anything changes, and replaced files stay in the download cache until clean-up (E20-1, E18-2). |
 | The mod search reports the wrong mod | Mods are only tested together with what they need, the player confirms each round, and the original state is always put back (E20-3, E20-4). |
 | A data pack made for another version breaks a world | Worlds are backed up before a pack is added or removed, and the upgrade checks look up each pack for the target version (E23-3, E23-6). |
+| A web view of another system places a menu differently | The More menu relies on CSS anchor positioning and the top layer, which WebView2 has. The web views of macOS and Linux are checked with E25-3. |
 | A player does not find an option that sits one step deeper | A closed section says what it holds, one switch shows everything, and new players are watched on four common tasks (E2-1, E19-6, E19-7). |
 | Another launcher changes its folder layout | Import code is small, tested against recorded samples, and fails by listing what it could not read (E22-3). |
 | Synced or very long folder paths on Windows | The default data folder sits outside cloud-synced locations, and the move flow warns. |

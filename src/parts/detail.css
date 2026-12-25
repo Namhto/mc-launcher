@@ -1,0 +1,31 @@
+/* A technical value with its name before it, as the seed on the mockup "World details". */
+.detail,
+.detail-rest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.detail {
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-6);
+  min-height: var(--target);
+}
+
+.detail-rest {
+  justify-content: end;
+  gap: var(--space-2) var(--space-5);
+  min-width: 0;
+}
+
+.detail-name,
+.detail [role="status"] {
+  color: var(--muted);
+}
+
+.detail-value {
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--size-secondary);
+  overflow-wrap: anywhere;
+}
