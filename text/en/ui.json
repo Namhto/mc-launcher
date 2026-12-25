@@ -45,7 +45,7 @@
   "sign-in.done": "Signed in",
   "sign-in.done.line": "The sign-in lasts until you close MC Launcher.",
   "sign-in.signed-in.title": "Your account can sign in to Minecraft",
-  "sign-in.signed-in": "The check of your licence, your player name and your skin come with a later version of MC Launcher.",
+  "sign-in.signed-in": "A later version of MC Launcher will check your licence and show your player name and your skin.",
 
   "screen.instances": "Instances",
   "screen.instances.line": "Each instance keeps its own game version, mods, packs and worlds in its own folder.",

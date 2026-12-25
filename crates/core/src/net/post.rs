@@ -23,9 +23,16 @@ pub struct Reply {
     /// How long the service wants to be left alone, when it says so.
     pub wait: Option<Duration>,
     pub(crate) service: Option<&'static str>,
+    /// The address that was asked, as it may be in the log.
+    pub(crate) asked: String,
 }
 
 impl Reply {
+    /// Whether the service has too much to do, and wants to be left alone for a while.
+    pub fn asks_to_wait(&self) -> bool {
+        self.status == 429 || self.wait.is_some()
+    }
+
     /// The error for the player when the service is busy or has a problem of its own, whatever it was
     /// asked.
     pub fn trouble(&self) -> Option<Error> {
@@ -34,7 +41,10 @@ impl Reply {
             (500.., _) => words::server_problem(self.service),
             _ => return None,
         };
-        let detail = format!("status {}, wait {:?}", self.status, self.wait);
+        let detail = format!(
+            "status {}, wait {:?}: {}",
+            self.status, self.wait, self.asked
+        );
         Some(Error::new(ErrorCode::Network, message, detail))
     }
 }
@@ -72,7 +82,8 @@ async fn send(net: &Inner, url: &str, kind: &str, body: Vec<u8>) -> Result<Reply
         return Err(Error::new(
             ErrorCode::Network,
             words::busy_perhaps_for(Some(quiet), address.service),
-            format!("{}: not asked for {quiet:?} more", address.shown()),
+            // The address comes last: the log would take a word after `/token:` for a secret.
+            format!("not asked for {quiet:?} more: {}", address.shown()),
         ));
     }
     host.may_be_asked().await;
@@ -113,6 +124,7 @@ async fn send(net: &Inner, url: &str, kind: &str, body: Vec<u8>) -> Result<Reply
                     body,
                     wait,
                     service: address.service,
+                    asked: address.shown(),
                 });
             }
             Ok(Ok(Some(chunk))) if body.len() + chunk.len() > LONGEST_ANSWER => {
@@ -229,8 +241,12 @@ mod tests {
             let trouble = reply.trouble().unwrap();
             assert_eq!(trouble.code, ErrorCode::Network);
             assert_eq!(*trouble.message, *busy);
+            // The log can say who it was.
+            assert!(trouble.detail.ends_with("/token"), "{trouble:?}");
             // The next question is not sent, and nobody waits for two minutes.
-            assert_eq!(*refused_by(&net, &address).await.message, *busy);
+            let refused = refused_by(&net, &address).await;
+            assert_eq!(*refused.message, *busy);
+            assert!(refused.detail.starts_with("not asked for "), "{refused:?}");
             assert_eq!(server.requests().len(), 1);
         }
     }
@@ -301,6 +317,7 @@ mod tests {
                 body: Vec::new(),
                 wait: wait.map(Duration::from_secs),
                 service: Some("Xbox Live"),
+                asked: String::new(),
             };
             reply.trouble().map(|error| error.message.to_string())
         };

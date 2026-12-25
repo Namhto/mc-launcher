@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type FocusEventHandler, useState } from "react";
 import type { SignIn, Step } from "../core/bindings";
 import { Fold } from "../parts/Fold";
 import { Icon } from "../parts/Icon";
@@ -34,26 +34,42 @@ function standing(signIn: SignIn | undefined): { at: number; failed: boolean } |
   }
 }
 
+interface Props {
+  signIn: SignIn | undefined;
+  /** What a control that goes away with the sign-in tells the screen, for the keyboard. */
+  passing: { onFocus: FocusEventHandler; onBlur: FocusEventHandler };
+}
+
 /** The steps of the sign-in. They are listed when the player asks, and by themselves when one failed. */
-export function Steps({ signIn }: { signIn: SignIn | undefined }) {
+export function Steps({ signIn, passing }: Props) {
   const now = standing(signIn);
   const failed = now?.failed ?? false;
-  const [open, setOpen] = useState(failed);
+  // What the player wants to see, and whether they have closed the list of the failure on the screen.
+  const [asked, setAsked] = useState(false);
+  const [closed, setClosed] = useState(false);
   const [before, setBefore] = useState(failed);
   if (failed !== before) {
     setBefore(failed);
-    if (failed) setOpen(true);
+    setClosed(false);
   }
   if (!now) return null;
 
   const all = steps();
+  const open = failed ? !closed : asked;
+  const toggled = (to: boolean) => {
+    // The browser also tells when it was not the player.
+    if (to === open) return;
+    setAsked(to);
+    setClosed(!to);
+  };
   const values = { count: now.at + 1, total: all.length, name: all[now.at]!.name };
   return (
     <Fold
       title={say("sign-in.steps")}
       hint={failed ? say("sign-in.steps.failed", values) : say("sign-in.steps.now", values)}
       open={open}
-      onToggle={setOpen}
+      onToggle={toggled}
+      {...passing}
     >
       <ol className="steps">
         {all.map(({ name, line }, at) => {

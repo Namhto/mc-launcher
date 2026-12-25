@@ -781,6 +781,28 @@ fn without_a_code_the_sign_in_ends() {
     assert!(problem.message.contains("in your browser"), "{problem}");
 }
 
+/// The browser would end at the same service, so the player is not sent there.
+#[test]
+fn a_microsoft_too_busy_to_give_a_code_asks_the_player_to_wait() {
+    for (answer, words) in [
+        (Answer::status(429), "is busy"),
+        (
+            Answer::status(503).header("Retry-After", "120"),
+            "asks to wait 2 minutes",
+        ),
+    ] {
+        let mut trial = Trial::new();
+        trial.server.serve("/devicecode", [answer]);
+
+        trial.core.start_sign_in_with_code().unwrap();
+
+        assert_eq!(trial.next(), SignIn::GettingCode);
+        let problem = trial.problem();
+        assert!(problem.message.contains(words), "{problem}");
+        assert!(!problem.message.contains("browser"), "{problem}");
+    }
+}
+
 #[test]
 fn a_code_takes_the_place_of_a_browser_that_does_not_come_back() {
     let mut trial = Trial::new();

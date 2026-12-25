@@ -157,7 +157,7 @@ export function SignInScreen({ signIn, heading }: Props) {
             </div>
           )}
         </div>
-        <Steps signIn={signIn} />
+        <Steps signIn={signIn} passing={passing} />
         {!signedIn && (
           <p className="sign-in-safe">
             <Icon size={18}>

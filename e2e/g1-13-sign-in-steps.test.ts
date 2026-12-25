@@ -19,7 +19,7 @@ test.skipIf(!inject("testBuild"))("G1-13 A sign-in that fails says at which step
     [200, { access_token: "marked-access", refresh_token: "marked-refresh", expires_in: 3600 }],
   ];
   await page.getByRole("link", { name: "Account Not signed in" }).click();
-  
+
   // The player asks for the steps, with the keyboard.
   microsoft.answers.push(
     microsoftIsDone[0]!,

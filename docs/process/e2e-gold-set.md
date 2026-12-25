@@ -67,7 +67,7 @@ State of a scenario: **planned** (written here, not automated), **automated**, o
 
 | Id | Scenario | Passes when | Kind | State |
 |---|---|---|---|---|
-| G1-1 | First sign-in | After signing in with Microsoft in the system browser, the latest release is ready and Play is the only button to press. No token is in any file. | User | planned |
+| G1-1 | First sign-in | After signing in with Microsoft in the system browser, the latest release is ready and Play is the only button to press. "What is MC Launcher doing?" goes through its four steps on the way. No token is in any file. | User | planned |
 | G1-2 | Any release installs | For 26.4.1, 1.21.11, 1.20.1, 1.16.5 and 1.8.9: creating a vanilla instance fetches the game and the right Java, and every file matches its hash. | Live | planned |
 | G1-3 | The game starts | The demo launch of the newest release and of 1.8.9 reaches the game's first log lines, and the launcher shows the game running, then stopped. | Live | planned |
 | G1-4 | Two instances share nothing a player can change | A change to the options and a new world in one instance leave the other instance byte for byte the same. The shared game files are unchanged. | Core | planned |

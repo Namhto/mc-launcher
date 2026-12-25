@@ -109,6 +109,20 @@ test("the keyboard stays on the screen when the sign-in goes on", async () => {
   await now({ type: "signedIn" });
   expect(document.activeElement).toBe(button("Go to your instances"));
 
+  // On the steps, which go away with the sign-in: when it is done, and when the player stops it.
+  for (const [end, next] of [
+    [{ type: "signedIn" }, "Go to your instances"],
+    [
+      { type: "signedOut", problem: { code: "cancelled", message: "Cancelled." }, failed: null },
+      "Sign in with Microsoft",
+    ],
+  ] as const) {
+    await now({ type: "askingXbox" });
+    document.querySelector("summary")!.focus();
+    await now(end);
+    expect(document.activeElement).toBe(button(next));
+  }
+
   // Elsewhere it is left alone, and so is a keyboard that is nowhere.
   await now({ type: "inBrowser" });
   button("Cancel").focus();
@@ -252,6 +266,12 @@ test("a sign-in that began before the screen was there is shown", async () => {
 });
 
 const fold = () => screen.getByRole<HTMLDetailsElement>("group");
+/** A press on the line of the steps. The browser tells the page a moment later. */
+const pressFold = () =>
+  act(async () => {
+    fireEvent.click(fold().querySelector("summary")!);
+    await new Promise((told) => setTimeout(told));
+  });
 /** The steps as they are read, each with its line. */
 const listed = () => [...fold().querySelectorAll("li strong")].map((each) => each.textContent.trim());
 
@@ -264,7 +284,7 @@ test("the steps are listed when the player asks, and say how far the sign-in is"
   expect(fold().querySelector("summary")!.textContent.trim()).toBe(
     "What is MC Launcher doing? Step 1 of 4: Microsoft sign-in",
   );
-  fireEvent.click(fold().querySelector("summary")!);
+  await pressFold();
   expect(fold().open).toBe(true);
   expect(listed()).toEqual(["Microsoft sign-in · in progress", "Xbox Live", "Minecraft licence", "Profile and skin"]);
   for (const type of ["gettingCode", "finishing"] as const) {
@@ -306,14 +326,25 @@ test("the steps open by themselves when one fails, and can be closed again", asy
     "Minecraft licence",
     "Profile and skin",
   ]);
-  fireEvent.click(fold().querySelector("summary")!);
+  await pressFold();
   expect(fold().open).toBe(false);
 
   // The next one that fails is a new one.
   await now({ type: "inBrowser" });
+  expect(fold().open).toBe(false);
   await now({ type: "signedOut", problem: { code: "network", message: "No answer." }, failed: "licence" });
   expect(fold().open).toBe(true);
   screen.getByText("Step 3 of 4 did not work: Minecraft licence");
+
+  // The player did not ask for the list, so the next try begins without it.
+  await now({ type: "inBrowser" });
+  expect(fold().open).toBe(false);
+
+  // Whoever asked for it keeps it, also after a failure.
+  await pressFold();
+  await now({ type: "signedOut", problem: { code: "network", message: "No answer." }, failed: "microsoft" });
+  await now({ type: "inBrowser" });
+  expect(fold().open).toBe(true);
 });
 
 test("a sign-in that the player stopped lists no steps", async () => {
