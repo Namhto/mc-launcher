@@ -687,6 +687,7 @@ fn g0_6_no_secret_reaches_the_log() {
     };
     let mark = "m4rkedS3cret";
     let drawn = "Zk3vQ9xLw2Rt7BnY5cHs8JdF1gMp4KaXe6UoT0iWq3VbN7yCz2SrE9hGj5DlP8mA";
+    let in_base64 = "Zk3vQ9xLw2Rt7BnY5cHs/JdF1gMp4KaXe6UoT0iWq3Vb=";
     let mut printed = String::new();
     let mut take = |output: Output| {
         printed += &String::from_utf8_lossy(&output.stdout);
@@ -705,6 +706,9 @@ fn g0_6_no_secret_reaches_the_log() {
         format!("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.{mark}"),
         format!("M.C541_BAY.0.U.-{mark}*x!y$"),
         format!("the server sent {drawn}"),
+        format!(r#"{{"access_token":"abc\/{mark}\u002B{mark}"}}"#),
+        format!("the key is {in_base64}"),
+        format!(r#"access_token: Some("{mark}")"#),
         format!("one\n2026-01-01T00:00:00Z ERROR forged token: {mark}"),
         format!("{} cannot be read", home.join("saves").display()),
     ] {
@@ -737,8 +741,9 @@ fn g0_6_no_secret_reaches_the_log() {
         diagnostics.starts_with(&format!("MC Launcher {}\n", env!("CARGO_PKG_VERSION"))),
         "{diagnostics}"
     );
+    assert!(diagnostics.lines().nth(1).unwrap().starts_with("Windows ") || cfg!(not(windows)));
     // The errors are there, each on its line, without what was marked.
-    assert_eq!(diagnostics.matches("Z UI: ").count(), 11, "{diagnostics}");
+    assert_eq!(diagnostics.matches("Z UI: ").count(), 14, "{diagnostics}");
     assert!(
         diagnostics.contains("access_token=[removed]"),
         "{diagnostics}"
@@ -752,11 +757,11 @@ fn g0_6_no_secret_reaches_the_log() {
                 .lines()
                 .filter(|line| line.split(' ').nth(1) == Some("ERROR"))
                 .count()
-                == 14
+                == 17
     }));
     places.push(("the output".to_owned(), printed));
     for (place, content) in places {
-        for secret in [mark, drawn, "Zoë", "Müller", "zoem"] {
+        for secret in [mark, drawn, in_base64, "Zoë", "Müller", "zoem"] {
             assert!(
                 !content.contains(secret),
                 "{secret} is in {place}: {content}"

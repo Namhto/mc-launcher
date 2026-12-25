@@ -6,6 +6,7 @@
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
 use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
 
 use time::OffsetDateTime;
 
@@ -25,6 +26,8 @@ const LONGEST: usize = 8000;
 pub(crate) struct LogFile {
     folder: PathBuf,
     largest: u64,
+    /// Held while the files are used: two threads that found the file full would each move it up.
+    turn: Mutex<()>,
 }
 
 impl LogFile {
@@ -32,6 +35,7 @@ impl LogFile {
         Self {
             folder,
             largest: LARGEST,
+            turn: Mutex::new(()),
         }
     }
 
@@ -51,6 +55,7 @@ impl LogFile {
     }
 
     fn try_to_write(&self, line: &str) -> io::Result<()> {
+        let _turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
         let mut file = self.open()?;
         let written = file.metadata()?.len();
         if written > 0 && written + line.len() as u64 > self.largest {
@@ -73,16 +78,24 @@ impl LogFile {
         }
     }
 
-    /// Makes room for a new file. When another program holds a file, the full one goes on being
-    /// written, and the next line tries again.
+    /// Makes room for a new file. When another program holds the full one, it goes on being written,
+    /// the older ones stay where they are, and the next line tries again.
     fn begin_the_next(&self) {
-        for number in (0..KEPT).rev() {
+        let aside = self.folder.join("launcher.full.log");
+        if fs::rename(self.path(0), &aside).is_err() {
+            return;
+        }
+        for number in (1..KEPT).rev() {
             let _ = fs::rename(self.path(number), self.path(number + 1));
+        }
+        if fs::rename(&aside, self.path(1)).is_err() {
+            let _ = fs::rename(&aside, self.path(0));
         }
     }
 
     /// The last lines with an error, the newest last, without the word for their level.
     pub fn errors(&self, most: usize) -> io::Result<Vec<String>> {
+        let _turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
         let mut found: Vec<String> = Vec::new();
         for number in 0..=KEPT {
             let content = match fs::read(self.path(number)) {
@@ -173,6 +186,7 @@ mod tests {
         let log = LogFile {
             folder: folder.path().join("logs"),
             largest,
+            turn: Mutex::new(()),
         };
         (log, folder)
     }
@@ -270,6 +284,57 @@ mod tests {
         log.write(&error("two"));
 
         assert_eq!(texts(&log, 0), ["one", "two"]);
+    }
+
+    /// As a program does that shows the file while it grows.
+    #[cfg(windows)]
+    #[test]
+    fn a_full_file_that_another_program_holds_costs_no_older_one() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const READ_AND_WRITE_BUT_NOT_DELETE: u32 = 3;
+        let (log, _folder) = log(65);
+        for number in 1..=8 {
+            log.write(&error(&format!("n{number:02}")));
+        }
+        let held = File::options()
+            .read(true)
+            .share_mode(READ_AND_WRITE_BUT_NOT_DELETE)
+            .open(log.path(0))
+            .unwrap();
+
+        log.write(&error("n09"));
+        log.write(&error("n10"));
+
+        assert_eq!(texts(&log, 0), ["n07", "n08", "n09", "n10"]);
+        assert_eq!(texts(&log, 1), ["n05", "n06"]);
+        assert_eq!(texts(&log, 2), ["n03", "n04"]);
+        assert_eq!(texts(&log, 3), ["n01", "n02"]);
+
+        drop(held);
+        log.write(&error("n11"));
+
+        assert_eq!(texts(&log, 0), ["n11"]);
+        assert_eq!(texts(&log, 1), ["n07", "n08", "n09", "n10"]);
+        assert_eq!(texts(&log, 3), ["n03", "n04"]);
+    }
+
+    #[test]
+    fn many_threads_lose_no_line_when_a_file_is_full() {
+        // A line has 33 bytes, so all of them fit into the four files.
+        let (log, _folder) = log(33 * 210);
+        std::thread::scope(|scope| {
+            for thread in 0..8 {
+                let log = &log;
+                scope.spawn(move || {
+                    for number in 0..100 {
+                        log.write(&error(&format!("n{thread}-{number:02}")));
+                    }
+                });
+            }
+        });
+
+        let kept: Vec<usize> = (0..=KEPT).map(|number| texts(&log, number).len()).collect();
+        assert_eq!(kept.iter().sum::<usize>(), 800, "{kept:?}");
     }
 
     #[test]

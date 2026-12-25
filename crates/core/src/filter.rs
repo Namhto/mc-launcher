@@ -7,7 +7,7 @@
 use std::borrow::Cow;
 use std::path::{Component, Path};
 
-use regex::{Captures, Regex};
+use regex::{Captures, Regex, Replacer};
 
 /// What stands in place of a secret.
 const REMOVED: &str = "[removed]";
@@ -17,16 +17,16 @@ const USER: &str = "<user>";
 /// The shortest text of mixed letters and digits that is taken for a token.
 const SHORTEST_TOKEN: usize = 32;
 
-/// The value of a secret that is not in quotes. It does not begin with the `[` of `[removed]`, so a
-/// text that was filtered stays as it is when it is filtered again.
-const VALUE: &str = r#"[^\s"'\\&,;<>(){}\[\]]+"#;
+/// A `/` or another sign as JSON may write it. It belongs to the text around it.
+const ESCAPED: &str = r"\\/|\\u[0-9a-fA-F]{4}";
 /// The words that announce a secret, as the end of a name such as `refresh_token`.
-const SECRET_NAME: &str = r"[a-z0-9_-]*(?:token|secret|password|passwd|rpsticket|code_verifier|device_code|user_code|api_?key)";
-/// What stands between a name and its value: `=`, `:`, and quotes that may be escaped.
-const ASSIGNED: &str = r#"\\?["']?\s*[:=]\s*"#;
+const SECRET_NAME: &str = r"[a-z0-9_-]*(?:token|secret|password|passwd|rpsticket|code_verifier|device_code|user_code|api[_-]?key)";
+/// What stands between a name and its value: `=`, `:`, quotes that may be escaped, and what Rust and
+/// others put around a value, as in `token: Some("...")`.
+const ASSIGNED: &str = r#"\\?["']?\s*[:=]\s*(?:(?:Some)?[<({]\s*)?"#;
 
 pub(crate) struct Filter {
-    /// Each pattern with what takes the place of its matches.
+    /// Each pattern with what takes the place of its matches. The first group stays, if there is one.
     secrets: Vec<(Regex, String)>,
     /// A text without spaces that is long enough to hold a token.
     long_words: Regex,
@@ -42,51 +42,58 @@ impl Filter {
 
     fn new(home: Option<&Path>, accounts: &[String]) -> Self {
         let pattern = |text: String| Regex::new(&text).expect("the pattern is valid");
-        let kept = format!("${{1}}{REMOVED}");
+        // The value of a secret that is not in quotes. It does not begin with the `[` of `[removed]`,
+        // so a text that was filtered stays as it is when it is filtered again.
+        let value = format!(r#"(?:[^\s"'\\&,;<>(){{}}\[\]]|{ESCAPED})+"#);
+        let named = format!(r"(?i)\b((?:{SECRET_NAME}|authorization){ASSIGNED}");
+        let removed = REMOVED.to_owned();
         let secrets = [
             // A user name and a password in an address.
+            (r#"(://)[^\s/@"'\\]+@"#.to_owned(), format!("{REMOVED}@")),
+            // A value in quotes may hold spaces, the other quote, and its own when that is escaped.
+            // Quotes that are escaped themselves come from a JSON text inside another one.
+            (format!(r#"{named}")(?:[^"\\\r\n]|\\.)+"#), removed.clone()),
+            (format!(r"{named}')(?:[^'\\\r\n]|\\.)+"), removed.clone()),
             (
-                r#"(://)[^\s/@"'\\]+@"#.to_owned(),
-                format!("${{1}}{REMOVED}@"),
+                format!(r#"{named}\\["'])(?:[^"'\\\r\n]|{ESCAPED}|\\\\.)+"#),
+                removed.clone(),
             ),
             // How the Xbox and the Minecraft services take a token.
             (
                 r#"(?i)\b(XBL3\.0\s+x=)[^\s"'\\,\[][^\s"'\\,]*"#.to_owned(),
-                kept.clone(),
+                removed.clone(),
             ),
+            // One word, or a scheme and a word, so that what the launcher says after it stays.
             (
-                format!(r#"(?i)\b(authorization{ASSIGNED}\\?["']?)[^\s"'\\\[][^"'\\\r\n]*"#),
-                kept.clone(),
+                format!(
+                    r#"(?i)\b(authorization{ASSIGNED})(?:[\w.-]+[ \t]+)?(?:[^\s"'\\,]|{ESCAPED})+"#
+                ),
+                removed.clone(),
             ),
-            (format!(r"(?i)\b(bearer\s+){VALUE}"), kept.clone()),
-            // A value in quotes may hold spaces.
+            (format!(r"(?i)\b(bearer\s+){value}"), removed.clone()),
             (
-                format!(r#"(?i)\b({SECRET_NAME}{ASSIGNED}\\?["'])[^\s"'\\\[][^"'\\\r\n]*"#),
-                kept.clone(),
-            ),
-            (
-                format!(r#"(?i)\b({SECRET_NAME}{ASSIGNED}\\?["']?){VALUE}"#),
-                kept.clone(),
+                format!(r"(?i)\b({SECRET_NAME}{ASSIGNED}){value}"),
+                removed.clone(),
             ),
             // An argument of a program, as `--accessToken` of the game, in a line or in a list.
             (
-                format!(r#"(?i)((?:^|[\s"',\[])--?{SECRET_NAME}\\?["']?,?\s+\\?["']?){VALUE}"#),
-                kept.clone(),
+                format!(r#"(?i)((?:^|[\s"',\[])--?{SECRET_NAME}\\?["']?,?\s+\\?["']?){value}"#),
+                removed.clone(),
             ),
             // What a server may send back in an address.
             (
-                format!(r"(?i)([?&](?:code|state|key|sig|signature)=){VALUE}"),
-                kept,
+                format!(r"(?i)([?&](?:code|state|key|sig|signature)=){value}"),
+                removed.clone(),
             ),
             // Three parts in base64, the first of which begins with `{"`.
             (
                 r"\beyJ[A-Za-z0-9_-]{5,}(?:\.[A-Za-z0-9_-]*)*".to_owned(),
-                REMOVED.to_owned(),
+                removed.clone(),
             ),
             // The codes and refresh tokens of a personal Microsoft account.
             (
-                r#"\bM\.[A-Z]\w*_\w+\.[^\s"'\\&,;]+"#.to_owned(),
-                REMOVED.to_owned(),
+                format!(r#"\bM\.[A-Z]\w*_\w+\.(?:[^\s"'\\&,;]|{ESCAPED})+"#),
+                removed,
             ),
         ];
         Self {
@@ -97,35 +104,51 @@ impl Filter {
             long_words: pattern(format!(r"[A-Za-z0-9+/_=~!*$.%-]{{{SHORTEST_TOKEN},}}")),
             paths: path_patterns(home, accounts)
                 .into_iter()
-                .map(|(text, by)| (pattern(text), by.to_owned()))
+                .map(|(text, by)| (pattern(text), by))
                 .collect(),
         }
     }
 
     /// The text without what must not leave the core.
     pub fn clean(&self, text: &str) -> String {
-        let mut text = replace(text.to_owned(), &self.secrets);
-        if let Cow::Owned(changed) = self.long_words.replace_all(&text, without_token) {
-            text = changed;
+        let mut text = text.to_owned();
+        for (pattern, by) in &self.secrets {
+            replace(&mut text, pattern, |found: &Captures| {
+                without_value(found, by)
+            });
         }
-        replace(text, &self.paths)
+        replace(&mut text, &self.long_words, without_token);
+        for (pattern, by) in &self.paths {
+            replace(&mut text, pattern, by.as_str());
+        }
+        text
     }
 }
 
-fn replace(mut text: String, patterns: &[(Regex, String)]) -> String {
-    for (pattern, by) in patterns {
-        if let Cow::Owned(changed) = pattern.replace_all(&text, by) {
-            text = changed;
-        }
+fn replace(text: &mut String, pattern: &Regex, by: impl Replacer) {
+    if let Cow::Owned(changed) = pattern.replace_all(text, by) {
+        *text = changed;
     }
-    text
+}
+
+fn without_value(found: &Captures, by: &str) -> String {
+    let kept = found.get(1).map_or("", |name| name.as_str());
+    let value = &found[0][kept.len()..];
+    // What a server answered to an address that ends in `token`: `.../oauth2/v2.0/token: 400`.
+    let is_status =
+        kept == "token: " && value.len() == 3 && value.bytes().all(|sign| sign.is_ascii_digit());
+    // In `Some("...")` what stands in the quotes is the value, and it is gone already.
+    if is_status || value == "Some" {
+        return found[0].to_owned();
+    }
+    format!("{kept}{by}")
 }
 
 /// A long text without spaces, unless it holds a token. Of an address the server stays. The rest goes
 /// as a whole, because base64 can hold the signs that separate the parts of a path.
 fn without_token(found: &Captures) -> String {
     let word = &found[0];
-    if !word.split(['/', '.']).any(is_random) {
+    if !word.split(['/', '.']).any(is_random) && !is_random_across_slashes(word) {
         return word.to_owned();
     }
     let server = word
@@ -142,25 +165,42 @@ fn without_token(found: &Captures) -> String {
 /// words, neighbours are mostly of one kind; in a token they change more often than not. A hash
 /// written in digits and letters of one case is no token: the log needs it.
 fn is_random(text: &str) -> bool {
-    let kinds: Vec<u8> = text
-        .bytes()
+    let kinds = kinds(text);
+    text.len() >= SHORTEST_TOKEN
+        && kinds.contains(&0)
+        && kinds.contains(&1)
+        && changes(&kinds) * 100 >= kinds.len() * 42
+}
+
+/// Whether a text is a token in base64 with a `/` in it, and no path: a path has a part that is a
+/// word of one kind of letters.
+fn is_random_across_slashes(text: &str) -> bool {
+    is_random(text)
+        && text
+            .split('/')
+            .map(kinds)
+            .all(|part| part.len() < 4 || changes(&part) > 0)
+}
+
+/// Small letter, large letter or digit, for each sign that is one of them.
+fn kinds(text: &str) -> Vec<u8> {
+    text.bytes()
         .filter_map(|sign| match sign {
             b'a'..=b'z' => Some(0),
             b'A'..=b'Z' => Some(1),
             b'0'..=b'9' => Some(2),
             _ => None,
         })
-        .collect();
-    let changes = kinds.windows(2).filter(|pair| pair[0] != pair[1]).count();
-    kinds.len() >= SHORTEST_TOKEN
-        && kinds.contains(&0)
-        && kinds.contains(&1)
-        && changes * 100 >= kinds.len() * 42
+        .collect()
+}
+
+fn changes(kinds: &[u8]) -> usize {
+    kinds.windows(2).filter(|pair| pair[0] != pair[1]).count()
 }
 
 /// How the home folder and the name of the user can be written in a path, each with what takes its
 /// place.
-fn path_patterns(home: Option<&Path>, accounts: &[String]) -> Vec<(String, &'static str)> {
+fn path_patterns(home: Option<&Path>, accounts: &[String]) -> Vec<(String, String)> {
     const SLASH: &str = r"[\\/]+";
     let mut patterns = Vec::new();
     let mut names: Vec<String> = accounts.to_vec();
@@ -182,19 +222,25 @@ fn path_patterns(home: Option<&Path>, accounts: &[String]) -> Vec<(String, &'sta
                 .iter()
                 .map(|name| format!("{SLASH}{}", spellings(name)))
                 .collect();
-            patterns.push((format!(r"(?i){start}{path}\b{{end-half}}"), "~"));
+            // Only as a whole: `anna-old` and `anna.PC` are other folders. A full stop can end a sentence.
+            patterns.push((
+                format!(r"(?i){start}{path}(\.*(?:$|[^\w.%-]))"),
+                "~${1}".to_owned(),
+            ));
         }
         names.extend(folders.pop());
     }
-    // The folder of any user, also of one whose name is written in the short form of Windows.
+    // The folder of any user, also of one whose name is written in the short form of Windows. A name
+    // with a space is taken up to the next slash, but no further than Windows lets a name go.
     patterns.push((
-        r#"(?i)(\b[a-z]:[\\/]+(?:users|documents and settings)[\\/]+)(?:[^\\/"'<>|:*?\r\n]+([\\/])|[^\s\\/"'<>|:*?]+)"#
-            .to_owned(),
-        "${1}<user>${2}",
+        format!(
+            r#"(?i)(\b[a-z]:[\\/]+(?:users|documents and settings)[\\/]+)(?:(?:[^\\/"'<>|:*?\r\n]|{ESCAPED}){{1,20}}([\\/])|(?:[^\s\\/"'<>|:*?]|{ESCAPED})+)"#
+        ),
+        format!("${{1}}{USER}${{2}}"),
     ));
     patterns.push((
         r#"((?:^|[^\w.-])/(?:home|Users)/)[^\s/"'<>|:*?]+"#.to_owned(),
-        "${1}<user>",
+        format!("${{1}}{USER}"),
     ));
     // The name as a folder somewhere else.
     names.retain(|name| !name.trim().is_empty());
@@ -202,18 +248,13 @@ fn path_patterns(home: Option<&Path>, accounts: &[String]) -> Vec<(String, &'sta
         let names: Vec<String> = names.iter().map(|name| spellings(name)).collect();
         patterns.push((
             format!(r"(?i)([\\/])(?:{})\b{{end-half}}", names.join("|")),
-            "${1}<user>",
+            format!("${{1}}{USER}"),
         ));
     }
-    debug_assert!(
-        patterns
-            .iter()
-            .all(|(_, by)| *by == "~" || by.contains(USER))
-    );
     patterns
 }
 
-/// A name as it is, and as it is written in an address.
+/// A name as it is, as it is written in an address, and as JSON may write it.
 fn spellings(name: &str) -> String {
     let in_address: String = name
         .bytes()
@@ -224,7 +265,19 @@ fn spellings(name: &str) -> String {
             _ => format!("%{byte:02X}"),
         })
         .collect();
-    format!("(?:{}|{})", regex::escape(name), regex::escape(&in_address))
+    let in_json: String = name
+        .chars()
+        .map(|sign| match sign {
+            ' '..='~' => sign.to_string(),
+            _ => sign
+                .encode_utf16(&mut [0; 2])
+                .iter()
+                .map(|unit| format!("\\u{unit:04x}"))
+                .collect(),
+        })
+        .collect();
+    let spellings = [name, &in_address, &in_json].map(regex::escape);
+    format!("(?:{})", spellings.join("|"))
 }
 
 #[cfg(test)]
@@ -270,6 +323,29 @@ mod tests {
                 r#"password = "[removed]" (typed)"#,
             ),
             ("client_secret='a b'", "client_secret='[removed]'"),
+            (
+                r#"{"password":" it's \"a\" secret","x":1}"#,
+                r#"{"password":"[removed]","x":1}"#,
+            ),
+            // As some servers write JSON.
+            (
+                r#"{"access_token":"abc\/def\u002Bghi","x":1}"#,
+                r#"{"access_token":"[removed]","x":1}"#,
+            ),
+            (
+                r#"{\"Token\":\"abc\/def\u002Bghi\",\"x\":1}"#,
+                r#"{\"Token\":\"[removed]\",\"x\":1}"#,
+            ),
+            (r"token=abc\/def next", "token=[removed] next"),
+            ("password: 123", "password: [removed]"),
+            (
+                r#"token: Some("a b"), next"#,
+                r#"token: Some("[removed]"), next"#,
+            ),
+            (
+                "token=<abc> and x-api-key: {abc}",
+                "token=<[removed]> and x-api-key: {[removed]}",
+            ),
             ("RpsTicket: d=abc", "RpsTicket: [removed]"),
             (
                 "--accessToken abc --version 1",
@@ -281,6 +357,15 @@ mod tests {
             ),
             ("--session token:abc:def", "--session token:[removed]"),
             ("Authorization: Basic YTpi", "Authorization: [removed]"),
+            (
+                r#"{"Authorization": "Basic a b"}"#,
+                r#"{"Authorization": "[removed]"}"#,
+            ),
+            // What the launcher says after an address stays.
+            (
+                "https://example.org/Authorization=x failed: the SHA-1 is da39",
+                "https://example.org/Authorization=[removed] the SHA-1 is da39",
+            ),
             ("Authorization: XBL3.0 x=12;abc", "Authorization: [removed]"),
             (
                 "sent XBL3.0 x=12;abc to it",
@@ -310,6 +395,11 @@ mod tests {
                 format!("got EwB{DRAWN}/a+b/{DRAWN}== then"),
                 "got [removed] then".to_owned(),
             ),
+            // 32 bytes in base64.
+            (
+                "got Zk3vQ9xLw2Rt7BnY5cHs/JdF1gMp4KaXe6UoT0iWq3Vb= then".to_owned(),
+                "got [removed] then".to_owned(),
+            ),
             (
                 format!("https://example.org/files/{DRAWN}/a.jar"),
                 "https://example.org/[removed]".to_owned(),
@@ -326,7 +416,7 @@ mod tests {
     #[test]
     fn a_line_break_does_not_end_the_search() {
         assert_eq!(
-            clean("one\ntoken: abc\r\nAuthorization: Basic x y\nlast"),
+            clean("one\ntoken: abc\r\nAuthorization: Basic x\nlast"),
             "one\ntoken: [removed]\r\nAuthorization: [removed]\nlast"
         );
     }
@@ -347,6 +437,7 @@ mod tests {
             "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
             "SyntaxError: Unexpected token '<', \"<!doctype \"... is not valid JSON",
             "the refresh-token is gone",
+            "POST https://login.microsoftonline.com/consumers/oauth2/v2.0/token: 400 Bad Request",
             "Try 2 of 5 in 1.4 s, exit code: 1",
             "Task \"Fetch of a.jar\": NewerFile: Update MC Launcher. (schema 3, known is 2)",
         ] {
@@ -363,6 +454,11 @@ mod tests {
             (r#""C:\\Users\\Zoë Müller\\data""#, r#""~\\data""#),
             ("C:/Users/Zoë Müller/data", "~/data"),
             (r"\\?\C:\Users\Zoë Müller\data", r"\\?\~\data"),
+            (r"C:\\Users\\Zo\u00eb M\u00FCller\\data", r"~\\data"),
+            (r"in C:\Users\Zoë Müller.", "in ~."),
+            // Other folders, whose names only begin like it.
+            (r"C:\Users\Zoë Müller-old\a", r"C:\Users\<user>\a"),
+            (r"C:\Users\Zoë Müller.PC\a", r"C:\Users\<user>\a"),
             (
                 "file:///C:/Users/Zo%C3%AB%20M%C3%BCller/data",
                 "file:///~/data",
@@ -379,7 +475,11 @@ mod tests {
             (r"C:\Users\Anna Lee\a.txt", r"C:\Users\<user>\a.txt"),
             (r"D:\Users\ZOMLLE~1\a.txt", r"D:\Users\<user>\a.txt"),
             (r"at C:\Users\anna and on", r"at C:\Users\<user> and on"),
-            (r"C:\Users\Zoë Müller-old\a", r"C:\Users\<user>\a"),
+            (
+                r"C:\Users\anna was moved away, see shared/libraries/a.jar",
+                r"C:\Users\<user> was moved away, see shared/libraries/a.jar",
+            ),
+            (r"C:\\Users\\Ren\u00e9 L\\a", r"C:\\Users\\<user>\\a"),
             ("open /home/anna/a.txt", "open /home/<user>/a.txt"),
             ("/Users/anna/a.txt", "/Users/<user>/a.txt"),
             // The own name, somewhere else.
@@ -387,9 +487,7 @@ mod tests {
             (r"D:\Zoë Müller\data", r"D:\<user>\data"),
             ("/c/games/ZOEM/data", "/c/games/<user>/data"),
         ] {
-            // The known home folder is only replaced as a whole.
-            let cleaned = clean(text).replace(r"~-old\a", r"C:\Users\<user>\a");
-            assert_eq!(cleaned, expected);
+            assert_eq!(clean(text), expected);
         }
         for text in [
             r"D:\zoemania\data",

@@ -45,6 +45,21 @@ test("a copy that fails is said, and the next one can work", async () => {
   await expect.poll(said).toBe("Copied. You can paste it now.");
 });
 
+test("a second press while the first is not done does nothing", async () => {
+  mockIPC(() => "text");
+  const write = clipboard(() => Promise.resolve());
+  render(<Diagnostics />);
+
+  press();
+  press();
+
+  await expect.poll(said).toBe("Copied. You can paste it now.");
+  expect(write).toHaveBeenCalledTimes(1);
+
+  press();
+  await expect.poll(() => write.mock.calls.length).toBe(2);
+});
+
 test("a core that does not answer is a copy that fails", async () => {
   mockIPC(() => {
     throw new Error("gone");

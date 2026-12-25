@@ -36,7 +36,8 @@ export function App() {
         {/* Stands in for what the stories of each screen build. */}
         <p className="not-here-yet">
           <Icon size={26}>{drawing}</Icon>
-          This screen comes with a later version of MC Launcher.
+          {open === "settings" ? "The rest of this screen" : "This screen"} comes with a later
+          version of MC Launcher.
         </p>
         {open === "settings" && <Diagnostics />}
       </main>

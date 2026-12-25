@@ -63,6 +63,10 @@ const REPORTS_PER_MINUTE: u32 = 20;
 /// deleted at any time.
 const UNFINISHED_DOWNLOADS: &str = "cache/downloads";
 
+/// How much of a report is read, in characters. It is filtered before it is cut to its length, so that
+/// no secret is cut in two and passes.
+const LARGEST_REPORT: usize = 100_000;
+
 /// How many errors the diagnostics show, and how many characters of each.
 const ERRORS_SHOWN: usize = 20;
 const LONGEST_ERROR_SHOWN: usize = 1000;
@@ -72,7 +76,7 @@ const LONGEST_ERROR_SHOWN: usize = 1000;
 pub(crate) struct Outlet {
     listener: Box<dyn Fn(Event) + Send + Sync>,
     filter: Filter,
-    log: Option<LogFile>,
+    file: Option<LogFile>,
 }
 
 impl Outlet {
@@ -80,14 +84,14 @@ impl Outlet {
         Self {
             listener: Box::new(listener),
             filter: Filter::of_this_user(),
-            log: None,
+            file: None,
         }
     }
 
     /// The same outlet, which also writes each log line into a file.
-    fn with_log(self, log: LogFile) -> Self {
+    fn with_file(self, file: LogFile) -> Self {
         Self {
-            log: Some(log),
+            file: Some(file),
             ..self
         }
     }
@@ -100,8 +104,8 @@ impl Outlet {
                     level: line.level,
                     text: self.clean(&line.text),
                 };
-                if let Some(log) = &self.log {
-                    log.write(&line);
+                if let Some(file) = &self.file {
+                    file.write(&line);
                 }
                 Event::Log(line)
             }
@@ -162,13 +166,13 @@ impl Core {
         events: impl Fn(Event) + Send + Sync + 'static,
     ) -> Self {
         let system = os_info::get().to_string();
-        let log = || LogFile::in_folder(data.root().join(log::FOLDER));
+        let file = LogFile::in_folder(data.root().join(log::FOLDER));
         // Only in the file: it is no news for a screen.
-        log().write(&LogLine {
+        file.write(&LogLine {
             level: LogLevel::Info,
             text: format!("{} started on {system}", title()),
         });
-        let out = Arc::new(Outlet::to(events).with_log(log()));
+        let out = Arc::new(Outlet::to(events).with_file(file));
         Self {
             data,
             system,
@@ -226,19 +230,25 @@ impl Core {
     /// What a report of a problem needs: the version of the launcher, the system, and the last errors
     /// of the launcher log, also those of earlier runs.
     pub fn diagnostics(&self) -> String {
-        let errors = match self.out.log.as_ref().map(|log| log.errors(ERRORS_SHOWN)) {
-            None => "There is no launcher log.".to_owned(),
-            Some(Err(error)) => format!("The launcher log cannot be read: {error}"),
-            Some(Ok(errors)) if errors.is_empty() => {
+        let errors = match &self.out.file {
+            Some(file) => file.errors(ERRORS_SHOWN),
+            None => Ok(Vec::new()),
+        };
+        let errors = match errors {
+            Err(error) => format!("The launcher log cannot be read: {error}"),
+            Ok(errors) if errors.is_empty() => {
                 "There are no errors in the launcher log.".to_owned()
             }
-            Some(Ok(errors)) => {
+            Ok(errors) => {
+                // The file was written through the filter. It is filtered again because the file of an
+                // earlier version, or a changed one, may hold more.
                 let errors: Vec<String> = errors
                     .iter()
+                    .map(|error| self.out.clean(error))
                     .map(
                         |error| match error.char_indices().nth(LONGEST_ERROR_SHOWN) {
                             Some((end, _)) => format!("{}...", &error[..end]),
-                            None => error.clone(),
+                            None => error,
                         },
                     )
                     .collect();
@@ -248,10 +258,7 @@ impl Core {
                 )
             }
         };
-        // The file was written through the filter. It is filtered again because the file of an
-        // earlier version, or a changed one, may hold more.
-        self.out
-            .clean(&format!("{}\n{}\n\n{errors}\n", title(), self.system))
+        format!("{}\n{}\n\n{errors}\n", title(), self.system)
     }
 
     /// Takes a script error of the UI into the launcher log, which the UI cannot write itself.
@@ -283,7 +290,8 @@ impl Core {
                 "the UI reported a problem without a text",
             ));
         }
-        let text: String = text.chars().take(LONGEST_REPORT).collect();
+        let text: String = text.chars().take(LARGEST_REPORT).collect();
+        let text: String = self.out.clean(&text).chars().take(LONGEST_REPORT).collect();
         self.log(LogLevel::Error, format!("UI: {text}"));
         Ok(())
     }
@@ -495,6 +503,28 @@ mod tests {
         let last = after.last().unwrap();
         assert!(last.ends_with("é..."), "{last}");
         assert_eq!(last.chars().count(), LONGEST_ERROR_SHOWN + 3);
+    }
+
+    #[test]
+    fn no_secret_is_cut_in_two_and_passes() {
+        const DRAWN: &str = "Zk3vQ9xLw2Rt7BnY5cHs8JdF1gMp4KaXe6UoT0iWq3VbN7yCz2SrE9hGj5DlP8mA";
+        let (core, events) = core();
+
+        let before = "x ".repeat(LONGEST_REPORT / 2 - 10);
+        core.report_problem(&format!("{before}{DRAWN}")).unwrap();
+
+        let Ok(Event::Log(line)) = events.try_recv() else {
+            panic!("the report is logged");
+        };
+        assert!(line.text.ends_with("x [removed]"), "{}", line.text);
+
+        let before = "x ".repeat(LONGEST_ERROR_SHOWN / 2 - 20);
+        let line = format!("2026-01-01T00:00:00Z ERROR {before}{DRAWN}\n");
+        std::fs::write(core.data().root().join("logs/launcher.log"), line).unwrap();
+
+        let shown = core.diagnostics();
+
+        assert!(shown.ends_with("x [removed]\n"), "{shown}");
     }
 
     #[test]

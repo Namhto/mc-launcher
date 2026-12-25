@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { commands } from "../core/bindings";
 import { Button } from "../parts/Button";
 import "./diagnostics.css";
@@ -13,8 +13,11 @@ const SAID: Record<Outcome, string> = {
 /** Puts on the clipboard what a report of a problem needs. The core says what that is. */
 export function Diagnostics() {
   const [outcome, setOutcome] = useState<Outcome>();
+  const copying = useRef(false);
 
   const copy = async () => {
+    if (copying.current) return;
+    copying.current = true;
     // A screen reader says a line again only when it was gone in between.
     setOutcome(undefined);
     try {
@@ -23,6 +26,7 @@ export function Diagnostics() {
     } catch {
       setOutcome("failed");
     }
+    copying.current = false;
   };
 
   return (

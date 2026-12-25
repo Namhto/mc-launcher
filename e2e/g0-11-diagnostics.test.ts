@@ -1,7 +1,7 @@
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
 
-test("Copy diagnostics on the Settings screen gives the clipboard the text of the core", async () => {
+test("G0-11 Copy diagnostics on the Settings screen gives the clipboard the text of the core", async () => {
   const app = await startApp(inject("executable"));
   // The clipboard is the one of the user who works on this computer meanwhile, so nothing is written
   // to it. That the page may write to it is asked without doing it.
