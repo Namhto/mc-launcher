@@ -6,18 +6,21 @@
 //! event and then one for the answer. The exit code is 0 for a result, 1 for an error of the core
 //! and 2 for a wrong call.
 
-use std::path::Path;
+use std::path::{Component, Path};
 use std::process::ExitCode;
 
 use mc_launcher_core::Core;
-use mc_launcher_core::error::Result;
+use mc_launcher_core::error::{Error, ErrorCode, Result};
+use mc_launcher_core::net::{CancellationToken, Download, Expected, Transfer};
 use mc_launcher_core::store::{self, DataFolder, Document};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 const USAGE: &str = "usage: mc-launcher-cli info
        mc-launcher-cli <data folder> report <text>
-       mc-launcher-cli <data folder> rewrite    writes trial.json over and over until it is killed";
+       mc-launcher-cli <data folder> rewrite    writes trial.json over and over until it is killed
+       mc-launcher-cli <data folder> fetch <address> <size> <sha1> <file>
+                                                downloads a file to a place inside the data folder";
 
 fn main() -> ExitCode {
     // `args_os`, because `args` panics on an argument that is not valid Unicode.
@@ -36,6 +39,14 @@ fn main() -> ExitCode {
         Some([folder, "rewrite"]) => with_core(folder, |core| -> Result<()> {
             rewrite(&core.data().root().join("trial.json"))
         }),
+        Some([folder, "fetch", address, size, sha1, file]) => {
+            let Ok(size) = size.parse() else {
+                return wrong_call();
+            };
+            with_core(folder, |core| {
+                core.answer("fetch", fetch(core, address, size, sha1, file))
+            })
+        }
         _ => wrong_call(),
     }
 }
@@ -89,4 +100,30 @@ fn rewrite(path: &Path) -> Result<()> {
         store::write(path, &Trial { round, rounds })?;
     }
     Ok(())
+}
+
+/// Downloads one file the way the launcher downloads all of them: checked against its size and
+/// its hash, and moved to its place only when both fit.
+fn fetch(core: &Core, address: &str, size: u64, sha1: &str, file: &str) -> Result<()> {
+    let inside = Path::new(file)
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)));
+    if file.is_empty() || !inside {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "The file has to be inside the data folder.",
+            format!("{file:?} is not a path below the data folder"),
+        ));
+    }
+    let download = Download {
+        url: address.to_owned(),
+        target: core.data().root().join(file),
+        expected: Expected::sha1(size, sha1)?,
+    };
+    let net = core.net()?;
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("the runtime starts")
+        .block_on(net.download(&download, &Transfer::new(), &CancellationToken::new()))
 }

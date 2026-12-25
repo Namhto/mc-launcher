@@ -83,7 +83,18 @@ export type ErrorCode =
 /**  A file is there, but its content makes no sense. */
 "damagedFile" | 
 /**  A file was written by a newer version of the launcher. */
-"newerFile";
+"newerFile" | 
+/**  A server could not be reached, kept failing, or asks to wait. Trying again later can help. */
+"network" | 
+/**
+ *  A server answered that it will not give the file, for example because it is gone. Trying
+ *  again does not help.
+ */
+"unavailable" | 
+/**  What a server sent is not the file its service described, so it was not kept. */
+"wrongContent" | 
+/**  Whoever asked for the work stopped it. */
+"cancelled";
 
 /**  One message from the core. On its way to the UI it is `{ "type": "progress", "data": { ... } }`. */
 export type Event = 

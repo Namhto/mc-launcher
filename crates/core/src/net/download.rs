@@ -173,10 +173,6 @@ impl Job<'_> {
         let settings = &net.settings;
         let host = Arc::clone(&self.host);
         let size = self.file.expected.size();
-        tokio::fs::create_dir_all(&net.partials)
-            .await
-            .map_err(|error| self.not_saved(&net.partials, error))?;
-
         let mut failures = 0;
         loop {
             let have = self.have().await?;
@@ -319,16 +315,21 @@ impl Job<'_> {
             }
         };
 
-        let mut options = tokio::fs::OpenOptions::new();
-        if from == 0 {
-            options.write(true).create(true).truncate(true);
-        } else {
-            options.append(true);
-        }
-        let mut file = options
-            .open(&self.partial)
-            .await
-            .map_err(|error| self.not_saved(&self.partial, error))?;
+        let partial = self.partial.clone();
+        let opened = tokio::task::spawn_blocking(move || {
+            let mut options = File::options();
+            if from == 0 {
+                options.write(true).create(true).truncate(true);
+            } else {
+                options.append(true);
+            }
+            create_folder_of(&partial)?;
+            patiently(|| options.open(&partial))
+        })
+        .await
+        .expect("opening a file does not panic");
+        let file = opened.map_err(|error| self.not_saved(&self.partial, error))?;
+        let mut file = tokio::fs::File::from_std(file);
         self.one_answer = from == 0;
         self.count(from);
 
@@ -411,12 +412,15 @@ impl Job<'_> {
         let placed = tokio::task::spawn_blocking(move || -> io::Result<Option<String>> {
             // Opened for writing as well, because Windows only flushes a file for a writer. An
             // empty file is complete before a byte has come, so there may be no file yet.
-            let mut file = File::options()
-                .read(true)
-                .write(true)
-                .create(true)
-                .truncate(false)
-                .open(&partial)?;
+            create_folder_of(&partial)?;
+            let mut file = patiently(|| {
+                File::options()
+                    .read(true)
+                    .write(true)
+                    .create(true)
+                    .truncate(false)
+                    .open(&partial)
+            })?;
             if let Some(different) = expected.differs(&mut file)? {
                 return Ok(Some(different));
             }
@@ -424,9 +428,7 @@ impl Job<'_> {
             // nothing in it.
             file.sync_all()?;
             drop(file);
-            if let Some(folder) = target.parent() {
-                fs::create_dir_all(folder)?;
-            }
+            create_folder_of(&target)?;
             patiently(|| fs::rename(&partial, &target))?;
             Ok(None)
         })
@@ -537,6 +539,15 @@ impl Job<'_> {
             "MC Launcher could not save a file it downloaded. Check that the disk is not full.",
             format!("{}: {}: {error}", self.address.shown(), path.display()),
         ))
+    }
+}
+
+/// Creates the folder a file is in. The folder of the unfinished files is in the cache, which may
+/// be emptied at any time, so it is made again whenever a file is opened there.
+fn create_folder_of(file: &std::path::Path) -> io::Result<()> {
+    match file.parent() {
+        Some(folder) => fs::create_dir_all(folder),
+        None => Ok(()),
     }
 }
 

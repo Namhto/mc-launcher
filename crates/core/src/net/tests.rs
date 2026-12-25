@@ -1307,3 +1307,29 @@ async fn a_target_that_cannot_be_written_is_a_problem_of_the_disk_and_the_file_s
     assert_eq!(error.code, ErrorCode::Storage);
     assert_eq!(fs::read(bench.partial(&file)).unwrap(), content);
 }
+
+#[tokio::test]
+async fn the_folder_of_the_unfinished_files_may_be_deleted_between_downloads() {
+    let server = Server::start();
+    let bench = Bench::new(quick());
+    let (first, second) = (some_bytes(5_000, 1), some_bytes(5_000, 2));
+    server.serve("/first", [Answer::file(first.clone())]);
+    server.serve("/second", [Answer::file(second.clone())]);
+
+    bench
+        .download(&bench.file(&server, "/first", &first))
+        .await
+        .unwrap();
+    fs::remove_dir_all(bench.folder.path().join("partials")).unwrap();
+    bench
+        .download(&bench.file(&server, "/second", &second))
+        .await
+        .unwrap();
+    fs::remove_dir_all(bench.folder.path().join("partials")).unwrap();
+    bench
+        .download(&bench.file(&server, "/empty", b""))
+        .await
+        .unwrap();
+
+    assert_eq!(names_in(&bench.target("")), ["empty", "first", "second"]);
+}

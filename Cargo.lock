@@ -1791,9 +1791,12 @@ name = "mc-launcher-cli"
 version = "0.1.0"
 dependencies = [
  "mc-launcher-core",
+ "mc-launcher-test-server",
  "serde",
  "serde_json",
+ "sha1",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]

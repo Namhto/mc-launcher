@@ -7,7 +7,9 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+use mc_launcher_test_server::{Answer, Server};
 use serde_json::json;
+use sha1::{Digest, Sha1};
 
 fn run(args: &[impl AsRef<OsStr>]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_mc-launcher-cli"))
@@ -36,6 +38,15 @@ fn anything_else_prints_the_usage_and_fails() {
         &["unknown"],
         &["info", "extra"],
         &["folder", "report"],
+        &[
+            "folder",
+            "fetch",
+            "https://example.org/file",
+            "five",
+            "00",
+            "file",
+        ],
+        &["folder", "fetch", "https://example.org/file", "5", "00"],
     ] {
         let output = run(args);
 
@@ -170,4 +181,132 @@ fn a_data_folder_without_a_name_is_a_wrong_call() {
 
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).contains("usage"));
+}
+
+fn sha1_of(content: &[u8]) -> String {
+    Sha1::digest(content)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// The names of what is in a folder, which may not be there.
+fn names_in(folder: &Path) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    entries
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+/// Gold scenario G0-3.
+#[test]
+fn g0_3_a_download_is_verified() {
+    let folder = tempfile::tempdir().unwrap();
+    let data = folder.path().to_str().unwrap();
+    let unfinished = folder.path().join("cache/downloads");
+    let server = Server::start();
+    let content: Vec<u8> = (0..200_000usize)
+        .map(|at| (at * 7 + at / 253) as u8)
+        .collect();
+    let (size, sha1) = (content.len().to_string(), sha1_of(&content));
+    let fetch = |path: &str, sha1: &str, file: &str| {
+        let url = server.url(path);
+        run(&[data, "fetch", &url, &size, sha1, file])
+    };
+
+    // A file with the right hash is stored.
+    server.serve("/right", [Answer::file(content.clone())]);
+    let output = fetch("/right", &sha1, "shared/libraries/right.jar");
+
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(json_lines(&output), [json!({ "result": null })]);
+    let stored = folder.path().join("shared/libraries/right.jar");
+    assert_eq!(fs::read(stored).unwrap(), content);
+    assert_eq!(names_in(&unfinished), [] as [&str; 0]);
+
+    // A file with a wrong hash is refused, and nothing is left in its place.
+    let mut other = content.clone();
+    other[100_000] ^= 1;
+    server.serve("/wrong", [Answer::file(other)]);
+    let output = fetch("/wrong", &sha1, "shared/libraries/wrong.jar");
+
+    assert_eq!(output.status.code(), Some(1));
+    let lines = json_lines(&output);
+    assert_eq!(lines.len(), 2);
+    let logged = lines[0]["event"]["data"]["text"].as_str().unwrap();
+    assert!(logged.contains("its SHA-1 is"), "{logged}");
+    assert_eq!(lines[1]["error"]["code"], "wrongContent");
+    assert_eq!(
+        names_in(&folder.path().join("shared/libraries")),
+        ["right.jar"]
+    );
+    assert_eq!(names_in(&unfinished), [] as [&str; 0]);
+
+    // An interrupted download is finished on a second try. The server sends the first 80 000
+    // bytes and then nothing, and the launcher is killed while it waits for the rest.
+    server.serve("/cut", [Answer::file(content.clone()).stall_after(80_000)]);
+    let url = server.url("/cut");
+    let mut waiting = Command::new(env!("CARGO_BIN_EXE_mc-launcher-cli"))
+        .args([
+            data,
+            "fetch",
+            &url,
+            &size,
+            &sha1,
+            "shared/libraries/cut.jar",
+        ])
+        .stdout(Stdio::null())
+        .spawn()
+        .expect("the binary starts");
+    let part = unfinished.join(format!("{sha1}.part"));
+    let began = Instant::now();
+    while !fs::metadata(&part).is_ok_and(|part| part.len() == 80_000) {
+        assert!(began.elapsed() < Duration::from_secs(60), "no part came");
+        assert_eq!(waiting.try_wait().unwrap(), None, "it ended by itself");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    waiting.kill().unwrap();
+    waiting.wait().unwrap();
+    assert!(!folder.path().join("shared/libraries/cut.jar").exists());
+
+    server.serve("/cut", [Answer::file(content.clone())]);
+    let output = fetch("/cut", &sha1, "shared/libraries/cut.jar");
+
+    assert_eq!(output.status.code(), Some(0));
+    let stored = folder.path().join("shared/libraries/cut.jar");
+    assert_eq!(fs::read(stored).unwrap(), content);
+    assert_eq!(names_in(&unfinished), [] as [&str; 0]);
+    // The second try asked for the rest only.
+    let asked = server.requests_for("/cut");
+    assert_eq!(asked.len(), 2);
+    assert_eq!(asked[0].header("range"), None);
+    assert_eq!(asked[1].header("range"), Some("bytes=80000-"));
+}
+
+#[test]
+fn a_fetched_file_cannot_leave_the_data_folder() {
+    let folder = tempfile::tempdir().unwrap();
+    let data = folder.path().join("data");
+    let outside = folder.path().join("outside.txt");
+
+    for file in ["../outside.txt", outside.to_str().unwrap(), ""] {
+        let output = run(&[
+            data.to_str().unwrap(),
+            "fetch",
+            "http://127.0.0.1:9/file",
+            "5",
+            &sha1_of(b"12345"),
+            file,
+        ]);
+
+        assert_eq!(output.status.code(), Some(1), "{file:?}");
+        assert_eq!(
+            json_lines(&output)[1]["error"]["code"],
+            "invalidInput",
+            "{file:?}"
+        );
+    }
+    assert!(!outside.exists());
 }

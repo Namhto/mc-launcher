@@ -16,19 +16,19 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use reqwest::Client;
-use reqwest::redirect::Policy;
-use tokio::task::JoinSet;
-use tokio_util::sync::CancellationToken;
-
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use address::Address;
 use download::{Stopped, Stops};
 use host::{Busy, Host, lock};
+use reqwest::Client;
+use reqwest::redirect::Policy;
+use tokio::task::JoinSet;
 
 pub use download::{Download, Transfer};
 pub use expected::Expected;
+/// The signal that cancels downloads. Whoever asks for them keeps a copy and calls `cancel` on it.
+pub use tokio_util::sync::CancellationToken;
 
 /// How the launcher names itself in every request: the project, the version, and where to find
 /// who makes it. Modrinth asks for this form, and blocks clients that do not say who they are.

@@ -50,11 +50,12 @@ impl Expected {
         self.size
     }
 
-    /// The strongest hash there is, in hexadecimal digits. It names the file while it is not
-    /// complete.
+    /// The name of the file while it is not complete: the first 40 hexadecimal digits of the
+    /// strongest hash there is. The whole of a SHA-512 would make a name of 128 characters, and
+    /// paths on Windows are short.
     pub(super) fn name(&self) -> String {
         match (&self.sha512, &self.sha1) {
-            (Some(sha512), _) => hex(sha512),
+            (Some(sha512), _) => hex(&sha512[..20]),
             (None, Some(sha1)) => hex(sha1),
             (None, None) => unreachable!("every way to make one sets a hash"),
         }
@@ -304,11 +305,11 @@ mod tests {
     }
 
     #[test]
-    fn the_name_is_the_strongest_hash() {
+    fn the_name_is_the_beginning_of_the_strongest_hash() {
         let sha1 = Expected::sha1(6, HELLO_SHA1).unwrap();
         let both = Expected::both(6, HELLO_SHA1, HELLO_SHA512).unwrap();
 
         assert_eq!(sha1.name(), HELLO_SHA1);
-        assert_eq!(both.name(), HELLO_SHA512);
+        assert_eq!(both.name(), HELLO_SHA512[..40]);
     }
 }
