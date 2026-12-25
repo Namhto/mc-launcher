@@ -31,7 +31,7 @@ The process is decided by the user and written in full in `docs/process/workflow
 
 Stories, their status and their acceptance criteria live only on the Trello board (link in `docs/knowledge/roadmap.md`). Do not create a local copy of the backlog.
 
-- `perl tools/trello-backlog.pl` reads and updates it. Read: `status`, `summary`, `milestone M1`, `show E2-3`, `find <words>`, `check`, `json`. Update: `start`, `tick`, `untick`, `review`, `done`, `ready`, `backlog`, `note`.
+- `perl tools/trello-backlog.pl` reads and updates it. Read: `status`, `summary`, `milestone M1`, `show E2-3`, `find <words>`, `check`, `json`. Update: `start`, `tick`, `untick`, `review`, `done`, `ready`, `backlog`, `note`, `sort`.
 - Its credentials are in `~/.trello-mc-launcher`. Never print or copy that file.
 - A hook in `.claude/settings.json` prints the board's state at the start of each session and switches on the git hooks in `.githooks/`.
 
@@ -53,6 +53,7 @@ More rules:
 
 - Work on stories in Ready, in the order of their numbers. One exception: E1-8 comes right after E1-1, because it finishes the local check and builds the end-to-end harness that every later story relies on. `start` refuses a story whose dependencies are not Done; do not force it without a reason you tell the user.
 - Keep few stories In progress: the ones actually being worked on now.
+- **Keep the lists sorted** (user decision, 25 Dec 2026). Backlog goes by epic and number, so that the stories of an epic stay together. Ready, In progress and In review are in the order the stories will be taken. Done goes from the story completed last to the one completed first. The commands put a card in its place as they move it. `status` (for every list but Done) and `check` say when a list is out of order, and `sort` puts every list right: run it then, without asking.
 - **Large stories.** The user runs the implementation on Opus and switches to Fable for the hardest stories (user decision, 24 Dec 2026). Before a story of size L begins, stop and tell the user, so that they can switch the model with `/model`, and wait for their answer. `status` marks such stories with SIZE L, and `start` refuses one until you add `--user-told`. Give notice ahead as well: when you report a finished story and the next one is size L, say so in that report. A session that already runs on Fable does not wait: it says so and goes on.
 - Before you end a turn in which story work happened, run `status` and compare it with what is true. Fix any difference before you report.
 - Work that belongs to no story: say so. If it is more than a small fix, propose a story for it to the user.
