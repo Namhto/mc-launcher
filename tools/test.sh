@@ -96,7 +96,7 @@ esac
 printf '\n200'
 S
 chmod +x "$tmp/bin/curl"
-out=$(PATH="$tmp/bin:$PATH" TRELLO_KEY=k TRELLO_TOKEN=t perl "$repo/tools/trello-backlog.pl" status --board trial 2>&1); ok $? "status answers: $out"
+out=$(PATH="$tmp/bin:$PATH" TRELLO_KEY=trialkey TRELLO_TOKEN=trialtoken perl "$repo/tools/trello-backlog.pl" status --board trial 2>&1); ok $? "status answers: $out"
 has "a small story has no mark" "E1-1 Story  [0 of 0 criteria ticked]
 "
 has "a large story is marked" "E1-2 Story  [0 of 0 criteria ticked]  SIZE L
@@ -125,7 +125,7 @@ case "$in" in
 esac
 printf '\n200'
 S
-board() { : > "$tmp/calls"; out=$(PATH="$tmp/bin:$PATH" REFUSE="${REFUSE:-}" ENDLESS="${ENDLESS:-}" CALLS="$tmp/calls" TRELLO_KEY=k TRELLO_TOKEN=t perl "$repo/tools/trello-backlog.pl" "$@" --board trial 2>&1); rc=$?; calls=$(cat "$tmp/calls"); }
+board() { : > "$tmp/calls"; out=$(PATH="$tmp/bin:$PATH" REFUSE="${REFUSE:-}" ENDLESS="${ENDLESS:-}" CALLS="$tmp/calls" TRELLO_KEY=trialkey TRELLO_TOKEN=trialtoken perl "$repo/tools/trello-backlog.pl" "$@" --board trial 2>&1); rc=$?; calls=$(cat "$tmp/calls"); }
 
 board sort;                                   ok $rc "sort answers: $out"
 expected="PUT /cards/c13 pos=65536
@@ -164,19 +164,56 @@ PUT /cards/c21 idList=r pos=131074"
 [ "$calls" = "$expected" ];                   ok $? "a story that is done goes to the top of Done, and the ones it lets into Ready go behind E1-2 there, in story order. Changed: $calls"
 
 # ---------------------------------------------------------------- the key and the token stay out of what is printed
-# A stand-in that repeats the request it gets, as an error page between this computer and Trello could.
+# A stand-in that repeats what it is asked, as an error page between this computer and Trello could, in the way that SAYS names.
 cat > "$tmp/bin/curl" <<'S'
 #!/usr/bin/env bash
 in=$(cat)
-printf '%s\n%s\n%s' "$(printf '%s\n' "$in" | grep token=)" "$in" "$CODE"
+token=$(printf '%s\n' "$in" | sed -n 's/^data-urlencode = "token=\(.*\)"$/\1/p')
+half=$((${#token} / 2)); one=${token:0:half}; two=${token:half}
+case "$SAYS" in
+  request) printf '%s' "$in";;
+  twice)   printf 'token=%s again token=%s' "$token" "$token";;
+  unseen)  printf 'token=%s\xe2\x80\x8b%s and token=%s\r%s' "$one" "$two" "$one" "$two";;
+  broken)  printf 'token=%s\n   %s' "$one" "$two";;
+  string)  printf '"token=%s and more"' "$token";;
+  name)    case "$in" in */boards/trial\"*) printf '{"id":"b","name":"board %s","shortUrl":"u"}' "$token";; *) printf '[]';; esac;;
+  change)  case "$in" in
+             *'request = "POST"'*) printf 'done, token=%s' "$token";;
+             */cards*) printf '[{"id":"c11","name":"E1-1 Story","desc":"Goal","idList":"l","idLabels":[],"pos":1,"shortUrl":"u"}]';;
+             */lists*) printf '[{"id":"l","name":"Ready","pos":1}]';;
+             */boards/trial\"*) printf '{"id":"b","name":"trial","shortUrl":"u"}';;
+             *) printf '[]';;
+           esac;;
+esac
+printf '\n%s' "$CODE"
 S
+# A key and a token as long as the real ones: the request repeated as it came then carries the token across the 200th character.
+key=Kq7Zx2Lm9Rt4Wb6Yc1Nd8Vf3Hg5Js0Pa; token=Tz4Qw8Er2Ty6Ui0Op3As7Df1Gh5Jk9Lz2Xc6Vb0Nm4Qa8Ws3Ed7Rf1Tg5Yh9Uj2Ik6Ol0Pq4Zx8
+answer() { local says=$1 code=$2; shift 2; out=$(PATH="$tmp/bin:$PATH" SAYS=$says CODE=$code TRELLO_KEY=$key TRELLO_TOKEN=$token perl "$repo/tools/trello-backlog.pl" "$@" --board trial 2>&1); rc=$?; }
+# No five characters in a row of the key or the token are in what was printed.
+nothing_shown() { local name=$1 secret i; for secret in "$key" "$token"; do for ((i = 0; i + 5 <= ${#secret}; i++)); do
+  case "$out" in *"${secret:i:5}"*) ok 1 "$name: \"${secret:i:5}\" of the key or the token is in: $out"; return;; esac; done; done; ok 0 "$name"; }
 for code in 400 200; do
-  out=$(PATH="$tmp/bin:$PATH" CODE=$code TRELLO_KEY=PROBEKEY12 TRELLO_TOKEN=PROBETOKEN34 perl "$repo/tools/trello-backlog.pl" status --board trial 2>&1)
-  [ $? -ne 0 ];                               ok $? "an answer $code that is no board ends the command: $out"
+  answer request $code status; [ $rc -ne 0 ];  ok $? "an answer $code that is no board ends the command: $out"
   has "the text of the answer $code is still shown" "data-urlencode"
-  case "$out" in *PROBEKEY12*|*PROBETOKEN34*) ok 1 "an answer $code that repeats the request shows the key or the token: $out";; *) ok 0 "no key and no token";; esac
-  has "their place in the answer $code is marked" "token=[hidden]"
+  has "the place of the key in the answer $code is marked" "key=[hidden]"
+  nothing_shown "an answer $code that repeats the request, with the token across the cut"
+  answer twice $code status;                   has "every copy in an answer $code is hidden" "token=[hidden] again token=[hidden]"
+  nothing_shown "an answer $code with the token twice"
+  answer unseen $code status;                  has "a copy with a sign in it that is not seen is hidden in an answer $code" "token=[hidden] and token=[hidden]"
+  nothing_shown "an answer $code with such a sign inside the token"
+  answer broken $code status;                  has "a copy broken over two lines is hidden in an answer $code" "token=[hidden]"
+  nothing_shown "an answer $code with the token on two lines"
 done
+answer string 200 status; [ $rc -ne 0 ];       ok $? "an answer that is one string ends the command: $out"
+has "in the words of the script" "something that is not a JSON list or object: \"token=[hidden] and more\""
+nothing_shown "an answer that is one string"
+answer name 200 status;                        ok $rc "a board that has the token in its name is read: $out"
+has "with the token hidden in the name" "Trello board board [hidden]: 0 of 0 stories done"
+nothing_shown "a board with the token in its name"
+answer change 200 note E1-1 hello; [ $rc -ne 0 ]; ok $? "a change that is answered with something else ends the command: $out"
+has "and says that it may have been made" "done, token=[hidden] The change may still have been made"
+answer string 200 status;                      case "$out" in *"may still have been made"*) ok 1 "a read says nothing of a change: $out";; *) ok 0 "no word of a change";; esac
 
 [ $failed -eq 0 ] && echo "tools tests passed: $count"
 
