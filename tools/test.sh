@@ -103,5 +103,54 @@ has "a large story is marked" "E1-2 Story  [0 of 0 criteria ticked]  SIZE L
 "
 has "an unreadable size is marked" "E1-3 Story  [0 of 0 criteria ticked]  SIZE UNKNOWN, treated as L"
 
+# ---------------------------------------------------------------- the order of the lists, with a stand-in that notes what is changed
+cat > "$tmp/bin/curl" <<'S'
+#!/usr/bin/env bash
+in=$(cat)
+card() { printf '{"id":"c%s","name":"E%s Story","desc":"Goal\\n\\n**Size:** S","idList":"%s","idLabels":[],"pos":%s,"shortUrl":"u"}' "${1/-/}" "$1" "$2" "$3"; }
+came() { printf '{"date":"2026-01-0%sT10:00:00.000Z","data":{"card":{"id":"%s"}}}' "$1" "$2"; }
+field() { printf '%s\n' "$in" | sed -n "s/^data-urlencode = \"$1=\(.*\)\"\$/ $1=\1/p" | tr -d '\n'; }
+case "$in" in
+  *'request = "PUT"'*) echo "PUT $(printf '%s\n' "$in" | sed -n 's/^url = ".*\/1\(.*\)"$/\1/p')$(field idList)$(field pos)" >> "$CALLS"; echo '{}';;
+  # The moves come in pages of 1000, the newest first; the second page is asked for with the moment of the last move of the first.
+  */actions*before=2026-01-03T*) echo "[{\"date\":\"2026-01-02T12:00:00.000Z\",\"data\":{}},$(came 2 c34),$(came 1 c32)]";;
+  */actions*) echo "[$(printf "$(came 5 c32),%.0s" $(seq 999))$(came 3 c31)]";;
+  */checklists*) echo '[]';;
+  */cards*) echo "[$(card 2-1 b 1),$(card 1-3 b 2),$(card 1-1 r 1),$(card 1-2 r 2),$(card 3-1 d 4),$(card 3-2 d 6),$(card 3-3 d 8),$(card 3-4 d 9)]";;
+  */labels*) echo '[]';;
+  */lists*) echo '[{"id":"b","name":"Backlog","pos":1},{"id":"r","name":"Ready","pos":2},{"id":"d","name":"Done","pos":3}]';;
+  *) echo '{"id":"b","name":"trial","shortUrl":"u"}';;
+esac
+printf '\n200'
+S
+board() { : > "$tmp/calls"; out=$(PATH="$tmp/bin:$PATH" CALLS="$tmp/calls" TRELLO_KEY=k TRELLO_TOKEN=t perl "$repo/tools/trello-backlog.pl" "$@" --board trial 2>&1); rc=$?; calls=$(cat "$tmp/calls"); }
+
+board sort;                                   ok $rc "sort answers: $out"
+expected="PUT /cards/c13 pos=65536
+PUT /cards/c21 pos=131072
+PUT /cards/c32 pos=65536
+PUT /cards/c31 pos=131072
+PUT /cards/c34 pos=196608
+PUT /cards/c33 pos=262144"
+[ "$calls" = "$expected" ];                   ok $? "Backlog goes by epic and number, Done from the story that got there last (read from both pages of moves), one without a date at the end, and Ready stays. Changed: $calls"
+has "a list in order is left alone" "Ready: in order"
+has "a list out of order is named" "Done: put in order, 4 of 4 cards moved"
+
+board check; [ $rc -ne 0 ];                   ok $? "check fails while a list is out of order"
+has "and names Backlog" "the list Backlog is not in its order: run sort"
+has "and Done" "the list Done is not in its order: run sort"
+case "$out" in *"the list Ready"*) ok 1 "check does not name Ready, which is in order: $out";; *) ok 0 "Ready is not named";; esac
+[ -z "$calls" ];                              ok $? "check changes nothing"
+
+board status;                                 ok $rc "status answers with lists out of order: $out"
+has "status names the list it can judge without asking more" "ORDER: the cards of Backlog are not in story order."
+
+board done E1-1;                              ok $rc "done answers: $out"
+expected="PUT /cards/c11 idList=d pos=top
+PUT /cards/c13 idList=r pos=65538
+PUT /cards/c21 idList=r pos=131074"
+[ "$calls" = "$expected" ];                   ok $? "a story that is done goes to the top of Done, and the ones it lets into Ready go behind E1-2 there, in story order. Changed: $calls"
+
 [ $failed -eq 0 ] && echo "tools tests passed: $count"
+
 exit $failed

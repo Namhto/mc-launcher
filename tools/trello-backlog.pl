@@ -15,10 +15,11 @@
 #                                             size L until --user-told is added: the user wants to hear of it first, to choose the model. --force does not lift this refusal.
 #   perl trello-backlog.pl tick E1-2 1 3      ticks acceptance criteria 1 and 3 (or: all). untick takes them back.
 #   perl trello-backlog.pl review E1-2        moves the card to In review. Refused while a criterion is not ticked.
-#   perl trello-backlog.pl done E1-2          moves the card to Done, then moves to Ready the Backlog stories whose dependencies are all Done: those of the current milestone, and those of the next one once the current one has nothing left in Backlog.
+#   perl trello-backlog.pl done E1-2          moves the card to the top of Done, then moves to Ready the Backlog stories whose dependencies are all Done: those of the current milestone, and those of the next one once the current one has nothing left in Backlog.
 #   perl trello-backlog.pl ready E1-2  |  backlog E1-2     moves a card back
 #   perl trello-backlog.pl note E1-2 "text"   adds a comment to the card
 #   perl trello-backlog.pl note M1 "text"     the same on a milestone card
+#   perl trello-backlog.pl sort               puts the cards of every list in the order below. The other commands keep that order as they move a card.
 #   --force overrides a refusal, except the one for a size L story, which only --user-told lifts
 #   add  --board <id or link>  for another board than the one below
 #
@@ -34,9 +35,12 @@
 #   labels          one "M1 Play vanilla" (milestone) and one "E2 Simple by default" (epic) per story
 #   description     the goal first, then lines "**Size:** S", "**Depends on:**" with one "- [E1-6 ...](link)" per story, "**Mockup:** ...#artboard-Name"
 #   checklist       the acceptance criteria
+# The order of the cards in a list (user decision, 25 Dec 2026): Backlog by epic and number, so that the stories of an epic stay together;
+# Ready, In progress and In review in the order the stories will be taken, which is by epic and number as well; Done from the story that
+# was completed last to the one completed first. status says when a list other than Done is out of order, check looks at Done as well.
 # Rules checked: ids are unique and numbered 1..n without gaps inside an epic; a story has exactly one milestone and one epic label;
 # an epic sits in one milestone and epics follow the milestone order; a story depends only on earlier stories that exist;
-# every story has a size and at least one acceptance criterion.
+# every story has a size and at least one acceptance criterion; every list is in its order.
 use strict; use warnings;
 use JSON::PP; use IPC::Open2; use Encode qw(encode);
 
@@ -142,8 +146,26 @@ sub notes { my $cid = shift; my $max = 20;
     my $who = ref $a->{memberCreator} eq 'HASH' ? ($a->{memberCreator}{username} // '?') : '?'; $who =~ s/\s+/ /g;
     push @out, "  note " . substr($a->{date} // '', 0, 10) . " by $who: $t\n"; }
   return @out; }
-# Moves a card to another list and keeps the list in story order.
+# When each card came into its list, read from the moves the board has recorded: card id => the moment of the latest one. For a card
+# that is in Done, that move was the one into Done.
+sub done_dates { my (%when, $before);
+  for (1 .. 50) {
+    my $acts = get("/boards/$board->{id}/actions", filter => 'updateCard:idList', fields => 'data,date', memberCreator => 'false', limit => 1000, ($before ? (before => $before) : ()));
+    for my $a (@$acts) { my $d = ref $a->{data} eq 'HASH' ? $a->{data} : {};
+      next unless ref $d->{card} eq 'HASH' && defined $d->{card}{id} && defined $a->{date};
+      $when{$d->{card}{id}} = $a->{date} if ($when{$d->{card}{id}} // '') lt $a->{date}; }
+    last if @$acts < 1000; $before = $acts->[-1]{date} // last; }
+  return \%when; }
+# The stories of a list in the order that list keeps. Done needs the moments from done_dates; a card whose move was not recorded comes last.
+sub wanted { my ($list, $when) = @_; my @in = grep { $_->{list} eq $list } @S;   # @S is in story order
+  return @in unless $list eq 'Done';
+  return sort { (($when->{$b->{cid}} // '') cmp ($when->{$a->{cid}} // '')) || $a->{e} <=> $b->{e} || $a->{n} <=> $b->{n} } @in; }
+sub in_order { for my $i (1 .. $#_) { return 0 if $_[$i]{pos} <= $_[$i - 1]{pos}; } return 1; }
+# Moves a card to another list: to the top of Done, since it is the story completed last, and to its place in story order anywhere else.
 sub move_card { my ($s, $target) = @_;
+  if ($target eq 'Done') { my ($first) = sort { $a <=> $b } map { $_->{pos} } grep { $_->{list} eq 'Done' } @S;
+    call('PUT', "/cards/$s->{cid}", idList => $listid{$target}, pos => 'top');
+    $s->{list} = $target; $s->{status} = $STATUS{$target}; $s->{pos} = defined $first ? $first / 2 : 65536; return; }
   my @in = sort { $a->{e} <=> $b->{e} || $a->{n} <=> $b->{n} } grep { $_->{list} eq $target } @S;
   my ($prev) = reverse grep { $_->{e} < $s->{e} || ($_->{e} == $s->{e} && $_->{n} < $s->{n}) } @in;
   my ($next) = grep { $_->{e} > $s->{e} || ($_->{e} == $s->{e} && $_->{n} > $s->{n}) } @in;
@@ -193,6 +215,8 @@ elsif ($cmd eq 'check') {
   my %mcard = map { $_->{id} => 1 } @MS;
   for my $m (sort keys %{{ map { ($_->{ms} // '') => 1 } @S }}) { push @bad, "$m: no card in the Milestones list" if $m && !$mcard{$m}; }
   print scalar(@S), " stories, ", scalar(@EP), " epics, ", scalar(@MS), " milestones read from $board->{name}\n";
+  my $when = done_dates();
+  for my $l (grep { $STATUS{$_->{name}} } @lists) { push @bad, "the list $l->{name} is not in its order: run sort" unless in_order(wanted($l->{name}, $when)); }
   print @bad ? "BROKEN RULES " . scalar(@bad) . "\n" . join("\n", map { "  $_" } @bad) . "\n" : "CHECK OK\n";
   exit(@bad ? 1 : 0);
 }
@@ -224,6 +248,8 @@ elsif ($cmd eq 'status') {
   print "Trello board $board->{name}: $done of ", scalar(@S), " stories done, $back in Backlog.\n";
   for my $l ('In progress', 'In review', 'Ready') { my @l = grep { $_->{list} eq $l } @S; print "$l (", scalar(@l), ")", (@l ? ":" : ""), "\n";
     for my $s (@l) { my $t = grep { $_->{done} } @{$s->{ac}}; print "  $s->{id} $s->{t}  [$t of ", scalar(@{$s->{ac}}), " criteria ticked]", (big($s) && $l ne 'In review' ? ($s->{size} ? "  SIZE L" : "  SIZE UNKNOWN, treated as L") : ""), "\n"; } }
+  my @off = map { $_->{name} } grep { $STATUS{$_->{name}} && $_->{name} ne 'Done' && !in_order(wanted($_->{name})) } @lists;
+  print "ORDER: the cards of ", join(' and ', @off), " are not in story order. Put them right with: perl tools/trello-backlog.pl sort\n" if @off;
   print "SIZE L: the user wants to be told before such a story begins, to switch the model to Fable. See \"Large stories\" in CLAUDE.md.\n" if grep { big($_) && ($_->{list} eq 'Ready' || $_->{list} eq 'In progress') } @S;
 }
 elsif ($MOVE{$cmd}) {
@@ -269,9 +295,17 @@ elsif ($cmd eq 'milestone') {
     print "$mid $m->{name}: ", scalar(@in) - scalar(@open), " of ", scalar(@in), " stories done", (@in && !@open ? ". COMPLETE: run the milestone routine in docs/process/workflow.md" : ""), "\n";
     print "  Done when: $m->{exit}\n" if @rest; if (@rest) { print "  $_->{id} $_->{t}  ($_->{list})\n" for @open; print notes($m->{cid}); } }
 }
+elsif ($cmd eq 'sort') {
+  my $when = done_dates();
+  for my $l (grep { $STATUS{$_->{name}} } @lists) { my @w = wanted($l->{name}, $when);
+    if (in_order(@w)) { print "$l->{name}: in order\n"; next; }
+    # The whole list gets new places, one after the other. A card that is not a story stays where it is.
+    my ($pos, $moved) = (0, 0); for my $s (@w) { $pos += 65536; next if $s->{pos} == $pos; call('PUT', "/cards/$s->{cid}", pos => $pos); $s->{pos} = $pos; $moved++; }
+    print "$l->{name}: put in order, $moved of ", scalar(@w), " cards moved\n"; }
+}
 elsif ($cmd eq 'note') {
   my $id = shift @rest; my $s = $st{$id // ''} // (grep { $_->{id} eq ($id // '') } @MS)[0] or die "note needs a story or milestone id and a text, for example: note E1-9 \"Form sent on 2 Jan\"\n";
   my $text = join(' ', @rest); die "note needs a text\n" unless length $text;
   call('POST', "/cards/$s->{cid}/actions/comments", text => Encode::decode('UTF-8', $text)); print "$id: comment added\n";
 }
-else { die "unknown command $cmd. Use summary, status, milestone, show, find, check, json, start, tick, untick, review, done, ready, backlog or note.\n"; }
+else { die "unknown command $cmd. Use summary, status, milestone, show, find, check, json, start, tick, untick, review, done, ready, backlog, note or sort.\n"; }
