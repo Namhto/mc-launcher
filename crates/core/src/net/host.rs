@@ -192,14 +192,15 @@ mod tests {
         let began = Instant::now();
         host.quiet_for(Duration::from_millis(60));
 
-        let longer = Arc::clone(&host);
-        tokio::spawn(async move {
-            sleep(Duration::from_millis(20)).await;
-            longer.quiet_for(Duration::from_millis(150));
-        });
-        host.may_be_asked().await;
+        let waiting = Arc::clone(&host);
+        let waiter = tokio::spawn(async move { waiting.may_be_asked().await });
+        // The waiter begins to wait for the short quiet. No clock decides who comes first, so a
+        // busy computer does not change the result.
+        tokio::task::yield_now().await;
+        host.quiet_for(Duration::from_millis(150));
+        waiter.await.expect("the wait ends");
 
-        assert!(began.elapsed() >= Duration::from_millis(170));
+        assert!(began.elapsed() >= Duration::from_millis(150));
     }
 
     #[tokio::test]
