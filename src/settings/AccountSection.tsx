@@ -11,7 +11,7 @@ interface Props {
 
 /** What is wrong with the account and needs the player, for the top of the screen. */
 export function accountProblem(signIn: SignIn | undefined) {
-  if (signIn?.type === "signedIn" && signIn.problem?.code !== "network") return signIn.problem?.message;
+  if (signIn?.type === "signedIn" && signIn.problem?.code !== "notRenewed") return signIn.problem?.message;
   if (signIn?.type === "signedOut" && signIn.problem?.code === "signInOver") return signIn.problem.message;
   return undefined;
 }
@@ -25,9 +25,10 @@ function standing(signIn: SignIn | undefined) {
       const who = say("settings.account.signed-in-as", { name: signIn.player.name });
       switch (signIn.problem?.code) {
         // Nobody has to do anything about it, so it is said without a fuss.
-        case "network":
+        case "notRenewed":
           return `${who} ${signIn.problem.message}`;
-        case "signIn":
+        // The launcher tries again by itself. A sign-out would cost the player single-player.
+        case "account":
           return `${who} ${say("settings.account.again")}`;
         default:
           return `${who} ${say("settings.account.stay")}`;

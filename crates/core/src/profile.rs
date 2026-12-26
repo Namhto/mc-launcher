@@ -19,7 +19,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::log::is_unseen;
 use crate::net::{Net, Reply, address};
 use crate::secret::Secret;
-use crate::text::{Text, say};
+use crate::text::say;
 
 /// The player as the screens show them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -82,7 +82,8 @@ pub(crate) async fn load(net: &Net, address: &str, token: &Secret) -> Result<Pro
         200 => {}
         // An account that owns the game has no profile before the player has chosen a name.
         404 => {
-            return Err(failed(
+            return Err(Error::new(
+                ErrorCode::Account,
                 say("sign-in.no-profile"),
                 "the account has no profile",
             ));
@@ -187,11 +188,7 @@ fn refused(reply: &Reply) -> Error {
 }
 
 fn problem(detail: &str) -> Error {
-    failed(say("sign-in.minecraft-problem"), detail)
-}
-
-fn failed(message: Text, detail: &str) -> Error {
-    Error::new(ErrorCode::SignIn, message, detail)
+    Error::new(ErrorCode::SignIn, say("sign-in.minecraft-problem"), detail)
 }
 
 #[cfg(test)]

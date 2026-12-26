@@ -1137,7 +1137,13 @@ fn each_reason_of_xbox_live_has_its_message() {
 
         let (problem, failed) = fails("/xsts", answer);
 
-        assert_eq!(problem.code, ErrorCode::SignIn);
+        // Of a number that nobody knows, the launcher cannot say that the account is the reason.
+        let code = if number == 2_148_916_262 {
+            ErrorCode::SignIn
+        } else {
+            ErrorCode::Account
+        };
+        assert_eq!(problem.code, code, "{number}");
         assert!(problem.message.contains(message), "{number}: {problem}");
         assert!(problem.detail.contains(&number.to_string()), "{problem}");
         assert_eq!(failed, Some(Step::Xbox));
@@ -1279,7 +1285,7 @@ fn an_account_without_the_game_is_told_so_and_gets_no_session() {
 
         let (problem, failed) = fails("/licence", Answer::status(200).body(body));
 
-        assert_eq!(problem.code, ErrorCode::SignIn);
+        assert_eq!(problem.code, ErrorCode::Account);
         assert_eq!(
             problem.message,
             "This Microsoft account does not own Minecraft: Java Edition, so it cannot play. Sign in with \
@@ -1295,7 +1301,7 @@ fn an_account_without_a_profile_is_told_where_to_create_it() {
 
     let (problem, failed) = fails("/profile", answer);
 
-    assert_eq!(problem.code, ErrorCode::SignIn);
+    assert_eq!(problem.code, ErrorCode::Account);
     assert!(
         problem.message.contains("owns Minecraft: Java Edition")
             && problem.message.contains("Create it on minecraft.net"),

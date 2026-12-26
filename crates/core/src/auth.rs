@@ -528,7 +528,7 @@ impl Attempt {
             let code = if self.silent {
                 ErrorCode::SignInOver
             } else {
-                ErrorCode::SignIn
+                ErrorCode::Account
             };
             Err(Stop::Over(Error::new(
                 code,

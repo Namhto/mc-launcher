@@ -302,19 +302,14 @@ impl Attempt {
     }
 }
 
-/// What the player reads. A reason that they can do something about has the code `signIn` and is told as
-/// well. Of any other one the advice would lead nowhere: they are signed in, and the launcher tries again
-/// by itself.
+/// What the player reads. What stands in the way of their account is told as well, because only they can
+/// put it right. Of any other reason the advice would lead nowhere: they are signed in, and the launcher
+/// tries again by itself.
 fn not_renewed(error: Error) -> Error {
     let notice = say("sign-in.not-renewed");
-    let of_no_use = [
-        say("sign-in.microsoft-problem"),
-        say("sign-in.xbox-problem"),
-        say("sign-in.minecraft-problem"),
-    ];
-    if error.code == ErrorCode::SignIn && !of_no_use.contains(&error.message) {
+    if error.code == ErrorCode::Account {
         error.with_state(notice)
     } else {
-        Error::new(ErrorCode::Network, notice, error.detail)
+        Error::new(ErrorCode::NotRenewed, notice, error.detail)
     }
 }

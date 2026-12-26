@@ -199,7 +199,7 @@ test("the player signs out here, and a second press does nothing", async () => {
 
 test("a session that was not renewed is said beside the name, and the way out stays", async () => {
   const stay = "When you sign out, your instances and worlds stay on this computer.";
-  const notRenewed = { code: "network" as const, message: "Your session was not renewed." };
+  const notRenewed = { code: "notRenewed" as const, message: "Your session was not renewed." };
   const { rerender } = render(<Settings signIn={{ ...signedIn, problem: notRenewed }} />);
   await screen.findByRole("combobox");
 
@@ -208,17 +208,28 @@ test("a session that was not renewed is said beside the name, and the way out st
   // The player has nothing to do about it.
   expect(problem()).toBe("");
 
-  const ofAChild = { code: "signIn" as const, message: "This account belongs to a child. Then sign in again." };
+  const ofAChild = { code: "account" as const, message: "This account belongs to a child. Then sign in again." };
   rerender(<Settings signIn={{ ...signedIn, problem: ofAChild }} />);
   expect(problem()).toBe(ofAChild.message);
   screen.getByText(
-    "Signed in as PixelMarten. To sign in again, sign out first. Your instances and worlds stay on this computer.",
+    "Signed in as PixelMarten. You do not have to sign out: MC Launcher tries again the next time it starts.",
   );
 
   const notKept = { code: "storage" as const, message: "Windows did not keep your sign-in." };
   rerender(<Settings signIn={{ ...signedIn, problem: notKept }} />);
   expect(problem()).toBe(notKept.message);
   screen.getByText(`Signed in as PixelMarten. ${stay}`);
+});
+
+test("a sign-in that did not work is told on its own screen and not here", async () => {
+  for (const code of ["signIn", "account", "network", "cancelled"] as const) {
+    const problem = { code, message: "It did not work." };
+    const { unmount } = render(<Settings signIn={{ type: "signedOut", problem, failed: "xbox" }} />);
+    await screen.findByRole("combobox");
+    expect(screen.queryByText("It did not work.")).toBeNull();
+    screen.getByText("Nobody is signed in.");
+    unmount();
+  }
 });
 
 test("a sign-in that ends by itself says why, and the keyboard is not lost", async () => {

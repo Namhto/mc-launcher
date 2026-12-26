@@ -109,7 +109,7 @@
   "settings.account": "Account",
   "settings.account.signed-in-as": "Signed in as {name}.",
   "settings.account.stay": "When you sign out, your instances and worlds stay on this computer.",
-  "settings.account.again": "To sign in again, sign out first. Your instances and worlds stay on this computer.",
+  "settings.account.again": "You do not have to sign out: MC Launcher tries again the next time it starts.",
   "settings.account.nobody": "Nobody is signed in.",
   "settings.account.signing-in": "A sign-in is going on.",
   "settings.sign-out": "Sign out",
