@@ -744,6 +744,18 @@ mod tests {
         );
     }
 
+    /// Two descriptions are compared with their rules, and a pattern has no comparison of its own.
+    #[test]
+    fn two_rules_are_the_same_when_their_patterns_have_the_same_text() {
+        let with = |pattern: &str| {
+            let rule = json!([{ "action": "allow", "os": { "version": pattern } }]);
+            rules(rule).0
+        };
+
+        assert_eq!(with(r"^10\."), with(r"^10\."));
+        assert_ne!(with(r"^10\."), with(r"^10\.5\.\d$"));
+    }
+
     #[test]
     fn a_pattern_that_is_too_large_when_it_is_made_ready_is_not_tried() {
         let (rules, notes) = rules(json!([{ "action": "allow", "os": { "version": r"\w{20}" } }]));
