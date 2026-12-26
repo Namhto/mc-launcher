@@ -12,7 +12,7 @@ test("G1-10 A setting is there after a restart, and the data folder is one step 
   await page.getByRole("link", { name: "Settings" }).click();
   expect(await choice(page).inputValue()).toBe("keepOpen");
 
-  await choice(page).selectOption("Minimise the launcher");
+  await choice(page).selectOption("Minimise MC Launcher");
 
   const file = path.join(dataFolder, "launcher.json");
   const saved = async () => JSON.parse(await readFile(file, "utf8").catch(() => "null")) as unknown;
@@ -43,7 +43,7 @@ test("G1-10 A setting is there after a restart, and the data folder is one step 
   await again.getByRole("link", { name: "Settings" }).click();
   await again.getByText("The file launcher.json is damaged. The usual settings are used for now.").waitFor();
   expect(await choice(again).inputValue()).toBe("keepOpen");
-  await choice(again).selectOption("Close the launcher");
+  await choice(again).selectOption("Close MC Launcher");
   await expect.poll(saved).toEqual({ schema: 1, whenGameStarts: "close" });
   await expect.poll(() => again.getByRole("alert").innerText()).toBe("");
   expect(await readFile(`${file}.damaged`, "utf8")).toBe("{");

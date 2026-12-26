@@ -7,6 +7,7 @@
 use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
+use mc_launcher_core::meta::GameVersions;
 use mc_launcher_core::settings::{CurrentSettings, SettingChange};
 use mc_launcher_core::store::DataFolder;
 use mc_launcher_core::task::Task;
@@ -111,6 +112,12 @@ fn sign_out(core: State<'_, Core>) -> Result<()> {
     core.answer("sign_out", core.sign_out())
 }
 
+/// Every version of the game, for the player to choose from. It asks Mojang and waits for the answer.
+#[tauri::command]
+async fn game_versions(core: State<'_, Core>) -> Result<GameVersions> {
+    core.answer("game_versions", core.game_versions().await)
+}
+
 /// The long work of the launcher as it is now: what runs, what failed and what has finished.
 #[tauri::command]
 fn tasks(core: State<'_, Core>) -> Vec<Task> {
@@ -156,6 +163,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             open_sign_in_page,
             cancel_sign_in,
             sign_out,
+            game_versions,
             tasks,
             cancel_task,
             retry_task,
@@ -215,9 +223,15 @@ mod tests {
 
     /// The app with a window that is not drawn, and every event that reaches the UI.
     fn window() -> (WebviewWindow<MockRuntime>, mpsc::Receiver<Value>, TempDir) {
+        window_with(Outside::default())
+    }
+
+    fn window_with(
+        outside: Outside,
+    ) -> (WebviewWindow<MockRuntime>, mpsc::Receiver<Value>, TempDir) {
         let folder = tempfile::tempdir().expect("there is a temporary folder");
         let data = DataFolder::open(folder.path()).expect("the data folder opens");
-        let mut app = connect(mock_builder(), data, Outside::default())
+        let mut app = connect(mock_builder(), data, outside)
             .build(mock_context(noop_assets()))
             .expect("the app builds");
         // The setup runs with the first turn of the event loop.
@@ -367,6 +381,31 @@ mod tests {
                 json!({ "type": "tasksGone", "data": [7, 8] }),
                 json!({ "type": "log", "data": { "level": "info", "text": "hello" } }),
             ]
+        );
+    }
+
+    #[test]
+    fn the_ui_gets_the_versions_of_the_game_also_without_a_network() {
+        let mut outside = Outside::default();
+        outside.net.http_to_this_computer = true;
+        // Nobody answers there.
+        outside.meta.versions = "http://127.0.0.1:9/versions".into();
+        let (window, _events, folder) = window_with(outside);
+        let ask = || call(&window, "game_versions", json!({}));
+        assert_eq!(ask().expect_err("there is no list yet")["code"], "network");
+
+        let kept = json!({ "schema": 1, "etag": null, "updated": 1_798_200_000, "latest": "26.4.1",
+            "versions": [{ "id": "26.4.1", "kind": "release", "released": 1_797_518_200,
+                "url": "https://piston-meta.mojang.com/a.json", "sha1": "2e78" }] });
+        fs::write(folder.path().join("cache/versions.json"), kept.to_string()).unwrap();
+
+        let mut list = ask().expect("there is a list");
+        let problem = list["problem"].take();
+        assert_eq!(problem["code"], "network");
+        let versions = json!([{ "id": "26.4.1", "kind": "release", "released": 1_797_518_200 }]);
+        assert_eq!(
+            list,
+            json!({ "latest": "26.4.1", "versions": versions, "updated": 1_798_200_000, "problem": null })
         );
     }
 

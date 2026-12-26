@@ -54,6 +54,8 @@ export const commands = {
 	cancelSignIn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_sign_in", undefined, options),
 	/** Signs the player out. It changes the credential store of the system and a file. */
 	signOut: (options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("sign_out", undefined, options)),
+	/** Every version of the game, for the player to choose from. It asks Mojang and waits for the answer. */
+	gameVersions: (options?: InvokeOptions) => typedError<GameVersions, CoreError>(__TAURI_INVOKE("game_versions", undefined, options)),
 	/** The long work of the launcher as it is now: what runs, what failed and what has finished. */
 	tasks: (options?: InvokeOptions) => __TAURI_INVOKE<Task[]>("tasks", undefined, options),
 	/** Stops a running task. */
@@ -174,6 +176,32 @@ export type Event =
 { type: "signIn"; data: SignIn } | 
 /**  A line was added to the launcher log. */
 { type: "log"; data: LogLine };
+
+export type GameVersion = {
+	/**  The name that Mojang and the player use: "26.4.1". */
+	id: string,
+	kind: Kind,
+	/**  When it came out, in seconds since 1970. */
+	released: number,
+};
+
+export type GameVersions = {
+	/**  The ID of the latest release, which is always one of `versions`. */
+	latest: string,
+	/**  The newest first. */
+	versions: GameVersion[],
+	/**  When Mojang last said that this is the list, in seconds since 1970. */
+	updated: number,
+	/**  Why Mojang could not be asked now. The list is then the one from before. */
+	problem?: CoreError | null,
+};
+
+/**  What sort of version it is, for the player to filter by. */
+export type Kind = "release" | 
+/**  Snapshots, pre-releases and release candidates. */
+"snapshot" | 
+/**  From before the first release: alpha and beta. */
+"old";
 
 export type LogLevel = "info" | "warning" | "error";
 

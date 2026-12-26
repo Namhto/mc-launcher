@@ -1,5 +1,5 @@
 import { readdir } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
@@ -9,13 +9,14 @@ import { afterEach } from "vitest";
 const cleanups: (() => void)[] = [];
 afterEach(() => cleanups.splice(0).forEach((clean) => clean()));
 
-/** A status with an object to send as JSON, or with a picture. */
-export type Reply = [number, object];
+/** A status with an object to send as JSON, or with a picture, and headers of its own. */
+export type Reply = [number, object, Record<string, string>?];
 
-/** Stands in for Microsoft: gives the answers in their order, and keeps what was sent and where to. */
+/** Stands in for Microsoft and for Mojang: gives the answers in their order, and keeps what was sent and where to. */
 export async function standIn() {
   const forms: URLSearchParams[] = [];
   const paths: string[] = [];
+  const headers: IncomingHttpHeaders[] = [];
   const answers: Reply[] = [];
   const server = createServer((request, response) => {
     let body = "";
@@ -23,15 +24,16 @@ export async function standIn() {
     request.on("end", () => {
       forms.push(new URLSearchParams(body));
       paths.push(request.url!.split("?")[0]!);
-      const [status, answer] = answers.shift() ?? [404, {}];
+      headers.push(request.headers);
+      const [status, answer, more] = answers.shift() ?? [404, {}];
       if (Buffer.isBuffer(answer)) response.writeHead(status, { "Content-Type": "image/png" }).end(answer);
-      else response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(answer));
+      else response.writeHead(status, { "Content-Type": "application/json", ...more }).end(JSON.stringify(answer));
     });
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   cleanups.push(() => server.close());
   const { port } = server.address() as AddressInfo;
-  return { address: `http://127.0.0.1:${port}`, forms, paths, answers };
+  return { address: `http://127.0.0.1:${port}`, forms, paths, headers, answers };
 }
 
 /** The picture of a skin with one value all over: a grey, or a place in the palette when it has one. */

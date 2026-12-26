@@ -22,6 +22,7 @@ On Windows it is `%LOCALAPPDATA%\io.github.namhto.mc-launcher-data`: on this com
 │  ├─ assets/             indexes/, objects/ by hash
 │  └─ java/java-runtime-epsilon/windows-x64/
 ├─ cache/                 HTTP answers, icons, downloads
+│  ├─ versions.json       Mojang's list of game versions
 │  └─ downloads/          unfinished downloads, <hash>.part
 ├─ logs/                  launcher.log, and the full ones launcher.1.log to launcher.3.log
 ├─ presets/vanilla-essentials.json
@@ -53,6 +54,10 @@ The `store` module does this for every JSON file of the launcher.
 - **Schema.** `schema` is the version of the format of that one file. The type in Rust says which one it writes and how a file of each earlier format becomes the next. Reading migrates in memory; the file changes with the next write.
 - **A file from a newer launcher** is refused with a sentence that says so, and **a damaged file** is refused too. Neither is touched, so nothing is lost by opening it. Where the launcher has to go on without the content, as with `launcher.json`, the damaged file is renamed to `launcher.json.damaged` before a new one is written.
 - **One launcher at a time** uses a data folder. It holds a lock on `launcher.lock`, which the system releases when the process ends, however it ends. A second launcher brings the window of the first to the front and ends.
+
+## cache/versions.json
+
+Mojang's list of game versions as the launcher last got it (`crates/core/src/meta/versions.rs`): `etag`, `updated` (when Mojang last said that this is the list, in seconds since 1970), `latest` (the ID of the latest release) and `versions`, the newest first, each with `id`, `kind` (`release`, `snapshot` or `old`), `released` (seconds since 1970), and the `url` and `sha1` of its description. A damaged one is fetched again, and so is one from a newer launcher, because nothing in it is the player's.
 
 ## launcher.json
 

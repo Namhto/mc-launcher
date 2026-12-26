@@ -186,7 +186,7 @@ test("the tray lists what runs, what needs the player and what has finished", as
   expect(finished.queryByRole("button")).toBeNull();
   within(rowOf(preset.title)).getByText("Cancelled by you. No file was left behind.");
 
-  within(tray).getByText("Finished tasks are cleared when the launcher closes.");
+  within(tray).getByText("Finished tasks are cleared when MC Launcher closes.");
 });
 
 test("a group without tasks is left out, and so is the line about finished tasks", async () => {

@@ -151,6 +151,24 @@ main {
   font-size: var(--size-secondary);
 }
 
+/* The way back to the screen that this one opened from. */
+.screen-back {
+  display: inline-flex;
+  align-items: center;
+  min-width: var(--target);
+  height: var(--target);
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+.screen-back:hover {
+  color: var(--text);
+}
+
+.not-here-yet p {
+  margin: 0;
+}
+
 /* The frame of an empty list on the mockup "Empty lists". */
 .not-here-yet {
   display: flex;

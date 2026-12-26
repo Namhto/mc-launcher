@@ -27,6 +27,7 @@ async function openWindow(tasks: Task[] = []) {
       asked ||= command === "tasks";
       if (command === "settings") return { settings: { whenGameStarts: "keepOpen" }, problem: null };
       if (command === "data_folder") return "";
+      if (command === "game_versions") return { latest: "26.4.1", versions: [], updated: 0, problem: null };
       if (command === "sign_in_state") return { type: "signedOut", problem: null, failed: null };
       return command === "tasks" ? tasks : null;
     },
@@ -114,6 +115,25 @@ test("a click opens the screen here, whatever key is held", async () => {
     await act(() => moved);
     expect(current()).toEqual([link]);
   }
+});
+
+test("a new instance begins on Instances, and leads back there", async () => {
+  await openWindow();
+  const press = async (name: string, from: HTMLElement) => {
+    const moved = new Promise((done) => window.addEventListener("hashchange", done, { once: true }));
+    fireEvent.click(within(from).getByRole("link", { name }));
+    await act(() => moved);
+  };
+
+  await press("New instance", screen.getByRole("main"));
+  expect(title().textContent).toBe("New instance");
+  expect(document.activeElement).toBe(title());
+  await screen.findByRole("group", { name: "Game version" });
+  // It belongs to Instances.
+  expect(current()).toEqual([links()[0]]);
+
+  await press("Instances", screen.getByRole("main"));
+  expect(title().textContent).toBe("Instances");
 });
 
 test("a screen begins at its top", async () => {

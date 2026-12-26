@@ -138,6 +138,7 @@ mod tests {
             status,
             body: body.as_bytes().to_vec(),
             wait: None,
+            etag: None,
             service: None,
             asked: String::new(),
         }
