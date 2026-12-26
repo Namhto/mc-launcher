@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { hasCredential, startApp } from "./app";
-import { files, PLAYER_ID, renewed, restOfTheWay, signInWithCode, standIn } from "./microsoft";
+import { files, PLAYER_ID, renewed, restOfTheWay, signInWithCode, standIn, xboxLive } from "./microsoft";
 import { TECHNICAL } from "./screen-rules";
 
 test.skipIf(!inject("testBuild"))("G1-15 The session is renewed without a question, or the player is told", async () => {
@@ -46,6 +46,16 @@ test.skipIf(!inject("testBuild"))("G1-15 The session is renewed without a questi
   }));
   expect(layout).toEqual({ sideways: 0, outside: 0 });
   await third.finish();
+
+  // Something about the account that only the player can put right. Nothing tells them to sign out.
+  microsoft.answers.push(renewed, xboxLive, [401, { Identity: "0", XErr: 2148916238, Message: "marked" }]);
+  const child = await startApp(inject("executable"), dataFolder, services);
+  await child.page.getByRole("link", player).waitFor();
+  await child.page.getByRole("link", { name: "Settings" }).click();
+  await child.page.getByRole("alert").getByText("This account belongs to a child").waitFor();
+  expect(await child.page.locator("main").innerText()).not.toMatch(/sign in (here )?again/i);
+  await child.page.getByText("You do not have to sign out").waitFor();
+  await child.finish();
 
   // Microsoft wants to see the player again. The instances stay as they are.
   const world = path.join(dataFolder, "instances", "one", ".minecraft", "saves", "World");

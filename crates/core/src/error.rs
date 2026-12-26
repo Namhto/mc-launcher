@@ -28,6 +28,13 @@ pub enum ErrorCode {
     WrongContent,
     /// The player is not signed in after a sign-in that began. Another one can work.
     SignIn,
+    /// Something about the player's own account stands in the way, such as a missing Xbox profile. The
+    /// message says what the player can do about it. It never tells them to sign in again: they read it
+    /// also when they are still signed in and only the renewal of the session did not come about.
+    Account,
+    /// The session of a player who is signed in was not renewed. Nobody has to do anything: the launcher
+    /// tries again by itself.
+    NotRenewed,
     /// The player was signed in and is so no longer, although nobody signed out: the session could not be
     /// renewed without them. They sign in again.
     SignInOver,

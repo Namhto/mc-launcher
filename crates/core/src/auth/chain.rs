@@ -104,16 +104,20 @@ fn refused_by_xbox(reply: &Reply) -> Error {
     let number = serde_json::from_slice(&reply.body)
         .ok()
         .map(|refused: Refused| refused.number);
-    let message = match number {
-        Some(2_148_916_227) => say("sign-in.xbox-banned"),
-        Some(2_148_916_233) => say("sign-in.xbox-no-profile"),
-        Some(2_148_916_235) => say("sign-in.xbox-region"),
-        Some(2_148_916_236 | 2_148_916_237) => say("sign-in.xbox-adult"),
-        Some(2_148_916_238) => say("sign-in.xbox-child"),
-        _ => say("sign-in.xbox-problem"),
+    let of_the_account = match number {
+        Some(2_148_916_227) => Some(say("sign-in.xbox-banned")),
+        Some(2_148_916_233) => Some(say("sign-in.xbox-no-profile")),
+        Some(2_148_916_235) => Some(say("sign-in.xbox-region")),
+        Some(2_148_916_236 | 2_148_916_237) => Some(say("sign-in.xbox-adult")),
+        Some(2_148_916_238) => Some(say("sign-in.xbox-child")),
+        _ => None,
     };
     let number = number.map_or_else(|| "no reason".to_owned(), |number| number.to_string());
-    problem(message, &format!("status {}, {number}", reply.status))
+    let detail = format!("status {}, {number}", reply.status);
+    match of_the_account {
+        Some(message) => Error::new(ErrorCode::Account, message, detail),
+        None => problem(say("sign-in.xbox-problem"), &detail),
+    }
 }
 
 /// The question to Minecraft's services.
@@ -156,7 +160,8 @@ fn refused_by_minecraft(reply: &Reply) -> Error {
     if let Some(trouble) = reply.trouble() {
         return trouble;
     }
-    // Mojang approves each launcher by hand, and says so to one that it has not approved.
+    // Mojang approves each launcher by hand, and says so to one that it has not approved. It has no code
+    // for that, only this sentence.
     let of_the_launcher = String::from_utf8_lossy(&reply.body)
         .to_ascii_lowercase()
         .contains("app registration");

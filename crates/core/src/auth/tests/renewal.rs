@@ -319,7 +319,9 @@ fn without_a_network_the_player_can_start_a_game_and_reads_that_nothing_was_rene
     assert_eq!(game.id, PLAYER_ID);
     assert_eq!(game.name, "PixelMarten");
     assert_eq!(game.token, None);
-    assert_eq!(game.notice.unwrap().message, NOT_RENEWED);
+    let told = game.notice.unwrap();
+    assert_eq!(told.code, ErrorCode::NotRenewed);
+    assert_eq!(told.message, NOT_RENEWED);
     let (states, log) = trial.told();
     assert_eq!(states.len(), 1);
     assert_eq!(message(states[0].clone()), NOT_RENEWED);
@@ -338,7 +340,9 @@ fn without_a_network_the_player_can_start_a_game_and_reads_that_nothing_was_rene
 
 #[test]
 fn a_service_that_says_no_for_now_leaves_the_player_signed_in() {
-    let child = Answer::status(401).body(r#"{"XErr":2148916238}"#);
+    let xbox = |reason: u64| Answer::status(401).body(format!(r#"{{"XErr":{reason}}}"#));
+    let not_approved = Answer::status(403)
+        .body(r#"{"errorMessage":"Invalid app registration, see https://aka.ms/AppRegInfo"}"#);
     let another = given(r#"{"id":"00000000000000000000000000000000","name":"Other"}"#);
     for (path, answer, reads) in [
         ("/token", Answer::status(503), NOT_RENEWED),
@@ -348,7 +352,13 @@ fn a_service_that_says_no_for_now_leaves_the_player_signed_in() {
             given(r#"{"access_token":"a","refresh_token":""}"#),
             NOT_RENEWED,
         ),
-        ("/xsts", child, "belongs to a child"),
+        ("/xsts", xbox(2_148_916_227), "enforcement.xbox.com"),
+        ("/xsts", xbox(2_148_916_233), "no Xbox profile yet"),
+        ("/xsts", xbox(2_148_916_235), "country or region"),
+        ("/xsts", xbox(2_148_916_236), "is an adult"),
+        ("/xsts", xbox(2_148_916_238), "belongs to a child"),
+        ("/profile", Answer::status(404), "no player profile yet"),
+        ("/minecraft", not_approved, NOT_RENEWED),
         ("/minecraft", Answer::status(500), NOT_RENEWED),
         ("/licence", Answer::status(429), NOT_RENEWED),
         ("/profile", Answer::status(500), NOT_RENEWED),
@@ -365,11 +375,19 @@ fn a_service_that_says_no_for_now_leaves_the_player_signed_in() {
         let told = notice(trial.core.sign_in_state());
         // The screen tells the player only what they can do something about.
         let theirs = reads != NOT_RENEWED;
-        assert_eq!(told.code == ErrorCode::SignIn, theirs, "{path}: {told}");
+        let code = if theirs {
+            ErrorCode::Account
+        } else {
+            ErrorCode::NotRenewed
+        };
+        assert_eq!(told.code, code, "{path}: {told}");
+        assert_eq!(game.notice.as_ref(), Some(&told), "{path}");
         let told = told.message.to_string();
         assert!(told.contains(reads), "{path}: {told}");
         assert_eq!(told == NOT_RENEWED, !theirs, "{path}: {told}");
         assert!(told.ends_with(NOT_RENEWED), "{path}: {told}");
+        // Whoever is signed in would have to sign out for that, and could not play any more.
+        assert!(!told.contains("again"), "{path}: {told}");
         assert!(trial.kept_token(PLAYER_ID).is_some(), "{path}");
         assert_eq!(trial.starts_again().core.sign_in_state(), signed_in());
     }
@@ -530,9 +548,24 @@ fn a_game_after_a_sign_in_that_ended_asks_for_one() {
     );
 
     // The player does not know yet why nobody is signed in.
-    std::fs::write(trial.accounts(), "{").unwrap();
+    for (file, code) in [
+        ("{", ErrorCode::DamagedFile),
+        (r#"{"schema":99}"#, ErrorCode::NewerFile),
+    ] {
+        std::fs::write(trial.accounts(), file).unwrap();
+        trial = trial.starts_again();
+        assert_eq!(trial.starts_a_game().unwrap_err().code, code);
+    }
+}
+
+#[test]
+fn a_game_after_windows_did_not_give_the_sign_in_says_so() {
+    let trial = a_player_from_before();
+    trial.credentials.breaks();
+
     let problem = trial.starts_again().starts_a_game().unwrap_err();
-    assert_eq!(problem.code, ErrorCode::DamagedFile);
+
+    assert_eq!(problem.code, ErrorCode::Storage);
 }
 
 #[test]
@@ -600,6 +633,7 @@ fn a_mistake_in_the_launcher_costs_the_renewal_only() {
     let game = trial.starts_a_game().unwrap();
 
     let notice = game.notice.unwrap();
+    assert_eq!(notice.code, ErrorCode::NotRenewed);
     assert_eq!(notice.message, NOT_RENEWED);
     assert_eq!(notice.detail, "the sign-in panicked");
     assert!(trial.kept_token(PLAYER_ID).is_some());
