@@ -224,18 +224,16 @@ async fn fetch(
 fn kept(file: &Path) -> Result<Option<Vec<u8>>> {
     use std::io::ErrorKind::{NotADirectory, NotFound};
 
-    let unreadable = |error: std::io::Error| store::unreadable(file, error);
-    match std::fs::metadata(file) {
-        Ok(found) if found.len() > LARGEST => return Ok(None),
-        Ok(_) => {}
+    let bytes = std::fs::metadata(file).and_then(|found| {
+        if found.len() > LARGEST {
+            return Ok(None);
+        }
+        store::patiently(|| std::fs::read(file)).map(Some)
+    });
+    match bytes {
         // Also with a file where the folder of the version should be, on every system.
-        Err(error) if matches!(error.kind(), NotFound | NotADirectory) => return Ok(None),
-        Err(error) => return Err(unreadable(error)),
-    }
-    match store::patiently(|| std::fs::read(file)) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.kind() == NotFound => Ok(None),
-        Err(error) => Err(unreadable(error)),
+        Err(error) if matches!(error.kind(), NotFound | NotADirectory) => Ok(None),
+        bytes => bytes.map_err(|error| store::unreadable(file, error)),
     }
 }
 
