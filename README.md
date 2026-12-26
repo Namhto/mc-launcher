@@ -62,7 +62,7 @@ The full rules are in [Security and compliance](docs/knowledge/architecture.md#s
 
 ![The parts of the launcher: a window that sends commands to a core library and gets events back, the modules of the core with the milestone each arrives in, and below them the internet services, the credential store, the data folder and the running game](docs/images/architecture.svg)
 
-The window talks only to the core. The core is the only part that reaches the internet, the credential store and the disk. A running game reads the shared files and writes only into the folder of its own instance, which is what keeps instances independent. M0 to M5 say in which milestone a part arrives; those of M0 are built.
+The window talks only to the core. The core is the only part that reaches the internet, the credential store and the disk. A running game reads the shared files and writes only into the folder of its own instance, which is what keeps instances independent. M0 to M5 say in which milestone a part arrives; those of M0 are built, and some of M1.
 
 The app is made with [Tauri 2](https://tauri.app), the core in Rust, the window in React and TypeScript. [Architecture](docs/knowledge/architecture.md) describes every part and the reasons for the choices.
 
@@ -76,9 +76,11 @@ The design is finished and written down, and the first milestone is done. You ca
 - files that are never left half written, in a data folder of its own
 - the sign-in, on Microsoft's page in the browser or with a code on another device, with the licence check, the player's name and the face of their skin
 - a player who stays signed in, with the sign-in kept in the credential store of Windows and the session renewed at each start
-- the list of every version of the game, with search and filters, which is also there without a network
+- the list of every version of the game, with search and filters, which is kept for when there is no network
 - the first settings, and a button that copies what a problem report needs
 - a launcher log behind a filter that takes out passwords, tokens and the name of the user
+
+The sign-in is tested against a stand-in for the services. With a real account it stops at the Minecraft step until Mojang has approved the launcher: the request is sent, and the answer is still to come.
 
 Next come installing and starting vanilla Minecraft.
 
