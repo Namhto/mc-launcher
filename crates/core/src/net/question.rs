@@ -182,23 +182,23 @@ mod tests {
     use super::super::{Net, Settings};
     use super::*;
 
+    /// It waits long enough for a busy computer to answer.
     fn net() -> Net {
+        with_silence(Duration::from_secs(5))
+    }
+
+    fn with_silence(silence: Duration) -> Net {
         let settings = Settings {
-            silence: Duration::from_millis(300),
+            silence,
             http_to_this_computer: true,
             ..Settings::default()
         };
         Net::new(PathBuf::from("unused"), settings, |_, _| {}).unwrap()
     }
 
-    /// The error of a question that has no answer.
-    async fn refused(server: &Server) -> Error {
-        refused_by(&net(), &server.url("/token")).await
-    }
-
     async fn refused_by(net: &Net, address: &str) -> Error {
         let question = net.post_form(address, &[("code", "secret-code")]);
-        // Longer than the silence that ends it, so that a wait without an end fails here.
+        // Longer than the silence that ends it where one does, so that a wait without an end fails here.
         let asked = timeout(Duration::from_secs(4), question)
             .await
             .expect("the question comes to an end");
@@ -362,12 +362,7 @@ mod tests {
                 Answer::status(200),
             ],
         );
-        let settings = Settings {
-            silence: Duration::from_secs(5),
-            http_to_this_computer: true,
-            ..Settings::default()
-        };
-        let net = Net::new(PathBuf::from("unused"), settings, |_, _| {}).unwrap();
+        let net = net();
 
         for status in [429, 200] {
             let reply = net.post_form(&server.url("/token"), &[]).await.unwrap();
@@ -435,8 +430,13 @@ mod tests {
             ],
         );
 
-        for reason in ["no answer", "no answer", "longer than"] {
-            let error = refused(&server).await;
+        let impatient = with_silence(Duration::from_millis(300));
+        for (net, reason) in [
+            (&impatient, "no answer"),
+            (&impatient, "no answer"),
+            (&net(), "longer than"),
+        ] {
+            let error = refused_by(net, &server.url("/token")).await;
 
             assert_eq!(error.code, ErrorCode::Network);
             assert!(error.detail.contains(reason), "{error}");

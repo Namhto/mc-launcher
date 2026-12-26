@@ -26,4 +26,4 @@ sha2 = "0.11.3"
 specta = { version = "=2.0.0-rc.29", features = ["derive"] }
 time = { version = "0.3.55", default-features = false, features = ["std"] }
 tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
-tokio-util = "0.7.20"
+tokio-util = { version = "0.7.20", features = ["rt"] }

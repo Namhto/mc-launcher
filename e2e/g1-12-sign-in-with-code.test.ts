@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
-import { files, pathsOfTheRest, restOfTheWay, standIn } from "./microsoft";
+import { brokenSkin, files, pathsOfTheRest, restOfTheWay, standIn } from "./microsoft";
 import { filledActions, TECHNICAL } from "./screen-rules";
 
 test.skipIf(!inject("testBuild"))("G1-12 The sign-in goes on with a code on another device", async () => {
@@ -57,7 +57,7 @@ test.skipIf(!inject("testBuild"))("G1-12 The sign-in goes on with a code on anot
     200,
     { access_token: "marked-access", refresh_token: "marked-refresh", expires_in: 3600 },
   ]);
-  microsoft.answers.push(...restOfTheWay);
+  microsoft.answers.push(...restOfTheWay.slice(0, -1), brokenSkin);
   await useCode.click();
   await page.getByText("THIRD234").waitFor();
   await page.getByRole("heading", { level: 1, name: "Signed in" }).waitFor();
@@ -65,7 +65,10 @@ test.skipIf(!inject("testBuild"))("G1-12 The sign-in goes on with a code on anot
   expect(microsoft.paths.slice(before)).toEqual(["/devicecode", "/token", "/token", ...pathsOfTheRest]);
   expect(microsoft.forms[before + 2]!.get("device_code")).toBe("marked-device");
   await page.getByRole("button", { name: "Go to your instances" }).click();
-  await page.getByRole("link", { name: "PixelMarten Microsoft account" }).waitFor();
+  // A picture that nobody can read costs the face and not the sign-in.
+  const account = page.getByRole("link", { name: "PixelMarten Microsoft account" });
+  await account.waitFor();
+  expect(await account.locator("rect").count()).toBe(0);
 
   // A code opens no page, and nothing of it is in a file of the launcher.
   expect(await readFile(app.browserFile, "utf8")).toBe(opened);

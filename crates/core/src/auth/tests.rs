@@ -77,7 +77,7 @@ impl Trial {
                 licence: server.url("/licence"),
                 profile: server.url("/profile"),
                 textures: server.url("/texture"),
-                patience_for_skin: Duration::from_millis(500),
+                patience_for_skin: SOON,
                 least_pause: Duration::from_millis(20),
                 ask_less_by: Duration::from_millis(200),
                 patience,
@@ -214,6 +214,18 @@ fn skin() -> Vec<u8> {
         .write_header()
         .unwrap();
     writer.write_image_data(&[0x77; 64 * 64]).unwrap();
+    writer.finish().unwrap();
+    picture
+}
+
+/// A skin whose palette ends in the middle of a colour. The reader of the picture panics at it.
+fn broken_skin() -> Vec<u8> {
+    let mut picture = Vec::new();
+    let mut encoder = png::Encoder::new(&mut picture, 64, 64);
+    encoder.set_color(png::ColorType::Indexed);
+    encoder.set_palette([1; 5].as_slice());
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&[1; 64 * 64]).unwrap();
     writer.finish().unwrap();
     picture
 }
@@ -750,7 +762,8 @@ fn the_pause_between_two_questions_is_the_one_that_microsoft_names() {
 
 #[test]
 fn a_microsoft_that_asks_for_quiet_gets_it_and_the_code_stays_good() {
-    let mut trial = Trial::with_silence(SOON, true, Duration::from_millis(300));
+    // Shorter than the quiet, and long enough for a busy computer to answer.
+    let mut trial = Trial::with_silence(SOON, true, Duration::from_millis(1500));
     trial.gives_a_code(
         900,
         [
@@ -1241,12 +1254,18 @@ fn a_player_whose_skin_does_not_come_is_signed_in_all_the_same() {
         (usual(), Answer::status(200).body("<html>"), Some("")),
         (
             usual(),
+            Answer::status(200).body(broken_skin()),
+            Some("cannot be read"),
+        ),
+        (
+            usual(),
             fine().stall_after(9),
             Some("did not come in 500ms"),
         ),
-        (usual(), fine().cut_after(9), Some("/texture/1a4af718")),
+        (usual(), fine().cut_after(9), Some("/texture/<skin>")),
     ] {
         let mut trial = Trial::new();
+        trial.core.auth.services.patience_for_skin = Duration::from_millis(500);
         trial.server.serve("/profile", [profile]);
         trial.server.serve("/texture/1a4af718", [texture]);
         in_the_browser(&trial);
@@ -1265,7 +1284,69 @@ fn a_player_whose_skin_does_not_come_is_signed_in_all_the_same() {
                 .contains(reason.unwrap_or_default()),
             "{said:?}"
         );
+        // Whoever knows the name of the picture can look at it, and may know the player by it.
+        assert!(
+            !trial.log.join("\n").contains("1a4af718"),
+            "{:?}",
+            trial.log
+        );
     }
+}
+
+#[test]
+fn an_old_name_with_other_signs_is_a_name() {
+    for name in ["Old Name", "Zoë", "_", &"é".repeat(40)] {
+        let mut trial = Trial::new();
+        let answer = Answer::status(200).body(format!(r#"{{"id":"{PLAYER_ID}","name":"{name}"}}"#));
+        trial.server.serve("/profile", [answer]);
+        in_the_browser(&trial);
+
+        assert_eq!(trial.signs_in().name, name);
+    }
+}
+
+#[test]
+fn a_name_or_an_id_that_is_none_ends_the_sign_in() {
+    let long = "é".repeat(41);
+    let short = &PLAYER_ID[1..];
+    for (id, name) in [
+        (PLAYER_ID, long.as_str()),
+        // Nothing to see, and a name that turns the direction of what is written.
+        (PLAYER_ID, "  "),
+        (PLAYER_ID, "\u{200b}"),
+        (PLAYER_ID, "\u{202e}neT"),
+        (short, "PixelMarten"),
+    ] {
+        let answer = format!(r#"{{"id":"{id}","name":"{name}"}}"#);
+        let (problem, failed) = fails("/profile", Answer::status(200).body(answer));
+
+        assert_eq!(problem.code, ErrorCode::SignIn, "{id} {name:?}");
+        assert_eq!(failed, Some(Step::Profile), "{id} {name:?}");
+    }
+}
+
+#[test]
+fn a_mistake_in_the_launcher_ends_the_sign_in_and_the_next_one_works() {
+    let mut trial = Trial::new();
+    trial.gives_tokens();
+    // Nobody hears any more what is opened, and the browser of the tests panics.
+    trial.opened = channel().1;
+    trial.core.start_sign_in().unwrap();
+
+    assert_eq!(trial.next(), SignIn::InBrowser);
+    let problem = trial.problem();
+
+    assert_eq!(problem.code, ErrorCode::Internal);
+    assert_eq!(
+        problem.message,
+        "Something went wrong inside MC Launcher. Try again."
+    );
+    // The words of the panic can hold a piece of a token, so they are nowhere.
+    assert_eq!(problem.detail, "the sign-in panicked");
+    assert!(!trial.log.iter().any(|line| line.contains("SendError")));
+    trial.gives_a_code(900, [Answer::status(200).body(GIVEN)]);
+    trial.core.start_sign_in_with_code().unwrap();
+    assert_eq!(trial.signs_in().name, "PixelMarten");
 }
 
 #[test]

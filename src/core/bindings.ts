@@ -53,7 +53,7 @@ export const commands = {
 	tasks: (options?: InvokeOptions) => __TAURI_INVOKE<Task[]>("tasks", undefined, options),
 	/** Stops a running task. */
 	cancelTask: (task: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_task", { task }, options),
-	/** Runs a failed task again. */
+	/** Runs a failed task again. When that does not work, a line goes into the launcher log, which is a file. */
 	retryTask: (task: number, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("retry_task", { task }, options)),
 	/** Takes a task that has ended out of the list. */
 	dismissTask: (task: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("dismiss_task", { task }, options),

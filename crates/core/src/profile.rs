@@ -17,6 +17,7 @@ use tokio::time::timeout;
 
 use crate::auth::secret::Secret;
 use crate::error::{Error, ErrorCode, Result};
+use crate::log::is_unseen;
 use crate::net::{Net, Reply, address};
 use crate::text::{Text, say};
 
@@ -91,12 +92,15 @@ pub(crate) async fn load(net: &Net, address: &str, token: &Secret) -> Result<Pro
     }
     let answer: Answer =
         serde_json::from_slice(&reply.body).map_err(|_| problem("an answer without a profile"))?;
-    let id_fits = answer.id.len() == 32 && answer.id.bytes().all(|sign| sign.is_ascii_hexdigit());
-    // A few old names have other signs in them than new ones may have.
-    let name_fits = (1..=40).contains(&answer.name.len())
-        && answer.name.bytes().all(|sign| sign.is_ascii_graphic());
-    if !id_fits || !name_fits {
-        return Err(problem("a name or an ID that is none"));
+    if answer.id.len() != 32 || !answer.id.bytes().all(|sign| sign.is_ascii_hexdigit()) {
+        return Err(problem("an ID that is none"));
+    }
+    // Old names can have other signs in them than new ones may have.
+    if !(1..=40).contains(&answer.name.chars().count())
+        || answer.name.contains(is_unseen)
+        || answer.name.trim().is_empty()
+    {
+        return Err(problem("a name that is none"));
     }
     let skin = answer
         .skins
@@ -132,11 +136,16 @@ pub(crate) async fn face(
     let reply = timeout(patience, net.get_small(&address))
         .await
         .map_err(|_| format!("it did not come in {patience:?}"))?
-        .map_err(|error| error.detail)?;
+        // The name of the picture is as good as the picture, and that may tell who the player is.
+        .map_err(|error| error.detail.replace(skin.as_str(), "<skin>"))?;
     if reply.status != 200 {
         return Err(format!("status {}", reply.status));
     }
-    face::of(&reply.body).map(Some)
+    // The reader panics at some broken pictures. In a task of its own that costs the face only.
+    tokio::task::spawn_blocking(move || face::of(&reply.body))
+        .await
+        .unwrap_or_else(|_| Err("it cannot be read".into()))
+        .map(Some)
 }
 
 /// An ID for one question, in the form that the service wants: a random UUID.

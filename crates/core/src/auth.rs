@@ -25,6 +25,7 @@ use specta::Type;
 use tokio::runtime::Runtime;
 use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
 
 use crate::Outlet;
 use crate::browser::Browser;
@@ -278,19 +279,23 @@ impl Auth {
             self.out.show(&mut now, first);
             (now.number, now.stop.clone())
         };
-        let attempt = Attempt {
+        let attempt = Arc::new(Attempt {
             services: self.services.clone(),
             browser: Arc::clone(&self.browser),
             net: net.clone(),
             out: Arc::clone(&self.out),
             now: Arc::clone(&self.now),
             number,
-        };
+        });
         runtime.spawn(async move {
+            // A task of its own, so that a mistake in the program ends the sign-in, and the screen does
+            // not wait for ever. It ends with the handle.
+            let mine = Arc::clone(&attempt);
+            let working = AbortOnDropHandle::new(tokio::spawn(async move { mine.run(way).await }));
             tokio::select! {
                 biased;
                 () = stop.cancelled() => {}
-                ended = attempt.run(way) => attempt.end(ended),
+                ended = working => attempt.end(ended.unwrap_or_else(|_| Err(broken()))),
             }
         });
     }
@@ -581,6 +586,16 @@ impl Attempt {
             }
         });
     }
+}
+
+/// The words of a panic can hold a piece of what the program was reading, which may be a token. So they
+/// are not part of the error.
+fn broken() -> Error {
+    Error::new(
+        ErrorCode::Internal,
+        say("task.broken"),
+        "the sign-in panicked",
+    )
 }
 
 fn too_late(patience: Duration) -> Error {
