@@ -287,25 +287,36 @@ mod tests {
         assert_eq!(word(&"a".repeat(100)).len(), 60);
     }
 
+    /// Only a test that would never end takes this long, however busy the computer is.
+    const FAR_TOO_LONG: Duration = Duration::from_secs(60);
+
+    /// A port that gives nobody up. A busy computer can need longer for a request than a browser does.
+    async fn patient() -> Doorway {
+        let mut doorway = Doorway::open().await.unwrap();
+        doorway.patience = FAR_TOO_LONG * 2;
+        doorway
+    }
+
     /// Sends a request to the port as a browser does, and gives the whole answer.
     async fn ask(address: (std::net::IpAddr, u16), target: &str) -> String {
-        timeout(PATIENCE * 2, answer(address, target))
+        let head = format!("GET {target} HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        timeout(FAR_TOO_LONG, send(address, head.as_bytes()))
             .await
             .expect("there is an answer")
     }
 
-    async fn answer(address: (std::net::IpAddr, u16), target: &str) -> String {
+    /// Sends these bytes and gives the answer, which is empty when the port gives the visitor up.
+    async fn send(address: (std::net::IpAddr, u16), head: &[u8]) -> String {
         let mut stream = TcpStream::connect(address).await.unwrap();
-        let request = format!("GET {target} HTTP/1.1\r\nHost: localhost\r\n\r\n");
-        stream.write_all(request.as_bytes()).await.unwrap();
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer).await.unwrap();
-        answer
+        let _ = stream.write_all(head).await;
+        let mut answer = Vec::new();
+        let _ = stream.read_to_end(&mut answer).await;
+        String::from_utf8(answer).unwrap()
     }
 
     #[tokio::test]
     async fn the_browser_brings_the_code_past_visitors_that_are_none_of_ours() {
-        let doorway = Doorway::open().await.unwrap();
+        let doorway = patient().await;
         let port = doorway.port;
         let v4 = (Ipv4Addr::LOCALHOST.into(), port);
         assert_eq!(doorway.address(), format!("http://localhost:{port}/"));
@@ -313,10 +324,8 @@ mod tests {
 
         // A connection that says nothing, as a browser opens them ahead of time.
         let _silent = TcpStream::connect(v4).await.unwrap();
-        // Nobody waits for it, so this is there long before that connection is given up.
-        let wrong = timeout(PATIENCE / 3, ask(v4, "/?code=forged&state=wrong"))
-            .await
-            .expect("visitors are looked at side by side");
+        // Visitors are looked at side by side: that connection is still open when this is answered.
+        let wrong = ask(v4, "/?code=forged&state=wrong").await;
         assert!(wrong.starts_with("HTTP/1.1 404 "), "{wrong}");
         let right = ask(v4, "/?code=abc&state=right").await;
 
@@ -336,17 +345,22 @@ mod tests {
         // Few are enough here, and a busy system does not run out of connections.
         assert_eq!(doorway.most_at_once, 32);
         doorway.most_at_once = 3;
-        let v4 = (Ipv4Addr::LOCALHOST, doorway.port);
+        let v4 = (Ipv4Addr::LOCALHOST.into(), doorway.port);
         let waiting = tokio::spawn(async move { doorway.arrival(&state()).await });
         let mut silent = Vec::new();
         for _ in 0..3 {
             silent.push(TcpStream::connect(v4).await.unwrap());
         }
 
-        let page = timeout(
-            Duration::from_secs(10),
-            ask((v4.0.into(), v4.1), "/?code=abc&state=right"),
-        )
+        let page = timeout(FAR_TOO_LONG, async {
+            loop {
+                let page = ask(v4, "/?code=abc&state=right").await;
+                // On a busy computer the browser can be given up as well, and then it comes again.
+                if !page.is_empty() {
+                    return page;
+                }
+            }
+        })
         .await
         .expect("the silent ones are given up");
 
@@ -359,7 +373,7 @@ mod tests {
         if std::net::TcpListener::bind((Ipv6Addr::LOCALHOST, 0)).is_err() {
             return; // This computer has no such address.
         }
-        let doorway = Doorway::open().await.unwrap();
+        let doorway = patient().await;
         let v6 = (Ipv6Addr::LOCALHOST.into(), doorway.port);
         let waiting = tokio::spawn(async move { doorway.arrival(&state()).await });
 
@@ -387,23 +401,16 @@ mod tests {
 
     #[tokio::test]
     async fn a_request_may_hold_any_signs_and_has_a_longest_length() {
-        let doorway = Doorway::open().await.unwrap();
-        let v4 = (Ipv4Addr::LOCALHOST, doorway.port);
+        let doorway = patient().await;
+        let v4 = (Ipv4Addr::LOCALHOST.into(), doorway.port);
         let waiting = tokio::spawn(async move { doorway.arrival(&state()).await });
-        let send = |head: Vec<u8>| async move {
-            let mut stream = TcpStream::connect(v4).await.unwrap();
-            let _ = stream.write_all(&head).await;
-            let mut answer = Vec::new();
-            let _ = stream.read_to_end(&mut answer).await;
-            String::from_utf8(answer).unwrap()
-        };
         let mut long = b"GET /?code=long&state=right HTTP/1.1\r\nCookie: ".to_vec();
         long.resize(LONGEST_HEAD + 1, b'a');
         long.extend_from_slice(b"\r\n\r\n");
 
-        assert_eq!(send(long).await, "");
-        let odd = b"GET /?code=abc&state=right HTTP/1.1\r\nCookie: a=\xff\xfe\r\n\r\n".to_vec();
-        assert!(send(odd).await.starts_with("HTTP/1.1 200 OK"));
+        assert_eq!(send(v4, &long).await, "");
+        let odd = b"GET /?code=abc&state=right HTTP/1.1\r\nCookie: a=\xff\xfe\r\n\r\n";
+        assert!(send(v4, odd).await.starts_with("HTTP/1.1 200 OK"));
 
         assert_eq!(waiting.await.unwrap(), Arrival::Code(Secret::new("abc")));
     }

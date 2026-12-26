@@ -79,10 +79,12 @@ struct Entry {
 
 impl Kept {
     /// Where the description of a version is. `None` for a version that the list does not have.
-    fn about(self, id: &str) -> Option<Published> {
-        let mut versions = self.versions.into_iter();
-        let Entry { url, sha1, .. } = versions.find(|version| version.id == id)?;
-        Some(Published { url, sha1 })
+    fn about(&self, id: &str) -> Option<Published> {
+        let entry = self.versions.iter().find(|version| version.id == id)?;
+        Some(Published {
+            url: entry.url.clone(),
+            sha1: entry.sha1.clone(),
+        })
     }
 
     fn shown(self, problem: Option<Error>) -> GameVersions {
@@ -109,37 +111,29 @@ pub(crate) async fn list(
     file: PathBuf,
     out: &Outlet,
 ) -> Result<GameVersions> {
-    let (list, problem) = asked(services, net, file, out).await?;
+    let kept = in_the_cache(&file, out).await;
+    let (list, problem) = asked(services, net, &file, kept, out).await?;
     Ok(list.shown(problem))
 }
 
-/// Asks Mojang for its list, keeps it, and says what it has about one version: `None` when the list
-/// does not have it. When Mojang could not be asked, the answer is from the list of before and comes
-/// with the reason.
-pub(super) async fn asked_about(
-    id: &str,
-    services: &Services,
-    net: &Net,
-    file: PathBuf,
-    out: &Outlet,
-) -> Result<(Option<Published>, Option<Error>)> {
-    let (list, problem) = asked(services, net, file, out).await?;
-    Ok((list.about(id), problem))
+/// The list in the cache. `None` when there is none, or one that cannot be read, which the log says.
+/// Mojang has it all, so nothing is lost then.
+async fn in_the_cache(file: &Path, out: &Outlet) -> Option<Kept> {
+    let kept = on_the_disk(file, store::read::<Kept>).await;
+    kept.unwrap_or_else(|error| {
+        out.log(LogLevel::Warning, format!("the list of versions: {error}"));
+        None
+    })
 }
 
-/// The list as Mojang has it now, or else the one from before with the reason.
+/// The list as Mojang has it now, or else `kept`, the one from before, with the reason.
 async fn asked(
     services: &Services,
     net: &Net,
-    file: PathBuf,
+    file: &Path,
+    kept: Option<Kept>,
     out: &Outlet,
 ) -> Result<(Kept, Option<Error>)> {
-    let kept = on_the_disk(&file, store::read::<Kept>).await;
-    let kept = kept.unwrap_or_else(|error| {
-        // Mojang has it all, so nothing is lost.
-        out.log(LogLevel::Warning, format!("the list of versions: {error}"));
-        None
-    });
     let patience = match kept {
         Some(_) => services.patience,
         None => services.patience_without_a_list,
@@ -159,7 +153,7 @@ async fn asked(
     match (new, kept) {
         (Ok(new), _) => {
             let written = new.clone();
-            let saved = on_the_disk(&file, move |file| store::write(file, &written)).await;
+            let saved = on_the_disk(file, move |file| store::write(file, &written)).await;
             if let Err(error) = saved {
                 out.log(LogLevel::Warning, format!("the list of versions: {error}"));
             }
@@ -192,16 +186,39 @@ pub(super) enum Listed {
     At(Published),
 }
 
-/// What the list in the cache says about one version. Mojang is not asked.
-pub(super) async fn listed(file: &Path, id: &str, out: &Outlet) -> Listed {
-    let kept = on_the_disk(file, store::read::<Kept>).await;
-    let kept = kept.unwrap_or_else(|error| {
-        out.log(LogLevel::Warning, format!("the list of versions: {error}"));
-        None
-    });
-    match kept {
-        Some(kept) => kept.about(id).map_or(Listed::NotNamed, Listed::At),
-        None => Listed::NoList,
+/// The list during one piece of work that looks at it more than once. It is read from the cache once,
+/// so that the log says once that it is damaged.
+pub(super) struct List {
+    file: PathBuf,
+    kept: Option<Kept>,
+}
+
+impl List {
+    /// The list in the cache. Mojang is not asked.
+    pub async fn open(file: PathBuf, out: &Outlet) -> Self {
+        let kept = in_the_cache(&file, out).await;
+        Self { file, kept }
+    }
+
+    pub fn about(&self, id: &str) -> Listed {
+        match &self.kept {
+            Some(kept) => kept.about(id).map_or(Listed::NotNamed, Listed::At),
+            None => Listed::NoList,
+        }
+    }
+
+    /// Asks Mojang for its list and keeps it. When Mojang could not be asked, the list is the one of
+    /// before, and the answer is the reason. It is an error when there is none of before either.
+    pub async fn ask(
+        &mut self,
+        services: &Services,
+        net: &Net,
+        out: &Outlet,
+    ) -> Result<Option<Error>> {
+        let before = self.kept.take();
+        let (kept, problem) = asked(services, net, &self.file, before, out).await?;
+        self.kept = Some(kept);
+        Ok(problem)
     }
 }
 
