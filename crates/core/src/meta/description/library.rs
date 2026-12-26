@@ -61,8 +61,10 @@ impl Library {
     pub fn read(entry: Value, at: &str, reading: &Reading) -> Result<Self, Fault> {
         let mut library = Fields::of(entry, at, reading)?;
         let name = library.needed_text("name")?;
-        let coordinate = Coordinate::parse(&name)
-            .ok_or_else(|| format!("{}: {name:?} is no name of a library", library.at("name")))?;
+        let coordinate = Coordinate::parse(&name).ok_or_else(|| {
+            let place = library.at("name");
+            format!("{place}: {:?} is no name of a library", fields::cut(&name))
+        })?;
         let rules = rules::read(library.list("rules")?, reading)?;
         let natives = match library.object("natives")? {
             Some(natives) => Some(natives_by_system(natives)?),
@@ -152,8 +154,10 @@ impl Library {
     }
 
     /// Whether this is the same library as another one, in whatever version.
-    pub fn is_the_same_as(&self, other: &Self) -> bool {
-        self.coordinate.without_version() == other.coordinate.without_version()
+    /// What makes two libraries the same one, in whatever version: the group, the artifact, the
+    /// classifier and the kind of file.
+    pub fn key(&self) -> (&str, &str, Option<&str>, &str) {
+        self.coordinate.without_version()
     }
 
     fn file(&self, classifier: Option<&str>) -> Option<File> {
@@ -196,7 +200,8 @@ fn natives_by_system(natives: Fields) -> Result<Vec<(Os, String)>, Fault> {
         let classifier = fields::text(classifier, &place)?;
         // The name becomes part of the name of a file.
         if !safe::is_part(&classifier.replace("${arch}", "64")) {
-            return Err(format!("{place}: {classifier:?} is no name of native code"));
+            let shown = fields::cut(&classifier);
+            return Err(format!("{place}: {shown:?} is no name of native code"));
         }
         match &*system {
             "windows" => by_system.push((Os::Windows, classifier)),
@@ -614,6 +619,20 @@ mod tests {
                 format!("libraries[0].name: {name:?} is no name of a library")
             );
         }
+        // No more of a long one than is needed to find it.
+        let (long, _) = library(json!({ "name": "a".repeat(5000) }));
+        let shown = "a".repeat(200);
+        assert_eq!(
+            long.unwrap_err(),
+            format!("libraries[0].name: {shown:?} is no name of a library")
+        );
+        let (long, _) =
+            library(json!({ "name": "a:b:1", "natives": { "linux": "é".repeat(5000) } }));
+        let shown = "é".repeat(200);
+        assert_eq!(
+            long.unwrap_err(),
+            format!("libraries[0].natives.linux: {shown:?} is no name of native code")
+        );
     }
 
     #[test]
@@ -694,14 +713,13 @@ mod tests {
     fn two_versions_of_a_library_are_the_same_library_and_its_native_code_is_another() {
         let library = |name: &str| understood(json!({ "name": name }));
 
-        assert!(library("org.ow2.asm:asm:9.10.1").is_the_same_as(&library("org.ow2.asm:asm:9.6")));
-        assert!(
-            !library("org.ow2.asm:asm:9.6").is_the_same_as(&library("org.ow2.asm:asm-tree:9.6"))
-        );
-        assert!(
-            !library("org.lwjgl:lwjgl:3.3.3")
-                .is_the_same_as(&library("org.lwjgl:lwjgl:3.3.3:natives-windows"))
-        );
-        assert!(!library("a.b:c:1").is_the_same_as(&library("a:b.c:1")));
+        let same = |one: &str, other: &str| library(one).key() == library(other).key();
+        assert!(same("org.ow2.asm:asm:9.10.1", "org.ow2.asm:asm:9.6"));
+        assert!(!same("org.ow2.asm:asm:9.6", "org.ow2.asm:asm-tree:9.6"));
+        assert!(!same(
+            "org.lwjgl:lwjgl:3.3.3",
+            "org.lwjgl:lwjgl:3.3.3:natives-windows"
+        ));
+        assert!(!same("a.b:c:1", "a:b.c:1"));
     }
 }

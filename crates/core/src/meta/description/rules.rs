@@ -1,6 +1,9 @@
 //! The rules of a description: which library or option counts on which computer, and with which
 //! features of a launch.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use regex::RegexBuilder;
 use serde::Serialize;
 use serde_json::Value;
@@ -8,9 +11,11 @@ use serde_json::Value;
 use super::fields::{Fault, Fields, Reading};
 
 /// A pattern for the version of the system is a few signs long in Mojang's files.
-const LONGEST_PATTERN: usize = 200;
-/// And small when it is compiled.
-const LARGEST_PATTERN: usize = 1 << 20;
+const LONGEST_PATTERN: usize = 100;
+/// And small when it is made ready.
+const LARGEST_PATTERN: usize = 1 << 16;
+/// How many patterns one file may have. Mojang's have two.
+const MOST_PATTERNS: usize = 16;
 
 /// The system as Mojang's descriptions tell them apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -114,7 +119,7 @@ enum Condition {
     Os(Os),
     Arch(Arch),
     /// A pattern that the version of the system has to match somewhere.
-    Version(String),
+    Version(Pattern),
     /// From the lower end on, and below the upper end. Each is a version in numbers.
     VersionRange {
         min: Option<Vec<u64>>,
@@ -155,7 +160,8 @@ impl Rule {
 
     /// The same rule, which also needs a version of the system that matches this pattern.
     pub fn of_version(mut self, pattern: &str) -> Self {
-        self.conditions.push(Condition::Version(pattern.to_owned()));
+        let pattern = Pattern::of(pattern).expect("a pattern of the launcher's own");
+        self.conditions.push(Condition::Version(pattern));
         self
     }
 
@@ -170,9 +176,7 @@ impl Rule {
         self.conditions.iter().all(|condition| match condition {
             Condition::Os(os) => *os == on.os,
             Condition::Arch(arch) => *arch == on.arch,
-            Condition::Version(pattern) => {
-                pattern_of(pattern).is_some_and(|pattern| pattern.is_match(&on.os_version))
-            }
+            Condition::Version(pattern) => pattern.0.is_match(&on.os_version),
             Condition::VersionRange { min, max } => {
                 numbers(&on.os_version).is_some_and(|version| {
                     let from = min.as_ref().is_none_or(|min| !is_below(&version, min));
@@ -221,8 +225,10 @@ impl Rule {
                 });
             }
             if let Some(pattern) = os.text("version")? {
-                conditions.push(match pattern_of(&pattern) {
-                    Some(_) => Condition::Version(pattern),
+                let ready = reading.patterns().of(&pattern);
+                let ready = ready.map_err(|fault| format!("{}: {fault}", os.at("version")))?;
+                conditions.push(match ready {
+                    Some(ready) => Condition::Version(ready),
                     None => unknown(os.at("version"), &pattern),
                 });
             }
@@ -263,16 +269,52 @@ impl Rule {
     }
 }
 
-/// The pattern as Java reads it: it matches when any part of the text fits. The patterns of Mojang are
-/// as simple as `^10\.`, and one that this launcher cannot read matches nothing.
-fn pattern_of(pattern: &str) -> Option<regex::Regex> {
-    if pattern.len() > LONGEST_PATTERN {
-        return None;
+/// A pattern for the version of the system, ready to be tried. Two are the same when their texts are.
+#[derive(Debug, Clone)]
+struct Pattern(regex::Regex);
+
+impl Pattern {
+    /// The pattern as Java reads it: it matches when any part of the text fits. The patterns of Mojang
+    /// are as simple as `^10\.`. `None` for one that this launcher does not read.
+    fn of(pattern: &str) -> Option<Self> {
+        if pattern.len() > LONGEST_PATTERN {
+            return None;
+        }
+        let builder = RegexBuilder::new(pattern)
+            .size_limit(LARGEST_PATTERN)
+            .build();
+        builder.ok().map(Self)
     }
-    let builder = RegexBuilder::new(pattern)
-        .size_limit(LARGEST_PATTERN)
-        .build();
-    builder.ok()
+}
+
+impl PartialEq for Pattern {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.as_str() == other.0.as_str()
+    }
+}
+
+impl Eq for Pattern {}
+
+/// The patterns of one file. Each is made ready once, however often the file has it, because that is
+/// the costly part, and a file with many of them is refused.
+#[derive(Default)]
+pub(super) struct Patterns(RefCell<HashMap<String, Option<Pattern>>>);
+
+impl Patterns {
+    fn of(&self, pattern: &str) -> Result<Option<Pattern>, Fault> {
+        let mut known = self.0.borrow_mut();
+        if let Some(ready) = known.get(pattern) {
+            return Ok(ready.clone());
+        }
+        if known.len() == MOST_PATTERNS {
+            return Err(format!(
+                "one pattern more than the {MOST_PATTERNS} that a file may have"
+            ));
+        }
+        let ready = Pattern::of(pattern);
+        known.insert(pattern.to_owned(), ready.clone());
+        Ok(ready)
+    }
 }
 
 /// A version such as "10.0.17134" as its numbers.
@@ -594,6 +636,60 @@ mod tests {
             let read = read(file.list("rules").unwrap(), &reading);
             assert_eq!(read.unwrap_err(), fault);
         }
+    }
+
+    #[test]
+    fn a_pattern_is_made_ready_once_and_a_file_has_few_of_them() {
+        let with = |pattern: String| json!({ "action": "allow", "os": { "version": pattern } });
+        // The two that Mojang has, a thousand times.
+        let mojangs = (0..1000).map(|at| with([r"^10\.", r"^10\.5\.\d$"][at % 2].to_owned()));
+        let (read, notes) = rules(Value::Array(mojangs.collect()));
+        assert_eq!((read.len(), notes), (1000, vec![]));
+        assert!(allow(
+            &read[..1],
+            &on(Os::Windows, Arch::X64, "10.0.26100"),
+            &[]
+        ));
+        assert!(allow(&read[1..2], &on(Os::MacOs, Arch::X64, "10.5.8"), &[]));
+        assert!(!allow(
+            &read[1..2],
+            &on(Os::MacOs, Arch::X64, "10.15.7"),
+            &[]
+        ));
+
+        let different = |count: usize| (0..count).map(|at| with(format!(r"^{at}\.")));
+        let reading = Reading::new(&[]);
+        let mut file = Fields::of(
+            json!({ "rules": different(MOST_PATTERNS).collect::<Vec<_>>() }),
+            "",
+            &reading,
+        )
+        .unwrap();
+        assert!(super::read(file.list("rules").unwrap(), &reading).is_ok());
+
+        let reading = Reading::new(&[]);
+        let mut file = Fields::of(
+            json!({ "rules": different(MOST_PATTERNS + 1).collect::<Vec<_>>() }),
+            "",
+            &reading,
+        )
+        .unwrap();
+        assert_eq!(
+            super::read(file.list("rules").unwrap(), &reading).unwrap_err(),
+            "rules[16].os.version: one pattern more than the 16 that a file may have"
+        );
+    }
+
+    #[test]
+    fn a_pattern_that_is_too_large_when_it_is_made_ready_is_not_tried() {
+        let (rules, notes) = rules(json!([{ "action": "allow", "os": { "version": r"\w{20}" } }]));
+
+        assert_eq!(notes, [r#"rules[0].os.version: "\\w{20}""#]);
+        assert!(!allow(
+            &rules,
+            &on(Os::Windows, Arch::X64, &"a".repeat(20)),
+            &[]
+        ));
     }
 
     #[test]

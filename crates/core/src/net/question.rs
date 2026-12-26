@@ -696,6 +696,7 @@ mod tests {
         assert_eq!(error.code, ErrorCode::Network);
         assert!(error.detail.starts_with("no answer in 200ms"), "{error}");
     }
+
     #[tokio::test]
     async fn a_file_that_is_described_by_its_hash_is_that_file_or_an_error() {
         const HELLO_SHA1: &str = "f572d396fae9206628714fb2ce00f72e94f2258f";

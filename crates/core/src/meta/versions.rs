@@ -78,6 +78,14 @@ struct Entry {
 }
 
 impl Kept {
+    fn about(self, id: &str) -> Listed {
+        let mut versions = self.versions.into_iter();
+        match versions.find(|version| version.id == id) {
+            Some(Entry { url, sha1, .. }) => Listed::At(Published { url, sha1 }),
+            None => Listed::NotNamed,
+        }
+    }
+
     fn shown(self, problem: Option<Error>) -> GameVersions {
         let versions = self.versions.into_iter();
         GameVersions {
@@ -102,6 +110,30 @@ pub(crate) async fn list(
     file: PathBuf,
     out: &Outlet,
 ) -> Result<GameVersions> {
+    let (list, problem) = asked(services, net, file, out).await?;
+    Ok(list.shown(problem))
+}
+
+/// Asks Mojang for its list, keeps it, and says what it has about one version. When Mojang could not
+/// be asked, the answer is from the list of before and comes with the reason.
+pub(super) async fn asked_about(
+    id: &str,
+    services: &Services,
+    net: &Net,
+    file: PathBuf,
+    out: &Outlet,
+) -> Result<(Listed, Option<Error>)> {
+    let (list, problem) = asked(services, net, file, out).await?;
+    Ok((list.about(id), problem))
+}
+
+/// The list as Mojang has it now, or else the one from before with the reason.
+async fn asked(
+    services: &Services,
+    net: &Net,
+    file: PathBuf,
+    out: &Outlet,
+) -> Result<(Kept, Option<Error>)> {
     let kept = on_the_disk(&file, store::read::<Kept>).await;
     let kept = kept.unwrap_or_else(|error| {
         // Mojang has it all, so nothing is lost.
@@ -131,14 +163,14 @@ pub(crate) async fn list(
             if let Err(error) = saved {
                 out.log(LogLevel::Warning, format!("the list of versions: {error}"));
             }
-            Ok(new.shown(None))
+            Ok((new, None))
         }
         (Err(problem), Some(kept)) => {
             out.log(
                 LogLevel::Warning,
                 format!("the list of versions: {problem}"),
             );
-            Ok(kept.shown(Some(problem)))
+            Ok((kept, Some(problem)))
         }
         (Err(problem), None) => Err(problem),
     }
@@ -151,17 +183,23 @@ pub(super) struct Published {
     pub sha1: String,
 }
 
-/// What the list in the cache says about one version. `None` also when there is no list, or one that
-/// cannot be read: the next answer of Mojang replaces it.
-pub(super) async fn published(file: &Path, id: &str, out: &Outlet) -> Option<Published> {
+/// What a list of versions says about one of them.
+pub(super) enum Listed {
+    /// There is no list, or one that cannot be read. The next answer of Mojang replaces it.
+    NoList,
+    /// The list does not have the version: it is not Mojang's, or newer than the list.
+    NotNamed,
+    At(Published),
+}
+
+/// What the list in the cache says about one version. Mojang is not asked.
+pub(super) async fn listed(file: &Path, id: &str, out: &Outlet) -> Listed {
     let kept = on_the_disk(file, store::read::<Kept>).await;
     let kept = kept.unwrap_or_else(|error| {
         out.log(LogLevel::Warning, format!("the list of versions: {error}"));
         None
     });
-    let mut versions = kept?.versions.into_iter();
-    let Entry { url, sha1, .. } = versions.find(|version| version.id == id)?;
-    Some(Published { url, sha1 })
+    kept.map_or(Listed::NoList, |kept| kept.about(id))
 }
 
 /// Work with a file blocks, so it runs where that holds up nobody.

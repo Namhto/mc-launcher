@@ -103,7 +103,7 @@ npm ci
 npm run tauri dev
 ```
 
-`bash tools/check.sh`, run in Git Bash, does the format check, the linting and every unit test. With `--e2e` it also builds the app and drives it through the [end-to-end scenarios](docs/process/e2e-gold-set.md).
+`bash tools/check.sh`, run in Git Bash, does the format check, the linting and every unit test. With `--e2e` it also builds the app and drives it through the [end-to-end scenarios](docs/process/e2e-gold-set.md), and with `--live` it runs the scenarios that ask the real services.
 
 ## Documentation
 

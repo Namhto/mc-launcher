@@ -14,6 +14,8 @@ mod library;
 mod rules;
 mod safe;
 
+use std::collections::HashSet;
+
 use serde::Serialize;
 use serde_json::Value;
 
@@ -96,7 +98,8 @@ pub struct Description {
     asset_index: Option<AssetIndex>,
     client: Option<Remote>,
     logging: Option<Logging>,
-    libraries: Vec<library::Library>,
+    /// The libraries of each description that was laid over the next one, the uppermost first.
+    libraries: Vec<Vec<library::Library>>,
     game: Game,
     /// `None` in a description from before 1.13, which leaves the options of Java to the launcher.
     jvm: Option<Vec<Argument>>,
@@ -221,8 +224,11 @@ impl Description {
         let (mut game, mut jvm, mut default_user_jvm) = (Game::default(), None, Vec::new());
         if let Some(mut listed) = file.object("arguments")? {
             game.arguments = arguments::read(listed.list("game")?, reading)?;
-            // A mod loader that only adds libraries still writes both lists, empty.
-            jvm = Some(arguments::read(listed.list("jvm")?, reading)?);
+            // A mod loader that only adds libraries still writes both lists, empty. Without the list
+            // the options of Java are left to whatever is below, and in the end to the launcher.
+            if listed.has("jvm") {
+                jvm = Some(arguments::read(listed.list("jvm")?, reading)?);
+            }
             default_user_jvm = arguments::read(listed.list("default-user-jvm")?, reading)?;
         } else if let Some(line) = line {
             game = Game {
@@ -248,7 +254,7 @@ impl Description {
             asset_index,
             client,
             logging,
-            libraries,
+            libraries: vec![libraries],
             game,
             jvm,
             default_user_jvm,
@@ -256,16 +262,12 @@ impl Description {
     }
 
     /// This description laid over the one it inherits from: what it says counts, and for the rest the
-    /// one below. Its libraries come first on the class path, and a library that both have is taken
-    /// from this one. Its options follow those from below, unless it has the one line of an old
-    /// description, which stands for all options of the game.
+    /// one below. Its libraries come first on the class path; which of them replace one from below is
+    /// decided for a computer, in `resolve`. Its options follow those from below, unless it has the
+    /// one line of an old description, which stands for all options of the game.
     pub(crate) fn over(self, below: Description) -> Description {
         let mut libraries = self.libraries;
-        let from_below = below.libraries.into_iter();
-        let from_below: Vec<_> = from_below
-            .filter(|library| !libraries.iter().any(|mine| mine.is_the_same_as(library)))
-            .collect();
-        libraries.extend(from_below);
+        libraries.extend(below.libraries);
 
         let game = if self.game.whole {
             self.game
@@ -320,12 +322,23 @@ impl Description {
         let missing = |what: &str| faulty(format!("{what} is missing"));
 
         let (mut libraries, mut natives) = (Vec::new(), Vec::new());
-        for library in &self.libraries {
-            match library.on(on, features).map_err(faulty)? {
-                Some(Part::ForTheClassPath(library)) => libraries.push(library),
-                Some(Part::Native(native)) => natives.push(native),
-                None => {}
+        // A library that a description above has for this computer replaces the same one from below,
+        // in whatever version. One that its rules leave out here replaces nothing.
+        let mut from_above = HashSet::new();
+        for layer in &self.libraries {
+            let mut from_here = Vec::new();
+            for library in layer {
+                if from_above.contains(&library.key()) {
+                    continue;
+                }
+                match library.on(on, features).map_err(faulty)? {
+                    Some(Part::ForTheClassPath(library)) => libraries.push(library),
+                    Some(Part::Native(native)) => natives.push(native),
+                    None => continue,
+                }
+                from_here.push(library.key());
             }
+            from_above.extend(from_here);
         }
         let that_count = |arguments: &[Argument]| arguments::that_count(arguments, on, features);
         Ok(Resolved {

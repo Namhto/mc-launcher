@@ -4,7 +4,11 @@ use std::cell::RefCell;
 
 use serde_json::{Map, Value};
 
+use super::rules::Patterns;
 use super::safe;
+
+/// How much of a text from the file is shown in a fault or a note.
+const MOST_SHOWN: usize = 200;
 
 /// Why a file cannot be read: the place in it and what is wrong there. It is for the log.
 pub(super) type Fault = String;
@@ -15,6 +19,7 @@ pub(super) struct Reading<'a> {
     hosts: &'a [String],
     /// The places of what was not understood.
     notes: RefCell<Vec<String>>,
+    patterns: Patterns,
 }
 
 impl<'a> Reading<'a> {
@@ -22,12 +27,19 @@ impl<'a> Reading<'a> {
         Self {
             hosts,
             notes: RefCell::default(),
+            patterns: Patterns::default(),
         }
     }
 
-    /// Something in the file is not understood. The file is read on without it.
-    pub fn note(&self, place: impl Into<String>) {
-        self.notes.borrow_mut().push(place.into());
+    /// Something in the file is not understood. The file is read on without it. The name of a member
+    /// and a value are the file's own words, so a note has an end.
+    pub fn note(&self, place: impl AsRef<str>) {
+        self.notes.borrow_mut().push(cut(place.as_ref()));
+    }
+
+    /// The patterns that the rules of the file have for the version of the system.
+    pub fn patterns(&self) -> &Patterns {
+        &self.patterns
     }
 
     /// The places of what was not understood, in the order of the alphabet.
@@ -42,9 +54,9 @@ impl<'a> Reading<'a> {
         if safe::comes_from(&address, self.hosts) {
             Ok(address)
         } else {
-            let shown: String = address.chars().take(200).collect();
             Err(format!(
-                "{at}: {shown:?} is not on a server that game files come from"
+                "{at}: {:?} is not on a server that game files come from",
+                cut(&address)
             ))
         }
     }
@@ -81,6 +93,11 @@ impl<'a> Fields<'a> {
     }
 
     /// A member, unless it is missing or null.
+    /// Whether the object has this member, with a value.
+    pub fn has(&self, key: &str) -> bool {
+        self.members.get(key).is_some_and(|value| !value.is_null())
+    }
+
     pub fn take(&mut self, key: &str) -> Option<Value> {
         self.members.remove(key).filter(|value| !value.is_null())
     }
@@ -193,6 +210,11 @@ pub(super) fn text(value: Value, at: &str) -> Result<String, Fault> {
     }
 }
 
+/// The beginning of a text from the file, for a fault or a note.
+pub(super) fn cut(text: &str) -> String {
+    text.chars().take(MOST_SHOWN).collect()
+}
+
 fn shown(at: &str) -> &str {
     if at.is_empty() { "the file" } else { at }
 }
@@ -217,6 +239,21 @@ mod tests {
         }
 
         assert_eq!(reading.into_notes(), ["inner.other", "new"]);
+    }
+
+    #[test]
+    fn a_note_has_an_end_however_long_the_words_of_the_file_are() {
+        let reading = Reading::new(NO_HOSTS);
+        let long = "é".repeat(5000);
+        {
+            let mut file = Fields::of(json!({ "inner": { &long: 1 } }), "", &reading).unwrap();
+            file.needed_object("inner").unwrap();
+        }
+        reading.note(format!("value: {long}"));
+
+        let notes = reading.into_notes();
+        let cut = |start: &str| format!("{start}{}", "é".repeat(200 - start.len()));
+        assert_eq!(notes, [cut("inner."), cut("value: ")]);
     }
 
     #[test]

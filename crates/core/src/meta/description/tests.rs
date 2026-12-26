@@ -778,6 +778,57 @@ fn without(mut file: Value, key: &str) -> Value {
 }
 
 #[test]
+fn a_library_on_top_that_its_rules_leave_out_replaces_nothing_from_below() {
+    let loader = json!({ "id": "loader-1.20.1", "inheritsFrom": "1.20.1",
+        "libraries": [{ "name": "org.ow2.asm:asm:9.10.1", "url": "https://maven.fabricmc.net/",
+            "rules": [{ "action": "allow", "os": { "name": "osx" } }] }] });
+
+    let both = made_up(&loader).over(made_up(&game("1.20.1")));
+
+    let on_windows = both.resolve(&windows(), &[]).unwrap();
+    assert_eq!(
+        paths(&on_windows.libraries),
+        [
+            "org/ow2/asm/asm/9.6/asm-9.6.jar",
+            "com/mojang/brigadier/1.1.8/brigadier-1.1.8.jar"
+        ]
+    );
+    let on_macos = both.resolve(&macos(), &[]).unwrap();
+    assert_eq!(
+        paths(&on_macos.libraries),
+        [
+            "org/ow2/asm/asm/9.10.1/asm-9.10.1.jar",
+            "com/mojang/brigadier/1.1.8/brigadier-1.1.8.jar"
+        ]
+    );
+}
+
+#[test]
+fn a_description_with_options_of_the_game_alone_leaves_those_of_java_to_the_launcher() {
+    let alone = with(game("1.20.1"), "arguments", json!({ "game": ["--demo"] }));
+    let on_top = json!({ "id": "loader-1.20.1", "inheritsFrom": "1.20.1",
+        "arguments": { "game": ["--loader"] } });
+
+    let resolved = made_up(&alone).resolve(&windows(), &[]).unwrap();
+    let both = made_up(&on_top).over(made_up(&game("1.20.1")));
+    let both = both.resolve(&windows(), &[]).unwrap();
+
+    assert_eq!(resolved.game, ["--demo"]);
+    assert!(
+        resolved.jvm.contains(&"${classpath}".to_owned()),
+        "{:?}",
+        resolved.jvm
+    );
+    assert!(
+        resolved
+            .jvm
+            .contains(&"-Djava.library.path=${natives_directory}".to_owned())
+    );
+    assert_eq!(both.jvm, ["-cp", "${classpath}"]);
+    assert_eq!(both.game, ["--username", "${auth_player_name}", "--loader"]);
+}
+
+#[test]
 fn a_library_that_both_have_is_taken_from_the_description_on_top() {
     let loader = json!({ "id": "loader-1.20.1", "inheritsFrom": "1.20.1",
         "mainClass": "loader.Main",

@@ -11,7 +11,7 @@ use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::meta::Services;
-use crate::meta::versions::{self, on_the_disk};
+use crate::meta::versions::{self, Listed, on_the_disk};
 use crate::net::Net;
 use crate::store;
 use crate::text::say;
@@ -92,34 +92,87 @@ async fn one(id: &str, from: &Sources<'_>) -> Result<(Description, Vec<String>)>
         return Err(unknown(id));
     }
     let file = file_of(from.root, id);
-    let list = from.root.join(versions::FILE);
     let kept = on_the_disk(&file, kept).await?;
-    let mut published = versions::published(&list, id, from.out).await;
-    if published.is_none() && kept.is_none() {
-        // The list can be older than the version, or not there yet.
-        versions::list(from.services, from.net, list.clone(), from.out).await?;
-        published = versions::published(&list, id, from.out).await;
-    }
-    let bytes = match (published, kept) {
-        (Some(published), kept) => {
+    let (listed, not_asked) = listed(id, kept.is_some(), from).await?;
+    let understood = |bytes: &[u8]| {
+        let (description, notes) =
+            read(bytes, &from.services.hosts).map_err(|fault| unreadable(id, fault))?;
+        if description.id != id {
+            let fault = format!("its file describes {:?}", description.id);
+            return Err(unreadable(id, fault));
+        }
+        Ok((description, notes))
+    };
+    let unchecked = |why: &dyn std::fmt::Display| {
+        let line = format!("the description of {id} is used as it is in the store: {why}");
+        from.out.log(LogLevel::Warning, line);
+    };
+    match (listed, kept) {
+        (Listed::At(published), kept) => {
             let Some(sha1) = safe::sha1(&published.sha1) else {
                 return Err(unreadable(id, "the list of versions has no SHA-1 for it"));
             };
-            match kept {
-                Some(kept) if sha1_of(&kept) == sha1 => kept,
-                _ => fetch(id, &published.url, &sha1, &file, from).await?,
+            if let Some(kept) = kept.as_deref().filter(|kept| sha1_of(kept) == sha1) {
+                return understood(kept);
+            }
+            match fetch(id, &published.url, &sha1, &file, from).await {
+                Ok(fetched) => understood(&fetched),
+                // Mojang has published the version anew and cannot be reached. The file of before
+                // still starts the game. The list cannot tell it from a file that was changed, so it
+                // counts only when it reads as a whole.
+                Err(error) if not_reached(&error) => {
+                    match kept.and_then(|kept| understood(&kept).ok()) {
+                        Some(older) => {
+                            unchecked(&error);
+                            Ok(older)
+                        }
+                        None => Err(error),
+                    }
+                }
+                Err(error) => Err(error),
             }
         }
-        (None, Some(kept)) => kept,
-        (None, None) => return Err(unknown(id)),
-    };
-    let (description, notes) =
-        read(&bytes, &from.services.hosts).map_err(|fault| unreadable(id, fault))?;
-    if description.id != id {
-        let fault = format!("its file describes {:?}", description.id);
-        return Err(unreadable(id, fault));
+        // A mod loader's, which the launcher put there.
+        (Listed::NotNamed, Some(kept)) => understood(&kept),
+        // As for a game without a network: nothing says what Mojang published.
+        (Listed::NoList, Some(kept)) => {
+            if let Some(error) = &not_asked {
+                unchecked(error);
+            }
+            understood(&kept)
+        }
+        // Without an answer of Mojang nobody knows whether there is such a version.
+        (Listed::NotNamed | Listed::NoList, None) => Err(not_asked.unwrap_or_else(|| unknown(id))),
     }
-    Ok((description, notes))
+}
+
+/// What Mojang's list says about a version, and why Mojang could not be asked when that was needed.
+/// The list in the cache answers when it can: Mojang is asked when there is none, because then nothing
+/// says which file is Mojang's, and when neither the list nor the store has the version, because the
+/// list can be older than the version.
+async fn listed(id: &str, kept: bool, from: &Sources<'_>) -> Result<(Listed, Option<Error>)> {
+    let list = from.root.join(versions::FILE);
+    let listed = versions::listed(&list, id, from.out).await;
+    let enough = match listed {
+        Listed::At(_) => true,
+        Listed::NotNamed => kept,
+        Listed::NoList => false,
+    };
+    if enough {
+        return Ok((listed, None));
+    }
+    let asked = versions::asked_about(id, from.services, from.net, list, from.out);
+    match asked.await {
+        Ok(answer) => Ok(answer),
+        // The file in the store is all there is.
+        Err(error) if kept => Ok((Listed::NoList, Some(error))),
+        Err(error) => Err(error),
+    }
+}
+
+/// Whether an error says that a service gave no answer, as without a network.
+fn not_reached(error: &Error) -> bool {
+    matches!(error.code, ErrorCode::Network | ErrorCode::Unavailable)
 }
 
 /// Fetches the description that Mojang's list names and puts it into the shared store.
@@ -446,6 +499,127 @@ mod tests {
         // Mojang does not have it, so there is no such version.
         assert_eq!(too_large.code, ErrorCode::InvalidInput);
         assert_eq!(too_large.detail, "there is no version \"loader\"");
+    }
+
+    /// The list is gone or damaged, and so nothing says what Mojang published.
+    #[tokio::test]
+    async fn without_a_list_mojang_is_asked_before_a_file_in_the_store_is_believed() {
+        let changed = String::from_utf8(game()).unwrap().replace(
+            "net.minecraft.client.main.Main",
+            "net.minecraft.client.main.Other",
+        );
+        for in_the_store in [&game()[..2000], changed.as_bytes()] {
+            for list in [None, Some("{ damaged")] {
+                let trial = Trial::new();
+                trial.mojang_has("1.20.1", &game());
+                trial.describe("1.20.1").await.unwrap();
+                trial.store_has("1.20.1", in_the_store);
+                let file = trial.folder.path().join(versions::FILE);
+                match list {
+                    Some(damaged) => fs::write(file, damaged).unwrap(),
+                    None => fs::remove_file(file).unwrap(),
+                }
+
+                let repaired = trial.describe("1.20.1").await.unwrap();
+
+                let resolved = repaired.description.resolve(&windows(), &[]).unwrap();
+                assert_eq!(resolved.main_class, "net.minecraft.client.main.Main");
+                assert_eq!(fs::read(trial.file("1.20.1")).unwrap(), game());
+                assert_eq!(
+                    (trial.asked_for_the_list(), trial.asked_for("1.20.1")),
+                    (2, 2)
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn without_a_list_and_without_mojang_the_file_in_the_store_is_used_and_the_log_says_so() {
+        let trial = Trial::new();
+        trial.mojang_has("1.20.1", &game());
+        trial.describe("1.20.1").await.unwrap();
+        fs::remove_file(trial.folder.path().join(versions::FILE)).unwrap();
+        trial.server.serve("/versions", [Answer::status(404)]);
+
+        let described = trial.describe("1.20.1").await.unwrap();
+
+        assert_eq!(described.description.id(), "1.20.1");
+        let logged = trial.logged();
+        assert_eq!(logged.len(), 1, "{logged:?}");
+        assert!(
+            logged[0].starts_with(
+                "the description of 1.20.1 is used as it is in the store: Unavailable: "
+            ),
+            "{logged:?}"
+        );
+        assert_eq!(trial.asked_for_the_list(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_version_that_mojang_published_anew_is_the_one_of_before_while_mojang_is_away() {
+        let trial = Trial::new();
+        let before = small("1.20.1", json!({}));
+        trial.mojang_has("1.20.1", &before);
+        trial.describe("1.20.1").await.unwrap();
+        // The list names the new file, and then the connection is gone.
+        trial.mojang_lists(&[("1.20.1", &game())]);
+        trial.gets_the_list().await;
+        let away = || Answer::status(503);
+        trial
+            .server
+            .serve(&trial.path("1.20.1"), [away(), away(), away()]);
+
+        let described = trial.describe("1.20.1").await.unwrap();
+
+        let resolved = described.description.resolve(&windows(), &[]);
+        assert_eq!(
+            resolved.unwrap_err().detail,
+            "the description of 1.20.1: assetIndex is missing"
+        );
+        assert_eq!(fs::read(trial.file("1.20.1")).unwrap(), before);
+        let logged = trial.logged();
+        assert!(
+            logged
+                .last()
+                .unwrap()
+                .starts_with("the description of 1.20.1 is used as it is in the store: Network: "),
+            "{logged:?}"
+        );
+
+        // A file that is cut off is no description of before, and the reason is the network.
+        trial.store_has("1.20.1", &before[..10]);
+        let error = trial.describe("1.20.1").await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::Network);
+
+        // And a file that Mojang answers with, but which is not the listed one, is never a reason to
+        // fall back.
+        trial.store_has("1.20.1", &before);
+        trial.mojang_sends("1.20.1", &small("1.20.1", json!({ "type": "other" })));
+        let error = trial.describe("1.20.1").await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::WrongContent);
+    }
+
+    #[tokio::test]
+    async fn a_version_that_an_old_list_does_not_have_is_not_called_unknown_while_mojang_is_away() {
+        let trial = Trial::new();
+        trial.mojang_has("1.20.1", &game());
+        trial.gets_the_list().await;
+        let away = || Answer::status(503);
+        trial.server.serve("/versions", [away(), away(), away()]);
+        trial.store_has(
+            "loader",
+            &small("loader", json!({ "inheritsFrom": "1.20.2" })),
+        );
+
+        let alone = trial.describe("1.20.2").await.unwrap_err();
+        let below_a_loader = trial.describe("loader").await.unwrap_err();
+
+        assert_eq!(alone.code, ErrorCode::Network);
+        assert_eq!(below_a_loader.code, ErrorCode::Network);
+        assert_eq!(
+            &*alone.message,
+            "The download server has a problem. Try again later."
+        );
     }
 
     #[tokio::test]
