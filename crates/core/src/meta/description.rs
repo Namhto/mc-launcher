@@ -142,17 +142,28 @@ pub struct Resolved {
     pub default_user_jvm: Vec<String>,
 }
 
+/// What of a file was not understood.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Notes {
+    /// The places, in the order of the alphabet. A file has 100 of them at most.
+    pub places: Vec<String>,
+    /// How many places more there were.
+    pub more: usize,
+}
+
 /// Reads a description as it was published. The second part of the answer is what of the file was not
 /// understood: the places of members that this launcher does not know, and of values in rules that it
 /// does not know. Such a file is read without them. `hosts` are the servers that it may name.
 pub(crate) fn read(
     bytes: &[u8],
     hosts: &[String],
-) -> std::result::Result<(Description, Vec<String>), Fault> {
+) -> std::result::Result<(Description, Notes), Fault> {
     let file: Value = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
     let reading = Reading::new(hosts);
     let description = Description::read(file, &reading)?;
-    Ok((description, reading.into_notes()))
+    let more = reading.not_kept();
+    let places = reading.into_notes();
+    Ok((description, Notes { places, more }))
 }
 
 impl Description {

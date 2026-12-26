@@ -537,12 +537,15 @@ mod tests {
 
     #[test]
     fn native_code_without_a_list_of_files_is_found_by_its_name_as_well() {
+        // The hash and the size are those of the library itself, and the native code is another file.
         let library = understood(json!({ "name": "org.lwjgl.lwjgl:lwjgl-platform:2.9.0",
+            "sha1": SHA1, "size": 7,
             "natives": { "windows": "natives-windows-${arch}" },
             "extract": { "exclude": ["META-INF/"] } }));
 
         let native = native(&library, &on(Os::Windows, Arch::X86)).unwrap();
 
+        assert_eq!((&native.file.sha1, native.file.size), (&None, None));
         assert_eq!(
             native.path,
             "org/lwjgl/lwjgl/lwjgl-platform/2.9.0/lwjgl-platform-2.9.0-natives-windows-32.jar"
@@ -551,6 +554,13 @@ mod tests {
             native.file.url,
             format!("https://libraries.minecraft.net/{}", native.path)
         );
+    }
+
+    #[test]
+    fn a_library_that_lists_no_file_for_the_class_path_brings_nothing() {
+        let library = understood(json!({ "name": "a:b:1", "downloads": {} }));
+
+        assert_eq!(for_the_class_path(&library, &windows()), None);
     }
 
     #[test]

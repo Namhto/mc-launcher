@@ -36,14 +36,14 @@ fn hosts() -> Vec<String> {
 /// A recorded description, of which everything has to be understood.
 fn description(id: &str) -> Description {
     let (description, not_understood) = read(&recorded(id), &hosts()).expect(id);
-    assert_eq!(not_understood, [""; 0], "{id}");
+    assert_eq!(not_understood, Notes::default(), "{id}");
     description
 }
 
 /// A description that a test makes up.
 fn made_up(file: &Value) -> Description {
     let (description, not_understood) = read(file.to_string().as_bytes(), &hosts()).unwrap();
-    assert_eq!(not_understood, [""; 0]);
+    assert_eq!(not_understood, Notes::default());
     description
 }
 
@@ -778,6 +778,69 @@ fn without(mut file: Value, key: &str) -> Value {
 }
 
 #[test]
+fn a_library_follows_the_features_of_the_launch() {
+    let for_the_demo = json!({ "name": "com.example:demo:1.0",
+        "downloads": { "artifact": file("com/example/demo/1.0/demo-1.0.jar") },
+        "rules": [{ "action": "allow", "features": { "is_demo_user": true } }] });
+    let not_for_the_demo = json!({ "name": "com.example:whole:1.0",
+        "downloads": { "artifact": file("com/example/whole/1.0/whole-1.0.jar") },
+        "rules": [{ "action": "allow", "features": { "is_demo_user": false } }] });
+    let libraries = json!([
+        listed("org.ow2.asm:asm:9.6", "org/ow2/asm/asm/9.6/asm-9.6.jar"),
+        for_the_demo,
+        not_for_the_demo,
+    ]);
+    let description = made_up(&with(game("1.20.1"), "libraries", libraries));
+
+    let whole = description.resolve(&windows(), &[]).unwrap();
+    let demo = description
+        .resolve(&windows(), &[Feature::DemoUser])
+        .unwrap();
+    let with_a_size = description
+        .resolve(&windows(), &[Feature::CustomResolution])
+        .unwrap();
+
+    assert_eq!(
+        paths(&whole.libraries),
+        [
+            "org/ow2/asm/asm/9.6/asm-9.6.jar",
+            "com/example/whole/1.0/whole-1.0.jar"
+        ]
+    );
+    assert_eq!(
+        paths(&demo.libraries),
+        [
+            "org/ow2/asm/asm/9.6/asm-9.6.jar",
+            "com/example/demo/1.0/demo-1.0.jar"
+        ]
+    );
+    assert_eq!(paths(&with_a_size.libraries), paths(&whole.libraries));
+}
+
+#[test]
+fn a_description_may_name_each_server_that_game_files_come_from() {
+    for host in [
+        "piston-meta.mojang.com",
+        "piston-data.mojang.com",
+        "launchermeta.mojang.com",
+        "launcher.mojang.com",
+        "libraries.minecraft.net",
+        "resources.download.minecraft.net",
+        "maven.fabricmc.net",
+    ] {
+        let from_there = json!([{ "name": "a:b:1", "url": format!("https://{host}/") }]);
+        let description = made_up(&with(game("1.20.1"), "libraries", from_there));
+
+        let resolved = description.resolve(&windows(), &[]).unwrap();
+        assert_eq!(
+            resolved.libraries[0].file.url,
+            format!("https://{host}/a/b/1/b-1.jar")
+        );
+    }
+    assert_eq!(hosts().len(), 7);
+}
+
+#[test]
 fn a_library_on_top_that_its_rules_leave_out_replaces_nothing_from_below() {
     let loader = json!({ "id": "loader-1.20.1", "inheritsFrom": "1.20.1",
         "libraries": [{ "name": "org.ow2.asm:asm:9.10.1", "url": "https://maven.fabricmc.net/",
@@ -834,7 +897,7 @@ fn a_description_with_options_of_the_game_alone_leaves_those_of_java_to_the_laun
         json!({ "game": ["--demo"], "jvm": null }),
     );
     let (null, notes) = read(null.to_string().as_bytes(), &hosts()).unwrap();
-    assert_eq!(notes, [""; 0]);
+    assert_eq!(notes, Notes::default());
     assert_eq!(null.resolve(&windows(), &[]).unwrap().jvm, resolved.jvm);
 }
 
@@ -1031,8 +1094,9 @@ fn what_a_file_has_that_is_not_known_is_noted_and_the_rest_is_read() {
 
     let (description, not_understood) = read(file.to_string().as_bytes(), &hosts()).unwrap();
 
+    assert_eq!(not_understood.more, 0);
     assert_eq!(
-        not_understood,
+        not_understood.places,
         [
             "arguments.agents",
             "arguments.game[0].rules[0].features.is_new: \"is_new\"",

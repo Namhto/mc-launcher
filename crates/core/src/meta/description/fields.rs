@@ -10,7 +10,7 @@ use super::safe;
 /// How much of a text from the file is shown in a fault or a note.
 const MOST_SHOWN: usize = 200;
 /// How many places of what was not understood are kept for one file. A file of Mojang has none, and
-/// one that has more is told by their number.
+/// of one that has more the rest is counted.
 const MOST_NOTES: usize = 100;
 
 /// Why a file cannot be read: the place in it and what is wrong there. It is for the log.
@@ -53,14 +53,15 @@ impl<'a> Reading<'a> {
         &self.patterns
     }
 
+    /// How many places more were not understood than the notes name.
+    pub fn not_kept(&self) -> usize {
+        self.not_kept.get()
+    }
+
     /// The places of what was not understood, in the order of the alphabet.
     pub fn into_notes(self) -> Vec<String> {
         let mut notes = self.notes.into_inner();
         notes.sort();
-        match self.not_kept.get() {
-            0 => {}
-            more => notes.push(format!("and {more} more places")),
-        }
         notes
     }
 
@@ -284,17 +285,17 @@ mod tests {
         let notes_of = |count: usize| {
             let reading = Reading::new(NO_HOSTS);
             drop(Fields::of(members(count), "", &reading).unwrap());
-            reading.into_notes()
+            let not_kept = reading.not_kept();
+            (reading.into_notes(), not_kept)
         };
 
-        let all = notes_of(100);
-        assert_eq!(all.len(), 100);
+        let (all, not_kept) = notes_of(100);
+        assert_eq!((all.len(), not_kept), (100, 0));
         assert_eq!(all[99], "new-099");
 
-        let more = notes_of(250);
-        assert_eq!(more.len(), 101);
-        assert_eq!(more[..100], all);
-        assert_eq!(more[100], "and 150 more places");
+        let (kept, not_kept) = notes_of(250);
+        assert_eq!(kept, all);
+        assert_eq!(not_kept, 150);
     }
 
     #[test]

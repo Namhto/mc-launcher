@@ -699,18 +699,17 @@ mod tests {
         ));
 
         let different = |count: usize| (0..count).map(|at| with(format!(r"^{at}\.")));
+        // As many as a file may have, and each of them once more: only the different ones count.
+        let twice = different(16).chain(different(16));
         let reading = Reading::new(&[]);
-        let mut file = Fields::of(
-            json!({ "rules": different(MOST_PATTERNS).collect::<Vec<_>>() }),
-            "",
-            &reading,
-        )
-        .unwrap();
-        assert!(super::read(file.list("rules").unwrap(), &reading).is_ok());
+        let mut file =
+            Fields::of(json!({ "rules": twice.collect::<Vec<_>>() }), "", &reading).unwrap();
+        let read = super::read(file.list("rules").unwrap(), &reading).unwrap();
+        assert_eq!(read.len(), 32);
 
         let reading = Reading::new(&[]);
         let mut file = Fields::of(
-            json!({ "rules": different(MOST_PATTERNS + 1).collect::<Vec<_>>() }),
+            json!({ "rules": different(17).collect::<Vec<_>>() }),
             "",
             &reading,
         )
@@ -735,7 +734,13 @@ mod tests {
 
     #[test]
     fn a_pattern_that_is_too_long_is_not_tried() {
-        let long = "1".repeat(LONGEST_PATTERN + 1);
+        let longest = "1".repeat(100);
+        let (rules_, notes) = rules(json!([{ "action": "allow", "os": { "version": longest } }]));
+
+        assert_eq!(notes, [""; 0]);
+        assert!(allow(&rules_, &on(Os::Windows, Arch::X64, &longest), &[]));
+
+        let long = "1".repeat(101);
         let (rules, notes) = rules(json!([{ "action": "allow", "os": { "version": long } }]));
 
         assert_eq!(notes.len(), 1);

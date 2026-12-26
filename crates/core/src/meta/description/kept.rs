@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use sha1::{Digest, Sha1};
 
 use super::fields::cut;
-use super::{Description, read, safe, unreadable};
+use super::{Description, Notes, read, safe, unreadable};
 use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
@@ -36,6 +36,8 @@ pub struct Described {
     /// What of its files this launcher did not understand: the ID of the version and the place in its
     /// file. The description is the files without these places.
     pub not_understood: Vec<String>,
+    /// How many places more were not understood: of one file, 100 are named at most.
+    pub more_not_understood: usize,
 }
 
 /// What `describe` works with.
@@ -52,6 +54,7 @@ pub(crate) struct Sources<'a> {
 pub(crate) async fn describe(id: &str, from: &Sources<'_>) -> Result<Described> {
     let mut layers: Vec<Description> = Vec::new();
     let mut not_understood = Vec::new();
+    let mut more_not_understood = 0;
     let mut next = Some(id.to_owned());
     while let Some(layer) = next.take() {
         // Descriptions that inherit in a circle end here as well.
@@ -60,8 +63,9 @@ pub(crate) async fn describe(id: &str, from: &Sources<'_>) -> Result<Described> 
             return Err(unreadable(id, fault));
         }
         let (description, notes) = one(&layer, from).await?;
-        let notes = notes.into_iter();
-        not_understood.extend(notes.map(|place| format!("{layer}: {place}")));
+        more_not_understood += notes.more;
+        let places = notes.places.into_iter();
+        not_understood.extend(places.map(|place| format!("{layer}: {place}")));
         next = description.inherits_from.clone();
         layers.push(description);
     }
@@ -76,7 +80,7 @@ pub(crate) async fn describe(id: &str, from: &Sources<'_>) -> Result<Described> 
             LogLevel::Warning,
             format!(
                 "the description of {id}: {} places are not understood: {}",
-                not_understood.len(),
+                not_understood.len() + more_not_understood,
                 shown.join(", ")
             ),
         );
@@ -84,11 +88,12 @@ pub(crate) async fn describe(id: &str, from: &Sources<'_>) -> Result<Described> 
     Ok(Described {
         description,
         not_understood,
+        more_not_understood,
     })
 }
 
 /// One description as its file has it, and what of it was not understood.
-async fn one(id: &str, from: &Sources<'_>) -> Result<(Description, Vec<String>)> {
+async fn one(id: &str, from: &Sources<'_>) -> Result<(Description, Notes)> {
     if !safe::is_name(id) {
         return Err(unknown(id));
     }
@@ -379,10 +384,15 @@ mod tests {
         }
 
         async fn describe(&self, id: &str) -> Result<Described> {
+            self.describe_in(self.folder.path(), id).await
+        }
+
+        /// As `describe`, with the data of the launcher in another folder.
+        async fn describe_in(&self, root: &Path, id: &str) -> Result<Described> {
             let from = Sources {
                 services: &self.services,
                 net: &self.net,
-                root: self.folder.path(),
+                root,
                 out: &self.out,
             };
             describe(id, &from).await
@@ -494,7 +504,8 @@ mod tests {
         let trial = Trial::new();
         trial.mojang_has("1.20.1", &game());
         let mut large = small("loader", json!({ "inheritsFrom": "1.20.1" }));
-        large.resize(LARGEST as usize, b' ');
+        // 8 MB, where the largest of Mojang has less than 1 MB.
+        large.resize(8 * 1024 * 1024, b' ');
         trial.store_has("loader", &large);
 
         let largest = trial.describe("loader").await.unwrap();
@@ -1005,6 +1016,64 @@ mod tests {
             "{logged:?}"
         );
         assert!(logged[0].ends_with(", 27.1: new-19"), "{logged:?}");
+    }
+
+    #[tokio::test]
+    async fn the_log_has_the_number_of_all_places_of_a_file_that_has_more_than_are_kept() {
+        let trial = Trial::new();
+        trial.mojang_has("27.1", &small("27.1", json!({ "agents": [] })));
+        let mut many = json!({ "inheritsFrom": "27.1" });
+        for number in 0..250 {
+            many[format!("new-{number:03}")] = json!(1);
+        }
+        trial.store_has("loader", &small("loader", many));
+
+        let described = trial.describe("loader").await.unwrap();
+
+        assert_eq!(described.not_understood.len(), 101);
+        assert_eq!(described.not_understood[99], "loader: new-099");
+        assert_eq!(described.not_understood[100], "27.1: agents");
+        assert_eq!(described.more_not_understood, 150);
+        let logged = trial.logged();
+        assert!(
+            logged[0].starts_with(
+                "the description of loader: 251 places are not understood: loader: new-000, "
+            ),
+            "{logged:?}"
+        );
+        assert!(logged[0].ends_with(", loader: new-009"), "{logged:?}");
+    }
+
+    #[tokio::test]
+    async fn a_description_is_waited_for_as_long_as_a_list_that_is_missing() {
+        const LONG: Duration = Duration::from_secs(10);
+        const SHORT: Duration = Duration::from_millis(200);
+        let mut trial = Trial::new();
+        trial.mojang_lists(&[("1.20.1", &game())]);
+        trial.gets_the_list().await;
+        // Nothing can be shown or started without it, so the patience of a list on a screen is not
+        // the one that counts.
+        trial.services.patience = LONG;
+        trial.services.patience_without_a_list = SHORT;
+        let slow = Answer::status(200).after(LONG);
+        trial.server.serve(&trial.path("1.20.1"), [slow]);
+
+        let error = trial.describe("1.20.1").await.unwrap_err();
+
+        assert!(error.detail.starts_with("no answer in 200ms"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_store_that_cannot_be_looked_into_is_not_taken_for_an_empty_one() {
+        let trial = Trial::new();
+        trial.mojang_has("1.20.1", &game());
+        // No system has a folder of this name, and none says that the file is missing.
+        let nowhere = trial.folder.path().join("no\0folder");
+
+        let error = trial.describe_in(&nowhere, "1.20.1").await.unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::Storage);
+        assert_eq!(trial.asked_for("1.20.1"), 0);
     }
 
     #[tokio::test]
