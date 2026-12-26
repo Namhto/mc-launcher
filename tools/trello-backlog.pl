@@ -13,9 +13,8 @@
 #   perl trello-backlog.pl json               everything as JSON on standard output
 #
 # Commands that change the board. They change status, ticks and comments only, never what a story asks for. debt adds a card:
-#   perl trello-backlog.pl start E1-2         moves the card to In progress. Refused while a story it depends on is not Done, and for a story of
-#                                             size L until --user-told is added: the user wants to hear of it first, to choose the model. Refused as well until
-#                                             --backlog-reviewed is added, which says that the remaining stories were read just before. --force lifts neither.
+#   perl trello-backlog.pl start E1-2         moves the card to In progress. Refused while a story it depends on is not Done, and until
+#                                             --backlog-reviewed is added, which says that the remaining stories were read just before. --force does not lift that.
 #   perl trello-backlog.pl tick E1-2 1 3      ticks acceptance criteria 1 and 3 (or: all). untick takes them back.
 #   perl trello-backlog.pl review E1-2        moves the card to In review. Refused while a criterion is not ticked.
 #   perl trello-backlog.pl done E1-2          moves the card to the top of Done, then moves to Ready the Backlog stories whose dependencies are all Done: those of the current milestone, and those of the next one once the current one has nothing left in Backlog.
@@ -29,7 +28,7 @@
 #                                             review of an epic found: the user allowed these tickets on 25 Dec 2026, any other new card is theirs to decide.
 #   perl trello-backlog.pl label              puts the label "Tech debt" on every ticket for tech debt that lacks it
 #   perl trello-backlog.pl sort               puts the cards of every list in the order below. The other commands keep that order as they move a card.
-#   --force overrides a refusal, except the two of start that --user-told and --backlog-reviewed lift
+#   --force overrides a refusal, except the one of start that --backlog-reviewed lifts
 #   add  --board <id or link>  for another board than the one below
 #
 # Credentials: TRELLO_KEY and TRELLO_TOKEN in the environment, or a file ~/.trello-mc-launcher with the lines
@@ -153,8 +152,6 @@ my %st = map { $_->{id} => $_ } @S;
 my %epname; for my $s (@S) { for (@{$s->{epic_labels}}) { /^(E\d+) (.*)$/ and $epname{$1} = $2; } }
 my @EP = map { { id => $_, name => $epname{$_}, goal => ($EPGOAL{$_} ? $EPGOAL{$_}{goal} : '') } } sort { ($a =~ /(\d+)/)[0] <=> ($b =~ /(\d+)/)[0] } keys %epname;
 my %R = (S => [1, 2], M => [3, 5], L => [5, 10]);
-# A story the user wants to hear of before it begins: size L, or a size that cannot be read.
-sub big { my $z = $_[0]{size} // ''; return $z ne 'S' && $z ne 'M'; }
 sub sizes { my %c = (S => 0, M => 0, L => 0); $c{$_->{size} // '?'}++ for @_; return "$c{S} S, $c{M} M, $c{L} L"; }
 sub days  { my ($lo, $hi) = (0, 0); for (@_) { my $r = $R{$_->{size} // ''} or next; $lo += $r->[0]; $hi += $r->[1]; } return "$lo to $hi"; }
 # The comments on a card, oldest first, one line each. They are how a session leaves word for the next one. Anyone who may comment
@@ -290,14 +287,13 @@ elsif ($cmd eq 'status') {
   my $done = grep { $_->{list} eq 'Done' } @S; my $back = grep { $_->{list} eq 'Backlog' } @S;
   print "Trello board $board->{name}: $done of ", scalar(@S), " stories done, $back in Backlog.\n";
   for my $l ('In progress', 'In review', 'Ready') { my @l = grep { $_->{list} eq $l } @S; print "$l (", scalar(@l), ")", (@l ? ":" : ""), "\n";
-    for my $s (@l) { my $t = grep { $_->{done} } @{$s->{ac}}; print "  $s->{id} $s->{t}  [$t of ", scalar(@{$s->{ac}}), " criteria ticked]", (big($s) && $l ne 'In review' ? ($s->{size} ? "  SIZE L" : "  SIZE UNKNOWN, treated as L") : ""), "\n"; } }
+    for my $s (@l) { my $t = grep { $_->{done} } @{$s->{ac}}; print "  $s->{id} $s->{t}  [$t of ", scalar(@{$s->{ac}}), " criteria ticked]\n"; } }
   my @off = map { $_->{name} } grep { $STATUS{$_->{name}} && $_->{name} ne 'Done' && !in_order(wanted($_->{name})) } @lists;
   print "ORDER: the cards of ", join(' and ', @off), " are not in story order. Put them right with: perl tools/trello-backlog.pl sort\n" if @off;
-  print "SIZE L: the user wants to be told before such a story begins, to switch the model to Fable. See \"Large stories\" in CLAUDE.md.\n" if grep { big($_) && ($_->{list} eq 'Ready' || $_->{list} eq 'In progress') } @S;
 }
 elsif ($MOVE{$cmd}) {
-  my $target = $MOVE{$cmd}; my $force = grep { $_ eq '--force' } @rest; my $told = grep { $_ eq '--user-told' } @rest; my $reviewed = grep { $_ eq '--backlog-reviewed' } @rest;
-  my @ids = grep { !/^--(force|user-told|backlog-reviewed)\z/ } @rest;
+  my $target = $MOVE{$cmd}; my $force = grep { $_ eq '--force' } @rest; my $reviewed = grep { $_ eq '--backlog-reviewed' } @rest;
+  my @ids = grep { !/^--(force|backlog-reviewed)\z/ } @rest;
   die "$cmd needs story ids, for example: $cmd E1-2\n" unless @ids; die "the board has no list $target\n" unless $listid{$target};
   for my $id (@ids) {
     my $s = $st{$id} or die "$id is not on the board\n";
@@ -306,9 +302,6 @@ elsif ($MOVE{$cmd}) {
       die "$id not started: it depends on " . join(', ', map { $_ . ' (' . ($st{$_} ? $st{$_}{list} : 'not on the board') . ')' } @open) . ". Finish those first, or add --force.\n" if @open; }
     die "$id not started: the remaining stories are reviewed just before a new one is taken (user decision). Run check and remaining, and read them as\n"
       . "\"Review the backlog before each story\" in docs/process/workflow.md says. Then run: start $id --backlog-reviewed\n" if $cmd eq 'start' && !$reviewed;
-    die "$id not started: " . ($s->{size} ? "it is size $s->{size}" : "its size cannot be read, so it is treated as size L") . ". The user asked to be told before a story this large begins, so that they can switch the session to Fable with /model.\n"
-      . "Stop and tell them now. When they have answered, or if this session already runs on Fable (then say so in your report), run: start $id --backlog-reviewed --user-told\n"
-      if $cmd eq 'start' && big($s) && !$told;
     if (($cmd eq 'review' || $cmd eq 'done') && !$force) { my @open = grep { !$_->{done} } @{$s->{ac}};
       die "$id not moved: " . scalar(@open) . " acceptance criteria are not ticked. Tick what is met, or add --force.\n" . join('', map { "  [ ] $_->{text}\n" } @open) if @open; }
     move_card($s, $target); print "$id -> $target\n"; go_on('') if $cmd eq 'start' || $cmd eq 'ready' || $cmd eq 'backlog';
@@ -327,9 +320,9 @@ elsif ($MOVE{$cmd}) {
       print "Milestone $mid is complete: every story is Done. Run the milestone routine in docs/process/workflow.md now.\n"; }
     %seen = (); for my $id (@ids) { my $mid = $st{$id}{ms} or next; next if $seen{$mid}++; my @open = grep { ($_->{ms} // '') eq $mid && $_->{list} ne 'Done' } @S; next unless @open && @open <= 2;
       print "Milestone $mid: only ", join(' and ', map { "$_->{id} ($_->{list})" } @open), " still open. If it waits on the user, tell them: the milestone build waits for it.\n"; }
-    # What comes next, for the hook that keeps a session from ending its turn here. A story of size L waits for the user, so it leaves no note.
+    # What comes next, for the hook that keeps a session from ending its turn here.
     my ($next) = grep { $_->{list} eq 'Ready' } @S; my ($whole) = grep { my $m = $_; !grep { ($_->{ms} // '') eq $m && $_->{list} ne 'Done' } @S } map { $st{$_}{ms} // () } @ids;
-    go_on($whole // ($next && !big($next) ? $next->{id} : ''));
+    go_on($whole // ($next ? $next->{id} : ''));
   }
 }
 elsif ($cmd eq 'tick' || $cmd eq 'untick') {
