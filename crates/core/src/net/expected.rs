@@ -142,6 +142,11 @@ fn hex(bytes: &[u8]) -> String {
     })
 }
 
+/// A SHA-1 that was written as 40 hexadecimal digits.
+pub(super) fn sha1(text: &str) -> Result<[u8; 20]> {
+    unhex(text)
+}
+
 fn unhex<const N: usize>(text: &str) -> Result<[u8; N]> {
     let wrong = || {
         // The text comes from a file or a server, so the log gets only its beginning.

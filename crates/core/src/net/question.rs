@@ -10,10 +10,11 @@ use std::time::{Duration, SystemTime};
 
 use reqwest::header::{ACCEPT, CONTENT_TYPE, ETAG, HeaderValue, IF_NONE_MATCH};
 use reqwest::{Client, RequestBuilder, Url};
+use sha1::{Digest, Sha1};
 use tokio::time::{sleep, timeout};
 
 use super::address::Address;
-use super::{Inner, address, chain, retry, words};
+use super::{Inner, address, chain, expected, retry, words};
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 
@@ -128,6 +129,33 @@ pub(super) async fn list(
             Err(unanswered(&address, no_answer_in(patience)))
         }
     }
+}
+
+/// Asks for a small file of which only the SHA-1 is known, and gives it only when it has that one.
+pub(super) async fn described(
+    net: &Inner,
+    url: &str,
+    sha1: &str,
+    patience: Duration,
+) -> Result<Vec<u8>> {
+    let expected = expected::sha1(sha1)?;
+    let Fetched::New { body, .. } = list(net, url, None, patience).await? else {
+        unreachable!("nothing was sent that the file could be the same as");
+    };
+    let actual = Sha1::digest(&body);
+    if actual[..] == expected {
+        return Ok(body);
+    }
+    let address = Address::parse(url, net.settings.http_to_this_computer)?;
+    Err(Error::new(
+        ErrorCode::WrongContent,
+        words::wrong_content(address.service),
+        format!(
+            "{} bytes that do not have the SHA-1 {sha1}: {}",
+            body.len(),
+            address.shown()
+        ),
+    ))
 }
 
 async fn list_with_tries(net: &Inner, url: &str, etag: Option<&str>) -> Result<Fetched> {
@@ -667,5 +695,49 @@ mod tests {
 
         assert_eq!(error.code, ErrorCode::Network);
         assert!(error.detail.starts_with("no answer in 200ms"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_file_that_is_described_by_its_hash_is_that_file_or_an_error() {
+        const HELLO_SHA1: &str = "f572d396fae9206628714fb2ce00f72e94f2258f";
+        let server = Server::start();
+        let broken = || Answer::status(502);
+        server.serve("/hello", [broken(), Answer::status(200).body("hello\n")]);
+        server.serve("/other", [Answer::status(200).body("hallo\n")]);
+        server.serve("/gone", [Answer::status(404)]);
+        let (net, _notes) = quick_net();
+        let described = async |path: &str, sha1: &str| {
+            let address = server.url(path);
+            net.get_described(&address, sha1, LONG).await
+        };
+
+        // In capitals too, and after a try that failed.
+        let hello = described("/hello", &HELLO_SHA1.to_uppercase()).await;
+        assert_eq!(hello.unwrap(), b"hello\n");
+        assert_eq!(server.requests_for("/hello").len(), 2);
+
+        let error = described("/other", HELLO_SHA1).await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::WrongContent);
+        assert_eq!(
+            &*error.message,
+            "A file from the download server is not the one MC Launcher expected, so it was not \
+             kept. Try again later."
+        );
+        assert!(
+            error.detail.starts_with(&format!(
+                "6 bytes that do not have the SHA-1 {HELLO_SHA1}: http://127.0.0.1:"
+            )),
+            "{error}"
+        );
+        // Another try would bring the same file.
+        assert_eq!(server.requests_for("/other").len(), 1);
+
+        let gone = described("/gone", HELLO_SHA1).await.unwrap_err();
+        assert_eq!(gone.code, ErrorCode::Unavailable);
+
+        // Nothing is asked for a hash that cannot be one.
+        let no_hash = described("/never", "f572").await.unwrap_err();
+        assert_eq!(no_hash.code, ErrorCode::InvalidInput);
+        assert!(server.requests_for("/never").is_empty());
     }
 }
