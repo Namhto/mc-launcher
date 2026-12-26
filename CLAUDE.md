@@ -60,7 +60,7 @@ More rules:
 - **Large stories.** The user runs the implementation on Opus and switches to Fable for the hardest stories (user decision, 24 Dec 2026). Before a story of size L begins, stop and tell the user, so that they can switch the model with `/model`, and wait for their answer. `status` marks such stories with SIZE L, and `start` refuses one until you add `--user-told`. Give notice ahead as well: when the story after the one you are working on is size L, say so in the next message the user gets. A session that already runs on Fable does not wait: it says so and goes on.
 - Before you end a turn in which story work happened, run `status` and compare it with what is true. Fix any difference before you report.
 - Work that belongs to no story: say so. If it is more than a small fix, propose a story for it to the user.
-- The commands change status, ticks and comments only. What a story asks for (its title, goal, criteria, dependencies) and adding or removing cards follow a decision by the user: make such a change only when they have decided it, and tell them what you changed. One kind of card is decided for good: a tech debt ticket from the architecture review, made with `debt`.
+- The commands change status, ticks, comments and the "Tech debt" label only. What a story asks for (its title, goal, criteria, dependencies) and adding or removing cards follow a decision by the user: make such a change only when they have decided it, and tell them what you changed. One kind of card is decided for good: a tech debt ticket from the architecture review, made with `debt`.
 - Story E1-9 (the Microsoft app registration) is the user's own task. Tick its criteria only on what the user reports.
 
 ## Rules that hold everywhere

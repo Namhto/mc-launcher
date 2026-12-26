@@ -386,7 +386,7 @@ test("the steps open by themselves when one fails, and can be closed again", asy
   await now({ type: "askingXbox" });
   expect(fold().open).toBe(false);
 
-  await now({ type: "signedOut", problem: { code: "signIn", message: "No Xbox profile." }, failed: "xbox" });
+  await now({ type: "signedOut", problem: { code: "account", message: "No Xbox profile." }, failed: "xbox" });
 
   expect(screen.getByRole("alert").textContent).toBe("No Xbox profile.");
   expect(fold().open).toBe(true);
@@ -406,7 +406,7 @@ test("the steps open by themselves when one fails, and can be closed again", asy
   await now({ type: "signedOut", problem: { code: "network", message: "No answer." }, failed: "licence" });
   expect(fold().open).toBe(true);
   screen.getByText("Step 3 of 4 did not work: Minecraft licence");
-  await now({ type: "signedOut", problem: { code: "signIn", message: "No profile." }, failed: "profile" });
+  await now({ type: "signedOut", problem: { code: "account", message: "No profile." }, failed: "profile" });
   screen.getByText("Step 4 of 4 did not work: Profile and skin");
 
   // The player did not ask for the list, so the next try begins without it.

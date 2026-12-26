@@ -158,8 +158,9 @@ export type ErrorCode =
 "signIn" | 
 /**
  *  Something about the player's own account stands in the way, such as a missing Xbox profile. The
- *  message says what the player can do about it. It never tells them to sign in again: they read it
- *  also when they are still signed in and only the renewal of the session did not come about.
+ *  message says what the player can do about it. It never asks for the same
+ *  sign-in again: they read it also when they are still signed in and only the renewal did not come
+ *  about. A missing licence ends a renewal with `SignInOver` instead.
  */
 "account" | 
 /**

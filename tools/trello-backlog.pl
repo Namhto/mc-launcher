@@ -184,11 +184,11 @@ sub wanted { my ($list, $when) = @_; my @in = grep { $_->{list} eq $list } @S;  
   return @in unless $list eq 'Done';
   return sort { (($when->{$b->{cid}} // '') cmp ($when->{$a->{cid}} // '')) || $a->{e} <=> $b->{e} || $a->{n} <=> $b->{n} } @in; }
 sub in_order { for my $i (1 .. $#_) { return 0 if $_[$i]{pos} <= $_[$i - 1]{pos}; } return 1; }
-# Moves a card to another list: to the top of Done, since it is the story completed last, and to its place in story order anywhere else.
 # The id of the label that makes a ticket for tech debt easy to see (user decision, 26 Dec 2026). It is made when the board has none.
 sub debt_label { my ($id) = grep { $labelname{$_} eq $DEBT } sort keys %labelname; return $id if $id;
   $id = call('POST', '/labels', idBoard => $board->{id}, name => $DEBT, color => 'red')->{id}; $labelname{$id} = $DEBT; return $id; }
 
+# Moves a card to another list: to the top of Done, since it is the story completed last, and to its place in story order anywhere else.
 sub move_card { my ($s, $target) = @_;
   if ($target eq 'Done') { my ($first) = sort { $a <=> $b } map { $_->{pos} } grep { $_->{list} eq 'Done' } @S;
     call('PUT', "/cards/$s->{cid}", idList => $listid{$target}, pos => 'top');
