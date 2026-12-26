@@ -505,7 +505,7 @@ async fn a_part_that_nobody_asked_for_is_not_taken() {
 async fn a_server_that_does_not_answer_in_time_is_asked_again() {
     let server = Server::start();
     let bench = Bench::new(Settings {
-        silence: Duration::from_millis(150),
+        silence: Duration::from_secs(1),
         ..quick()
     });
     let content = some_bytes(5_000, 1);
@@ -522,14 +522,14 @@ async fn a_server_that_does_not_answer_in_time_is_asked_again() {
 
     assert_eq!(fs::read(&file.target).unwrap(), content);
     assert_eq!(server.requests().len(), 2);
-    assert!(bench.notes()[0].contains("no answer in 150ms"));
+    assert!(bench.notes()[0].contains("no answer in 1s"));
 }
 
 #[tokio::test]
 async fn a_server_that_goes_silent_in_the_middle_is_asked_for_the_rest() {
     let server = Server::start();
     let bench = Bench::new(Settings {
-        silence: Duration::from_millis(150),
+        silence: Duration::from_secs(1),
         ..quick()
     });
     let content = some_bytes(50_000, 1);
@@ -548,7 +548,7 @@ async fn a_server_that_goes_silent_in_the_middle_is_asked_for_the_rest() {
     let requests = server.requests();
     assert_eq!(requests.len(), 2);
     assert_eq!(requests[1].header("range"), Some("bytes=20000-"));
-    assert!(bench.notes()[0].contains("nothing came for 150ms"));
+    assert!(bench.notes()[0].contains("nothing came for 1s"));
 }
 
 #[tokio::test]

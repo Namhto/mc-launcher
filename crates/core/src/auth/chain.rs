@@ -25,7 +25,6 @@ pub(super) struct Pass {
 /// What starts the game. It is in memory only.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Minecraft {
-    #[allow(dead_code, reason = "stories E3-4 and E6-1 use it")]
     pub token: Secret,
     /// When the token is worth nothing any more. By the clock, which goes on while the computer
     /// sleeps.

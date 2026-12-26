@@ -116,7 +116,7 @@ fn cancel_task(core: State<'_, Core>, task: u32) {
     core.tasks().cancel(task);
 }
 
-/// Runs a failed task again.
+/// Runs a failed task again. When that does not work, a line goes into the launcher log, which is a file.
 #[tauri::command(async)]
 fn retry_task(core: State<'_, Core>, task: u32) -> Result<()> {
     core.answer("retry_task", core.tasks().retry(task))

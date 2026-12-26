@@ -33,8 +33,8 @@ export async function standIn() {
   return { address: `http://127.0.0.1:${port}`, forms, paths, answers };
 }
 
-/** The picture of a skin that has one grey all over. */
-function skin(grey: number) {
+/** The picture of a skin with one value all over: a grey, or a place in the palette when it has one. */
+function skin(value: number, palette?: Buffer) {
   const chunk = (name: string, data: Buffer) => {
     const body = Buffer.concat([Buffer.from(name), data]);
     const [length, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
@@ -42,16 +42,20 @@ function skin(grey: number) {
     sum.writeUInt32BE(crc32(body));
     return Buffer.concat([length, body, sum]);
   };
-  const head = Buffer.from([0, 0, 0, 64, 0, 0, 0, 64, 8, 0, 0, 0, 0]);
+  const head = Buffer.from([0, 0, 0, 64, 0, 0, 0, 64, 8, palette ? 3 : 0, 0, 0, 0]);
   // Each row has the number of its filter in front.
-  const rows = Buffer.concat(Array.from({ length: 64 }, () => Buffer.from([0, ...Array<number>(64).fill(grey)])));
+  const rows = Buffer.concat(Array.from({ length: 64 }, () => Buffer.from([0, ...Array<number>(64).fill(value)])));
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk("IHDR", head),
+    ...(palette ? [chunk("PLTE", palette)] : []),
     chunk("IDAT", deflateSync(rows)),
     chunk("IEND", Buffer.alloc(0)),
   ]);
 }
+
+/** A skin whose palette ends in the middle of a colour. */
+export const brokenSkin: Reply = [200, skin(1, Buffer.alloc(5))];
 
 const pass = (token: string): Reply => [
   200,
