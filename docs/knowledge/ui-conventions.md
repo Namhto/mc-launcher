@@ -15,7 +15,7 @@ This is the rule the user set for the whole interface: "Default options should b
 - Nothing is reachable only by a shortcut or a right-click. Each setting and action is at most two steps away from its screen, through controls that can be seen: open the More menu, choose; or open More options, change.
 - Every option stays reachable. One switch in Settings, **Always show more options**, opens every More options section and every details column.
 - Default views show no folder paths, build names, player IDs or hashes. Those sit in details, where each can be copied (`src/parts/Detail.tsx`); in a details column of a list the text can be selected. One exception, decided by the user on 25 Dec 2026: the message at the start that the data folder cannot be used names that folder, because it is hidden and the player has to find it.
-- Each screen has one main action, and only that action has a filled button. It may repeat on each card or row. On Instances and inside an instance it is Play, so New instance and the actions of a tab, such as Add mods, are outlined (user decision, 25 Dec 2026). Some mockups still fill both; this rule goes before them. On Instances without any instance, and on every other screen outside an instance whose list is empty, the one button is the main action. The task tray lies over the screen and does not count.
+- Each screen has one main action, and only that action has a filled button. It may repeat on each card or row. On Instances and inside an instance it is Play, so New instance and the actions of a tab, such as Add mods, are outlined (user decision, 25 Dec 2026). On Instances without any instance, and on every other screen outside an instance whose list is empty, the one button is the main action. The task tray lies over the screen and does not count.
 - An empty list shows one sentence that says what the list is for, and one button. There is no tour.
 
 ## Fixed wording
@@ -36,7 +36,7 @@ The one word list of the launcher. The user chose these words. Use them in the U
 | Go back | Restore (of an instance), Roll back | Going to an earlier point in an instance's history. |
 | Restore | | Only for world backups. |
 | Too old | Incompatible, Blocked | The status of a resource pack far behind the game version. It is a hint and must never stop the player from turning the pack on or off. |
-| MC Launcher | The launcher | What the launcher calls itself in every text, also where a mockup says "the launcher" (user decision, 26 Dec 2026). Working title. Tagline: "The last and only launcher you will ever need for Minecraft: Java Edition". |
+| MC Launcher | The launcher | What the launcher calls itself in every text (user decision, 26 Dec 2026). Working title. Tagline: "The last and only launcher you will ever need for Minecraft: Java Edition". |
 
 Other wording rules:
 
