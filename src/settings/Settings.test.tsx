@@ -197,6 +197,14 @@ test("the player signs out here, and a second press does nothing", async () => {
   expect(screen.queryByRole("button", { name: /^Sign/ })).toBeNull();
 });
 
+test("a session that was not renewed is said beside the name, and the way out stays", () => {
+  const problem = { code: "network" as const, message: "Your session was not renewed." };
+  render(<Settings signIn={{ ...signedIn, problem }} />);
+
+  screen.getByText("Signed in as PixelMarten. Your session was not renewed.");
+  screen.getByRole("button", { name: "Sign out" });
+});
+
 test("a sign-in that is going on is not called nobody", () => {
   render(<Settings signIn={{ type: "inBrowser" }} />);
 

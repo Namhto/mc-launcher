@@ -33,7 +33,8 @@ function accountLine(signIn: SignIn | undefined) {
     case "signedIn":
       return say("sidebar.signed-in");
     case "signedOut":
-      return say("sidebar.not-signed-in");
+      // Nobody signed out, so the player has to learn of it without being asked.
+      return say(signIn.problem?.code === "signInOver" ? "sidebar.sign-in-again" : "sidebar.not-signed-in");
     default:
       // The core has not said it yet. The space keeps the line.
       return "\u00a0";

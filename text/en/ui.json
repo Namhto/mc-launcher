@@ -6,6 +6,7 @@
   "sidebar.name": "Main",
   "sidebar.not-signed-in": "Not signed in",
   "sidebar.signing-in": "Signing in",
+  "sidebar.sign-in-again": "Sign in again",
   "sidebar.signed-in": "Microsoft account",
 
   "sign-in.title": "Sign in to play",
@@ -83,6 +84,7 @@
   "settings.game-defaults.later": "The memory for the game and its window size come with a later version of MC Launcher.",
   "settings.account": "Account",
   "settings.account.signed-in": "Signed in as {name}. When you sign out, your instances and worlds stay on this computer.",
+  "settings.account.signed-in-as": "Signed in as {name}.",
   "settings.account.nobody": "Nobody is signed in.",
   "settings.account.signing-in": "A sign-in is going on.",
   "settings.sign-out": "Sign out",

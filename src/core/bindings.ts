@@ -154,6 +154,11 @@ export type ErrorCode =
 "wrongContent" | 
 /**  The player is not signed in after a sign-in that began. Another one can work. */
 "signIn" | 
+/**
+ *  The player was signed in and is so no longer, although nobody signed out: the session could not be
+ *  renewed without them. They sign in again.
+ */
+"signInOver" | 
 /**  Whoever asked for the work stopped it. */
 "cancelled" | 
 /**  The launcher itself made a mistake. The log says which. */
@@ -221,7 +226,8 @@ export type SignIn =
 { type: "loadingProfile" } | 
 /**
  *  The player is signed in, just now or from before. Nobody gets here without a licence and a
- *  profile. `problem` says why the sign-in will not last longer than the launcher runs.
+ *  profile. `problem` says why the session was not renewed, or why the sign-in will not last longer
+ *  than the launcher runs.
  */
 { type: "signedIn"; player: Player; problem?: CoreError | null };
 

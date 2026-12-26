@@ -15,6 +15,9 @@ function standing(signIn: SignIn | undefined) {
     case undefined:
       return "";
     case "signedIn":
+      if (signIn.problem) {
+        return `${say("settings.account.signed-in-as", { name: signIn.player.name })} ${signIn.problem.message}`;
+      }
       return say("settings.account.signed-in", { name: signIn.player.name });
     case "signedOut":
       return say("settings.account.nobody");

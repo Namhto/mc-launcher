@@ -72,8 +72,8 @@ impl Kept {
         Self { path, tokens }
     }
 
-    /// The account that is still signed in from before. Without its token it is not.
-    pub fn account(&self) -> Result<Option<Account>> {
+    /// The account that is still signed in from before, and its token. Without the token it is not.
+    pub fn account(&self) -> Result<Option<(Account, Secret)>> {
         let again = |error: Error| error.with_state(say("sign-in.again"));
         let accounts: Accounts = store::read(&self.path).map_err(again)?.unwrap_or_default();
         let (signed_out, signed_in): (Vec<_>, Vec<_>) = accounts
@@ -101,40 +101,54 @@ impl Kept {
             .tokens
             .get(&account.id)
             .map_err(|error| again(failed(say("sign-in.not-read"), "read", &error)))?;
-        Ok(token.is_some().then_some(account))
+        Ok(token.map(|token| (account, Secret::new(token))))
     }
 
-    /// Keeps an account in place of any other. After an error the new sign-in is not kept.
+    /// Keeps an account in place of any other. After an error nobody is signed in at the next start,
+    /// neither with this sign-in nor with one from before.
     ///
-    /// The file is written before the token is, so that whatever ends the launcher in between, the file
-    /// names every account that may have a token in the store. The others count as signed out from here
-    /// on, also when their tokens cannot be deleted.
+    /// Until the new token is in the store, every account that may have one there is in the file as signed
+    /// out. So whatever ends the launcher in between, the next start clears up.
     pub fn keep(&self, account: &Account, token: &Secret) -> Result<()> {
         let not_kept = |error| failed(say("sign-in.not-kept"), "write", &error);
-        let mut others = self.ids_before()?;
-        others.retain(|id| *id != account.id);
-        let mut accounts = Accounts {
-            accounts: vec![account.clone()],
-        };
-        let signed_out = others.iter().map(|id| Account::signed_out(id));
-        accounts.accounts.extend(signed_out);
-        let written = store::write(&self.path, &accounts);
-        for other in &others {
-            self.tokens.delete(other).map_err(not_kept)?;
+        let mut ids = self.ids_before()?;
+        if !ids.contains(&account.id) {
+            ids.push(account.id.clone());
+        }
+        let accounts = ids.iter().map(|id| Account::signed_out(id)).collect();
+        let written = store::write(&self.path, &Accounts { accounts });
+        for id in &ids {
+            self.tokens.delete(id).map_err(not_kept)?;
         }
         written?;
-        for other in &others {
-            // The next start does it otherwise.
-            let _ = self.forget_name(other);
-        }
+        let accounts = vec![account.clone()];
         let kept = self.tokens.set(&account.id, token.expose());
-        kept.map_err(|error| {
-            // It may be there in part. If it cannot be deleted either, the file goes on naming it.
-            if self.tokens.delete(&account.id).is_ok() {
-                let _ = self.forget_name(&account.id);
+        kept.map_err(not_kept)
+            .and_then(|()| store::write(&self.path, &Accounts { accounts }))
+            .inspect_err(|_| {
+                // It may be there in part. If it cannot be deleted either, the mark stays.
+                if self.tokens.delete(&account.id).is_ok() {
+                    let _ = self.forget_name(&account.id);
+                }
+            })
+    }
+
+    /// Puts a new token in the place of the one that is kept. After an error that one may still be there.
+    pub fn replace_token(&self, id: &str, token: &Secret) -> Result<()> {
+        self.tokens
+            .set(id, token.expose())
+            .map_err(|error| failed(say("sign-in.not-kept"), "write", &error))
+    }
+
+    /// Writes the new name and face of the account that is kept.
+    pub fn change_account(&self, account: &Account) -> Result<()> {
+        let mut accounts = store::read::<Accounts>(&self.path)?.unwrap_or_default();
+        for kept in &mut accounts.accounts {
+            if kept.id == account.id {
+                *kept = account.clone();
             }
-            not_kept(error)
-        })
+        }
+        store::write(&self.path, &accounts)
     }
 
     /// The accounts that the file names, also when it is damaged: their tokens are still in the store.

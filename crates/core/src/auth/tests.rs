@@ -79,6 +79,39 @@ impl CredentialStore for Credentials {
     }
 }
 
+/// What the core of a trial reaches.
+fn outside(
+    server: &Server,
+    credentials: &Arc<Credentials>,
+    browser: impl Fn(&str) -> std::io::Result<()> + Send + Sync + 'static,
+) -> Outside {
+    Outside {
+        net: net::Settings {
+            http_to_this_computer: true,
+            silence: SOON,
+            ..net::Settings::default()
+        },
+        sign_in: Services {
+            authorize: server.url("/authorize"),
+            token: server.url("/token"),
+            code: server.url("/devicecode"),
+            xbox: server.url("/xbox"),
+            xsts: server.url("/xsts"),
+            minecraft: server.url("/minecraft"),
+            licence: server.url("/licence"),
+            profile: server.url("/profile"),
+            textures: server.url("/texture"),
+            patience_for_skin: SOON,
+            least_pause: Duration::from_millis(20),
+            ask_less_by: Duration::from_millis(200),
+            patience: SOON,
+            patience_for_renewal: SOON,
+        },
+        browser: Box::new(browser),
+        credentials: Arc::clone(credentials) as Arc<dyn CredentialStore>,
+    }
+}
+
 impl Trial {
     fn new() -> Self {
         Self::with(SOON, true)
@@ -116,36 +149,16 @@ impl Trial {
         let credentials = Arc::new(Credentials::default());
         let (open, opened) = channel();
         let (send, events) = channel();
-        let outside = Outside {
-            net: net::Settings {
-                http_to_this_computer: true,
-                silence,
-                ..net::Settings::default()
-            },
-            sign_in: Services {
-                authorize: server.url("/authorize"),
-                token: server.url("/token"),
-                code: server.url("/devicecode"),
-                xbox: server.url("/xbox"),
-                xsts: server.url("/xsts"),
-                minecraft: server.url("/minecraft"),
-                licence: server.url("/licence"),
-                profile: server.url("/profile"),
-                textures: server.url("/texture"),
-                patience_for_skin: SOON,
-                least_pause: Duration::from_millis(20),
-                ask_less_by: Duration::from_millis(200),
-                patience,
-            },
-            browser: Box::new(move |address| {
-                if !browser_works {
-                    return Err(std::io::Error::other("no program for it"));
-                }
-                open.send(address.to_owned()).unwrap();
-                Ok(())
-            }),
-            credentials: Arc::clone(&credentials) as Arc<dyn CredentialStore>,
+        let browser = move |address: &str| {
+            if !browser_works {
+                return Err(std::io::Error::other("no program for it"));
+            }
+            open.send(address.to_owned()).unwrap();
+            Ok(())
         };
+        let mut outside = outside(&server, &credentials, browser);
+        outside.net.silence = silence;
+        outside.sign_in.patience = patience;
         let core = Core::with_outside(
             DataFolder::open(folder.path()).unwrap(),
             outside,
@@ -229,12 +242,13 @@ impl Trial {
         assert_eq!(self.next(), SignIn::LoadingProfile);
         assert_eq!(self.next(), signed_in());
         let session = lock(&self.core.auth.now).session.clone().unwrap();
+        let minecraft = session.minecraft.unwrap();
         assert_eq!(session.refresh, Secret::new("secret-refresh"));
-        assert_eq!(session.minecraft.token, Secret::new("secret-minecraft"));
-        assert_eq!(session.profile.id, PLAYER_ID);
-        assert_eq!(session.profile.name, "PixelMarten");
+        assert_eq!(minecraft.token, Secret::new("secret-minecraft"));
+        assert_eq!(session.account.id, PLAYER_ID);
+        assert_eq!(session.account.name, "PixelMarten");
         let day = Duration::from_secs(24 * 60 * 60);
-        let left = session.minecraft.until.duration_since(SystemTime::now());
+        let left = minecraft.until.duration_since(SystemTime::now());
         let left = left.unwrap();
         assert!(left <= day && left > day - 3 * SOON, "{left:?}");
     }
@@ -610,36 +624,26 @@ fn a_sign_in_that_was_given_up_cannot_change_the_one_after_it() {
     trial.core.start_sign_in().unwrap();
     let page = trial.page();
     assert_eq!(trial.next(), SignIn::InBrowser);
-    let auth = &trial.core.auth;
-    let given_up = Attempt {
-        services: auth.services.clone(),
-        browser: Arc::clone(&auth.browser),
-        net: trial.core.net().unwrap().clone(),
-        kept: Arc::clone(&auth.kept),
-        out: Arc::clone(&auth.out),
-        now: Arc::clone(&auth.now),
-        number: 0,
-    };
+    let given_up = trial.core.auth.attempt(trial.core.net().unwrap(), 0);
 
     // Its answer came at the very moment it was given up.
     given_up.goes_on("Microsoft", SignIn::AskingXbox);
     let session = Session {
         refresh: Secret::new("secret-refresh"),
-        minecraft: Minecraft {
+        minecraft: Some(Minecraft {
             token: Secret::new("secret-minecraft"),
             until: SystemTime::now(),
-        },
-        profile: Profile {
+        }),
+        account: Account {
             id: PLAYER_ID.into(),
             name: "PixelMarten".into(),
-            skin: None,
+            face: None,
+            signed_out: false,
         },
+        not_kept: None,
+        not_renewed: None,
     };
-    let player = Player {
-        name: "PixelMarten".into(),
-        face: None,
-    };
-    given_up.end(Ok((session, player)));
+    given_up.end(Ok(session));
 
     assert_eq!(trial.core.sign_in_state(), SignIn::InBrowser);
     assert_eq!(trial.kept_token(PLAYER_ID), None);
@@ -1489,6 +1493,23 @@ fn after_a_restart(trial: Trial) -> (SignIn, Trial) {
     (trial.core.sign_in_state(), trial)
 }
 
+impl Trial {
+    /// The launcher was closed and started again, with the same services.
+    fn starts_again(mut self) -> Self {
+        // The folder is free once the core before is gone.
+        let elsewhere = tempfile::tempdir().unwrap();
+        self.core = Core::new(DataFolder::open(elsewhere.path()).unwrap(), |_| {});
+        let (send, events) = channel();
+        let outside = outside(&self.server, &self.credentials, |_| Ok(()));
+        let data = DataFolder::open(self.folder.path()).unwrap();
+        self.core = Core::with_outside(data, outside, move |event| {
+            let _ = send.send(event);
+        });
+        self.events = events;
+        self
+    }
+}
+
 /// A player who is signed in, from the first press on.
 fn a_signed_in_player() -> Trial {
     let mut trial = Trial::new();
@@ -1795,6 +1816,62 @@ fn a_damaged_file_leaves_no_token_and_no_name_behind() {
     }
 }
 
+/// The player closes the launcher without signing out. They were told that they are signed in until then.
+#[test]
+fn a_sign_in_that_was_not_kept_brings_back_no_token_from_before() {
+    for from_before in [PLAYER_ID.to_owned(), "0".repeat(32)] {
+        let mut trial = Trial::new();
+        let kept = format!(r#"{{"schema":1,"accounts":[{{"id":"{from_before}","name":"x"}}]}}"#);
+        std::fs::write(trial.accounts(), kept).unwrap();
+        trial.credentials.set(&from_before, "from before").unwrap();
+        trial.credentials.breaks();
+        in_the_browser(&trial);
+        trial.signs_in();
+
+        trial.credentials.is_repaired();
+        let (state, trial) = after_a_restart(trial);
+
+        assert_eq!(state, NOBODY, "{from_before}");
+        assert_eq!(trial.kept_token(&from_before), None);
+    }
+}
+
+/// The store works, but the file cannot be changed.
+#[test]
+fn without_a_file_to_write_no_token_from_before_stays() {
+    for from_before in [PLAYER_ID.to_owned(), "0".repeat(32)] {
+        let mut trial = Trial::new();
+        let kept = format!(r#"{{"schema":1,"accounts":[{{"id":"{from_before}","name":"x"}}]}}"#);
+        std::fs::write(trial.accounts(), kept).unwrap();
+        trial.credentials.set(&from_before, "from before").unwrap();
+        std::fs::create_dir(trial.folder.path().join("accounts.json.tmp")).unwrap();
+        in_the_browser(&trial);
+        trial.signs_in();
+
+        assert_eq!(trial.kept_token(&from_before), None);
+        assert_eq!(trial.kept_token(PLAYER_ID), None);
+        assert_eq!(after_a_restart(trial).0, NOBODY);
+    }
+}
+
+/// Whoever changed the file by hand does not get to have another entry deleted.
+#[test]
+fn a_mark_with_an_id_that_is_none_deletes_nothing() {
+    let trial = Trial::new();
+    let foreign =
+        r#"{"schema":1,"accounts":[{"id":"another program","name":"","signedOut":true}]}"#;
+    std::fs::write(trial.accounts(), foreign).unwrap();
+    trial
+        .credentials
+        .set("another program", "password")
+        .unwrap();
+
+    let (state, trial) = after_a_restart(trial);
+
+    assert_eq!(state, NOBODY);
+    assert!(trial.kept_token("another program").is_some());
+}
+
 #[test]
 fn a_token_that_cannot_be_written_leaves_nothing_to_find() {
     let mut trial = Trial::new();
@@ -1913,3 +1990,5 @@ fn a_name_that_stays_in_the_file_does_not_stop_the_sign_out() {
     assert_eq!(trial.kept_token(PLAYER_ID), None);
     assert_eq!(after_a_restart(trial).0, NOBODY);
 }
+
+mod renewal;
