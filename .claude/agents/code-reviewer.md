@@ -21,7 +21,7 @@ A branch name and a story id such as `E1-2`, or the word "chore" for work withou
 ## What to look for
 
 - **Correctness.** Wrong logic, unhandled errors, edge cases, races, resources not released, off-by-one, platform assumptions that break on Windows paths.
-- **Architecture rules.** The UI never touches files, the network or tokens; it calls typed commands on the core and draws events. The core has no UI code. Everything a player can change stays in the instance's folder; the shared store is read-only and hash-verified. JSON files are written atomically and carry a schema number.
+- **Architecture rules.** The UI never touches files, the network or tokens; it calls typed commands on the core and draws events. The core has no UI code. Everything a player can change stays in the instance's folder; the shared store is read-only and hash-verified. JSON files are written atomically and carry a schema number. Nothing is decided by a message or a label: what code has to tell apart is a code or an enum value (user rule, 26 Dec 2026).
 - **Fit with the written design.** File formats, flows and rules match `docs/knowledge/`. Where the change settles or alters something written there, the knowledge file is updated in the same branch.
 - **Tests.** New and changed logic has unit tests that would fail if the logic were wrong. Tests that assert nothing, are skipped, or were weakened to pass count as findings.
 - **Scope.** The branch does what the story asks and nothing unrelated. No leftover debug output, commented-out code or TODO without a story.

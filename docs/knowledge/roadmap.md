@@ -24,6 +24,7 @@ perl tools/trello-backlog.pl review E1-2      moves the card to In review; refus
 perl tools/trello-backlog.pl done E1-2        moves the card to the top of Done, then moves to Ready the stories that were waiting for it
 perl tools/trello-backlog.pl note E1-2 "text" adds a comment to the card
 perl tools/trello-backlog.pl debt E4 S "title" "goal" "criterion"   adds a ticket for what the architecture review of an epic found
+perl tools/trello-backlog.pl label            puts the red label on every ticket for tech debt that lacks it
 perl tools/trello-backlog.pl sort             puts the cards of every list in their order
 ```
 
@@ -40,7 +41,7 @@ Before starting a story: review the remaining ones ("Review the backlog before e
 | List | The status of a story: Backlog, Ready, In progress, In review or Done. The first list, Milestones, holds one card per milestone with the state that ends it and the epics it contains. |
 | Order in a list | Backlog by epic and number, so that the stories of an epic stay together. Ready, In progress and In review in the order the stories will be taken, which is by epic and number as well. Done from the story completed last to the one completed first (user decision, 25 Dec 2026). The commands place a card as they move it; `sort` puts a list right after a move by hand. |
 | Card name | The story number, then its title, as in `E2-3 Settings screen, first version`. The number before the dash is the epic. |
-| Labels | Two per story: its milestone and its epic. |
+| Labels | Two per story: its milestone and its epic. A ticket for tech debt also has the red label "Tech debt" (user decision, 26 Dec 2026): `debt` puts it there, and `label` puts it on tickets that lack it. |
 | Description | The goal in one sentence, then `**Size:**` S, M or L, `**Depends on:**` with links to the cards it needs, and `**Mockup:**` with a link to its artboard when it has one. |
 | Checklist | The acceptance criteria. |
 

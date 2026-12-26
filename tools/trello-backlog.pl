@@ -27,6 +27,7 @@
 #   perl trello-backlog.pl debt E4 S "title" "goal" "criterion" ["criterion" ...]
 #                                             adds the ticket "Tech debt: title" to an epic, as its next story, in Ready. Only for what the architecture
 #                                             review of an epic found: the user allowed these tickets on 25 Dec 2026, any other new card is theirs to decide.
+#   perl trello-backlog.pl label              puts the label "Tech debt" on every ticket for tech debt that lacks it
 #   perl trello-backlog.pl sort               puts the cards of every list in the order below. The other commands keep that order as they move a card.
 #   --force overrides a refusal, except the two of start that --user-told and --backlog-reviewed lift
 #   add  --board <id or link>  for another board than the one below
@@ -40,13 +41,14 @@
 # How the board is read:
 #   list            the status of a story: Backlog, Ready, In progress, In review, Done. The list Milestones holds one card per milestone.
 #   card name       "E2-3 Settings screen, first version": story id, then title
-#   labels          one "M1 Play vanilla" (milestone) and one "E2 Simple by default" (epic) per story
+#   labels          one "M1 Play vanilla" (milestone) and one "E2 Simple by default" (epic) per story, and "Tech debt" in red on a ticket for tech debt
 #   description     the goal first, then lines "**Size:** S", "**Depends on:**" with one "- [E1-6 ...](link)" per story, "**Mockup:** ...#artboard-Name"
 #   checklist       the acceptance criteria
 # The order of the cards in a list (user decision, 25 Dec 2026): Backlog by epic and number, so that the stories of an epic stay together;
 # Ready, In progress and In review in the order the stories will be taken, which is by epic and number as well; Done from the story that
 # was completed last to the one completed first. status says when a list other than Done is out of order, check looks at Done as well.
 # Rules checked: ids are unique and numbered 1..n without gaps inside an epic; a story has exactly one milestone and one epic label;
+# a ticket for tech debt has its label;
 # an epic sits in one milestone and epics follow the milestone order; a story depends only on earlier stories that exist;
 # every story has a size and at least one acceptance criterion; every list is in its order.
 use strict; use warnings;
@@ -117,6 +119,7 @@ my %listid = reverse %listname;
 my %MOVE = (start => 'In progress', review => 'In review', done => 'Done', ready => 'Ready', backlog => 'Backlog');
 my %labelname = map { $_->{id} => $_->{name} } @{ get("/boards/$board->{id}/labels", fields => 'name', limit => 1000) };
 my $cards = get("/boards/$board->{id}/cards", fields => 'name,desc,idList,idLabels,pos,shortUrl', filter => 'open');
+my $DEBT = 'Tech debt';   # the label, and how the title of such a ticket begins
 my %items;
 for my $cl (@{ get("/boards/$board->{id}/checklists", fields => 'name,idCard,pos', checkItems => 'all', checkItem_fields => 'name,pos,state') }) {
   push @{ $items{$cl->{idCard}} }, map { { iid => $_->{id}, text => $_->{name}, done => ($_->{state} eq 'complete' ? JSON::PP::true : JSON::PP::false) } } sort { $a->{pos} <=> $b->{pos} } @{$cl->{checkItems}};
@@ -135,7 +138,7 @@ for my $c (@$cards) {
     my ($depblock) = $d =~ /\*\*Depends on:\*\*\n((?:- .*\n?)*)/; my @deps = defined $depblock ? $depblock =~ /^- \[?(E\d+-\d+)\b/mg : ();
     my ($screen) = $d =~ /\*\*Mockup:\*\*.*#artboard-(\w+)/;
     push @S, { id => $id, e => $e + 0, n => $n + 0, t => $t, g => $goal, size => $size, deps => \@deps, screen => $screen, status => $STATUS{$list}, list => $list,
-               ms_labels => \@m, epic_labels => \@ep, ms => (@m == 1 ? ($m[0] =~ /^(M\d+)/)[0] : undef), epic => (@ep == 1 ? ($ep[0] =~ /^(E\d+)/)[0] : undef),
+               debt => scalar($t =~ /^$DEBT: /), marked => scalar(grep { $_ eq $DEBT } @lb), ms_labels => \@m, epic_labels => \@ep, ms => (@m == 1 ? ($m[0] =~ /^(M\d+)/)[0] : undef), epic => (@ep == 1 ? ($ep[0] =~ /^(E\d+)/)[0] : undef),
                ac => $items{$c->{id}} // [], url => $c->{shortUrl}, pos => $c->{pos}, cid => $c->{id} };
   } elsif ($c->{name} =~ /^(M\d+) (.+)$/ && $list eq 'Milestones') {
     my ($id, $name) = ($1, $2); my $d = $c->{desc} // '';
@@ -182,6 +185,10 @@ sub wanted { my ($list, $when) = @_; my @in = grep { $_->{list} eq $list } @S;  
   return sort { (($when->{$b->{cid}} // '') cmp ($when->{$a->{cid}} // '')) || $a->{e} <=> $b->{e} || $a->{n} <=> $b->{n} } @in; }
 sub in_order { for my $i (1 .. $#_) { return 0 if $_[$i]{pos} <= $_[$i - 1]{pos}; } return 1; }
 # Moves a card to another list: to the top of Done, since it is the story completed last, and to its place in story order anywhere else.
+# The id of the label that makes a ticket for tech debt easy to see (user decision, 26 Dec 2026). It is made when the board has none.
+sub debt_label { my ($id) = grep { $labelname{$_} eq $DEBT } sort keys %labelname; return $id if $id;
+  $id = call('POST', '/labels', idBoard => $board->{id}, name => $DEBT, color => 'red')->{id}; $labelname{$id} = $DEBT; return $id; }
+
 sub move_card { my ($s, $target) = @_;
   if ($target eq 'Done') { my ($first) = sort { $a <=> $b } map { $_->{pos} } grep { $_->{list} eq 'Done' } @S;
     call('PUT', "/cards/$s->{cid}", idList => $listid{$target}, pos => 'top');
@@ -223,6 +230,7 @@ elsif ($cmd eq 'check') {
     push @bad, "$s->{id}: " . scalar(@{$s->{ms_labels}}) . " milestone labels" unless @{$s->{ms_labels}} == 1;
     push @bad, "$s->{id}: " . scalar(@{$s->{epic_labels}}) . " epic labels" unless @{$s->{epic_labels}} == 1;
     push @bad, "$s->{id}: epic label $s->{epic} does not match its id" if $s->{epic} && $s->{epic} ne "E$s->{e}";
+    push @bad, "$s->{id}: has not the label $DEBT: run label" if $s->{debt} && !$s->{marked};
     push @bad, "$s->{id}: no size" unless $s->{size};
     push @bad, "$s->{id}: no goal" unless length $s->{g};
     push @bad, "$s->{id}: no acceptance criteria" unless @{$s->{ac}};
@@ -313,7 +321,7 @@ elsif ($MOVE{$cmd}) {
         next if grep { !$st{$_} || $st{$_}{list} ne 'Done' } @{$s->{deps}}; move_card($s, 'Ready'); print "$s->{id} -> Ready (everything it depends on is done)\n"; } }
     else { print "Every story is done.\n"; }
     # A ticket of the architecture review does not ask for the next one.
-    my %epic; for my $s (map { $st{$_} } @ids) { next if $s->{t} =~ /^Tech debt: / || $epic{$s->{e}}++ || grep { $_->{e} == $s->{e} && $_->{list} ne 'Done' } @S;
+    my %epic; for my $s (map { $st{$_} } @ids) { next if $s->{debt} || $epic{$s->{e}}++ || grep { $_->{e} == $s->{e} && $_->{list} ne 'Done' } @S;
       print "Epic E$s->{e} is complete: every story is Done. Run the architecture review, see \"The architecture review after an epic\" in docs/process/workflow.md.\n"; }
     my %seen; for my $id (@ids) { my $mid = $st{$id}{ms} or next; next if $seen{$mid}++; next if grep { ($_->{ms} // '') eq $mid && $_->{list} ne 'Done' } @S;
       print "Milestone $mid is complete: every story is Done. Run the milestone routine in docs/process/workflow.md now.\n"; }
@@ -357,16 +365,21 @@ elsif ($cmd eq 'debt') {
   # The labels, milestone first, are the ones of the epic's other stories.
   my %label = reverse %labelname; my @labels = map { $label{$_} // () } @{$in[-1]{ms_labels}}, @{$in[-1]{epic_labels}};
   die "$in[-1]{id} has not one milestone and one epic label, so the ticket would have none either\n" unless @labels == 2;
-  my $n = $in[-1]{n} + 1; my $id = "$epic-$n"; my $name = "$id Tech debt: $title";
-  my $card = call('POST', '/cards', idList => $listid{Ready}, idLabels => join(',', @labels), name => $name, desc => "$goal\n\n**Size:** $size\n");
+  my $n = $in[-1]{n} + 1; my $id = "$epic-$n"; my $name = "$id $DEBT: $title";
+  my $card = call('POST', '/cards', idList => $listid{Ready}, idLabels => join(',', @labels, debt_label()), name => $name, desc => "$goal\n\n**Size:** $size\n");
   eval { move_card({ id => $id, e => $in[-1]{e}, n => $n, cid => $card->{id} }, 'Ready');
     my $list = call('POST', '/checklists', idCard => $card->{id}, name => 'Acceptance criteria');
     call('POST', "/checklists/$list->{id}/checkItems", name => $_, pos => 'bottom') for @ac; 1 } or die $@ . "The card $id is on the board, but not complete. Finish it by hand: $card->{shortUrl}\n";
   print "$name -> Ready\n";
+}
+elsif ($cmd eq 'label') {
+  my @bare = grep { $_->{debt} && !$_->{marked} } @S;
+  for my $s (@bare) { call('POST', "/cards/$s->{cid}/idLabels", value => debt_label()); print "$s->{id}: has the label $DEBT now\n"; }
+  print "every ticket for tech debt has its label\n" unless @bare;
 }
 elsif ($cmd eq 'note') {
   my $id = shift @rest; my $s = $st{$id // ''} // (grep { $_->{id} eq ($id // '') } @MS)[0] or die "note needs a story or milestone id and a text, for example: note E1-9 \"Form sent on 2 Jan\"\n";
   my $text = join(' ', @rest); die "note needs a text\n" unless length $text;
   call('POST', "/cards/$s->{cid}/actions/comments", text => Encode::decode('UTF-8', $text)); print "$id: comment added\n"; go_on('', $id) if $id =~ /^M/;
 }
-else { die "unknown command $cmd. Use summary, status, milestone, show, find, check, remaining, json, start, tick, untick, review, done, ready, backlog, note, debt or sort.\n"; }
+else { die "unknown command $cmd. Use summary, status, milestone, show, find, check, remaining, json, start, tick, untick, review, done, ready, backlog, note, debt, label or sort.\n"; }

@@ -190,14 +190,14 @@ cat > "$tmp/bin/curl" <<'S'
 #!/usr/bin/env bash
 in=$(cat)
 needs() { [ "$1" != 1-2 ] || printf '%s' '\n\n**Depends on:**\n- [E1-1 Story](u)'; }
-mark() { [ -z "${MILESTONES:-}" ] && return; case "$1" in 1-1) echo '"m0","e1"';; *) echo "\"m1\",\"e${1%-*}\"";; esac; }   # the only story of M0 is E1-1
+mark() { [ -z "${MILESTONES:-}" ] && return; case "$1" in 1-1) echo '"m0","e1"';; *) echo "\"m1\",\"e${1%-*}\"${MARKED:+,\"red\"}";; esac; }   # the only story of M0 is E1-1
 card() { printf '{"id":"c%s","name":"E%s %s","desc":"Goal\\n\\n**Size:** %s%s","idList":"%s","idLabels":[%s],"pos":%s,"shortUrl":"u"}' "${1/-/}" "$1" "${TITLE:-Story}" "${SIZE:-S}" "$(needs "$1")" "$2" "$(mark "$1")" "$3"; }
 came() { printf '{"id":"a%s","date":"2026-01-0%sT10:00:00.000Z","data":{"card":{"id":"%s"}}}' "${3:-0}" "$1" "$2"; }
 field() { printf '%s\n' "$in" | sed -n "s/^data-urlencode = \"$1=\(.*\)\"\$/ $1=\1/p" | tr -d '\n'; }
 case "$in" in
   *"/cards/${REFUSE:-none}\""*'request = "PUT"'*) printf 'no\n400'; exit;;
   *'request = "POST"'*) path=$(printf '%s\n' "$in" | sed -n 's/^url = ".*com\/1\(.*\)"$/\1/p')
-    echo "POST $path$(field desc)$(field idCard)$(field idLabels)$(field idList)$(field name)$(field pos)" >> "$CALLS"
+    echo "POST $path$(field color)$(field desc)$(field idBoard)$(field idCard)$(field idLabels)$(field idList)$(field name)$(field pos)$(field value)" >> "$CALLS"
     case "$path" in /cards) echo '{"id":"cnew","shortUrl":"u"}';; *) echo '{"id":"lnew"}';; esac;;
   *'request = "PUT"'*) echo "PUT $(printf '%s\n' "$in" | sed -n 's/^url = ".*\/1\(.*\)"$/\1/p')$(field idList)$(field pos)" >> "$CALLS"; echo '{}';;
   # The moves come in pages of 1000, the newest first; the second page is asked for with the id of the last move of the first.
@@ -205,7 +205,7 @@ case "$in" in
   */actions*) echo "[$(printf "$(came 5 c32),%.0s" $(seq 999))$(came 3 c31 ${ENDLESS:-7})]";;
   */checklists*) echo '[{"idCard":"c12","name":"Acceptance criteria","pos":1,"checkItems":[{"id":"i","name":"A criterion","pos":1,"state":"incomplete"}]}]';;
   */cards*) echo "[$(card 2-1 b 1),$(card 1-3 "${EPIC1:-b}" 2),$(card 1-1 r 1),$(card 1-2 "${EPIC1:-r}" 2),$(card 3-1 d 6),$(card 3-2 d 4),$(card 3-3 d 8),$(card 3-4 d 9),{\"id\":\"cM0\",\"name\":\"M0 One\",\"desc\":\"\",\"idList\":\"m\",\"idLabels\":[],\"pos\":1,\"shortUrl\":\"u\"}]";;
-  */labels*) echo '[{"id":"m0","name":"M0 One"},{"id":"m1","name":"M1 Two"},{"id":"e1","name":"E1 A"},{"id":"e2","name":"E2 B"},{"id":"e3","name":"E3 C"}]';;
+  */labels*) echo '[{"id":"m0","name":"M0 One"},{"id":"m1","name":"M1 Two"},{"id":"e1","name":"E1 A"},{"id":"e2","name":"E2 B"},{"id":"e3","name":"E3 C"}'"$([ -z "${RED:-}" ] || echo ',{"id":"red","name":"Tech debt"}')]";;
   */lists*) echo '[{"id":"b","name":"Backlog","pos":1},{"id":"r","name":"Ready","pos":2},{"id":"d","name":"Done","pos":3},{"id":"p","name":"In progress","pos":4},{"id":"m","name":"Milestones","pos":5}]';;
   *) echo '{"id":"b","name":"trial","shortUrl":"u"}';;
 esac
@@ -257,13 +257,22 @@ case "$out" in *"Epic E"*) ok 1 "a ticket of that review does not ask for the ne
 
 # ---------------------------------------------------------------- a ticket for tech debt
 MILESTONES=1 board debt E2 M "One way to save" "As the team, we save in one place." "The core saves." "The é is kept."; ok $rc "debt answers: $out"
-expected="POST /cards desc=As the team, we save in one place.\\n\\n**Size:** M\\n idLabels=m1,e2 idList=r name=E2-2 Tech debt: One way to save
+expected="POST /labels color=red idBoard=b name=Tech debt
+POST /cards desc=As the team, we save in one place.\\n\\n**Size:** M\\n idLabels=m1,e2,lnew idList=r name=E2-2 Tech debt: One way to save
 PUT /cards/cnew idList=r pos=65538
 POST /checklists idCard=cnew name=Acceptance criteria
 POST /checklists/lnew/checkItems name=The core saves. pos=bottom
 POST /checklists/lnew/checkItems name=The é is kept. pos=bottom"
 [ "$calls" = "$expected" ];                   ok $? "the ticket is the next story of its epic, in its place in Ready, with its goal, size and criteria. Changed: $calls"
 has "and is named" "E2-2 Tech debt: One way to save -> Ready"
+MILESTONES=1 RED=1 board debt E2 M t g c
+case "$calls" in *"POST /labels"*) ok 1 "the label is made once only: $calls";; *"idLabels=m1,e2,red "*) ok 0 "the ticket gets the label that is there";; *) ok 1 "the ticket has the label: $calls";; esac
+MILESTONES=1 RED=1 TITLE="Tech debt: x" board check; has "check names a ticket without the label" "E1-2: has not the label Tech debt: run label"
+MILESTONES=1 RED=1 TITLE="Tech debt: x" MARKED=1 EPIC1=d board label; ok $rc "label answers: $out"
+[ "$calls" = "POST /cards/c11/idLabels value=red" ]; ok $? "only the ticket without the label gets it. Changed: $calls"
+MILESTONES=1 RED=1 board check
+case "$out" in *"the label Tech debt"*) ok 1 "a story needs no such label: $out";; *) ok 0 "a story needs no such label";; esac
+MILESTONES=1 board label; [ -z "$calls" ]; ok $? "without a ticket no label is made. Changed: $calls"
 MILESTONES=1 board debt E9 S t g c; [ $rc -ne 0 ] && [ -z "$calls" ]; ok $? "an epic that is not on the board is refused: $out"
 MILESTONES=1 board debt E2 XL t g c; [ $rc -ne 0 ] && [ -z "$calls" ]; ok $? "a size that does not exist is refused: $out"
 MILESTONES=1 board debt E2 S t g; [ $rc -ne 0 ] && [ -z "$calls" ]; ok $? "a ticket without a criterion is refused: $out"
