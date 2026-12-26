@@ -343,7 +343,12 @@ impl Auth {
             tokio::select! {
                 biased;
                 () = stop.cancelled() => {}
-                ended = working => attempt.end(ended.unwrap_or_else(|_| Err(broken()))),
+                ended = working => {
+                    let ended = ended.unwrap_or_else(|_| Err(broken()));
+                    if let Err(error) = attempt.apart(|mine| mine.end(ended)).await {
+                        attempt.end(Err(error));
+                    }
+                }
             }
         });
     }
@@ -681,6 +686,18 @@ impl Attempt {
         }
     }
 
+    /// Does work that waits for the credential store or for a file. It gets a thread of its own, because
+    /// the tasks share the few that this sign-in runs on.
+    async fn apart<T: Send + 'static>(
+        self: &Arc<Self>,
+        work: impl FnOnce(&Self) -> T + Send + 'static,
+    ) -> Result<T> {
+        let mine = Arc::clone(self);
+        tokio::task::spawn_blocking(move || work(&mine))
+            .await
+            .map_err(|_| broken())
+    }
+
     /// Changes the state, unless this sign-in was given up meanwhile.
     fn now_mine(&self, change: impl FnOnce(&mut Now)) {
         let mut now = lock(&self.now);
@@ -689,6 +706,7 @@ impl Attempt {
         }
     }
 
+    /// How the sign-in ended. A player who is signed in is kept, so this runs `apart`.
     fn end(&self, ended: Result<Session>) {
         self.now_mine(|now| {
             now.page = None;

@@ -183,7 +183,8 @@ impl Attempt {
         let attempt = Arc::clone(&mine);
         let working = AbortOnDropHandle::new(tokio::spawn(async move {
             let tokens = attempt.by_refresh(&due.refresh).await?;
-            attempt.keeps(&tokens.refresh);
+            let refresh = tokens.refresh.clone();
+            attempt.apart(move |mine| mine.keeps(&refresh)).await?;
             attempt.goes_on("Microsoft", SignIn::AskingXbox);
             attempt.session(tokens, Some(&due.account)).await
         }));
@@ -193,7 +194,7 @@ impl Attempt {
             () = due.stop.cancelled() => return,
             ended = timeout(patience, working) => ended,
         };
-        mine.is_renewed(match ended {
+        let ended = match ended {
             Ok(Ok(ended)) => ended,
             Ok(Err(_)) => Err(broken().into()),
             Err(_) => Err(Stop::NotNow(Error::new(
@@ -201,7 +202,10 @@ impl Attempt {
                 say("network.no-answer.unnamed"),
                 format!("the renewal was not done in {patience:?}"),
             ))),
-        });
+        };
+        if let Err(error) = mine.apart(|mine| mine.is_renewed(ended)).await {
+            mine.is_renewed(Err(Stop::NotNow(error)));
+        }
     }
 
     /// New tokens of Microsoft for the one that was kept.
@@ -236,7 +240,7 @@ impl Attempt {
     }
 
     /// Keeps Microsoft's new token at once, whatever becomes of the next steps: it lasts longer than the
-    /// one before. A sign-in that Windows did not keep goes on ending with the launcher.
+    /// one before. A sign-in that Windows did not keep goes on ending with the launcher. It runs `apart`.
     fn keeps(&self, refresh: &Secret) {
         self.now_mine(|now| {
             let Some(session) = &mut now.session else {
@@ -255,6 +259,7 @@ impl Attempt {
         });
     }
 
+    /// What came of the renewal. The store and the file learn it as well, so this runs `apart`.
     fn is_renewed(&self, ended: std::result::Result<Session, Stop>) {
         self.now_mine(|now| {
             let Some(before) = now.session.as_mut() else {
