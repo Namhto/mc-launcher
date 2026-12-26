@@ -1171,6 +1171,83 @@ fn a_file_that_cannot_be_right_is_refused_with_the_place_of_the_fault() {
 }
 
 #[test]
+fn what_the_description_on_top_brings_counts_before_what_is_below() {
+    let remote = |name: &str| {
+        json!({ "sha1": "1".repeat(40), "size": 1,
+        "url": format!("https://piston-meta.mojang.com/{name}") })
+    };
+    let mut index = remote("top-index.json");
+    index["id"] = json!("top");
+    let mut log_file = remote("top-log.xml");
+    log_file["id"] = json!("top-log.xml");
+    let below = with(
+        game("1.20.1"),
+        "logging",
+        json!({ "client": { "argument": "-Dbelow=${path}", "type": "log4j2-xml",
+            "file": { "id": "below.xml", "sha1": "2".repeat(40), "size": 2,
+                "url": "https://piston-data.mojang.com/below.xml" } } }),
+    );
+    let on_top = json!({ "id": "top-1.20.1", "inheritsFrom": "1.20.1", "type": "modified",
+        "javaVersion": { "component": "java-runtime-top", "majorVersion": 21 },
+        "assetIndex": index,
+        "downloads": { "client": remote("top-client.jar") },
+        "logging": { "client": { "argument": "-Dtop=${path}", "type": "log4j2-xml",
+            "file": log_file } } });
+
+    let alone = made_up(&below).resolve(&windows(), &[]).unwrap();
+    let both = made_up(&on_top).over(made_up(&below));
+    let both = both.resolve(&windows(), &[]).unwrap();
+
+    assert_eq!(alone.asset_index.id, "5");
+    assert_eq!(alone.logging.unwrap().id, "below.xml");
+    assert_eq!(both.kind.as_deref(), Some("modified"));
+    assert_eq!(
+        (&*both.java.component, both.java.major),
+        ("java-runtime-top", 21)
+    );
+    assert_eq!(both.asset_index.id, "top");
+    assert_eq!(
+        both.asset_index.file.url,
+        "https://piston-meta.mojang.com/top-index.json"
+    );
+    assert_eq!(
+        both.client.url,
+        "https://piston-meta.mojang.com/top-client.jar"
+    );
+    let logging = both.logging.unwrap();
+    assert_eq!(
+        (&*logging.id, &*logging.argument),
+        ("top-log.xml", "-Dtop=${path}")
+    );
+    // And what it does not bring is from below.
+    assert_eq!(both.main_class, "net.minecraft.client.main.Main");
+}
+
+#[test]
+fn a_long_name_or_path_in_a_fault_is_shown_by_its_beginning() {
+    let long = "a".repeat(5000);
+    let shown = "a".repeat(200);
+    let mut library = listed("a:b:1", "a/b/1/b-1.jar");
+    library["downloads"]["artifact"]["path"] = json!(format!("{long}/../b.jar"));
+    for (file, fault) in [
+        (
+            with(game("1.20.1"), "id", json!(long)),
+            format!("id: {shown:?} cannot be the name of a file or a folder"),
+        ),
+        (
+            with(game("1.20.1"), "libraries", json!([library])),
+            format!(
+                "libraries[0].downloads.artifact.path: {shown:?} is no path below the folder of \
+                 the libraries"
+            ),
+        ),
+    ] {
+        let read = read(file.to_string().as_bytes(), &hosts());
+        assert_eq!(read.unwrap_err(), fault);
+    }
+}
+
+#[test]
 fn a_description_with_both_kinds_of_options_counts_by_its_list() {
     let both = with(
         game("1.13"),

@@ -12,7 +12,7 @@ use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::meta::Services;
-use crate::meta::versions::{self, Listed, on_the_disk};
+use crate::meta::versions::{self, Listed, Published, on_the_disk};
 use crate::net::Net;
 use crate::store;
 use crate::text::say;
@@ -94,7 +94,6 @@ async fn one(id: &str, from: &Sources<'_>) -> Result<(Description, Vec<String>)>
     }
     let file = file_of(from.root, id);
     let kept = on_the_disk(&file, kept).await?;
-    let (listed, not_asked) = listed(id, kept.is_some(), from).await?;
     let understood = |bytes: &[u8]| {
         let (description, notes) =
             read(bytes, &from.services.hosts).map_err(|fault| unreadable(id, fault))?;
@@ -104,74 +103,73 @@ async fn one(id: &str, from: &Sources<'_>) -> Result<(Description, Vec<String>)>
         }
         Ok((description, notes))
     };
-    let unchecked = |why: &dyn std::fmt::Display| {
-        let line = format!("the description of {id} is used as it is in the store: {why}");
-        from.out.log(LogLevel::Warning, line);
+    // A file from the store that could not be checked, when Mojang could not be asked: it is used when
+    // it reads as a whole, and the log says so. When it does not, the reason that is told is the one
+    // why Mojang was not asked, and why the file was of no use goes to the log.
+    let unchecked = |kept: &[u8], not_asked: Error| match understood(kept) {
+        Ok(whole) => {
+            let line =
+                format!("the description of {id} is used as it is in the store: {not_asked}");
+            from.out.log(LogLevel::Warning, line);
+            Ok(whole)
+        }
+        Err(fault) => {
+            let line = format!("the description of {id} in the store is of no use: {fault}");
+            from.out.log(LogLevel::Warning, line);
+            Err(not_asked)
+        }
     };
-    match (listed, kept) {
-        (Listed::At(published), kept) => {
+    match (known(id, kept.is_some(), from).await, kept) {
+        (Known::At(published), kept) => {
             let Some(sha1) = safe::sha1(&published.sha1) else {
                 return Err(unreadable(id, "the list of versions has no SHA-1 for it"));
             };
             if let Some(kept) = kept.as_deref().filter(|kept| sha1_of(kept) == sha1) {
                 return understood(kept);
             }
-            match fetch(id, &published.url, &sha1, &file, from).await {
-                Ok(fetched) => understood(&fetched),
+            match (fetch(id, &published.url, &sha1, &file, from).await, kept) {
+                (Ok(fetched), _) => understood(&fetched),
                 // Mojang has published the version anew and cannot be reached. The file of before
-                // still starts the game. The list cannot tell it from a file that was changed, so it
-                // counts only when it reads as a whole.
-                Err(error) if not_reached(&error) => {
-                    match kept.and_then(|kept| understood(&kept).ok()) {
-                        Some(older) => {
-                            unchecked(&error);
-                            Ok(older)
-                        }
-                        None => Err(error),
-                    }
-                }
-                Err(error) => Err(error),
+                // still starts the game. The list cannot tell it from a file that was changed.
+                (Err(error), Some(kept)) if not_reached(&error) => unchecked(&kept, error),
+                (Err(error), _) => Err(error),
             }
         }
         // A mod loader's, which the launcher put there.
-        (Listed::NotNamed, Some(kept)) => understood(&kept),
+        (Known::NotNamed(_), Some(kept)) => understood(&kept),
         // As for a game without a network: nothing says what Mojang published.
-        (Listed::NoList, Some(kept)) => match (understood(&kept), not_asked) {
-            (Ok(whole), not_asked) => {
-                if let Some(error) = &not_asked {
-                    unchecked(error);
-                }
-                Ok(whole)
-            }
-            // Mojang has the file as a whole, so the reason is that it could not be asked.
-            (Err(fault), not_asked) => Err(not_asked.unwrap_or(fault)),
-        },
+        (Known::NoList(not_asked), Some(kept)) => unchecked(&kept, not_asked),
+        (Known::NoList(not_asked), None) => Err(not_asked),
         // Without an answer of Mojang nobody knows whether there is such a version.
-        (Listed::NotNamed | Listed::NoList, None) => Err(not_asked.unwrap_or_else(|| unknown(id))),
+        (Known::NotNamed(not_asked), None) => Err(not_asked.unwrap_or_else(|| unknown(id))),
     }
 }
 
-/// What Mojang's list says about a version, and why Mojang could not be asked when that was needed.
-/// The list in the cache answers when it can: Mojang is asked when there is none, because then nothing
-/// says which file is Mojang's, and when neither the list nor the store has the version, because the
-/// list can be older than the version.
-async fn listed(id: &str, kept: bool, from: &Sources<'_>) -> Result<(Listed, Option<Error>)> {
+/// What Mojang's list says about a version.
+enum Known {
+    At(Published),
+    /// The list does not have it. With the reason, when the list is one of before because Mojang could
+    /// not be asked for a newer one.
+    NotNamed(Option<Error>),
+    /// There is no list, and this is why Mojang gave none.
+    NoList(Error),
+}
+
+/// What Mojang's list says about a version. The list in the cache answers when it can. Mojang is asked
+/// when there is none, because then nothing says which file is Mojang's, and when neither the list nor
+/// the store has the version, because the list can be older than the version.
+async fn known(id: &str, kept: bool, from: &Sources<'_>) -> Known {
     let list = from.root.join(versions::FILE);
-    let listed = versions::listed(&list, id, from.out).await;
-    let enough = match listed {
-        Listed::At(_) => true,
-        Listed::NotNamed => kept,
-        Listed::NoList => false,
-    };
-    if enough {
-        return Ok((listed, None));
+    match versions::listed(&list, id, from.out).await {
+        Listed::At(published) => return Known::At(published),
+        Listed::NotNamed if kept => return Known::NotNamed(None),
+        Listed::NotNamed | Listed::NoList => {}
     }
     let asked = versions::asked_about(id, from.services, from.net, list, from.out);
     match asked.await {
-        Ok(answer) => Ok(answer),
-        // The file in the store is all there is.
-        Err(error) if kept => Ok((Listed::NoList, Some(error))),
-        Err(error) => Err(error),
+        Ok((Some(published), _)) => Known::At(published),
+        Ok((None, not_asked)) => Known::NotNamed(not_asked),
+        Err(error) => Known::NoList(error),
     }
 }
 
@@ -218,16 +216,19 @@ async fn fetch(
 /// The file as it is in the store. `None` when there is none, or one that is no description for its
 /// size.
 fn kept(file: &Path) -> Result<Option<Vec<u8>>> {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+
     let unreadable = |error: std::io::Error| store::unreadable(file, error);
     match std::fs::metadata(file) {
         Ok(found) if found.len() > LARGEST => return Ok(None),
         Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        // Also with a file where the folder of the version should be, on every system.
+        Err(error) if matches!(error.kind(), NotFound | NotADirectory) => return Ok(None),
         Err(error) => return Err(unreadable(error)),
     }
     match store::patiently(|| std::fs::read(file)) {
         Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) if error.kind() == NotFound => Ok(None),
         Err(error) => Err(unreadable(error)),
     }
 }
@@ -592,10 +593,19 @@ mod tests {
             "{logged:?}"
         );
 
-        // A file that is cut off is no description of before, and the reason is the network.
+        // A file that is cut off is no description of before, and the reason is the network. Why
+        // the file was of no use is in the log.
         trial.store_has("1.20.1", &before[..10]);
         let error = trial.describe("1.20.1").await.unwrap_err();
         assert_eq!(error.code, ErrorCode::Network);
+        let logged = trial.logged();
+        assert!(
+            logged
+                .last()
+                .unwrap()
+                .starts_with("the description of 1.20.1 in the store is of no use: WrongContent: "),
+            "{logged:?}"
+        );
 
         // And a file that Mojang answers with, but which is not the listed one, is never a reason to
         // fall back.
@@ -645,8 +655,15 @@ mod tests {
         let error = trial.describe("1.20.1").await.unwrap_err();
 
         assert_eq!(error.code, ErrorCode::Network);
-        // Nothing was used, so the log does not say so.
+        // Nothing was used, so the log does not say so. It says why the file was of no use.
         let logged = trial.logged();
+        assert!(
+            logged
+                .last()
+                .unwrap()
+                .starts_with("the description of 1.20.1 in the store is of no use: WrongContent: "),
+            "{logged:?}"
+        );
         assert!(
             !logged.iter().any(|line| line.contains("is used as it is")),
             "{logged:?}"
@@ -1028,19 +1045,53 @@ mod tests {
         fs::create_dir_all(folder.parent().unwrap()).unwrap();
         fs::write(&folder, "in the way").unwrap();
 
-        let described = trial.describe("1.20.1").await;
+        let described = trial.describe("1.20.1").await.unwrap();
 
-        // Whether the file in the way can be read as "there is none" depends on the system.
-        match described {
-            Ok(described) => {
-                assert_eq!(described.description.id(), "1.20.1");
-                let logged = trial.logged();
-                assert!(
-                    logged[0].starts_with("the description of 1.20.1: "),
-                    "{logged:?}"
-                );
-            }
-            Err(error) => assert_eq!(error.code, ErrorCode::Storage),
-        }
+        assert_eq!(described.description.id(), "1.20.1");
+        let logged = trial.logged();
+        assert_eq!(logged.len(), 1, "{logged:?}");
+        assert!(
+            logged[0].starts_with("the description of 1.20.1: Storage: "),
+            "{logged:?}"
+        );
+        // The next time it is fetched again.
+        trial.describe("1.20.1").await.unwrap();
+        assert_eq!(trial.asked_for("1.20.1"), 2);
+    }
+
+    #[tokio::test]
+    async fn a_description_in_the_store_that_cannot_be_opened_is_not_taken_for_a_missing_one() {
+        let trial = Trial::new();
+        trial.mojang_has("1.20.1", &game());
+        // A folder where the file should be: it is there, and nothing reads it.
+        fs::create_dir_all(trial.file("1.20.1")).unwrap();
+
+        let error = trial.describe("1.20.1").await.unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::Storage);
+        assert_eq!(trial.asked_for("1.20.1"), 0);
+    }
+
+    #[tokio::test]
+    async fn a_long_text_of_somebody_else_is_shown_by_its_beginning() {
+        let trial = Trial::new();
+        let long = "a".repeat(5000);
+        let elsewhere = format!("https://example.org/{long}");
+        trial.mojang_lists_as(&[trial.listed("1.20.1", &elsewhere, &sha1_of(&game()))]);
+
+        let on_another_server = trial.describe("1.20.1").await.unwrap_err();
+        let unknown = trial.describe(&long).await.unwrap_err();
+
+        assert_eq!(
+            on_another_server.detail,
+            format!(
+                "the description of 1.20.1: {:?} is not on a server that game files come from",
+                &elsewhere[..200]
+            )
+        );
+        assert_eq!(
+            unknown.detail,
+            format!("there is no version {:?}", &long[..200])
+        );
     }
 }

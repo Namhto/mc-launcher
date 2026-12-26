@@ -488,6 +488,17 @@ mod tests {
             );
         }
 
+        // A part that is missing is a zero, on either side.
+        let from_three_parts = json!([{ "action": "allow",
+            "os": { "versionRange": { "min": "10.0.0" } } }]);
+        let before_two_parts = json!([{ "action": "allow",
+            "os": { "versionRange": { "max": "10.0" } } }]);
+        let short = on(Os::Windows, Arch::X64, "10.0");
+        let long = on(Os::Windows, Arch::X64, "10.0.0");
+        assert!(allowed(from_three_parts, &short, &[]));
+        assert!(!allowed(before_two_parts.clone(), &long, &[]));
+        assert!(!allowed(before_two_parts, &short, &[]));
+
         let between = json!([{ "action": "allow",
             "os": { "versionRange": { "min": "10.0", "max": "10.1" } } }]);
         assert!(allowed(between.clone(), &windows(), &[]));
@@ -582,6 +593,36 @@ mod tests {
                 on(Os::Linux, Arch::X86, "6.8"),
             ] {
                 assert!(!allow(&rules, &computer, &[]), "{note}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_rule_that_is_not_understood_leaves_the_decision_to_the_rules_before_it() {
+        // It counts nowhere, which is not the same as forbidding everywhere.
+        let (rules, notes) = rules(json!([{ "action": "allow" }, { "action": "prefer" }]));
+
+        assert_eq!(notes, ["rules[1].action: \"prefer\""]);
+        assert!(allow(&rules, &windows(), &[]));
+    }
+
+    #[test]
+    fn an_architecture_has_the_names_that_java_gives_it() {
+        for (name, arch) in [
+            ("x86", Arch::X86),
+            ("x86_64", Arch::X64),
+            ("amd64", Arch::X64),
+            ("arm64", Arch::Arm64),
+            ("aarch64", Arch::Arm64),
+        ] {
+            let rules = json!([{ "action": "allow", "os": { "arch": name } }]);
+            for on_this in [Arch::X86, Arch::X64, Arch::Arm64] {
+                let computer = on(Os::Linux, on_this, "6.8");
+                assert_eq!(
+                    allowed(rules.clone(), &computer, &[]),
+                    on_this == arch,
+                    "{name}"
+                );
             }
         }
     }

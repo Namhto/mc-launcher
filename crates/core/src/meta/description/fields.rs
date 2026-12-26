@@ -1,6 +1,6 @@
 //! Reading a JSON file member by member, so that a member nobody asked for is noticed.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use serde_json::{Map, Value};
 
@@ -9,6 +9,9 @@ use super::safe;
 
 /// How much of a text from the file is shown in a fault or a note.
 const MOST_SHOWN: usize = 200;
+/// How many places of what was not understood are kept for one file. A file of Mojang has none, and
+/// one that has more is told by their number.
+const MOST_NOTES: usize = 100;
 
 /// Why a file cannot be read: the place in it and what is wrong there. It is for the log.
 pub(super) type Fault = String;
@@ -19,6 +22,8 @@ pub(super) struct Reading<'a> {
     hosts: &'a [String],
     /// The places of what was not understood.
     notes: RefCell<Vec<String>>,
+    /// How many more there were.
+    not_kept: Cell<usize>,
     patterns: Patterns,
 }
 
@@ -27,6 +32,7 @@ impl<'a> Reading<'a> {
         Self {
             hosts,
             notes: RefCell::default(),
+            not_kept: Cell::new(0),
             patterns: Patterns::default(),
         }
     }
@@ -34,7 +40,12 @@ impl<'a> Reading<'a> {
     /// Something in the file is not understood. The file is read on without it. The name of a member
     /// and a value are the file's own words, so a note has an end.
     pub fn note(&self, place: impl AsRef<str>) {
-        self.notes.borrow_mut().push(cut(place.as_ref()));
+        let mut notes = self.notes.borrow_mut();
+        if notes.len() < MOST_NOTES {
+            notes.push(cut(place.as_ref()));
+        } else {
+            self.not_kept.set(self.not_kept.get() + 1);
+        }
     }
 
     /// The patterns that the rules of the file have for the version of the system.
@@ -46,6 +57,10 @@ impl<'a> Reading<'a> {
     pub fn into_notes(self) -> Vec<String> {
         let mut notes = self.notes.into_inner();
         notes.sort();
+        match self.not_kept.get() {
+            0 => {}
+            more => notes.push(format!("and {more} more places")),
+        }
         notes
     }
 
@@ -258,6 +273,28 @@ mod tests {
         let notes = reading.into_notes();
         let cut = |start: &str| format!("{start}{}", "é".repeat(200 - start.len()));
         assert_eq!(notes, [cut("inner."), cut("value: ")]);
+    }
+
+    #[test]
+    fn a_file_with_many_places_that_are_not_understood_is_told_by_their_number() {
+        let members = |count: usize| -> Value {
+            let members = (0..count).map(|number| (format!("new-{number:03}"), json!(1)));
+            Value::Object(members.collect())
+        };
+        let notes_of = |count: usize| {
+            let reading = Reading::new(NO_HOSTS);
+            drop(Fields::of(members(count), "", &reading).unwrap());
+            reading.into_notes()
+        };
+
+        let all = notes_of(100);
+        assert_eq!(all.len(), 100);
+        assert_eq!(all[99], "new-099");
+
+        let more = notes_of(250);
+        assert_eq!(more.len(), 101);
+        assert_eq!(more[..100], all);
+        assert_eq!(more[100], "and 150 more places");
     }
 
     #[test]

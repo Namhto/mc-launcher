@@ -731,5 +731,9 @@ mod tests {
             "org.lwjgl:lwjgl:3.3.3:natives-windows"
         ));
         assert!(!same("a.b:c:1", "a:b.c:1"));
+        // The same name in another group, and another kind of file.
+        assert!(!same("org.ow2.asm:asm:9.6", "org.example:asm:9.6"));
+        assert!(!same("a:b:1", "a:b:1@zip"));
+        assert!(same("a:b:1@zip", "a:b:2@zip"));
     }
 }

@@ -78,12 +78,11 @@ struct Entry {
 }
 
 impl Kept {
-    fn about(self, id: &str) -> Listed {
+    /// Where the description of a version is. `None` for a version that the list does not have.
+    fn about(self, id: &str) -> Option<Published> {
         let mut versions = self.versions.into_iter();
-        match versions.find(|version| version.id == id) {
-            Some(Entry { url, sha1, .. }) => Listed::At(Published { url, sha1 }),
-            None => Listed::NotNamed,
-        }
+        let Entry { url, sha1, .. } = versions.find(|version| version.id == id)?;
+        Some(Published { url, sha1 })
     }
 
     fn shown(self, problem: Option<Error>) -> GameVersions {
@@ -114,15 +113,16 @@ pub(crate) async fn list(
     Ok(list.shown(problem))
 }
 
-/// Asks Mojang for its list, keeps it, and says what it has about one version. When Mojang could not
-/// be asked, the answer is from the list of before and comes with the reason.
+/// Asks Mojang for its list, keeps it, and says what it has about one version: `None` when the list
+/// does not have it. When Mojang could not be asked, the answer is from the list of before and comes
+/// with the reason.
 pub(super) async fn asked_about(
     id: &str,
     services: &Services,
     net: &Net,
     file: PathBuf,
     out: &Outlet,
-) -> Result<(Listed, Option<Error>)> {
+) -> Result<(Option<Published>, Option<Error>)> {
     let (list, problem) = asked(services, net, file, out).await?;
     Ok((list.about(id), problem))
 }
@@ -199,7 +199,10 @@ pub(super) async fn listed(file: &Path, id: &str, out: &Outlet) -> Listed {
         out.log(LogLevel::Warning, format!("the list of versions: {error}"));
         None
     });
-    kept.map_or(Listed::NoList, |kept| kept.about(id))
+    match kept {
+        Some(kept) => kept.about(id).map_or(Listed::NotNamed, Listed::At),
+        None => Listed::NoList,
+    }
 }
 
 /// Work with a file blocks, so it runs where that holds up nobody.
