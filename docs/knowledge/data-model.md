@@ -87,7 +87,8 @@ The accounts that are signed in on this computer (`crates/core/src/auth/kept.rs`
 
 - `id` is the ID of the player, 32 hexadecimal digits. The screens do not show it.
 - `face` has the 64 colours of the front of the head, row by row, or is null for the plain silhouette. It is here so that the face is there at a start, also without the internet.
-- There is one account at most until E15-7, which adds which one is in use.
+- `signedOut` is true for an account that signed out, or that another one has replaced, while its token could not be deleted. Such an entry has the ID only, with an empty name. No start signs it in, and each start tries to delete the token and then the entry. Otherwise the field is not there.
+- There is one signed-in account at most until E15-7, which adds which one is in use.
 - A damaged one is not put aside: the next sign-in replaces it. It holds nothing that the player would miss, and their name would stay in the copy after a sign-out.
 - The file appears with the first sign-in. After a sign-out the account is no longer in it.
 

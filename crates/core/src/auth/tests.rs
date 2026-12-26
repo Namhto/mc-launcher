@@ -1808,22 +1808,98 @@ fn a_token_that_cannot_be_written_leaves_nothing_to_find() {
     assert!(!file.contains(PLAYER_ID), "{file}");
 }
 
+/// The store is out of order from the start of the launcher until the player has signed out. It has a
+/// token from an earlier sign-in, or none.
 #[test]
-fn a_player_whose_sign_in_was_never_kept_can_sign_out() {
+fn a_player_whose_sign_in_was_not_kept_can_sign_out_and_stays_so() {
+    for from_before in [true, false] {
+        let mut trial = Trial::new();
+        if from_before {
+            let kept = format!(
+                r#"{{"schema":1,"accounts":[{{"id":"{PLAYER_ID}","name":"PixelMarten"}}]}}"#
+            );
+            std::fs::write(trial.accounts(), kept).unwrap();
+            trial.credentials.set(PLAYER_ID, "from before").unwrap();
+        }
+        trial.credentials.breaks();
+        in_the_browser(&trial);
+        trial.signs_in();
+
+        trial.core.sign_out().unwrap();
+
+        assert_eq!(trial.core.sign_in_state(), NOBODY);
+        let file = std::fs::read_to_string(trial.accounts()).unwrap();
+        assert!(
+            file.contains(PLAYER_ID) && !file.contains("PixelMarten"),
+            "{file}"
+        );
+        // Still out of order at the next start, and no reason to bother anybody.
+        let (state, trial) = after_a_restart(trial);
+        assert_eq!(state, NOBODY);
+        trial.credentials.is_repaired();
+        let (state, trial) = after_a_restart(trial);
+        assert_eq!(state, NOBODY);
+        assert_eq!(trial.kept_token(PLAYER_ID), None);
+        let file = std::fs::read_to_string(trial.accounts()).unwrap();
+        assert!(!file.contains(PLAYER_ID), "{file}");
+    }
+}
+
+/// The other player was signed in before, and the token of neither can be deleted for now.
+#[test]
+fn a_sign_out_does_not_bring_back_the_player_from_before() {
+    for signs_out in [true, false] {
+        let mut trial = Trial::new();
+        let other = "0".repeat(32);
+        let kept = format!(r#"{{"schema":1,"accounts":[{{"id":"{other}","name":"Older"}}]}}"#);
+        std::fs::write(trial.accounts(), kept).unwrap();
+        trial.credentials.set(&other, "from before").unwrap();
+        trial.credentials.breaks();
+        in_the_browser(&trial);
+        trial.signs_in();
+        if signs_out {
+            trial.core.sign_out().unwrap();
+        }
+
+        trial.credentials.is_repaired();
+        let (state, trial) = after_a_restart(trial);
+
+        assert_eq!(state, NOBODY);
+        assert_eq!(trial.kept_token(&other), None);
+        let file = std::fs::read_to_string(trial.accounts()).unwrap();
+        assert!(!file.contains(&other) && !file.contains("Older"), "{file}");
+    }
+}
+
+#[test]
+fn an_account_that_signed_out_can_sign_in_again_before_its_token_is_gone() {
+    let mut trial = Trial::new();
+    let marked =
+        format!(r#"{{"schema":1,"accounts":[{{"id":"{PLAYER_ID}","name":"","signedOut":true}}]}}"#);
+    std::fs::write(trial.accounts(), marked).unwrap();
+    trial.credentials.set(PLAYER_ID, "from before").unwrap();
+
+    in_the_browser(&trial);
+    trial.signs_in();
+
+    assert_eq!(after_a_restart(trial).0, signed_in());
+}
+
+#[test]
+fn a_sign_out_that_can_neither_delete_nor_mark_leaves_the_player_signed_in() {
     let mut trial = Trial::new();
     trial.credentials.breaks();
     in_the_browser(&trial);
     trial.signs_in();
-    // The store may have it in part, so the file names it for the next sign-in.
-    let file = std::fs::read_to_string(trial.accounts()).unwrap();
-    assert!(file.contains(PLAYER_ID), "{file}");
+    std::fs::create_dir(trial.folder.path().join("accounts.json.tmp")).unwrap();
 
-    trial.core.sign_out().unwrap();
+    let problem = trial.core.sign_out().unwrap_err();
 
-    assert_eq!(trial.core.sign_in_state(), NOBODY);
-    assert_eq!(std::fs::read_to_string(trial.accounts()).unwrap(), file);
-    trial.credentials.is_repaired();
-    assert_eq!(after_a_restart(trial).0, NOBODY);
+    assert_eq!(problem.code, ErrorCode::Storage);
+    assert!(matches!(
+        trial.core.sign_in_state(),
+        SignIn::SignedIn { .. }
+    ));
 }
 
 #[test]
