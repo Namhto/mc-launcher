@@ -175,7 +175,8 @@ impl Server {
 
     /// Says what a path answers: the first request gets the first answer, the next one the next,
     /// and the last answer stays for every request after that. Replaces what the path answered
-    /// before. A path that was never named answers 404.
+    /// before. A path that was never named answers 404. One that was named without a query answers
+    /// whatever query comes with it.
     pub fn serve(&self, path: &str, answers: impl IntoIterator<Item = Answer>) {
         let answers: VecDeque<_> = answers.into_iter().collect();
         assert!(!answers.is_empty(), "{path} needs at least one answer");
@@ -187,10 +188,10 @@ impl Server {
         lock(&self.shared.requests).clone()
     }
 
-    /// The requests so far for one path.
+    /// The requests so far for one path, whatever query came with it when the path has none here.
     pub fn requests_for(&self, path: &str) -> Vec<Request> {
         let mut requests = self.requests();
-        requests.retain(|request| request.path == path);
+        requests.retain(|request| request.path == path || without_query(&request.path) == path);
         requests
     }
 
@@ -213,6 +214,10 @@ impl Drop for Server {
             let _ = accepting.join();
         }
     }
+}
+
+fn without_query(path: &str) -> &str {
+    path.split_once('?').map_or(path, |(path, _)| path)
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -269,7 +274,12 @@ fn answer(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
 
     let answer = {
         let mut routes = lock(&shared.routes);
-        match routes.get_mut(&path) {
+        let named = if routes.contains_key(&path) {
+            &*path
+        } else {
+            without_query(&path)
+        };
+        match routes.get_mut(named) {
             Some(answers) if answers.len() > 1 => answers.pop_front().expect("it is not empty"),
             Some(answers) => answers[0].clone(),
             None => Answer::status(404),
@@ -475,6 +485,20 @@ mod tests {
     }
 
     #[test]
+    fn a_path_without_a_query_answers_every_query_that_has_no_answer_of_its_own() {
+        let server = Server::start();
+        server.serve("/a", [Answer::status(200)]);
+        server.serve("/a?own=1", [Answer::status(201)]);
+
+        let statuses =
+            ["/a", "/a?x=1", "/a?own=1", "/b?x=1"].map(|path| get(&server, path, &[]).status);
+
+        assert_eq!(statuses, [200, 200, 201, 404]);
+        assert_eq!(server.requests_for("/a").len(), 3);
+        assert_eq!(server.requests_for("/a?own=1").len(), 1);
+    }
+
+    #[test]
     fn a_file_is_sent_whole_with_its_length() {
         let server = Server::start();
         server.serve("/file", [Answer::file("0123456789")]);
@@ -624,7 +648,9 @@ mod tests {
         assert_eq!(requests[0].header("user-agent"), Some("test/1"));
         assert_eq!(requests[1].header("Range"), Some("bytes=0-"));
         assert!(requests[1].at >= requests[0].at);
-        assert_eq!(server.requests_for("/a").len(), 1);
+        assert_eq!(server.requests_for("/a?x=1").len(), 1);
+        // Without a query it is every request for the path.
+        assert_eq!(server.requests_for("/a").len(), 2);
     }
 
     #[test]

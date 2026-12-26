@@ -3,6 +3,7 @@ import type { SignIn } from "../core/bindings";
 import { Icon } from "../parts/Icon";
 import { TaskTray } from "../tasks/TaskTray";
 import { say } from "../text/say";
+import { Face } from "./Face";
 import { Mark } from "./Mark";
 import { openHere } from "./openHere";
 import { addressOf, type Place, SCREENS, SIGN_IN } from "./route";
@@ -18,7 +19,7 @@ interface Props {
   onTrayGone: () => void;
 }
 
-/** Who plays, below the word Account. */
+/** How it stands with the account, below the name of the player or the word Account. */
 function accountLine(signIn: SignIn | undefined) {
   switch (signIn?.type) {
     case "inBrowser":
@@ -27,6 +28,7 @@ function accountLine(signIn: SignIn | undefined) {
     case "finishing":
     case "askingXbox":
     case "askingMinecraft":
+    case "loadingProfile":
       return say("sidebar.signing-in");
     case "signedIn":
       return say("sidebar.signed-in");
@@ -43,6 +45,7 @@ export function Sidebar({ open, signIn, current, onTrayGone }: Props) {
     ref: screen === open ? current : undefined,
     onClick: openHere,
   });
+  const player = signIn?.type === "signedIn" ? signIn.player : undefined;
   return (
     <nav aria-label={say("sidebar.name")} className="sidebar">
       <div className="brand">
@@ -58,12 +61,12 @@ export function Sidebar({ open, signIn, current, onTrayGone }: Props) {
         ))}
       </div>
       <TaskTray onGone={onTrayGone} />
-      <a className="sidebar-account" {...link(signIn?.type === "signedIn" ? "account" : SIGN_IN)}>
+      <a className="sidebar-account" {...link(player ? "account" : SIGN_IN)}>
         <span className="sidebar-face">
-          <Icon size={20}>{ABOUT.account.drawing}</Icon>
+          {player?.face ? <Face colours={player.face} /> : <Icon size={20}>{ABOUT.account.drawing}</Icon>}
         </span>
         <span className="sidebar-account-words">
-          <span className="sidebar-account-name">{say(ABOUT.account.name)}</span>{" "}
+          <span className="sidebar-account-name">{player?.name ?? say(ABOUT.account.name)}</span>{" "}
           <span className="sidebar-account-line">{accountLine(signIn)}</span>
         </span>
       </a>

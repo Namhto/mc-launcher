@@ -50,6 +50,14 @@ impl Trial {
                 r#"{"username":"x","access_token":"secret-minecraft","token_type":"Bearer","expires_in":86400}"#,
             )],
         );
+        server.serve(
+            "/licence",
+            [Answer::status(200).body(
+                r#"{"items":[{"name":"product_minecraft","signature":"secret"},{"name":"game_minecraft","signature":"secret"}],"signature":"secret","keyId":"1"}"#,
+            )],
+        );
+        server.serve("/profile", [profile(SKINS)]);
+        server.serve("/texture/1a4af718", [Answer::status(200).body(skin())]);
         let folder = tempfile::tempdir().unwrap();
         let (open, opened) = channel();
         let (send, events) = channel();
@@ -66,6 +74,10 @@ impl Trial {
                 xbox: server.url("/xbox"),
                 xsts: server.url("/xsts"),
                 minecraft: server.url("/minecraft"),
+                licence: server.url("/licence"),
+                profile: server.url("/profile"),
+                textures: server.url("/texture"),
+                patience_for_skin: Duration::from_millis(500),
                 least_pause: Duration::from_millis(20),
                 ask_less_by: Duration::from_millis(200),
                 patience,
@@ -136,6 +148,17 @@ impl Trial {
         }
     }
 
+    /// The sign-in goes on to its end, and this is the player.
+    fn signs_in(&mut self) -> Player {
+        loop {
+            match self.next() {
+                SignIn::SignedIn { player } => return player,
+                SignIn::SignedOut { problem, .. } => panic!("it ends: {problem:?}"),
+                _ => {}
+            }
+        }
+    }
+
     /// Whether Open the page again has no page to open.
     fn has_no_page(&self) -> bool {
         self.core.open_sign_in_page().unwrap();
@@ -146,10 +169,13 @@ impl Trial {
     fn goes_on_to_the_end(&mut self) {
         assert_eq!(self.next(), SignIn::AskingXbox);
         assert_eq!(self.next(), SignIn::AskingMinecraft);
-        assert_eq!(self.next(), SignIn::SignedIn);
+        assert_eq!(self.next(), SignIn::LoadingProfile);
+        assert_eq!(self.next(), signed_in());
         let session = lock(&self.core.auth.now).session.clone().unwrap();
         assert_eq!(session.refresh, Secret::new("secret-refresh"));
         assert_eq!(session.minecraft.token, Secret::new("secret-minecraft"));
+        assert_eq!(session.profile.id, PLAYER_ID);
+        assert_eq!(session.profile.name, "PixelMarten");
         let day = Duration::from_secs(24 * 60 * 60);
         let left = session.minecraft.until.duration_since(SystemTime::now());
         let left = left.unwrap();
@@ -165,6 +191,39 @@ impl Trial {
             } => problem,
             other => panic!("the sign-in goes on: {other:?}"),
         }
+    }
+}
+
+const PLAYER_ID: &str = "986dec87b7ec47ff89ff033fdb95c4b5";
+const SKINS: &str = r#"[
+    {"id":"1","state":"INACTIVE","url":"http://textures.minecraft.net/texture/0000","variant":"SLIM"},
+    {"id":"2","state":"ACTIVE","url":"http://textures.minecraft.net/texture/1a4af718","variant":"CLASSIC"}
+]"#;
+
+/// A profile with these skins.
+fn profile(skins: &str) -> Answer {
+    Answer::status(200).body(format!(
+        r#"{{"id":"{PLAYER_ID}","name":"PixelMarten","skins":{skins},"capes":[]}}"#
+    ))
+}
+
+/// The picture of a skin that is grey all over.
+fn skin() -> Vec<u8> {
+    let mut picture = Vec::new();
+    let mut writer = png::Encoder::new(&mut picture, 64, 64)
+        .write_header()
+        .unwrap();
+    writer.write_image_data(&[0x77; 64 * 64]).unwrap();
+    writer.finish().unwrap();
+    picture
+}
+
+fn signed_in() -> SignIn {
+    SignIn::SignedIn {
+        player: Player {
+            name: "PixelMarten".into(),
+            face: Some(vec!["#777777".into(); 64]),
+        },
     }
 }
 
@@ -234,11 +293,21 @@ fn the_page_is_microsofts_own_for_personal_accounts() {
     let services = Services::default();
 
     assert_eq!(
-        [&services.xbox, &services.xsts, &services.minecraft],
+        [
+            &services.xbox,
+            &services.xsts,
+            &services.minecraft,
+            &services.licence,
+            &services.profile,
+            &services.textures,
+        ],
         [
             "https://user.auth.xboxlive.com/user/authenticate",
             "https://xsts.auth.xboxlive.com/xsts/authorize",
             "https://api.minecraftservices.com/authentication/login_with_xbox",
+            "https://api.minecraftservices.com/entitlements/license",
+            "https://api.minecraftservices.com/minecraft/profile",
+            "https://textures.minecraft.net/texture",
         ]
     );
     for address in [&services.authorize, &services.token, &services.code] {
@@ -286,7 +355,7 @@ fn a_player_signs_in_in_the_browser_and_the_launcher_gets_the_tokens() {
 
     assert_eq!(trial.next(), SignIn::Finishing);
     trial.goes_on_to_the_end();
-    assert_eq!(trial.core.sign_in_state(), SignIn::SignedIn);
+    assert_eq!(trial.core.sign_in_state(), signed_in());
     let asked = &trial.server.requests_for("/token")[0];
     let sent = form(&asked.body);
     assert_eq!(asked.method, "POST");
@@ -309,7 +378,7 @@ fn nothing_of_the_sign_in_is_in_the_log_or_in_a_file() {
     trial.core.start_sign_in().unwrap();
     let page = trial.page();
     page.comes_back_with_a_code();
-    while trial.next() != SignIn::SignedIn {}
+    trial.signs_in();
 
     let folder = trial.core.data().root();
     let file = std::fs::read_to_string(folder.join("logs/launcher.log")).unwrap();
@@ -336,7 +405,7 @@ fn a_forged_answer_is_passed_over_and_the_wait_goes_on() {
     assert!(answer.starts_with("HTTP/1.1 404 "), "{answer}");
     page.comes_back_with_a_code();
 
-    while trial.next() != SignIn::SignedIn {}
+    trial.signs_in();
     assert_eq!(
         form(&trial.server.requests_for("/token")[0].body)["code"],
         "secret-code"
@@ -405,11 +474,11 @@ fn a_second_press_does_not_open_a_second_page() {
     trial.core.start_sign_in().unwrap();
     trial.core.start_sign_in().unwrap();
     trial.page().comes_back_with_a_code();
-    while trial.next() != SignIn::SignedIn {}
+    trial.signs_in();
     trial.core.start_sign_in().unwrap();
 
     assert!(trial.opened.try_recv().is_err());
-    assert_eq!(trial.core.sign_in_state(), SignIn::SignedIn);
+    assert_eq!(trial.core.sign_in_state(), signed_in());
 }
 
 #[test]
@@ -423,7 +492,7 @@ fn a_press_while_the_page_is_open_does_not_open_a_second_one() {
 
     // The first page still counts, and it is the only one.
     page.comes_back_with_a_code();
-    while trial.next() != SignIn::SignedIn {}
+    trial.signs_in();
     assert!(trial.opened.try_recv().is_err());
 }
 
@@ -447,7 +516,7 @@ fn the_page_can_be_opened_again_and_is_the_same() {
 
     assert_eq!(again, first.address);
     first.comes_back_with_a_code();
-    while trial.next() != SignIn::SignedIn {}
+    trial.signs_in();
 }
 
 #[test]
@@ -483,19 +552,29 @@ fn a_sign_in_that_was_given_up_cannot_change_the_one_after_it() {
 
     // Its answer came at the very moment it was given up.
     given_up.goes_on("Microsoft", SignIn::AskingXbox);
-    given_up.end(Ok(Session {
+    let session = Session {
         refresh: Secret::new("secret-refresh"),
         minecraft: Minecraft {
             token: Secret::new("secret-minecraft"),
             until: SystemTime::now(),
         },
-    }));
+        profile: Profile {
+            id: PLAYER_ID.into(),
+            name: "PixelMarten".into(),
+            skin: None,
+        },
+    };
+    let player = Player {
+        name: "PixelMarten".into(),
+        face: None,
+    };
+    given_up.end(Ok((session, player)));
 
     assert_eq!(trial.core.sign_in_state(), SignIn::InBrowser);
     assert_eq!(lock(&trial.core.auth.now).session, None);
     trial.gives_tokens();
     page.comes_back_with_a_code();
-    while trial.next() != SignIn::SignedIn {}
+    trial.signs_in();
 }
 
 #[test]
@@ -660,7 +739,7 @@ fn the_pause_between_two_questions_is_the_one_that_microsoft_names() {
     );
 
     trial.core.start_sign_in_with_code().unwrap();
-    while trial.next() != SignIn::SignedIn {}
+    trial.signs_in();
 
     let (code, asked) = (
         trial.server.requests_for("/devicecode"),
@@ -884,7 +963,7 @@ fn in_the_browser(trial: &Trial) {
 fn the_steps_after_microsoft_are_asked_with_what_the_one_before_gave() {
     let mut trial = Trial::new();
     in_the_browser(&trial);
-    while trial.next() != SignIn::SignedIn {}
+    trial.signs_in();
 
     let question = |path: &str| -> serde_json::Value {
         let asked = trial.server.requests_for(path);
@@ -916,7 +995,21 @@ fn the_steps_after_microsoft_are_asked_with_what_the_one_before_gave() {
         question("/minecraft"),
         serde_json::json!({ "identityToken": "XBL3.0 x=4711;secret-xsts" })
     );
-    for done in ["Microsoft", "Xbox Live", "Minecraft"] {
+    for path in ["/licence", "/profile"] {
+        let asked = trial.server.requests_for(path);
+        assert_eq!(asked.len(), 1, "{path}");
+        assert_eq!(asked[0].method, "GET");
+        assert_eq!(
+            asked[0].header("authorization"),
+            Some("Bearer secret-minecraft")
+        );
+    }
+    let licence = &trial.server.requests_for("/licence")[0].path;
+    assert!(licence.starts_with("/licence?requestId="), "{licence}");
+    // The picture is for everybody, so its server learns nothing of the player.
+    let texture = &trial.server.requests_for("/texture/1a4af718")[0];
+    assert_eq!(texture.header("authorization"), None);
+    for done in ["Microsoft", "Xbox Live", "Minecraft", "the profile"] {
         let line = format!("Sign-in: {done} is done");
         assert!(trial.log.contains(&line), "{line}: {:?}", trial.log);
     }
@@ -1025,6 +1118,44 @@ fn an_answer_that_is_of_no_use_ends_the_sign_in_at_its_step() {
             ask_minecraft,
             Step::Licence,
         ),
+        // The token is refused, which says nothing about the licence.
+        (
+            "/licence",
+            401,
+            "secret".into(),
+            "Sign in again. Your licence was not checked.",
+            Step::Licence,
+        ),
+        (
+            "/licence",
+            200,
+            r#"{"signature":"secret"}"#.into(),
+            "Sign in again. Your licence was not checked.",
+            Step::Licence,
+        ),
+        ("/profile", 401, "secret".into(), ask_minecraft, Step::Profile),
+        ("/profile", 200, "secret".into(), ask_minecraft, Step::Profile),
+        (
+            "/profile",
+            200,
+            r#"{"id":"secret","name":"PixelMarten"}"#.into(),
+            ask_minecraft,
+            Step::Profile,
+        ),
+        (
+            "/profile",
+            200,
+            format!(r#"{{"id":"{PLAYER_ID}","name":"a secret\nline"}}"#),
+            ask_minecraft,
+            Step::Profile,
+        ),
+        (
+            "/profile",
+            200,
+            format!(r#"{{"id":"{PLAYER_ID}","name":""}}"#),
+            ask_minecraft,
+            Step::Profile,
+        ),
     ] {
         let said = format!("{path} {status} {body}");
 
@@ -1037,12 +1168,115 @@ fn an_answer_that_is_of_no_use_ends_the_sign_in_at_its_step() {
 }
 
 #[test]
+fn one_of_the_two_names_of_the_game_is_a_licence() {
+    for name in ["product_minecraft", "game_minecraft"] {
+        let mut trial = Trial::new();
+        let items = format!(r#"{{"items":[{{"x":1}},7,{{"name":"{name}"}}]}}"#);
+        trial
+            .server
+            .serve("/licence", [Answer::status(200).body(items)]);
+        in_the_browser(&trial);
+
+        assert_eq!(trial.signs_in().name, "PixelMarten", "{name}");
+    }
+}
+
+#[test]
+fn an_account_without_the_game_is_told_so_and_gets_no_session() {
+    for items in [
+        "",
+        r#"{"name":"product_minecraft_bedrock"},{"name":"game_minecraft_bedrock"}"#,
+        r#"{"name":"product_dungeons"}"#,
+    ] {
+        let body = format!(r#"{{"items":[{items}],"signature":"secret"}}"#);
+
+        let (problem, failed) = fails("/licence", Answer::status(200).body(body));
+
+        assert_eq!(problem.code, ErrorCode::SignIn);
+        assert_eq!(
+            problem.message,
+            "This Microsoft account does not own Minecraft: Java Edition, so it cannot play. Sign in with \
+             the account that owns it, or get the game on minecraft.net."
+        );
+        assert_eq!(failed, Some(Step::Licence));
+    }
+}
+
+#[test]
+fn an_account_without_a_profile_is_told_where_to_create_it() {
+    let answer = Answer::status(404).body(r#"{"path":"/minecraft/profile","error":"NOT_FOUND"}"#);
+
+    let (problem, failed) = fails("/profile", answer);
+
+    assert_eq!(problem.code, ErrorCode::SignIn);
+    assert!(
+        problem.message.contains("owns Minecraft: Java Edition")
+            && problem.message.contains("Create it on minecraft.net"),
+        "{problem}"
+    );
+    assert_eq!(failed, Some(Step::Profile));
+}
+
+#[test]
+fn a_player_whose_skin_does_not_come_is_signed_in_all_the_same() {
+    let named = |last: &str| {
+        profile(&format!(
+            r#"[{{"state":"ACTIVE","url":"http://textures.minecraft.net/texture/{last}"}}]"#
+        ))
+    };
+    let usual = || profile(SKINS);
+    let fine = || Answer::status(200).body(skin());
+    for (profile, texture, reason) in [
+        // Without a skin of their own there is nothing to say.
+        (profile("[]"), fine(), None),
+        (
+            profile(r#"[{"state":"INACTIVE","url":"http://a/1a4af718"},{"state":"ACTIVE"}]"#),
+            fine(),
+            None,
+        ),
+        (named(""), fine(), Some("its name is none")),
+        (named("1a4af718?x=y"), fine(), Some("its name is none")),
+        (named(&"a".repeat(65)), fine(), Some("its name is none")),
+        (usual(), Answer::status(404), Some("status 404")),
+        (usual(), Answer::status(200).body("<html>"), Some("")),
+        (
+            usual(),
+            fine().stall_after(9),
+            Some("did not come in 500ms"),
+        ),
+        (usual(), fine().cut_after(9), Some("/texture/1a4af718")),
+    ] {
+        let mut trial = Trial::new();
+        trial.server.serve("/profile", [profile]);
+        trial.server.serve("/texture/1a4af718", [texture]);
+        in_the_browser(&trial);
+
+        let player = trial.signs_in();
+
+        assert_eq!(player.name, "PixelMarten");
+        assert_eq!(player.face, None);
+        let said = trial
+            .log
+            .iter()
+            .find_map(|line| line.strip_prefix("Sign-in: the skin is not shown: "));
+        assert_eq!(said.is_some(), reason.is_some(), "{said:?}");
+        assert!(
+            said.unwrap_or_default()
+                .contains(reason.unwrap_or_default()),
+            "{said:?}"
+        );
+    }
+}
+
+#[test]
 fn a_service_that_is_busy_or_broken_ends_the_sign_in_at_its_step() {
     for (path, step) in [
         ("/token", Step::Microsoft),
         ("/xbox", Step::Xbox),
         ("/xsts", Step::Xbox),
         ("/minecraft", Step::Licence),
+        ("/licence", Step::Licence),
+        ("/profile", Step::Profile),
     ] {
         for (status, trouble) in [(429, "is busy"), (500, "has a problem")] {
             let mut trial = Trial::new();
@@ -1054,13 +1288,20 @@ fn a_service_that_is_busy_or_broken_ends_the_sign_in_at_its_step() {
             let ended = loop {
                 match trial.next() {
                     SignIn::SignedOut { problem, failed } => break (problem.unwrap(), failed),
-                    SignIn::SignedIn => panic!("{path} {status} is no reason to stop"),
+                    SignIn::SignedIn { .. } => panic!("{path} {status} is no reason to stop"),
                     _ => {}
                 }
             };
 
             assert_eq!(ended.0.code, ErrorCode::Network);
             assert!(ended.0.message.contains(trouble), "{path}: {}", ended.0);
+            // Nobody is to read there that they do not own the game.
+            assert_eq!(
+                ended.0.message.ends_with("Your licence was not checked."),
+                step == Step::Licence,
+                "{path}: {}",
+                ended.0
+            );
             assert_eq!(ended.1, Some(step));
         }
     }

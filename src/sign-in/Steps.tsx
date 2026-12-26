@@ -13,7 +13,7 @@ const steps = () => [
   { name: say("sign-in.step.profile"), line: say("sign-in.step.profile.line") },
 ];
 
-const place: Record<Step, number> = { microsoft: 0, xbox: 1, licence: 2 };
+const place: Record<Step, number> = { microsoft: 0, xbox: 1, licence: 2, profile: 3 };
 
 /** Which step the sign-in is at, and whether it failed there. */
 function standing(signIn: SignIn | undefined): { at: number; failed: boolean } | undefined {
@@ -27,6 +27,8 @@ function standing(signIn: SignIn | undefined): { at: number; failed: boolean } |
       return { at: place.xbox, failed: false };
     case "askingMinecraft":
       return { at: place.licence, failed: false };
+    case "loadingProfile":
+      return { at: place.profile, failed: false };
     case "signedOut":
       return signIn.failed ? { at: place[signIn.failed], failed: true } : undefined;
     default:

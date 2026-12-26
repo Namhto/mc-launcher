@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
-import { files, restOfTheWay, standIn } from "./microsoft";
+import { files, pathsOfTheRest, restOfTheWay, standIn } from "./microsoft";
 import { filledActions, TECHNICAL } from "./screen-rules";
 
 test.skipIf(!inject("testBuild"))("G1-12 The sign-in goes on with a code on another device", async () => {
@@ -62,10 +62,10 @@ test.skipIf(!inject("testBuild"))("G1-12 The sign-in goes on with a code on anot
   await page.getByText("THIRD234").waitFor();
   await page.getByRole("heading", { level: 1, name: "Signed in" }).waitFor();
   expect(await alert.innerText()).toBe("");
-  expect(microsoft.paths.slice(before)).toEqual(["/devicecode", "/token", "/token", "/xbox", "/xsts", "/minecraft"]);
+  expect(microsoft.paths.slice(before)).toEqual(["/devicecode", "/token", "/token", ...pathsOfTheRest]);
   expect(microsoft.forms[before + 2]!.get("device_code")).toBe("marked-device");
   await page.getByRole("button", { name: "Go to your instances" }).click();
-  await page.getByRole("link", { name: "Account Signed in" }).waitFor();
+  await page.getByRole("link", { name: "PixelMarten Microsoft account" }).waitFor();
 
   // A code opens no page, and nothing of it is in a file of the launcher.
   expect(await readFile(app.browserFile, "utf8")).toBe(opened);

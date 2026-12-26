@@ -6,6 +6,8 @@ import { App } from "../App";
 import type { SignIn } from "../core/bindings";
 
 const signedOut: SignIn = { type: "signedOut", problem: null, failed: null };
+const face = Array.from({ length: 64 }, (_, at) => (at === 9 ? "#ff0000" : "#c99a72"));
+const signedIn: SignIn = { type: "signedIn", player: { name: "PixelMarten", face } };
 let state: SignIn;
 let asked: string[];
 /** Holds up the answer to "how far is it". */
@@ -106,12 +108,12 @@ test("the keyboard stays on the screen when the sign-in goes on", async () => {
   expect(document.activeElement).toBe(main);
 
   // On the main button, which becomes the way on.
-  await now({ type: "signedIn" });
+  await now(signedIn);
   expect(document.activeElement).toBe(button("Go to your instances"));
 
   // On the steps, which go away with the sign-in: when it is done, and when the player stops it.
   for (const [end, next] of [
-    [{ type: "signedIn" }, "Go to your instances"],
+    [signedIn, "Go to your instances"],
     [
       { type: "signedOut", problem: { code: "cancelled", message: "Cancelled." }, failed: null },
       "Sign in with Microsoft",
@@ -162,7 +164,7 @@ test("a press that does not work says why, until something else happens", async 
   // The player finishes in the page that was open already.
   refusal = { code: "unavailable", message };
   await press("Open the page again");
-  await now({ type: "signedIn" });
+  await now(signedIn);
   expect(alert()).toBe("");
 
   // Or the sign-in ends, and its own reason counts.
@@ -194,15 +196,31 @@ test("after the browser the launcher finishes, and the way goes on to the instan
   expect(screen.queryByRole("button", { name: "Open the page again" })).toBeNull();
   button("Cancel");
 
-  await now({ type: "signedIn" });
+  await now(signedIn);
   screen.getByRole("heading", { level: 1, name: "Signed in" });
+  expect(screen.getByRole("status").textContent).toBe("Welcome, PixelMartenYour account owns Minecraft: Java Edition.");
   expect(screen.queryByText(/password/)).toBeNull();
   expect(screen.queryByRole("link")).toBeNull();
   expect(screen.getAllByRole("button")).toHaveLength(1);
   fireEvent.click(button("Go to your instances"));
 
-  const account = await screen.findByRole("link", { name: "Account Signed in" });
+  const account = await screen.findByRole("link", { name: "PixelMarten Microsoft account" });
   expect(account.getAttribute("href")).toBe("#/account");
+  // The head of the skin, pixel by pixel.
+  const pixels = [...account.querySelectorAll("rect")];
+  expect(pixels.map((pixel) => pixel.getAttribute("fill"))).toEqual(face);
+  const red = pixels[9]!;
+  expect([red.getAttribute("x"), red.getAttribute("y")]).toEqual(["1", "1"]);
+});
+
+test("a player whose skin did not come has the plain silhouette", async () => {
+  await open();
+  await now({ type: "signedIn", player: { name: "PixelMarten", face: null } });
+  fireEvent.click(button("Go to your instances"));
+
+  const account = await screen.findByRole("link", { name: "PixelMarten Microsoft account" });
+  expect(account.querySelectorAll("rect")).toHaveLength(0);
+  expect(account.querySelectorAll("svg")).toHaveLength(1);
 });
 
 test("a code for another device is shown with its address, and can be copied", async () => {
@@ -234,7 +252,7 @@ test("a code for another device is shown with its address, and can be copied", a
   expect(copied).toEqual(["ABCD2345"]);
   await screen.findByText("Copied. You can paste it now.");
 
-  await now({ type: "signedIn" });
+  await now(signedIn);
   expect(screen.queryByText("ABCD2345")).toBeNull();
 });
 
@@ -254,6 +272,8 @@ test("the sidebar says that a sign-in with a code goes on", async () => {
 
   await screen.findByRole("link", { name: "Account Signing in" });
   await now({ type: "withCode", code: "ABCD2345", address: "www.microsoft.com/link" });
+  screen.getByRole("link", { name: "Account Signing in" });
+  await now({ type: "loadingProfile" });
   screen.getByRole("link", { name: "Account Signing in" });
 });
 
@@ -301,12 +321,16 @@ test("the steps are listed when the player asks, and say how far the sign-in is"
   button("Cancel");
 
   await now({ type: "askingMinecraft" });
-  screen.getByText("MC Launcher is signing you in to Minecraft.");
+  screen.getByText("MC Launcher is signing you in to Minecraft and checking your licence.");
   screen.getByText("Step 3 of 4: Minecraft licence");
+  await now({ type: "loadingProfile" });
+  screen.getByText("MC Launcher is loading your player name and skin.");
+  screen.getByText("Step 4 of 4: Profile and skin");
+  button("Cancel");
   // It stays as the player left it.
   expect(fold().open).toBe(true);
 
-  await now({ type: "signedIn" });
+  await now(signedIn);
   expect(screen.queryByRole("group")).toBeNull();
 });
 
@@ -335,6 +359,8 @@ test("the steps open by themselves when one fails, and can be closed again", asy
   await now({ type: "signedOut", problem: { code: "network", message: "No answer." }, failed: "licence" });
   expect(fold().open).toBe(true);
   screen.getByText("Step 3 of 4 did not work: Minecraft licence");
+  await now({ type: "signedOut", problem: { code: "signIn", message: "No profile." }, failed: "profile" });
+  screen.getByText("Step 4 of 4 did not work: Profile and skin");
 
   // The player did not ask for the list, so the next try begins without it.
   await now({ type: "inBrowser" });

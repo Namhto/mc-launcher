@@ -1,6 +1,6 @@
 //! The network: the only place in the launcher that sends a request.
 //!
-//! It fetches files, and it asks a service a question whose answer stays in memory (`post.rs`). Each
+//! It fetches files, and it asks a service a question whose answer stays in memory (`question.rs`). Each
 //! file is checked against the size and the hash that its service gave for it, and is moved to its
 //! place only when both fit. Requests to one server run side by side up to a limit, a try that fails
 //! is repeated after a pause, and a server that asks to be left alone for a while is left alone. How
@@ -10,7 +10,7 @@ pub(crate) mod address;
 mod download;
 mod expected;
 mod host;
-mod post;
+mod question;
 mod retry;
 mod words;
 
@@ -30,7 +30,7 @@ use tokio::task::JoinSet;
 
 pub use download::{Download, Transfer};
 pub use expected::Expected;
-pub use post::Reply;
+pub use question::Reply;
 /// The signal that cancels downloads. Whoever asks for them keeps a copy and calls `cancel` on it.
 pub use tokio_util::sync::CancellationToken;
 
@@ -95,7 +95,7 @@ struct Inner {
     web: Client,
     /// For addresses on this computer, which a proxy could not reach.
     local: Client,
-    /// The same two for what is sent to a service. They never follow a server that sends the launcher
+    /// The same two for a question to a service. They never follow a server that sends the launcher
     /// on, because what is sent holds the player's sign-in.
     web_direct: Client,
     local_direct: Client,
@@ -199,12 +199,23 @@ impl Net {
     /// Sends a form to a service and reads its answer, whatever its status is. It is asked once. An
     /// error means that there was no whole answer; it never holds anything of the form or the answer.
     pub async fn post_form(&self, url: &str, fields: &[(&str, &str)]) -> Result<Reply> {
-        post::form(&self.inner, url, fields).await
+        question::form(&self.inner, url, fields).await
     }
 
     /// The same with JSON, which is what Xbox Live and Minecraft's services take.
     pub async fn post_json(&self, url: &str, question: &serde_json::Value) -> Result<Reply> {
-        post::json(&self.inner, url, question).await
+        question::json(&self.inner, url, question).await
+    }
+
+    /// Asks a service what it knows about the player whom this token stands for. Like the two above it
+    /// is asked once, and follows no server to another address, so that nobody else gets the token.
+    pub async fn get_about_player(&self, url: &str, token: &str) -> Result<Reply> {
+        question::about_player(&self.inner, url, token).await
+    }
+
+    /// Fetches something small that everybody may have, such as a skin, into memory.
+    pub async fn get_small(&self, url: &str) -> Result<Reply> {
+        question::small(&self.inner, url).await
     }
 
     /// Fetches many files side by side, as many at a time as each server is allowed. The first
