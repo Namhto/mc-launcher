@@ -28,4 +28,5 @@ test("only the folders of the harness are removed, and only after a day", async 
     await run("cmdkey", [`/delete:one.${killed}`]).catch(() => undefined);
     await rm(where, { recursive: true, force: true });
   }
-});
+  // It starts several programs, which takes long on a busy computer.
+}, 60_000);

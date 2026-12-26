@@ -5,7 +5,7 @@ import { Detail } from "../parts/Detail";
 import { MoreOptions } from "../parts/MoreOptions";
 import { Problem } from "../parts/Problem";
 import { say } from "../text/say";
-import { AccountSection } from "./AccountSection";
+import { AccountSection, accountProblem } from "./AccountSection";
 import { Diagnostics } from "./Diagnostics";
 import "./settings.css";
 import { useSettings } from "./useSettings";
@@ -22,7 +22,7 @@ export function Settings({ signIn }: { signIn: SignIn | undefined }) {
 
   return (
     <>
-      <Problem>{stillSignedIn || problem}</Problem>
+      <Problem>{stillSignedIn || problem || accountProblem(signIn)}</Problem>
       <div className="settings-columns">
         <div>
           <section className="settings-section" aria-labelledby="general">

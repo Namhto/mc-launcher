@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { type FocusEvent, useEffect, useRef } from "react";
 import { commands, type SignIn } from "../core/bindings";
 import { Button } from "../parts/Button";
 import { say } from "../text/say";
@@ -9,16 +9,30 @@ interface Props {
   onRefusal: (message: string) => void;
 }
 
+/** What is wrong with the account and needs the player, for the top of the screen. */
+export function accountProblem(signIn: SignIn | undefined) {
+  if (signIn?.type === "signedIn" && signIn.problem?.code !== "network") return signIn.problem?.message;
+  if (signIn?.type === "signedOut" && signIn.problem?.code === "signInOver") return signIn.problem.message;
+  return undefined;
+}
+
 /** Who is signed in. Nothing before the core has said it. */
 function standing(signIn: SignIn | undefined) {
   switch (signIn?.type) {
     case undefined:
       return "";
-    case "signedIn":
-      if (signIn.problem) {
-        return `${say("settings.account.signed-in-as", { name: signIn.player.name })} ${signIn.problem.message}`;
+    case "signedIn": {
+      const who = say("settings.account.signed-in-as", { name: signIn.player.name });
+      switch (signIn.problem?.code) {
+        // Nobody has to do anything about it, so it is said without a fuss.
+        case "network":
+          return `${who} ${signIn.problem.message}`;
+        case "signIn":
+          return `${who} ${say("settings.account.again")}`;
+        default:
+          return `${who} ${say("settings.account.stay")}`;
       }
-      return say("settings.account.signed-in", { name: signIn.player.name });
+    }
     case "signedOut":
       return say("settings.account.nobody");
     default:
@@ -29,13 +43,22 @@ function standing(signIn: SignIn | undefined) {
 /** Who is signed in, and the way out. It stands here until the Account screen comes (E15-1). */
 export function AccountSection({ signIn, onRefusal }: Props) {
   const line = useRef<HTMLParagraphElement>(null);
+  // Whether the keyboard is on the button, which goes away with the player.
+  const onButton = useRef(false);
+  const signedIn = signIn?.type === "signedIn";
+
+  // Nothing takes the place of the button that a second press would hit, so the line gets the keyboard,
+  // whether the player signed out or the session came to its end.
+  useEffect(() => {
+    if (signedIn || !onButton.current || document.activeElement !== document.body) return;
+    onButton.current = false;
+    line.current?.focus();
+  }, [signedIn]);
 
   const signOut = async () => {
     onRefusal("");
     const answer = await commands.signOut();
     if (answer.status === "error") onRefusal(answer.error.message);
-    // The button goes away, and nothing takes its place that a second press would hit.
-    else line.current?.focus();
   };
 
   return (
@@ -45,7 +68,18 @@ export function AccountSection({ signIn, onRefusal }: Props) {
       <p role="status" ref={line} tabIndex={-1}>
         {standing(signIn)}
       </p>
-      {signIn?.type === "signedIn" && <Button onClick={() => void signOut()}>{say("settings.sign-out")}</Button>}
+      {signedIn && (
+        <Button
+          onFocus={() => (onButton.current = true)}
+          onBlur={({ target }: FocusEvent) => {
+            // When the window loses the keyboard, the button gets it back later.
+            if (document.activeElement !== target) onButton.current = false;
+          }}
+          onClick={() => void signOut()}
+        >
+          {say("settings.sign-out")}
+        </Button>
+      )}
     </section>
   );
 }

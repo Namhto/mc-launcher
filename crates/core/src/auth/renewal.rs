@@ -6,9 +6,11 @@
 //! the account does not own the game any more, the sign-in is over.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use tokio::runtime::Runtime;
+use tokio::sync::Mutex;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
@@ -57,6 +59,14 @@ impl From<Stop> for Error {
     }
 }
 
+/// Keeps two renewals from running side by side.
+#[derive(Default)]
+pub(super) struct Renewals {
+    one: Mutex<()>,
+    /// How many have ended, whether they worked or not.
+    ended: AtomicU64,
+}
+
 /// What a game is started with.
 #[allow(dead_code, reason = "stories E6-1 and E6-2 use it")]
 #[derive(Debug, PartialEq, Eq)]
@@ -88,10 +98,21 @@ impl Auth {
         let now = lock(&self.now);
         let Some(session) = &now.session else {
             return Err(match &now.state {
+                // Nobody signed out, so the reason is news. How a sign-in ended that the player has
+                // tried is none.
                 SignIn::SignedOut {
                     problem: Some(problem),
                     ..
-                } => problem.clone(),
+                } if matches!(
+                    problem.code,
+                    ErrorCode::SignInOver
+                        | ErrorCode::Storage
+                        | ErrorCode::DamagedFile
+                        | ErrorCode::NewerFile
+                ) =>
+                {
+                    problem.clone()
+                }
                 _ => Error::new(
                     ErrorCode::SignIn,
                     say("sign-in.needed"),
@@ -114,11 +135,16 @@ impl Auth {
     fn renewal(&self, net: &Net) -> impl Future<Output = ()> + Send + 'static {
         // Its number comes when it is its turn.
         let attempt = self.attempt(net, 0);
-        let one_at_a_time = Arc::clone(&self.one_renewal);
+        let renewals = Arc::clone(&self.renewals);
+        let ended = renewals.ended.load(Ordering::Acquire);
         async move {
-            // Whoever comes second finds the new session there.
-            let _alone = one_at_a_time.lock().await;
-            attempt.renews().await;
+            let _alone = renewals.one.lock().await;
+            // Whoever had to wait takes what came of it, also when it did not work: a game waits for
+            // one renewal and not for two.
+            if renewals.ended.load(Ordering::Acquire) == ended {
+                attempt.renews().await;
+                renewals.ended.fetch_add(1, Ordering::Release);
+            }
         }
     }
 }
@@ -253,12 +279,7 @@ impl Attempt {
                 Err(Stop::NotNow(error)) => {
                     self.out
                         .log(LogLevel::Warning, format!("Sign-in, not renewed: {error}"));
-                    let notice = say("sign-in.not-renewed");
-                    before.not_renewed = Some(match error.code {
-                        // The reason is clear enough, and the advice to try again would lead nowhere.
-                        ErrorCode::Network => Error::new(error.code, notice, error.detail),
-                        _ => error.with_state(notice),
-                    });
+                    before.not_renewed = Some(not_renewed(error));
                 }
                 Err(Stop::Over(error)) => {
                     self.out
@@ -278,5 +299,22 @@ impl Attempt {
                 self.out.show(now, state);
             }
         });
+    }
+}
+
+/// What the player reads. A reason that they can do something about has the code `signIn` and is told as
+/// well. Of any other one the advice would lead nowhere: they are signed in, and the launcher tries again
+/// by itself.
+fn not_renewed(error: Error) -> Error {
+    let notice = say("sign-in.not-renewed");
+    let of_no_use = [
+        say("sign-in.microsoft-problem"),
+        say("sign-in.xbox-problem"),
+        say("sign-in.minecraft-problem"),
+    ];
+    if error.code == ErrorCode::SignIn && !of_no_use.contains(&error.message) {
+        error.with_state(notice)
+    } else {
+        Error::new(ErrorCode::Network, notice, error.detail)
     }
 }

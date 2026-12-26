@@ -267,6 +267,8 @@ fn a_revoked_token_leads_to_sign_in_again_and_leaves_the_instances_alone() {
         // Play says the same.
         assert_eq!(trial.starts_a_game().unwrap_err().message, problem.message);
         assert_eq!(trial.kept_token(PLAYER_ID), None);
+        let file = std::fs::read_to_string(trial.accounts()).unwrap();
+        assert!(!file.contains("PixelMarten"), "{file}");
         assert_eq!(everything_in(&instances), before);
         // And the player can do so.
         trial.server.serve("/token", [given(RENEWED)]);
@@ -340,21 +342,19 @@ fn a_service_that_says_no_for_now_leaves_the_player_signed_in() {
     let another = given(r#"{"id":"00000000000000000000000000000000","name":"Other"}"#);
     for (path, answer, reads) in [
         ("/token", Answer::status(503), NOT_RENEWED),
-        (
-            "/token",
-            refused("temporarily_unavailable"),
-            "Microsoft could not finish",
-        ),
+        ("/token", refused("temporarily_unavailable"), NOT_RENEWED),
         (
             "/token",
             given(r#"{"access_token":"a","refresh_token":""}"#),
-            "Microsoft could not finish",
+            NOT_RENEWED,
         ),
         ("/xsts", child, "belongs to a child"),
         ("/minecraft", Answer::status(500), NOT_RENEWED),
         ("/licence", Answer::status(429), NOT_RENEWED),
         ("/profile", Answer::status(500), NOT_RENEWED),
-        ("/profile", another, "Minecraft could not finish"),
+        ("/xbox", given("{}"), NOT_RENEWED),
+        ("/licence", given("[]"), NOT_RENEWED),
+        ("/profile", another, NOT_RENEWED),
     ] {
         let trial = a_player_from_before();
         trial.server.serve(path, [answer]);
@@ -362,11 +362,13 @@ fn a_service_that_says_no_for_now_leaves_the_player_signed_in() {
         let game = trial.starts_a_game().unwrap();
 
         assert_eq!(game.token, None, "{path}");
-        let told = message(trial.core.sign_in_state());
-        assert!(
-            told.starts_with(reads) || told.contains(reads),
-            "{path}: {told}"
-        );
+        let told = notice(trial.core.sign_in_state());
+        // The screen tells the player only what they can do something about.
+        let theirs = reads != NOT_RENEWED;
+        assert_eq!(told.code == ErrorCode::SignIn, theirs, "{path}: {told}");
+        let told = told.message.to_string();
+        assert!(told.contains(reads), "{path}: {told}");
+        assert_eq!(told == NOT_RENEWED, !theirs, "{path}: {told}");
         assert!(told.ends_with(NOT_RENEWED), "{path}: {told}");
         assert!(trial.kept_token(PLAYER_ID).is_some(), "{path}");
         assert_eq!(trial.starts_again().core.sign_in_state(), signed_in());
@@ -406,11 +408,6 @@ fn a_service_that_never_answers_holds_a_game_up_for_a_while_only() {
     assert!(started.elapsed() < SOON / 2);
     assert_eq!(game.token, None);
     assert!(game.notice.unwrap().detail.contains("not done in 300ms"));
-    // Microsoft's part was done, and its new token is not lost.
-    assert_eq!(
-        trial.kept_token(PLAYER_ID).as_deref(),
-        Some("secret-refresh-2")
-    );
 }
 
 #[test]
@@ -470,4 +467,141 @@ fn a_new_token_that_windows_does_not_keep_costs_nothing_now() {
         trial.kept_token(PLAYER_ID).as_deref(),
         Some("secret-refresh")
     );
+}
+
+#[test]
+fn a_new_token_of_microsoft_is_not_lost_when_a_later_step_fails() {
+    let trial = a_player_from_before();
+    let before = trial.asked();
+    trial.server.serve("/xbox", [Answer::status(500)]);
+
+    trial.starts_a_game().unwrap();
+    assert_eq!(
+        trial.kept_token(PLAYER_ID).as_deref(),
+        Some("secret-refresh-2")
+    );
+    trial.starts_a_game().unwrap();
+
+    let sent = form(&trial.server.requests_for("/token")[before + 1].body);
+    assert_eq!(sent["refresh_token"], "secret-refresh-2");
+}
+
+#[test]
+fn a_game_waits_for_one_renewal_also_when_that_does_not_work() {
+    let trial = a_player_from_before();
+    let before = trial.asked();
+    let slowly = Answer::status(503).after(Duration::from_millis(300));
+    trial.server.serve("/token", [slowly, given(RENEWED)]);
+    trial.core.renew_sign_in().unwrap();
+    let until = Instant::now() + SOON;
+    while trial.asked() == before {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    let game = trial.starts_a_game().unwrap();
+
+    assert_eq!(game.notice.unwrap().message, NOT_RENEWED);
+    assert_eq!(trial.asked(), before + 1);
+    // The next one tries it again.
+    assert_eq!(trial.starts_a_game().unwrap().notice, None);
+}
+
+#[test]
+fn a_game_after_a_sign_in_that_ended_asks_for_one() {
+    // The player stopped it, and Microsoft refused it.
+    let mut trial = Trial::new();
+    trial.core.start_sign_in().unwrap();
+    trial.page();
+    trial.core.cancel_sign_in();
+    let problem = trial.starts_a_game().unwrap_err();
+    assert_eq!(problem.message, "Sign in to play.");
+    assert_eq!(problem.code, ErrorCode::SignIn);
+
+    trial.server.serve("/token", [refused("invalid_grant")]);
+    in_the_browser_again(&trial);
+    while !matches!(
+        trial.next(),
+        SignIn::SignedOut { problem: Some(problem), .. } if problem.code == ErrorCode::SignIn
+    ) {}
+    assert_eq!(
+        trial.starts_a_game().unwrap_err().message,
+        "Sign in to play."
+    );
+
+    // The player does not know yet why nobody is signed in.
+    std::fs::write(trial.accounts(), "{").unwrap();
+    let problem = trial.starts_again().starts_a_game().unwrap_err();
+    assert_eq!(problem.code, ErrorCode::DamagedFile);
+}
+
+#[test]
+fn the_token_has_to_be_good_for_six_hours() {
+    for (minutes, asked) in [(6 * 60 - 1, 1), (6 * 60 + 2, 0)] {
+        let trial = a_player_from_before();
+        trial
+            .server
+            .serve("/minecraft", [minecraft_for(minutes * 60)]);
+        trial.starts_a_game().unwrap();
+        let before = trial.asked();
+
+        trial.starts_a_game().unwrap();
+
+        assert_eq!(trial.asked(), before + asked, "{minutes}");
+    }
+}
+
+/// A player whose sign-in Windows did not keep, with a session that has to be renewed.
+fn a_player_who_was_not_kept(trial: &mut Trial) {
+    trial.credentials.breaks();
+    in_the_browser(trial);
+    trial.signs_in();
+    if let Some(session) = &mut lock(&trial.core.auth.now).session {
+        session.minecraft = None;
+    }
+}
+
+#[test]
+fn a_new_name_leaves_the_mark_of_a_sign_in_that_was_not_kept() {
+    let mut trial = Trial::new();
+    let kept = format!(r#"{{"schema":1,"accounts":[{{"id":"{PLAYER_ID}","name":"x"}}]}}"#);
+    std::fs::write(trial.accounts(), kept).unwrap();
+    trial.credentials.set(PLAYER_ID, "from before").unwrap();
+    a_player_who_was_not_kept(&mut trial);
+    trial.server.serve("/token", [given(RENEWED)]);
+    let renamed = format!(r#"{{"id":"{PLAYER_ID}","name":"Marten_2","skins":[],"capes":[]}}"#);
+    trial.server.serve("/profile", [given(&renamed)]);
+
+    assert!(trial.starts_a_game().unwrap().token.is_some());
+
+    trial.credentials.is_repaired();
+    assert_eq!(trial.starts_again().core.sign_in_state(), NOBODY);
+}
+
+#[test]
+fn a_player_who_is_neither_kept_nor_renewed_reads_both() {
+    let mut trial = Trial::new();
+    a_player_who_was_not_kept(&mut trial);
+    trial.server.serve("/token", [Answer::status(503)]);
+
+    trial.starts_a_game().unwrap();
+
+    assert_eq!(
+        message(trial.core.sign_in_state()),
+        format!("{NOT_RENEWED} You are signed in until you close MC Launcher.")
+    );
+}
+
+#[test]
+fn a_mistake_in_the_launcher_costs_the_renewal_only() {
+    let trial = a_player_from_before();
+    trial.credentials.panics();
+
+    let game = trial.starts_a_game().unwrap();
+
+    let notice = game.notice.unwrap();
+    assert_eq!(notice.message, NOT_RENEWED);
+    assert_eq!(notice.detail, "the sign-in panicked");
+    assert!(trial.kept_token(PLAYER_ID).is_some());
+    assert!(!trial.told().1.contains("the store panics"));
 }

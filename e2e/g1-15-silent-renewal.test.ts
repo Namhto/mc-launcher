@@ -58,6 +58,8 @@ test.skipIf(!inject("testBuild"))("G1-15 The session is renewed without a questi
   await fourth.page.getByText("Microsoft wants to see you again").waitFor();
   expect(await hasCredential(fourth, PLAYER_ID)).toBe(false);
   expect(await readFile(path.join(world, "level.dat"), "utf8")).toBe("a world");
+  const left = await Promise.all((await files(dataFolder)).map((file) => readFile(file, "utf8").catch(() => "")));
+  expect(left.join("\n")).not.toContain("PixelMarten");
   await signInWithCode(fourth.page, microsoft);
   await fourth.page.getByRole("button", { name: "Go to your instances" }).click();
   await fourth.page.getByRole("link", player).waitFor();

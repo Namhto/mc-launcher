@@ -35,6 +35,7 @@ struct Credentials {
     broken: AtomicBool,
     /// A new entry gets there, and the store says that it did not.
     refuses_new: AtomicBool,
+    has_a_mistake: AtomicBool,
 }
 
 impl Credentials {
@@ -53,6 +54,10 @@ impl Credentials {
         self.refuses_new.store(true, Ordering::Relaxed);
     }
 
+    fn panics(&self) {
+        self.has_a_mistake.store(true, Ordering::Relaxed);
+    }
+
     fn is_repaired(&self) {
         self.broken.store(false, Ordering::Relaxed);
     }
@@ -61,6 +66,10 @@ impl Credentials {
 impl CredentialStore for Credentials {
     fn set(&self, account: &str, secret: &str) -> std::io::Result<()> {
         self.works()?;
+        assert!(
+            !self.has_a_mistake.load(Ordering::Relaxed),
+            "the store panics"
+        );
         self.entries.set(account, secret)?;
         if self.refuses_new.load(Ordering::Relaxed) {
             return Err(std::io::Error::other("not so new"));

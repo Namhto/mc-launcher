@@ -45,7 +45,7 @@ use kept::Account;
 pub(crate) use kept::{FILE as ACCOUNTS, Kept};
 #[allow(unused_imports, reason = "stories E6-1 and E6-2 use it")]
 pub(crate) use renewal::ForAGame;
-use renewal::Stop;
+use renewal::{Renewals, Stop};
 use secret::Secret;
 
 /// The Application (client) ID that identifies the launcher to Microsoft. It is set in
@@ -235,7 +235,12 @@ impl Session {
     fn state(&self) -> SignIn {
         SignIn::SignedIn {
             player: self.account.player(),
-            problem: self.not_renewed.clone().or_else(|| self.not_kept.clone()),
+            problem: match (&self.not_renewed, &self.not_kept) {
+                (Some(error), Some(_)) => {
+                    Some(error.clone().with_state(say("sign-in.until-closed")))
+                }
+                (error, not_kept) => error.as_ref().or(not_kept.as_ref()).cloned(),
+            },
         }
     }
 }
@@ -259,8 +264,7 @@ pub(crate) struct Auth {
     kept: Arc<Kept>,
     out: Arc<Outlet>,
     now: Arc<Mutex<Now>>,
-    /// Held by the renewal that is going on.
-    one_renewal: Arc<tokio::sync::Mutex<()>>,
+    renewals: Arc<Renewals>,
 }
 
 impl Auth {
@@ -299,7 +303,7 @@ impl Auth {
                 page: None,
                 session,
             })),
-            one_renewal: Arc::default(),
+            renewals: Arc::default(),
         }
     }
 
@@ -514,9 +518,10 @@ impl Attempt {
         };
         // The screen calls this step "Minecraft licence". Whoever owns the game is not to think that
         // the launcher found otherwise, when it could not even ask.
-        let (minecraft, owned) = asked
-            .await
-            .map_err(|error: Error| error.with_state(say("sign-in.licence-not-checked")))?;
+        let (minecraft, owned) = asked.await.map_err(|error: Error| match self.silent {
+            true => error,
+            false => error.with_state(say("sign-in.licence-not-checked")),
+        })?;
         if owned {
             Ok(minecraft)
         } else {
