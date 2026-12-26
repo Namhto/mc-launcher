@@ -1313,7 +1313,7 @@ fn a_player_whose_skin_does_not_come_is_signed_in_all_the_same() {
     };
     let usual = || profile(SKINS);
     let fine = || Answer::status(200).body(skin());
-    for (profile, texture, reason) in [
+    let cases = [
         // Without a skin of their own there is nothing to say.
         (profile("[]"), fine(), None),
         (
@@ -1331,17 +1331,22 @@ fn a_player_whose_skin_does_not_come_is_signed_in_all_the_same() {
             Answer::status(200).body(broken_skin()),
             Some("cannot be read"),
         ),
-        (
-            usual(),
-            fine().stall_after(9),
-            Some("did not come in 500ms"),
-        ),
         (usual(), fine().cut_after(9), Some("/texture/<skin>")),
-    ] {
+    ];
+    // A short wait only where the time is what the case is about: a busy computer takes longer than that.
+    let too_slow = (
+        usual(),
+        fine().stall_after(9),
+        Some("did not come in 500ms"),
+    );
+    let cases = cases
+        .map(|case| (None, case))
+        .into_iter()
+        .chain([(Some(Duration::from_millis(500)), too_slow)]);
+    for (patience, (profile, texture, reason)) in cases {
         let mut trial = Trial::new();
-        // Only where the time is what the test is about: a busy computer takes longer than that.
-        if reason.is_some_and(|reason| reason.contains("500ms")) {
-            trial.core.auth.services.patience_for_skin = Duration::from_millis(500);
+        if let Some(patience) = patience {
+            trial.core.auth.services.patience_for_skin = patience;
         }
         trial.server.serve("/profile", [profile]);
         trial.server.serve("/texture/1a4af718", [texture]);

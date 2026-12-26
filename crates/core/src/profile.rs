@@ -15,10 +15,10 @@ use serde_json::Value;
 use specta::Type;
 use tokio::time::timeout;
 
-use crate::auth::secret::Secret;
 use crate::error::{Error, ErrorCode, Result};
 use crate::log::is_unseen;
 use crate::net::{Net, Reply, address};
+use crate::secret::Secret;
 use crate::text::{Text, say};
 
 /// The player as the screens show them.

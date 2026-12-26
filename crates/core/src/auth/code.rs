@@ -6,11 +6,10 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use super::doorway::word;
-use super::secret::Secret;
-use super::{Tokens, microsoft_problem, refused_there, tokens};
+use super::{Tokens, reason, refusal, refused_there, tokens};
 use crate::error::{Error, ErrorCode, Result};
 use crate::net::{Reply, address};
+use crate::secret::Secret;
 use crate::text::say;
 
 /// A code is worth nothing after this, whatever its answer says.
@@ -47,7 +46,7 @@ pub(super) fn read(reply: &Reply) -> Result<Given> {
     if reply.status != 200 {
         // The other way to sign in asks the same service, so whoever has to wait is told to.
         let busy = reply.trouble().filter(|_| reply.asks_to_wait());
-        return Err(busy.unwrap_or_else(|| no_code(refusal(reply).detail)));
+        return Err(busy.unwrap_or_else(|| no_code(refusal(reply.status, &reply.body).detail)));
     }
     let answer: Answer = serde_json::from_slice(&reply.body)
         .map_err(|_| no_code("Microsoft says: an answer without a code"))?;
@@ -88,15 +87,15 @@ pub(super) enum Standing {
 
 /// Reads the answer to the question whether the code was used. An error ends the sign-in.
 pub(super) fn standing(reply: &Reply) -> Result<Standing> {
-    match (reply.status, reason(reply).as_deref()) {
+    match (reply.status, reason(&reply.body).as_deref()) {
         (200, _) => tokens(reply.status, &reply.body, None).map(Standing::Used),
         (429, _) | (_, Some("slow_down")) => Ok(Standing::AskLess),
-        (500.., _) => Ok(Standing::Unknown(refusal(reply))),
+        (500.., _) => Ok(Standing::Unknown(refusal(reply.status, &reply.body))),
         (_, Some("authorization_pending")) => Ok(Standing::NotYet),
         // The first is Microsoft's word, the second that of the RFC.
         (_, Some(no @ ("authorization_declined" | "access_denied"))) => Err(refused_there(no)),
         (_, Some("expired_token")) => Err(too_late()),
-        _ => Err(refusal(reply)),
+        _ => Err(refusal(reply.status, &reply.body)),
     }
 }
 
@@ -111,22 +110,6 @@ pub(super) fn too_late() -> Error {
         say("sign-in.code-too-late"),
         "the code was not used in time",
     )
-}
-
-/// Microsoft's name for why it gives nothing.
-fn reason(reply: &Reply) -> Option<String> {
-    #[derive(Deserialize)]
-    struct Refused {
-        error: String,
-    }
-    serde_json::from_slice(&reply.body)
-        .ok()
-        .map(|refused: Refused| word(&refused.error))
-}
-
-fn refusal(reply: &Reply) -> Error {
-    let reason = reason(reply).unwrap_or_else(|| "nothing that can be read".to_owned());
-    microsoft_problem(&format!("{reason}, status {}", reply.status))
 }
 
 #[cfg(test)]

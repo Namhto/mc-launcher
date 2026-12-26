@@ -16,7 +16,6 @@ mod code;
 mod doorway;
 mod kept;
 mod renewal;
-pub(crate) mod secret;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -37,6 +36,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
 use crate::net::{Net, address};
 use crate::profile::{self, Player};
+use crate::secret::Secret;
 use crate::text::{fill, say};
 use chain::Minecraft;
 use code::Standing;
@@ -46,7 +46,6 @@ pub(crate) use kept::{FILE as ACCOUNTS, Kept};
 #[allow(unused_imports, reason = "stories E6-1 and E6-2 use it")]
 pub(crate) use renewal::ForAGame;
 use renewal::{Renewals, Stop};
-use secret::Secret;
 
 /// The Application (client) ID that identifies the launcher to Microsoft. It is set in
 /// `.cargo/config.toml` and is not a secret. The launcher is a public client: there is no client
@@ -769,6 +768,12 @@ fn reason(body: &[u8]) -> Option<String> {
     Some(word(&refused.error))
 }
 
+/// The error for an answer that is a refusal, whatever the reason.
+fn refusal(status: u16, body: &[u8]) -> Error {
+    let reason = reason(body).unwrap_or_else(|| "nothing that can be read".to_owned());
+    microsoft_problem(&format!("{reason}, status {status}"))
+}
+
 /// Reads the answer of the token service. Nothing of it is ever part of an error, except the name that
 /// Microsoft has for the reason. Without a new refresh token the one from before goes on.
 fn tokens(status: u16, body: &[u8], before: Option<&Secret>) -> Result<Tokens> {
@@ -779,8 +784,7 @@ fn tokens(status: u16, body: &[u8], before: Option<&Secret>) -> Result<Tokens> {
     }
 
     if status != 200 {
-        let reason = reason(body).unwrap_or_else(|| "nothing that can be read".to_owned());
-        return Err(microsoft_problem(&format!("{reason}, status {status}")));
+        return Err(refusal(status, body));
     }
     // The error of the JSON reader can hold a piece of the text, so it is left out.
     let unusable = || microsoft_problem("an answer without the tokens");

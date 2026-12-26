@@ -16,7 +16,6 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
 use super::kept::Account;
-use super::secret::Secret;
 use super::{
     Attempt, Auth, MICROSOFT_CLIENT_ID, SCOPE, Session, SignIn, Tokens, broken, lock, reason,
     signs_out, tokens,
@@ -24,6 +23,7 @@ use super::{
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::net::Net;
+use crate::secret::Secret;
 use crate::text::say;
 
 /// How long the token has to be good for when a game starts. The game cannot get a new one, and needs it

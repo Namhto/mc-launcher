@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 660" width="980" height="660" role="img" aria-labelledby="title desc">
 <title id="title">The parts of MC Launcher</title>
-<desc id="desc">The launcher window sends commands to the core and gets events back. The core holds one module per feature and six shared services, and is the only part that reaches the internet services, the credential store and the data folder. A running game reads the shared files and writes only into the folder of its own instance.</desc>
+<desc id="desc">The launcher window sends commands to the core and gets events back. The core holds one module per feature and seven shared services, and is the only part that reaches the internet services, the credential store and the data folder. A running game reads the shared files and writes only into the folder of its own instance.</desc>
 <!-- The modules are those of the table "Core modules" in docs/knowledge/architecture.md. Change both together. -->
 <style>
 text { font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; font-size: 12.5px; fill: #eceae4; }
@@ -108,30 +108,34 @@ text { font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Aria
 <text class="b" x="812" y="309">import</text>
 <text class="ms" x="934" y="308" text-anchor="end">M5</text>
 <text class="s" x="812" y="327">other launchers</text>
-<rect class="box" x="36" y="354" width="143" height="50" rx="5"/>
+<rect class="box" x="36" y="354" width="122" height="50" rx="5"/>
 <text class="b" x="47" y="375">net</text>
-<text class="ms" x="169" y="374" text-anchor="end">M0</text>
-<text class="s" x="47" y="393">HTTPS, hash checks</text>
-<rect class="box" x="189" y="354" width="143" height="50" rx="5"/>
-<text class="b" x="200" y="375">task</text>
-<text class="ms" x="322" y="374" text-anchor="end">M0</text>
-<text class="s" x="200" y="393">progress, cancel</text>
-<rect class="box" x="342" y="354" width="143" height="50" rx="5"/>
-<text class="b" x="353" y="375">store</text>
-<text class="ms" x="475" y="374" text-anchor="end">M0</text>
-<text class="s" x="353" y="393">safe files, locks</text>
-<rect class="box" x="495" y="354" width="143" height="50" rx="5"/>
-<text class="b" x="506" y="375">log</text>
-<text class="ms" x="628" y="374" text-anchor="end">M0</text>
-<text class="s" x="506" y="393">no secrets in it</text>
-<rect class="box" x="648" y="354" width="143" height="50" rx="5"/>
-<text class="b" x="659" y="375">text</text>
-<text class="ms" x="781" y="374" text-anchor="end">M1</text>
-<text class="s" x="659" y="393">words for the player</text>
-<rect class="box" x="801" y="354" width="143" height="50" rx="5"/>
-<text class="b" x="812" y="375">browser</text>
+<text class="ms" x="148" y="374" text-anchor="end">M0</text>
+<text class="s" x="47" y="393">HTTPS, hashes</text>
+<rect class="box" x="167" y="354" width="122" height="50" rx="5"/>
+<text class="b" x="178" y="375">task</text>
+<text class="ms" x="279" y="374" text-anchor="end">M0</text>
+<text class="s" x="178" y="393">progress, cancel</text>
+<rect class="box" x="298" y="354" width="122" height="50" rx="5"/>
+<text class="b" x="309" y="375">store</text>
+<text class="ms" x="410" y="374" text-anchor="end">M0</text>
+<text class="s" x="309" y="393">safe files, locks</text>
+<rect class="box" x="429" y="354" width="122" height="50" rx="5"/>
+<text class="b" x="440" y="375">log</text>
+<text class="ms" x="541" y="374" text-anchor="end">M0</text>
+<text class="s" x="440" y="393">no secrets in it</text>
+<rect class="box" x="560" y="354" width="122" height="50" rx="5"/>
+<text class="b" x="571" y="375">text</text>
+<text class="ms" x="672" y="374" text-anchor="end">M1</text>
+<text class="s" x="571" y="393">words to read</text>
+<rect class="box" x="691" y="354" width="122" height="50" rx="5"/>
+<text class="b" x="702" y="375">browser</text>
+<text class="ms" x="803" y="374" text-anchor="end">M1</text>
+<text class="s" x="702" y="393">opens a page</text>
+<rect class="box" x="822" y="354" width="122" height="50" rx="5"/>
+<text class="b" x="833" y="375">credentials</text>
 <text class="ms" x="934" y="374" text-anchor="end">M1</text>
-<text class="s" x="812" y="393">opens a web page</text>
+<text class="s" x="833" y="393">tokens, at the OS</text>
 <path class="way" d="M145 418L145 473"/>
 <text x="156" y="451">HTTPS, only from net</text>
 <path class="way" d="M361 418L361 473"/>

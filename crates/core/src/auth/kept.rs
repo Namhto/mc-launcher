@@ -6,10 +6,10 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use super::secret::Secret;
 use crate::credentials::CredentialStore;
 use crate::error::{Error, ErrorCode, Result};
 use crate::profile::{self, Player};
+use crate::secret::Secret;
 use crate::store::{self, Document};
 use crate::text::{Text, say};
 

@@ -16,6 +16,7 @@ mod log;
 pub mod meta;
 pub mod net;
 pub mod profile;
+mod secret;
 pub mod settings;
 pub mod store;
 pub mod task;

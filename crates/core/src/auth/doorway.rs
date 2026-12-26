@@ -14,7 +14,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
-use super::secret::Secret;
+use crate::secret::Secret;
 use crate::text::{Text, say};
 
 /// The longest head of a request that is read, in bytes.

@@ -34,7 +34,7 @@ The process is decided by the user and written in full in `docs/process/workflow
 
 Stories, their status and their acceptance criteria live only on the Trello board (link in `docs/knowledge/roadmap.md`). Do not create a local copy of the backlog.
 
-- `perl tools/trello-backlog.pl` reads and updates it. Read: `status`, `summary`, `milestone M1`, `show E2-3`, `find <words>`, `check`, `remaining`, `json`. Update: `start`, `tick`, `untick`, `review`, `done`, `ready`, `backlog`, `note`, `debt`, `sort`.
+- `perl tools/trello-backlog.pl` reads and updates it. Read: `status`, `summary`, `milestone M1`, `show E2-3`, `find <words>`, `check`, `remaining`, `json`. Update: `start`, `tick`, `untick`, `review`, `done`, `ready`, `backlog`, `note`, `debt`, `label`, `sort`.
 - Its credentials are in `~/.trello-mc-launcher`. Never print or copy that file.
 - A hook in `.claude/settings.json` prints the board's state at the start of each session and switches on the git hooks in `.githooks/`.
 
@@ -69,6 +69,7 @@ More rules:
 - Everything a player can change sits in the instance's own folder. Shared game files are read-only and verified by hash.
 - Tokens exist only in memory and the OS credential store, never in files or logs.
 - Every text a player reads is in `text/en/`, never in the code ("Writing a text" in `ui-conventions.md`).
+- Labels and messages are for the log and for the player only. Logic always uses error codes or enums, never a text (user rule, 26 Dec 2026).
 - Simple by default: common controls first, the rest behind "More options", a More menu or a details switch.
 - Fixed wording: "More options", "Vanilla", "Logs", "Instances", "Go back" (history), "Restore" (world backups only). The accent colour is violet, never green or teal.
 - The stack is Tauri 2 with a Rust core and a React and TypeScript UI (confirmed by the user). Every design decision is settled by the user and written into `docs/knowledge/product.md`, which also lists what was left out on purpose.
