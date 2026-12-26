@@ -503,8 +503,11 @@ mod tests {
             assert_eq!(list.latest, "26.3");
             assert_eq!(list.versions.len(), 4);
             assert_eq!(list.updated, 1_797_518_200);
-            assert!(list.problem.is_some());
-            assert_eq!(trial.logged.lock().unwrap().len(), 1);
+            let problem = list.problem.unwrap();
+            assert_eq!(
+                *trial.logged.lock().unwrap(),
+                [format!("the list of versions: {problem}")]
+            );
             // The good list is still there for the next time.
             let kept = store::read::<Kept>(&trial.file()).unwrap().unwrap();
             assert_eq!(kept.updated, 1_797_518_200);

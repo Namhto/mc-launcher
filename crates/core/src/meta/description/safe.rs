@@ -102,6 +102,7 @@ mod tests {
             "nul",
             "NUL.json",
             "con",
+            "prn.log",
             "Com1",
             "com0",
             "LPT0",

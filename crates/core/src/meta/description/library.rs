@@ -554,6 +554,12 @@ mod tests {
             native.file.url,
             format!("https://libraries.minecraft.net/{}", native.path)
         );
+
+        // The native code is named by the system, also for a library whose own name has a classifier.
+        let library = understood(json!({ "name": "a:b:1:all",
+            "natives": { "windows": "natives-windows" } }));
+        let native = self::native(&library, &windows()).unwrap();
+        assert_eq!(native.path, "a/b/1/b-1-natives-windows.jar");
     }
 
     #[test]
@@ -632,6 +638,8 @@ mod tests {
             "C:b:1:d:e",
             "a:nul:1",
             "a b:c:1",
+            "a:b c:1",
+            "a:b:1 2",
         ] {
             let (library, _) = library(json!({ "name": name }));
             assert_eq!(

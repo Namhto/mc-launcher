@@ -763,6 +763,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_list_that_does_not_have_the_version_is_not_sent_again_when_it_has_not_changed() {
+        let trial = Trial::new();
+        let listed = trial.listed("1.20.1", &trial.address("1.20.1"), &sha1_of(&game()));
+        let list = json!({ "latest": { "release": "1.20.1" }, "versions": [listed] });
+        let list = Answer::status(200)
+            .header("ETag", "0x8D")
+            .body(list.to_string());
+        trial.server.serve("/versions", [list, Answer::status(304)]);
+        trial.gets_the_list().await;
+
+        let error = trial.describe("1.20.2").await.unwrap_err();
+
+        assert_eq!(error.detail, "there is no version \"1.20.2\"");
+        let asked = trial.server.requests_for("/versions");
+        assert_eq!(asked[1].header("if-none-match"), Some("0x8D"));
+    }
+
+    #[tokio::test]
     async fn an_id_that_cannot_be_the_name_of_a_folder_is_not_looked_for() {
         let trial = Trial::new();
         let outside = trial.folder.path().join("shared/outside/outside.json");
@@ -994,6 +1012,19 @@ mod tests {
                 "the description of loader: 3 places are not understood: loader: mods, 27.1: \
               agents, 27.1: downloads.bundle"
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_single_place_that_is_not_understood_goes_to_the_log_as_well() {
+        let trial = Trial::new();
+        trial.mojang_has("27.1", &small("27.1", json!({ "agents": [] })));
+
+        trial.describe("27.1").await.unwrap();
+
+        assert_eq!(
+            trial.logged(),
+            ["the description of 27.1: 1 places are not understood: 27.1: agents"]
         );
     }
 

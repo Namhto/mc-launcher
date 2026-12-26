@@ -598,6 +598,21 @@ mod tests {
     }
 
     #[test]
+    fn a_range_of_which_neither_end_is_understood_holds_nowhere() {
+        let (rules, notes) = rules(json!([{ "action": "allow",
+            "os": { "versionRange": { "min": "ten", "max": "eleven" } } }]));
+
+        assert_eq!(
+            notes,
+            [
+                "rules[0].os.versionRange.max: \"eleven\"",
+                "rules[0].os.versionRange.min: \"ten\""
+            ]
+        );
+        assert!(!allow(&rules, &windows(), &[]));
+    }
+
+    #[test]
     fn a_rule_that_is_not_understood_leaves_the_decision_to_the_rules_before_it() {
         // It counts nowhere, which is not the same as forbidding everywhere.
         let (rules, notes) = rules(json!([{ "action": "allow" }, { "action": "prefer" }]));
@@ -714,6 +729,15 @@ mod tests {
             &reading,
         )
         .unwrap();
+        assert_eq!(
+            super::read(file.list("rules").unwrap(), &reading).unwrap_err(),
+            "rules[16].os.version: one pattern more than the 16 that a file may have"
+        );
+
+        // One that this launcher does not read was tried as well, so it counts like the others.
+        let unreadable: Vec<_> = (0..17).map(|at| with(format!("(?={at})"))).collect();
+        let reading = Reading::new(&[]);
+        let mut file = Fields::of(json!({ "rules": unreadable }), "", &reading).unwrap();
         assert_eq!(
             super::read(file.list("rules").unwrap(), &reading).unwrap_err(),
             "rules[16].os.version: one pattern more than the 16 that a file may have"
