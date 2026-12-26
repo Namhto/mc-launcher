@@ -49,14 +49,15 @@ impl OfTheSystem {
 #[cfg(windows)]
 fn until_it_holds(
     change: impl Fn() -> io::Result<()>,
-    holds: impl Fn() -> io::Result<bool>,
+    read: impl Fn() -> io::Result<Option<String>>,
+    wanted: Option<&str>,
 ) -> io::Result<()> {
     static ONE_CHANGE: Mutex<()> = Mutex::new(());
     let _alone = ONE_CHANGE.lock().unwrap_or_else(PoisonError::into_inner);
     for _ in 0..TRIES {
         change()?;
         std::thread::sleep(PAUSE);
-        if holds()? {
+        if read()?.as_deref() == wanted {
             return Ok(());
         }
     }
@@ -73,7 +74,8 @@ impl CredentialStore for OfTheSystem {
                     .set_secret(secret.as_bytes())
                     .map_err(io::Error::other)
             },
-            || Ok(self.get(account)?.as_deref() == Some(secret)),
+            || self.get(account),
+            Some(secret),
         )
     }
 
@@ -93,7 +95,8 @@ impl CredentialStore for OfTheSystem {
                 Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
                 Err(error) => Err(io::Error::other(error)),
             },
-            || Ok(self.get(account)?.is_none()),
+            || self.get(account),
+            None,
         )
     }
 }
@@ -190,11 +193,17 @@ mod tests {
             Ok(())
         };
 
-        until_it_holds(change, || Ok(made.get() == 3)).unwrap();
+        // It is there after the third time only.
+        let read = || Ok((made.get() == 3).then(|| "new".to_owned()));
+        until_it_holds(change, read, Some("new")).unwrap();
         assert_eq!(made.get(), 3);
+        made.set(0);
+        let read = || Ok((made.get() < 2).then(|| "old".to_owned()));
+        until_it_holds(change, read, None).unwrap();
+        assert_eq!(made.get(), 2);
 
         made.set(0);
-        let lost = until_it_holds(change, || Ok(false)).unwrap_err();
+        let lost = until_it_holds(change, || Ok(Some("old".into())), Some("new")).unwrap_err();
         assert_eq!(lost.to_string(), "the change was lost each time");
         assert_eq!(made.get(), TRIES);
     }
@@ -207,7 +216,8 @@ mod tests {
                 assert!(!under_way.swap(true, Ordering::SeqCst));
                 Ok(())
             };
-            until_it_holds(change, || Ok(under_way.swap(false, Ordering::SeqCst))).unwrap();
+            let read = || Ok(under_way.swap(false, Ordering::SeqCst).then(String::new));
+            until_it_holds(change, read, Some("")).unwrap();
         };
 
         std::thread::scope(|threads| {

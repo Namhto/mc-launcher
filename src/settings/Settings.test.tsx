@@ -197,6 +197,49 @@ test("the player signs out here, and a second press does nothing", async () => {
   expect(screen.queryByRole("button", { name: /^Sign/ })).toBeNull();
 });
 
+test("a session that was not renewed is said beside the name, and the way out stays", async () => {
+  const stay = "When you sign out, your instances and worlds stay on this computer.";
+  const notRenewed = { code: "network" as const, message: "Your session was not renewed." };
+  const { rerender } = render(<Settings signIn={{ ...signedIn, problem: notRenewed }} />);
+  await screen.findByRole("combobox");
+
+  screen.getByText("Signed in as PixelMarten. Your session was not renewed.");
+  screen.getByRole("button", { name: "Sign out" });
+  // The player has nothing to do about it.
+  expect(problem()).toBe("");
+
+  const ofAChild = { code: "signIn" as const, message: "This account belongs to a child. Then sign in again." };
+  rerender(<Settings signIn={{ ...signedIn, problem: ofAChild }} />);
+  expect(problem()).toBe(ofAChild.message);
+  screen.getByText(
+    "Signed in as PixelMarten. To sign in again, sign out first. Your instances and worlds stay on this computer.",
+  );
+
+  const notKept = { code: "storage" as const, message: "Windows did not keep your sign-in." };
+  rerender(<Settings signIn={{ ...signedIn, problem: notKept }} />);
+  expect(problem()).toBe(notKept.message);
+  screen.getByText(`Signed in as PixelMarten. ${stay}`);
+});
+
+test("a sign-in that ends by itself says why, and the keyboard is not lost", async () => {
+  const over = { code: "signInOver" as const, message: "Microsoft wants to see you again." };
+  const { rerender } = render(<Settings signIn={signedIn} />);
+  const select = await screen.findByRole("combobox");
+
+  screen.getByRole("button", { name: "Sign out" }).focus();
+  rerender(<Settings signIn={{ type: "signedOut", problem: over, failed: null }} />);
+  expect(problem()).toBe(over.message);
+  expect(document.activeElement).toBe(screen.getByText("Nobody is signed in."));
+
+  // The keyboard is not taken from anywhere else.
+  rerender(<Settings signIn={signedIn} />);
+  screen.getByRole("button", { name: "Sign out" }).focus();
+  select.focus();
+  rerender(<Settings signIn={signedOut} />);
+  expect(document.activeElement).toBe(select);
+  expect(problem()).toBe("");
+});
+
 test("a sign-in that is going on is not called nobody", () => {
   render(<Settings signIn={{ type: "inBrowser" }} />);
 

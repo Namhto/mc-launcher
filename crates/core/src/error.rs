@@ -28,6 +28,9 @@ pub enum ErrorCode {
     WrongContent,
     /// The player is not signed in after a sign-in that began. Another one can work.
     SignIn,
+    /// The player was signed in and is so no longer, although nobody signed out: the session could not be
+    /// renewed without them. They sign in again.
+    SignInOver,
     /// Whoever asked for the work stopped it.
     Cancelled,
     /// The launcher itself made a mistake. The log says which.

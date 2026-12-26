@@ -28,7 +28,6 @@ pub(super) struct Minecraft {
     pub token: Secret,
     /// When the token is worth nothing any more. By the clock, which goes on while the computer
     /// sleeps.
-    #[allow(dead_code, reason = "story E3-6 renews the token before that")]
     pub until: SystemTime,
 }
 

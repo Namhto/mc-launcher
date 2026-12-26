@@ -8,11 +8,14 @@
 //!
 //! When the browser does not find the way back, the player types a short code on another device instead
 //! (`code.rs`). Both ways end with the same tokens in the same place.
+//!
+//! After that the session is renewed without the player (`renewal.rs`).
 
 mod chain;
 mod code;
 mod doorway;
 mod kept;
+mod renewal;
 pub(crate) mod secret;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -33,13 +36,16 @@ use crate::browser::Browser;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
 use crate::net::{Net, address};
-use crate::profile::{self, Player, Profile};
+use crate::profile::{self, Player};
 use crate::text::{fill, say};
 use chain::Minecraft;
 use code::Standing;
 use doorway::{Arrival, Doorway, word};
 use kept::Account;
 pub(crate) use kept::{FILE as ACCOUNTS, Kept};
+#[allow(unused_imports, reason = "stories E6-1 and E6-2 use it")]
+pub(crate) use renewal::ForAGame;
+use renewal::{Renewals, Stop};
 use secret::Secret;
 
 /// The Application (client) ID that identifies the launcher to Microsoft. It is set in
@@ -108,6 +114,8 @@ pub struct Services {
     pub patience: Duration,
     /// How long the sign-in waits for the picture of the skin, which it can do without.
     pub patience_for_skin: Duration,
+    /// How long a renewal of the session may take as a whole. A game waits for it before it starts.
+    pub patience_for_renewal: Duration,
 }
 
 impl Default for Services {
@@ -128,6 +136,7 @@ impl Default for Services {
             ask_less_by: Duration::from_secs(5),
             patience: Duration::from_secs(15 * 60),
             patience_for_skin: Duration::from_secs(5),
+            patience_for_renewal: Duration::from_secs(30),
         }
     }
 }
@@ -157,7 +166,8 @@ pub enum SignIn {
     /// The account owns the game, and the launcher asks for the name and the skin.
     LoadingProfile,
     /// The player is signed in, just now or from before. Nobody gets here without a licence and a
-    /// profile. `problem` says why the sign-in will not last longer than the launcher runs.
+    /// profile. `problem` says why the session was not renewed, or why the sign-in will not last longer
+    /// than the launcher runs.
     SignedIn {
         player: Player,
         problem: Option<Error>,
@@ -206,17 +216,33 @@ struct Tokens {
     refresh: Secret,
 }
 
-/// What the launcher has after a sign-in. It is in memory only; `kept.rs` keeps one token of it.
+/// What the launcher has while a player is signed in. It is in memory only; `kept.rs` keeps the account
+/// and the first token.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Session {
     /// Microsoft's, for a new session without the player.
-    #[allow(dead_code, reason = "story E3-6 uses it")]
     refresh: Secret,
-    #[allow(dead_code, reason = "story E6-1 uses it")]
-    minecraft: Minecraft,
-    /// The player's ID among it, which the screens do not show.
-    #[allow(dead_code, reason = "story E6-1 uses it")]
-    profile: Profile,
+    /// Nothing yet for a player who is signed in from before.
+    minecraft: Option<Minecraft>,
+    account: Account,
+    /// Why the sign-in ends with the launcher.
+    not_kept: Option<Error>,
+    /// Why the last renewal did not come about.
+    not_renewed: Option<Error>,
+}
+
+impl Session {
+    fn state(&self) -> SignIn {
+        SignIn::SignedIn {
+            player: self.account.player(),
+            problem: match (&self.not_renewed, &self.not_kept) {
+                (Some(error), Some(_)) => {
+                    Some(error.clone().with_state(say("sign-in.until-closed")))
+                }
+                (error, not_kept) => error.as_ref().or(not_kept.as_ref()).cloned(),
+            },
+        }
+    }
 }
 
 struct Now {
@@ -227,10 +253,7 @@ struct Now {
     stop: CancellationToken,
     /// The address of Microsoft's page for this sign-in, to open it again.
     page: Option<String>,
-    /// The ID of the account that is signed in.
-    account: Option<String>,
-    /// Nothing yet for an account that is signed in from before.
-    #[allow(dead_code, reason = "story E3-6 goes on with it")]
+    /// Of the player who is signed in.
     session: Option<Session>,
 }
 
@@ -241,23 +264,28 @@ pub(crate) struct Auth {
     kept: Arc<Kept>,
     out: Arc<Outlet>,
     now: Arc<Mutex<Now>>,
+    renewals: Arc<Renewals>,
 }
 
 impl Auth {
     /// Whoever was signed in when the launcher ended is so again.
     pub fn new(services: Services, browser: Arc<Browser>, kept: Kept, out: Arc<Outlet>) -> Self {
-        let (account, problem) = match kept.account() {
-            Ok(account) => (account, None),
+        let (session, problem) = match kept.account() {
+            Ok(found) => (found, None),
             Err(error) => {
                 out.log(LogLevel::Error, format!("Sign-in: {error}"));
                 (None, Some(error))
             }
         };
-        let state = match &account {
-            Some(account) => SignIn::SignedIn {
-                player: account.player(),
-                problem: None,
-            },
+        let session = session.map(|(account, refresh)| Session {
+            refresh,
+            minecraft: None,
+            account,
+            not_kept: None,
+            not_renewed: None,
+        });
+        let state = match &session {
+            Some(session) => session.state(),
             None => SignIn::SignedOut {
                 problem,
                 failed: None,
@@ -270,12 +298,12 @@ impl Auth {
             out,
             now: Arc::new(Mutex::new(Now {
                 state,
-                account: account.map(|account| account.id),
                 number: 0,
                 stop: CancellationToken::new(),
                 page: None,
-                session: None,
+                session,
             })),
+            renewals: Arc::default(),
         }
     }
 
@@ -307,15 +335,7 @@ impl Auth {
             self.out.show(&mut now, first);
             (now.number, now.stop.clone())
         };
-        let attempt = Arc::new(Attempt {
-            services: self.services.clone(),
-            browser: Arc::clone(&self.browser),
-            net: net.clone(),
-            kept: Arc::clone(&self.kept),
-            out: Arc::clone(&self.out),
-            now: Arc::clone(&self.now),
-            number,
-        });
+        let attempt = Arc::new(self.attempt(net, number));
         runtime.spawn(async move {
             // A task of its own, so that a mistake in the program ends the sign-in, and the screen does
             // not wait for ever. It ends with the handle.
@@ -327,6 +347,19 @@ impl Auth {
                 ended = working => attempt.end(ended.unwrap_or_else(|_| Err(broken()))),
             }
         });
+    }
+
+    fn attempt(&self, net: &Net, number: u64) -> Attempt {
+        Attempt {
+            services: self.services.clone(),
+            browser: Arc::clone(&self.browser),
+            net: net.clone(),
+            kept: Arc::clone(&self.kept),
+            out: Arc::clone(&self.out),
+            now: Arc::clone(&self.now),
+            number,
+            silent: false,
+        }
     }
 
     /// Opens Microsoft's page once more, for a player who closed it. The sign-in stays the same.
@@ -364,34 +397,34 @@ impl Auth {
     /// deletes what may be left of it, also from an earlier sign-in.
     pub fn sign_out(&self) -> Result<()> {
         let mut now = lock(&self.now);
-        let Some(id) = &now.account else {
+        let Some(session) = &now.session else {
             return Ok(());
         };
-        let not_kept = matches!(
-            now.state,
-            SignIn::SignedIn {
-                problem: Some(_),
-                ..
-            }
-        );
+        let id = &session.account.id;
+        let not_kept = session.not_kept.is_some();
         let left = match self.kept.forget_token(id) {
             Ok(()) => self.kept.forget_name(id).err(),
             Err(error) if not_kept && self.kept.mark_signed_out(id).is_ok() => Some(error),
             Err(error) => return Err(error),
         };
-        if let Some(error) = left {
-            // Neither a name without a token nor an account with that mark signs anybody in.
-            self.out
-                .log(LogLevel::Warning, format!("Sign-out: {error}"));
-        }
-        now.account = None;
-        now.session = None;
-        self.out.log(LogLevel::Info, "Signed out".into());
-        let (problem, failed) = (None, None);
-        self.out
-            .show(&mut now, SignIn::SignedOut { problem, failed });
+        signs_out(&self.out, &mut now, None, left);
         Ok(())
     }
+}
+
+/// Nobody is signed in any more. `left` says what is still in the store or in the file.
+fn signs_out(out: &Outlet, now: &mut Now, problem: Option<Error>, left: Option<Error>) {
+    if let Some(error) = left {
+        // Neither a name without a token nor an account with the mark signs anybody in.
+        out.log(LogLevel::Warning, format!("Sign-out: {error}"));
+    }
+    // A renewal that is going on ends, and cannot change what comes next.
+    now.stop.cancel();
+    now.number += 1;
+    now.session = None;
+    out.log(LogLevel::Info, "Signed out".into());
+    let failed = None;
+    out.show(now, SignIn::SignedOut { problem, failed });
 }
 
 fn lock(now: &Mutex<Now>) -> MutexGuard<'_, Now> {
@@ -416,20 +449,38 @@ struct Attempt {
     out: Arc<Outlet>,
     now: Arc<Mutex<Now>>,
     number: u64,
+    /// Whether the player sees nothing of it.
+    silent: bool,
 }
 
 impl Attempt {
-    async fn run(&self, way: Way) -> Result<(Session, Player)> {
+    async fn run(&self, way: Way) -> Result<Session> {
         let tokens = match way {
             Way::Browser => self.by_browser().await?,
             Way::Code => self.by_code().await?,
         };
         self.goes_on("Microsoft", SignIn::AskingXbox);
+        Ok(self.session(tokens, None).await?)
+    }
+
+    /// From Microsoft's tokens to the player. In a renewal it has to be the one from before.
+    async fn session(
+        &self,
+        tokens: Tokens,
+        before: Option<&Account>,
+    ) -> std::result::Result<Session, Stop> {
         let pass = chain::xbox(&self.net, &self.services, &tokens.access).await?;
         self.goes_on("Xbox Live", SignIn::AskingMinecraft);
         let minecraft = self.licensed(&pass).await?;
         self.goes_on("Minecraft", SignIn::LoadingProfile);
         let profile = profile::load(&self.net, &self.services.profile, &minecraft.token).await?;
+        if before.is_some_and(|before| before.id != profile.id) {
+            return Err(Stop::NotNow(Error::new(
+                ErrorCode::SignIn,
+                say("sign-in.minecraft-problem"),
+                "the profile is that of another player",
+            )));
+        }
         let Services {
             textures,
             patience_for_skin,
@@ -441,22 +492,24 @@ impl Attempt {
                 // The game shows the skin all the same, so this is no reason to stop.
                 let text = format!("Sign-in: the skin is not shown: {reason}");
                 self.out.log(LogLevel::Warning, text);
-                None
+                before.and_then(|before| before.face.clone())
             });
-        let player = Player {
-            name: profile.name.clone(),
-            face,
-        };
-        let session = Session {
+        Ok(Session {
             refresh: tokens.refresh,
-            minecraft,
-            profile,
-        };
-        Ok((session, player))
+            minecraft: Some(minecraft),
+            account: Account {
+                id: profile.id,
+                name: profile.name,
+                face,
+                signed_out: false,
+            },
+            not_kept: None,
+            not_renewed: None,
+        })
     }
 
     /// The token that starts the game, for an account that owns it.
-    async fn licensed(&self, pass: &chain::Pass) -> Result<Minecraft> {
+    async fn licensed(&self, pass: &chain::Pass) -> std::result::Result<Minecraft, Stop> {
         let asked = async {
             let minecraft = chain::minecraft(&self.net, &self.services, pass).await?;
             let owned =
@@ -465,24 +518,33 @@ impl Attempt {
         };
         // The screen calls this step "Minecraft licence". Whoever owns the game is not to think that
         // the launcher found otherwise, when it could not even ask.
-        let (minecraft, owned) = asked
-            .await
-            .map_err(|error: Error| error.with_state(say("sign-in.licence-not-checked")))?;
+        let (minecraft, owned) = asked.await.map_err(|error: Error| match self.silent {
+            true => error,
+            false => error.with_state(say("sign-in.licence-not-checked")),
+        })?;
         if owned {
             Ok(minecraft)
         } else {
-            Err(Error::new(
-                ErrorCode::SignIn,
+            // In a renewal the player learns that this sign-in is over.
+            let code = if self.silent {
+                ErrorCode::SignInOver
+            } else {
+                ErrorCode::SignIn
+            };
+            Err(Stop::Over(Error::new(
+                code,
                 say("sign-in.no-licence"),
                 "the account does not own the game",
-            ))
+            )))
         }
     }
 
     fn goes_on(&self, done: &str, next: SignIn) {
         self.out
             .log(LogLevel::Info, format!("Sign-in: {done} is done"));
-        self.now_mine(|now| self.out.show(now, next));
+        if !self.silent {
+            self.now_mine(|now| self.out.show(now, next));
+        }
     }
 
     async fn by_browser(&self) -> Result<Tokens> {
@@ -562,7 +624,7 @@ impl Attempt {
         if let Some(trouble) = reply.trouble() {
             return Err(trouble);
         }
-        tokens(reply.status, &reply.body)
+        tokens(reply.status, &reply.body, None)
     }
 
     async fn by_code(&self) -> Result<Tokens> {
@@ -628,29 +690,23 @@ impl Attempt {
         }
     }
 
-    fn end(&self, ended: Result<(Session, Player)>) {
+    fn end(&self, ended: Result<Session>) {
         self.now_mine(|now| {
             now.page = None;
             match ended {
-                Ok((session, player)) => {
+                Ok(mut session) => {
                     self.out
                         .log(LogLevel::Info, "Sign-in: the profile is done".into());
-                    let account = Account {
-                        id: session.profile.id.clone(),
-                        name: player.name.clone(),
-                        face: player.face.clone(),
-                        signed_out: false,
-                    };
                     // While the state is held, so that a sign-in that was given up leaves nothing.
-                    let problem = self.kept.keep(&account, &session.refresh).err();
-                    let problem = problem.map(|error| {
+                    let kept = self.kept.keep(&session.account, &session.refresh);
+                    session.not_kept = kept.err().map(|error| {
                         let error = error.with_state(say("sign-in.until-closed"));
                         self.out.log(LogLevel::Error, format!("Sign-in: {error}"));
                         error
                     });
-                    now.account = Some(account.id);
+                    let state = session.state();
                     now.session = Some(session);
-                    self.out.show(now, SignIn::SignedIn { player, problem });
+                    self.out.show(now, state);
                 }
                 Err(error) => {
                     let (level, failed) = match error.code {
@@ -702,35 +758,43 @@ fn microsoft_problem(detail: &str) -> Error {
     )
 }
 
-/// Reads the answer of the token service. Nothing of it is ever part of an error, except the name that
-/// Microsoft has for the reason.
-fn tokens(status: u16, body: &[u8]) -> Result<Tokens> {
-    #[derive(Deserialize)]
-    struct Given {
-        access_token: String,
-        refresh_token: String,
-    }
+/// The name that Microsoft has for the reason of a refusal.
+fn reason(body: &[u8]) -> Option<String> {
     #[derive(Deserialize)]
     struct Refused {
         error: String,
     }
 
+    let refused: Refused = serde_json::from_slice(body).ok()?;
+    Some(word(&refused.error))
+}
+
+/// Reads the answer of the token service. Nothing of it is ever part of an error, except the name that
+/// Microsoft has for the reason. Without a new refresh token the one from before goes on.
+fn tokens(status: u16, body: &[u8], before: Option<&Secret>) -> Result<Tokens> {
+    #[derive(Deserialize)]
+    struct Given {
+        access_token: String,
+        refresh_token: Option<String>,
+    }
+
     if status != 200 {
-        let reason = serde_json::from_slice(body)
-            .map(|refused: Refused| word(&refused.error))
-            .unwrap_or_else(|_| "nothing that can be read".to_owned());
+        let reason = reason(body).unwrap_or_else(|| "nothing that can be read".to_owned());
         return Err(microsoft_problem(&format!("{reason}, status {status}")));
     }
     // The error of the JSON reader can hold a piece of the text, so it is left out.
-    match serde_json::from_slice(body) {
-        Ok(Given {
-            access_token,
-            refresh_token,
-        }) if !access_token.is_empty() && !refresh_token.is_empty() => Ok(Tokens {
-            access: Secret::new(access_token),
-            refresh: Secret::new(refresh_token),
+    let unusable = || microsoft_problem("an answer without the tokens");
+    let given: Given = serde_json::from_slice(body).map_err(|_| unusable())?;
+    let refresh = match given.refresh_token {
+        Some(token) => Some(Secret::new(token)).filter(|token| !token.expose().is_empty()),
+        None => before.cloned(),
+    };
+    match refresh {
+        Some(refresh) if !given.access_token.is_empty() => Ok(Tokens {
+            access: Secret::new(given.access_token),
+            refresh,
         }),
-        _ => Err(microsoft_problem("an answer without the tokens")),
+        _ => Err(unusable()),
     }
 }
 

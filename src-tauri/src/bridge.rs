@@ -183,10 +183,13 @@ pub fn connect<R: Runtime>(
         .setup(move |app| {
             definition.mount_events(app)?;
             let handle = app.handle().clone();
-            app.manage(Core::with_outside(data, outside, move |event| {
+            let core = Core::with_outside(data, outside, move |event| {
                 // This fails only while the app ends, when nobody listens any more.
                 let _ = CoreEvent(event).emit(&handle);
-            }));
+            });
+            // Without a new session the player is told so, and the app starts all the same.
+            let _ = core.answer("renew_sign_in", core.renew_sign_in());
+            app.manage(core);
             Ok(())
         })
 }

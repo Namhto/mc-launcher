@@ -73,6 +73,21 @@ test("the sidebar does not call anybody signed out before the core has said it",
   await screen.findByRole("link", { name: "PixelMarten Microsoft account" });
 });
 
+test("the sidebar says when a player who was signed in has to do it again, and leads there", async () => {
+  window.history.replaceState(null, "", "#/instances");
+  state = { type: "signedOut", problem: { code: "signInOver", message: "Microsoft wants to see you." }, failed: null };
+  render(<App />);
+
+  fireEvent.click(await screen.findByRole("link", { name: "Account Sign in again" }));
+
+  await screen.findByRole("button", { name: "Sign in with Microsoft" });
+  expect(screen.getByRole("alert").textContent).toBe("Microsoft wants to see you.");
+  // Any other end of a sign-in was in front of the player.
+  await now({ type: "signedOut", problem: { code: "signIn", message: "No." }, failed: "xbox" });
+  fireEvent.click(screen.getByRole("link", { name: "Not now" }));
+  await screen.findByRole("link", { name: "Account Not signed in" });
+});
+
 test("the sign-in has the window alone, with one button and a way out", async () => {
   await open();
 

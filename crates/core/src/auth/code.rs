@@ -89,7 +89,7 @@ pub(super) enum Standing {
 /// Reads the answer to the question whether the code was used. An error ends the sign-in.
 pub(super) fn standing(reply: &Reply) -> Result<Standing> {
     match (reply.status, reason(reply).as_deref()) {
-        (200, _) => tokens(reply.status, &reply.body).map(Standing::Used),
+        (200, _) => tokens(reply.status, &reply.body, None).map(Standing::Used),
         (429, _) | (_, Some("slow_down")) => Ok(Standing::AskLess),
         (500.., _) => Ok(Standing::Unknown(refusal(reply))),
         (_, Some("authorization_pending")) => Ok(Standing::NotYet),

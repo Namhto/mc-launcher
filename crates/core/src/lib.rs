@@ -330,6 +330,22 @@ impl Core {
         Ok(())
     }
 
+    /// Renews the session of a player who is signed in from before, in the background and without a
+    /// question. The app calls it once at its start.
+    pub fn renew_sign_in(&self) -> Result<()> {
+        if self.auth.has_a_player() {
+            self.auth.renew(self.net()?, self.tasks.runtime()?);
+        }
+        Ok(())
+    }
+
+    /// The player and the token for a game that is about to start, with a session that lasts for an
+    /// evening where that is possible.
+    #[allow(dead_code, reason = "stories E6-1 and E6-2 use it")]
+    pub(crate) async fn sign_in_for_a_game(&self) -> Result<auth::ForAGame> {
+        self.auth.for_a_game(self.net()?).await
+    }
+
     /// Opens that page once more while the launcher waits.
     pub fn open_sign_in_page(&self) -> Result<()> {
         self.auth.open_page_again()

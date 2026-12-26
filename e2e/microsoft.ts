@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
+import type { Page } from "playwright-core";
 import { afterEach } from "vitest";
 
 const cleanups: (() => void)[] = [];
@@ -85,6 +86,23 @@ export const restOfTheWay: Reply[] = [
   ],
   [200, skin(0x77)],
 ];
+
+/** What Microsoft says to the token that was kept, before the rest of the way. */
+export const renewed: Reply = [
+  200,
+  { access_token: "marked-access-2", refresh_token: "marked-refresh-2", expires_in: 3600 },
+];
+
+/** Signs the player in with a code, on the screen that is open. */
+export async function signInWithCode(page: Page, microsoft: { answers: Reply[] }) {
+  microsoft.answers.push(
+    [200, { device_code: "marked-device", user_code: "ABCD2345", verification_uri: "https://a.example", expires_in: 900 }],
+    [200, { access_token: "marked-access", refresh_token: "marked-refresh", expires_in: 3600 }],
+    ...restOfTheWay,
+  );
+  await page.getByRole("button", { name: "Use a code on another device" }).click();
+  await page.getByText("MC Launcher keeps you signed in").waitFor();
+}
 
 /** Where they are asked. */
 export const pathsOfTheRest = ["/xbox", "/xsts", "/minecraft", "/licence", "/profile", "/texture/1a4af718"];
