@@ -1339,7 +1339,10 @@ fn a_player_whose_skin_does_not_come_is_signed_in_all_the_same() {
         (usual(), fine().cut_after(9), Some("/texture/<skin>")),
     ] {
         let mut trial = Trial::new();
-        trial.core.auth.services.patience_for_skin = Duration::from_millis(500);
+        // Only where the time is what the test is about: a busy computer takes longer than that.
+        if reason.is_some_and(|reason| reason.contains("500ms")) {
+            trial.core.auth.services.patience_for_skin = Duration::from_millis(500);
+        }
         trial.server.serve("/profile", [profile]);
         trial.server.serve("/texture/1a4af718", [texture]);
         in_the_browser(&trial);

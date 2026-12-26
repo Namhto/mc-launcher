@@ -434,6 +434,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_player_who_sees_a_list_waits_less_than_one_without() {
+        const LONG: Duration = Duration::from_secs(10);
+        const SHORT: Duration = Duration::from_millis(200);
+        let slow = || Answer::status(200).after(LONG);
+
+        let mut trial = Trial::new();
+        trial.services.patience = LONG;
+        trial.services.patience_without_a_list = SHORT;
+        trial.mojang_says([slow()]);
+        let error = trial.list().await.unwrap_err();
+        assert!(error.detail.starts_with("no answer in 200ms"), "{error}");
+
+        let mut trial = Trial::new();
+        trial.mojang_says([manifest("26.3", &four()), slow()]);
+        trial.list().await.unwrap();
+        trial.services.patience = SHORT;
+        let problem = trial.list().await.unwrap().problem.unwrap();
+        assert!(
+            problem.detail.starts_with("no answer in 200ms"),
+            "{problem}"
+        );
+
+        let usual = Services::default();
+        assert!(usual.patience < usual.patience_without_a_list);
+    }
+
+    #[tokio::test]
     async fn without_an_answer_and_without_a_list_there_is_an_error() {
         let trial = Trial::new();
         trial.mojang_says([Answer::status(404)]);

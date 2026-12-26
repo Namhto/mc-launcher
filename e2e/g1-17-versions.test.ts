@@ -29,6 +29,10 @@ const versions = Array.from({ length: 100 }, (_, at) => {
   .flat()
   .concat(version("b1.7.3", "old_beta", Date.UTC(2011, 6, 7, 12)), version("a1.0.4", "old_alpha", Date.UTC(2010, 6, 8, 12)));
 const manifest: Reply = [200, { latest: { release: "1.100", snapshot: "1.100" }, versions }, { ETag: "0x8D" }];
+const newer: Reply = [
+  200,
+  { latest: { release: "1.101" }, versions: [version("1.101", "release", Date.UTC(2026, 11, 25, 12)), ...versions] },
+];
 
 const latest = (page: Page) => page.getByRole("radio", { name: "Latest release" });
 const another = (page: Page) => page.getByRole("radio", { name: "Another version" });
@@ -60,10 +64,14 @@ test.skipIf(!inject("testBuild"))("G1-17 The player picks a version, also withou
   expect(await rows(page).count()).toBe(1);
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
+  const place = () => rows(page).first().boundingBox();
+  const before = await place();
   await page.keyboard.press("Space");
   expect(await another(page).locator("xpath=ancestor::label").innerText()).toMatch(/^Another version\s+1\.42 · /);
   const ring = page.locator(".version", { has: page.locator(":focus-visible") });
   expect(await ring.evaluate((row) => getComputedStyle(row).outlineStyle)).toBe("solid");
+  // Nothing moves under the pointer.
+  expect(await place()).toEqual(before);
 
   // The whole list, in a window that is small.
   await page.getByRole("searchbox", { name: "Search" }).fill("");
@@ -86,6 +94,18 @@ test.skipIf(!inject("testBuild"))("G1-17 The player picks a version, also withou
   await latest(page).waitFor();
   expect(mojang.paths).toEqual(["/versions", "/versions"]);
   expect(mojang.headers.map((sent) => sent["if-none-match"])).toEqual([undefined, "0x8D"]);
+
+  // Mojang does not answer, and then it has a newer release. The latest one stays the choice.
+  await page.getByRole("main").getByRole("link", { name: "Instances" }).click();
+  mojang.answers.push([404, {}], newer);
+  await open(page);
+  await another(page).click();
+  await latest(page).click();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await page.getByText("The list of versions is up to date.").waitFor();
+  expect(await latest(page).isChecked()).toBe(true);
+  await page.getByText("1.101 · 25 Dec 2026").waitFor();
+  await page.getByText("Older releases, snapshots and old versions, with search.").waitFor();
   await first.finish();
 
   // Days later and without a network, the list is there and says how old it is.
@@ -98,6 +118,6 @@ test.skipIf(!inject("testBuild"))("G1-17 The player picks a version, also withou
   await second.page.getByText("This list was last updated on 20 Dec 2026.").waitFor();
   expect(await latest(second.page).isChecked()).toBe(true);
   await another(second.page).click();
-  expect(await rows(second.page).count()).toBe(100);
+  expect(await rows(second.page).count()).toBe(101);
   await second.finish();
 });

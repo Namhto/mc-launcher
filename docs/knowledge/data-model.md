@@ -57,7 +57,7 @@ The `store` module does this for every JSON file of the launcher.
 
 ## cache/versions.json
 
-Mojang's list of game versions as the launcher last got it (`crates/core/src/meta/versions.rs`): `etag`, `updated` (when Mojang last said that this is the list, in seconds since 1970), `latest` (the ID of the latest release) and `versions`, the newest first, each with `id`, `kind` (`release`, `snapshot` or `old`), `released` (seconds since 1970), and the `url` and `sha1` of its description. A damaged one is fetched again.
+Mojang's list of game versions as the launcher last got it (`crates/core/src/meta/versions.rs`): `etag`, `updated` (when Mojang last said that this is the list, in seconds since 1970), `latest` (the ID of the latest release) and `versions`, the newest first, each with `id`, `kind` (`release`, `snapshot` or `old`), `released` (seconds since 1970), and the `url` and `sha1` of its description. A damaged one is fetched again, and so is one from a newer launcher, because nothing in it is the player's.
 
 ## launcher.json
 

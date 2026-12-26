@@ -141,6 +141,25 @@ test("without a network the list from before says how old it is, until Mojang an
   expect(rows()[1]!.checked).toBe(true);
 });
 
+test("the latest release stays the choice when a newer list names another one", async () => {
+  const newer = version("26.5", "release", "2027-01-10");
+  answers = [{ ...list, problem: offline }, { ...list, latest: "26.5", versions: [newer, ...versions] }];
+  render(<NewInstance />);
+  await latest();
+  fireEvent.click(another());
+  fireEvent.click(rows()[1]!);
+  fireEvent.click(await latest());
+
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByText("The list of versions is up to date.");
+
+  expect((await latest()).checked).toBe(true);
+  expect((await latest()).parentElement!.parentElement!.textContent).toBe("Latest release 26.5 · 10 Jan 2027");
+  expect(another().parentElement!.parentElement!.textContent).toMatch(/^Another version Older releases/);
+  fireEvent.click(another());
+  expect(ids()[rows().findIndex((row) => row.checked)]).toBe("26.5");
+});
+
 test("without any list the screen says why, and asks again", async () => {
   let answer: (list: GameVersions) => void;
   answers = [offline, new Promise((done) => (answer = done))];

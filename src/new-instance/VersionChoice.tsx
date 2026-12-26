@@ -8,9 +8,9 @@ import { fits } from "./search";
 
 interface Props {
   versions: GameVersions;
-  /** The ID of the version that is chosen. */
-  value: string;
-  onChange: (id: string) => void;
+  /** The ID of the version that the player chose, or nothing for the latest release, whichever that is. */
+  value: string | undefined;
+  onChange: (id: string | undefined) => void;
 }
 
 /** The version and the day it came out. */
@@ -24,10 +24,10 @@ function About({ version }: { version: GameVersion }) {
 
 /** The game version of an instance: the latest release, unless the player asks for another one. */
 export function VersionChoice({ versions, value, onChange }: Props) {
-  const [another, setAnother] = useState(value !== versions.latest);
+  const [another, setAnother] = useState(value !== undefined);
   const find = (id: string) => versions.versions.find((version) => version.id === id);
   const latest = find(versions.latest);
-  const chosen = value === versions.latest ? undefined : find(value);
+  const chosen = value === undefined ? undefined : find(value);
 
   return (
     <fieldset className="versions">
@@ -41,7 +41,7 @@ export function VersionChoice({ versions, value, onChange }: Props) {
               checked={!another}
               onChange={() => {
                 setAnother(false);
-                onChange(versions.latest);
+                onChange(undefined);
               }}
             />
             {say("versions.latest")}
@@ -58,7 +58,7 @@ export function VersionChoice({ versions, value, onChange }: Props) {
           </span>
         </label>
       </div>
-      {another && <VersionList versions={versions.versions} value={value} onChange={onChange} />}
+      {another && <VersionList versions={versions.versions} value={value ?? versions.latest} onChange={onChange} />}
     </fieldset>
   );
 }

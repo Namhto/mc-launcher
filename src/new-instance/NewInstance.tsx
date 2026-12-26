@@ -19,6 +19,7 @@ function news({ versions, problem, asking, askedAgain }: ReturnType<typeof useVe
 export function NewInstance() {
   const list = useVersions();
   const { versions, problem, asking, askAgain } = list;
+  /** Nothing means the latest release, also when a newer list names another one. */
   const [version, setVersion] = useState<string>();
   const line = useRef<HTMLParagraphElement>(null);
 
@@ -42,7 +43,7 @@ export function NewInstance() {
           </Button>
         )}
       </div>
-      {versions && <VersionChoice versions={versions} value={version ?? versions.latest} onChange={setVersion} />}
+      {versions && <VersionChoice versions={versions} value={version} onChange={setVersion} />}
     </>
   );
 }

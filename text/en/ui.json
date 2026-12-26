@@ -67,7 +67,7 @@
   "screen.later": "This screen comes with a later version of MC Launcher.",
 
   "new-instance.title": "New instance",
-  "new-instance.line": "The game version is filled in already. Creating the instance comes with a later version of MC Launcher.",
+  "new-instance.line": "Choose a game version. Creating the instance comes with a later version of MC Launcher.",
 
   "versions.title": "Game version",
   "versions.latest": "Latest release",
@@ -101,9 +101,9 @@
 
   "settings.general": "General",
   "settings.game-starts": "When a game starts",
-  "settings.game-starts.keep-open": "Keep the launcher open",
-  "settings.game-starts.minimise": "Minimise the launcher",
-  "settings.game-starts.close": "Close the launcher",
+  "settings.game-starts.keep-open": "Keep MC Launcher open",
+  "settings.game-starts.minimise": "Minimise MC Launcher",
+  "settings.game-starts.close": "Close MC Launcher",
   "settings.game-defaults": "Game defaults",
   "settings.game-defaults.later": "The memory for the game and its window size come with a later version of MC Launcher.",
   "settings.account": "Account",
@@ -127,7 +127,7 @@
   "tasks.running": "Running",
   "tasks.needs-you": "Needs you",
   "tasks.finished": "Finished",
-  "tasks.clear-line": "Finished tasks are cleared when the launcher closes.",
+  "tasks.clear-line": "Finished tasks are cleared when MC Launcher closes.",
   "tasks.clear": "Clear finished",
 
   "task.starting": "Starting",

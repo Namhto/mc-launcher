@@ -3,6 +3,8 @@
 //! It is asked once: the code of a sign-in works a single time, so a second try could only fail in a
 //! more confusing way. The player tries again. What is sent and what comes back can hold secrets, so
 //! neither is ever part of an error or of the log.
+//!
+//! A list that everybody may have (`list`) is the exception: it is asked for again when a try fails.
 
 use std::time::{Duration, SystemTime};
 

@@ -18,6 +18,11 @@
   font-size: var(--size-secondary);
 }
 
+/* It stays for the screen reader, and the button beside it begins where everything begins. */
+.versions-news p:empty {
+  position: absolute;
+}
+
 .versions {
   display: flex;
   flex-direction: column;
@@ -63,6 +68,11 @@
   gap: var(--space-4);
   min-height: 24px;
   font-weight: var(--weight-strong);
+}
+
+/* Two lines, so that what is below does not move when a short name takes the place of the hint. */
+.versions-way-line {
+  min-height: 2lh;
 }
 
 .versions-way-line,

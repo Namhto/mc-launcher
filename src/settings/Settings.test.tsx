@@ -75,9 +75,9 @@ test("the screen begins with General and Game defaults, and More options is clos
     "Game defaults",
   ]);
   expect([...choice.options].map((option) => option.text)).toEqual([
-    "Keep the launcher open",
-    "Minimise the launcher",
-    "Close the launcher",
+    "Keep MC Launcher open",
+    "Minimise MC Launcher",
+    "Close MC Launcher",
   ]);
   expect(choice.value).toBe("keepOpen");
   expect(container.querySelector("details")!.open).toBe(false);
