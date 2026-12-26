@@ -172,6 +172,16 @@ export type LogLine = {
 	text: string,
 };
 
+/**  The player as the screens show them. */
+export type Player = {
+	name: string,
+	/**
+	 *  The front of the head: 8 rows of 8 colours, such as `#c99a72`, from the top left. Nothing when
+	 *  the launcher could not get the skin.
+	 */
+	face?: string[] | null,
+};
+
 /**  One setting and its new value. The name of each kind is the name of its field in [`Settings`]. */
 export type SettingChange = { type: "whenGameStarts"; data: WhenGameStarts };
 
@@ -200,13 +210,15 @@ export type SignIn =
 { type: "withCode"; code: string; address: string } | 
 /**  Microsoft knows the player, and Xbox Live is asked. */
 { type: "askingXbox" } | 
-/**  Xbox Live knows the player, and Minecraft's services are asked. */
+/**  Xbox Live knows the player, and Minecraft's services are asked for the token and the licence. */
 { type: "askingMinecraft" } | 
-/**  The launcher has what starts the game. */
-{ type: "signedIn" };
+/**  The account owns the game, and the launcher asks for the name and the skin. */
+{ type: "loadingProfile" } | 
+/**  The launcher has what starts the game. Nobody gets here without a licence and a profile. */
+{ type: "signedIn"; player: Player };
 
-/**  The steps of a sign-in as the screen lists them. The last one, profile and skin, comes with E3-4. */
-export type Step = "microsoft" | "xbox" | "licence";
+/**  The steps of a sign-in as the screen lists them. */
+export type Step = "microsoft" | "xbox" | "licence" | "profile";
 
 /**  One piece of long work, as the UI shows it. */
 export type Task = {

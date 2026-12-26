@@ -62,6 +62,20 @@ test.skipIf(!inject("testBuild"))("G1-13 A sign-in that fails says at which step
   await page.getByText("Step 3 of 4 did not work: Minecraft licence").waitFor();
   expect(await steps.nth(2).isVisible()).toBe(true);
 
+  // An account without the game, and one that has no player name yet.
+  microsoft.answers.push(...microsoftIsDone, ...restOfTheWay.slice(0, 3), [200, { items: [], keyId: "1" }]);
+  await useCode.click();
+  await alert.getByText("This Microsoft account does not own Minecraft: Java Edition").waitFor();
+  await page.getByText("Step 3 of 4 did not work: Minecraft licence").waitFor();
+  microsoft.answers.push(...microsoftIsDone, ...restOfTheWay.slice(0, 4), [404, { error: "NOT_FOUND" }]);
+  await useCode.click();
+  await alert.getByText("Create it on minecraft.net").waitFor();
+  await page.getByText("Step 4 of 4 did not work: Profile and skin").waitFor();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  // Neither is signed in.
+  await page.getByRole("link", { name: "Not now" }).click();
+  await page.getByRole("link", { name: "Account Not signed in" }).waitFor();
+
   // Nothing of it is in a file of the launcher, although the log says what went wrong.
   const texts = await Promise.all((await files(app.dataFolder)).map((file) => readFile(file, "utf8").catch(() => "")));
   expect(texts.join("\n")).toContain("2148916238");

@@ -2,24 +2,29 @@ import { readdir } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 import { afterEach } from "vitest";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => cleanups.splice(0).forEach((clean) => clean()));
 
+/** A status with an object to send as JSON, or with a picture. */
+export type Reply = [number, object];
+
 /** Stands in for Microsoft: gives the answers in their order, and keeps what was sent and where to. */
 export async function standIn() {
   const forms: URLSearchParams[] = [];
   const paths: string[] = [];
-  const answers: [number, object][] = [];
+  const answers: Reply[] = [];
   const server = createServer((request, response) => {
     let body = "";
     request.on("data", (part) => (body += String(part)));
     request.on("end", () => {
       forms.push(new URLSearchParams(body));
-      paths.push(request.url!);
+      paths.push(request.url!.split("?")[0]!);
       const [status, answer] = answers.shift() ?? [404, {}];
-      response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(answer));
+      if (Buffer.isBuffer(answer)) response.writeHead(status, { "Content-Type": "image/png" }).end(answer);
+      else response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(answer));
     });
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
@@ -28,7 +33,27 @@ export async function standIn() {
   return { address: `http://127.0.0.1:${port}`, forms, paths, answers };
 }
 
-const pass = (token: string): [number, object] => [
+/** The picture of a skin that has one grey all over. */
+function skin(grey: number) {
+  const chunk = (name: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(name), data]);
+    const [length, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+    length.writeUInt32BE(data.length);
+    sum.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, sum]);
+  };
+  const head = Buffer.from([0, 0, 0, 64, 0, 0, 0, 64, 8, 0, 0, 0, 0]);
+  // Each row has the number of its filter in front.
+  const rows = Buffer.concat(Array.from({ length: 64 }, () => Buffer.from([0, ...Array<number>(64).fill(grey)])));
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", head),
+    chunk("IDAT", deflateSync(rows)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+const pass = (token: string): Reply => [
   200,
   { NotAfter: "2027-01-01T00:00:00Z", Token: token, DisplayClaims: { xui: [{ uhs: "4711" }] } },
 ];
@@ -36,12 +61,29 @@ const pass = (token: string): [number, object] => [
 /** What Xbox Live says to Microsoft's token. */
 export const xboxLive = pass("marked-user");
 
-/** What the three questions after Microsoft get when all is well. */
-export const restOfTheWay: [number, object][] = [
+/** The ID of the player, which no screen of the sign-in shows. */
+export const PLAYER_ID = "986dec87b7ec47ff89ff033fdb95c4b5";
+
+/** What the questions after Microsoft get when all is well. */
+export const restOfTheWay: Reply[] = [
   xboxLive,
   pass("marked-xsts"),
   [200, { username: "x", access_token: "marked-minecraft", token_type: "Bearer", expires_in: 86400 }],
+  [200, { items: [{ name: "product_minecraft", signature: "marked" }, { name: "game_minecraft" }], keyId: "1" }],
+  [
+    200,
+    {
+      id: PLAYER_ID,
+      name: "PixelMarten",
+      skins: [{ id: "1", state: "ACTIVE", url: "http://textures.minecraft.net/texture/1a4af718", variant: "CLASSIC" }],
+      capes: [],
+    },
+  ],
+  [200, skin(0x77)],
 ];
+
+/** Where they are asked. */
+export const pathsOfTheRest = ["/xbox", "/xsts", "/minecraft", "/licence", "/profile", "/texture/1a4af718"];
 
 /** Every file in a folder, with its path. */
 export async function files(folder: string) {

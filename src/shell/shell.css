@@ -98,6 +98,10 @@
   color: var(--muted);
 }
 
+.sidebar-face svg {
+  border-radius: inherit;
+}
+
 .sidebar-account-words {
   display: flex;
   flex-direction: column;
@@ -105,6 +109,8 @@
 }
 
 .sidebar-account-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: var(--weight-strong);
 }
 

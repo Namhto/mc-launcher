@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
-import { files, restOfTheWay, standIn } from "./microsoft";
+import { files, pathsOfTheRest, PLAYER_ID, restOfTheWay, standIn } from "./microsoft";
 import { filledActions, TECHNICAL } from "./screen-rules";
 
 test.skipIf(!inject("testBuild"))("G1-11 The sign-in goes to the browser and back", async () => {
@@ -78,16 +78,23 @@ test.skipIf(!inject("testBuild"))("G1-11 The sign-in goes to the browser and bac
   const last = await pageOf(5);
   expect(await comeBack(last, { code: "marked-code" })).toContain("You can close this tab");
   await page.getByRole("heading", { level: 1, name: "Signed in" }).waitFor();
+  await page.getByText("Welcome, PixelMarten").waitFor();
   expect(await filledActions(page)).toEqual(["Go to your instances"]);
   expect(await alert.innerText()).toBe("");
-  expect(microsoft.paths.slice(before)).toEqual(["/token", "/xbox", "/xsts", "/minecraft"]);
+  expect(microsoft.paths.slice(before)).toEqual(["/token", ...pathsOfTheRest]);
   const sent = microsoft.forms[before]!;
   expect(sent.get("code")).toBe("marked-code");
   expect(createHash("sha256").update(sent.get("code_verifier")!).digest("base64url")).toBe(
     last.searchParams.get("code_challenge"),
   );
   await page.getByRole("button", { name: "Go to your instances" }).click();
-  await page.getByRole("link", { name: "Account Signed in" }).waitFor();
+  const account = page.getByRole("link", { name: "PixelMarten Microsoft account" });
+  await account.waitFor();
+  // The head of the skin, as the page draws it.
+  const pixels = account.locator("rect");
+  expect(await pixels.count()).toBe(64);
+  expect(await pixels.first().evaluate((pixel) => getComputedStyle(pixel).fill)).toBe("rgb(119, 119, 119)");
+  expect(await page.locator("body").innerText()).not.toContain(PLAYER_ID);
 
   // Nothing of it is in a file of the launcher.
   for (const file of await files(app.dataFolder)) {

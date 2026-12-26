@@ -37,8 +37,10 @@ function progress(signIn: SignIn | undefined): { title?: string; line?: string; 
       return { title: say("sign-in.finishing.title"), line: say("sign-in.asking-xbox") };
     case "askingMinecraft":
       return { title: say("sign-in.finishing.title"), line: say("sign-in.asking-minecraft") };
+    case "loadingProfile":
+      return { title: say("sign-in.finishing.title"), line: say("sign-in.loading-profile") };
     case "signedIn":
-      return { title: say("sign-in.signed-in.title"), line: say("sign-in.signed-in") };
+      return { title: say("sign-in.signed-in.title", { name: signIn.player.name }), line: say("sign-in.signed-in") };
     case "signedOut":
       // The player stopped it, so nothing is wrong.
       return signIn.problem?.code === "cancelled" ? { line: signIn.problem.message } : {};

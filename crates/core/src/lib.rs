@@ -13,6 +13,7 @@ pub mod event;
 mod filter;
 mod log;
 pub mod net;
+pub mod profile;
 pub mod settings;
 pub mod store;
 pub mod task;

@@ -1809,6 +1809,7 @@ dependencies = [
  "httpdate",
  "mc-launcher-test-server",
  "os_info",
+ "png",
  "regex",
  "reqwest",
  "serde",

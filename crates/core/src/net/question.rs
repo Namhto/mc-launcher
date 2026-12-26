@@ -7,11 +7,14 @@
 use std::time::{Duration, SystemTime};
 
 use reqwest::header::{ACCEPT, CONTENT_TYPE};
+use reqwest::{Client, RequestBuilder, Url};
 use tokio::time::timeout;
 
 use super::address::Address;
 use super::{Inner, address, chain, retry, words};
 use crate::error::{Error, ErrorCode, Result};
+
+const JSON: &str = "application/json";
 
 /// The longest answer that is read, in bytes. The answers of the sign-in are a few thousand.
 const LONGEST_ANSWER: usize = 256 * 1024;
@@ -51,21 +54,46 @@ impl Reply {
 
 /// Sends the fields as a web form does.
 pub(super) async fn form(net: &Inner, url: &str, fields: &[(&str, &str)]) -> Result<Reply> {
-    let form = encoded(fields).into_bytes();
-    send(net, url, "application/x-www-form-urlencoded", form).await
-}
-
-pub(super) async fn json(net: &Inner, url: &str, question: &serde_json::Value) -> Result<Reply> {
-    send(
-        net,
-        url,
-        "application/json",
-        question.to_string().into_bytes(),
-    )
+    let form = encoded(fields);
+    ask(net, url, |client, url| {
+        client
+            .post(url)
+            .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(ACCEPT, JSON)
+            .body(form)
+    })
     .await
 }
 
-async fn send(net: &Inner, url: &str, kind: &str, body: Vec<u8>) -> Result<Reply> {
+pub(super) async fn json(net: &Inner, url: &str, question: &serde_json::Value) -> Result<Reply> {
+    ask(net, url, |client, url| {
+        client
+            .post(url)
+            .header(CONTENT_TYPE, JSON)
+            .header(ACCEPT, JSON)
+            .body(question.to_string())
+    })
+    .await
+}
+
+/// Asks what a service knows about the player whom the token stands for.
+pub(super) async fn about_player(net: &Inner, url: &str, token: &str) -> Result<Reply> {
+    ask(net, url, |client, url| {
+        client.get(url).header(ACCEPT, JSON).bearer_auth(token)
+    })
+    .await
+}
+
+/// Asks for something small that everybody may have.
+pub(super) async fn small(net: &Inner, url: &str) -> Result<Reply> {
+    ask(net, url, |client, url| client.get(url)).await
+}
+
+async fn ask(
+    net: &Inner,
+    url: &str,
+    request: impl FnOnce(&Client, Url) -> RequestBuilder,
+) -> Result<Reply> {
     let address = Address::parse(url, net.settings.http_to_this_computer)?;
     let failed = |reason: String| {
         Error::new(
@@ -93,11 +121,7 @@ async fn send(net: &Inner, url: &str, kind: &str, body: Vec<u8>) -> Result<Reply
     } else {
         &net.web_direct
     };
-    let request = client
-        .post(address.url.clone())
-        .header(CONTENT_TYPE, kind)
-        .header(ACCEPT, "application/json")
-        .body(body);
+    let request = request(client, address.url.clone());
     let silence = net.settings.silence;
     let mut response = match timeout(silence, request.send()).await {
         Err(_) => return Err(failed(no_answer_in(silence))),
@@ -222,6 +246,51 @@ mod tests {
         assert_eq!(asked.header("content-type"), Some("application/json"));
         assert_eq!(asked.header("accept"), Some("application/json"));
         assert_eq!(asked.body, r#"{"a":["é"]}"#.as_bytes());
+    }
+
+    #[tokio::test]
+    async fn a_question_about_the_player_has_the_token_and_the_other_has_none() {
+        let server = Server::start();
+        server.serve("/profile", [Answer::status(404).body("{}")]);
+        server.serve("/skin", [Answer::status(200).body("x")]);
+        let net = net();
+
+        let profile = net
+            .get_about_player(&server.url("/profile"), "secret-token")
+            .await
+            .unwrap();
+        let skin = net.get_small(&server.url("/skin")).await.unwrap();
+
+        assert_eq!((profile.status, skin.status), (404, 200));
+        assert_eq!(skin.body, b"x");
+        let [profile, skin] = &server.requests()[..] else {
+            panic!("each is asked once")
+        };
+        assert_eq!((&*profile.method, &*skin.method), ("GET", "GET"));
+        assert_eq!(profile.header("authorization"), Some("Bearer secret-token"));
+        assert_eq!(profile.header("accept"), Some("application/json"));
+        assert_eq!(skin.header("authorization"), None);
+    }
+
+    #[tokio::test]
+    async fn a_token_is_sent_to_nobody_else_and_is_in_no_error() {
+        let server = Server::start();
+        server.serve("/profile", [Answer::redirect("/elsewhere")]);
+        let net = net();
+
+        let reply = net
+            .get_about_player(&server.url("/profile"), "secret-token")
+            .await
+            .unwrap();
+        assert_eq!(reply.status, 302);
+        assert_eq!(server.requests().len(), 1);
+
+        // No header can hold this one.
+        let address = server.url("/profile");
+        let Err(error) = net.get_about_player(&address, "secret\ntoken").await else {
+            panic!("it was sent")
+        };
+        assert!(!error.to_string().contains("secret"), "{error}");
     }
 
     #[tokio::test]

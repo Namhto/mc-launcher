@@ -1,5 +1,6 @@
-//! Microsoft sign-in, first part: the player signs in on Microsoft's own page in their browser, and the
-//! launcher gets the tokens that the next steps need (Xbox Live and Minecraft, story E3-3).
+//! The sign-in: the player signs in on Microsoft's own page in their browser, and the launcher gets the
+//! tokens that the next steps need: Xbox Live and Minecraft (`chain.rs`), then the licence, the name and
+//! the skin (`profile.rs`).
 //!
 //! It is the authorization code flow with PKCE for a public client. The launcher opens a port on this
 //! computer (`doorway.rs`), sends the browser to Microsoft, and waits there for the code. The code is
@@ -11,7 +12,7 @@
 mod chain;
 mod code;
 mod doorway;
-mod secret;
+pub(crate) mod secret;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -30,6 +31,7 @@ use crate::browser::Browser;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
 use crate::net::{Net, address};
+use crate::profile::{self, Player, Profile};
 use crate::text::{fill, say};
 use chain::Minecraft;
 use code::Standing;
@@ -87,6 +89,12 @@ pub struct Services {
     pub xsts: String,
     /// Where Minecraft's services take that one.
     pub minecraft: String,
+    /// Where Minecraft's services say what the account owns.
+    pub licence: String,
+    /// Where they say who the player is.
+    pub profile: String,
+    /// Where the pictures of the skins are, each under its own name.
+    pub textures: String,
     /// The shortest pause between two questions whether that code was used.
     pub least_pause: Duration,
     /// How much longer the pause gets each time Microsoft wants to be asked less often.
@@ -94,6 +102,8 @@ pub struct Services {
     /// How long the player has in the browser, in whole minutes for the text that says so. It is long
     /// enough to set a new password on the way.
     pub patience: Duration,
+    /// How long the sign-in waits for the picture of the skin, which it can do without.
+    pub patience_for_skin: Duration,
 }
 
 impl Default for Services {
@@ -107,9 +117,13 @@ impl Default for Services {
             xbox: "https://user.auth.xboxlive.com/user/authenticate".into(),
             xsts: "https://xsts.auth.xboxlive.com/xsts/authorize".into(),
             minecraft: "https://api.minecraftservices.com/authentication/login_with_xbox".into(),
+            licence: "https://api.minecraftservices.com/entitlements/license".into(),
+            profile: "https://api.minecraftservices.com/minecraft/profile".into(),
+            textures: "https://textures.minecraft.net/texture".into(),
             least_pause: Duration::from_secs(1),
             ask_less_by: Duration::from_secs(5),
             patience: Duration::from_secs(15 * 60),
+            patience_for_skin: Duration::from_secs(5),
         }
     }
 }
@@ -134,33 +148,37 @@ pub enum SignIn {
     WithCode { code: String, address: String },
     /// Microsoft knows the player, and Xbox Live is asked.
     AskingXbox,
-    /// Xbox Live knows the player, and Minecraft's services are asked.
+    /// Xbox Live knows the player, and Minecraft's services are asked for the token and the licence.
     AskingMinecraft,
-    /// The launcher has what starts the game.
-    SignedIn,
+    /// The account owns the game, and the launcher asks for the name and the skin.
+    LoadingProfile,
+    /// The launcher has what starts the game. Nobody gets here without a licence and a profile.
+    SignedIn { player: Player },
 }
 
 impl SignIn {
     /// The step that is going on.
     fn step(&self) -> Option<Step> {
         match self {
-            Self::SignedOut { .. } | Self::SignedIn => None,
+            Self::SignedOut { .. } | Self::SignedIn { .. } => None,
             Self::InBrowser | Self::Finishing | Self::GettingCode | Self::WithCode { .. } => {
                 Some(Step::Microsoft)
             }
             Self::AskingXbox => Some(Step::Xbox),
             Self::AskingMinecraft => Some(Step::Licence),
+            Self::LoadingProfile => Some(Step::Profile),
         }
     }
 }
 
-/// The steps of a sign-in as the screen lists them. The last one, profile and skin, comes with E3-4.
+/// The steps of a sign-in as the screen lists them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Step {
     Microsoft,
     Xbox,
     Licence,
+    Profile,
 }
 
 /// How the player signs in.
@@ -186,8 +204,11 @@ struct Session {
     /// Microsoft's, for a new session without the player.
     #[allow(dead_code, reason = "story E3-5 keeps it in the credential store")]
     refresh: Secret,
-    #[allow(dead_code, reason = "stories E3-4 and E6-1 use it")]
+    #[allow(dead_code, reason = "story E6-1 uses it")]
     minecraft: Minecraft,
+    /// The player's ID among it, which the screens do not show.
+    #[allow(dead_code, reason = "stories E3-5 and E6-1 use it")]
+    profile: Profile,
 }
 
 struct Now {
@@ -198,7 +219,7 @@ struct Now {
     stop: CancellationToken,
     /// The address of Microsoft's page for this sign-in, to open it again.
     page: Option<String>,
-    #[allow(dead_code, reason = "stories E3-4 to E3-6 go on with it")]
+    #[allow(dead_code, reason = "stories E3-5 and E3-6 go on with it")]
     session: Option<Session>,
 }
 
@@ -284,7 +305,10 @@ impl Auth {
     /// Gives up the sign-in that is going on.
     pub fn cancel(&self) {
         let mut now = lock(&self.now);
-        if matches!(now.state, SignIn::SignedOut { .. } | SignIn::SignedIn) {
+        if matches!(
+            now.state,
+            SignIn::SignedOut { .. } | SignIn::SignedIn { .. }
+        ) {
             return;
         }
         now.stop.cancel();
@@ -315,7 +339,7 @@ impl Outlet {
     }
 }
 
-/// One sign-in, up to the tokens.
+/// One sign-in, up to the player's name and skin.
 struct Attempt {
     services: Services,
     browser: Arc<Browser>,
@@ -326,7 +350,7 @@ struct Attempt {
 }
 
 impl Attempt {
-    async fn run(&self, way: Way) -> Result<Session> {
+    async fn run(&self, way: Way) -> Result<(Session, Player)> {
         let tokens = match way {
             Way::Browser => self.by_browser().await?,
             Way::Code => self.by_code().await?,
@@ -334,11 +358,56 @@ impl Attempt {
         self.goes_on("Microsoft", SignIn::AskingXbox);
         let pass = chain::xbox(&self.net, &self.services, &tokens.access).await?;
         self.goes_on("Xbox Live", SignIn::AskingMinecraft);
-        let minecraft = chain::minecraft(&self.net, &self.services, &pass).await?;
-        Ok(Session {
+        let minecraft = self.licensed(&pass).await?;
+        self.goes_on("Minecraft", SignIn::LoadingProfile);
+        let profile = profile::load(&self.net, &self.services.profile, &minecraft.token).await?;
+        let Services {
+            textures,
+            patience_for_skin,
+            ..
+        } = &self.services;
+        let face = profile::face(&self.net, textures, &profile, *patience_for_skin)
+            .await
+            .unwrap_or_else(|reason| {
+                // The game shows the skin all the same, so this is no reason to stop.
+                let text = format!("Sign-in: the skin is not shown: {reason}");
+                self.out.log(LogLevel::Warning, text);
+                None
+            });
+        let player = Player {
+            name: profile.name.clone(),
+            face,
+        };
+        let session = Session {
             refresh: tokens.refresh,
             minecraft,
-        })
+            profile,
+        };
+        Ok((session, player))
+    }
+
+    /// The token that starts the game, for an account that owns it.
+    async fn licensed(&self, pass: &chain::Pass) -> Result<Minecraft> {
+        let asked = async {
+            let minecraft = chain::minecraft(&self.net, &self.services, pass).await?;
+            let owned =
+                profile::owns_the_game(&self.net, &self.services.licence, &minecraft.token).await?;
+            Ok((minecraft, owned))
+        };
+        // The screen calls this step "Minecraft licence". Whoever owns the game is not to think that
+        // the launcher found otherwise, when it could not even ask.
+        let (minecraft, owned) = asked
+            .await
+            .map_err(|error: Error| error.with_state(say("sign-in.licence-not-checked")))?;
+        if owned {
+            Ok(minecraft)
+        } else {
+            Err(Error::new(
+                ErrorCode::SignIn,
+                say("sign-in.no-licence"),
+                "the account does not own the game",
+            ))
+        }
     }
 
     fn goes_on(&self, done: &str, next: SignIn) {
@@ -490,15 +559,15 @@ impl Attempt {
         }
     }
 
-    fn end(&self, ended: Result<Session>) {
+    fn end(&self, ended: Result<(Session, Player)>) {
         self.now_mine(|now| {
             now.page = None;
             match ended {
-                Ok(session) => {
+                Ok((session, player)) => {
                     now.session = Some(session);
                     self.out
-                        .log(LogLevel::Info, "Sign-in: Minecraft is done".into());
-                    self.out.show(now, SignIn::SignedIn);
+                        .log(LogLevel::Info, "Sign-in: the profile is done".into());
+                    self.out.show(now, SignIn::SignedIn { player });
                 }
                 Err(error) => {
                     let (level, failed) = match error.code {

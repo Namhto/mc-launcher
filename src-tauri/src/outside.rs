@@ -34,6 +34,9 @@ fn with_stand_ins(mut outside: Outside, given: impl Fn(&str) -> Option<String>) 
         outside.sign_in.xbox = format!("{server}/xbox");
         outside.sign_in.xsts = format!("{server}/xsts");
         outside.sign_in.minecraft = format!("{server}/minecraft");
+        outside.sign_in.licence = format!("{server}/licence");
+        outside.sign_in.profile = format!("{server}/profile");
+        outside.sign_in.textures = format!("{server}/texture");
     }
     if let Some(file) = given(BROWSER_VARIABLE) {
         outside.browser = Box::new(move |address| {
@@ -85,6 +88,9 @@ mod tests {
         assert_eq!(outside.sign_in.xbox, "http://127.0.0.1:5000/xbox");
         assert_eq!(outside.sign_in.xsts, "http://127.0.0.1:5000/xsts");
         assert_eq!(outside.sign_in.minecraft, "http://127.0.0.1:5000/minecraft");
+        assert_eq!(outside.sign_in.licence, "http://127.0.0.1:5000/licence");
+        assert_eq!(outside.sign_in.profile, "http://127.0.0.1:5000/profile");
+        assert_eq!(outside.sign_in.textures, "http://127.0.0.1:5000/texture");
         assert_eq!(
             std::fs::read_to_string(file).unwrap(),
             "http://127.0.0.1:5000/a\nhttp://127.0.0.1:5000/b\n"
