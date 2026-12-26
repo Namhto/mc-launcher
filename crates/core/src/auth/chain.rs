@@ -10,9 +10,9 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::Services;
-use super::secret::Secret;
 use crate::error::{Error, ErrorCode, Result};
 use crate::net::{Net, Reply};
+use crate::secret::Secret;
 use crate::text::{Text, say};
 
 /// What Xbox Live gives: a token, and the short name of the player that goes with it.
