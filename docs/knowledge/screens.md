@@ -44,7 +44,7 @@ The key is the artboard name: the mockup of `Main` is at `<canvas link>#artboard
 
 | Screen | Key | What it shows | Stories | Mockup |
 |---|---|---|---|---|
-| Sign in | `SignIn` | Browser sign-in with one line of progress. The four steps and the code fallback sit one step deeper. Its note "If a step fails, you see which one and what to do next" is left out, because the steps open by themselves then (user decision, 26 Dec 2026). | E3-1 E3-2 E3-3 E3-4 E3-5 E3-6 | [open](https://claude.ai/artifact/W3kZBFa1xtfV9jHRxhYFLJ#artboard-SignIn) |
+| Sign in | `SignIn` | Browser sign-in with one line of progress. The four steps and the code fallback sit one step deeper. No note says that a failed step is shown, because the steps open by themselves then (user decision, 26 Dec 2026). | E3-1 E3-2 E3-3 E3-4 E3-5 E3-6 | [open](https://claude.ai/artifact/W3kZBFa1xtfV9jHRxhYFLJ#artboard-SignIn) |
 | Instances on first start | `FirstStart` | Right after sign-in: the latest release with one Play button, and where to go next. | E6-9 | [open](https://claude.ai/artifact/W3kZBFa1xtfV9jHRxhYFLJ#artboard-FirstStart) |
 | Instances | `Main` | All instances as cards with version, loader, counts and state. | E5-3 | [open](https://claude.ai/artifact/W3kZBFa1xtfV9jHRxhYFLJ#artboard-Main) |
 | New instance | `NewInstance` | Three choices, already filled in. The rest sits under More options. | E4-1 E5-2 E7-2 E9-7 E14-2 | [open](https://claude.ai/artifact/W3kZBFa1xtfV9jHRxhYFLJ#artboard-NewInstance) |

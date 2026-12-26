@@ -46,7 +46,7 @@ These show the intended design. The instances, versions and numbers on them are 
 
 ## Sign-in, game files and privacy
 
-This is how the launcher is designed to work with Microsoft's and Mojang's services. So far the sign-in goes as far as the token for Minecraft; the licence and the profile come next.
+This is how the launcher is designed to work with Microsoft's and Mojang's services. The sign-in, the licence check and the profile are built; installing and starting the game are not.
 
 - **Players sign in with their own Microsoft account, on Microsoft's own page in their browser.** The launcher uses the authorization code flow with PKCE as a public client. It never sees the password, and there is no client secret. Signing in with a code on another device is the fallback.
 - **It asks for as little as possible:** the `XboxLive.signin` scope, and `offline_access` so that a player stays signed in.
@@ -62,22 +62,27 @@ The full rules are in [Security and compliance](docs/knowledge/architecture.md#s
 
 ![The parts of the launcher: a window that sends commands to a core library and gets events back, the modules of the core with the milestone each arrives in, and below them the internet services, the credential store, the data folder and the running game](docs/images/architecture.svg)
 
-The window talks only to the core. The core is the only part that reaches the internet, the credential store and the disk. A running game reads the shared files and writes only into the folder of its own instance, which is what keeps instances independent. M0 to M5 say in which milestone a part arrives; those of M0 are built.
+The window talks only to the core. The core is the only part that reaches the internet, the credential store and the disk. A running game reads the shared files and writes only into the folder of its own instance, which is what keeps instances independent. M0 to M5 say in which milestone a part arrives; those of M0 are built, and some of M1.
 
 The app is made with [Tauri 2](https://tauri.app), the core in Rust, the window in React and TypeScript. [Architecture](docs/knowledge/architecture.md) describes every part and the reasons for the choices.
 
 ## Where the project stands
 
-The design is finished and written down, and the first milestone is done. You cannot play with it yet: apart from a button in Settings that copies what a problem report needs, the screens are empty. What works is underneath:
+The design is finished and written down, and the first milestone is done. You cannot play with it yet, and most screens are still empty. This works:
 
 - a window with a sidebar and a screen for each part, which can be used with the keyboard alone
 - downloads that are checked by size and hash, go on where they were cut off, and try again by themselves
 - long work as tasks, with progress, cancel and retry
 - files that are never left half written, in a data folder of its own
-- the sign-in, on Microsoft's page in the browser or with a code on another device, up to the token for Minecraft
+- the sign-in, on Microsoft's page in the browser or with a code on another device, with the licence check, the player's name and the face of their skin
+- a player who stays signed in, with the sign-in kept in the credential store of Windows and the session renewed at each start
+- the list of every version of the game, with search and filters, which is kept for when there is no network
+- the first settings, and a button that copies what a problem report needs
 - a launcher log behind a filter that takes out passwords, tokens and the name of the user
 
-Next come the licence, the profile and playing vanilla Minecraft.
+The sign-in is tested against a stand-in for the services. With a real account it stops at the Minecraft step until Mojang has approved the launcher: the request is sent, and the answer is still to come.
+
+Next come installing and starting vanilla Minecraft.
 
 | Milestone | What it brings |
 |---|---|
