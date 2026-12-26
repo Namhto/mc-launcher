@@ -12,6 +12,7 @@ pub mod credentials;
 pub mod error;
 pub mod event;
 mod filter;
+mod install;
 mod log;
 pub mod meta;
 pub mod net;
@@ -23,6 +24,7 @@ pub mod task;
 pub mod text;
 mod throttle;
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -35,14 +37,15 @@ use credentials::{CredentialStore, InMemory};
 use error::{Error, ErrorCode, Result};
 use event::{Event, LogLevel, LogLine};
 use filter::Filter;
+use install::Installer;
 use log::LogFile;
 use meta::description::kept::{self, Sources};
-use meta::{Described, GameVersions, versions};
+use meta::{Described, GameVersions, Resolved, versions};
 use net::Net;
 use settings::{CurrentSettings, SettingChange, SettingsFile};
 use store::DataFolder;
 use task::{Task, TaskState, Tasks};
-use text::{Text, say};
+use text::{Text, fill, say};
 use throttle::{Pass, Throttle};
 
 /// What the launcher says about itself.
@@ -389,6 +392,35 @@ impl Core {
             out: &self.out,
         };
         kept::describe(id, &from).await
+    }
+
+    /// Fetches the files of a version into the shared store, as a task, and gives the number of the task.
+    /// A file that is there and is the right one is not fetched again. `name` is what the player knows it
+    /// by, the name of the instance: the ID of a mod loader's version is no word for a player.
+    pub fn install_version(&self, id: &str, name: &str) -> Result<u32> {
+        let installer = Arc::new(Installer {
+            services: self.meta.clone(),
+            net: self.net()?.clone(),
+            root: self.data.root().to_owned(),
+            out: Arc::clone(&self.out),
+        });
+        let id = id.to_owned();
+        let title = fill("install.title", &[("name", name)]);
+        self.tasks.start(title, move |step| {
+            let (installer, id) = (Arc::clone(&installer), id.clone());
+            async move { installer.install(&id, &step).await }
+        })
+    }
+
+    /// Makes a folder for one launch of an installed version, with the native code that has to be
+    /// unpacked for it. Whoever launches the game removes the folder when the game has ended. It runs
+    /// inside a tokio runtime.
+    pub async fn unpack_natives(&self, resolved: &Resolved) -> Result<PathBuf> {
+        let resolved = resolved.clone();
+        store::on_the_disk(self.data.root(), move |root| {
+            install::unpack(&resolved, root)
+        })
+        .await
     }
 
     /// Prepares the result of a command for whoever called it. The answer leaves out the detail of an

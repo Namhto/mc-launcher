@@ -16,7 +16,7 @@ use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::net::{Fetched, Net};
-use crate::store::{self, Document};
+use crate::store::{self, Document, on_the_disk};
 use crate::text::say;
 
 /// Where the list is kept, inside the data folder.
@@ -219,18 +219,6 @@ impl List {
         let (kept, problem) = asked(services, net, &self.file, before, out).await?;
         self.kept = Some(kept);
         Ok(problem)
-    }
-}
-
-/// Work with a file blocks, so it runs where that holds up nobody.
-pub(super) async fn on_the_disk<T: Send + 'static>(
-    file: &Path,
-    work: impl FnOnce(&Path) -> Result<T> + Send + 'static,
-) -> Result<T> {
-    let file = file.to_owned();
-    match tokio::task::spawn_blocking(move || work(&file)).await {
-        Ok(done) => done,
-        Err(ended) => std::panic::resume_unwind(ended.into_panic()),
     }
 }
 

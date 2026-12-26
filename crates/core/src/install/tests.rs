@@ -1,0 +1,587 @@
+//! Installs against a server on this computer that stands in for Mojang.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::sync::Mutex;
+use std::sync::mpsc::{self, Receiver};
+use std::time::Duration;
+
+use mc_launcher_test_server::{Answer, Server};
+use serde_json::{Value, json};
+use sha1::{Digest, Sha1};
+use tempfile::TempDir;
+
+use super::*;
+use crate::error::Error;
+use crate::event::{Event, LogLine};
+use crate::meta::description;
+use crate::store::DataFolder;
+use crate::task::{Task, TaskState};
+use crate::{Core, Outside};
+
+/// Far longer than anything here takes, and short enough for a test that hangs to fail.
+const TOO_LONG: Duration = Duration::from_secs(30);
+
+/// What the player calls the instance.
+const NAME: &str = "Snapshot testing";
+
+const CLIENT: &[u8] = b"the game itself";
+const ASM: &[u8] = b"a library";
+const BRIGADIER: &[u8] = b"another library";
+const LWJGL: &[u8] = b"an archive with native code";
+
+const ASM_PATH: &str = "org/ow2/asm/asm/9.6/asm-9.6.jar";
+const BRIGADIER_PATH: &str = "com/mojang/brigadier/1.1.8/brigadier-1.1.8.jar";
+const LWJGL_PATH: &str = "org/lwjgl/lwjgl/3.2.2/lwjgl-3.2.2-natives.jar";
+
+/// Where the server has the file that belongs at a path of the libraries.
+fn at(path: &str) -> String {
+    format!("/libraries/{path}")
+}
+
+fn sha1_of(content: &[u8]) -> String {
+    let digits = Sha1::digest(content);
+    digits.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+struct Bench {
+    server: Server,
+    folder: TempDir,
+    core: Core,
+    tasks: Mutex<Receiver<Task>>,
+    logged: Mutex<Receiver<LogLine>>,
+}
+
+impl Bench {
+    fn new() -> Self {
+        let server = Server::start();
+        let folder = tempfile::tempdir().unwrap();
+        let mut outside = Outside::default();
+        outside.net.first_pause = Duration::from_millis(1);
+        outside.net.tries = 2;
+        outside.net.http_to_this_computer = true;
+        outside.meta.versions = server.url("/versions");
+        outside.meta.hosts.push("127.0.0.1".to_owned());
+        let (told, tasks) = mpsc::channel();
+        let (said, logged) = mpsc::channel();
+        let data = DataFolder::open(folder.path().join("data")).unwrap();
+        let core = Core::with_outside(data, outside, move |event| {
+            let _ = match event {
+                Event::Task(task) => told.send(task).is_ok(),
+                Event::Log(line) => said.send(line).is_ok(),
+                _ => true,
+            };
+        });
+        Self {
+            server,
+            folder,
+            core,
+            tasks: Mutex::new(tasks),
+            logged: Mutex::new(logged),
+        }
+    }
+
+    /// A file as a description names it.
+    fn file(&self, at: &str, content: &[u8]) -> Value {
+        json!({ "url": self.server.url(at), "sha1": sha1_of(content), "size": content.len() })
+    }
+
+    fn library(&self, path: &str, content: &[u8]) -> Value {
+        let mut file = self.file(&at(path), content);
+        file["path"] = json!(path);
+        file
+    }
+
+    /// A small version of the game: two libraries, one that only another system needs, and native code.
+    fn game(&self, id: &str) -> Value {
+        let other = if cfg!(windows) { "linux" } else { "windows" };
+        json!({
+            "id": id,
+            "type": "release",
+            "mainClass": "net.minecraft.client.main.Main",
+            "assetIndex": { "id": "5", "sha1": "ef481936bccc3dc35f79e95357c2e5d8ea968935",
+                "size": 2, "totalSize": 3, "url": "https://piston-meta.mojang.com/5.json" },
+            "downloads": { "client": self.file("/client.jar", CLIENT) },
+            "libraries": [
+                { "name": "org.ow2.asm:asm:9.6",
+                    "downloads": { "artifact": self.library(ASM_PATH, ASM) } },
+                { "name": "com.mojang:brigadier:1.1.8",
+                    "downloads": { "artifact": self.library(BRIGADIER_PATH, BRIGADIER) } },
+                { "name": "org.example:elsewhere:1",
+                    "rules": [{ "action": "allow", "os": { "name": other } }],
+                    "downloads": { "artifact": self.library("org/example/elsewhere.jar", b"no") } },
+                { "name": "org.lwjgl:lwjgl:3.2.2",
+                    "natives": { "windows": "natives", "linux": "natives", "osx": "natives" },
+                    "downloads": { "classifiers": { "natives": self.library(LWJGL_PATH, LWJGL) } } },
+            ],
+            "minecraftArguments": "--username ${auth_player_name}",
+        })
+    }
+
+    /// The server lists these versions and has their descriptions.
+    fn mojang_describes(&self, versions: &[Value]) {
+        let listed: Vec<Value> = versions
+            .iter()
+            .map(|version| {
+                let (id, content) = (version["id"].as_str().unwrap(), version.to_string());
+                let path = format!("/v/{id}.json");
+                let answer = Answer::status(200).body(content.as_bytes());
+                self.server.serve(&path, [answer]);
+                json!({ "id": id, "type": "release", "url": self.server.url(&path),
+                    "sha1": sha1_of(content.as_bytes()),
+                    "releaseTime": "2023-06-12T13:25:51+00:00" })
+            })
+            .collect();
+        let latest = &listed[0]["id"];
+        let list = json!({ "latest": { "release": latest }, "versions": listed });
+        let list = Answer::status(200).body(list.to_string());
+        self.server.serve("/versions", [list]);
+    }
+
+    fn mojang_has_the_files(&self) {
+        self.server.serve("/client.jar", [Answer::file(CLIENT)]);
+        for (path, content) in [
+            (ASM_PATH, ASM),
+            (BRIGADIER_PATH, BRIGADIER),
+            (LWJGL_PATH, LWJGL),
+        ] {
+            self.server.serve(&at(path), [Answer::file(content)]);
+        }
+    }
+
+    /// Mojang has one version with all its files.
+    fn with_a_version() -> Self {
+        let bench = Self::new();
+        bench.mojang_describes(&[bench.game("1.18.2")]);
+        bench.mojang_has_the_files();
+        bench
+    }
+
+    fn until(&self, what: &str, is_true: impl Fn(&Task) -> bool) -> Task {
+        let tasks = self.tasks.lock().unwrap();
+        loop {
+            match tasks.recv_timeout(TOO_LONG) {
+                Ok(task) if is_true(&task) => return task,
+                Ok(_) => {}
+                Err(_) => panic!("waited too long for: {what}"),
+            }
+        }
+    }
+
+    fn ended(&self, id: u32) -> Task {
+        self.until("the end of the task", |task| {
+            task.id == id && task.ended.is_some()
+        })
+    }
+
+    fn install(&self, id: &str) -> Task {
+        let id = self.core.install_version(id, NAME).unwrap();
+        self.ended(id)
+    }
+
+    fn in_the_store(&self, path: &str) -> PathBuf {
+        self.folder.path().join("data/shared").join(path)
+    }
+
+    /// Every file of the store with its content, but for the descriptions.
+    fn store(&self) -> BTreeMap<String, Vec<u8>> {
+        let shared = self.in_the_store("");
+        let mut files = files_below(&shared);
+        files.retain(|name, _| !name.ends_with(".json"));
+        files
+    }
+
+    /// How often the server was asked for something that is no list and no description.
+    fn files_asked_for(&self) -> Vec<String> {
+        let requests = self.server.requests().into_iter();
+        let mut paths: Vec<String> = requests
+            .map(|request| request.path)
+            .filter(|path| !path.starts_with("/v"))
+            .collect();
+        paths.sort();
+        paths
+    }
+
+    fn log(&self) -> Vec<String> {
+        let logged = self.logged.lock().unwrap();
+        logged.try_iter().map(|line| line.text).collect()
+    }
+}
+
+pub(super) fn files_below(folder: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    let mut folders = vec![folder.to_owned()];
+    while let Some(next) = folders.pop() {
+        for entry in fs::read_dir(next).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                let name = path.strip_prefix(folder).unwrap().to_string_lossy();
+                found.insert(name.replace('\\', "/"), fs::read(&path).unwrap());
+            }
+        }
+    }
+    found
+}
+
+fn whole_store(client: &str) -> BTreeMap<String, Vec<u8>> {
+    let library = |path: &str| format!("libraries/{path}");
+    BTreeMap::from([
+        (client.to_owned(), CLIENT.to_owned()),
+        (library(ASM_PATH), ASM.to_owned()),
+        (library(BRIGADIER_PATH), BRIGADIER.to_owned()),
+        (library(LWJGL_PATH), LWJGL.to_owned()),
+    ])
+}
+
+fn failure(task: &Task) -> &Error {
+    match &task.state {
+        TaskState::Failed(error) => error,
+        other => panic!("it should have failed: {other:?}"),
+    }
+}
+
+#[test]
+fn a_version_is_fetched_into_the_store_as_a_task() {
+    let bench = Bench::with_a_version();
+
+    let ended = bench.install("1.18.2");
+
+    assert_eq!(ended.state, TaskState::Finished);
+    assert_eq!(ended.title, "Snapshot testing: getting the game");
+    assert_eq!(ended.stage, "Downloaded and checked");
+    let bytes = (CLIENT.len() + ASM.len() + BRIGADIER.len() + LWJGL.len()) as u64;
+    assert_eq!(
+        (ended.done_bytes, ended.total_bytes),
+        (Some(bytes), Some(bytes))
+    );
+    // The library of the other system is not among them.
+    assert_eq!(bench.store(), whole_store("versions/1.18.2/1.18.2.jar"));
+}
+
+#[test]
+fn the_task_says_what_it_is_doing() {
+    let bench = Bench::with_a_version();
+    let list = Answer::status(503).after(Duration::from_millis(100));
+    bench
+        .server
+        .serve("/client.jar", [list, Answer::file(CLIENT)]);
+
+    let id = bench.core.install_version("1.18.2", NAME).unwrap();
+
+    bench.until("the first stage", |task| {
+        task.stage == "Looking up what this version needs"
+    });
+    bench.until("the second stage", |task| {
+        task.stage == "Checking the files that are there"
+    });
+    bench.until("the third stage", |task| {
+        task.stage == "Downloading the game"
+    });
+    assert_eq!(bench.ended(id).state, TaskState::Finished);
+}
+
+#[test]
+fn a_second_install_downloads_nothing() {
+    let bench = Bench::with_a_version();
+    bench.install("1.18.2");
+    let asked = bench.server.requests().len();
+
+    let again = bench.install("1.18.2");
+
+    assert_eq!(again.state, TaskState::Finished);
+    assert_eq!(again.stage, "Every file was there already");
+    assert_eq!((again.done_bytes, again.total_bytes), (None, None));
+    assert_eq!(bench.server.requests().len(), asked);
+}
+
+#[test]
+fn only_a_file_that_is_missing_or_changed_is_fetched_again() {
+    let bench = Bench::with_a_version();
+    bench.install("1.18.2");
+    let before = bench.files_asked_for().len();
+    fs::remove_file(bench.in_the_store("versions/1.18.2/1.18.2.jar")).unwrap();
+    // As long as the right one, so that only the hash tells.
+    let changed = bench.in_the_store("libraries").join(ASM_PATH);
+    fs::write(&changed, b"A library").unwrap();
+
+    let again = bench.install("1.18.2");
+
+    assert_eq!(again.stage, "Downloaded and checked");
+    let bytes = (CLIENT.len() + ASM.len()) as u64;
+    assert_eq!(again.total_bytes, Some(bytes));
+    assert_eq!(bench.files_asked_for().len(), before + 2);
+    assert_eq!(bench.store(), whole_store("versions/1.18.2/1.18.2.jar"));
+}
+
+#[test]
+fn versions_share_the_files_they_both_need() {
+    let bench = Bench::new();
+    bench.mojang_describes(&[bench.game("1.18.2"), bench.game("1.18.1")]);
+    bench.mojang_has_the_files();
+    bench.install("1.18.2");
+
+    let other = bench.install("1.18.1");
+
+    // Each has a game of its own, and the libraries are there.
+    assert_eq!(other.total_bytes, Some(CLIENT.len() as u64));
+    assert!(bench.in_the_store("versions/1.18.1/1.18.1.jar").is_file());
+    assert_eq!(bench.server.requests_for(&at(ASM_PATH)).len(), 1);
+}
+
+#[test]
+fn two_installs_at_the_same_time_fetch_each_file_once() {
+    let bench = Bench::with_a_version();
+    // Slow enough for the second to find no file in its place.
+    let slow = Answer::file(CLIENT).after(Duration::from_millis(300));
+    bench.server.serve("/client.jar", [slow]);
+
+    let first = bench.core.install_version("1.18.2", NAME).unwrap();
+    let second = bench.core.install_version("1.18.2", NAME).unwrap();
+    let mut ended = Vec::new();
+    while ended.len() < 2 {
+        ended.push(bench.until("both ends", |task| task.ended.is_some()));
+    }
+
+    assert!(
+        ended.iter().all(|task| task.state == TaskState::Finished),
+        "{ended:?}"
+    );
+    let mut ids: Vec<u32> = ended.iter().map(|task| task.id).collect();
+    ids.sort();
+    assert_eq!(ids, [first, second]);
+    assert_eq!(bench.files_asked_for().len(), 4);
+}
+
+#[test]
+fn the_profile_of_a_mod_loader_uses_the_game_of_the_version_it_builds_on() {
+    let bench = Bench::with_a_version();
+    let id = "fabric-loader-0.20.1-1.18.2";
+    let mut library = bench.file(&at("loader.jar"), b"the loader");
+    library["name"] = json!("net.fabricmc:fabric-loader:0.20.1");
+    library["url"] = json!(bench.server.url("/maven/"));
+    let loader = "net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.jar";
+    bench
+        .server
+        .serve(&format!("/maven/{loader}"), [Answer::file(b"the loader")]);
+    let profile = json!({ "id": id, "inheritsFrom": "1.18.2", "libraries": [library] });
+    let folder = bench.in_the_store("versions").join(id);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join(format!("{id}.json")), profile.to_string()).unwrap();
+
+    let ended = bench.install(id);
+
+    assert_eq!(ended.state, TaskState::Finished);
+    let mut expected = whole_store("versions/1.18.2/1.18.2.jar");
+    expected.insert(format!("libraries/{loader}"), b"the loader".to_vec());
+    assert_eq!(bench.store(), expected);
+}
+
+#[test]
+fn after_a_failure_what_arrived_is_kept_and_a_retry_fetches_the_rest() {
+    let bench = Bench::with_a_version();
+    let gone = Answer::status(404).after(Duration::from_millis(200));
+    bench
+        .server
+        .serve("/client.jar", [gone, Answer::file(CLIENT)]);
+
+    let failed = bench.install("1.18.2");
+
+    let error = failure(&failed);
+    assert_eq!(error.code, ErrorCode::Unavailable);
+    assert_eq!(
+        error.message,
+        "A file that MC Launcher needs is not available from the download server. \
+         The files that arrived are kept."
+    );
+    assert_eq!(bench.store().len(), 3);
+
+    bench.core.tasks().retry(failed.id).unwrap();
+    let again = bench.ended(failed.id);
+
+    assert_eq!(again.state, TaskState::Finished);
+    assert_eq!(bench.server.requests_for(&at(ASM_PATH)).len(), 1);
+    assert_eq!(bench.store(), whole_store("versions/1.18.2/1.18.2.jar"));
+}
+
+#[test]
+fn a_file_that_is_not_the_described_one_is_not_kept() {
+    let bench = Bench::with_a_version();
+    let wrong = Answer::file(b"A library").after(Duration::from_millis(200));
+    bench.server.serve(&at(ASM_PATH), [wrong]);
+
+    let failed = bench.install("1.18.2");
+
+    assert_eq!(failure(&failed).code, ErrorCode::WrongContent);
+    assert!(!bench.store().contains_key(&format!("libraries/{ASM_PATH}")));
+}
+
+#[test]
+fn cancel_ends_the_install_and_leaves_no_unfinished_file() {
+    let bench = Bench::with_a_version();
+    let stalls = Answer::file(CLIENT).stall_after(5);
+    bench.server.serve("/client.jar", [stalls]);
+    let rest = (5 + ASM.len() + BRIGADIER.len() + LWJGL.len()) as u64;
+
+    let id = bench.core.install_version("1.18.2", NAME).unwrap();
+    bench.until("all but a part of the game is there", |task| {
+        task.done_bytes == Some(rest)
+    });
+    bench.core.tasks().cancel(id);
+
+    assert_eq!(bench.ended(id).state, TaskState::Cancelled);
+    assert_eq!(bench.store().len(), 3);
+    let unfinished = bench.folder.path().join("data/cache/downloads");
+    assert_eq!(files_below(&unfinished), BTreeMap::new());
+}
+
+#[test]
+fn cancel_does_not_wait_for_mojangs_list() {
+    let bench = Bench::new();
+    let silent = Answer::status(200).body("{}").after(TOO_LONG);
+    bench.server.serve("/versions", [silent]);
+
+    let id = bench.core.install_version("1.18.2", NAME).unwrap();
+    while bench.server.requests_for("/versions").is_empty() {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    bench.core.tasks().cancel(id);
+
+    let task = {
+        let tasks = bench.tasks.lock().unwrap();
+        loop {
+            let task = tasks.recv_timeout(Duration::from_secs(5));
+            let task = task.expect("it ends long before the server answers");
+            if task.ended.is_some() {
+                break task;
+            }
+        }
+    };
+    assert_eq!(task.state, TaskState::Cancelled);
+}
+
+#[test]
+fn a_version_that_nobody_knows_is_refused() {
+    let bench = Bench::with_a_version();
+
+    let failed = bench.install("1.99");
+
+    let error = failure(&failed);
+    assert_eq!(error.code, ErrorCode::InvalidInput);
+    assert_eq!(
+        error.message,
+        "MC Launcher does not know this game version. Choose another one."
+    );
+    assert_eq!(bench.files_asked_for(), [] as [&str; 0]);
+}
+
+/// What the files of a description come to, or the detail of the error.
+fn planned(description: &Value) -> std::result::Result<Vec<Download>, String> {
+    let hosts = ["127.0.0.1".to_owned(), "libraries.minecraft.net".to_owned()];
+    let mut description = description.clone();
+    // Not one of the servers above, and not of interest here.
+    description["assetIndex"]["url"] = json!("https://libraries.minecraft.net/5.json");
+    let (description, _) = description::read(description.to_string().as_bytes(), &hosts).unwrap();
+    let resolved = description.resolve(&Computer::this(), &[]).unwrap();
+    files_of(&resolved, Path::new("data")).map_err(|error| {
+        assert_eq!(error.code, ErrorCode::WrongContent);
+        error.detail
+    })
+}
+
+#[test]
+fn a_file_that_is_named_twice_is_fetched_once() {
+    let bench = Bench::new();
+    let mut game = bench.game("1.18.2");
+    let once = planned(&game).unwrap().len();
+    let asm = game["libraries"][0].clone();
+    game["libraries"].as_array_mut().unwrap().push(asm);
+
+    assert_eq!(once, 4);
+    assert_eq!(planned(&game).unwrap().len(), once);
+}
+
+#[test]
+fn two_different_files_for_one_place_are_refused() {
+    let bench = Bench::new();
+    for path in [ASM_PATH.to_owned(), ASM_PATH.to_uppercase()] {
+        let mut game = bench.game("1.18.2");
+        let other = json!({ "name": "org.example:other:1",
+            "downloads": { "artifact": bench.library(&path, b"something else") } });
+        game["libraries"].as_array_mut().unwrap().push(other);
+
+        let refused = planned(&game).unwrap_err();
+
+        assert!(
+            refused.contains("two different files belong at"),
+            "{refused}"
+        );
+    }
+}
+
+#[test]
+fn a_file_without_a_hash_or_a_size_is_not_fetched() {
+    let bench = Bench::new();
+    let named = json!({ "name": "net.fabricmc:intermediary:1.18.2" });
+    let with_a_hash = json!({ "name": "net.fabricmc:intermediary:1.18.2", "sha1": sha1_of(ASM) });
+    let with_a_size = json!({ "name": "net.fabricmc:intermediary:1.18.2", "size": 9 });
+    for library in [named, with_a_hash, with_a_size] {
+        let mut game = bench.game("1.18.2");
+        game["libraries"].as_array_mut().unwrap().push(library);
+
+        let refused = planned(&game).unwrap_err();
+
+        assert_eq!(
+            refused,
+            "the description of 1.18.2: no size or no SHA-1 for https://libraries.minecraft.net/\
+             net/fabricmc/intermediary/1.18.2/intermediary-1.18.2.jar"
+        );
+    }
+}
+
+#[test]
+fn checking_the_files_ends_when_the_task_is_stopped() {
+    let bench = Bench::new();
+    let files = planned(&bench.game("1.18.2")).unwrap();
+    let stop = CancellationToken::new();
+    stop.cancel();
+
+    let stopped = missing(files, &stop).unwrap_err();
+
+    assert_eq!(stopped.code, ErrorCode::Cancelled);
+}
+
+#[test]
+fn a_file_that_cannot_be_read_ends_the_check() {
+    let folder = tempfile::tempdir().unwrap();
+    // A folder where the file should be: no file, and nothing that could be replaced by one.
+    let target = folder.path().join("asm.jar");
+    fs::create_dir(&target).unwrap();
+    let file = Download {
+        url: "https://libraries.minecraft.net/asm.jar".to_owned(),
+        target,
+        expected: Expected::sha1(9, &sha1_of(ASM)).unwrap(),
+    };
+
+    let error = missing(vec![file], &CancellationToken::new()).unwrap_err();
+
+    assert_eq!(error.code, ErrorCode::Storage);
+    assert_eq!(error.message, "MC Launcher cannot read the file asm.jar.");
+}
+
+#[test]
+fn a_failed_install_is_in_the_log_with_its_reason() {
+    let bench = Bench::with_a_version();
+    bench.server.serve("/client.jar", [Answer::status(404)]);
+
+    bench.install("1.18.2");
+
+    let log = bench.log();
+    assert!(
+        log.iter().any(|line| line
+            .starts_with("Task \"Snapshot testing: getting the game\": Unavailable: ")
+            && line.contains("/client.jar: status 404")),
+        "{log:#?}"
+    );
+}

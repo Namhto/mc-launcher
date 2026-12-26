@@ -42,11 +42,11 @@ A switch exists in test builds only. A scenario that needs one runs against the 
 | Needs the stand-ins for Microsoft, Mojang and the browser (`MC_LAUNCHER_TEST_SERVICES`, `MC_LAUNCHER_TEST_BROWSER`) | G1-11, G1-12, G1-13, G1-14, G1-15, G1-16, G1-17 |
 | Needs the demo launch (E6-5), because it starts the game without an account | G1-3, G1-5, G1-6, G2-1, G2-6, G3-6, G4-6, G4-7, G4-8, G5-2 |
 | Needs a way past the sign-in screen or to the local test server, to be settled by its story | G1-9, G2-5, G4-3, G5-4, G5-5, G6-2 |
-| Drives the command-line binary, which is not part of the installed app | every scenario of the kind Core, and G1-2, G2-2, G2-3 |
-| Is a test of the core itself, with no executable | G1-8 |
+| Drives the command-line binary, which is not part of the installed app | every scenario of the kind Core, and G2-2, G2-3 |
+| Is a test of the core itself, with no executable | G1-2, G1-8 |
 | Done by hand on the milestone build | every scenario of the kind User |
 
-State of a scenario: **planned** (written here, not automated), **automated**, or **manual**.
+State of a scenario: **planned** (written here, not automated), **in part** (automated as far as its text says), **automated**, or **manual**.
 
 ## M0 Foundations
 

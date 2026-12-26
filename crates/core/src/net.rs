@@ -177,9 +177,9 @@ impl Net {
         })
     }
 
-    /// Fetches one file. It is in its place only when its size and its hashes are the expected
-    /// ones. After `cancel` nothing of it is left; after an error the part that came stays in the
-    /// folder for unfinished files, and the next call goes on from it.
+    /// Fetches one file, unless it is in its place already. It gets there only when its size and its
+    /// hashes are the expected ones. After `cancel` nothing of it is left; after an error the part that
+    /// came stays in the folder for unfinished files, and the next call goes on from it.
     pub async fn download(
         &self,
         file: &Download,
@@ -294,13 +294,18 @@ impl From<Stopped> for Error {
     fn from(stopped: Stopped) -> Self {
         match stopped {
             Stopped::Failed(error) => error,
-            Stopped::Cancelled | Stopped::Halted => Error::new(
-                ErrorCode::Cancelled,
-                say("download.cancelled"),
-                "cancelled by whoever asked for it",
-            ),
+            Stopped::Cancelled | Stopped::Halted => cancelled(),
         }
     }
+}
+
+/// How work ends that was asked to stop.
+pub(crate) fn cancelled() -> Error {
+    Error::new(
+        ErrorCode::Cancelled,
+        say("download.cancelled"),
+        "cancelled by whoever asked for it",
+    )
 }
 
 #[cfg(test)]

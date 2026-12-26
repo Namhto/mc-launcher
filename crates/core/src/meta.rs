@@ -6,7 +6,8 @@ pub mod versions;
 use std::time::Duration;
 
 pub use description::kept::Described;
-pub use description::{Arch, Computer, Description, Feature, Os, Resolved};
+pub(crate) use description::unreadable;
+pub use description::{Arch, Computer, Description, Feature, Native, Os, Remote, Resolved};
 pub use versions::{GameVersion, GameVersions, Kind};
 
 /// Where Mojang is asked, and how long the player waits for the answer.

@@ -12,13 +12,13 @@ use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::meta::Services;
-use crate::meta::versions::{self, List, Listed, Published, on_the_disk};
+use crate::meta::versions::{self, List, Listed, Published};
 use crate::net::Net;
-use crate::store;
+use crate::store::{self, on_the_disk};
 use crate::text::say;
 
 /// Where the descriptions are, inside the data folder.
-const FOLDER: &str = "shared/versions";
+pub(crate) const FOLDER: &str = "shared/versions";
 
 /// The largest file that is read as a description. Mojang's have about 50 kB.
 const LARGEST: u64 = 8 * 1024 * 1024;
