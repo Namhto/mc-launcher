@@ -71,7 +71,8 @@ async fn send(net: &Inner, url: &str, kind: &str, body: Vec<u8>) -> Result<Reply
         Error::new(
             ErrorCode::Network,
             words::no_answer(address.service),
-            format!("{}: {reason}", address.shown()),
+            // The address comes last: the log would take a word after `/token:` for a secret.
+            format!("{reason}: {}", address.shown()),
         )
     };
     let host = net.host(&address.key);
@@ -82,7 +83,6 @@ async fn send(net: &Inner, url: &str, kind: &str, body: Vec<u8>) -> Result<Reply
         return Err(Error::new(
             ErrorCode::Network,
             words::busy_perhaps_for(Some(quiet), address.service),
-            // The address comes last: the log would take a word after `/token:` for a secret.
             format!("not asked for {quiet:?} more: {}", address.shown()),
         ));
     }
@@ -371,6 +371,7 @@ mod tests {
 
             assert_eq!(error.code, ErrorCode::Network);
             assert!(error.detail.contains(reason), "{error}");
+            assert!(error.detail.ends_with("/token"), "{error}");
             assert!(!error.to_string().contains("secret"), "{error}");
         }
         // Each question was asked once.
