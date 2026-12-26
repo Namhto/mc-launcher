@@ -17,6 +17,7 @@ use tokio::time::timeout;
 
 use crate::auth::secret::Secret;
 use crate::error::{Error, ErrorCode, Result};
+use crate::log::is_unseen;
 use crate::net::{Net, Reply, address};
 use crate::text::{Text, say};
 
@@ -95,7 +96,10 @@ pub(crate) async fn load(net: &Net, address: &str, token: &Secret) -> Result<Pro
         return Err(problem("an ID that is none"));
     }
     // Old names can have other signs in them than new ones may have.
-    if !(1..=40).contains(&answer.name.chars().count()) || answer.name.contains(char::is_control) {
+    if !(1..=40).contains(&answer.name.chars().count())
+        || answer.name.contains(is_unseen)
+        || answer.name.trim().is_empty()
+    {
         return Err(problem("a name that is none"));
     }
     let skin = answer

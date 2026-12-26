@@ -1306,6 +1306,26 @@ fn an_old_name_with_other_signs_is_a_name() {
 }
 
 #[test]
+fn a_name_or_an_id_that_is_none_ends_the_sign_in() {
+    let long = "é".repeat(41);
+    let short = &PLAYER_ID[1..];
+    for (id, name) in [
+        (PLAYER_ID, long.as_str()),
+        // Nothing to see, and a name that turns the direction of what is written.
+        (PLAYER_ID, "  "),
+        (PLAYER_ID, "\u{200b}"),
+        (PLAYER_ID, "\u{202e}neT"),
+        (short, "PixelMarten"),
+    ] {
+        let answer = format!(r#"{{"id":"{id}","name":"{name}"}}"#);
+        let (problem, failed) = fails("/profile", Answer::status(200).body(answer));
+
+        assert_eq!(problem.code, ErrorCode::SignIn, "{id} {name:?}");
+        assert_eq!(failed, Some(Step::Profile), "{id} {name:?}");
+    }
+}
+
+#[test]
 fn a_mistake_in_the_launcher_ends_the_sign_in_and_the_next_one_works() {
     let mut trial = Trial::new();
     trial.gives_tokens();
@@ -1321,6 +1341,9 @@ fn a_mistake_in_the_launcher_ends_the_sign_in_and_the_next_one_works() {
         problem.message,
         "Something went wrong inside MC Launcher. Try again."
     );
+    // The words of the panic can hold a piece of a token, so they are nowhere.
+    assert_eq!(problem.detail, "the sign-in panicked");
+    assert!(!trial.log.iter().any(|line| line.contains("SendError")));
     trial.gives_a_code(900, [Answer::status(200).body(GIVEN)]);
     trial.core.start_sign_in_with_code().unwrap();
     assert_eq!(trial.signs_in().name, "PixelMarten");
