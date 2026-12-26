@@ -382,6 +382,16 @@ mod tests {
     }
 
     #[test]
+    fn a_library_that_mojang_lists_goes_where_its_path_says_and_not_its_name() {
+        let library = understood(json!({ "name": "a:b:1",
+            "downloads": { "artifact": listed("other/place/c.jar") } }));
+
+        let file = for_the_class_path(&library, &windows()).unwrap();
+
+        assert_eq!(file.path, "other/place/c.jar");
+    }
+
+    #[test]
     fn a_library_with_rules_is_for_the_computers_they_allow() {
         let path = "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-windows.jar";
         let library = understood(json!({ "name": "org.lwjgl:lwjgl:3.3.3:natives-windows",
@@ -554,6 +564,12 @@ mod tests {
             native.file.url,
             format!("https://libraries.minecraft.net/{}", native.path)
         );
+
+        // The native code is named by the system, also for a library whose own name has a classifier.
+        let library = understood(json!({ "name": "a:b:1:all",
+            "natives": { "windows": "natives-windows" } }));
+        let native = self::native(&library, &windows()).unwrap();
+        assert_eq!(native.path, "a/b/1/b-1-natives-windows.jar");
     }
 
     #[test]
@@ -632,6 +648,8 @@ mod tests {
             "C:b:1:d:e",
             "a:nul:1",
             "a b:c:1",
+            "a:b c:1",
+            "a:b:1 2",
         ] {
             let (library, _) = library(json!({ "name": name }));
             assert_eq!(
@@ -694,6 +712,10 @@ mod tests {
             (
                 json!({ "name": "a:b:1", "natives": { "windows": "../${arch}" } }),
                 "libraries[0].natives.windows: \"../${arch}\" is no name of native code",
+            ),
+            (
+                json!({ "name": "a:b:1", "natives": { "windows": "natives windows" } }),
+                "libraries[0].natives.windows: \"natives windows\" is no name of native code",
             ),
             (
                 json!({ "name": "a:b:1", "downloads": { "artifact": { "path": "a/b/1/b-1.jar",

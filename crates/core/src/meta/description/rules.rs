@@ -584,6 +584,7 @@ mod tests {
                 "rules[0].features.is_hardcore: \"is_hardcore\"",
             ),
             (json!({ "action": "prefer" }), "rules[0].action: \"prefer\""),
+            (json!({ "action": "deny" }), "rules[0].action: \"deny\""),
         ] {
             let (rules, notes) = rules(json!([rule]));
             assert_eq!(notes, [note]);
@@ -595,6 +596,21 @@ mod tests {
                 assert!(!allow(&rules, &computer, &[]), "{note}");
             }
         }
+    }
+
+    #[test]
+    fn a_range_of_which_neither_end_is_understood_holds_nowhere() {
+        let (rules, notes) = rules(json!([{ "action": "allow",
+            "os": { "versionRange": { "min": "ten", "max": "eleven" } } }]));
+
+        assert_eq!(
+            notes,
+            [
+                "rules[0].os.versionRange.max: \"eleven\"",
+                "rules[0].os.versionRange.min: \"ten\""
+            ]
+        );
+        assert!(!allow(&rules, &windows(), &[]));
     }
 
     #[test]
@@ -718,6 +734,27 @@ mod tests {
             super::read(file.list("rules").unwrap(), &reading).unwrap_err(),
             "rules[16].os.version: one pattern more than the 16 that a file may have"
         );
+
+        // One that this launcher does not read was tried as well, so it counts like the others.
+        let unreadable: Vec<_> = (0..17).map(|at| with(format!("(?={at})"))).collect();
+        let reading = Reading::new(&[]);
+        let mut file = Fields::of(json!({ "rules": unreadable }), "", &reading).unwrap();
+        assert_eq!(
+            super::read(file.list("rules").unwrap(), &reading).unwrap_err(),
+            "rules[16].os.version: one pattern more than the 16 that a file may have"
+        );
+    }
+
+    /// Two descriptions are compared with their rules, and a pattern has no comparison of its own.
+    #[test]
+    fn two_rules_are_the_same_when_their_patterns_have_the_same_text() {
+        let with = |pattern: &str| {
+            let rule = json!([{ "action": "allow", "os": { "version": pattern } }]);
+            rules(rule).0
+        };
+
+        assert_eq!(with(r"^10\."), with(r"^10\."));
+        assert_ne!(with(r"^10\."), with(r"^10\.5\.\d$"));
     }
 
     #[test]

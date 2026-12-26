@@ -870,7 +870,7 @@ fn a_library_on_top_that_its_rules_leave_out_replaces_nothing_from_below() {
 fn a_description_with_options_of_the_game_alone_leaves_those_of_java_to_the_launcher() {
     let alone = with(game("1.20.1"), "arguments", json!({ "game": ["--demo"] }));
     let on_top = json!({ "id": "loader-1.20.1", "inheritsFrom": "1.20.1",
-        "arguments": { "game": ["--loader"] } });
+        "arguments": { "game": ["--loader", "--more"] } });
 
     let resolved = made_up(&alone).resolve(&windows(), &[]).unwrap();
     let both = made_up(&on_top).over(made_up(&game("1.20.1")));
@@ -888,7 +888,10 @@ fn a_description_with_options_of_the_game_alone_leaves_those_of_java_to_the_laun
             .contains(&"-Djava.library.path=${natives_directory}".to_owned())
     );
     assert_eq!(both.jvm, ["-cp", "${classpath}"]);
-    assert_eq!(both.game, ["--username", "${auth_player_name}", "--loader"]);
+    assert_eq!(
+        both.game,
+        ["--username", "${auth_player_name}", "--loader", "--more"]
+    );
 
     // Null is as good as missing, and nothing of it is left over.
     let null = with(
@@ -899,6 +902,47 @@ fn a_description_with_options_of_the_game_alone_leaves_those_of_java_to_the_laun
     let (null, notes) = read(null.to_string().as_bytes(), &hosts()).unwrap();
     assert_eq!(notes, Notes::default());
     assert_eq!(null.resolve(&windows(), &[]).unwrap().jvm, resolved.jvm);
+
+    // An empty list is one that names no options, and not a list that is missing.
+    let empty = with(
+        game("1.20.1"),
+        "arguments",
+        json!({ "game": ["--demo"], "jvm": [] }),
+    );
+    let empty = made_up(&empty).resolve(&windows(), &[]).unwrap();
+    assert_eq!(empty.jvm, [""; 0]);
+}
+
+#[test]
+fn two_descriptions_that_lie_over_one_another_still_need_the_one_they_build_on() {
+    let top = json!({ "id": "top", "inheritsFrom": "middle",
+        "arguments": { "game": ["--top"] } });
+    let middle = json!({ "id": "middle", "inheritsFrom": "1.20.1",
+        "minecraftArguments": "--middle" });
+
+    let both = made_up(&top).over(made_up(&middle));
+
+    let error = both.resolve(&windows(), &[]).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Internal);
+    assert_eq!(
+        error.detail,
+        "the description of top was not laid over 1.20.1"
+    );
+    // The one line in the middle stands for all options, also with those of the top behind it.
+    let all = both.over(made_up(&game("1.20.1")));
+    let all = all.resolve(&windows(), &[]).unwrap();
+    assert_eq!(all.game, ["--middle", "--top"]);
+
+    // A list in the middle does not, and the options of the bottom come first.
+    let middle = json!({ "id": "middle", "inheritsFrom": "1.20.1",
+        "arguments": { "game": ["--middle"] } });
+    let both = made_up(&top).over(made_up(&middle));
+    let all = both.over(made_up(&game("1.20.1")));
+    let all = all.resolve(&windows(), &[]).unwrap();
+    assert_eq!(
+        all.game,
+        ["--username", "${auth_player_name}", "--middle", "--top"]
+    );
 }
 
 #[test]
@@ -1174,6 +1218,10 @@ fn a_file_that_cannot_be_right_is_refused_with_the_place_of_the_fault() {
         (
             nested("assetIndex", "sha1", json!("ef48")),
             "assetIndex.sha1 is no SHA-1 of 40 hexadecimal digits",
+        ),
+        (
+            nested("assetIndex", "sha1", Value::Null),
+            "assetIndex.sha1 is missing",
         ),
         (
             client(

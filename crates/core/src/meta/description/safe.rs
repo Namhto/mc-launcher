@@ -102,6 +102,7 @@ mod tests {
             "nul",
             "NUL.json",
             "con",
+            "prn.log",
             "Com1",
             "com0",
             "LPT0",
@@ -121,7 +122,7 @@ mod tests {
             assert!(!is_name(text), "{text:?}");
         }
         // Only the device itself is kept, not every name that begins like it.
-        for text in ["console", "com10", "compat", "nullable", "lpt"] {
+        for text in ["console", "com10", "come", "compat", "nullable", "lpt"] {
             assert!(is_name(text), "{text:?}");
         }
     }
@@ -142,6 +143,7 @@ mod tests {
             "C:/lwjgl.jar",
             "org/./lwjgl.jar",
             "org/nul/lwjgl.jar",
+            "org/lw jgl/lwjgl.jar",
         ] {
             assert!(!is_path(path), "{path:?}");
         }

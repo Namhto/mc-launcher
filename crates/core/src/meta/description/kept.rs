@@ -12,7 +12,7 @@ use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::meta::Services;
-use crate::meta::versions::{self, Listed, Published, on_the_disk};
+use crate::meta::versions::{self, List, Listed, Published, on_the_disk};
 use crate::net::Net;
 use crate::store;
 use crate::text::say;
@@ -52,6 +52,7 @@ pub(crate) struct Sources<'a> {
 /// The description of a version, laid over the ones it inherits from. Mojang is asked only for what
 /// the shared store does not have.
 pub(crate) async fn describe(id: &str, from: &Sources<'_>) -> Result<Described> {
+    let mut list = List::open(from.root.join(versions::FILE), from.out).await;
     let mut layers: Vec<Description> = Vec::new();
     let mut not_understood = Vec::new();
     let mut more_not_understood = 0;
@@ -62,7 +63,7 @@ pub(crate) async fn describe(id: &str, from: &Sources<'_>) -> Result<Described> 
             let fault = format!("it inherits from {layer:?}, which is one layer too many");
             return Err(unreadable(id, fault));
         }
-        let (description, notes) = one(&layer, from).await?;
+        let (description, notes) = one(&layer, &mut list, from).await?;
         more_not_understood += notes.more;
         let places = notes.places.into_iter();
         not_understood.extend(places.map(|place| format!("{layer}: {place}")));
@@ -93,7 +94,7 @@ pub(crate) async fn describe(id: &str, from: &Sources<'_>) -> Result<Described> 
 }
 
 /// One description as its file has it, and what of it was not understood.
-async fn one(id: &str, from: &Sources<'_>) -> Result<(Description, Notes)> {
+async fn one(id: &str, list: &mut List, from: &Sources<'_>) -> Result<(Description, Notes)> {
     if !safe::is_name(id) {
         return Err(unknown(id));
     }
@@ -124,7 +125,7 @@ async fn one(id: &str, from: &Sources<'_>) -> Result<(Description, Notes)> {
             Err(not_asked)
         }
     };
-    match (known(id, kept.is_some(), from).await, kept) {
+    match (known(id, kept.is_some(), list, from).await, kept) {
         (Known::At(published), kept) => {
             let Some(sha1) = safe::sha1(&published.sha1) else {
                 return Err(unreadable(id, "the list of versions has no SHA-1 for it"));
@@ -163,17 +164,17 @@ enum Known {
 /// What Mojang's list says about a version. The list in the cache answers when it can. Mojang is asked
 /// when there is none, because then nothing says which file is Mojang's, and when neither the list nor
 /// the store has the version, because the list can be older than the version.
-async fn known(id: &str, kept: bool, from: &Sources<'_>) -> Known {
-    let list = from.root.join(versions::FILE);
-    match versions::listed(&list, id, from.out).await {
+async fn known(id: &str, kept: bool, list: &mut List, from: &Sources<'_>) -> Known {
+    match list.about(id) {
         Listed::At(published) => return Known::At(published),
         Listed::NotNamed if kept => return Known::NotNamed(None),
         Listed::NotNamed | Listed::NoList => {}
     }
-    let asked = versions::asked_about(id, from.services, from.net, list, from.out);
-    match asked.await {
-        Ok((Some(published), _)) => Known::At(published),
-        Ok((None, not_asked)) => Known::NotNamed(not_asked),
+    match list.ask(from.services, from.net, from.out).await {
+        Ok(not_asked) => match list.about(id) {
+            Listed::At(published) => Known::At(published),
+            Listed::NotNamed | Listed::NoList => Known::NotNamed(not_asked),
+        },
         Err(error) => Known::NoList(error),
     }
 }
@@ -223,18 +224,16 @@ async fn fetch(
 fn kept(file: &Path) -> Result<Option<Vec<u8>>> {
     use std::io::ErrorKind::{NotADirectory, NotFound};
 
-    let unreadable = |error: std::io::Error| store::unreadable(file, error);
-    match std::fs::metadata(file) {
-        Ok(found) if found.len() > LARGEST => return Ok(None),
-        Ok(_) => {}
+    let bytes = std::fs::metadata(file).and_then(|found| {
+        if found.len() > LARGEST {
+            return Ok(None);
+        }
+        store::patiently(|| std::fs::read(file)).map(Some)
+    });
+    match bytes {
         // Also with a file where the folder of the version should be, on every system.
-        Err(error) if matches!(error.kind(), NotFound | NotADirectory) => return Ok(None),
-        Err(error) => return Err(unreadable(error)),
-    }
-    match store::patiently(|| std::fs::read(file)) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.kind() == NotFound => Ok(None),
-        Err(error) => Err(unreadable(error)),
+        Err(error) if matches!(error.kind(), NotFound | NotADirectory) => Ok(None),
+        bytes => bytes.map_err(|error| store::unreadable(file, error)),
     }
 }
 
@@ -519,6 +518,21 @@ mod tests {
         assert_eq!(too_large.detail, "there is no version \"loader\"");
     }
 
+    /// As a virus scanner does that looks at a new file.
+    #[tokio::test]
+    async fn a_file_in_the_store_that_is_open_elsewhere_for_a_moment_is_still_read() {
+        let trial = Trial::new();
+        trial.mojang_has("1.20.1", &game());
+        trial.describe("1.20.1").await.unwrap();
+        let holder = store::hold(&trial.file("1.20.1"));
+
+        let described = trial.describe("1.20.1").await.unwrap();
+
+        holder.join().unwrap();
+        assert_eq!(described.description.id(), "1.20.1");
+        assert_eq!(trial.asked_for("1.20.1"), 1);
+    }
+
     /// The list is gone or damaged, and so nothing says what Mojang published.
     #[tokio::test]
     async fn without_a_list_mojang_is_asked_before_a_file_in_the_store_is_believed() {
@@ -762,6 +776,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_list_that_does_not_have_the_version_is_not_sent_again_when_it_has_not_changed() {
+        let trial = Trial::new();
+        let listed = trial.listed("1.20.1", &trial.address("1.20.1"), &sha1_of(&game()));
+        let list = json!({ "latest": { "release": "1.20.1" }, "versions": [listed] });
+        let list = Answer::status(200)
+            .header("ETag", "0x8D")
+            .body(list.to_string());
+        trial.server.serve("/versions", [list, Answer::status(304)]);
+        trial.gets_the_list().await;
+
+        let error = trial.describe("1.20.2").await.unwrap_err();
+
+        assert_eq!(error.detail, "there is no version \"1.20.2\"");
+        let asked = trial.server.requests_for("/versions");
+        assert_eq!(asked[1].header("if-none-match"), Some("0x8D"));
+    }
+
+    #[tokio::test]
     async fn an_id_that_cannot_be_the_name_of_a_folder_is_not_looked_for() {
         let trial = Trial::new();
         let outside = trial.folder.path().join("shared/outside/outside.json");
@@ -817,6 +849,21 @@ mod tests {
             )
         );
         assert_eq!(trial.asked_for("1.20.1"), 0);
+    }
+
+    #[tokio::test]
+    async fn the_first_of_two_versions_with_the_same_id_counts() {
+        let trial = Trial::new();
+        let sha1 = sha1_of(&game());
+        trial.mojang_lists_as(&[
+            trial.listed("1.20.1", &trial.address("1.20.1"), &sha1),
+            trial.listed("1.20.1", "https://example.org/1.20.1.json", &sha1),
+        ]);
+        trial.mojang_sends("1.20.1", &game());
+
+        let described = trial.describe("1.20.1").await.unwrap();
+
+        assert_eq!(described.description.id(), "1.20.1");
     }
 
     #[tokio::test]
@@ -997,6 +1044,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_single_place_that_is_not_understood_goes_to_the_log_as_well() {
+        let trial = Trial::new();
+        trial.mojang_has("27.1", &small("27.1", json!({ "agents": [] })));
+
+        trial.describe("27.1").await.unwrap();
+
+        assert_eq!(
+            trial.logged(),
+            ["the description of 27.1: 1 places are not understood: 27.1: agents"]
+        );
+    }
+
+    #[tokio::test]
     async fn the_log_names_ten_places_at_most() {
         let trial = Trial::new();
         let mut more = json!({});
@@ -1087,12 +1147,57 @@ mod tests {
         assert_eq!(described.description.id(), "1.20.1");
         assert_eq!(trial.asked_for_the_list(), 1);
         let logged = trial.logged();
+        assert_eq!(logged.len(), 1, "{logged:?}");
         assert!(
-            logged
-                .iter()
-                .any(|line| line.starts_with("the list of versions: ")),
+            logged[0].starts_with("the list of versions: "),
             "{logged:?}"
         );
+    }
+
+    /// Each layer looks at the list, and without an answer of Mojang the damaged one stays.
+    #[tokio::test]
+    async fn a_list_that_cannot_be_read_is_in_the_log_once_for_all_layers() {
+        let trial = Trial::new();
+        trial.mojang_has("1.20.1", &game());
+        trial.store_has("1.20.1", &game());
+        trial.store_has(FABRIC, &recorded("fabric/profiles", FABRIC));
+        trial.server.serve("/versions", [Answer::status(404)]);
+        fs::write(trial.folder.path().join(versions::FILE), "{ damaged").unwrap();
+
+        let described = trial.describe(FABRIC).await.unwrap();
+
+        assert_eq!(described.description.id(), FABRIC);
+        let logged = trial.logged();
+        let starts = [
+            "the list of versions: ".to_owned(),
+            format!("the description of {FABRIC} is used as it is in the store: Unavailable: "),
+            "the description of 1.20.1 is used as it is in the store: Unavailable: ".to_owned(),
+        ];
+        assert_eq!(logged.len(), starts.len(), "{logged:?}");
+        for (line, start) in logged.iter().zip(&starts) {
+            assert!(line.starts_with(start), "{logged:?}");
+        }
+    }
+
+    /// The list that Mojang gave for one layer also answers for the next, when it cannot be kept.
+    #[tokio::test]
+    async fn a_list_that_cannot_be_kept_is_asked_for_once_for_all_layers() {
+        let trial = Trial::new();
+        trial.mojang_has("1.20.1", &game());
+        trial.store_has(FABRIC, &recorded("fabric/profiles", FABRIC));
+        // A folder where the list should be: nothing reads it, and nothing takes its place.
+        fs::create_dir(trial.folder.path().join(versions::FILE)).unwrap();
+
+        let described = trial.describe(FABRIC).await.unwrap();
+
+        assert_eq!(described.description.id(), FABRIC);
+        assert_eq!(
+            (trial.asked_for_the_list(), trial.asked_for("1.20.1")),
+            (1, 1)
+        );
+        // It cannot be read, and it cannot be written.
+        let logged = trial.logged();
+        assert_eq!(logged.len(), 2, "{logged:?}");
     }
 
     #[tokio::test]
