@@ -340,8 +340,7 @@ fn without_a_network_the_player_can_start_a_game_and_reads_that_nothing_was_rene
 
 #[test]
 fn a_service_that_says_no_for_now_leaves_the_player_signed_in() {
-    let child = Answer::status(401).body(r#"{"XErr":2148916238}"#);
-    let banned = Answer::status(401).body(r#"{"XErr":2148916227}"#);
+    let xbox = |reason: u64| Answer::status(401).body(format!(r#"{{"XErr":{reason}}}"#));
     let not_approved = Answer::status(403)
         .body(r#"{"errorMessage":"Invalid app registration, see https://aka.ms/AppRegInfo"}"#);
     let another = given(r#"{"id":"00000000000000000000000000000000","name":"Other"}"#);
@@ -353,8 +352,11 @@ fn a_service_that_says_no_for_now_leaves_the_player_signed_in() {
             given(r#"{"access_token":"a","refresh_token":""}"#),
             NOT_RENEWED,
         ),
-        ("/xsts", child, "belongs to a child"),
-        ("/xsts", banned, "enforcement.xbox.com"),
+        ("/xsts", xbox(2_148_916_227), "enforcement.xbox.com"),
+        ("/xsts", xbox(2_148_916_233), "no Xbox profile yet"),
+        ("/xsts", xbox(2_148_916_235), "country or region"),
+        ("/xsts", xbox(2_148_916_236), "is an adult"),
+        ("/xsts", xbox(2_148_916_238), "belongs to a child"),
         ("/profile", Answer::status(404), "no player profile yet"),
         ("/minecraft", not_approved, NOT_RENEWED),
         ("/minecraft", Answer::status(500), NOT_RENEWED),
@@ -384,6 +386,8 @@ fn a_service_that_says_no_for_now_leaves_the_player_signed_in() {
         assert!(told.contains(reads), "{path}: {told}");
         assert_eq!(told == NOT_RENEWED, !theirs, "{path}: {told}");
         assert!(told.ends_with(NOT_RENEWED), "{path}: {told}");
+        // Whoever is signed in would have to sign out for that, and could not play any more.
+        assert!(!told.contains("again"), "{path}: {told}");
         assert!(trial.kept_token(PLAYER_ID).is_some(), "{path}");
         assert_eq!(trial.starts_again().core.sign_in_state(), signed_in());
     }

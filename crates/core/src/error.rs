@@ -29,7 +29,8 @@ pub enum ErrorCode {
     /// The player is not signed in after a sign-in that began. Another one can work.
     SignIn,
     /// Something about the player's own account stands in the way, such as a missing Xbox profile. The
-    /// message says what the player can do about it, which is never done in the launcher.
+    /// message says what the player can do about it. It never tells them to sign in again: they read it
+    /// also when they are still signed in and only the renewal of the session did not come about.
     Account,
     /// The session of a player who is signed in was not renewed. Nobody has to do anything: the launcher
     /// tries again by itself.

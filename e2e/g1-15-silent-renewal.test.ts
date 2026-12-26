@@ -48,13 +48,14 @@ test.skipIf(!inject("testBuild"))("G1-15 The session is renewed without a questi
   await third.finish();
 
   // Something about the account that only the player can put right. Nothing tells them to sign out.
-  microsoft.answers.push(renewed, xboxLive, [401, { Identity: "0", XErr: 2148916227, Message: "marked" }]);
-  const banned = await startApp(inject("executable"), dataFolder, services);
-  await banned.page.getByRole("link", player).waitFor();
-  await banned.page.getByRole("link", { name: "Settings" }).click();
-  await banned.page.getByRole("alert").getByText("Xbox has banned this account").waitFor();
-  await banned.page.getByText("You do not have to sign out").waitFor();
-  await banned.finish();
+  microsoft.answers.push(renewed, xboxLive, [401, { Identity: "0", XErr: 2148916238, Message: "marked" }]);
+  const child = await startApp(inject("executable"), dataFolder, services);
+  await child.page.getByRole("link", player).waitFor();
+  await child.page.getByRole("link", { name: "Settings" }).click();
+  await child.page.getByRole("alert").getByText("This account belongs to a child").waitFor();
+  expect(await child.page.locator("main").innerText()).not.toMatch(/sign in (here )?again/i);
+  await child.page.getByText("You do not have to sign out").waitFor();
+  await child.finish();
 
   // Microsoft wants to see the player again. The instances stay as they are.
   const world = path.join(dataFolder, "instances", "one", ".minecraft", "saves", "World");

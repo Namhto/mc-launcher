@@ -208,11 +208,11 @@ test("a session that was not renewed is said beside the name, and the way out st
   // The player has nothing to do about it.
   expect(problem()).toBe("");
 
-  const ofAChild = { code: "account" as const, message: "This account belongs to a child. Then sign in again." };
+  const ofAChild = { code: "account" as const, message: "This account belongs to a child." };
   rerender(<Settings signIn={{ ...signedIn, problem: ofAChild }} />);
   expect(problem()).toBe(ofAChild.message);
   screen.getByText(
-    "Signed in as PixelMarten. You do not have to sign out: MC Launcher tries again the next time it starts.",
+    "Signed in as PixelMarten. You do not have to sign out: once that is put right, MC Launcher renews your session by itself.",
   );
 
   const notKept = { code: "storage" as const, message: "Windows did not keep your sign-in." };
