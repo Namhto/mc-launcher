@@ -767,18 +767,24 @@ fn a_microsoft_that_stays_away_ends_the_sign_in_with_a_code() {
 
 #[test]
 fn without_a_code_the_sign_in_ends() {
-    let mut trial = Trial::new();
-    trial.server.serve(
-        "/devicecode",
-        [Answer::status(400).body(r#"{"error":"unauthorized_client"}"#)],
-    );
+    for (answer, detail) in [
+        (
+            Answer::status(400).body(r#"{"error":"unauthorized_client"}"#),
+            "unauthorized_client",
+        ),
+        // A problem that says nothing about waiting can be one of the codes alone.
+        (Answer::status(500), "status 500"),
+    ] {
+        let mut trial = Trial::new();
+        trial.server.serve("/devicecode", [answer]);
 
-    trial.core.start_sign_in_with_code().unwrap();
+        trial.core.start_sign_in_with_code().unwrap();
 
-    assert_eq!(trial.next(), SignIn::GettingCode);
-    let problem = trial.problem();
-    assert!(problem.detail.contains("unauthorized_client"), "{problem}");
-    assert!(problem.message.contains("in your browser"), "{problem}");
+        assert_eq!(trial.next(), SignIn::GettingCode);
+        let problem = trial.problem();
+        assert!(problem.detail.contains(detail), "{problem}");
+        assert!(problem.message.contains("in your browser"), "{problem}");
+    }
 }
 
 /// The browser would end at the same service, so the player is not sent there.
