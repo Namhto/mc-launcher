@@ -870,7 +870,7 @@ fn a_library_on_top_that_its_rules_leave_out_replaces_nothing_from_below() {
 fn a_description_with_options_of_the_game_alone_leaves_those_of_java_to_the_launcher() {
     let alone = with(game("1.20.1"), "arguments", json!({ "game": ["--demo"] }));
     let on_top = json!({ "id": "loader-1.20.1", "inheritsFrom": "1.20.1",
-        "arguments": { "game": ["--loader"] } });
+        "arguments": { "game": ["--loader", "--more"] } });
 
     let resolved = made_up(&alone).resolve(&windows(), &[]).unwrap();
     let both = made_up(&on_top).over(made_up(&game("1.20.1")));
@@ -888,7 +888,10 @@ fn a_description_with_options_of_the_game_alone_leaves_those_of_java_to_the_laun
             .contains(&"-Djava.library.path=${natives_directory}".to_owned())
     );
     assert_eq!(both.jvm, ["-cp", "${classpath}"]);
-    assert_eq!(both.game, ["--username", "${auth_player_name}", "--loader"]);
+    assert_eq!(
+        both.game,
+        ["--username", "${auth_player_name}", "--loader", "--more"]
+    );
 
     // Null is as good as missing, and nothing of it is left over.
     let null = with(
@@ -929,6 +932,17 @@ fn two_descriptions_that_lie_over_one_another_still_need_the_one_they_build_on()
     let all = both.over(made_up(&game("1.20.1")));
     let all = all.resolve(&windows(), &[]).unwrap();
     assert_eq!(all.game, ["--middle", "--top"]);
+
+    // A list in the middle does not, and the options of the bottom come first.
+    let middle = json!({ "id": "middle", "inheritsFrom": "1.20.1",
+        "arguments": { "game": ["--middle"] } });
+    let both = made_up(&top).over(made_up(&middle));
+    let all = both.over(made_up(&game("1.20.1")));
+    let all = all.resolve(&windows(), &[]).unwrap();
+    assert_eq!(
+        all.game,
+        ["--username", "${auth_player_name}", "--middle", "--top"]
+    );
 }
 
 #[test]

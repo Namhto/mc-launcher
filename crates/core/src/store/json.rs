@@ -185,7 +185,7 @@ pub(crate) fn not_saved(path: &Path, reason: impl std::fmt::Display) -> Error {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use serde::Deserialize;
     use serde_json::json;
 
@@ -359,7 +359,7 @@ mod tests {
 
     /// Opens a file for a moment in a way that lets nobody else use it. A test that writes meanwhile
     /// calls `replace_alone`, because waiting for the writers of other tests could take that moment.
-    fn hold(path: &Path) -> std::thread::JoinHandle<()> {
+    pub(crate) fn hold(path: &Path) -> std::thread::JoinHandle<()> {
         let mut options = File::options();
         options.read(true);
         #[cfg(windows)]

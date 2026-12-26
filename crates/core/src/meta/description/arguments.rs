@@ -270,9 +270,11 @@ mod tests {
         assert_eq!(on_windows_7[..2], [heap_dump, "-Xss1M"]);
         assert_eq!(on_windows_7[2..], always);
         // It is the first number that tells Windows 10.
-        let with_a_10_inside = that_count(&arguments, &on(Os::Windows, Arch::X64, "6.10.1"), &[]);
-        assert_eq!(with_a_10_inside[0], heap_dump);
-        assert_eq!(with_a_10_inside[1..], always);
+        for other in ["6.10.1", "100.1"] {
+            let options = that_count(&arguments, &on(Os::Windows, Arch::X64, other), &[]);
+            assert_eq!(options[0], heap_dump);
+            assert_eq!(options[1..], always, "{other}");
+        }
 
         let on_macos = that_count(&arguments, &on(Os::MacOs, Arch::X64, "10.15.7"), &[]);
         assert_eq!(on_macos[0], "-XstartOnFirstThread");

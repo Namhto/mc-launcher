@@ -518,6 +518,21 @@ mod tests {
         assert_eq!(too_large.detail, "there is no version \"loader\"");
     }
 
+    /// As a virus scanner does that looks at a new file.
+    #[tokio::test]
+    async fn a_file_in_the_store_that_is_open_elsewhere_for_a_moment_is_still_read() {
+        let trial = Trial::new();
+        trial.mojang_has("1.20.1", &game());
+        trial.describe("1.20.1").await.unwrap();
+        let holder = store::hold(&trial.file("1.20.1"));
+
+        let described = trial.describe("1.20.1").await.unwrap();
+
+        holder.join().unwrap();
+        assert_eq!(described.description.id(), "1.20.1");
+        assert_eq!(trial.asked_for("1.20.1"), 1);
+    }
+
     /// The list is gone or damaged, and so nothing says what Mojang published.
     #[tokio::test]
     async fn without_a_list_mojang_is_asked_before_a_file_in_the_store_is_believed() {
@@ -834,6 +849,21 @@ mod tests {
             )
         );
         assert_eq!(trial.asked_for("1.20.1"), 0);
+    }
+
+    #[tokio::test]
+    async fn the_first_of_two_versions_with_the_same_id_counts() {
+        let trial = Trial::new();
+        let sha1 = sha1_of(&game());
+        trial.mojang_lists_as(&[
+            trial.listed("1.20.1", &trial.address("1.20.1"), &sha1),
+            trial.listed("1.20.1", "https://example.org/1.20.1.json", &sha1),
+        ]);
+        trial.mojang_sends("1.20.1", &game());
+
+        let described = trial.describe("1.20.1").await.unwrap();
+
+        assert_eq!(described.description.id(), "1.20.1");
     }
 
     #[tokio::test]

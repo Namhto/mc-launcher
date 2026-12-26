@@ -584,6 +584,7 @@ mod tests {
                 "rules[0].features.is_hardcore: \"is_hardcore\"",
             ),
             (json!({ "action": "prefer" }), "rules[0].action: \"prefer\""),
+            (json!({ "action": "deny" }), "rules[0].action: \"deny\""),
         ] {
             let (rules, notes) = rules(json!([rule]));
             assert_eq!(notes, [note]);
