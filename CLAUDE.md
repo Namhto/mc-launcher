@@ -44,7 +44,7 @@ The user's standing instruction: update the board yourself while working, withou
 
 | When | Do |
 |---|---|
-| You begin work on a story | Review the backlog (`check`, `remaining`), then `start <id> --backlog-reviewed`, before the first change and as you create its branch. Read the card first with `show <id>`. For a story of size L, tell the user first (see "Large stories" below). |
+| You begin work on a story | Review the backlog (`check`, `remaining`), then `start <id> --backlog-reviewed`, before the first change and as you create its branch. Read the card first with `show <id>`. |
 | A criterion is met and you have checked it (a test passes, you ran it and saw it work) | `tick <id> <n>` right then, not in a batch at the end. Never tick on intent. |
 | Something that was ticked stops being true | `untick <id> <n>`, and say so. |
 | All criteria are ticked and the pull request is open | `review <id>`, and `note <id> "PR <link>"`. |
@@ -57,7 +57,7 @@ More rules:
 - Work on stories in Ready, in the order of their numbers. Two exceptions: E1-8 comes right after E1-1, because it finishes the local check and builds the end-to-end harness that every later story relies on, and E2-4 comes before E2-1, so that no screen is built with its words inside (user decision, 25 Dec 2026). `start` refuses a story whose dependencies are not Done; do not force it without a reason you tell the user.
 - Keep few stories In progress: the ones actually being worked on now.
 - **Keep the lists sorted** (user decision, 25 Dec 2026). Backlog goes by epic and number, so that the stories of an epic stay together. Ready, In progress and In review are in the order the stories will be taken. Done goes from the story completed last to the one completed first. The commands put a card in its place as they move it. `status` (for every list but Done) and `check` say when a list is out of order, and `sort` puts every list right: run it then, without asking.
-- **Large stories.** The user runs the implementation on Opus and switches to Fable for the hardest stories (user decision, 24 Dec 2026). Before a story of size L begins, stop and tell the user, so that they can switch the model with `/model`, and wait for their answer. `status` marks such stories with SIZE L, and `start` refuses one until you add `--user-told`. Give notice ahead as well: when the story after the one you are working on is size L, say so in the next message the user gets. A session that already runs on Fable does not wait: it says so and goes on.
+- **A large story is begun like any other** (user decision, 26 Dec 2026). The session does not stop before a story of size L, and no model is switched for one: Fable took too long, and it stays for the architecture review alone.
 - Before you end a turn in which story work happened, run `status` and compare it with what is true. Fix any difference before you report.
 - Work that belongs to no story: say so. If it is more than a small fix, propose a story for it to the user.
 - The commands change status, ticks, comments and the "Tech debt" label only. What a story asks for (its title, goal, criteria, dependencies) and adding or removing cards follow a decision by the user: make such a change only when they have decided it, and tell them what you changed. One kind of card is decided for good: a tech debt ticket from the architecture review, made with `debt`.

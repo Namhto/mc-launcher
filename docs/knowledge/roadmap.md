@@ -17,8 +17,8 @@ perl tools/trello-backlog.pl remaining        every story that is not Done, in t
 perl tools/trello-backlog.pl json             everything as JSON
 
 perl tools/trello-backlog.pl start E1-2 --backlog-reviewed
-                                              moves the card to In progress; refused while a dependency is not Done, until the backlog
-                                              was reviewed, and for size L until --user-told
+                                              moves the card to In progress; refused while a dependency is not Done, and until the
+                                              backlog was reviewed
 perl tools/trello-backlog.pl tick E1-2 1 3    ticks acceptance criteria 1 and 3 (or: all); untick takes them back
 perl tools/trello-backlog.pl review E1-2      moves the card to In review; refused while a criterion is not ticked
 perl tools/trello-backlog.pl done E1-2        moves the card to the top of Done, then moves to Ready the stories that were waiting for it

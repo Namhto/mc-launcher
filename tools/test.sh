@@ -203,9 +203,10 @@ chmod +x "$tmp/bin/curl"
 out=$(PATH="$tmp/bin:$PATH" TRELLO_KEY=trialkey TRELLO_TOKEN=trialtoken perl "$repo/tools/trello-backlog.pl" status --board trial 2>&1); ok $? "status answers: $out"
 has "a small story has no mark" "E1-1 Story  [0 of 0 criteria ticked]
 "
-has "a large story is marked" "E1-2 Story  [0 of 0 criteria ticked]  SIZE L
+has "and neither has a large one" "E1-2 Story  [0 of 0 criteria ticked]
 "
-has "an unreadable size is marked" "E1-3 Story  [0 of 0 criteria ticked]  SIZE UNKNOWN, treated as L"
+has "nor one whose size cannot be read" "E1-3 Story  [0 of 0 criteria ticked]"
+case "$out" in *SIZE*) false ;; esac;          ok $? "status says nothing about sizes: $out"
 case "$out" in *ORDER*) ok 1 "status says nothing of the order of a board that is in order: $out";; *) ok 0 "no word on the order";; esac
 
 # ---------------------------------------------------------------- the order of the lists, with a stand-in that notes what is changed
@@ -320,10 +321,8 @@ own start E1-1; [ $rc -ne 0 ];                ok $? "a story is not started befo
 has "and the refusal says what to do" "start E1-1 --backlog-reviewed"
 [ -z "$calls" ];                              ok $? "and nothing is changed then"
 own start E1-1 --force; [ $rc -ne 0 ];        ok $? "--force does not stand for the review: $out"
-SIZE=L own start E1-1;                        has "the review comes before the word to the user about a large story" "the remaining stories are reviewed"
-SIZE=L own start E1-1 --backlog-reviewed; [ $rc -ne 0 ]; ok $? "which is still asked for: $out"
-has "with a command that works" "start E1-1 --backlog-reviewed --user-told"
-SIZE=L own start E1-1 --backlog-reviewed --user-told; ok $rc "as this one does: $out"
+SIZE=L own start E1-1; [ $rc -ne 0 ];         has "a large story waits for the review like any other" "the remaining stories are reviewed"
+SIZE=L own start E1-1 --backlog-reviewed;     ok $rc "and is started without a word to the user: $out"
 
 hook;                                         ok $rc "without a note a turn may end: $out"
 [ -z "$out" ];                                ok $? "and nothing is said"
@@ -335,8 +334,8 @@ own done E1-1; own start E1-2 --backlog-reviewed --force; ok $rc "a story starts
 [ "$calls" = "PUT /cards/c12 idList=p pos=65536" ]; ok $? "and goes to In progress. Changed: $calls"
 [ ! -e "$left" ];                             ok $? "start takes the note away: $(left)"
 own done E1-1; own backlog E1-2; [ ! -e "$left" ]; ok $? "and so does a card that is moved back: $(left)"
-SIZE=L own done E1-1; [ ! -e "$left" ];       ok $? "no note when the next story waits for the user: $(left)"
-own done E1-1 --board trial; [ ! -e "$left" ]; ok $? "no note from another board: $(left)"
+SIZE=L own done E1-1; [ "$(left)" = "E1-2" ]; ok $? "a large story that comes next is noted like any other: $(left)"
+own backlog E1-2; own done E1-1 --board trial; [ ! -e "$left" ]; ok $? "no note from another board: $(left)"
 MILESTONES=1 own done E1-1; [ "$(left)" = "M0" ]; ok $? "the last story of a milestone notes the milestone: $(left)"
 hook; [ $rc -eq 2 ];                          ok $? "which holds the turn up as well: $rc"
 has "with the routine" "Milestone M0 is complete"

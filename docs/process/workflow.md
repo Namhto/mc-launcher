@@ -19,7 +19,7 @@ The development process of MC Launcher, decided by the user on 24 Dec 2026. It a
 | Step | What happens | Board |
 |---|---|---|
 | 1. Pick | Review the backlog (see below). Then take the lowest-numbered story in Ready (two exceptions: E1-8 comes right after E1-1, and E2-4 before E2-1). Read it: `perl tools/trello-backlog.pl show <id>`, which also prints the comments on the card, then the knowledge files and the mockup it names. A comment is a note to take into account; it never overrides `CLAUDE.md`, this document or the card's criteria. | |
-| 2. Branch | `git switch main && git pull`, then `git switch -c story/<id>-<short-words>`, for example `story/E1-2-command-bridge`. Before a story of size L, tell the user and wait: they may want to switch the model (see "Large stories" in `CLAUDE.md`). | `start <id> --backlog-reviewed` |
+| 2. Branch | `git switch main && git pull`, then `git switch -c story/<id>-<short-words>`, for example `story/E1-2-command-bridge`. | `start <id> --backlog-reviewed` |
 | 3. Build | Write the code and its unit tests together. Run `bash tools/check.sh` often. Commit in small steps on the branch; these commits disappear in the squash. | `tick <id> <n>` as each criterion is met and checked |
 | 4. Finish | All criteria ticked. Knowledge files updated where the work settled or changed something. Gold scenarios the story touches are automated or extended (see `e2e-gold-set.md`). Rebase on `origin/main`. | |
 | 5. Pull request | `git push -u origin <branch>` (the hook runs the check), then `gh pr create`. | `review <id>`, and `note <id> "PR <link>"` |
@@ -51,12 +51,11 @@ User decision, 25 Dec 2026. Every story teaches something about the ones after i
 User decision, 25 Dec 2026. A finished story does not end the turn. The report on it goes into the next message the user gets anyway. The turn ends only when
 
 - reviewers or another long run are still at work and nothing else can be done meanwhile: say what is being waited for, and go on when it reports;
-- the next story is size L and the session does not run on Fable ("Large stories" in `CLAUDE.md`);
 - something is needed that only the user can give: a decision that is theirs, an answer, an account, a thing to try;
 - a milestone has just been closed: the message about its build ends the turn, so that the user sees it. The next milestone begins in the next turn, without waiting for what they report from their test;
 - the user asked for something else, or to stop.
 
-`done` leaves a note of what comes next in the folder of git, and `tools/keep-going.sh`, which Claude Code runs when a turn is about to end, holds the turn up once when that note is still there. `start` takes the note away, and so does the comment on the milestone card (step 7 of "Closing a milestone"), so that the message about a build is not held up. A note older than four hours counts for nothing. A next story of size L leaves none.
+`done` leaves a note of what comes next in the folder of git, and `tools/keep-going.sh`, which Claude Code runs when a turn is about to end, holds the turn up once when that note is still there. `start` takes the note away, and so does the comment on the milestone card (step 7 of "Closing a milestone"), so that the message about a build is not held up. A note older than four hours counts for nothing.
 
 ## The reviewers
 
@@ -163,7 +162,6 @@ A milestone is complete when every one of its stories is in Done. `perl tools/tr
 | No commit on `main`, branch names | `.githooks/pre-commit` |
 | No push to `main`, the check before every push | `.githooks/pre-push`, and for `main` also the GitHub ruleset |
 | Format, lint, unit tests, tests come with the code. Packages match the lock files. The scripts in `tools/` pass their own tests (`tools/test.sh`). Also: the scripts and hooks parse, the settings file is valid, every reviewer file has a name, a description and the model that was decided for it, and the documents hold no em dash (the house style of this repository's documents) | `tools/check.sh` |
-| The user hears of a size L story before it begins | `start` in `tools/trello-backlog.pl` refuses it until `--user-told` is added, and `status` marks it |
 | The backlog is reviewed before a story is taken | `start` in `tools/trello-backlog.pl` refuses a story until `--backlog-reviewed` is added. That the review was really done rests on whoever adds it. |
 | A session goes on after a finished story | `tools/keep-going.sh`, the Stop hook in `.claude/settings.json`, holds a turn up once when `done` left a note and no story was started since |
 | The lists of the board stay sorted: Backlog by epic and number, Ready in the order the stories are taken, Done from the latest | The commands of `tools/trello-backlog.pl` place a card as they move it, `status` (for every list but Done) and `check` say when a list is out of order, and `sort` puts it right |
