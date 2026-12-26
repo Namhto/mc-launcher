@@ -30,7 +30,7 @@ use tokio::task::JoinSet;
 
 pub use download::{Download, Transfer};
 pub use expected::Expected;
-pub use question::Reply;
+pub use question::{Fetched, Reply};
 /// The signal that cancels downloads. Whoever asks for them keeps a copy and calls `cancel` on it.
 pub use tokio_util::sync::CancellationToken;
 
@@ -216,6 +216,17 @@ impl Net {
     /// Fetches something small that everybody may have, such as a skin, into memory.
     pub async fn get_small(&self, url: &str) -> Result<Reply> {
         question::small(&self.inner, url).await
+    }
+
+    /// Fetches a list that everybody may have, such as Mojang's of the game versions, unless it is still
+    /// the one that the service calls `etag`. A try that fails is repeated until `patience` is over.
+    pub async fn get_list(
+        &self,
+        url: &str,
+        etag: Option<&str>,
+        patience: Duration,
+    ) -> Result<Fetched> {
+        question::list(&self.inner, url, etag, patience).await
     }
 
     /// Fetches many files side by side, as many at a time as each server is allowed. The first

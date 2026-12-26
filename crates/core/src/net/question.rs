@@ -6,18 +6,25 @@
 
 use std::time::{Duration, SystemTime};
 
-use reqwest::header::{ACCEPT, CONTENT_TYPE};
+use reqwest::header::{ACCEPT, CONTENT_TYPE, ETAG, HeaderValue, IF_NONE_MATCH};
 use reqwest::{Client, RequestBuilder, Url};
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
 use super::address::Address;
 use super::{Inner, address, chain, retry, words};
 use crate::error::{Error, ErrorCode, Result};
+use crate::event::LogLevel;
 
 const JSON: &str = "application/json";
 
 /// The longest answer that is read, in bytes. The answers of the sign-in are a few thousand.
 const LONGEST_ANSWER: usize = 256 * 1024;
+
+/// The same for a list that everybody may have. Mojang's list of game versions has 280 KB.
+const LONGEST_LIST: usize = 8 * 1024 * 1024;
+
+/// How often such a list is asked for before the launcher gives up. The player waits for it.
+const TRIES_FOR_A_LIST: u32 = 3;
 
 /// What a service answered. It has no `Debug`, because the body can hold a token.
 pub struct Reply {
@@ -25,6 +32,8 @@ pub struct Reply {
     pub body: Vec<u8>,
     /// How long the service wants to be left alone, when it says so.
     pub wait: Option<Duration>,
+    /// The name the service gave to this state of its answer.
+    pub etag: Option<String>,
     pub(crate) service: Option<&'static str>,
     /// The address that was asked, as it may be in the log.
     pub(crate) asked: String,
@@ -89,20 +98,116 @@ pub(super) async fn small(net: &Inner, url: &str) -> Result<Reply> {
     ask(net, url, |client, url| client.get(url)).await
 }
 
+/// What came of asking for something the launcher may have already.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Fetched {
+    /// The service still has what the launcher has.
+    Same,
+    New {
+        body: Vec<u8>,
+        /// To ask with the next time.
+        etag: Option<String>,
+    },
+}
+
+/// Asks for a list that everybody may have, and only for a list with another name than `etag`. There is
+/// nothing secret in it and asking twice does no harm, so a try that fails is repeated, until
+/// `patience` is over.
+pub(super) async fn list(
+    net: &Inner,
+    url: &str,
+    etag: Option<&str>,
+    patience: Duration,
+) -> Result<Fetched> {
+    match timeout(patience, list_with_tries(net, url, etag)).await {
+        Ok(fetched) => fetched,
+        Err(_) => {
+            let address = Address::parse(url, net.settings.http_to_this_computer)?;
+            Err(unanswered(&address, no_answer_in(patience)))
+        }
+    }
+}
+
+async fn list_with_tries(net: &Inner, url: &str, etag: Option<&str>) -> Result<Fetched> {
+    // One that no header can hold comes from a damaged file, and the whole list is asked for.
+    let etag = etag.and_then(|etag| HeaderValue::from_str(etag).ok());
+    let mut tries = 1;
+    loop {
+        let asked = ask_for(net, url, LONGEST_LIST, |client, url| {
+            let request = client.get(url).header(ACCEPT, JSON);
+            match &etag {
+                Some(etag) => request.header(IF_NONE_MATCH, etag),
+                None => request,
+            }
+        })
+        .await;
+        let (error, again) = match asked {
+            Ok(reply) if reply.status == 200 => {
+                return Ok(Fetched::New {
+                    body: reply.body,
+                    etag: reply.etag,
+                });
+            }
+            Ok(reply) if reply.status == 304 && etag.is_some() => return Ok(Fetched::Same),
+            Ok(reply) => {
+                let again = reply.status >= 500 && !reply.asks_to_wait();
+                let error = reply.trouble().unwrap_or_else(|| {
+                    Error::new(
+                        ErrorCode::Unavailable,
+                        words::unavailable(reply.service),
+                        format!("status {}: {}", reply.status, reply.asked),
+                    )
+                });
+                (error, again)
+            }
+            Err(error) => {
+                let again = error.code == ErrorCode::Network;
+                (error, again)
+            }
+        };
+        if !again || tries == TRIES_FOR_A_LIST {
+            return Err(error);
+        }
+        let (first, longest) = (net.settings.first_pause, net.settings.longest_pause);
+        let pause = retry::pause(tries, first, longest, fastrand::f64());
+        (net.notes)(
+            LogLevel::Warning,
+            format!(
+                "try {tries} failed, the next one in {pause:?}: {}",
+                error.detail
+            ),
+        );
+        sleep(pause).await;
+        tries += 1;
+    }
+}
+
+fn unanswered(address: &Address, reason: String) -> Error {
+    Error::new(
+        ErrorCode::Network,
+        words::no_answer(address.service),
+        // The address comes last: the log would take a word after `/token:` for a secret.
+        format!("{reason}: {}", address.shown()),
+    )
+}
+
 async fn ask(
     net: &Inner,
     url: &str,
     request: impl FnOnce(&Client, Url) -> RequestBuilder,
 ) -> Result<Reply> {
+    ask_for(net, url, LONGEST_ANSWER, request).await
+}
+
+/// `longest` is the most that is read of the answer, in bytes.
+async fn ask_for(
+    net: &Inner,
+    url: &str,
+    longest: usize,
+    request: impl FnOnce(&Client, Url) -> RequestBuilder,
+) -> Result<Reply> {
     let address = Address::parse(url, net.settings.http_to_this_computer)?;
-    let failed = |reason: String| {
-        Error::new(
-            ErrorCode::Network,
-            words::no_answer(address.service),
-            // The address comes last: the log would take a word after `/token:` for a secret.
-            format!("{reason}: {}", address.shown()),
-        )
-    };
+    let failed = |reason: String| unanswered(&address, reason);
     let host = net.host(&address.key);
     let _place = host.place().await;
     // A player who presses a button is told about a long wait, and does not sit through it.
@@ -137,6 +242,8 @@ async fn ask(
     if let Some(wait) = wait {
         host.quiet_for(wait.min(net.settings.longest_wait));
     }
+    let etag = response.headers().get(ETAG);
+    let etag = etag.and_then(|etag| Some(etag.to_str().ok()?.to_owned()));
     let mut body = Vec::new();
     loop {
         match timeout(silence, response.chunk()).await {
@@ -147,13 +254,14 @@ async fn ask(
                     status,
                     body,
                     wait,
+                    etag,
                     service: address.service,
                     asked: address.shown(),
                 });
             }
-            Ok(Ok(Some(chunk))) if body.len() + chunk.len() > LONGEST_ANSWER => {
+            Ok(Ok(Some(chunk))) if body.len() + chunk.len() > longest => {
                 return Err(failed(format!(
-                    "status {status}, and the answer is longer than {LONGEST_ANSWER} bytes"
+                    "status {status}, and the answer is longer than {longest} bytes"
                 )));
             }
             Ok(Ok(Some(chunk))) => body.extend_from_slice(&chunk),
@@ -380,6 +488,7 @@ mod tests {
                 status,
                 body: Vec::new(),
                 wait: wait.map(Duration::from_secs),
+                etag: None,
                 service: Some("Xbox Live"),
                 asked: String::new(),
             };
@@ -445,5 +554,116 @@ mod tests {
         }
         // Each question was asked once.
         assert_eq!(server.requests().len(), 3);
+    }
+
+    /// It repeats quickly, and leaves what it notes in the list.
+    fn quick_net() -> (Net, std::sync::mpsc::Receiver<String>) {
+        let (sender, notes) = std::sync::mpsc::channel();
+        let settings = Settings {
+            first_pause: Duration::from_millis(1),
+            http_to_this_computer: true,
+            ..Settings::default()
+        };
+        let net = Net::new(PathBuf::from("unused"), settings, move |_, text| {
+            let _ = sender.send(text);
+        });
+        (net.unwrap(), notes)
+    }
+
+    const LONG: Duration = Duration::from_secs(20);
+
+    #[tokio::test]
+    async fn a_list_is_sent_again_only_when_it_has_changed() {
+        let server = Server::start();
+        // Mojang's have no quotes around them, which the rules ask for.
+        server.serve(
+            "/list",
+            [
+                Answer::status(200).header("ETag", "0x8D").body("one"),
+                Answer::status(304).header("ETag", "0x8D"),
+                Answer::status(200).body(vec![b'x'; LONGEST_ANSWER + 1]),
+            ],
+        );
+        let ((net, _notes), address) = (quick_net(), server.url("/list"));
+
+        let first = net.get_list(&address, None, LONG).await.unwrap();
+        let etag = Some("0x8D".to_owned());
+        let body = b"one".to_vec();
+        assert_eq!(first, Fetched::New { body, etag });
+        let second = net.get_list(&address, Some("0x8D"), LONG).await.unwrap();
+        assert_eq!(second, Fetched::Same);
+        // No header can hold this one.
+        let third = net.get_list(&address, Some("a\nb"), LONG).await.unwrap();
+        assert!(matches!(third, Fetched::New { body, etag: None } if body.len() > LONGEST_ANSWER));
+
+        let requests = server.requests();
+        let sent: Vec<_> = requests
+            .iter()
+            .map(|asked| asked.header("if-none-match"))
+            .collect();
+        assert_eq!(sent, [None, Some("0x8D"), None]);
+        // Mojang leaves the ETag out of an answer that is compressed.
+        assert_eq!(requests[0].header("accept-encoding"), None);
+    }
+
+    #[tokio::test]
+    async fn a_list_is_asked_for_three_times_when_the_service_has_a_problem() {
+        let server = Server::start();
+        let broken = || Answer::status(502);
+        server.serve("/back", [broken(), broken(), Answer::status(200)]);
+        server.serve("/broken", [broken(), broken(), broken(), broken()]);
+        let (net, notes) = quick_net();
+
+        assert!(net.get_list(&server.url("/back"), None, LONG).await.is_ok());
+        assert_eq!(notes.try_iter().count(), 2);
+
+        let error = net.get_list(&server.url("/broken"), None, LONG).await;
+        let error = error.unwrap_err();
+        assert_eq!(error.code, ErrorCode::Network);
+        assert_eq!(server.requests_for("/broken").len(), 3);
+        let note = notes.try_iter().next().unwrap();
+        assert!(note.starts_with("try 1 failed, the next one in "), "{note}");
+    }
+
+    #[tokio::test]
+    async fn a_list_is_not_asked_for_again_where_that_is_of_no_use() {
+        for (answer, code) in [
+            (Answer::status(404), ErrorCode::Unavailable),
+            // It was not asked whether anything has changed.
+            (Answer::status(304), ErrorCode::Unavailable),
+            (Answer::redirect("/elsewhere"), ErrorCode::Unavailable),
+            (
+                Answer::status(429).header("Retry-After", "120"),
+                ErrorCode::Network,
+            ),
+            (
+                Answer::status(503).header("Retry-After", "120"),
+                ErrorCode::Network,
+            ),
+        ] {
+            let server = Server::start();
+            server.serve("/list", [answer]);
+            let (net, _notes) = quick_net();
+
+            let error = net.get_list(&server.url("/list"), None, LONG).await;
+
+            assert_eq!(error.unwrap_err().code, code);
+            assert_eq!(server.requests().len(), 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_patience_for_a_list_holds_for_all_tries_together() {
+        let server = Server::start();
+        server.serve("/list", [Answer::status(200).after(LONG)]);
+        let (net, _notes) = quick_net();
+
+        let error = net
+            .get_list(&server.url("/list"), None, Duration::from_millis(200))
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::Network);
+        assert!(error.detail.starts_with("no answer in 200ms"), "{error}");
     }
 }

@@ -16,8 +16,11 @@ export type Screen = (typeof SCREENS)[number];
 /** The sign-in has the whole window, without the sidebar. */
 export const SIGN_IN = "sign-in";
 
+/** Opens from Instances, and belongs to it in the sidebar. */
+export const NEW_INSTANCE = "new-instance";
+
 /** What the window can show. */
-export type Place = Screen | typeof SIGN_IN;
+export type Place = Screen | typeof SIGN_IN | typeof NEW_INSTANCE;
 
 /** Where a link to a screen leads. The part after the # never leaves the page. */
 export const addressOf = (screen: Place) => `#/${screen}`;
@@ -25,7 +28,7 @@ export const addressOf = (screen: Place) => `#/${screen}`;
 /** The screen an address names, or the first one when it names none. */
 export function screenAt(hash: string): Place {
   const name = hash.split("/")[1];
-  if (name === SIGN_IN) return SIGN_IN;
+  if (name === SIGN_IN || name === NEW_INSTANCE) return name;
   return SCREENS.find((screen) => screen === name) ?? SCREENS[0];
 }
 

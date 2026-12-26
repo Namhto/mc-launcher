@@ -6,7 +6,7 @@ use mc_launcher_core::{Outside, credentials};
 
 use crate::system;
 
-/// Names the server that stands in for the services of the sign-in, such as `http://127.0.0.1:5000`.
+/// Names the server that stands in for the services of the sign-in and for Mojang, such as `http://127.0.0.1:5000`.
 #[cfg(debug_assertions)]
 pub const SERVICES_VARIABLE: &str = "MC_LAUNCHER_TEST_SERVICES";
 
@@ -36,6 +36,7 @@ pub fn outside() -> Outside {
 fn with_stand_ins(mut outside: Outside, given: impl Fn(&str) -> Option<String>) -> Outside {
     if let Some(server) = given(SERVICES_VARIABLE) {
         outside.net.http_to_this_computer = true;
+        outside.meta.versions = format!("{server}/versions");
         outside.sign_in.authorize = format!("{server}/authorize");
         outside.sign_in.token = format!("{server}/token");
         outside.sign_in.code = format!("{server}/devicecode");
@@ -93,6 +94,7 @@ mod tests {
         (outside.browser)("http://127.0.0.1:5000/a").unwrap();
         (outside.browser)("http://127.0.0.1:5000/b").unwrap();
 
+        assert_eq!(outside.meta.versions, "http://127.0.0.1:5000/versions");
         assert_eq!(outside.sign_in.authorize, "http://127.0.0.1:5000/authorize");
         assert_eq!(outside.sign_in.token, "http://127.0.0.1:5000/token");
         assert_eq!(outside.sign_in.code, "http://127.0.0.1:5000/devicecode");

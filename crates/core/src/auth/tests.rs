@@ -95,6 +95,7 @@ fn outside(
     browser: impl Fn(&str) -> std::io::Result<()> + Send + Sync + 'static,
 ) -> Outside {
     Outside {
+        meta: crate::meta::Services::default(),
         net: net::Settings {
             http_to_this_computer: true,
             silence: SOON,

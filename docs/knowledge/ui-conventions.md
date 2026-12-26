@@ -42,6 +42,8 @@ Other wording rules:
 
 - Labels say what a choice does, in plain words, and name the technical term second: "With mods", which adds Fabric. Memory is "6 GB", not `-Xmx6144m`.
 - The app shows this line: "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft." Minecraft is never the main name of the app.
+- The launcher calls itself MC Launcher in every text, also where a mockup says "the launcher" (user decision, 26 Dec 2026).
+- A date has the month as a word, "17 Dec 2026", in the language of the texts (`src/text/day.ts`).
 - No emoji in the interface.
 - The button that copies what a problem report needs is called **Copy diagnostics**. It sits on the Settings screen under "When something goes wrong", which says in plain words what is copied. The Settings mockup does not draw it; E19-1 finds its final place.
 - A message about a download that failed names the service as the player knows it: Mojang, Modrinth, Fabric, GitHub or GitLab. For any other server it says "the download server". It never shows the name of a server; that is in the detail and in the log (user decision, 25 Dec 2026).

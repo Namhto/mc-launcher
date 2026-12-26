@@ -12,6 +12,7 @@
   font: inherit;
   font-size: var(--size-secondary);
   font-weight: var(--weight-medium);
+  text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
 }

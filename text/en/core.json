@@ -38,6 +38,8 @@
   "network.no-answer.unnamed": "MC Launcher got no answer from the server. Check your internet connection and try again.",
   "network.unusable": "MC Launcher cannot use the network. Close MC Launcher and start it again.",
 
+  "versions.unreadable": "MC Launcher cannot read the list of game versions that Mojang sent. Try again later.",
+
   "sign-in.cancelled": "The sign-in was cancelled. You can start it again at any time.",
   "sign-in.refused": "The sign-in was cancelled on Microsoft's page. Sign in again and accept what Microsoft asks about MC Launcher.",
   "sign-in.no-code": "Microsoft did not give a code. Try again, or sign in in your browser.",

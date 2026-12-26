@@ -13,6 +13,7 @@ pub mod error;
 pub mod event;
 mod filter;
 mod log;
+pub mod meta;
 pub mod net;
 pub mod profile;
 pub mod settings;
@@ -34,6 +35,7 @@ use error::{Error, ErrorCode, Result};
 use event::{Event, LogLevel, LogLine};
 use filter::Filter;
 use log::LogFile;
+use meta::{GameVersions, versions};
 use net::Net;
 use settings::{CurrentSettings, SettingChange, SettingsFile};
 use store::DataFolder;
@@ -175,6 +177,7 @@ impl Outlet {
 pub struct Outside {
     pub net: net::Settings,
     pub sign_in: auth::Services,
+    pub meta: meta::Services,
     pub browser: Opener,
     /// Where the sign-in is kept when the launcher ends.
     pub credentials: Arc<dyn CredentialStore>,
@@ -186,6 +189,7 @@ impl Default for Outside {
         Self {
             net: net::Settings::default(),
             sign_in: auth::Services::default(),
+            meta: meta::Services::default(),
             browser: Box::new(|_| Err(std::io::Error::other("this core has no browser"))),
             credentials: Arc::new(InMemory::default()),
         }
@@ -204,6 +208,7 @@ pub struct Core {
     net: OnceLock<Result<Net>>,
     tasks: Tasks,
     auth: Auth,
+    meta: meta::Services,
 }
 
 impl Core {
@@ -233,6 +238,7 @@ impl Core {
         let Outside {
             net: net_settings,
             sign_in,
+            meta,
             browser,
             credentials,
         } = outside;
@@ -253,6 +259,7 @@ impl Core {
             system,
             tasks: Tasks::new(Arc::clone(&out), task::TICK),
             auth: Auth::new(sign_in, Arc::new(browser), kept, Arc::clone(&out)),
+            meta,
             out,
             reports: Mutex::new(Throttle::new(REPORTS_PER_MINUTE, Duration::from_secs(60))),
             net_settings,
@@ -360,6 +367,13 @@ impl Core {
     /// signed in.
     pub fn sign_out(&self) -> Result<()> {
         self.auth.sign_out()
+    }
+
+    /// Every version of the game that Mojang publishes. Without an answer of Mojang it is the list from
+    /// before, which says so. It runs inside a tokio runtime.
+    pub async fn game_versions(&self) -> Result<GameVersions> {
+        let file = self.data.root().join(versions::FILE);
+        versions::list(&self.meta, self.net()?, file, &self.out).await
     }
 
     /// Prepares the result of a command for whoever called it. The answer leaves out the detail of an

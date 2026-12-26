@@ -32,7 +32,7 @@ test("no text uses a word that the list rules out", () => {
 // A new name goes into this list only when no folder path, build name, ID or hash can stand there:
 // those belong into a Detail. The one message that names a folder is an exception the user decided on.
 test("no text has a place for a technical value", () => {
-  const plain = "count done file hours minutes name percent service size task time total".split(" ");
+  const plain = "count day done file hours minutes name percent service size task time total".split(" ");
   const others = texts.flatMap(([key, text]) =>
     [...text.matchAll(/\{([^{}]+)\}/g)].filter(([, name]) => !plain.includes(name!)).map(([place]) => key + place),
   );
