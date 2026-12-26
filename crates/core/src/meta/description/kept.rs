@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use sha1::{Digest, Sha1};
 
+use super::fields::cut;
 use super::{Description, read, safe, unreadable};
 use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
@@ -135,12 +136,16 @@ async fn one(id: &str, from: &Sources<'_>) -> Result<(Description, Vec<String>)>
         // A mod loader's, which the launcher put there.
         (Listed::NotNamed, Some(kept)) => understood(&kept),
         // As for a game without a network: nothing says what Mojang published.
-        (Listed::NoList, Some(kept)) => {
-            if let Some(error) = &not_asked {
-                unchecked(error);
+        (Listed::NoList, Some(kept)) => match (understood(&kept), not_asked) {
+            (Ok(whole), not_asked) => {
+                if let Some(error) = &not_asked {
+                    unchecked(error);
+                }
+                Ok(whole)
             }
-            understood(&kept)
-        }
+            // Mojang has the file as a whole, so the reason is that it could not be asked.
+            (Err(fault), not_asked) => Err(not_asked.unwrap_or(fault)),
+        },
         // Without an answer of Mojang nobody knows whether there is such a version.
         (Listed::NotNamed | Listed::NoList, None) => Err(not_asked.unwrap_or_else(|| unknown(id))),
     }
@@ -184,8 +189,10 @@ async fn fetch(
     from: &Sources<'_>,
 ) -> Result<Vec<u8>> {
     if !safe::comes_from(url, &from.services.hosts) {
-        let shown: String = url.chars().take(200).collect();
-        let fault = format!("{shown:?} is not on a server that game files come from");
+        let fault = format!(
+            "{:?} is not on a server that game files come from",
+            cut(url)
+        );
         return Err(unreadable(id, fault));
     }
     let patience = from.services.patience_without_a_list;
@@ -232,11 +239,10 @@ fn sha1_of(bytes: &[u8]) -> String {
 
 /// Neither Mojang's list nor the shared store has such a version.
 fn unknown(id: &str) -> Error {
-    let shown: String = id.chars().take(200).collect();
     Error::new(
         ErrorCode::InvalidInput,
         say("version.unknown"),
-        format!("there is no version {shown:?}"),
+        format!("there is no version {:?}", cut(id)),
     )
 }
 
@@ -597,6 +603,76 @@ mod tests {
         trial.mojang_sends("1.20.1", &small("1.20.1", json!({ "type": "other" })));
         let error = trial.describe("1.20.1").await.unwrap_err();
         assert_eq!(error.code, ErrorCode::WrongContent);
+    }
+
+    /// 404 is what a server says that is not Mojang's own, as the page of a hotel's network.
+    #[tokio::test]
+    async fn the_file_of_before_also_counts_when_the_new_one_is_not_to_be_had() {
+        let trial = Trial::new();
+        let before = small("1.20.1", json!({}));
+        trial.mojang_has("1.20.1", &before);
+        trial.describe("1.20.1").await.unwrap();
+        trial.mojang_lists(&[("1.20.1", &game())]);
+        trial.gets_the_list().await;
+        trial
+            .server
+            .serve(&trial.path("1.20.1"), [Answer::status(404)]);
+
+        let described = trial.describe("1.20.1").await.unwrap();
+
+        assert_eq!(fs::read(trial.file("1.20.1")).unwrap(), before);
+        assert_eq!(described.description.id(), "1.20.1");
+        let logged = trial.logged();
+        assert!(
+            logged.last().unwrap().starts_with(
+                "the description of 1.20.1 is used as it is in the store: Unavailable: "
+            ),
+            "{logged:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn without_a_list_a_file_that_is_cut_off_fails_for_the_reason_that_mojang_was_not_asked()
+    {
+        let trial = Trial::new();
+        trial.mojang_has("1.20.1", &game());
+        trial.describe("1.20.1").await.unwrap();
+        trial.store_has("1.20.1", &game()[..2000]);
+        fs::remove_file(trial.folder.path().join(versions::FILE)).unwrap();
+        let away = || Answer::status(503);
+        trial.server.serve("/versions", [away(), away(), away()]);
+
+        let error = trial.describe("1.20.1").await.unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::Network);
+        // Nothing was used, so the log does not say so.
+        let logged = trial.logged();
+        assert!(
+            !logged.iter().any(|line| line.contains("is used as it is")),
+            "{logged:?}"
+        );
+    }
+
+    /// Mojang answers, but not with a list. The game of before still starts, and the log says why.
+    #[tokio::test]
+    async fn without_a_list_an_answer_that_is_no_list_leaves_the_file_in_the_store_to_be_used() {
+        let trial = Trial::new();
+        trial.mojang_has("1.20.1", &game());
+        trial.describe("1.20.1").await.unwrap();
+        fs::remove_file(trial.folder.path().join(versions::FILE)).unwrap();
+        let page = Answer::status(200).body("<html>Sign in to the network</html>");
+        trial.server.serve("/versions", [page]);
+
+        let described = trial.describe("1.20.1").await.unwrap();
+
+        assert_eq!(described.description.id(), "1.20.1");
+        let logged = trial.logged();
+        assert!(
+            logged.last().unwrap().starts_with(
+                "the description of 1.20.1 is used as it is in the store: WrongContent: "
+            ),
+            "{logged:?}"
+        );
     }
 
     #[tokio::test]

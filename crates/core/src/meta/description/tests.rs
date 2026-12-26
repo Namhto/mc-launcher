@@ -826,6 +826,16 @@ fn a_description_with_options_of_the_game_alone_leaves_those_of_java_to_the_laun
     );
     assert_eq!(both.jvm, ["-cp", "${classpath}"]);
     assert_eq!(both.game, ["--username", "${auth_player_name}", "--loader"]);
+
+    // Null is as good as missing, and nothing of it is left over.
+    let null = with(
+        game("1.20.1"),
+        "arguments",
+        json!({ "game": ["--demo"], "jvm": null }),
+    );
+    let (null, notes) = read(null.to_string().as_bytes(), &hosts()).unwrap();
+    assert_eq!(notes, [""; 0]);
+    assert_eq!(null.resolve(&windows(), &[]).unwrap().jvm, resolved.jvm);
 }
 
 #[test]

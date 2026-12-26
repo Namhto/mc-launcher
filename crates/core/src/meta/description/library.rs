@@ -140,10 +140,8 @@ impl Library {
         };
         let classifier = named.replace("${arch}", on.arch.bits());
         let File { path, remote } = self.file(Some(&classifier)).ok_or_else(|| {
-            format!(
-                "the library {} has no native code {classifier:?}",
-                self.name
-            )
+            let name = fields::cut(&self.name);
+            format!("the library {name} has no native code {classifier:?}")
         })?;
         Ok(Some(Part::Native(Native {
             name: self.name.clone(),
@@ -153,7 +151,6 @@ impl Library {
         })))
     }
 
-    /// Whether this is the same library as another one, in whatever version.
     /// What makes two libraries the same one, in whatever version: the group, the artifact, the
     /// classifier and the kind of file.
     pub fn key(&self) -> (&str, &str, Option<&str>, &str) {
@@ -217,7 +214,7 @@ impl File {
     fn read(mut file: Fields) -> Result<Self, Fault> {
         let path = file.needed_text("path")?;
         if !safe::is_path(&path) {
-            let shown: String = path.chars().take(200).collect();
+            let shown = fields::cut(&path);
             return Err(format!(
                 "{}: {shown:?} is no path below the folder of the libraries",
                 file.at("path")
@@ -478,6 +475,19 @@ mod tests {
         assert_eq!(
             library.on(&windows(), &[]).unwrap_err(),
             "the library a:b:1 has no native code \"natives-windows\""
+        );
+
+        // A group can have many parts, and the fault shows the beginning of them.
+        let group = vec!["g"; 500].join(".");
+        let library = understood(json!({ "name": format!("{group}:b:1"),
+            "natives": { "windows": "natives-windows" },
+            "downloads": { "classifiers": {} } }));
+        assert_eq!(
+            library.on(&windows(), &[]).unwrap_err(),
+            format!(
+                "the library {} has no native code \"natives-windows\"",
+                &group[..200]
+            )
         );
     }
 

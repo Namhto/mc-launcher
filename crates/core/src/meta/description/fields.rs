@@ -83,21 +83,18 @@ impl<'a> Fields<'a> {
         }
     }
 
-    /// The place of a member in the file.
+    /// The place of a member in the file. The name is one of the file's own words, so the place has the
+    /// beginning of a long one.
     pub fn at(&self, key: &str) -> String {
+        let key = cut(key);
         if self.at.is_empty() {
-            key.to_owned()
+            key
         } else {
             format!("{}.{key}", self.at)
         }
     }
 
     /// A member, unless it is missing or null.
-    /// Whether the object has this member, with a value.
-    pub fn has(&self, key: &str) -> bool {
-        self.members.get(key).is_some_and(|value| !value.is_null())
-    }
-
     pub fn take(&mut self, key: &str) -> Option<Value> {
         self.members.remove(key).filter(|value| !value.is_null())
     }
@@ -143,14 +140,21 @@ impl<'a> Fields<'a> {
 
     /// The entries of a list, each with its place. A list that is missing has none.
     pub fn list(&mut self, key: &str) -> Result<Vec<(String, Value)>, Fault> {
+        Ok(self.list_if_there(key)?.unwrap_or_default())
+    }
+
+    /// The entries of a list, each with its place, for whoever has to tell an empty list from none.
+    pub fn list_if_there(&mut self, key: &str) -> Result<Option<Vec<(String, Value)>>, Fault> {
         let at = self.at(key);
         match self.take(key) {
-            None => Ok(Vec::new()),
-            Some(Value::Array(entries)) => Ok(entries
-                .into_iter()
-                .enumerate()
-                .map(|(number, entry)| (format!("{at}[{number}]"), entry))
-                .collect()),
+            None => Ok(None),
+            Some(Value::Array(entries)) => Ok(Some(
+                entries
+                    .into_iter()
+                    .enumerate()
+                    .map(|(number, entry)| (format!("{at}[{number}]"), entry))
+                    .collect(),
+            )),
             Some(_) => Err(format!("{at} is no list")),
         }
     }
@@ -254,6 +258,59 @@ mod tests {
         let notes = reading.into_notes();
         let cut = |start: &str| format!("{start}{}", "é".repeat(200 - start.len()));
         assert_eq!(notes, [cut("inner."), cut("value: ")]);
+    }
+
+    #[test]
+    fn a_place_has_the_beginning_of_a_long_name() {
+        let reading = Reading::new(NO_HOSTS);
+        let long = "k".repeat(5000);
+        let file = json!({ &long: { &long: 1, "list": 2 } });
+        let mut file = Fields::of(file, "", &reading).unwrap();
+        let mut inner = file.needed_object(&long).unwrap();
+
+        let shown = "k".repeat(200);
+        assert_eq!(inner.at("list"), format!("{shown}.list"));
+        assert_eq!(
+            inner.list("list").unwrap_err(),
+            format!("{shown}.list is no list")
+        );
+        let rest = inner.rest();
+        // The name itself is whole: whoever knows it compares it.
+        assert_eq!(rest[0].0, long);
+        assert_eq!(rest[0].1, format!("{shown}.{shown}"));
+    }
+
+    #[test]
+    fn a_list_that_is_missing_or_null_is_told_from_an_empty_one() {
+        let reading = Reading::new(NO_HOSTS);
+        {
+            let file = json!({ "empty": [], "null": null, "one": ["a"] });
+            let mut file = Fields::of(file, "", &reading).unwrap();
+            assert_eq!(file.list_if_there("empty").unwrap(), Some(vec![]));
+            assert_eq!(file.list_if_there("null").unwrap(), None);
+            assert_eq!(file.list_if_there("missing").unwrap(), None);
+            let one = file.list_if_there("one").unwrap().unwrap();
+            assert_eq!(one, [("one[0]".to_owned(), json!("a"))]);
+        }
+
+        // Null is as good as missing, so nothing was left over.
+        assert_eq!(reading.into_notes(), [""; 0]);
+    }
+
+    #[test]
+    fn an_address_on_another_server_is_shown_by_its_beginning() {
+        let reading = Reading::new(NO_HOSTS);
+        let long = format!("https://example.org/{}", "a".repeat(5000));
+
+        let fault = reading.address(long.clone(), "url").unwrap_err();
+
+        assert_eq!(
+            fault,
+            format!(
+                "url: {:?} is not on a server that game files come from",
+                &long[..200]
+            )
+        );
     }
 
     #[test]

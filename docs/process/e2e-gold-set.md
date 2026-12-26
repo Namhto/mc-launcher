@@ -119,7 +119,7 @@ State of a scenario: **planned** (written here, not automated), **automated**, o
 | G4-5 | A preset shared as a file | A preset exported to a file and imported again is the same preset. On import, a Java option that can load or run other code is named with a warning and is off. | Core | planned |
 | G4-6 | Help after a crash | A game that crashes at start leads to the crash help, with the way to the Logs. | App | planned |
 | G4-7 | Keyboard and screen reader | The main path (pick an instance, press Play, add a mod, change memory) works with the keyboard alone, and every control has a name. | App | planned |
-| G4-8 | Without a network | With the network off the app opens, an installed instance can still be played, and the parts that need the network say so. | App | planned |
+| G4-8 | Without a network | With the network off the app opens, an installed instance can still be played, and the parts that need the network say so. The same holds when `cache/versions.json` names a newer description than the one in `shared/versions`, and when `cache/versions.json` is gone: the game starts without a network, and the log says that the description was used as it is in the store. | App | planned |
 
 ## M5 Safety net and extras
 

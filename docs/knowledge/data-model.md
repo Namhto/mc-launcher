@@ -61,7 +61,7 @@ Mojang's list of game versions as the launcher last got it (`crates/core/src/met
 
 ## shared/versions/<id>/<id>.json
 
-The description of a version, byte for byte as it was published (`crates/core/src/meta/description/kept.rs`). The file has no `schema` number, because it is not the launcher's. Mojang's is checked against the SHA-1 in `cache/versions.json` each time it is read, and fetched again when it differs. When that list is missing, Mojang is asked for it first. Only while Mojang gives no answer is the file used unchecked, with a line in the log. The profile of a mod loader is in the same place under its own ID, such as `fabric-loader-0.20.1-26.4.1`, and names the version it builds on in `inheritsFrom`. What the launcher reads in such a file is in `architecture.md` under "The description of a version".
+The description of a version, byte for byte as it was published (`crates/core/src/meta/description/kept.rs`). The file has no `schema` number, because it is not the launcher's. Mojang's is checked against the SHA-1 in `cache/versions.json` each time it is read, and fetched again when it differs. When that list is missing, Mojang is asked for it first. Only while Mojang gives no list, or cannot be reached for a newer file, is the file used unchecked, with a line in the log. The profile of a mod loader is in the same place under its own ID, such as `fabric-loader-0.20.1-26.4.1`, and names the version it builds on in `inheritsFrom`. What the launcher reads in such a file is in `architecture.md` under "The description of a version".
 
 ## launcher.json
 

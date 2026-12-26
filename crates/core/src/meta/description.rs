@@ -226,8 +226,8 @@ impl Description {
             game.arguments = arguments::read(listed.list("game")?, reading)?;
             // A mod loader that only adds libraries still writes both lists, empty. Without the list
             // the options of Java are left to whatever is below, and in the end to the launcher.
-            if listed.has("jvm") {
-                jvm = Some(arguments::read(listed.list("jvm")?, reading)?);
+            if let Some(options) = listed.list_if_there("jvm")? {
+                jvm = Some(arguments::read(options, reading)?);
             }
             default_user_jvm = arguments::read(listed.list("default-user-jvm")?, reading)?;
         } else if let Some(line) = line {
@@ -393,7 +393,7 @@ fn part(file: &mut Fields, key: &str) -> std::result::Result<String, Fault> {
 }
 
 fn not_a_name(at: &str, name: &str) -> Fault {
-    let shown: String = name.chars().take(200).collect();
+    let shown = fields::cut(name);
     format!("{at}: {shown:?} cannot be the name of a file or a folder")
 }
 
