@@ -67,6 +67,11 @@ impl Credentials {
         self.broken.store(false, Ordering::Relaxed);
     }
 
+    fn may_panic(&self) {
+        let has_a_mistake = self.has_a_mistake.load(Ordering::Relaxed);
+        assert!(!has_a_mistake, "the store panics");
+    }
+
     fn takes_its_time(&self) {
         if let Some(reports) = self.slow.get() {
             let before = reports.load(Ordering::Relaxed);
@@ -80,10 +85,7 @@ impl Credentials {
 impl CredentialStore for Credentials {
     fn set(&self, account: &str, secret: &str) -> std::io::Result<()> {
         self.works()?;
-        assert!(
-            !self.has_a_mistake.load(Ordering::Relaxed),
-            "the store panics"
-        );
+        self.may_panic();
         self.takes_its_time();
         self.entries.set(account, secret)?;
         if self.refuses_new.load(Ordering::Relaxed) {
@@ -99,6 +101,7 @@ impl CredentialStore for Credentials {
 
     fn delete(&self, account: &str) -> std::io::Result<()> {
         self.works()?;
+        self.may_panic();
         self.takes_its_time();
         self.entries.delete(account)
     }

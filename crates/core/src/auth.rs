@@ -431,6 +431,15 @@ fn signs_out(out: &Outlet, now: &mut Now, problem: Option<Error>, left: Option<E
     out.show(now, SignIn::SignedOut { problem, failed });
 }
 
+/// Does work that waits for the credential store or for a file, or for the state, which is held while
+/// somebody else does such work. It gets a thread of its own, because the tasks share the few that the
+/// sign-in runs on.
+async fn apart<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|_| broken())
+}
+
 fn lock(now: &Mutex<Now>) -> MutexGuard<'_, Now> {
     now.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -686,16 +695,13 @@ impl Attempt {
         }
     }
 
-    /// Does work that waits for the credential store or for a file. It gets a thread of its own, because
-    /// the tasks share the few that this sign-in runs on.
+    /// Does work of this sign-in as [`apart`] does.
     async fn apart<T: Send + 'static>(
         self: &Arc<Self>,
         work: impl FnOnce(&Self) -> T + Send + 'static,
     ) -> Result<T> {
         let mine = Arc::clone(self);
-        tokio::task::spawn_blocking(move || work(&mine))
-            .await
-            .map_err(|_| broken())
+        apart(move || work(&mine)).await
     }
 
     /// Changes the state, unless this sign-in was given up meanwhile.

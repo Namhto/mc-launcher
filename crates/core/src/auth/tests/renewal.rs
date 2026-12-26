@@ -731,3 +731,41 @@ fn a_mistake_in_the_store_ends_a_sign_in_with_a_problem() {
     };
     assert_eq!(problem.code, ErrorCode::Internal);
 }
+
+#[test]
+fn a_mistake_in_the_store_when_the_sign_in_is_over_is_told_as_not_renewed() {
+    let trial = a_player_from_before();
+    trial.server.serve("/token", [refused("invalid_grant")]);
+    trial.credentials.panics();
+
+    let game = trial.starts_a_game().unwrap();
+
+    let told = notice(trial.core.sign_in_state());
+    assert_eq!(told.code, ErrorCode::NotRenewed);
+    assert_eq!(told.message, NOT_RENEWED);
+    assert_eq!(told.detail, "the sign-in panicked");
+    assert_eq!(game.notice, Some(told));
+    assert!(!trial.told().1.contains("the store panics"));
+}
+
+/// Somebody holds the state for a second, as a sign-out does while the store is slow.
+#[test]
+fn whoever_waits_for_the_state_holds_up_no_task() {
+    let trial = a_player_from_before();
+    trial.has_a_slow_store_beside_a_task();
+    let (auth, net) = (&trial.core.auth, trial.core.net().unwrap());
+    let runtime = trial.core.tasks().runtime().unwrap();
+
+    let held = lock(&auth.now);
+    let game = runtime.spawn(ForAGame::of(Arc::clone(&auth.now)));
+    trial.credentials.takes_its_time();
+    drop(held);
+    let game = runtime.block_on(game).unwrap().unwrap();
+    assert_eq!(game.id, PLAYER_ID);
+
+    let held = lock(&auth.now);
+    auth.renew(net, runtime);
+    trial.credentials.takes_its_time();
+    drop(held);
+    trial.has_held_up_nothing(2);
+}
