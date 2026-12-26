@@ -17,8 +17,8 @@ use tokio_util::task::AbortOnDropHandle;
 
 use super::kept::Account;
 use super::{
-    Attempt, Auth, MICROSOFT_CLIENT_ID, SCOPE, Session, SignIn, Tokens, broken, lock, reason,
-    signs_out, tokens,
+    Attempt, Auth, MICROSOFT_CLIENT_ID, Now, SCOPE, Session, SignIn, Tokens, apart, broken, lock,
+    reason, signs_out, tokens,
 };
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
@@ -79,23 +79,14 @@ pub(crate) struct ForAGame {
     pub notice: Option<Error>,
 }
 
-impl Auth {
-    /// Whether somebody is signed in.
-    pub fn has_a_player(&self) -> bool {
-        lock(&self.now).session.is_some()
+#[allow(dead_code, reason = "stories E6-1 and E6-2 use it")]
+impl ForAGame {
+    /// What the state has for a game, whether the session was renewed or not.
+    pub(super) async fn of(now: Arc<std::sync::Mutex<Now>>) -> Result<Self> {
+        apart(move || Self::read(&lock(&now))).await?
     }
 
-    /// Renews the session in the background when that is due.
-    pub fn renew(&self, net: &Net, runtime: &Runtime) {
-        runtime.spawn(self.renewal(net));
-    }
-
-    /// The player and the token for a game that is about to start. The session is renewed first when that
-    /// is due. An error means that the player has to sign in.
-    #[allow(dead_code, reason = "stories E6-1 and E6-2 use it")]
-    pub async fn for_a_game(&self, net: &Net) -> Result<ForAGame> {
-        self.renewal(net).await;
-        let now = lock(&self.now);
+    fn read(now: &Now) -> Result<Self> {
         let Some(session) = &now.session else {
             return Err(match &now.state {
                 // Nobody signed out, so the reason is news. How a sign-in ended that the player has
@@ -120,7 +111,7 @@ impl Auth {
                 ),
             });
         };
-        Ok(ForAGame {
+        Ok(Self {
             id: session.account.id.clone(),
             name: session.account.name.clone(),
             token: session
@@ -130,6 +121,26 @@ impl Auth {
                 .map(|minecraft| minecraft.token.clone()),
             notice: session.not_renewed.clone(),
         })
+    }
+}
+
+impl Auth {
+    /// Whether somebody is signed in.
+    pub fn has_a_player(&self) -> bool {
+        lock(&self.now).session.is_some()
+    }
+
+    /// Renews the session in the background when that is due.
+    pub fn renew(&self, net: &Net, runtime: &Runtime) {
+        runtime.spawn(self.renewal(net));
+    }
+
+    /// The player and the token for a game that is about to start. The session is renewed first when that
+    /// is due. An error means that the player has to sign in.
+    #[allow(dead_code, reason = "stories E6-1 and E6-2 use it")]
+    pub async fn for_a_game(&self, net: &Net) -> Result<ForAGame> {
+        self.renewal(net).await;
+        ForAGame::of(Arc::clone(&self.now)).await
     }
 
     fn renewal(&self, net: &Net) -> impl Future<Output = ()> + Send + 'static {
@@ -157,25 +168,30 @@ struct Due {
     refresh: Secret,
 }
 
-impl Attempt {
+impl Due {
     /// What to renew, unless nobody is signed in or the session is good for long enough.
-    fn due(&self) -> Option<Due> {
-        let now = lock(&self.now);
+    fn of(now: &std::sync::Mutex<Now>) -> Option<Self> {
+        let now = lock(now);
         let session = now.session.as_ref()?;
         let good = session
             .minecraft
             .as_ref()
             .is_some_and(|minecraft| minecraft.until > SystemTime::now() + LONG_ENOUGH);
-        (!good).then(|| Due {
+        (!good).then(|| Self {
             number: now.number,
             stop: now.stop.clone(),
             account: session.account.clone(),
             refresh: session.refresh.clone(),
         })
     }
+}
 
+impl Attempt {
     async fn renews(mut self) {
-        let Some(due) = self.due() else { return };
+        let now = Arc::clone(&self.now);
+        let Ok(Some(due)) = apart(move || Due::of(&now)).await else {
+            return;
+        };
         self.number = due.number;
         self.silent = true;
         let mine = Arc::new(self);
@@ -183,7 +199,8 @@ impl Attempt {
         let attempt = Arc::clone(&mine);
         let working = AbortOnDropHandle::new(tokio::spawn(async move {
             let tokens = attempt.by_refresh(&due.refresh).await?;
-            attempt.keeps(&tokens.refresh);
+            let refresh = tokens.refresh.clone();
+            attempt.apart(move |mine| mine.keeps(&refresh)).await?;
             attempt.goes_on("Microsoft", SignIn::AskingXbox);
             attempt.session(tokens, Some(&due.account)).await
         }));
@@ -193,7 +210,7 @@ impl Attempt {
             () = due.stop.cancelled() => return,
             ended = timeout(patience, working) => ended,
         };
-        mine.is_renewed(match ended {
+        let ended = match ended {
             Ok(Ok(ended)) => ended,
             Ok(Err(_)) => Err(broken().into()),
             Err(_) => Err(Stop::NotNow(Error::new(
@@ -201,7 +218,10 @@ impl Attempt {
                 say("network.no-answer.unnamed"),
                 format!("the renewal was not done in {patience:?}"),
             ))),
-        });
+        };
+        if let Err(error) = mine.apart(|mine| mine.is_renewed(ended)).await {
+            mine.is_renewed(Err(Stop::NotNow(error)));
+        }
     }
 
     /// New tokens of Microsoft for the one that was kept.
@@ -236,7 +256,7 @@ impl Attempt {
     }
 
     /// Keeps Microsoft's new token at once, whatever becomes of the next steps: it lasts longer than the
-    /// one before. A sign-in that Windows did not keep goes on ending with the launcher.
+    /// one before. A sign-in that Windows did not keep goes on ending with the launcher. It runs `apart`.
     fn keeps(&self, refresh: &Secret) {
         self.now_mine(|now| {
             let Some(session) = &mut now.session else {
@@ -255,6 +275,7 @@ impl Attempt {
         });
     }
 
+    /// What came of the renewal. The store and the file learn it as well, so this runs `apart`.
     fn is_renewed(&self, ended: std::result::Result<Session, Stop>) {
         self.now_mine(|now| {
             let Some(before) = now.session.as_mut() else {

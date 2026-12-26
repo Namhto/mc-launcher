@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Instant, SystemTime};
 
@@ -36,6 +37,10 @@ struct Credentials {
     /// A new entry gets there, and the store says that it did not.
     refuses_new: AtomicBool,
     has_a_mistake: AtomicBool,
+    /// Counts what a task reports. While it is there, each change takes a second.
+    slow: OnceLock<Arc<AtomicUsize>>,
+    /// How much was reported during each change.
+    reported: Mutex<Vec<usize>>,
 }
 
 impl Credentials {
@@ -61,15 +66,27 @@ impl Credentials {
     fn is_repaired(&self) {
         self.broken.store(false, Ordering::Relaxed);
     }
+
+    fn may_panic(&self) {
+        let has_a_mistake = self.has_a_mistake.load(Ordering::Relaxed);
+        assert!(!has_a_mistake, "the store panics");
+    }
+
+    fn takes_its_time(&self) {
+        if let Some(reports) = self.slow.get() {
+            let before = reports.load(Ordering::Relaxed);
+            std::thread::sleep(Duration::from_secs(1));
+            let during = reports.load(Ordering::Relaxed) - before;
+            self.reported.lock().unwrap().push(during);
+        }
+    }
 }
 
 impl CredentialStore for Credentials {
     fn set(&self, account: &str, secret: &str) -> std::io::Result<()> {
         self.works()?;
-        assert!(
-            !self.has_a_mistake.load(Ordering::Relaxed),
-            "the store panics"
-        );
+        self.may_panic();
+        self.takes_its_time();
         self.entries.set(account, secret)?;
         if self.refuses_new.load(Ordering::Relaxed) {
             return Err(std::io::Error::other("not so new"));
@@ -84,6 +101,8 @@ impl CredentialStore for Credentials {
 
     fn delete(&self, account: &str) -> std::io::Result<()> {
         self.works()?;
+        self.may_panic();
+        self.takes_its_time();
         self.entries.delete(account)
     }
 }

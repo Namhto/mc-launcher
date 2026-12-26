@@ -639,3 +639,133 @@ fn a_mistake_in_the_launcher_costs_the_renewal_only() {
     assert!(trial.kept_token(PLAYER_ID).is_some());
     assert!(!trial.told().1.contains("the store panics"));
 }
+
+impl Trial {
+    /// From here on a task reports all the while, on the one thread that the tasks have, and the
+    /// credential store takes a second for each change.
+    fn has_a_slow_store_beside_a_task(&self) {
+        let tasks = self.core.tasks();
+        tasks.runtime_with(1).unwrap();
+        let reports = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&reports);
+        let work = move |step: crate::task::Step| {
+            let count = Arc::clone(&count);
+            async move {
+                loop {
+                    let done = count.fetch_add(1, Ordering::Relaxed);
+                    step.percent(u8::try_from(done % 100).unwrap());
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }
+        };
+        tasks.start("Downloading", work).unwrap();
+        let slow = self.credentials.slow.set(reports);
+        slow.expect("it is slow only once");
+    }
+
+    /// The store was changed this often, and the task went on each time.
+    fn has_held_up_nothing(&self, changes: usize) {
+        let reported = self.credentials.reported.lock().unwrap().clone();
+        assert_eq!(reported.len(), changes, "{reported:?}");
+        // About a hundred on a computer that has nothing else to do.
+        assert!(reported.iter().all(|&during| during > 5), "{reported:?}");
+    }
+}
+
+#[test]
+fn a_slow_store_holds_up_no_task_when_a_player_signs_in() {
+    let mut trial = Trial::new();
+    trial.has_a_slow_store_beside_a_task();
+    trial.gives_tokens();
+
+    in_the_browser(&trial);
+
+    assert_eq!(trial.next(), SignIn::InBrowser);
+    assert_eq!(trial.next(), SignIn::Finishing);
+    trial.goes_on_to_the_end();
+    // An entry from before is deleted first.
+    trial.has_held_up_nothing(2);
+}
+
+#[test]
+fn a_slow_store_holds_up_no_task_when_the_session_is_renewed() {
+    let trial = a_player_from_before();
+    trial.has_a_slow_store_beside_a_task();
+
+    trial.starts_a_game().unwrap();
+
+    assert_eq!(
+        trial.kept_token(PLAYER_ID).as_deref(),
+        Some("secret-refresh-2")
+    );
+    trial.has_held_up_nothing(1);
+}
+
+#[test]
+fn a_slow_store_holds_up_no_task_when_the_sign_in_is_over() {
+    let mut trial = a_player_from_before();
+    trial.server.serve("/token", [refused("invalid_grant")]);
+    trial.has_a_slow_store_beside_a_task();
+
+    trial.core.renew_sign_in().unwrap();
+
+    assert_eq!(trial.problem().code, ErrorCode::SignInOver);
+    assert_eq!(trial.kept_token(PLAYER_ID), None);
+    trial.has_held_up_nothing(1);
+}
+
+#[test]
+fn a_mistake_in_the_store_ends_a_sign_in_with_a_problem() {
+    let mut trial = Trial::new();
+    trial.gives_tokens();
+    trial.credentials.panics();
+
+    in_the_browser(&trial);
+
+    let problem = loop {
+        match trial.next() {
+            SignIn::SignedOut { problem, .. } => break problem.unwrap(),
+            SignIn::SignedIn { .. } => panic!("the player is signed in"),
+            _ => {}
+        }
+    };
+    assert_eq!(problem.code, ErrorCode::Internal);
+}
+
+#[test]
+fn a_mistake_in_the_store_when_the_sign_in_is_over_is_told_as_not_renewed() {
+    let trial = a_player_from_before();
+    trial.server.serve("/token", [refused("invalid_grant")]);
+    trial.credentials.panics();
+
+    let game = trial.starts_a_game().unwrap();
+
+    let told = notice(trial.core.sign_in_state());
+    assert_eq!(told.code, ErrorCode::NotRenewed);
+    assert_eq!(told.message, NOT_RENEWED);
+    assert_eq!(told.detail, "the sign-in panicked");
+    assert_eq!(game.notice, Some(told));
+    assert!(!trial.told().1.contains("the store panics"));
+}
+
+/// Somebody holds the state for a second, as a sign-out does while the store is slow.
+#[test]
+fn whoever_waits_for_the_state_holds_up_no_task() {
+    let trial = a_player_from_before();
+    trial.has_a_slow_store_beside_a_task();
+    let (auth, net) = (&trial.core.auth, trial.core.net().unwrap());
+    let runtime = trial.core.tasks().runtime().unwrap();
+
+    let held = lock(&auth.now);
+    let game = runtime.spawn(ForAGame::of(Arc::clone(&auth.now)));
+    trial.credentials.takes_its_time();
+    drop(held);
+    let game = runtime.block_on(game).unwrap().unwrap();
+    assert_eq!(game.id, PLAYER_ID);
+
+    let held = lock(&auth.now);
+    auth.renew(net, runtime);
+    trial.credentials.takes_its_time();
+    drop(held);
+    trial.has_held_up_nothing(2);
+}

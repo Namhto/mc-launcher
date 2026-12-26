@@ -307,9 +307,15 @@ impl Tasks {
 
     /// Where work goes on in the background. The sign-in, which is no task of the tray, runs here too.
     pub(crate) fn runtime(&self) -> Result<&Runtime> {
+        self.runtime_with(THREADS)
+    }
+
+    /// The runtime, which gets this many threads if there is none yet. A test takes one thread, on which
+    /// work that blocks holds up everything else.
+    pub(crate) fn runtime_with(&self, threads: usize) -> Result<&Runtime> {
         let runtime = self.runtime.get_or_init(|| {
             tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(THREADS)
+                .worker_threads(threads)
                 .thread_name("task")
                 .enable_all()
                 .build()

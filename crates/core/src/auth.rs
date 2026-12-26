@@ -343,7 +343,12 @@ impl Auth {
             tokio::select! {
                 biased;
                 () = stop.cancelled() => {}
-                ended = working => attempt.end(ended.unwrap_or_else(|_| Err(broken()))),
+                ended = working => {
+                    let ended = ended.unwrap_or_else(|_| Err(broken()));
+                    if let Err(error) = attempt.apart(|mine| mine.end(ended)).await {
+                        attempt.end(Err(error));
+                    }
+                }
             }
         });
     }
@@ -424,6 +429,15 @@ fn signs_out(out: &Outlet, now: &mut Now, problem: Option<Error>, left: Option<E
     out.log(LogLevel::Info, "Signed out".into());
     let failed = None;
     out.show(now, SignIn::SignedOut { problem, failed });
+}
+
+/// Does work that waits for the credential store or for a file, or for the state, which is held while
+/// somebody else does such work. It gets a thread of its own, because the tasks share the few that the
+/// sign-in runs on.
+async fn apart<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|_| broken())
 }
 
 fn lock(now: &Mutex<Now>) -> MutexGuard<'_, Now> {
@@ -681,6 +695,15 @@ impl Attempt {
         }
     }
 
+    /// Does work of this sign-in as [`apart`] does.
+    async fn apart<T: Send + 'static>(
+        self: &Arc<Self>,
+        work: impl FnOnce(&Self) -> T + Send + 'static,
+    ) -> Result<T> {
+        let mine = Arc::clone(self);
+        apart(move || work(&mine)).await
+    }
+
     /// Changes the state, unless this sign-in was given up meanwhile.
     fn now_mine(&self, change: impl FnOnce(&mut Now)) {
         let mut now = lock(&self.now);
@@ -689,6 +712,7 @@ impl Attempt {
         }
     }
 
+    /// How the sign-in ended. A player who is signed in is kept, so this runs `apart`.
     fn end(&self, ended: Result<Session>) {
         self.now_mine(|now| {
             now.page = None;
