@@ -104,6 +104,12 @@ export function Steps({ signIn, passing }: Props) {
           );
         })}
       </ol>
+      <p className="steps-tokens">
+        <Icon size={18}>
+          <path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6l-7-3Z" />
+        </Icon>
+        {say("sign-in.tokens")}
+      </p>
     </Fold>
   );
 }

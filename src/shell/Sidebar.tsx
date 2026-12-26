@@ -32,8 +32,11 @@ function accountLine(signIn: SignIn | undefined) {
       return say("sidebar.signing-in");
     case "signedIn":
       return say("sidebar.signed-in");
-    default:
+    case "signedOut":
       return say("sidebar.not-signed-in");
+    default:
+      // The core has not said it yet. The space keeps the line.
+      return "\u00a0";
   }
 }
 

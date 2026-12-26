@@ -40,7 +40,7 @@ export function App() {
           {line && <p>{say(line)}</p>}
         </div>
         {open === "settings" ? (
-          <Settings />
+          <Settings signIn={signIn} />
         ) : (
           // Stands in for what the stories of each screen build.
           <p className="not-here-yet">

@@ -8,6 +8,7 @@
 
 pub mod auth;
 pub mod browser;
+pub mod credentials;
 pub mod error;
 pub mod event;
 mod filter;
@@ -26,8 +27,9 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use specta::Type;
 
-use auth::{Auth, SignIn, Way};
+use auth::{Auth, Kept, SignIn, Way};
 use browser::{Browser, Opener};
+use credentials::{CredentialStore, InMemory};
 use error::{Error, ErrorCode, Result};
 use event::{Event, LogLevel, LogLine};
 use filter::Filter;
@@ -134,6 +136,13 @@ impl Outlet {
                 problem: Some(self.clean_error(problem)),
                 failed,
             }),
+            Event::SignIn(SignIn::SignedIn {
+                player,
+                problem: Some(problem),
+            }) => Event::SignIn(SignIn::SignedIn {
+                player,
+                problem: Some(self.clean_error(problem)),
+            }),
             Event::SignIn(state) => Event::SignIn(state),
         };
         (self.listener)(event);
@@ -161,21 +170,24 @@ impl Outlet {
     }
 }
 
-/// What the core reaches outside of itself. The app has the real services and the browser of the
-/// player; a test has its own.
+/// What the core reaches outside of itself. The app has the real services, the browser of the player and
+/// the credential store of the system; a test has its own.
 pub struct Outside {
     pub net: net::Settings,
     pub sign_in: auth::Services,
     pub browser: Opener,
+    /// Where the sign-in is kept when the launcher ends.
+    pub credentials: Arc<dyn CredentialStore>,
 }
 
 impl Default for Outside {
-    /// The real services, and no browser.
+    /// The real services, no browser, and a sign-in that ends with the core.
     fn default() -> Self {
         Self {
             net: net::Settings::default(),
             sign_in: auth::Services::default(),
             browser: Box::new(|_| Err(std::io::Error::other("this core has no browser"))),
+            credentials: Arc::new(InMemory::default()),
         }
     }
 }
@@ -222,6 +234,7 @@ impl Core {
             net: net_settings,
             sign_in,
             browser,
+            credentials,
         } = outside;
         let browser = Browser::new(browser, net_settings.http_to_this_computer);
         let system = os_info::get().to_string();
@@ -232,12 +245,14 @@ impl Core {
             text: format!("{} started on {system}", title()),
         });
         let out = Arc::new(Outlet::to(events).with_file(file));
+        let accounts = data.root().join(auth::ACCOUNTS);
+        let kept = Kept::new(accounts, credentials);
         Self {
             settings: SettingsFile::at(data.root().join(settings::FILE)),
             data,
             system,
             tasks: Tasks::new(Arc::clone(&out), task::TICK),
-            auth: Auth::new(sign_in, Arc::new(browser), Arc::clone(&out)),
+            auth: Auth::new(sign_in, Arc::new(browser), kept, Arc::clone(&out)),
             out,
             reports: Mutex::new(Throttle::new(REPORTS_PER_MINUTE, Duration::from_secs(60))),
             net_settings,
@@ -323,6 +338,12 @@ impl Core {
     /// Stops waiting.
     pub fn cancel_sign_in(&self) {
         self.auth.cancel();
+    }
+
+    /// Signs the player out and deletes what was kept of the sign-in. After an error they are still
+    /// signed in.
+    pub fn sign_out(&self) -> Result<()> {
+        self.auth.sign_out()
     }
 
     /// Prepares the result of a command for whoever called it. The answer leaves out the detail of an
@@ -618,6 +639,20 @@ mod tests {
         core.send(ended("token=abc"));
 
         assert_eq!(events.try_recv(), Ok(ended("token=[removed]")));
+
+        let not_kept = |text: &str| {
+            Event::SignIn(SignIn::SignedIn {
+                player: profile::Player {
+                    name: "PixelMarten".into(),
+                    face: None,
+                },
+                problem: Some(Error::new(ErrorCode::Storage, text.to_owned(), text)),
+            })
+        };
+
+        core.send(not_kept("token=abc"));
+
+        assert_eq!(events.try_recv(), Ok(not_kept("token=[removed]")));
     }
 
     #[test]

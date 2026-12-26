@@ -1,8 +1,8 @@
-//! What the core reaches outside of itself: the real services and the browser of the player. In a test
-//! build two variables put a stand-in in their place. A release build has no code that reads them, so
-//! nobody can send a player's sign-in elsewhere with them.
+//! What the core reaches outside of itself: the real services, the browser of the player and the
+//! credential store of the system. In a test build variables put a stand-in in their place. A
+//! release build has no code that reads them, so nobody can send a player's sign-in elsewhere with them.
 
-use mc_launcher_core::Outside;
+use mc_launcher_core::{Outside, credentials};
 
 use crate::system;
 
@@ -14,9 +14,17 @@ pub const SERVICES_VARIABLE: &str = "MC_LAUNCHER_TEST_SERVICES";
 #[cfg(debug_assertions)]
 pub const BROWSER_VARIABLE: &str = "MC_LAUNCHER_TEST_BROWSER";
 
+/// Names the entries of a test in the credential store, so that it never touches those of the player.
+#[cfg(debug_assertions)]
+pub const CREDENTIALS_VARIABLE: &str = "MC_LAUNCHER_TEST_CREDENTIALS";
+
+/// What the entries of the launcher are called there.
+const CREDENTIALS: &str = "io.github.namhto.mc-launcher";
+
 pub fn outside() -> Outside {
     let real = Outside {
         browser: Box::new(system::open_in_browser),
+        credentials: credentials::of_the_system(CREDENTIALS),
         ..Outside::default()
     };
     #[cfg(debug_assertions)]
@@ -48,6 +56,9 @@ fn with_stand_ins(mut outside: Outside, given: impl Fn(&str) -> Option<String>) 
                 .open(&file)?;
             writeln!(file, "{address}")
         });
+    }
+    if let Some(name) = given(CREDENTIALS_VARIABLE) {
+        outside.credentials = credentials::of_the_system(&name);
     }
     outside
 }
@@ -95,5 +106,22 @@ mod tests {
             std::fs::read_to_string(file).unwrap(),
             "http://127.0.0.1:5000/a\nhttp://127.0.0.1:5000/b\n"
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_test_has_entries_of_its_own_in_the_credential_store() {
+        let name = format!("mc-launcher-test-outside-{}", std::process::id());
+        let outside = with_stand_ins(super::outside(), |variable| {
+            (variable == CREDENTIALS_VARIABLE).then(|| name.clone())
+        });
+
+        outside.credentials.set("test", "secret").unwrap();
+        let there = credentials::of_the_system(&name).get("test");
+        let real = super::outside().credentials.get("test");
+        outside.credentials.delete("test").unwrap();
+
+        assert_eq!(there.unwrap().as_deref(), Some("secret"));
+        assert_eq!(real.unwrap(), None);
     }
 }

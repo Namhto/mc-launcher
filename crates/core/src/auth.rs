@@ -12,6 +12,7 @@
 mod chain;
 mod code;
 mod doorway;
+mod kept;
 pub(crate) mod secret;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -37,6 +38,8 @@ use crate::text::{fill, say};
 use chain::Minecraft;
 use code::Standing;
 use doorway::{Arrival, Doorway, word};
+use kept::Account;
+pub(crate) use kept::{FILE as ACCOUNTS, Kept};
 use secret::Secret;
 
 /// The Application (client) ID that identifies the launcher to Microsoft. It is set in
@@ -153,8 +156,12 @@ pub enum SignIn {
     AskingMinecraft,
     /// The account owns the game, and the launcher asks for the name and the skin.
     LoadingProfile,
-    /// The launcher has what starts the game. Nobody gets here without a licence and a profile.
-    SignedIn { player: Player },
+    /// The player is signed in, just now or from before. Nobody gets here without a licence and a
+    /// profile. `problem` says why the sign-in will not last longer than the launcher runs.
+    SignedIn {
+        player: Player,
+        problem: Option<Error>,
+    },
 }
 
 impl SignIn {
@@ -199,16 +206,16 @@ struct Tokens {
     refresh: Secret,
 }
 
-/// What the launcher has while a player is signed in. It is in memory only.
+/// What the launcher has after a sign-in. It is in memory only; `kept.rs` keeps one token of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Session {
     /// Microsoft's, for a new session without the player.
-    #[allow(dead_code, reason = "story E3-5 keeps it in the credential store")]
+    #[allow(dead_code, reason = "story E3-6 uses it")]
     refresh: Secret,
     #[allow(dead_code, reason = "story E6-1 uses it")]
     minecraft: Minecraft,
     /// The player's ID among it, which the screens do not show.
-    #[allow(dead_code, reason = "stories E3-5 and E6-1 use it")]
+    #[allow(dead_code, reason = "story E6-1 uses it")]
     profile: Profile,
 }
 
@@ -220,7 +227,10 @@ struct Now {
     stop: CancellationToken,
     /// The address of Microsoft's page for this sign-in, to open it again.
     page: Option<String>,
-    #[allow(dead_code, reason = "stories E3-5 and E3-6 go on with it")]
+    /// The ID of the account that is signed in.
+    account: Option<String>,
+    /// Nothing yet for an account that is signed in from before.
+    #[allow(dead_code, reason = "story E3-6 goes on with it")]
     session: Option<Session>,
 }
 
@@ -228,21 +238,39 @@ struct Now {
 pub(crate) struct Auth {
     services: Services,
     browser: Arc<Browser>,
+    kept: Arc<Kept>,
     out: Arc<Outlet>,
     now: Arc<Mutex<Now>>,
 }
 
 impl Auth {
-    pub fn new(services: Services, browser: Arc<Browser>, out: Arc<Outlet>) -> Self {
+    /// Whoever was signed in when the launcher ended is so again.
+    pub fn new(services: Services, browser: Arc<Browser>, kept: Kept, out: Arc<Outlet>) -> Self {
+        let (account, problem) = match kept.account() {
+            Ok(account) => (account, None),
+            Err(error) => {
+                out.log(LogLevel::Error, format!("Sign-in: {error}"));
+                (None, Some(error))
+            }
+        };
+        let state = match &account {
+            Some(account) => SignIn::SignedIn {
+                player: account.player(),
+                problem: None,
+            },
+            None => SignIn::SignedOut {
+                problem,
+                failed: None,
+            },
+        };
         Self {
+            kept: Arc::new(kept),
             services,
             browser,
             out,
             now: Arc::new(Mutex::new(Now {
-                state: SignIn::SignedOut {
-                    problem: None,
-                    failed: None,
-                },
+                state,
+                account: account.map(|account| account.id),
                 number: 0,
                 stop: CancellationToken::new(),
                 page: None,
@@ -283,6 +311,7 @@ impl Auth {
             services: self.services.clone(),
             browser: Arc::clone(&self.browser),
             net: net.clone(),
+            kept: Arc::clone(&self.kept),
             out: Arc::clone(&self.out),
             now: Arc::clone(&self.now),
             number,
@@ -329,6 +358,40 @@ impl Auth {
         self.out
             .show(&mut now, SignIn::SignedOut { problem, failed });
     }
+
+    /// Signs the player out. The token goes first: when it cannot be deleted, they stay signed in and can
+    /// try again. A player whose sign-in was not kept is signed out all the same, and the next start
+    /// deletes what may be left of it, also from an earlier sign-in.
+    pub fn sign_out(&self) -> Result<()> {
+        let mut now = lock(&self.now);
+        let Some(id) = &now.account else {
+            return Ok(());
+        };
+        let not_kept = matches!(
+            now.state,
+            SignIn::SignedIn {
+                problem: Some(_),
+                ..
+            }
+        );
+        let left = match self.kept.forget_token(id) {
+            Ok(()) => self.kept.forget_name(id).err(),
+            Err(error) if not_kept && self.kept.mark_signed_out(id).is_ok() => Some(error),
+            Err(error) => return Err(error),
+        };
+        if let Some(error) = left {
+            // Neither a name without a token nor an account with that mark signs anybody in.
+            self.out
+                .log(LogLevel::Warning, format!("Sign-out: {error}"));
+        }
+        now.account = None;
+        now.session = None;
+        self.out.log(LogLevel::Info, "Signed out".into());
+        let (problem, failed) = (None, None);
+        self.out
+            .show(&mut now, SignIn::SignedOut { problem, failed });
+        Ok(())
+    }
 }
 
 fn lock(now: &Mutex<Now>) -> MutexGuard<'_, Now> {
@@ -349,6 +412,7 @@ struct Attempt {
     services: Services,
     browser: Arc<Browser>,
     net: Net,
+    kept: Arc<Kept>,
     out: Arc<Outlet>,
     now: Arc<Mutex<Now>>,
     number: u64,
@@ -569,10 +633,24 @@ impl Attempt {
             now.page = None;
             match ended {
                 Ok((session, player)) => {
-                    now.session = Some(session);
                     self.out
                         .log(LogLevel::Info, "Sign-in: the profile is done".into());
-                    self.out.show(now, SignIn::SignedIn { player });
+                    let account = Account {
+                        id: session.profile.id.clone(),
+                        name: player.name.clone(),
+                        face: player.face.clone(),
+                        signed_out: false,
+                    };
+                    // While the state is held, so that a sign-in that was given up leaves nothing.
+                    let problem = self.kept.keep(&account, &session.refresh).err();
+                    let problem = problem.map(|error| {
+                        let error = error.with_state(say("sign-in.until-closed"));
+                        self.out.log(LogLevel::Error, format!("Sign-in: {error}"));
+                        error
+                    });
+                    now.account = Some(account.id);
+                    now.session = Some(session);
+                    self.out.show(now, SignIn::SignedIn { player, problem });
                 }
                 Err(error) => {
                     let (level, failed) = match error.code {

@@ -8,6 +8,22 @@
   list-style: none;
 }
 
+/* The sign-in takes the margins of its paragraphs away. */
+.sign-in .steps-tokens {
+  display: flex;
+  gap: var(--space-5);
+  align-items: flex-start;
+  margin: var(--space-4) 0 0;
+  padding-top: var(--space-10);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+.steps-tokens svg {
+  flex: none;
+}
+
 .step {
   display: flex;
   gap: var(--space-7);

@@ -34,7 +34,6 @@ pub struct Player {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Profile {
     /// 32 hexadecimal digits. It stays the same when the player takes another name.
-    #[allow(dead_code, reason = "stories E3-5 and E6-1 use it")]
     pub id: String,
     pub name: String,
     /// The name of the picture of the skin that is in use.
@@ -92,7 +91,7 @@ pub(crate) async fn load(net: &Net, address: &str, token: &Secret) -> Result<Pro
     }
     let answer: Answer =
         serde_json::from_slice(&reply.body).map_err(|_| problem("an answer without a profile"))?;
-    if answer.id.len() != 32 || !answer.id.bytes().all(|sign| sign.is_ascii_hexdigit()) {
+    if !is_an_id(&answer.id) {
         return Err(problem("an ID that is none"));
     }
     // Old names can have other signs in them than new ones may have.
@@ -114,6 +113,21 @@ pub(crate) async fn load(net: &Net, address: &str, token: &Secret) -> Result<Pro
         name: answer.name,
         skin,
     })
+}
+
+/// Whether this can be the ID of a player.
+pub(crate) fn is_an_id(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|sign| sign.is_ascii_hexdigit())
+}
+
+/// Whether these are the colours of a face, as the core makes them.
+pub(crate) fn is_a_face(colours: &[String]) -> bool {
+    colours.len() == 64
+        && colours.iter().all(|colour| {
+            colour.strip_prefix('#').is_some_and(|digits| {
+                digits.len() == 6 && digits.bytes().all(|sign| sign.is_ascii_hexdigit())
+            })
+        })
 }
 
 /// The front of the head, or nothing for a player without a skin of their own. An error says for the log

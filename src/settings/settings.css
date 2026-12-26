@@ -1,4 +1,4 @@
-/* The mockup "Settings": two columns, which become one where there is no room. */
+/* The mockup "Settings": two columns, also in the smallest window. */
 .settings-columns {
   display: flex;
   flex-wrap: wrap;
@@ -7,7 +7,7 @@
 }
 
 .settings-columns > * {
-  flex: 1 1 400px;
+  flex: 1 1 300px;
   min-width: 0;
 }
 
@@ -37,6 +37,10 @@
   margin: 0;
   color: var(--muted);
   font-size: var(--size-secondary);
+}
+
+.settings-account .button {
+  align-self: flex-start;
 }
 
 .diagnostics-copy {

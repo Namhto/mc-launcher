@@ -3,20 +3,29 @@ import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { removeOldFolders } from "./app";
 
 test("only the folders of the harness are removed, and only after a day", async () => {
   const where = await mkdtemp(path.join(tmpdir(), "mc-launcher-unit-"));
+  const run = promisify(execFile);
+  const killed = `mc-launcher-e2e-unit${process.pid}`;
   try {
-    await mkdir(path.join(where, "mc-launcher-e2e-abc", "data"), { recursive: true });
+    await mkdir(path.join(where, killed, "data"), { recursive: true });
     await mkdir(path.join(where, "something-else"));
+    // What a killed run has left in the credential store goes with its folder.
+    await run("cmdkey", [`/generic:one.${killed}`, "/user:one", "/pass:nothing"]);
 
     await removeOldFolders(where, Date.now() + 23 * 60 * 60 * 1000);
-    expect(await readdir(where)).toEqual(["mc-launcher-e2e-abc", "something-else"]);
+    expect(await readdir(where)).toEqual([killed, "something-else"]);
+    expect((await run("cmdkey", ["/list"])).stdout).toContain(`one.${killed}`);
 
     await removeOldFolders(where, Date.now() + 25 * 60 * 60 * 1000);
     expect(await readdir(where)).toEqual(["something-else"]);
+    expect((await run("cmdkey", ["/list"])).stdout).not.toContain(`one.${killed}`);
   } finally {
+    await run("cmdkey", [`/delete:one.${killed}`]).catch(() => undefined);
     await rm(where, { recursive: true, force: true });
   }
 });

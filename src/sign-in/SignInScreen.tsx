@@ -60,7 +60,11 @@ export function SignInScreen({ signIn, heading }: Props) {
   const type = signIn?.type;
   const signedIn = type === "signedIn";
   const underWay = type !== undefined && type !== "signedOut" && !signedIn;
-  const ended = signIn?.type === "signedOut" && signIn.problem?.code !== "cancelled" ? signIn.problem?.message : undefined;
+  // Why nobody is signed in, or why the sign-in will not last.
+  const ended =
+    (signIn?.type === "signedOut" || signIn?.type === "signedIn") && signIn.problem?.code !== "cancelled"
+      ? signIn.problem?.message
+      : undefined;
   const problem = refusal && refusal.at === signIn ? refusal.message : ended;
   const { title, line, address, code } = progress(signIn);
   const passing = {
@@ -98,7 +102,8 @@ export function SignInScreen({ signIn, heading }: Props) {
           <h1 id="sign-in-title" ref={heading} tabIndex={-1}>
             {signedIn ? say("sign-in.done") : say("sign-in.title")}
           </h1>
-          <p>{signedIn ? say("sign-in.done.line") : say("sign-in.line")}</p>
+          {/* With a problem the sign-in does not last, and the problem says so. */}
+          {!(signedIn && ended) && <p>{signedIn ? say("sign-in.done.line") : say("sign-in.line")}</p>}
           <div className="sign-in-actions">
             {/* One button for both, so that the keyboard stays on it when the sign-in is done. */}
             <Button
