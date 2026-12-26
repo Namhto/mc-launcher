@@ -42,37 +42,39 @@ impl OfTheSystem {
             .and_then(|store| store.build(&self.service, account, Some(&here)))
             .map_err(io::Error::other)
     }
+}
 
-    /// Makes a change until it holds. Windows says that a change has worked and takes it back a moment
-    /// later when another entry, of any program, was changed at the same time.
-    fn until_it_holds(
-        &self,
-        account: &str,
-        wanted: Option<&str>,
-        change: impl Fn() -> io::Result<()>,
-    ) -> io::Result<()> {
-        static ONE_CHANGE: Mutex<()> = Mutex::new(());
-        let _alone = ONE_CHANGE.lock().unwrap_or_else(PoisonError::into_inner);
-        for _ in 0..TRIES {
-            change()?;
-            std::thread::sleep(PAUSE);
-            if self.get(account)?.as_deref() == wanted {
-                return Ok(());
-            }
+/// Makes a change until it holds. Windows says that a change has worked and takes it back a moment later
+/// when another entry, of any program, was changed at the same time.
+#[cfg(windows)]
+fn until_it_holds(
+    change: impl Fn() -> io::Result<()>,
+    holds: impl Fn() -> io::Result<bool>,
+) -> io::Result<()> {
+    static ONE_CHANGE: Mutex<()> = Mutex::new(());
+    let _alone = ONE_CHANGE.lock().unwrap_or_else(PoisonError::into_inner);
+    for _ in 0..TRIES {
+        change()?;
+        std::thread::sleep(PAUSE);
+        if holds()? {
+            return Ok(());
         }
-        Err(io::Error::other("the change was lost each time"))
     }
+    Err(io::Error::other("the change was lost each time"))
 }
 
 #[cfg(windows)]
 impl CredentialStore for OfTheSystem {
     fn set(&self, account: &str, secret: &str) -> io::Result<()> {
         // As bytes. As a password it would be stored in UTF-16, and only half as long a one fits.
-        self.until_it_holds(account, Some(secret), || {
-            self.entry(account)?
-                .set_secret(secret.as_bytes())
-                .map_err(io::Error::other)
-        })
+        until_it_holds(
+            || {
+                self.entry(account)?
+                    .set_secret(secret.as_bytes())
+                    .map_err(io::Error::other)
+            },
+            || Ok(self.get(account)?.as_deref() == Some(secret)),
+        )
     }
 
     fn get(&self, account: &str) -> io::Result<Option<String>> {
@@ -86,12 +88,13 @@ impl CredentialStore for OfTheSystem {
     }
 
     fn delete(&self, account: &str) -> io::Result<()> {
-        self.until_it_holds(account, None, || {
-            match self.entry(account)?.delete_credential() {
+        until_it_holds(
+            || match self.entry(account)?.delete_credential() {
                 Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
                 Err(error) => Err(io::Error::other(error)),
-            }
-        })
+            },
+            || Ok(self.get(account)?.is_none()),
+        )
     }
 }
 
@@ -135,6 +138,9 @@ impl CredentialStore for InMemory {
 
 #[cfg(all(test, windows))]
 mod tests {
+    use std::cell::Cell;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
     use super::*;
 
     /// Entries of this test alone, in the real Credential Manager. They are gone when it ends.
@@ -174,6 +180,41 @@ mod tests {
         assert_eq!(store.get("two").unwrap().as_deref(), Some("other"));
         // It is gone already, which is what was asked for.
         store.delete("one").unwrap();
+    }
+
+    #[test]
+    fn a_change_that_is_lost_is_made_again_and_not_for_ever() {
+        let made = Cell::new(0);
+        let change = || {
+            made.set(made.get() + 1);
+            Ok(())
+        };
+
+        until_it_holds(change, || Ok(made.get() == 3)).unwrap();
+        assert_eq!(made.get(), 3);
+
+        made.set(0);
+        let lost = until_it_holds(change, || Ok(false)).unwrap_err();
+        assert_eq!(lost.to_string(), "the change was lost each time");
+        assert_eq!(made.get(), TRIES);
+    }
+
+    #[test]
+    fn one_change_waits_for_the_other() {
+        let under_way = AtomicBool::new(false);
+        let one_after_the_other = || {
+            let change = || {
+                assert!(!under_way.swap(true, Ordering::SeqCst));
+                Ok(())
+            };
+            until_it_holds(change, || Ok(under_way.swap(false, Ordering::SeqCst))).unwrap();
+        };
+
+        std::thread::scope(|threads| {
+            for _ in 0..3 {
+                threads.spawn(one_after_the_other);
+            }
+        });
     }
 
     #[test]

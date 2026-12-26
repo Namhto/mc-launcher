@@ -56,6 +56,23 @@ const open = async () => {
   await act(() => new Promise((done) => setTimeout(done, 0)));
 };
 
+test("the sidebar does not call anybody signed out before the core has said it", async () => {
+  window.history.replaceState(null, "", "#/instances");
+  state = signedIn;
+  let answer = () => {};
+  hold = new Promise((done) => (answer = done));
+  render(<App />);
+  await act(() => new Promise((done) => setTimeout(done, 0)));
+
+  expect(screen.getByRole("link", { name: /^Account/ }).textContent).toBe("Account \u00a0");
+
+  await act(async () => {
+    answer();
+    await hold;
+  });
+  await screen.findByRole("link", { name: "PixelMarten Microsoft account" });
+});
+
 test("the sign-in has the window alone, with one button and a way out", async () => {
   await open();
 

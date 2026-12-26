@@ -78,32 +78,48 @@ impl Kept {
     }
 
     /// Keeps an account in place of any other. After an error the new sign-in is not kept.
+    ///
+    /// The file is written before the token is, so that whatever ends the launcher in between, the file
+    /// names every account that may have a token in the store.
     pub fn keep(&self, account: &Account, token: &Secret) -> Result<()> {
-        let before: Accounts = match store::read(&self.path) {
-            Ok(accounts) => accounts.unwrap_or_default(),
-            Err(error) if error.code == ErrorCode::DamagedFile => {
-                store::set_aside(&self.path)?;
-                Accounts::default()
-            }
-            Err(error) => return Err(error),
-        };
         let not_kept = |error| failed(say("sign-in.not-kept"), "write", &error);
-        for other in &before.accounts {
-            // No token stays behind that nothing points at any more.
-            if other.id != account.id && profile::is_an_id(&other.id) {
-                self.tokens.delete(&other.id).map_err(not_kept)?;
+        for other in self.ids_before()? {
+            if other != account.id {
+                self.tokens.delete(&other).map_err(not_kept)?;
             }
         }
-        self.tokens
-            .set(&account.id, token.expose())
-            .map_err(not_kept)?;
         let accounts = Accounts {
             accounts: vec![account.clone()],
         };
-        store::write(&self.path, &accounts).inspect_err(|_| {
-            // The file is the reason that counts.
-            let _ = self.tokens.delete(&account.id);
+        store::write(&self.path, &accounts)?;
+        let kept = self.tokens.set(&account.id, token.expose());
+        kept.map_err(|error| {
+            // It may be there in part. If it cannot be deleted either, the file goes on naming it.
+            if self.tokens.delete(&account.id).is_ok() {
+                let _ = self.forget_name(&account.id);
+            }
+            not_kept(error)
         })
+    }
+
+    /// The accounts that the file names, also when it is damaged: their tokens are still in the store.
+    /// Such a file is not put aside, because it holds nothing that a player would miss.
+    fn ids_before(&self) -> Result<Vec<String>> {
+        match store::read::<Accounts>(&self.path) {
+            Ok(accounts) => {
+                let accounts = accounts.unwrap_or_default().accounts;
+                let ids = accounts.into_iter().map(|account| account.id);
+                Ok(ids.filter(|id| profile::is_an_id(id)).collect())
+            }
+            Err(error) if error.code == ErrorCode::DamagedFile => {
+                let bytes = std::fs::read(&self.path).unwrap_or_default();
+                let text = String::from_utf8_lossy(&bytes);
+                let words = text.split(|sign: char| !sign.is_ascii_alphanumeric());
+                let ids = words.filter(|word| profile::is_an_id(word));
+                Ok(ids.map(str::to_owned).collect())
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// Deletes the token of an account.

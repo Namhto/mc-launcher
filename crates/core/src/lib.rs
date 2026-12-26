@@ -639,6 +639,20 @@ mod tests {
         core.send(ended("token=abc"));
 
         assert_eq!(events.try_recv(), Ok(ended("token=[removed]")));
+
+        let not_kept = |text: &str| {
+            Event::SignIn(SignIn::SignedIn {
+                player: profile::Player {
+                    name: "PixelMarten".into(),
+                    face: None,
+                },
+                problem: Some(Error::new(ErrorCode::Storage, text.to_owned(), text)),
+            })
+        };
+
+        core.send(not_kept("token=abc"));
+
+        assert_eq!(events.try_recv(), Ok(not_kept("token=[removed]")));
     }
 
     #[test]

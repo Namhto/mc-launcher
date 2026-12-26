@@ -359,15 +359,28 @@ impl Auth {
             .show(&mut now, SignIn::SignedOut { problem, failed });
     }
 
-    /// Signs the player out. The token goes first: when it cannot be deleted, they stay signed in.
+    /// Signs the player out. The token goes first: when it cannot be deleted, they stay signed in, unless
+    /// it was never kept.
     pub fn sign_out(&self) -> Result<()> {
         let mut now = lock(&self.now);
         let Some(id) = &now.account else {
             return Ok(());
         };
-        self.kept.forget_token(id)?;
-        if let Err(error) = self.kept.forget_name(id) {
-            // Without the token, the name in the file signs nobody in.
+        let never_kept = matches!(
+            now.state,
+            SignIn::SignedIn {
+                problem: Some(_),
+                ..
+            }
+        );
+        let forgotten = match self.kept.forget_token(id) {
+            // The file goes on naming the account, in case that its token is there after all.
+            Err(error) if never_kept => Err(error),
+            Err(error) => return Err(error),
+            // Without the token, a name that stays in the file signs nobody in.
+            Ok(()) => self.kept.forget_name(id),
+        };
+        if let Err(error) = forgotten {
             self.out
                 .log(LogLevel::Warning, format!("Sign-out: {error}"));
         }

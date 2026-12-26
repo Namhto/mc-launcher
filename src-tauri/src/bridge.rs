@@ -70,8 +70,9 @@ fn data_folder(core: State<'_, Core>) -> String {
     core.data().root().display().to_string()
 }
 
-/// How far the sign-in of the player is.
-#[tauri::command]
+/// How far the sign-in of the player is. It waits while the sign-in is being kept or deleted, so it
+/// does not run in the thread of the window.
+#[tauri::command(async)]
 fn sign_in_state(core: State<'_, Core>) -> SignIn {
     core.sign_in_state()
 }

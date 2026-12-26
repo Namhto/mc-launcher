@@ -33,6 +33,8 @@ struct Trial {
 struct Credentials {
     entries: InMemory,
     broken: AtomicBool,
+    /// A new entry gets there, and the store says that it did not.
+    refuses_new: AtomicBool,
 }
 
 impl Credentials {
@@ -47,6 +49,10 @@ impl Credentials {
         self.broken.store(true, Ordering::Relaxed);
     }
 
+    fn refuses_new_ones(&self) {
+        self.refuses_new.store(true, Ordering::Relaxed);
+    }
+
     fn is_repaired(&self) {
         self.broken.store(false, Ordering::Relaxed);
     }
@@ -55,7 +61,11 @@ impl Credentials {
 impl CredentialStore for Credentials {
     fn set(&self, account: &str, secret: &str) -> std::io::Result<()> {
         self.works()?;
-        self.entries.set(account, secret)
+        self.entries.set(account, secret)?;
+        if self.refuses_new.load(Ordering::Relaxed) {
+            return Err(std::io::Error::other("not so new"));
+        }
+        Ok(())
     }
 
     fn get(&self, account: &str) -> std::io::Result<Option<String>> {
@@ -1751,13 +1761,79 @@ fn a_new_sign_in_takes_the_place_of_what_was_kept_before() {
     let file = std::fs::read_to_string(trial.accounts()).unwrap();
     assert!(!file.contains(&other), "{file}");
 
-    // A damaged file is put aside.
     trial.core.sign_out().unwrap();
     assert_eq!(trial.next(), NOBODY);
-    std::fs::write(trial.accounts(), "{").unwrap();
-    trial.gives_tokens();
+}
+
+/// The file does not say any more who is signed in, but the ID in it still leads to the token.
+#[test]
+fn a_damaged_file_leaves_no_token_and_no_name_behind() {
+    let other = "0".repeat(32);
+    let damaged = [
+        // Cut off, and with a name of another kind than it should have.
+        format!(r#"{{"schema":1,"accounts":[{{"id":"{other}","name":"Ol"#),
+        format!(r#"{{"schema":1,"accounts":[{{"id":"{other}","name":7}}]}}"#),
+    ];
+    for file in damaged {
+        let mut trial = Trial::new();
+        std::fs::write(trial.accounts(), file).unwrap();
+        trial.credentials.set(&other, "old").unwrap();
+
+        in_the_browser(&trial);
+        trial.signs_in();
+
+        assert_eq!(trial.kept_token(&other), None);
+        assert!(trial.kept_token(PLAYER_ID).is_some());
+        for file in std::fs::read_dir(trial.folder.path()).unwrap() {
+            let name = file.unwrap().file_name().into_string().unwrap();
+            assert!(
+                name == "accounts.json" || !name.starts_with("accounts"),
+                "{name}"
+            );
+        }
+        assert_eq!(after_a_restart(trial).0, signed_in());
+    }
+}
+
+#[test]
+fn a_token_that_cannot_be_written_leaves_nothing_to_find() {
+    let mut trial = Trial::new();
+    trial.credentials.refuses_new_ones();
     in_the_browser(&trial);
     trial.signs_in();
-    assert!(trial.folder.path().join("accounts.json.damaged").exists());
-    assert_eq!(after_a_restart(trial).0, signed_in());
+
+    // It got there in part all the same.
+    assert_eq!(trial.kept_token(PLAYER_ID), None);
+    let file = std::fs::read_to_string(trial.accounts()).unwrap();
+    assert!(!file.contains(PLAYER_ID), "{file}");
+}
+
+#[test]
+fn a_player_whose_sign_in_was_never_kept_can_sign_out() {
+    let mut trial = Trial::new();
+    trial.credentials.breaks();
+    in_the_browser(&trial);
+    trial.signs_in();
+    // The store may have it in part, so the file names it for the next sign-in.
+    let file = std::fs::read_to_string(trial.accounts()).unwrap();
+    assert!(file.contains(PLAYER_ID), "{file}");
+
+    trial.core.sign_out().unwrap();
+
+    assert_eq!(trial.core.sign_in_state(), NOBODY);
+    assert_eq!(std::fs::read_to_string(trial.accounts()).unwrap(), file);
+    trial.credentials.is_repaired();
+    assert_eq!(after_a_restart(trial).0, NOBODY);
+}
+
+#[test]
+fn a_name_that_stays_in_the_file_does_not_stop_the_sign_out() {
+    let trial = a_signed_in_player();
+    std::fs::create_dir(trial.folder.path().join("accounts.json.tmp")).unwrap();
+
+    trial.core.sign_out().unwrap();
+
+    assert_eq!(trial.core.sign_in_state(), NOBODY);
+    assert_eq!(trial.kept_token(PLAYER_ID), None);
+    assert_eq!(after_a_restart(trial).0, NOBODY);
 }

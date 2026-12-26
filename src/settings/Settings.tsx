@@ -36,7 +36,11 @@ export function Settings({ signIn }: { signIn: SignIn | undefined }) {
                   close: say("settings.game-starts.close"),
                 }}
                 value={settings.whenGameStarts}
-                onChange={(data) => change({ type: "whenGameStarts", data })}
+                onChange={(data) => {
+                  // Old news, which would hide what comes of this change.
+                  setStillSignedIn("");
+                  change({ type: "whenGameStarts", data });
+                }}
               />
             )}
           </section>
@@ -44,9 +48,11 @@ export function Settings({ signIn }: { signIn: SignIn | undefined }) {
             <h2 id="game-defaults">{say("settings.game-defaults")}</h2>
             <p>{say("settings.game-defaults.later")}</p>
           </section>
-          <AccountSection signIn={signIn} onRefusal={setStillSignedIn} />
         </div>
-        <Diagnostics />
+        <div>
+          <AccountSection signIn={signIn} onRefusal={setStillSignedIn} />
+          <Diagnostics />
+        </div>
       </div>
       <MoreOptions hint={say("settings.more-options")}>
         <Detail name={say("settings.data-folder")} value={folder} />

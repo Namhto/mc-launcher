@@ -182,7 +182,7 @@ test("settings that cannot be read are said, and the usual ones are there to cha
   await waitFor(() => expect(problem()).toBe(""));
 });
 
-test("the player signs out here, and the keyboard stays on the button", async () => {
+test("the player signs out here, and a second press does nothing", async () => {
   const { rerender } = render(<Settings signIn={signedIn} />);
   screen.getByText(/^Signed in as PixelMarten\./);
 
@@ -192,13 +192,28 @@ test("the player signs out here, and the keyboard stays on the button", async ()
   await waitFor(() => expect(signedOutTimes).toBe(1));
   rerender(<Settings signIn={signedOut} />);
 
-  screen.getByText("Nobody is signed in.");
-  const signIn = screen.getByRole("button", { name: "Sign in" });
-  expect(document.activeElement).toBe(signIn);
-  fireEvent.click(signIn);
-  expect(window.location.hash).toBe("#/sign-in");
-  expect(signedOutTimes).toBe(1);
-  window.history.replaceState(null, "", "/");
+  // The keyboard goes on from here, and no button is where that one was.
+  expect(document.activeElement).toBe(screen.getByText("Nobody is signed in."));
+  expect(screen.queryByRole("button", { name: /^Sign/ })).toBeNull();
+});
+
+test("a sign-in that is going on is not called nobody", () => {
+  render(<Settings signIn={{ type: "inBrowser" }} />);
+
+  screen.getByText("A sign-in is going on.");
+  expect(screen.queryByRole("button", { name: /^Sign/ })).toBeNull();
+});
+
+test("after a sign-out that did not work, a setting that cannot be saved is said", async () => {
+  staysSignedIn = { code: "storage", message: "You are still signed in." };
+  refuse = () => ({ code: "storage", message: "The disk is full." });
+  render(<Settings signIn={signedIn} />);
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  await waitFor(() => expect(problem()).toBe("You are still signed in."));
+
+  await choose("close");
+
+  await waitFor(() => expect(problem()).toBe("The disk is full."));
 });
 
 test("a sign-out that does not work is said, until the next one works", async () => {

@@ -180,8 +180,8 @@ export async function endApps() {
 }
 
 /**
- * Removes the folders of runs that were killed and so could not clean up. Folders younger than a day
- * may belong to a run that is still going on.
+ * Removes the folders of runs that were killed and so could not clean up, and what these runs left in
+ * the credential store. Folders younger than a day may belong to a run that is still going on.
  */
 export async function removeOldFolders(where = tmpdir(), now = Date.now()) {
   for (const name of await readdir(where)) {
@@ -189,7 +189,10 @@ export async function removeOldFolders(where = tmpdir(), now = Date.now()) {
     const folder = path.join(where, name);
     try {
       const { mtimeMs } = await stat(folder);
-      if (now - mtimeMs > DAY) await rm(folder, { recursive: true, force: true });
+      if (now - mtimeMs > DAY) {
+        await removeCredentials(name);
+        await rm(folder, { recursive: true, force: true });
+      }
     } catch {
       // In use, or another run was faster. The next run tries again.
     }

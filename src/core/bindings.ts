@@ -29,7 +29,10 @@ export const commands = {
 	changeSetting: (change: SettingChange, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("change_setting", { change }, options)),
 	/** The full path of the data folder. */
 	dataFolder: (options?: InvokeOptions) => __TAURI_INVOKE<string>("data_folder", undefined, options),
-	/** How far the sign-in of the player is. */
+	/**
+	 * How far the sign-in of the player is. It waits while the sign-in is being kept or deleted, so it
+	 * does not run in the thread of the window.
+	 */
 	signInState: (options?: InvokeOptions) => __TAURI_INVOKE<SignIn>("sign_in_state", undefined, options),
 	/**
 	 * Opens Microsoft's page in the player's browser and waits for them. How it goes on comes as events.

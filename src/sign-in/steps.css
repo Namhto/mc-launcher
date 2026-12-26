@@ -12,8 +12,8 @@
   display: flex;
   gap: var(--space-5);
   align-items: flex-start;
-  margin: 0;
-  padding-top: var(--space-8);
+  margin: var(--space-4) 0 0;
+  padding-top: var(--space-10);
   border-top: 1px solid var(--line);
   color: var(--muted);
   font-size: var(--size-secondary);

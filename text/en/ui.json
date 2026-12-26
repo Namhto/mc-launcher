@@ -84,8 +84,8 @@
   "settings.account": "Account",
   "settings.account.signed-in": "Signed in as {name}. When you sign out, your instances and worlds stay on this computer.",
   "settings.account.nobody": "Nobody is signed in.",
+  "settings.account.signing-in": "A sign-in is going on.",
   "settings.sign-out": "Sign out",
-  "settings.sign-in": "Sign in",
   "settings.more-options": "Where MC Launcher keeps your instances and worlds. Most players never open this.",
   "settings.data-folder": "Data folder",
 
