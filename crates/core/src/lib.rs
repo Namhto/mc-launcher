@@ -36,7 +36,8 @@ use error::{Error, ErrorCode, Result};
 use event::{Event, LogLevel, LogLine};
 use filter::Filter;
 use log::LogFile;
-use meta::{GameVersions, versions};
+use meta::description::kept::{self, Sources};
+use meta::{Described, GameVersions, versions};
 use net::Net;
 use settings::{CurrentSettings, SettingChange, SettingsFile};
 use store::DataFolder;
@@ -375,6 +376,19 @@ impl Core {
     pub async fn game_versions(&self) -> Result<GameVersions> {
         let file = self.data.root().join(versions::FILE);
         versions::list(&self.meta, self.net()?, file, &self.out).await
+    }
+
+    /// What one version of the game is made of, as Mojang describes it, with all that a description of a
+    /// mod loader inherits. It comes from the shared store, and Mojang is asked for what is not there.
+    /// It runs inside a tokio runtime.
+    pub async fn describe_version(&self, id: &str) -> Result<Described> {
+        let from = Sources {
+            services: &self.meta,
+            net: self.net()?,
+            root: self.data.root(),
+            out: &self.out,
+        };
+        kept::describe(id, &from).await
     }
 
     /// Prepares the result of a command for whoever called it. The answer leaves out the detail of an

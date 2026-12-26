@@ -144,8 +144,28 @@ pub(crate) async fn list(
     }
 }
 
+/// Where Mojang has the description of one version, and the hash of that file. Both are as Mojang sent
+/// them: whoever uses them looks at them first.
+pub(super) struct Published {
+    pub url: String,
+    pub sha1: String,
+}
+
+/// What the list in the cache says about one version. `None` also when there is no list, or one that
+/// cannot be read: the next answer of Mojang replaces it.
+pub(super) async fn published(file: &Path, id: &str, out: &Outlet) -> Option<Published> {
+    let kept = on_the_disk(file, store::read::<Kept>).await;
+    let kept = kept.unwrap_or_else(|error| {
+        out.log(LogLevel::Warning, format!("the list of versions: {error}"));
+        None
+    });
+    let mut versions = kept?.versions.into_iter();
+    let Entry { url, sha1, .. } = versions.find(|version| version.id == id)?;
+    Some(Published { url, sha1 })
+}
+
 /// Work with a file blocks, so it runs where that holds up nobody.
-async fn on_the_disk<T: Send + 'static>(
+pub(super) async fn on_the_disk<T: Send + 'static>(
     file: &Path,
     work: impl FnOnce(&Path) -> Result<T> + Send + 'static,
 ) -> Result<T> {

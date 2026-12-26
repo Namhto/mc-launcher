@@ -4,6 +4,10 @@
 #
 #   bash tools/check.sh          tools and documents, then format, lint and every unit test of the core and the UI
 #   bash tools/check.sh --e2e    the same, then the end-to-end gold set (docs/process/e2e-gold-set.md)
+#   bash tools/check.sh --live   the same, then the live scenarios of the gold set, which ask the real services
+#
+# Both can be given. A live scenario that could not reach its service has not run: the check then ends with
+# CHECK NOT COMPLETE and the exit code 3, which is neither passed nor failed.
 #
 # Every part must exist and pass. A missing Cargo.toml or package.json, a Rust workspace with no test, or a UI
 # without the lint, typecheck and test scripts fails the check.
@@ -12,9 +16,11 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 for d in "$HOME/.cargo/bin" "/c/Program Files/nodejs"; do [ -d "$d" ] && PATH="$PATH:$d"; done
-E2E=0
-case "${1:-}" in "") ;; --e2e) E2E=1;; *) echo "unknown argument: $1. Use no argument, or --e2e."; exit 2;; esac
-fail=0
+E2E=0; LIVE=0
+for arg in "$@"; do
+  case "$arg" in --e2e) E2E=1;; --live) LIVE=1;; *) echo "unknown argument: $arg. Use no argument, --e2e or --live."; exit 2;; esac
+done
+fail=0; not_run=0
 . tools/lib.sh || exit 1
 step() { printf '\n== %s\n' "$1"; }
 bad()  { printf 'FAILED: %s\n' "$1"; fail=1; }
@@ -88,6 +94,20 @@ if [ $E2E -eq 1 ]; then
   else bad "package.json has no \"e2e\" script: the gold set did not run"; fi
 fi
 
+if [ $LIVE -eq 1 ]; then
+  step "Live scenarios: they ask the real services"
+  if [ -z "$CARGO_DIR" ]; then bad "no Cargo.toml: the live scenarios did not run"; else
+    out=$( cd "$CARGO_DIR" && cargo test --locked -p mc-launcher-core --test live -- --ignored --nocapture 2>&1 ); rc=$?
+    printf '%s\n' "$out" | grep -E 'NOT RUN: |^G[0-9]+-[0-9]+: |^test |^(test result|error|failures:|---- )|FAILED|panicked' | tail -40
+    case "$(printf '%s\n' "$out" | live_outcome $rc)" in
+      passed) echo "the live scenarios passed";;
+      "not run") not_run=1;;
+      *) bad "the live scenarios";;
+    esac
+  fi
+fi
+
 echo
-if [ $fail -eq 0 ]; then echo "CHECK OK"; else echo "CHECK FAILED"; fi
-exit $fail
+if [ $fail -ne 0 ]; then echo "CHECK FAILED"; exit 1; fi
+if [ $not_run -ne 0 ]; then echo "CHECK NOT COMPLETE: a live scenario did not run, because its service gave no answer. Run it again later."; exit 3; fi
+echo "CHECK OK"

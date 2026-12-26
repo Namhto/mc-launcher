@@ -34,13 +34,7 @@ pub fn read<T: Document>(path: &Path) -> Result<Option<T>> {
     let bytes = match patiently(|| fs::read(path)) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => {
-            return Err(Error::new(
-                ErrorCode::Storage,
-                fill("file.unreadable", &[("file", &name(path))]),
-                format!("{}: {error}", path.display()),
-            ));
-        }
+        Err(error) => return Err(unreadable(path, error)),
     };
     let mut content: Map<String, Value> =
         serde_json::from_slice(&bytes).map_err(|error| damaged(path, error))?;
@@ -100,7 +94,7 @@ pub fn set_aside(path: &Path) -> Result<()> {
 }
 
 /// Writes a temporary file beside the target and renames it over the target.
-pub(super) fn replace(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn replace(path: &Path, bytes: &[u8]) -> Result<()> {
     // The temporary file has a fixed name, so what a crash leaves behind is overwritten by the next
     // write. That takes one writer at a time: this lock within the process, and the lock of the data
     // folder between processes.
@@ -166,6 +160,14 @@ fn name(path: &Path) -> String {
     name.to_string_lossy().into_owned()
 }
 
+pub(crate) fn unreadable(path: &Path, reason: impl std::fmt::Display) -> Error {
+    Error::new(
+        ErrorCode::Storage,
+        fill("file.unreadable", &[("file", &name(path))]),
+        format!("{}: {reason}", path.display()),
+    )
+}
+
 pub(crate) fn damaged(path: &Path, reason: impl std::fmt::Display) -> Error {
     Error::new(
         ErrorCode::DamagedFile,
@@ -174,7 +176,7 @@ pub(crate) fn damaged(path: &Path, reason: impl std::fmt::Display) -> Error {
     )
 }
 
-fn not_saved(path: &Path, reason: impl std::fmt::Display) -> Error {
+pub(crate) fn not_saved(path: &Path, reason: impl std::fmt::Display) -> Error {
     Error::new(
         ErrorCode::Storage,
         fill("file.not-saved", &[("file", &name(path))]),

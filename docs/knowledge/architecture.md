@@ -101,6 +101,18 @@ One Cargo workspace at the repository root, and one npm project beside it.
 - **Read with care.** A version that cannot be read is left out with a line in the log, and a kind that is not known counts as a snapshot. When the release that Mojang names as the latest cannot be read, the newest release that can is the latest. An answer without any release is no list (`wrongContent`), and the one in the cache stays.
 - **Kinds.** `release`, `snapshot` (also pre-releases and release candidates) and `old` (alpha and beta).
 
+### The description of a version
+
+`crates/core/src/meta/description.rs` reads the file that says what a version of the game is made of (story E4-2): the main class, the libraries, the assets, the Java, and the options of Java and of the game. `Core::describe_version` gives it for the ID of a version. Nothing of it goes to the UI yet.
+
+- **Three steps.** `read` takes one file as it was published. `over` lays a description on the one it names in `inheritsFrom`, as a profile of Fabric lies over Mojang's version. `resolve` says what of the whole counts on one computer (`Computer`: the system, the architecture and the version of the system) and for one launch (`Feature`: the demo, a window size of the player's choosing, quick play). The result, `Resolved`, has the class path in its order, the native code to unpack, and the options with `${...}` still in them, which the launch fills in (E6-1).
+- **Both formats.** From 1.13 on the options are lists, in which an entry can have rules. Before that, the options of the game are one line of text and those of Java are not in the file. The launcher then gives Java what Mojang's launcher gives, which is what the description of 1.16.5 spells out, and adds the demo and the window size with the rules of the later format, so that a launch treats every version alike. Since 26.1 a description also suggests options that the player may change (`default-user-jvm`). They stay apart, for the Java settings (E6-6).
+- **Rules.** Without rules a library or an option counts. With rules, the last one that counts decides, and when none counts it does not. A rule can ask for the system, the architecture, a pattern for the version of the system (the files up to 1.16.5), a range of versions (since 26.1) and features of the launch. A range begins at its lower end and stops before its upper end: 26.4.1 ends one range and begins the other with the same number.
+- **Libraries** are written in three ways. Mojang lists each file with its address, its size and its SHA-1. Before 1.19 a `natives` member says which of the listed files is the native code for a system; such a library is unpacked for a launch and is not on the class path. A mod loader names a Maven server alone, on which the file is found by the name of the library, sometimes without a hash. When one description lies over another, its libraries come first on the class path, and a library that both have, in whatever version, is taken from the one on top.
+- **What is not understood is noted, and what cannot be right is refused.** Every member of the file is taken by the code that knows it. A member that nobody took is noted with its place (`arguments.game[3].rules[0].os.edition`), and so is a value in a rule that the launcher does not know; such a rule counts on no computer. The description is used without these places, a line in the log names them, and the live scenario G1-8 fails on any of them. A member of the wrong kind fails with `wrongContent`, and so does a version without a main class, the game or its assets when it is resolved.
+- **Nothing in it is trusted.** An ID, and the names of a Java runtime, an asset index and a log file, become names of folders and files. So they are letters, digits and `. _ + -` (an ID also spaces), no name that Windows keeps for a device, and never a path. The path of a library has only such parts. Every address is on one of the servers in `meta::Services::hosts`, which are Mojang's and Fabric's Maven server, and a SHA-1 has 40 hexadecimal digits. The pattern of a rule is tried only when it is short, by a matcher whose time grows with the text and not faster.
+- **In the shared store.** A description is in `shared/versions/<id>/<id>.json`, as it was published. Mojang's is fetched when it is missing or no longer has the SHA-1 that the list in `cache/versions.json` names, so a version that Mojang published anew replaces the old file, and it is kept only when it has that SHA-1. A description that the list does not name, as the profile of a mod loader, is used as it is in the store (E7-2 puts it there). With the list and the files in place nothing is asked of Mojang. At most eight descriptions build on one another.
+
 ### Texts
 
 A player reads no text that is written in the code. The texts are in `text/en/ui.json` and `text/en/core.json`, each under a key, so that another language is a second folder beside `en` (E19-4). How to write one is in `ui-conventions.md`.
@@ -252,7 +264,7 @@ The Windows installer is NSIS only and installs per user. On a computer without 
 
 ### How it is tested
 
-- Pure logic has unit tests on recorded real data: rule evaluation, profile merging, command building, the preset resolver, upgrade checks. Mojang's version descriptions for 26.4.1, 1.21.11, 1.20.1, 1.16.5 and 1.8.9 are recorded in `crates/core/tests/fixtures/mojang/versions`, byte for byte.
+- Pure logic has unit tests on recorded real data: rule evaluation, profile merging, command building, the preset resolver, upgrade checks. Mojang's version descriptions for 26.4.1, 1.21.11, 1.20.1, 1.16.5 and 1.8.9 are recorded in `crates/core/tests/fixtures/mojang/versions`, byte for byte, and two profiles of Fabric beside them. `crates/core/tests/sweep.rs` reads and resolves every description that Mojang publishes, about 940 files; it is run by hand when the way a description is read changes.
 - Network code runs against a local test server (`crates/test-server`): retries, timeouts, rate limits, hash mismatches, going on after a cut connection, cancel. The tasks are tested with the same server: progress in bytes, cancel in mid-download, a failure and its second try.
 - An isolation test starts two instances and proves that neither wrote outside its folder.
 - A scripted run installs and starts five game versions from 1.8.9 to the latest before each release.
@@ -262,7 +274,7 @@ The Windows installer is NSIS only and installs per user. On a computer without 
 | Risk | Response |
 |---|---|
 | The app ID approval has no promised turnaround | Request it in M0 (E1-9). Install and launch are built against the development demo launch (E6-5) meanwhile. |
-| Mojang changes formats again, as in 26.1 | Parse defensively, keep fixtures per era, run a nightly check against the newest snapshot (E4-2). |
+| Mojang changes formats again, as in 26.1 | Parse defensively, keep fixtures per era, read the newest snapshot from Mojang at every milestone (the live scenario G1-8, `bash tools/check.sh --live`). |
 | Mods lag behind new game versions | The resolver reports gaps and the launcher offers to add a mod when its build appears. |
 | Very old versions behave differently | Vanilla from 1.8.9 is in scope. Anything older is best effort and clearly marked. |
 | Unsigned builds trigger Windows warnings | Code signing is part of M6, before any public release. |

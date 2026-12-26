@@ -30,6 +30,29 @@ architect 'model: fable';                     yes "the architecture reviewer run
 architect 'model: opus';                      no "and on nothing else" reviewer_file_ok "$tmp/r.md"
 printf 'model: opus\n' > "$tmp/r.md";         no "no front matter" reviewer_file_ok "$tmp/r.md"
 
+# ---------------------------------------------------------------- what a run of the live scenarios came to
+outcome() { local name=$1 want=$2 rc=$3; out=$(printf '%s\n' "$4" | live_outcome "$rc"); [ "$out" = "$want" ]; ok $? "$name: \"$out\" and not \"$want\""; }
+ran='running 1 test
+G1-8: everything in the description of 26.4.1 is understood
+test g1_8_the_newest_snapshot_still_parses ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s'
+outcome "a live scenario that ran and passed" "passed" 0 "$ran"
+outcome "a failed test" "failed" 101 "${ran/ok. 1 passed; 0 failed/FAILED. 0 passed; 1 failed}"
+outcome "an exit code that says failed, whatever was printed" "failed" 1 "$ran"
+outcome "a scenario that could not reach its service" "not run" 0 "${ran/G1-8: everything/NOT RUN: G1-8: no answer}"
+outcome "not run, printed behind the name of the test" "not run" 0 "test g1_8 ... NOT RUN: G1-8: no answer
+ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"
+outcome "one of two scenarios did not run" "not run" 0 "$ran
+NOT RUN: G1-2: Mojang gave no answer"
+outcome "a failure counts more than a scenario that did not run" "failed" 101 "NOT RUN: G1-8: no answer
+test result: FAILED. 0 passed; 1 failed"
+outcome "no test ran at all" "failed" 0 "running 0 tests
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+outcome "nothing was printed" "failed" 0 ""
+
 # ---------------------------------------------------------------- when packages are installed again
 mkdir -p "$tmp/p/node_modules"; cd "$tmp/p" || exit 1
 touch -d '2026-01-01' package.json package-lock.json

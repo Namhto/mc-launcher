@@ -39,6 +39,8 @@
   "network.unusable": "MC Launcher cannot use the network. Close MC Launcher and start it again.",
 
   "versions.unreadable": "MC Launcher cannot read the list of game versions that Mojang sent. Try again later.",
+  "version.unreadable": "MC Launcher does not understand the files of this game version. Update MC Launcher, or choose another game version.",
+  "version.unknown": "MC Launcher does not know this game version. Choose another one.",
 
   "sign-in.cancelled": "The sign-in was cancelled. You can start it again at any time.",
   "sign-in.refused": "The sign-in was cancelled on Microsoft's page. Sign in again and accept what Microsoft asks about MC Launcher.",

@@ -229,6 +229,18 @@ impl Net {
         question::list(&self.inner, url, etag, patience).await
     }
 
+    /// Fetches a small file that everybody may have and that its service described by a SHA-1 alone, as
+    /// Mojang does with the description of a version. It is the described one, or an error. A try that
+    /// fails is repeated until `patience` is over.
+    pub async fn get_described(
+        &self,
+        url: &str,
+        sha1: &str,
+        patience: Duration,
+    ) -> Result<Vec<u8>> {
+        question::described(&self.inner, url, sha1, patience).await
+    }
+
     /// Fetches many files side by side, as many at a time as each server is allowed. The first
     /// error ends all of them and is the answer. The call returns when every download has come to
     /// rest, so after `cancel` no unfinished file is left.

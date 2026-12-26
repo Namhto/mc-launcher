@@ -59,6 +59,10 @@ The `store` module does this for every JSON file of the launcher.
 
 Mojang's list of game versions as the launcher last got it (`crates/core/src/meta/versions.rs`): `etag`, `updated` (when Mojang last said that this is the list, in seconds since 1970), `latest` (the ID of the latest release) and `versions`, the newest first, each with `id`, `kind` (`release`, `snapshot` or `old`), `released` (seconds since 1970), and the `url` and `sha1` of its description. A damaged one is fetched again, and so is one from a newer launcher, because nothing in it is the player's.
 
+## shared/versions/<id>/<id>.json
+
+The description of a version, byte for byte as it was published (`crates/core/src/meta/description/kept.rs`). The file has no `schema` number, because it is not the launcher's. Mojang's is checked against the SHA-1 in `cache/versions.json` each time it is read, and fetched again when it differs. The profile of a mod loader is in the same place under its own ID, such as `fabric-loader-0.20.1-26.4.1`, and names the version it builds on in `inheritsFrom`. What the launcher reads in such a file is in `architecture.md` under "The description of a version".
+
 ## launcher.json
 
 The settings of the launcher as a whole (`crates/core/src/settings.rs`).
