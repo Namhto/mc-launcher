@@ -87,8 +87,14 @@ test.skipIf(!inject("testBuild"))("G1-17 The player picks a version, also withou
   expect((await filledActions(page)).length).toBeLessThanOrEqual(1);
   expect(await page.locator("body").innerText()).not.toMatch(TECHNICAL);
 
+  // The way back moves the title down by one line only, and works over the height of a button.
+  await page.evaluate(() => scrollTo(0, 0));
+  const back = (await page.getByRole("main").getByRole("link", { name: "Instances" }).boundingBox())!;
+  const title = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
+  expect(title.y - back.y).toBeLessThan(back.height);
+  await page.mouse.click(back.x + 10, back.y + back.height - 2);
+
   // Opened once more, Mojang is asked only whether something has changed.
-  await page.getByRole("main").getByRole("link", { name: "Instances" }).click();
   mojang.answers.push([304, {}]);
   await open(page);
   await latest(page).waitFor();

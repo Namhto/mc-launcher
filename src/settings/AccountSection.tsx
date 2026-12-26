@@ -29,7 +29,7 @@ function standing(signIn: SignIn | undefined) {
           return `${who} ${signIn.problem.message}`;
         // The launcher tries again by itself. A sign-out would cost the player single-player.
         case "account":
-          return `${who} ${say("settings.account.again")}`;
+          return `${who} ${say("settings.account.no-sign-out")}`;
         default:
           return `${who} ${say("settings.account.stay")}`;
       }

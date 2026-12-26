@@ -80,7 +80,7 @@ The design is finished and written down, and the first milestone is done. You ca
 - the first settings, and a button that copies what a problem report needs
 - a launcher log behind a filter that takes out passwords, tokens and the name of the user
 
-The sign-in is tested against a stand-in for the services. With a real account it stops at the Minecraft step until Mojang has approved the launcher: the request is sent, and the answer is still to come.
+The sign-in is tested against a stand-in for the services. With a real account it is expected to stop at the Minecraft step until Mojang has approved the launcher: the request is sent, and the answer is still to come.
 
 Next come installing and starting vanilla Minecraft.
 

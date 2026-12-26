@@ -151,14 +151,30 @@ main {
   font-size: var(--size-secondary);
 }
 
-/* The way back to the screen that this one opened from. */
+/* The way back to the screen that this one opened from. It can be pressed over the height of a button and
+   takes only the height of its line, as on the mockups, so it lies above the title that follows. */
 .screen-back {
+  position: relative;
   display: inline-flex;
   align-items: center;
   min-width: var(--target);
   height: var(--target);
+  margin: calc(0px - var(--space-6)) 0;
   color: var(--muted);
   font-size: var(--size-secondary);
+}
+
+/* The ring of the keyboard goes around the line, so that it does not cut through the title. */
+.screen-back:focus-visible {
+  outline: none;
+}
+
+.screen-back:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: var(--space-6) 0;
+  outline: var(--focus-ring);
+  outline-offset: var(--space-1);
 }
 
 .screen-back:hover {
