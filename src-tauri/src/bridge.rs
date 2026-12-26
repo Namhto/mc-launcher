@@ -104,6 +104,12 @@ fn cancel_sign_in(core: State<'_, Core>) {
     core.cancel_sign_in();
 }
 
+/// Signs the player out. It changes the credential store of the system and a file.
+#[tauri::command(async)]
+fn sign_out(core: State<'_, Core>) -> Result<()> {
+    core.answer("sign_out", core.sign_out())
+}
+
 /// The long work of the launcher as it is now: what runs, what failed and what has finished.
 #[tauri::command]
 fn tasks(core: State<'_, Core>) -> Vec<Task> {
@@ -148,6 +154,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             start_sign_in_with_code,
             open_sign_in_page,
             cancel_sign_in,
+            sign_out,
             tasks,
             cancel_task,
             retry_task,
@@ -357,6 +364,14 @@ mod tests {
                 json!({ "type": "log", "data": { "level": "info", "text": "hello" } }),
             ]
         );
+    }
+
+    #[test]
+    fn the_ui_signs_the_player_out() {
+        let (window, _events, _folder) = window();
+
+        // Nobody is signed in, so there is nothing to do.
+        assert_eq!(call(&window, "sign_out", json!({})), Ok(Value::Null));
     }
 
     #[test]

@@ -70,6 +70,26 @@ The settings of the launcher as a whole (`crates/core/src/settings.rs`).
 - The file appears with the first change. It is read whenever the settings are asked for.
 - When it is damaged, cannot be read or comes from a newer launcher, the usual settings hold and the Settings screen says why. A change then puts a damaged file aside and begins a new one. In the other two cases the change is refused, because the file may be in order.
 
+## accounts.json
+
+The accounts that are signed in on this computer (`crates/core/src/auth/kept.rs`). Their tokens are in the credential store of the system, each under the ID of its account.
+
+```
+{
+  "schema": 1,
+  "accounts": [
+    { "id": "986dec87b7ec47ff89ff033fdb95c4b5",
+      "name": "PixelMarten",
+      "face": ["#c99a72", "…"] }
+  ]
+}
+```
+
+- `id` is the ID of the player, 32 hexadecimal digits. The screens do not show it.
+- `face` has the 64 colours of the front of the head, row by row, or is null for the plain silhouette. It is here so that the face is there at a start, also without the internet.
+- There is one account at most until E15-7, which adds which one is in use.
+- The file appears with the first sign-in. After a sign-out the account is no longer in it.
+
 ## instance.json
 
 ```

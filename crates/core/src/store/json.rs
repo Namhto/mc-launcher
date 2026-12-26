@@ -166,7 +166,7 @@ fn name(path: &Path) -> String {
     name.to_string_lossy().into_owned()
 }
 
-fn damaged(path: &Path, reason: impl std::fmt::Display) -> Error {
+pub(crate) fn damaged(path: &Path, reason: impl std::fmt::Display) -> Error {
     Error::new(
         ErrorCode::DamagedFile,
         fill("file.damaged", &[("file", &name(path))]),

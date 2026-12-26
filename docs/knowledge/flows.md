@@ -9,7 +9,7 @@ Taken on 24 Dec 2026 from the original plan page, which no longer exists. Each f
 3. **XSTS.** That token is exchanged at `xsts.auth.xboxlive.com` for the Minecraft relying party. Its error codes become plain messages, for example a child account that an adult must add to a family.
 4. **Minecraft.** `login_with_xbox` at `api.minecraftservices.com` returns the game access token, valid for 24 hours. A step that fails is named on the screen with what to do about it.
 5. **Licence and profile.** `entitlements/license` says whether the account owns the game, and `/minecraft/profile` gives player name, UUID, skins and capes. Without the game, or without a profile, the sign-in ends there and says what to do. The face of the skin comes from `textures.minecraft.net`; the sign-in goes on without it when it does not come.
-6. **Keep and renew.** Only the Microsoft refresh token is stored, in the OS credential store. Before a launch, steps 2 to 4 run again silently when the game token is close to expiry.
+6. **Keep and renew.** Only the Microsoft refresh token is stored, in the OS credential store. The account is signed in again at the next start, until the player signs out, which deletes the token. Before a launch, steps 2 to 4 run again silently when the game token is close to expiry.
 
 ## Install and launch
 

@@ -7,7 +7,7 @@ import type { SignIn } from "../core/bindings";
 
 const signedOut: SignIn = { type: "signedOut", problem: null, failed: null };
 const face = Array.from({ length: 64 }, (_, at) => (at === 9 ? "#ff0000" : "#c99a72"));
-const signedIn: SignIn = { type: "signedIn", player: { name: "PixelMarten", face } };
+const signedIn = { type: "signedIn", player: { name: "PixelMarten", face }, problem: null } satisfies SignIn;
 let state: SignIn;
 let asked: string[];
 /** Holds up the answer to "how far is it". */
@@ -146,6 +146,20 @@ test("how a sign-in ended is said, and is gone with the next one", async () => {
   expect(screen.getByRole("alert").textContent).toBe("");
 });
 
+test("a sign-in that will not last says so and makes no other promise", async () => {
+  await open();
+  const message = "Windows did not keep your sign-in. You are signed in until you close MC Launcher.";
+  const promise = "MC Launcher keeps you signed in, also after a restart.";
+
+  await now(signedIn);
+  screen.getByText(promise);
+
+  await now({ ...signedIn, problem: { code: "storage", message } });
+  expect(screen.getByRole("alert").textContent).toBe(message);
+  expect(screen.queryByText(promise)).toBeNull();
+  button("Go to your instances");
+});
+
 test("a press that does not work says why, until something else happens", async () => {
   const message = "MC Launcher could not open your browser.";
   const alert = () => screen.getByRole("alert").textContent;
@@ -215,7 +229,7 @@ test("after the browser the launcher finishes, and the way goes on to the instan
 
 test("a player whose skin did not come has the plain silhouette", async () => {
   await open();
-  await now({ type: "signedIn", player: { name: "PixelMarten", face: null } });
+  await now({ type: "signedIn", player: { name: "PixelMarten", face: null }, problem: null });
   fireEvent.click(button("Go to your instances"));
 
   const account = await screen.findByRole("link", { name: "PixelMarten Microsoft account" });
@@ -317,6 +331,7 @@ test("the steps are listed when the player asks, and say how far the sign-in is"
   screen.getByText("Step 2 of 4: Xbox Live");
   expect(listed().slice(0, 2)).toEqual(["Microsoft sign-in · done", "Xbox Live · in progress"]);
   expect(fold().querySelector("[aria-current=step]")!.textContent).toContain("Xbox Live");
+  screen.getByText("Your sign-in is kept in Windows Credential Manager, never in a file or a log.");
   // Cancel is there to the end.
   button("Cancel");
 

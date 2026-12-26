@@ -9,7 +9,7 @@
   "sidebar.signed-in": "Microsoft account",
 
   "sign-in.title": "Sign in to play",
-  "sign-in.line": "Use the Microsoft account that owns Minecraft: Java Edition. MC Launcher loads your profile and skin.",
+  "sign-in.line": "Use the Microsoft account that owns Minecraft: Java Edition. MC Launcher loads your profile and skin, then keeps you signed in.",
   "sign-in.start": "Sign in with Microsoft",
   "sign-in.not-now": "Not now",
   "sign-in.to-instances": "Go to your instances",
@@ -43,8 +43,9 @@
   "sign-in.step.licence.line": "Signs in to Minecraft and checks that the account owns Java Edition, bought or through Game Pass.",
   "sign-in.step.profile": "Profile and skin",
   "sign-in.step.profile.line": "Loads your player name, skin and capes.",
+  "sign-in.tokens": "Your sign-in is kept in Windows Credential Manager, never in a file or a log.",
   "sign-in.done": "Signed in",
-  "sign-in.done.line": "The sign-in lasts until you close MC Launcher.",
+  "sign-in.done.line": "MC Launcher keeps you signed in, also after a restart.",
   "sign-in.signed-in.title": "Welcome, {name}",
   "sign-in.signed-in": "Your account owns Minecraft: Java Edition.",
 
@@ -80,6 +81,11 @@
   "settings.game-starts.close": "Close the launcher",
   "settings.game-defaults": "Game defaults",
   "settings.game-defaults.later": "The memory for the game and its window size come with a later version of MC Launcher.",
+  "settings.account": "Account",
+  "settings.account.signed-in": "Signed in as {name}. When you sign out, your instances and worlds stay on this computer.",
+  "settings.account.nobody": "Nobody is signed in.",
+  "settings.sign-out": "Sign out",
+  "settings.sign-in": "Sign in",
   "settings.more-options": "Where MC Launcher keeps your instances and worlds. Most players never open this.",
   "settings.data-folder": "Data folder",
 

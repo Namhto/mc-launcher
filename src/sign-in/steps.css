@@ -8,6 +8,21 @@
   list-style: none;
 }
 
+.steps-tokens {
+  display: flex;
+  gap: var(--space-5);
+  align-items: flex-start;
+  margin: 0;
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+.steps-tokens svg {
+  flex: none;
+}
+
 .step {
   display: flex;
   gap: var(--space-7);

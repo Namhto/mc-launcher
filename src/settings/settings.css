@@ -39,6 +39,10 @@
   font-size: var(--size-secondary);
 }
 
+.settings-account .button {
+  align-self: flex-start;
+}
+
 .diagnostics-copy {
   display: flex;
   flex-wrap: wrap;

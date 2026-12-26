@@ -1,18 +1,20 @@
 import { useEffect, useState } from "react";
-import { commands } from "../core/bindings";
+import { commands, type SignIn } from "../core/bindings";
 import { Choice } from "../parts/Choice";
 import { Detail } from "../parts/Detail";
 import { MoreOptions } from "../parts/MoreOptions";
 import { Problem } from "../parts/Problem";
 import { say } from "../text/say";
+import { AccountSection } from "./AccountSection";
 import { Diagnostics } from "./Diagnostics";
 import "./settings.css";
 import { useSettings } from "./useSettings";
 
 /** What holds for the launcher as a whole. A story that brings such a setting adds it here. */
-export function Settings() {
+export function Settings({ signIn }: { signIn: SignIn | undefined }) {
   const { settings, problem, change } = useSettings();
   const [folder, setFolder] = useState("");
+  const [stillSignedIn, setStillSignedIn] = useState("");
 
   useEffect(() => {
     void commands.dataFolder().then(setFolder);
@@ -20,7 +22,7 @@ export function Settings() {
 
   return (
     <>
-      <Problem>{problem}</Problem>
+      <Problem>{stillSignedIn || problem}</Problem>
       <div className="settings-columns">
         <div>
           <section className="settings-section" aria-labelledby="general">
@@ -42,6 +44,7 @@ export function Settings() {
             <h2 id="game-defaults">{say("settings.game-defaults")}</h2>
             <p>{say("settings.game-defaults.later")}</p>
           </section>
+          <AccountSection signIn={signIn} onRefusal={setStillSignedIn} />
         </div>
         <Diagnostics />
       </div>

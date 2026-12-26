@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Instant, SystemTime};
 
@@ -9,6 +10,7 @@ use reqwest::Url;
 use tempfile::TempDir;
 
 use super::*;
+use crate::credentials::{CredentialStore, InMemory};
 use crate::store::DataFolder;
 use crate::{Core, Outside, net};
 
@@ -22,7 +24,49 @@ struct Trial {
     events: Receiver<Event>,
     /// Every line of the log so far.
     log: Vec<String>,
-    _folder: TempDir,
+    credentials: Arc<Credentials>,
+    folder: TempDir,
+}
+
+/// A credential store that can stop working.
+#[derive(Default)]
+struct Credentials {
+    entries: InMemory,
+    broken: AtomicBool,
+}
+
+impl Credentials {
+    fn works(&self) -> std::io::Result<()> {
+        if self.broken.load(Ordering::Relaxed) {
+            return Err(std::io::Error::other("out of order"));
+        }
+        Ok(())
+    }
+
+    fn breaks(&self) {
+        self.broken.store(true, Ordering::Relaxed);
+    }
+
+    fn is_repaired(&self) {
+        self.broken.store(false, Ordering::Relaxed);
+    }
+}
+
+impl CredentialStore for Credentials {
+    fn set(&self, account: &str, secret: &str) -> std::io::Result<()> {
+        self.works()?;
+        self.entries.set(account, secret)
+    }
+
+    fn get(&self, account: &str) -> std::io::Result<Option<String>> {
+        self.works()?;
+        self.entries.get(account)
+    }
+
+    fn delete(&self, account: &str) -> std::io::Result<()> {
+        self.works()?;
+        self.entries.delete(account)
+    }
 }
 
 impl Trial {
@@ -59,6 +103,7 @@ impl Trial {
         server.serve("/profile", [profile(SKINS)]);
         server.serve("/texture/1a4af718", [Answer::status(200).body(skin())]);
         let folder = tempfile::tempdir().unwrap();
+        let credentials = Arc::new(Credentials::default());
         let (open, opened) = channel();
         let (send, events) = channel();
         let outside = Outside {
@@ -89,6 +134,7 @@ impl Trial {
                 open.send(address.to_owned()).unwrap();
                 Ok(())
             }),
+            credentials: Arc::clone(&credentials) as Arc<dyn CredentialStore>,
         };
         let core = Core::with_outside(
             DataFolder::open(folder.path()).unwrap(),
@@ -103,7 +149,8 @@ impl Trial {
             opened,
             events,
             log: Vec::new(),
-            _folder: folder,
+            credentials,
+            folder,
         }
     }
 
@@ -152,7 +199,7 @@ impl Trial {
     fn signs_in(&mut self) -> Player {
         loop {
             match self.next() {
-                SignIn::SignedIn { player } => return player,
+                SignIn::SignedIn { player, .. } => return player,
                 SignIn::SignedOut { problem, .. } => panic!("it ends: {problem:?}"),
                 _ => {}
             }
@@ -236,6 +283,7 @@ fn signed_in() -> SignIn {
             name: "PixelMarten".into(),
             face: Some(vec!["#777777".into(); 64]),
         },
+        problem: None,
     }
 }
 
@@ -557,6 +605,7 @@ fn a_sign_in_that_was_given_up_cannot_change_the_one_after_it() {
         services: auth.services.clone(),
         browser: Arc::clone(&auth.browser),
         net: trial.core.net().unwrap().clone(),
+        kept: Arc::clone(&auth.kept),
         out: Arc::clone(&auth.out),
         now: Arc::clone(&auth.now),
         number: 0,
@@ -583,6 +632,7 @@ fn a_sign_in_that_was_given_up_cannot_change_the_one_after_it() {
     given_up.end(Ok((session, player)));
 
     assert_eq!(trial.core.sign_in_state(), SignIn::InBrowser);
+    assert_eq!(trial.kept_token(PLAYER_ID), None);
     assert_eq!(lock(&trial.core.auth.now).session, None);
     trial.gives_tokens();
     page.comes_back_with_a_code();
@@ -1411,4 +1461,303 @@ fn cancel_while_xbox_live_is_asked_ends_the_sign_in() {
         }
         other => panic!("the sign-in goes on: {other:?}"),
     }
+}
+
+/// What the player sees after the launcher was closed and started again.
+fn after_a_restart(trial: Trial) -> (SignIn, Trial) {
+    let mut trial = trial;
+    let outside = Outside {
+        credentials: Arc::clone(&trial.credentials) as Arc<dyn CredentialStore>,
+        ..Outside::default()
+    };
+    // The folder is free once the core before is gone.
+    let elsewhere = tempfile::tempdir().unwrap();
+    let stand_in = Core::new(DataFolder::open(elsewhere.path()).unwrap(), |_| {});
+    drop(std::mem::replace(&mut trial.core, stand_in));
+    let data = DataFolder::open(trial.folder.path()).unwrap();
+    trial.core = Core::with_outside(data, outside, |_| {});
+    (trial.core.sign_in_state(), trial)
+}
+
+/// A player who is signed in, from the first press on.
+fn a_signed_in_player() -> Trial {
+    let mut trial = Trial::new();
+    trial.gives_tokens();
+    in_the_browser(&trial);
+    trial.signs_in();
+    trial
+}
+
+const NOBODY: SignIn = SignIn::SignedOut {
+    problem: None,
+    failed: None,
+};
+
+impl Trial {
+    fn kept_token(&self, id: &str) -> Option<String> {
+        self.credentials.entries.get(id).unwrap()
+    }
+
+    fn accounts(&self) -> std::path::PathBuf {
+        self.folder.path().join("accounts.json")
+    }
+}
+
+#[test]
+fn a_sign_in_survives_a_restart_with_its_token_in_the_credential_store_only() {
+    let trial = a_signed_in_player();
+
+    assert_eq!(
+        trial.kept_token(PLAYER_ID).as_deref(),
+        Some("secret-refresh")
+    );
+    let file = std::fs::read_to_string(trial.accounts()).unwrap();
+    assert!(
+        file.contains(PLAYER_ID) && file.contains("PixelMarten"),
+        "{file}"
+    );
+    let (state, trial) = after_a_restart(trial);
+    assert_eq!(state, signed_in());
+    // Whoever is signed in is not asked again.
+    trial.core.start_sign_in().unwrap();
+    assert_eq!(trial.core.sign_in_state(), signed_in());
+}
+
+/// Every file of the data folder goes through the filter that knows the shapes of tokens and their
+/// names. It would take something out of a file that holds one.
+#[test]
+fn nothing_in_the_data_folder_has_the_shape_of_a_token() {
+    // Drawn by lot in the shapes of the real ones: a JWT, and a refresh token of a personal account.
+    let jwt = "eyJhbGciOiJSUzI1NiJ9.eyJ4dWlkIjoiMjUzNTQwNjIifQ.c2lnbmF0dXJlLW9mLW5vYm9keQ";
+    let refresh =
+        "M.C509_BAY.0.U.-CkX2vQ9sTz4LrWb7Yp3HnEa6UdGf8JmRc5KtVx1NoPi0AeSg2DhBqZuMw4yFjLl9";
+    let filter = crate::filter::Filter::of_this_user();
+    for token in [jwt, refresh] {
+        assert!(!filter.clean(token).contains(token), "{token}");
+    }
+    let mut trial = Trial::new();
+    trial.server.serve(
+        "/token",
+        [Answer::status(200).body(format!(
+            r#"{{"expires_in":3600,"access_token":"{jwt}","refresh_token":"{refresh}"}}"#
+        ))],
+    );
+    trial.server.serve(
+        "/minecraft",
+        [Answer::status(200).body(format!(r#"{{"access_token":"{jwt}","expires_in":86400}}"#))],
+    );
+    trial.core.start_sign_in().unwrap();
+    trial.page().comes_back_with_a_code();
+    trial.signs_in();
+    assert_eq!(trial.kept_token(PLAYER_ID).as_deref(), Some(refresh));
+
+    let mut folders = vec![trial.folder.path().to_owned()];
+    let mut files = Vec::new();
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+            if path.is_dir() {
+                folders.push(path);
+            } else if name != "launcher.lock" {
+                // Nobody else can read the locked one, and it is empty.
+                let text = std::fs::read_to_string(&path).unwrap();
+                assert_eq!(filter.clean(&text), text, "{name}");
+                assert!(!text.contains(refresh) && !text.contains(jwt), "{name}");
+                files.push(name);
+            }
+        }
+    }
+    assert!(files.contains(&"accounts.json".into()), "{files:?}");
+    assert!(files.contains(&"launcher.log".into()), "{files:?}");
+}
+
+#[test]
+fn sign_out_deletes_what_was_kept_also_after_a_restart() {
+    let mut trial = a_signed_in_player();
+    trial.core.sign_out().unwrap();
+
+    assert_eq!(trial.next(), NOBODY);
+    assert_eq!(trial.core.sign_in_state(), NOBODY);
+    assert_eq!(lock(&trial.core.auth.now).session, None);
+    assert_eq!(trial.kept_token(PLAYER_ID), None);
+    let file = std::fs::read_to_string(trial.accounts()).unwrap();
+    assert!(
+        !file.contains(PLAYER_ID) && !file.contains("PixelMarten"),
+        "{file}"
+    );
+    let (state, _trial) = after_a_restart(trial);
+    assert_eq!(state, NOBODY);
+
+    let (_, trial) = after_a_restart(a_signed_in_player());
+    trial.core.sign_out().unwrap();
+    assert_eq!(trial.kept_token(PLAYER_ID), None);
+    // Nobody is left to sign out.
+    trial.core.sign_out().unwrap();
+}
+
+#[test]
+fn a_token_that_cannot_be_deleted_leaves_the_player_signed_in() {
+    let trial = a_signed_in_player();
+    trial.credentials.breaks();
+
+    let problem = trial.core.sign_out().unwrap_err();
+
+    assert_eq!(problem.code, ErrorCode::Storage);
+    assert_eq!(
+        problem.message.to_string(),
+        "Windows did not delete your sign-in, so you are still signed in. Try again."
+    );
+    assert_eq!(trial.core.sign_in_state(), signed_in());
+    trial.credentials.is_repaired();
+    trial.core.sign_out().unwrap();
+    assert_eq!(trial.kept_token(PLAYER_ID), None);
+}
+
+#[test]
+fn a_sign_in_that_cannot_be_kept_works_until_the_launcher_ends_and_says_so() {
+    let ends_with = |trial: &mut Trial| loop {
+        match trial.next() {
+            SignIn::SignedIn { problem, .. } => {
+                return problem.expect("there is a problem").message.to_string();
+            }
+            SignIn::SignedOut { problem, .. } => panic!("it ends: {problem:?}"),
+            _ => {}
+        }
+    };
+
+    let mut trial = Trial::new();
+    trial.gives_tokens();
+    trial.credentials.breaks();
+    in_the_browser(&trial);
+    assert_eq!(
+        ends_with(&mut trial),
+        "Windows did not keep your sign-in. You are signed in until you close MC Launcher."
+    );
+    assert!(lock(&trial.core.auth.now).session.is_some());
+    trial.credentials.is_repaired();
+    assert_eq!(after_a_restart(trial).0, NOBODY);
+
+    // The file cannot be written, so the token goes as well: nothing would point at it.
+    let mut trial = Trial::new();
+    trial.gives_tokens();
+    std::fs::create_dir(trial.folder.path().join("accounts.json.tmp")).unwrap();
+    in_the_browser(&trial);
+    let message = ends_with(&mut trial);
+    assert!(message.contains("accounts.json"), "{message}");
+    assert!(
+        message.ends_with("You are signed in until you close MC Launcher."),
+        "{message}"
+    );
+    assert_eq!(trial.kept_token(PLAYER_ID), None);
+}
+
+#[test]
+fn a_file_of_a_newer_launcher_is_left_alone() {
+    let mut trial = Trial::new();
+    trial.gives_tokens();
+    let newer = r#"{"schema": 99, "accounts": "elsewhere"}"#;
+    std::fs::write(trial.accounts(), newer).unwrap();
+
+    in_the_browser(&trial);
+    trial.signs_in();
+
+    assert_eq!(std::fs::read_to_string(trial.accounts()).unwrap(), newer);
+    assert_eq!(trial.kept_token(PLAYER_ID), None);
+}
+
+#[test]
+fn without_its_token_an_account_is_not_signed_in() {
+    let trial = a_signed_in_player();
+    trial.credentials.entries.delete(PLAYER_ID).unwrap();
+
+    assert_eq!(after_a_restart(trial).0, NOBODY);
+}
+
+#[test]
+fn a_store_or_a_file_that_cannot_be_read_asks_the_player_to_sign_in_again() {
+    let message = |state: SignIn| match state {
+        SignIn::SignedOut {
+            problem: Some(problem),
+            failed: None,
+        } => problem.message.to_string(),
+        other => panic!("{other:?}"),
+    };
+
+    let trial = a_signed_in_player();
+    trial.credentials.breaks();
+    let (state, trial) = after_a_restart(trial);
+    assert_eq!(
+        message(state),
+        "Windows did not give MC Launcher your sign-in. Sign in again."
+    );
+    // It was only out of order for a while.
+    trial.credentials.is_repaired();
+    let (state, trial) = after_a_restart(trial);
+    assert_eq!(state, signed_in());
+
+    std::fs::write(trial.accounts(), "{").unwrap();
+    let (state, trial) = after_a_restart(trial);
+    assert_eq!(
+        message(state),
+        "The file accounts.json is damaged. Sign in again."
+    );
+
+    // An ID is part of the name of an entry, so only one that is an ID gets there.
+    let foreign = r#"{"schema":1,"accounts":[{"id":"another program","name":"x"}]}"#;
+    std::fs::write(trial.accounts(), foreign).unwrap();
+    trial
+        .credentials
+        .set("another program", "password")
+        .unwrap();
+    let (state, _trial) = after_a_restart(trial);
+    assert_eq!(
+        message(state),
+        "The file accounts.json is damaged. Sign in again."
+    );
+}
+
+#[test]
+fn colours_that_are_none_leave_the_plain_silhouette() {
+    let trial = a_signed_in_player();
+    let file = std::fs::read_to_string(trial.accounts()).unwrap();
+    let changed = file.replacen("#777777", "url(x)", 1);
+    assert_ne!(changed, file);
+    std::fs::write(trial.accounts(), changed).unwrap();
+
+    match after_a_restart(trial).0 {
+        SignIn::SignedIn {
+            player,
+            problem: None,
+        } => assert_eq!(player.face, None),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_new_sign_in_takes_the_place_of_what_was_kept_before() {
+    let mut trial = Trial::new();
+    trial.gives_tokens();
+    let other = "0".repeat(32);
+    let before = format!(r#"{{"schema":1,"accounts":[{{"id":"{other}","name":"Old"}}]}}"#);
+    std::fs::write(trial.accounts(), before).unwrap();
+    trial.credentials.set(&other, "old").unwrap();
+
+    in_the_browser(&trial);
+    trial.signs_in();
+
+    assert_eq!(trial.kept_token(&other), None);
+    assert!(trial.kept_token(PLAYER_ID).is_some());
+    let file = std::fs::read_to_string(trial.accounts()).unwrap();
+    assert!(!file.contains(&other), "{file}");
+
+    // A damaged file is put aside.
+    trial.core.sign_out().unwrap();
+    assert_eq!(trial.next(), NOBODY);
+    std::fs::write(trial.accounts(), "{").unwrap();
+    trial.gives_tokens();
+    in_the_browser(&trial);
+    trial.signs_in();
+    assert!(trial.folder.path().join("accounts.json.damaged").exists());
+    assert_eq!(after_a_restart(trial).0, signed_in());
 }

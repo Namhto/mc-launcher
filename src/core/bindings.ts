@@ -49,6 +49,8 @@ export const commands = {
 	openSignInPage: (options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("open_sign_in_page", undefined, options)),
 	/** Stops waiting for the player. It writes into the launcher log, which is a file. */
 	cancelSignIn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_sign_in", undefined, options),
+	/** Signs the player out. It changes the credential store of the system and a file. */
+	signOut: (options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("sign_out", undefined, options)),
 	/** The long work of the launcher as it is now: what runs, what failed and what has finished. */
 	tasks: (options?: InvokeOptions) => __TAURI_INVOKE<Task[]>("tasks", undefined, options),
 	/** Stops a running task. */
@@ -214,8 +216,11 @@ export type SignIn =
 { type: "askingMinecraft" } | 
 /**  The account owns the game, and the launcher asks for the name and the skin. */
 { type: "loadingProfile" } | 
-/**  The launcher has what starts the game. Nobody gets here without a licence and a profile. */
-{ type: "signedIn"; player: Player };
+/**
+ *  The player is signed in, just now or from before. Nobody gets here without a licence and a
+ *  profile. `problem` says why the sign-in will not last longer than the launcher runs.
+ */
+{ type: "signedIn"; player: Player; problem?: CoreError | null };
 
 /**  The steps of a sign-in as the screen lists them. */
 export type Step = "microsoft" | "xbox" | "licence" | "profile";

@@ -1,7 +1,9 @@
+import { execFile } from "node:child_process";
 import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { promisify } from "node:util";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { type HiddenProgram, startHidden } from "./desktop";
 
@@ -32,6 +34,8 @@ export interface App {
   dataFolder: string;
   /** The file with the addresses that a test build would have opened in the browser, one per line. */
   browserFile: string;
+  /** What the entries of this app are called in the credential store of Windows. */
+  credentials: string;
   /** The title of the visible window, or an empty string when there is none. */
   windowTitle(): Promise<string>;
   isMinimized(): Promise<boolean>;
@@ -64,10 +68,14 @@ export async function startApp(
 
   const dataFolder = givenDataFolder ?? path.join(folder, "data");
   const browserFile = path.join(folder, "browser.txt");
+  // Of the folder, so that a restart on the same one finds what was kept.
+  const credentials = path.basename(path.dirname(dataFolder));
+  cleanups.push(() => removeCredentials(credentials));
   const program = startHidden(executable, {
     ...process.env,
     ...more,
     MC_LAUNCHER_TEST_BROWSER: browserFile,
+    MC_LAUNCHER_TEST_CREDENTIALS: credentials,
     MC_LAUNCHER_DATA: dataFolder,
     WEBVIEW2_USER_DATA_FOLDER: folder,
     // Port 0 lets the system pick a free one. The web view writes it to a file in its profile.
@@ -92,6 +100,7 @@ export async function startApp(
     debuggingAddress,
     dataFolder,
     browserFile,
+    credentials,
     windowTitle: () => program.title(),
     isMinimized: () => program.isMinimized(),
     minimize: () => program.minimize(),
@@ -103,6 +112,24 @@ export async function startApp(
       await closeWindow(program);
     },
   };
+}
+
+/** Whether Windows Credential Manager has an entry of this app for the account, as Windows itself says. */
+export async function hasCredential(app: App, account: string) {
+  const target = `${account}.${app.credentials}`;
+  // The words around the name are in the language of Windows. The name comes once in the title of the
+  // answer, and once more for an entry.
+  const { stdout } = await promisify(execFile)("cmdkey", [`/list:${target}`]);
+  return stdout.split(target).length > 2;
+}
+
+/** Takes the entries away that a scenario has left. */
+async function removeCredentials(name: string) {
+  const { stdout } = await promisify(execFile)("cmdkey", ["/list"]);
+  const accounts = new Set(stdout.split("target=").map((entry) => entry.split(/\s/)[0]!));
+  for (const target of accounts) {
+    if (target.endsWith(`.${name}`)) await promisify(execFile)("cmdkey", [`/delete:${target}`]);
+  }
 }
 
 /** Attaches to the web view and gives the page of the app once it has loaded. */
