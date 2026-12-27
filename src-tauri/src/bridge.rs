@@ -228,8 +228,21 @@ const LAST_PATIENCE: Duration = Duration::from_secs(10);
 /// Cancels what still runs, waits until nothing half done is left of it, and closes the launcher.
 #[tauri::command(async)]
 fn close_launcher(core: State<'_, Core>, closer: State<'_, Closer>) {
+    end_and_close(&core, &closer);
+}
+
+fn end_and_close(core: &Core, closer: &Closer) {
     core.tasks().end_all(LAST_PATIENCE);
     (closer.0)();
+}
+
+/// Has the UI ask the player when a task still runs, and says whether it did.
+fn asks_first(core: &Core) -> bool {
+    let is_going = core.tasks().are_going();
+    if is_going {
+        core.send(Event::CloseAsked);
+    }
+    is_going
 }
 
 /// While a task runs, the launcher does not close at once: the UI asks the player first.
@@ -240,11 +253,10 @@ fn ask_before_closing<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     let Some(core) = window.try_state::<Core>() else {
         return;
     };
-    if core.tasks().are_going() {
+    if asks_first(&core) {
         api.prevent_close();
         // It can be closed from the taskbar, and nobody sees a question in a window that is down there.
         let _ = window.unminimize();
-        core.send(Event::CloseAsked);
     }
 }
 
@@ -486,6 +498,7 @@ mod tests {
             ..task
         }));
         core.send(Event::TasksGone(vec![7, 8]));
+        core.send(Event::CloseAsked);
         core.log(LogLevel::Info, "hello");
 
         let running = json!({
@@ -504,6 +517,7 @@ mod tests {
                 json!({ "type": "task", "data": running }),
                 json!({ "type": "task", "data": failed }),
                 json!({ "type": "tasksGone", "data": [7, 8] }),
+                json!({ "type": "closeAsked" }),
                 json!({ "type": "log", "data": { "level": "info", "text": "hello" } }),
             ]
         );
@@ -755,9 +769,11 @@ mod tests {
     }
 
     #[test]
-    fn closing_the_launcher_ends_what_still_runs_first() {
-        let (window, _events, _folder) = window();
+    fn closing_the_launcher_asks_first_and_ends_what_still_runs() {
+        let (window, events, _folder) = window();
         let core = window.state::<Core>();
+        assert!(!asks_first(&core), "nothing runs");
+        assert_eq!(events.try_iter().count(), 0);
         let waits = |step: mc_launcher_core::task::Step| async move {
             step.stop().cancelled().await;
             Err(Error::new(
@@ -769,11 +785,23 @@ mod tests {
         core.tasks()
             .start(Text::unlisted("Backup of Oakridge"), waits)
             .expect("the task starts");
-        assert!(core.tasks().are_going());
+        assert!(asks_first(&core));
+        assert!(
+            events
+                .try_iter()
+                .any(|event| event == json!({ "type": "closeAsked" }))
+        );
 
-        assert_eq!(call(&window, "close_launcher", json!({})), Ok(Value::Null));
-
+        let (closed, closes) = mpsc::channel();
+        let closer = Closer(Box::new(move || {
+            let _ = closed.send(());
+        }));
+        end_and_close(&core, &closer);
         assert_eq!(core.tasks().list()[0].state, TaskState::Cancelled);
+        assert_eq!(closes.try_iter().count(), 1);
+
+        assert!(!asks_first(&core), "it is over");
+        assert_eq!(call(&window, "close_launcher", json!({})), Ok(Value::Null));
     }
 
     #[test]

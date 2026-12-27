@@ -232,7 +232,7 @@ async function waitFor<T>(
   throw new Error(`The app has started, but ${what} did not appear in time`);
 }
 
-/** Asks the window to close, as its close button does, and waits for the app to end. */
+/** Waits for the app to end by itself, after its window was asked to close. */
 async function hasEnded(program: HiddenProgram) {
   const end = Date.now() + CLOSE_TIMEOUT;
   while (program.exitCode === null && Date.now() < end) await sleep(50);

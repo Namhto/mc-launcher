@@ -46,8 +46,8 @@ test("nothing is asked until the player wants to close the launcher, and staying
   expect(question()).toBeNull();
 
   await send({ type: "closeAsked" });
-  await settle();
   expect(question()).not.toBeNull();
+  // From its first moment on.
   expect(says()).toBe("2 tasks are still running. Closing stops them, and no half file is left behind.");
   expect(lists()).toEqual(["Survival: getting the game", "PvP: getting the game"]);
   fireEvent.click(screen.getByRole("button", { name: "Keep it open" }));

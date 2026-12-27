@@ -175,6 +175,7 @@ function about({ game, loader, worlds, mods, installed, lastPlayed }: Instance, 
     if (task?.state.type === "failed") return [facts, say("instances.not-got")];
     return [facts, say(task && isGoing(task) ? "instances.getting-it" : "instances.gets-it-first")];
   }
+  if (task?.instance?.work === "verify" && isGoing(task)) return [[...kind, ...counted], say("instances.being-checked")];
   return [[...kind, ...counted], lastPlayed == null ? say("instances.ready") : played(lastPlayed)];
 }
 

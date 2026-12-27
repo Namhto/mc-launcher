@@ -113,6 +113,7 @@ function FileCheck({ id, tasks }: { id: string; tasks: Task[] }) {
   const [refused, setRefused] = useState("");
   const task = tasks.find((task) => task.id === started);
   const going = goingFor(tasks, id);
+  const checking = going?.instance?.work === "verify" ? going : undefined;
   const check = async () => {
     const answer = await commands.verifyInstance(id);
     setRefused(answer.status === "ok" ? "" : answer.error.message);
@@ -120,9 +121,9 @@ function FileCheck({ id, tasks }: { id: string; tasks: Task[] }) {
   };
   return (
     <>
-      <button type="button" className="option" onClick={() => (going ? openTray() : void check())}>
-        <span className="option-name">{going ? inShort(going) : say("instance.check")}</span>
-        <span>{say("instance.check.line")}</span>
+      <button type="button" className="option" onClick={() => (checking ? openTray() : void check())}>
+        <span className="option-name">{checking ? inShort(checking) : say("instance.check")}</span>
+        <span>{say(checking ? "instance.check.open" : "instance.check.line")}</span>
       </button>
       {/* It stays, so that a screen reader hears what appears in it. */}
       <p className={refused || task?.state.type === "failed" ? "option-news option-failed" : "option-news"} role="status">

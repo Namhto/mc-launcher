@@ -3,9 +3,9 @@ import { say } from "../text/say";
 
 export const isGoing = (task: Task) => task.state.type === "running" || task.state.type === "cancelling";
 
-/** The work that goes on for an instance now. There is one at a time. */
+/** The work that goes on for an instance now. New work may begin while the one before it is still being cancelled. */
 export const goingFor = (tasks: Task[], instance: string) =>
-  tasks.find((task) => task.instance?.id === instance && isGoing(task));
+  tasks.findLast((task) => task.instance?.id === instance && isGoing(task));
 
 /** What a button says in place of its name while the work that it started goes on: "Downloading 62%". */
 export function inShort({ state, instance, percent }: Task): string {

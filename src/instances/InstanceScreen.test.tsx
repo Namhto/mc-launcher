@@ -237,7 +237,7 @@ test("the check of the game files says what it is doing and what came of it", as
     await Promise.resolve();
   });
   await send({ ...task, percent: 40 });
-  const button = screen.getByRole("button", { name: /^Checking 40%[^:]/, hidden: true });
+  const button = screen.getByRole("button", { name: /^Checking 40%\s*Press to see it in the tasks$/, hidden: true });
   const opened = vi.fn();
   window.addEventListener(OPEN_TRAY, opened, { once: true });
   fireEvent.click(button);
@@ -253,6 +253,26 @@ test("the check of the game files says what it is doing and what came of it", as
   expect(news().textContent).toBe("No answer.");
   expect(news().className).toContain("failed");
   expect(asked).toEqual([["verify_instance", { instance: "survival" }]]);
+});
+
+test("Check game files says nothing of a download that Play began", async () => {
+  await open();
+  const task: Task = {
+    id: 7,
+    title: "Survival: getting the game",
+    instance: { id: "survival", work: "install" },
+    state: { type: "running" },
+    stage: "",
+    percent: 62,
+    doneBytes: null,
+    totalBytes: null,
+    ended: null,
+    ending: null,
+  };
+  await act(() => emit("core-event", { type: "task", data: task }));
+
+  screen.getByRole("button", { name: "Downloading 62%: Survival. Open tasks" });
+  screen.getByRole("button", { name: /^Check game files\s*Finds and repairs/, hidden: true });
 });
 
 test("a check of the game files that cannot begin says why", async () => {

@@ -73,6 +73,10 @@
   position: relative;
 }
 
+.button-working > svg {
+  flex: none;
+}
+
 .button-working > .button-progress {
   position: absolute;
   top: 0;

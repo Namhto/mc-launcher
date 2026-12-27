@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 import type { CoreError, CoreEvent, Task } from "../core/bindings";
 import { clock } from "./format";
+import { openTray as showTray } from "./going";
 import { TaskTray } from "./TaskTray";
 
 const MB = 1024 * 1024;
@@ -464,6 +465,28 @@ test("Clear finished empties the list, and the tray goes with the last task", as
   await send({ type: "task", data: game });
   expect(screen.getByRole("button").getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByRole("region", { name: "Tasks" })).toBeNull();
+});
+
+test("a press on a button that shows progress opens the tray and puts the keyboard in it", async () => {
+  const { tray, button } = await openTray([game]);
+  fireEvent.click(button);
+  expect(tray.isConnected).toBe(false);
+
+  act(showTray);
+
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Tasks" }));
+});
+
+test("the tray stays below a question that is left with Escape or a click", async () => {
+  const { tray } = await openTray([game]);
+  const question = document.body.appendChild(document.createElement("dialog"));
+  question.showModal();
+
+  fireEvent.pointerDown(question);
+  fireEvent.keyDown(question, { key: "Escape" });
+  question.remove();
+
+  expect(tray.isConnected).toBe(true);
 });
 
 test("the tray closes on a click elsewhere, on Escape and on its button, and not on a click inside", async () => {

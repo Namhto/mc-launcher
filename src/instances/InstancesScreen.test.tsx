@@ -326,4 +326,9 @@ test("a card follows the download of its game", async () => {
   expect(state()).toEqual(["Getting the game", "Play downloads it first"]);
   await send({ ...task, id: 2, state: { type: "finished" }, ended: 2, ending: 1 });
   await waitFor(() => expect(state()).toEqual(["Ready to play", "Ready to play"]));
+  const check = { id: task.instance!.id, work: "verify" as const };
+  await send({ ...task, id: 3, instance: check, percent: 40 });
+  expect(state()).toEqual(["Checking the game files", "Ready to play"]);
+  await send({ ...task, id: 3, instance: check, state: { type: "finished" }, ended: 3, ending: 2 });
+  await waitFor(() => expect(state()).toEqual(["Ready to play", "Ready to play"]));
 });

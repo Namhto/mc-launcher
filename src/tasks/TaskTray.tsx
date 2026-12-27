@@ -210,12 +210,14 @@ export function TaskTray({ onGone }: { onGone?: () => void }) {
 
   useEffect(() => {
     if (!open) return;
+    // One press closes one thing, and a question lies above the tray.
+    const isBehind = () => document.querySelector("dialog[open]") !== null;
     const onPress = (event: PointerEvent) => {
       const where = event.target as Node;
-      if (!tray.current?.contains(where) && !button.current?.contains(where)) setOpen(false);
+      if (!isBehind() && !tray.current?.contains(where) && !button.current?.contains(where)) setOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || isBehind()) return;
       setOpen(false);
       button.current?.focus();
     };

@@ -91,6 +91,7 @@
   "instances.getting-it": "Getting the game",
   "instances.not-got": "The download did not finish. Play tries again.",
   "instances.ready": "Ready to play",
+  "instances.being-checked": "Checking the game files",
   "instances.played.today": "Played today",
   "instances.played.yesterday": "Played yesterday",
   "instances.played.days": "Played {count} days ago",
@@ -113,6 +114,7 @@
   "instance.more": "A check of the game files. Most players never need it.",
   "instance.check": "Check game files",
   "instance.check.line": "Finds and repairs missing or damaged files",
+  "instance.check.open": "Press to see it in the tasks",
 
   "game-window.full-screen": "Full screen",
   "game-window.size": "{width} x {height}",
