@@ -4,8 +4,10 @@ import { RunsFor } from "../launch/Running";
 import { useGames } from "../launch/useGames";
 import { hasBroken, useLaunch } from "../launch/useLaunch";
 import { Button, ButtonLink } from "../parts/Button";
+import { Filter } from "../parts/Filter";
 import { Icon } from "../parts/Icon";
 import { Problem } from "../parts/Problem";
+import { Search } from "../parts/Search";
 import { openHere } from "../shell/openHere";
 import { addressOf, addressOfInstance, NEW_INSTANCE } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
@@ -81,22 +83,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
         {!isEmpty && (
           <div className="instances-tools">
             {hasSome && (
-              <label className="instances-search">
-                <Icon size={16}>
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="m20 20-3.5-3.5" />
-                </Icon>
-                <input
-                  type="search"
-                  ref={search}
-                  aria-label={say("instances.search")}
-                  placeholder={say("instances.search")}
-                  value={typed}
-                  spellCheck={false}
-                  autoComplete="off"
-                  onChange={(event) => setTyped(event.target.value)}
-                />
-              </label>
+              <Search ref={search} label={say("instances.search")} typed={typed} onType={setTyped} />
             )}
             {newInstance}
           </div>
@@ -106,23 +93,16 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
       {hasSome && <SignInNotice signIn={signIn} />}
       {hasSome && (
         <div className="instances-bar">
-          <div role="group" aria-label={say("instances.show")}>
-            {(["all", "fabric", "vanilla"] as const).map((each) => (
-              <button
-                key={each}
-                type="button"
-                className="instances-filter"
-                aria-pressed={shown === each}
-                onClick={() => setShown(each)}
-              >
-                {each === "all"
-                  ? say("instances.show.all", { count })
-                  : each === "fabric"
-                    ? say("instances.show.fabric", { count: fabric.length })
-                    : say("instances.show.vanilla", { count: vanilla.length })}
-              </button>
-            ))}
-          </div>
+          <Filter
+            label={say("instances.show")}
+            choices={[
+              ["all", say("instances.show.all", { count })],
+              ["fabric", say("instances.show.fabric", { count: fabric.length })],
+              ["vanilla", say("instances.show.vanilla", { count: vanilla.length })],
+            ]}
+            isPressed={(each) => each === shown}
+            onPress={setShown}
+          />
           <span>{say("instances.order")}</span>
         </div>
       )}

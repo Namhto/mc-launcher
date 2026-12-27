@@ -37,8 +37,8 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
 
   /** Which question is open. */
   const [asked, setAsked] = useState<"duplicate" | "delete" | "stop">();
-  // The game has ended, by itself or because the player stopped it. The question must not come back with the next one, and an Enter that was
-  // meant for it must not start the game: the button behind it has become Play.
+  // The game has ended, by itself or because the player stopped it. The question must not come back with the
+  // next one, and an Enter that was meant for it must not start the game: the button behind it has become Play.
   const [unanswered, setUnanswered] = useState(0);
   if (asked === "stop" && !game) {
     setAsked(undefined);

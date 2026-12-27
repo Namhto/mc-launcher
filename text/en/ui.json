@@ -154,6 +154,7 @@
   "log.folder": "Open log folder",
   "log.none": "What the game writes appears here once it starts.",
   "log.no-match": "No line fits what you are looking for.",
+  "log.show-all": "Show all lines",
   "launch.sign-in": "Sign in",
   "launch.try-again": "Try again",
   "launch.command": "Launch command",

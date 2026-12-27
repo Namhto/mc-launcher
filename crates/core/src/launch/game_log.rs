@@ -30,6 +30,8 @@ const MOST_LINES: usize = 20_000;
 const MOST_BYTES: usize = 16 * 1024 * 1024;
 /// The longest text of a line, in characters. The rest is cut off.
 const LONGEST: usize = 8000;
+/// The same for the name of the thread, which a mod can choose.
+const LONGEST_THREAD: usize = 200;
 /// The longest piece that is waited for before it is taken for a line.
 const LONGEST_PIECE: usize = 256 * 1024;
 /// How much of the end of a file is read.
@@ -55,6 +57,13 @@ pub struct GameLogLine {
     pub thread: Option<String>,
     pub level: LogLevel,
     pub text: String,
+}
+
+impl GameLogLine {
+    /// How much of the room for a log it takes.
+    fn bytes(&self) -> usize {
+        self.text.len() + self.thread.as_ref().map_or(0, String::len)
+    }
 }
 
 /// The lines of a log after the ones that somebody has already.
@@ -112,19 +121,15 @@ impl GameLogs {
     /// The lines from the number `after` on. Without a game that was started from here they come from the
     /// file that the game in `folder`, the one of the instance, wrote last.
     pub fn read(&self, instance: &str, folder: &Path, after: u32) -> GameLog {
-        let is_known = self.all().contains_key(instance);
-        if !is_known {
-            self.all().entry(instance.to_owned()).or_default().file = Some(Default::default());
-            self.look_into_the_file(instance, folder);
-        }
-        let all = self.all();
-        let Some(kept) = all.get(instance) else {
-            return GameLog {
-                lines: Vec::new(),
-                first: 0,
-                next: 0,
+        let mut all = self.all();
+        let kept = all.entry(instance.to_owned()).or_insert_with(|| {
+            let mut kept = Kept {
+                file: Some(Default::default()),
+                ..Kept::default()
             };
-        };
+            self.look(instance, &mut kept, folder);
+            kept
+        });
         let first = kept.lines.front().map_or(kept.next, |line| line.number);
         let wanted = usize::try_from(after.saturating_sub(first)).unwrap_or(usize::MAX);
         GameLog {
@@ -136,28 +141,38 @@ impl GameLogs {
 
     /// Takes what was added to the file since the last look, when the log of the instance comes from there.
     pub fn look_into_the_file(&self, instance: &str, folder: &Path) {
-        let mut all = self.all();
-        let Some(kept) = all.get_mut(instance) else {
-            return;
-        };
+        if let Some(kept) = self.all().get_mut(instance) {
+            self.look(instance, kept, folder);
+        }
+    }
+
+    fn look(&self, instance: &str, kept: &mut Kept, folder: &Path) {
         let Some((position, mut pieces)) = kept.file.take() else {
             return;
         };
         let path = folder.join(GAME).join(FOLDER).join(LATEST);
-        let read = read_on(&path, position);
-        let (position, bytes) = match read {
-            Ok(read) => read,
+        let position = match read_on(&path, position) {
+            Ok(read) => {
+                if !read.goes_on {
+                    // What is left of a line belongs to what was there before.
+                    pieces = Pieces::default();
+                }
+                for line in pieces.take_in(&read.bytes) {
+                    self.add(kept, line);
+                }
+                read.end
+            }
             // It was not written yet, or it is being replaced.
-            Err(error) if error.kind() == ErrorKind::NotFound => (0, Vec::new()),
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                pieces = Pieces::default();
+                0
+            }
             Err(error) => {
                 let line = format!("the log of {instance:?} cannot be read: {error}");
                 self.out.log(LogLevel::Warning, line);
-                (position, Vec::new())
+                position
             }
         };
-        for line in pieces.take_in(&bytes) {
-            self.add(kept, line);
-        }
         kept.file = Some((position, pieces));
         self.tell(instance, kept);
     }
@@ -218,25 +233,27 @@ impl GameLogs {
 
     fn add(&self, kept: &mut Kept, line: Line) {
         // The whole of it, before it is cut: the end of a token alone has no shape.
-        let mut text = line.text;
-        if let Some(token) = &kept.token {
-            text = text.replace(token.expose(), REMOVED);
-        }
-        let text: String = self.out.clean(&text).chars().take(LONGEST).collect();
-        kept.bytes += text.len();
-        kept.lines.push_back(GameLogLine {
+        let cleaned = |mut text: String, longest: usize| -> String {
+            if let Some(token) = &kept.token {
+                text = text.replace(token.expose(), REMOVED);
+            }
+            self.out.clean(&text).chars().take(longest).collect()
+        };
+        let line = GameLogLine {
             number: kept.next,
             at: line.at,
             clock: line.clock,
-            thread: line.thread.map(|thread| self.out.clean(&thread)),
+            thread: line.thread.map(|thread| cleaned(thread, LONGEST_THREAD)),
             level: line.level,
-            text,
-        });
+            text: cleaned(line.text, LONGEST),
+        };
+        kept.bytes += line.bytes();
+        kept.lines.push_back(line);
         kept.next += 1;
         kept.is_news = true;
         while kept.lines.len() > MOST_LINES || kept.bytes > MOST_BYTES {
             let gone = kept.lines.pop_front().expect("there is a line");
-            kept.bytes -= gone.text.len();
+            kept.bytes -= gone.bytes();
         }
     }
 
@@ -260,17 +277,35 @@ pub(crate) fn folder_of_the_logs(game: &Path) -> PathBuf {
     }
 }
 
-/// What was added to a file after `position`, and where it ends now. A file that is shorter than that is
-/// another one, and of a long one only the end is read.
-fn read_on(path: &Path, position: u64) -> std::io::Result<(u64, Vec<u8>)> {
+/// What was read of a file.
+struct Added {
+    bytes: Vec<u8>,
+    /// Where the file ends now.
+    end: u64,
+    /// Whether it begins where the reading before it has ended.
+    goes_on: bool,
+}
+
+/// What was added to a file after `position`. A file that is shorter than that is another one, and of a long
+/// one only the end is read, from the first whole line on.
+fn read_on(path: &Path, position: u64) -> std::io::Result<Added> {
     let mut file = File::open(path)?;
     let length = file.metadata()?.len();
-    let position = if length < position { 0 } else { position };
-    let from = position.max(length.saturating_sub(MOST_OF_A_FILE));
+    let begin = if length < position { 0 } else { position };
+    let from = begin.max(length.saturating_sub(MOST_OF_A_FILE));
     file.seek(SeekFrom::Start(from))?;
     let mut bytes = Vec::new();
     file.take(length - from).read_to_end(&mut bytes)?;
-    Ok((from + bytes.len() as u64, bytes))
+    let end = from + bytes.len() as u64;
+    if from > begin {
+        let line_end = bytes.iter().position(|byte| *byte == b'\n');
+        bytes.drain(..line_end.map_or(0, |at| at + 1));
+    }
+    Ok(Added {
+        bytes,
+        end,
+        goes_on: from == position,
+    })
 }
 
 /// A line as the game wrote it.
@@ -608,6 +643,70 @@ mod tests {
     }
 
     #[test]
+    fn the_name_of_a_thread_is_cleaned_cut_and_counted_like_the_text() {
+        let logs = logs();
+        logs.begin("first", Some(Secret::new("plain-words-token")));
+
+        let long = "y".repeat(LONGEST_THREAD);
+        logs.add_all(
+            "first",
+            read(&format!(
+                "[12:01:07] [plain-words-token {long}/INFO]: one\n"
+            )),
+        );
+
+        let all = logs.all();
+        let kept = &all["first"];
+        let thread = kept.lines[0].thread.as_deref().unwrap();
+        assert!(thread.starts_with("[removed] yy"), "{thread}");
+        assert_eq!(thread.len(), LONGEST_THREAD);
+        assert_eq!(kept.bytes, LONGEST_THREAD + "one".len());
+    }
+
+    #[test]
+    fn the_ui_is_told_once_that_there_is_more() {
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let heard = Arc::clone(&told);
+        let logs = GameLogs::new(Arc::new(Outlet::to(move |event| {
+            heard.lock().unwrap().push(event);
+        })));
+        logs.begin("first", None);
+        logs.tell_of("first");
+        told.lock().unwrap().clear();
+
+        logs.tell_of("first");
+        assert!(told.lock().unwrap().is_empty());
+        logs.add_all("first", read("one\ntwo\n"));
+        logs.tell_of("first");
+        logs.tell_of("first");
+        let told = told.lock().unwrap();
+        assert!(matches!(&told[..], [Event::GameLog(id)] if id == "first"));
+    }
+
+    #[test]
+    fn of_a_long_file_the_end_is_shown_from_a_whole_line_on() {
+        let folder = tempfile::tempdir().unwrap();
+        let place = folder.path().join(GAME).join(FOLDER);
+        fs::create_dir_all(&place).unwrap();
+        let line = "[12:01:07] [main/ERROR]: some words\n";
+        let count = usize::try_from(MOST_OF_A_FILE).unwrap() / line.len();
+        fs::write(place.join(LATEST), line.repeat(count + 100)).unwrap();
+
+        let logs = logs();
+        logs.read("first", folder.path(), 0);
+
+        let all = logs.all();
+        // One is cut and left out, and the others are whole.
+        assert_eq!(all["first"].next as usize, count);
+        assert!(
+            all["first"]
+                .lines
+                .iter()
+                .all(|line| line.text == "some words")
+        );
+    }
+
+    #[test]
     fn whoever_reads_gets_what_is_new_and_learns_what_is_gone() {
         let logs = logs();
         logs.begin("first", None);
@@ -656,6 +755,8 @@ mod tests {
         assert_eq!(texts(&logs.read("first", folder.path(), 1)), ["two"]);
 
         // A new game begins the file anew.
+        fs::write(&file, format!("{now}[12:01:09] [main/IN")).unwrap();
+        logs.look_into_the_file("first", folder.path());
         fs::write(&file, "three\n").unwrap();
         logs.look_into_the_file("first", folder.path());
         assert_eq!(texts(&logs.read("first", folder.path(), 2)), ["three"]);

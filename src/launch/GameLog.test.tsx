@@ -10,6 +10,8 @@ let kept: GameLogLine[];
 let first: number;
 let asked: [string, unknown][];
 let refusal: string;
+/** While it is there, the core answers only once it is done. */
+let held: Promise<void> | undefined;
 
 const line = (number: number, text: string, level: LogLevel = "info", more: Partial<GameLogLine> = {}): GameLogLine => ({
   number,
@@ -26,13 +28,16 @@ beforeEach(() => {
   first = 0;
   asked = [];
   refusal = "";
-  mockIPC((command, args) => {
+  held = undefined;
+  mockIPC(async (command, args) => {
     asked.push([command, args]);
     // eslint-disable-next-line @typescript-eslint/only-throw-error
     if (refusal) throw { code: "unavailable", message: refusal };
     if (command !== "game_log") return null;
     const { after } = args as { after: number };
-    return { lines: kept.filter(({ number }) => number >= Math.max(after, first)), first, next: (kept.at(-1)?.number ?? -1) + 1 };
+    const answer = { lines: kept.filter(({ number }) => number >= Math.max(after, first)), first, next: (kept.at(-1)?.number ?? -1) + 1 };
+    await held;
+    return answer;
   }, { shouldMockEvents: true });
 });
 
@@ -75,6 +80,23 @@ test("the log follows the game, and asks only for what is new", async () => {
   await tellOfMore();
   expect(lines()).toEqual([]);
   screen.getByText("What the game writes appears here once it starts.");
+  expect(screen.queryByRole("button", { name: "Show all lines" })).toBeNull();
+});
+
+test("lines that come while the core is being asked are not lost", async () => {
+  let answer = () => {};
+  held = new Promise((done) => (answer = done));
+  await open();
+  kept.push(line(3, "the last one"));
+  await tellOfMore();
+  expect(lines()).toEqual([]);
+
+  held = undefined;
+  answer();
+  await wait();
+
+  expect(lines()).toHaveLength(4);
+  expect(lines().at(-1)).toBe("12:01:07 main/INFO the last one");
 });
 
 test("a line says when it was written, where and how bad it is, as far as that is known", () => {
@@ -82,7 +104,11 @@ test("a line says when it was written, where and how bad it is, as far as that i
 
   expect(headOf(line(0, "", "info", { at: noon, clock: null }))).toBe("12:01:07 main/INFO");
   expect(headOf(line(0, "", "error", { thread: null }))).toBe("12:01:07 ERROR");
-  expect(headOf(line(0, "", "warning", { clock: null, thread: null }))).toBe("");
+  const ofJava = { clock: null, thread: null };
+  expect(headOf(line(0, "Picked up something", "info", ofJava))).toBe("");
+  expect(headOf(line(0, "Picked up something", "warning", ofJava))).toBe("WARN");
+  expect(headOf(line(0, "It broke", "error", ofJava))).toBe("ERROR");
+  expect(headOf(line(0, "\tat a.B", "error", ofJava))).toBe("");
 });
 
 test("the levels and the search choose the lines, and Copy takes those", async () => {
@@ -113,6 +139,14 @@ test("the levels and the search choose the lines, and Copy takes those", async (
   screen.getByText("No line fits what you are looking for.");
   fireEvent.click(button("Copy"));
   expect(copied).toHaveLength(1);
+  fireEvent.click(button("Info"));
+
+  // One button brings all of them back.
+  fireEvent.click(button("Show all lines"));
+  expect(count()).toBe(3);
+  expect(button("Info").getAttribute("aria-pressed")).toBe("true");
+  expect(document.activeElement).toBe(search);
+  expect(screen.queryByRole("button", { name: "Show all lines" })).toBeNull();
   vi.unstubAllGlobals();
 });
 

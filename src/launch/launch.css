@@ -4,13 +4,14 @@
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--space-10);
+  max-width: 1600px;
 }
 
 .logs-about {
   display: flex;
   flex: 1 1 250px;
   flex-direction: column;
-  gap: var(--space-8);
+  gap: var(--space-10);
   min-width: 0;
 }
 
@@ -19,7 +20,7 @@
   flex-direction: column;
   gap: var(--space-5);
   min-width: 0;
-  padding: var(--space-8);
+  padding: var(--space-9);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   background: var(--surface);
@@ -114,7 +115,7 @@
 }
 
 /* Without room beside each other, the log comes before the command, which few players read. */
-@media (max-width: 1040px) {
+@media (max-width: 1180px) {
   .logs-about {
     display: contents;
   }

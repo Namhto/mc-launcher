@@ -106,39 +106,6 @@
   gap: var(--space-6);
 }
 
-.instances-search {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  box-sizing: border-box;
-  width: 240px;
-  height: var(--target);
-  padding: 0 var(--space-6);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--muted);
-}
-
-.instances-search:has(:focus-visible) {
-  outline: var(--focus-ring);
-  outline-offset: var(--space-1);
-}
-
-.instances-search input {
-  flex: 1 1 auto;
-  min-width: 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-}
-
-.instances-search input::placeholder {
-  color: var(--muted);
-}
-
 .instances-notice {
   display: flex;
   flex-wrap: wrap;
@@ -163,34 +130,6 @@
   gap: var(--space-4);
   color: var(--muted);
   font-size: var(--size-secondary);
-}
-
-.instances-bar > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-}
-
-.instances-filter {
-  height: var(--target);
-  padding: 0 var(--space-7);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  cursor: pointer;
-}
-
-.instances-filter:hover {
-  background: var(--hover);
-}
-
-.instances-filter[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--text);
-  font-weight: var(--weight-strong);
 }
 
 .instance-tags {

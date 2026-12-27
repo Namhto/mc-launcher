@@ -580,6 +580,25 @@ fn stop_ends_the_game_with_every_process_that_came_from_it() {
     bench.core.stop_game("first").unwrap();
 }
 
+/// What the game has started may go on after it, and holds what the game wrote into.
+#[test]
+fn a_game_has_ended_although_a_process_of_it_goes_on() {
+    let bench = Bench::with_an_instance().signed_in();
+    bench.game_does("child\nsay Last words");
+    bench.play();
+
+    let launch = bench.until_the_game_has_ended();
+
+    assert_eq!(seen(&launch)[4].1, "done");
+    assert_eq!(bench.core.running_games(), []);
+    let log = bench.core.game_log("first", 0).unwrap();
+    assert_eq!(log.lines.last().unwrap().text, "Last words");
+    let folder = bench.first().join(".minecraft");
+    let child = fs::read_to_string(folder.join("child.txt")).unwrap();
+    assert!(Running::look(child.parse().unwrap()).is_some());
+    fs::write(folder.join("go-on.txt"), "").unwrap();
+}
+
 #[test]
 fn a_launcher_that_starts_again_finds_the_game() {
     let bench = Bench::with_an_instance().signed_in();
@@ -601,6 +620,25 @@ fn a_launcher_that_starts_again_finds_the_game() {
     // Nobody deletes the instance under it.
     let delete = || busy.begin("first", InstanceWork::Delete).err();
     assert_eq!(delete(), Some(InstanceWork::Game));
+    // What it writes goes to the first one, so the next one follows its file.
+    let logs = bench.first().join(".minecraft").join("logs");
+    fs::create_dir_all(&logs).unwrap();
+    let write = |text: &str| fs::write(logs.join("latest.log"), text).unwrap();
+    write("one\n");
+    let last = || {
+        next.logs
+            .read("first", &bench.first(), 0)
+            .lines
+            .pop()
+            .map(|line| line.text)
+    };
+    assert_eq!(last().as_deref(), Some("one"));
+    write("one\ntwo\n");
+    let began = Instant::now();
+    while last().as_deref() != Some("two") {
+        assert!(began.elapsed() < Duration::from_secs(20));
+        sleep(Duration::from_millis(5));
+    }
 
     next.stop("first").unwrap();
 

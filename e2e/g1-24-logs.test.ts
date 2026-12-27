@@ -97,6 +97,11 @@ test.skipIf(!inject("testBuild"))("G1-24 The log of a game is live, and long one
   await expect.poll(lines).toEqual(["main/INFO Line 9999 of many"]);
   expect(await longest()).toBeLessThan(FROZEN);
 
+  // When nothing fits, one button brings all of them back.
+  await log.getByRole("searchbox", { name: "Search the log" }).fill("nobody wrote this");
+  await log.getByRole("button", { name: "Show all lines" }).click();
+  await expect.poll(async () => (await lines()).length).toBe(MANY + 4);
+
   await log.getByRole("button", { name: "Open log folder" }).click();
   await expect.poll(async () => (await readFile(app.browserFile, "utf8")).trim().split("\n").at(-1)?.trim()).toBe(path.join(game, "logs"));
 

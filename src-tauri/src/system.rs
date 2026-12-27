@@ -157,6 +157,7 @@ mod windows {
         if !folder.is_dir() {
             return Err(io::ErrorKind::NotADirectory.into());
         }
+        // Not "open": should a file take the place of the folder in between, that would start it.
         shell("explore", folder.as_os_str().encode_wide().collect())
     }
 

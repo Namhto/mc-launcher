@@ -1,0 +1,40 @@
+.search {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--space-4);
+  box-sizing: border-box;
+  width: 240px;
+  min-width: 0;
+  height: var(--target);
+  padding: 0 var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.search:has(:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: var(--space-1);
+}
+
+.search > svg {
+  flex: none;
+}
+
+.search input {
+  flex: 1 1 auto;
+  width: 0;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--size-text);
+}
+
+.search input::placeholder {
+  color: var(--muted);
+}
