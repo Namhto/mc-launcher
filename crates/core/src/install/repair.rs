@@ -43,7 +43,7 @@ pub fn report(fetched: &[PathBuf], root: &Path) -> Text {
         }
     });
     let parts: Vec<String> = parts.collect();
-    fill("verify.repaired", &[("files", &parts.join(", "))])
+    fill("verify.repaired", &[("parts", &parts.join(", "))])
 }
 
 /// For the log: the files themselves.
