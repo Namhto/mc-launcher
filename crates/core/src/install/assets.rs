@@ -16,7 +16,7 @@ use crate::meta::{Remote, Resolved, unreadable};
 use crate::net::Download;
 use crate::store::patiently;
 
-const ASSETS: &str = "shared/assets";
+pub const FOLDER: &str = "shared/assets";
 
 /// The largest index that is read. Mojang's have less than 1 MB.
 const LARGEST_INDEX: u64 = 16 * 1024 * 1024;
@@ -58,13 +58,13 @@ pub fn index_of(resolved: &Resolved, root: &Path) -> Result<Download> {
 /// in the store.
 pub fn add(files: &mut Files, resolved: &Resolved, root: &Path, server: &str) -> Result<()> {
     if let Some(logging) = &resolved.logging {
-        let place = root.join(ASSETS).join("log_configs").join(&logging.id);
+        let place = root.join(FOLDER).join("log_configs").join(&logging.id);
         files.add(place, &logging.file)?;
     }
     let server = server.trim_end_matches('/');
     for object in read(resolved, root)?.objects.into_values() {
         let below = below_the_objects(&object.hash);
-        let place = root.join(ASSETS).join(&below);
+        let place = root.join(FOLDER).join(&below);
         let file = Remote {
             url: format!("{server}/{}", below.trim_start_matches("objects/")),
             sha1: Some(object.hash),
@@ -85,10 +85,10 @@ pub fn lay_out(resolved: &Resolved, root: &Path, game_folder: &Path) -> Result<P
     let (folder, is_the_players) = if index.map_to_resources {
         (game_folder.join("resources"), true)
     } else if index.in_one_folder {
-        let ours = root.join(ASSETS).join("virtual");
+        let ours = root.join(FOLDER).join("virtual");
         (ours.join(&resolved.asset_index.id), false)
     } else {
-        return Ok(root.join(ASSETS));
+        return Ok(root.join(FOLDER));
     };
     let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     for (name, object) in &index.objects {
@@ -108,7 +108,7 @@ pub fn lay_out(resolved: &Resolved, root: &Path, game_folder: &Path) -> Result<P
         if is_there {
             continue;
         }
-        let kept = root.join(ASSETS).join(below_the_objects(&object.hash));
+        let kept = root.join(FOLDER).join(below_the_objects(&object.hash));
         if !fits(&expected, &kept)? {
             return Err(damaged(&kept, "it is not the asset of the index"));
         }
@@ -135,7 +135,7 @@ fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
 
 fn place_of_the_index(resolved: &Resolved, root: &Path) -> PathBuf {
     let name = format!("{}.json", resolved.asset_index.id);
-    root.join(ASSETS).join("indexes").join(name)
+    root.join(FOLDER).join("indexes").join(name)
 }
 
 /// Where an asset is, below the folder of the assets and with `/` between the folders. The hash is one

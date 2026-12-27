@@ -38,6 +38,8 @@ pub struct Described {
     pub not_understood: Vec<String>,
     /// How many places more were not understood: of one file, 100 are named at most.
     pub more_not_understood: usize,
+    /// The versions whose files were not in the store, or not the right ones, and were fetched.
+    pub fetched: Vec<String>,
 }
 
 /// What `describe` works with.
@@ -56,6 +58,7 @@ pub(crate) async fn describe(id: &str, from: &Sources<'_>) -> Result<Described> 
     let mut layers: Vec<Description> = Vec::new();
     let mut not_understood = Vec::new();
     let mut more_not_understood = 0;
+    let mut fetched = Vec::new();
     let mut next = Some(id.to_owned());
     while let Some(layer) = next.take() {
         // Descriptions that inherit in a circle end here as well.
@@ -63,7 +66,7 @@ pub(crate) async fn describe(id: &str, from: &Sources<'_>) -> Result<Described> 
             let fault = format!("it inherits from {layer:?}, which is one layer too many");
             return Err(unreadable(id, fault));
         }
-        let (description, notes) = one(&layer, &mut list, from).await?;
+        let (description, notes) = one(&layer, &mut list, &mut fetched, from).await?;
         more_not_understood += notes.more;
         let places = notes.places.into_iter();
         not_understood.extend(places.map(|place| format!("{layer}: {place}")));
@@ -90,11 +93,18 @@ pub(crate) async fn describe(id: &str, from: &Sources<'_>) -> Result<Described> 
         description,
         not_understood,
         more_not_understood,
+        fetched,
     })
 }
 
-/// One description as its file has it, and what of it was not understood.
-async fn one(id: &str, list: &mut List, from: &Sources<'_>) -> Result<(Description, Notes)> {
+/// One description as its file has it, and what of it was not understood. When its file has to be
+/// fetched, its ID is added to `fetched`.
+async fn one(
+    id: &str,
+    list: &mut List,
+    fetched: &mut Vec<String>,
+    from: &Sources<'_>,
+) -> Result<(Description, Notes)> {
     if !safe::is_name(id) {
         return Err(unknown(id));
     }
@@ -134,7 +144,10 @@ async fn one(id: &str, list: &mut List, from: &Sources<'_>) -> Result<(Descripti
                 return understood(kept);
             }
             match (fetch(id, &published.url, &sha1, &file, from).await, kept) {
-                (Ok(fetched), _) => understood(&fetched),
+                (Ok(bytes), _) => {
+                    fetched.push(id.to_owned());
+                    understood(&bytes)
+                }
                 // Mojang has published the version anew and cannot be reached. The file of before
                 // still starts the game. The list cannot tell it from a file that was changed.
                 (Err(error), Some(kept)) if not_reached(&error) => unchecked(&kept, error),
@@ -202,6 +215,7 @@ async fn fetch(
             .parent()
             .expect("the file is in the folder of its version");
         std::fs::create_dir_all(folder).map_err(|error| store::not_saved(file, error))?;
+        store::allow_to_replace(file);
         store::replace(file, &written)
     });
     // It was read, so the launcher can go on. The next time it is fetched again.
@@ -247,7 +261,7 @@ fn unknown(id: &str) -> Error {
 }
 
 /// Where the description of a version is kept. The ID is a name that is safe for a folder.
-fn file_of(root: &Path, id: &str) -> PathBuf {
+pub(crate) fn file_of(root: &Path, id: &str) -> PathBuf {
     root.join(FOLDER).join(id).join(format!("{id}.json"))
 }
 
@@ -452,7 +466,9 @@ mod tests {
             .serve(&trial.path("1.20.1"), [Answer::status(500)]);
         let second = trial.describe("1.20.1").await.unwrap();
 
-        assert_eq!(second, first);
+        assert_eq!(first.fetched, ["1.20.1"]);
+        assert_eq!(second.fetched, [""; 0]);
+        assert_eq!(second.description, first.description);
         assert_eq!(
             (trial.asked_for_the_list(), trial.asked_for("1.20.1")),
             (1, 1)

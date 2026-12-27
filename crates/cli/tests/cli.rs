@@ -49,6 +49,7 @@ fn anything_else_prints_the_usage_and_fails() {
         ],
         &["folder", "fetch", "https://example.org/file", "5", "00"],
         &["folder", "install"],
+        &["folder", "verify"],
         &[
             "folder",
             "task",

@@ -144,7 +144,8 @@ pub(crate) fn patiently<T>(action: impl Fn() -> io::Result<T>) -> io::Result<T> 
     }
 }
 
-fn in_use(error: &io::Error) -> bool {
+/// Whether another program, or the way the file is protected, keeps the launcher from it.
+pub(crate) fn in_use(error: &io::Error) -> bool {
     // ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION, for which Rust has no kind. Replacing a file
     // that is open is denied instead.
     const SHARING_VIOLATIONS: [i32; 2] = [32, 33];
@@ -154,6 +155,26 @@ fn in_use(error: &io::Error) -> bool {
                 .raw_os_error()
                 .is_some_and(|code| SHARING_VIOLATIONS.contains(&code))
 }
+
+/// Windows does not replace a file that is marked as read-only. For a file of the shared store, which no
+/// player changes, the mark is taken away. When that does not work, replacing the file says why.
+#[cfg(windows)]
+pub(crate) fn allow_to_replace(file: &Path) {
+    let Ok(mut permissions) = fs::metadata(file).map(|found| found.permissions()) else {
+        return;
+    };
+    if permissions.readonly() {
+        #[expect(
+            clippy::permissions_set_readonly_false,
+            reason = "only Unix gives it to everyone"
+        )]
+        permissions.set_readonly(false);
+        let _ = fs::set_permissions(file, permissions);
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn allow_to_replace(_file: &Path) {}
 
 fn name(path: &Path) -> String {
     let name = path.file_name().unwrap_or(path.as_os_str());

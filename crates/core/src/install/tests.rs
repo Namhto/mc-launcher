@@ -25,17 +25,17 @@ use crate::{Core, Outside};
 const TOO_LONG: Duration = Duration::from_secs(30);
 
 /// What the player calls the instance.
-const NAME: &str = "Snapshot testing";
+pub(super) const NAME: &str = "Snapshot testing";
 
-const CLIENT: &[u8] = b"the game itself";
-const ASM: &[u8] = b"a library";
+pub(super) const CLIENT: &[u8] = b"the game itself";
+pub(super) const ASM: &[u8] = b"a library";
 const BRIGADIER: &[u8] = b"another library";
 const LWJGL: &[u8] = b"an archive with native code";
 
 pub(super) const SOUND: &[u8] = b"a sound";
 pub(super) const LANGUAGE: &[u8] = b"a language";
 
-const ASM_PATH: &str = "org/ow2/asm/asm/9.6/asm-9.6.jar";
+pub(super) const ASM_PATH: &str = "org/ow2/asm/asm/9.6/asm-9.6.jar";
 const BRIGADIER_PATH: &str = "com/mojang/brigadier/1.1.8/brigadier-1.1.8.jar";
 const LWJGL_PATH: &str = "org/lwjgl/lwjgl/3.2.2/lwjgl-3.2.2-natives.jar";
 
@@ -238,7 +238,7 @@ impl Bench {
     }
 
     /// Mojang has one version with all its files.
-    fn with_a_version() -> Self {
+    pub fn with_a_version() -> Self {
         let bench = Self::new();
         bench.mojang_describes(&[bench.game("1.18.2")]);
         bench.mojang_has_the_files();
@@ -256,7 +256,7 @@ impl Bench {
         }
     }
 
-    fn ended(&self, id: u32) -> Task {
+    pub fn ended(&self, id: u32) -> Task {
         self.until("the end of the task", |task| {
             task.id == id && task.ended.is_some()
         })
