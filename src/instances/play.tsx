@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { commands, type Instance, type SignIn, type Task } from "../core/bindings";
+import { commands, type Instance, type RunningGame, type SignIn, type Task } from "../core/bindings";
 import { Button, ButtonLink } from "../parts/Button";
 import { Icon } from "../parts/Icon";
 import { openHere } from "../shell/openHere";
@@ -40,14 +40,35 @@ export function usePlay(id: string, isAllowed: boolean) {
 
 interface PlayProps {
   name: string;
+  /** The game of the instance, while it runs. */
+  game: RunningGame | undefined;
+  /** Asks whether to stop it. Without this the button of a game that runs leads to its logs. */
+  onStop?: () => void;
   /** The work that goes on for the instance. The button shows it, and leads to where it is told. */
   task: Task | undefined;
   isAllowed: boolean;
   play: () => Promise<void>;
 }
 
-/** One button for both, so that it keeps the keyboard when the work begins and when it ends. */
-export function PlayButton({ name, task, isAllowed, play }: PlayProps) {
+/** One button for all of it, so that it keeps the keyboard when the work or the game begins and when it ends. */
+export function PlayButton({ name, game, onStop, task, isAllowed, play }: PlayProps) {
+  if (game && onStop) {
+    return (
+      <Button danger aria-disabled={game.stopping} onClick={game.stopping ? undefined : onStop}>
+        {say("stop.do")}
+      </Button>
+    );
+  }
+  if (game) {
+    return (
+      <Button accent aria-label={say("instances.logs-which", { name })} onClick={() => goToLogs(game.instance)}>
+        <Icon size={16}>
+          <path d="m5 8 4 4-4 4M12 16h7" />
+        </Icon>
+        {say("instance.logs")}
+      </Button>
+    );
+  }
   if (task) {
     const progress = inShort(task);
     const launch = task.instance?.work === "launch" ? task.instance : undefined;

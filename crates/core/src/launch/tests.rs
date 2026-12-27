@@ -1,7 +1,10 @@
 use std::fs;
 use std::path::Path;
 use std::process::id;
-use std::time::Duration;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 use mc_launcher_test_server::Answer;
 use serde_json::json;
@@ -38,9 +41,15 @@ fn seen(launch: &Launch) -> Vec<Seen> {
         .collect()
 }
 
+/// How the checks stand, which are all steps but the last.
 fn states(launch: &Launch) -> Vec<&'static str> {
-    seen(launch).iter().map(|(_, state, _)| *state).collect()
+    let mut states: Vec<_> = seen(launch).iter().map(|(_, state, _)| *state).collect();
+    states.pop();
+    states
 }
+
+/// What the game of the instance does.
+const SCRIPT: &str = ".minecraft/stand-in-java.txt";
 
 impl Bench {
     fn signed_in(self) -> Self {
@@ -57,6 +66,25 @@ impl Bench {
             None => self.ended(task.id),
         };
         (ended, self.core.launch_of("first").unwrap())
+    }
+
+    /// Waits for the end of the game and gives how the launch stands then.
+    fn until_the_game_has_ended(&self) -> Launch {
+        let began = Instant::now();
+        loop {
+            let launch = self.core.launch_of("first").unwrap();
+            if !matches!(seen(&launch)[4].1, "going" | "waiting") {
+                return launch;
+            }
+            assert!(began.elapsed() < Duration::from_secs(20), "{launch:?}");
+            sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The game does these things when it is started.
+    fn game_does(&self, things: &str) {
+        fs::create_dir_all(self.first().join(".minecraft")).unwrap();
+        fs::write(self.first().join(SCRIPT), things).unwrap();
     }
 
     /// The command for the instance, for a player without a session.
@@ -102,16 +130,12 @@ fn play_checks_everything_and_fetches_the_game_first() {
         done(LaunchPart::Session, "Signed in as Notch"),
         done(LaunchPart::Files, "Game files downloaded and checked"),
         done(LaunchPart::Java, "Java 8 is ready"),
-        done(
-            LaunchPart::Game,
-            "The game is ready. Starting it comes with a later version of MC Launcher.",
-        ),
     ];
-    assert_eq!(seen(&launch), expected);
+    assert_eq!(seen(&launch)[..4], expected);
 
     // The screen follows each step, and nothing it gets has the token.
     let on_the_way = bench.launches();
-    assert_eq!(states(&on_the_way[0]), ["waiting"; 5]);
+    assert_eq!(states(&on_the_way[0]), ["waiting"; 4]);
     let texts = |launch: &Launch| seen(launch).into_iter().map(|(.., text)| text);
     let ahead: Vec<String> = texts(&on_the_way[0]).collect();
     let questions = [
@@ -119,18 +143,18 @@ fn play_checks_everything_and_fetches_the_game_first() {
         "Checking your sign-in",
         "Checking the game files",
         "Checking Java",
-        "Getting the game ready to start",
+        "Starting the game",
     ];
     assert_eq!(ahead, questions);
-    let at_the_files = ["done", "done", "going", "waiting", "waiting"];
+    let at_the_files = ["done", "done", "going", "waiting"];
     assert!(on_the_way.iter().any(|one| states(one) == at_the_files));
-    assert_eq!(on_the_way.last(), Some(&launch));
     assert!(!format!("{on_the_way:?}{:?}", bench.log()).contains(TOKEN));
     let command = launch.command.unwrap();
     assert!(command.starts_with("java "), "{command}");
     assert!(command.contains(" -cp ... net.minecraft.client.main.Main Notch token:[secret]:"));
 
     // The next time everything is there.
+    bench.until_the_game_has_ended();
     let (_, launch) = bench.play();
     let files = "Game files checked, nothing was missing";
     assert_eq!(seen(&launch)[2], done(LaunchPart::Files, files));
@@ -158,10 +182,7 @@ fn a_game_that_runs_is_not_started_again() {
 
     let refused = failure(&task);
     assert_eq!(refused.code, ErrorCode::GameRunning);
-    assert_eq!(
-        states(&launch),
-        ["failed", "waiting", "waiting", "waiting", "waiting"]
-    );
+    assert_eq!(states(&launch), ["failed", "waiting", "waiting", "waiting"]);
     assert_eq!(seen(&launch)[0].2, *refused.message);
     assert_eq!(launch.command, None);
     assert_eq!(bench.server.requests().len(), 0);
@@ -170,7 +191,7 @@ fn a_game_that_runs_is_not_started_again() {
     fs::remove_file(bench.first().join(RUNNING)).unwrap();
     bench.core.tasks().retry(task.id).unwrap();
     assert_eq!(bench.ended(task.id).state, TaskState::Finished);
-    assert_eq!(states(&bench.core.launch_of("first").unwrap()), ["done"; 5]);
+    assert_eq!(states(&bench.core.launch_of("first").unwrap()), ["done"; 4]);
 }
 
 #[test]
@@ -184,9 +205,10 @@ fn a_session_that_was_not_renewed_is_said_and_one_that_is_gone_ends_the_launch()
     let (task, launch) = bench.play();
 
     assert_eq!(task.state, TaskState::Finished);
-    assert_eq!(states(&launch), ["done", "noted", "done", "done", "done"]);
+    assert_eq!(states(&launch), ["done", "noted", "done", "done"]);
     assert_eq!(seen(&launch)[1].2, notice);
 
+    bench.until_the_game_has_ended();
     // The player signs out between the press and the check.
     auth.sign_out().unwrap();
     bench.core.play_signed_in("first").unwrap();
@@ -195,10 +217,7 @@ fn a_session_that_was_not_renewed_is_said_and_one_that_is_gone_ends_the_launch()
 
     assert_eq!(failure(&task).code, ErrorCode::SignIn);
     let launch = bench.core.launch_of("first").unwrap();
-    assert_eq!(
-        states(&launch),
-        ["done", "failed", "waiting", "waiting", "waiting"]
-    );
+    assert_eq!(states(&launch), ["done", "failed", "waiting", "waiting"]);
 }
 
 #[test]
@@ -209,10 +228,7 @@ fn files_that_do_not_come_and_a_java_that_does_not_start_are_named() {
     let (task, launch) = bench.play();
 
     assert_eq!(failure(&task).code, ErrorCode::Unavailable);
-    assert_eq!(
-        states(&launch),
-        ["done", "done", "failed", "waiting", "waiting"]
-    );
+    assert_eq!(states(&launch), ["done", "done", "failed", "waiting"]);
 
     bench.server.serve("/client.jar", [Answer::file(CLIENT)]);
     fs::remove_file(bench.folder.path().join("data/cache/java-runtimes.json")).unwrap();
@@ -223,10 +239,7 @@ fn files_that_do_not_come_and_a_java_that_does_not_start_are_named() {
 
     let refused = failure(&task);
     assert_eq!(refused.code, ErrorCode::JavaDoesNotStart);
-    assert_eq!(
-        states(&launch),
-        ["done", "done", "done", "failed", "waiting"]
-    );
+    assert_eq!(states(&launch), ["done", "done", "done", "failed"]);
     assert_eq!(launch.command, None);
     let log = bench.log();
     assert!(
@@ -245,7 +258,7 @@ fn a_java_that_starts_and_gives_up_is_none() {
 
     let refused = failure(&task);
     assert_eq!(refused.code, ErrorCode::JavaDoesNotStart);
-    assert_eq!(states(&launch)[3..], ["failed", "waiting"]);
+    assert_eq!(states(&launch)[3], "failed");
     assert_eq!(launch.command, None);
     let log = bench.log();
     assert!(
@@ -274,26 +287,24 @@ fn a_launch_that_is_stopped_says_where_and_the_next_one_begins_anew() {
     let task = bench.core.tasks().list()[0].id;
     let at_the_files = |launch: &Launch| states(launch)[2] == "going";
     while !bench.launches().iter().any(at_the_files) {
-        std::thread::sleep(Duration::from_millis(5));
+        sleep(Duration::from_millis(5));
     }
 
     bench.core.tasks().cancel(task);
 
     assert_eq!(bench.ended(task).state, TaskState::Cancelled);
     let launch = bench.core.launch_of("first").unwrap();
-    assert_eq!(
-        states(&launch),
-        ["done", "done", "stopped", "waiting", "waiting"]
-    );
+    assert_eq!(states(&launch), ["done", "done", "stopped", "waiting"]);
 
     bench.server.serve("/client.jar", [Answer::file(CLIENT)]);
-    assert_eq!(states(&bench.play().1), ["done"; 5]);
+    assert_eq!(states(&bench.play().1), ["done"; 4]);
 }
 
 #[test]
 fn a_launch_goes_with_its_instance_and_not_into_a_copy() {
     let bench = Bench::with_an_instance().signed_in();
     bench.play();
+    bench.until_the_game_has_ended();
     let this = Running::look(id()).unwrap();
     this.keep(&bench.first()).unwrap();
 
@@ -309,7 +320,7 @@ fn a_launch_goes_with_its_instance_and_not_into_a_copy() {
 
     bench.core.delete_instance("second", "").unwrap();
     assert!(bench.core.launch_of("first").is_some());
-    fs::remove_file(bench.first().join(RUNNING)).unwrap();
+    let _ = fs::remove_file(bench.first().join(RUNNING));
     bench.core.delete_instance("first", "").unwrap();
     assert_eq!(bench.core.launch_of("first"), None);
 }
@@ -323,22 +334,24 @@ fn a_game_that_cannot_be_got_ready_is_a_failed_step_with_its_reason() {
 
     let (task, launch) = bench.play();
 
-    assert_eq!(states(&launch), ["done", "done", "done", "done", "failed"]);
+    assert_eq!(states(&launch), ["done"; 4]);
     let LaunchStepState::Failed(error) = &launch.steps[4].state else {
-        unreachable!();
+        panic!("{launch:?}");
     };
     assert_eq!(error.code, ErrorCode::Storage);
     assert_eq!(error.message, failure(&task).message);
     assert_eq!(launch.command, None);
 
     fs::remove_file(in_the_way).unwrap();
-    assert_eq!(states(&bench.play().1), ["done"; 5]);
+    bench.play();
+    assert_eq!(seen(&bench.until_the_game_has_ended())[4].1, "done");
 }
 
 #[test]
 fn an_instance_starts_with_its_own_folder_and_its_own_window() {
     let bench = Bench::with_an_instance().signed_in();
     bench.play();
+    bench.until_the_game_has_ended();
     // Somebody has cleaned up.
     let _ = fs::remove_dir_all(bench.first().join(".minecraft"));
 
@@ -388,6 +401,13 @@ fn an_instance_starts_with_its_own_folder_and_its_own_window() {
     bench.core.change_instance("first", window).unwrap();
     let command = bench.command("first").unwrap();
     assert_eq!(command.arguments.last().unwrap().shown(), "--fullscreen");
+    // No game opens in a window of nothing.
+    for (width, height) in [(0, 900), (900, 0)] {
+        let window = InstanceChange::Window(Some(GameWindow::Size { width, height }));
+        bench.core.change_instance("first", window).unwrap();
+        let command = bench.command("first").unwrap().to_string();
+        assert!(command.ends_with("--width 1280 --height 720"), "{command}");
+    }
     let gone = bench.command("second").unwrap_err();
     assert_eq!(gone.code, ErrorCode::InvalidInput);
 }
@@ -411,4 +431,223 @@ fn a_command_has_what_the_version_suggests_and_the_window_of_the_launcher() {
     let shown: Vec<&str> = command.arguments.iter().map(|one| one.shown()).collect();
     assert_eq!(shown[..2], ["-Xss3M", "-XX:+UseZGC"]);
     assert_eq!(*shown.last().unwrap(), "--fullscreen");
+}
+
+/// Two launchers can be open. The native code that a game has open stays where it is.
+#[test]
+fn a_game_that_another_launcher_started_meanwhile_is_not_started_again() {
+    let bench = Bench::with_an_instance().signed_in();
+    let is_started = Arc::new(AtomicBool::new(false));
+    let client = Answer::file(CLIENT).once(&is_started);
+    bench.server.serve("/client.jar", [client]);
+
+    bench.core.play("first").unwrap();
+    let began = Instant::now();
+    let at_the_files = |launch: Launch| states(&launch)[2] == "going";
+    while !bench.core.launch_of("first").is_some_and(at_the_files) {
+        assert!(began.elapsed() < Duration::from_secs(20));
+        sleep(Duration::from_millis(5));
+    }
+    let this = Running::look(id()).unwrap();
+    this.keep(&bench.first()).unwrap();
+    is_started.store(true, Ordering::Release);
+    let task = bench.ended(bench.core.tasks().list()[0].id);
+
+    let launch = bench.core.launch_of("first").unwrap();
+    assert_eq!(failure(&task).code, ErrorCode::GameRunning);
+    assert_eq!(states(&launch), ["done"; 4]);
+    assert_eq!(seen(&launch)[4].1, "failed");
+    assert!(!bench.first().join("natives").exists());
+}
+
+/// Every text hides the token, so only the game itself can say that it got one.
+#[test]
+fn the_game_gets_the_token_of_the_session() {
+    let bench = Bench::with_an_instance().signed_in();
+    bench.game_does("keep command.txt");
+
+    bench.play();
+    bench.until_the_game_has_ended();
+
+    let command = fs::read_to_string(bench.first().join(".minecraft/command.txt")).unwrap();
+    assert!(
+        command.contains(&format!(" Notch token:{TOKEN}:")),
+        "{command}"
+    );
+}
+
+#[test]
+fn a_game_is_followed_from_its_start_to_its_end() {
+    let bench = Bench::with_an_instance().signed_in();
+    bench.game_does("wait\nexit 0");
+    let before = crate::instance::one(bench.core.data().root(), "first").unwrap();
+    assert_eq!(before.last_played, None);
+
+    let (task, launch) = bench.play();
+
+    assert_eq!(task.stage, "The game has started");
+    let game = (LaunchPart::Game, "going", "The game is running".to_owned());
+    assert_eq!(seen(&launch)[4], game);
+    assert_eq!(launch.exit_code, None);
+    let running = bench.core.running_games();
+    assert_eq!(running.len(), 1);
+    assert_eq!(
+        (running[0].instance.as_str(), running[0].name.as_str()),
+        ("first", "First")
+    );
+    assert!(!running[0].stopping);
+    let kept = Running::of(&bench.first()).unwrap();
+    assert_eq!(kept.started, running[0].since);
+    let after = crate::instance::one(bench.core.data().root(), "first").unwrap();
+    assert!(after.last_played.unwrap().abs_diff(kept.started as i64) < 60);
+    // It is not started twice, and not deleted under the game.
+    let (again, _) = bench.play();
+    assert_eq!(failure(&again).code, ErrorCode::GameRunning);
+    let kept_from_it = bench.core.delete_instance("first", "").unwrap_err();
+    assert_eq!(kept_from_it.code, ErrorCode::GameRunning);
+
+    fs::write(bench.first().join(".minecraft/go-on.txt"), "").unwrap();
+    while !bench.core.running_games().is_empty() {
+        sleep(Duration::from_millis(5));
+    }
+    assert_eq!(Running::of(&bench.first()), None);
+    let mut log = Vec::new();
+    while !log.contains(&"the game of \"first\" has ended: exit code 0".to_owned()) {
+        log.extend(bench.log());
+    }
+    // The launch that was refused meanwhile is not the one of this game.
+    let refused = bench.core.launch_of("first").unwrap();
+    assert_eq!((seen(&refused)[4].1, refused.exit_code), ("waiting", None));
+}
+
+#[test]
+fn the_exit_code_of_a_game_that_breaks_is_recorded() {
+    let bench = Bench::with_an_instance().signed_in();
+    bench.game_does("exit 3");
+
+    bench.play();
+    let launch = bench.until_the_game_has_ended();
+
+    assert_eq!(launch.exit_code, Some(3));
+    let message = "The game ended with an error. The number of the error is 3.";
+    assert_eq!(
+        seen(&launch)[4],
+        (LaunchPart::Game, "failed", message.to_owned())
+    );
+    let log = bench.log();
+    assert!(
+        log.iter()
+            .any(|line| line.ends_with("has ended: exit code 3")),
+        "{log:?}"
+    );
+}
+
+#[test]
+fn stop_ends_the_game_with_every_process_that_came_from_it() {
+    let bench = Bench::with_an_instance().signed_in();
+    bench.game_does("child\nwait");
+    bench.play();
+    let number = bench.first().join(".minecraft/child.txt");
+    let child = loop {
+        match fs::read_to_string(&number)
+            .ok()
+            .and_then(|number| number.parse().ok())
+        {
+            Some(child) => break child,
+            None => sleep(Duration::from_millis(5)),
+        }
+    };
+    let child = Running::look(child).unwrap();
+    let game = Running::of(&bench.first()).unwrap();
+
+    bench.core.stop_game("first").unwrap();
+
+    let launch = bench.until_the_game_has_ended();
+    assert_eq!(seen(&launch)[4].1, "stopped");
+    assert_eq!(bench.core.running_games(), []);
+    for process in [child, game] {
+        let began = Instant::now();
+        while Running::look(process.process) == Some(process) {
+            assert!(
+                began.elapsed() < Duration::from_secs(20),
+                "{process:?} still runs"
+            );
+            sleep(Duration::from_millis(5));
+        }
+    }
+    // Stopping what has ended is no mistake.
+    bench.core.stop_game("first").unwrap();
+}
+
+#[test]
+fn a_launcher_that_starts_again_finds_the_game() {
+    let bench = Bench::with_an_instance().signed_in();
+    bench.game_does("wait");
+    bench.play();
+    let (told, events) = std::sync::mpsc::channel();
+    // The next launcher, beside the first one, which still has the folder.
+    let root = bench.core.data().root();
+    let out = Arc::new(crate::Outlet::to(move |event| {
+        let _ = told.send(event);
+    }));
+    let next = Arc::new(Games::new(Arc::clone(&out), Arc::new(Launches::new(out))));
+    let instance = crate::instance::one(root, "first").unwrap();
+    let runtime = bench.core.tasks().runtime().unwrap();
+    next.find(&[(instance, bench.first())], runtime);
+    assert_eq!(next.list(), bench.core.running_games());
+
+    next.stop("first").unwrap();
+
+    let began = Instant::now();
+    while !next.list().is_empty() {
+        assert!(began.elapsed() < Duration::from_secs(20));
+        sleep(Duration::from_millis(5));
+    }
+    let counts: Vec<_> = events
+        .try_iter()
+        .filter_map(|event| match event {
+            crate::event::Event::Games(games) => Some(games.len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(counts, [1, 1, 0]);
+}
+
+#[test]
+fn the_window_does_not_close_for_a_game_while_something_else_goes_on() {
+    use super::{WindowForAGame, window_for_a_game};
+    use crate::settings::WhenGameStarts::{Close, KeepOpen, Minimise};
+
+    assert_eq!(window_for_a_game(Close, false), WindowForAGame::Closes);
+    assert_eq!(window_for_a_game(Close, true), WindowForAGame::GoesDown);
+    assert_eq!(window_for_a_game(Minimise, false), WindowForAGame::GoesDown);
+    assert_eq!(window_for_a_game(KeepOpen, false), WindowForAGame::Stays);
+}
+
+/// What Java leaves of a crash holds its command line.
+#[test]
+fn a_crash_of_java_leaves_no_token() {
+    let bench = Bench::with_an_instance().signed_in();
+    bench.game_does("crash");
+    let left = || fs::read_to_string(bench.first().join(JAVA_CRASH)).unwrap();
+    let raw = bench.first().join(RAW_JAVA_CRASH);
+
+    bench.play();
+    assert_eq!(bench.until_the_game_has_ended().exit_code, Some(1));
+
+    assert!(left().contains(" Notch token:[removed]"), "{}", left());
+    assert!(!left().contains(TOKEN));
+    assert!(!raw.exists());
+
+    // A game that crashed while no launcher was there.
+    fs::write(&raw, format!("java_command: --accessToken {TOKEN} --later")).unwrap();
+    bench.core.find_running_games().unwrap();
+    assert_eq!(left(), "java_command: --accessToken [removed] --later");
+    assert!(!raw.exists());
+}
+
+#[test]
+fn a_percent_sign_in_the_place_of_the_crash_file_is_one_for_java_too() {
+    let option = super::crash_file::option(Path::new("50%pvp/java-crash.raw"));
+    assert_eq!(option, "-XX:ErrorFile=50%%pvp/java-crash.raw");
 }

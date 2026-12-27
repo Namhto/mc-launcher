@@ -45,7 +45,7 @@ use instance::{
     Copying, Instance, InstanceChange, InstanceCopy, Instances, NewInstance, Recycler,
     UnusableInstance,
 };
-use launch::{Launch, Launcher, Launches};
+use launch::{Games, Launch, Launcher, Launches, RunningGame, WindowForAGame};
 use log::LogFile;
 use meta::{Computer, Described, GameVersions, JavaRuntime, Resolved, versions};
 use net::Net;
@@ -137,7 +137,7 @@ impl Outlet {
                 Event::Log(line)
             }
             // The texts of a launch are filtered when it is kept.
-            Event::CloseAsked | Event::Launch(_) => event,
+            Event::CloseAsked | Event::Launch(_) | Event::Games(_) | Event::GameStarted(_) => event,
             Event::Task(task) => Event::Task(Task {
                 title: self.clean_text(&task.title),
                 stage: self.clean_text(&task.stage),
@@ -232,6 +232,7 @@ pub struct Core {
     tasks: Tasks,
     auth: Arc<Auth>,
     launches: Arc<Launches>,
+    games: Arc<Games>,
     meta: meta::Services,
 }
 
@@ -277,6 +278,7 @@ impl Core {
             text: format!("{} started on {system}", title()),
         });
         let out = Arc::new(Outlet::to(events).with_file(file));
+        let launches = Arc::new(Launches::new(Arc::clone(&out)));
         let accounts = data.root().join(auth::ACCOUNTS);
         let kept = Kept::new(accounts, credentials);
         Self {
@@ -290,7 +292,8 @@ impl Core {
                 kept,
                 Arc::clone(&out),
             )),
-            launches: Arc::new(Launches::new(Arc::clone(&out))),
+            games: Arc::new(Games::new(Arc::clone(&out), Arc::clone(&launches))),
+            launches,
             meta,
             out,
             unusable: Mutex::default(),
@@ -401,6 +404,14 @@ impl Core {
                 detail,
             ));
         }
+        if self.games.list().iter().any(|game| game.instance == id) {
+            let detail = format!("the game of {id:?} runs");
+            return Err(Error::new(
+                ErrorCode::GameRunning,
+                say("delete.running"),
+                detail,
+            ));
+        }
         instance::delete(self.data.root(), id, typed, &self.recycle)?;
         self.tasks.end_for(id);
         self.launches.forget(id);
@@ -416,8 +427,8 @@ impl Core {
         instance::free_id(self.data.root(), name)
     }
 
-    /// Plays an instance, as a task: checks what a launch needs, fetches what is missing and gets the game
-    /// ready. Its start comes with E6-3. Only a player who is signed in owns the game for certain.
+    /// Plays an instance, as a task: checks what a launch needs, fetches what is missing and starts
+    /// the game. Only a player who is signed in owns the game for certain.
     pub fn play(&self, id: &str) -> Result<()> {
         if !matches!(self.sign_in_state(), SignIn::SignedIn { .. }) {
             let detail = "Play without a sign-in";
@@ -444,6 +455,30 @@ impl Core {
             async move { launcher.launch(&id, &step).await }
         });
         begun.map(|_| ())
+    }
+
+    /// The games that run now.
+    pub fn running_games(&self) -> Vec<RunningGame> {
+        self.games.list()
+    }
+
+    /// Looks for games that an earlier launcher started and that still run. The app calls it once, as it
+    /// starts.
+    pub fn find_running_games(&self) -> Result<()> {
+        let root = self.data.root();
+        let folder = |one: Instance| {
+            let folder = instance::folder_of(root, &one.id).ok()?;
+            Some((one, folder))
+        };
+        let all = instance::find(root)?.all.into_iter().filter_map(folder);
+        self.games
+            .find(&all.collect::<Vec<_>>(), self.tasks.runtime()?);
+        Ok(())
+    }
+
+    /// Ends the game of an instance with every process that it started. It blocks for a moment.
+    pub fn stop_game(&self, id: &str) -> Result<()> {
+        self.games.stop(id)
     }
 
     /// The last launch of an instance since the launcher was started.
@@ -480,6 +515,15 @@ impl Core {
     /// Cancels what still runs and waits until nothing half done is left of it. It blocks.
     pub fn end(&self) {
         self.tasks.end_all(LAST_PATIENCE);
+    }
+
+    /// What the window does now that the game of this instance has started, as the player has set it.
+    pub fn window_for_a_game(&self, instance: &str) -> WindowForAGame {
+        let tasks = self.tasks.list();
+        let is_other = |task: &&Task| task.instance.as_ref().is_none_or(|of| of.id != instance);
+        let mut others = tasks.iter().filter(is_other);
+        let wish = self.settings().settings.when_game_starts;
+        launch::window_for_a_game(wish, others.any(|task| task.state.is_going()))
     }
 
     /// Tells the listener what happened. It must not take long: it runs in the caller's thread.
@@ -619,6 +663,7 @@ impl Core {
             auth: Arc::clone(&self.auth),
             settings: Arc::clone(&self.settings),
             launches: Arc::clone(&self.launches),
+            games: Arc::clone(&self.games),
         })
     }
 

@@ -96,8 +96,8 @@ test.skipIf(!inject("testBuild"))("G1-19 The cards of the instances say how each
   await expect.poll(() => trayButton.innerText()).toMatch(/^1 task running/);
   expect(await card("Summer").getByText("Play downloads it first").count()).toBe(1);
   goOn();
-  await card("PvP").getByText("Ready to play").waitFor();
-  expect(await card("PvP").innerText()).toMatch(/Vanilla\s+No worlds\s+Ready to play/);
+  await card("PvP").getByText("Played today").waitFor();
+  expect(await card("PvP").innerText()).toMatch(/Vanilla\s+No worlds\s+Played today/);
   const kept = JSON.parse(await readFile(path.join(folder, "pvp", "instance.json"), "utf8")) as { name: string };
   expect(kept.name).toBe("PvP");
 

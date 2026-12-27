@@ -1,0 +1,49 @@
+/* A game that runs: in the sidebar and on the cards of the mockup "Main", and at the top of "Logs". */
+.running-game {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-5) var(--space-6);
+  border: 1px solid var(--accent-dim);
+  border-radius: var(--radius-control);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: var(--size-secondary);
+  text-decoration: none;
+}
+
+.running-game:hover {
+  border-color: var(--accent);
+}
+
+.running-game .running-word {
+  font-size: var(--size-label);
+}
+
+.running-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.running-word,
+.instance .running-word {
+  color: var(--accent);
+  font-weight: var(--weight-strong);
+}
+
+.screen-head > .running-since {
+  flex: 0 0 auto;
+  align-items: flex-end;
+  gap: var(--space-1);
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+.running-since .running-word {
+  font-size: var(--size-text);
+}
+
+.instance.instance-running {
+  border-color: var(--accent-dim);
+}

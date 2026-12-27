@@ -31,6 +31,7 @@ async function openWindow(tasks: Task[] = []) {
       if (command === "instances") return { all: [], unusable: [] };
       if (command === "game_versions") return { latest: "26.4.1", versions: [], updated: 0, problem: null };
       if (command === "sign_in_state") return { type: "signedOut", problem: null, failed: null };
+      if (command === "running_games") return [];
       return command === "tasks" ? tasks : null;
     },
     { shouldMockEvents: true },
@@ -219,6 +220,27 @@ test("a launch that fails opens its logs, unless the player has gone elsewhere",
   await tell("pvp", { type: "failed", error });
   expect(window.location.hash).toBe("#/instance/pvp");
   field.remove();
+  const question = document.body.appendChild(document.createElement("dialog"));
+  question.setAttribute("open", "");
+  await tell("pvp", { type: "failed", error });
+  expect(window.location.hash).toBe("#/instance/pvp");
+  question.remove();
   await tell("pvp", { type: "failed", error });
   expect(window.location.hash).toBe("#/instance/pvp/logs");
+});
+
+test("each game that runs is in the sidebar, and leads to its logs", async () => {
+  await openWindow();
+  const since = Date.now() / 1000;
+  const games = [
+    { instance: "pvp", name: "PvP", since: since - 720, stopping: false },
+    { instance: "survival", name: "Survival", since, stopping: false },
+  ];
+
+  await act(() => emit("core-event", { type: "games", data: games }));
+
+  expect(sidebar().getByRole("link", { name: "Running · 12 min PvP" }).getAttribute("href")).toBe("#/instance/pvp/logs");
+  sidebar().getByRole("link", { name: "Running Survival" });
+  await act(() => emit("core-event", { type: "games", data: [] }));
+  expect(sidebar().queryByRole("link", { name: /Running/ })).toBeNull();
 });

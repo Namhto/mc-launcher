@@ -54,6 +54,12 @@
   background: var(--hover);
 }
 
+/* Belongs to what goes on now. */
+.button-accent {
+  border-color: var(--accent);
+  font-weight: var(--weight-strong);
+}
+
 /* Shows how far the work is that it started, in place of its name. */
 .button-working {
   position: relative;

@@ -38,6 +38,7 @@ On Windows it is `%LOCALAPPDATA%\io.github.namhto.mc-launcher-data`: on this com
       ├─ backups/         world backups
       ├─ natives/         native code of the launch
       ├─ running.json     the process of the game that runs
+      ├─ java-crash.log   what Java wrote when it crashed last, without secrets
       └─ .minecraft/      the game directory
          ├─ mods/  resourcepacks/  shaderpacks/
          ├─ saves/  config/  options.txt

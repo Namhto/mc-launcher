@@ -53,9 +53,11 @@ export function instanceAt(hash: string): string {
 export const partAt = (hash: string): InstancePart =>
   INSTANCE_PARTS.find((part) => part === hash.split("/")[3]) ?? INSTANCE_PARTS[0];
 
+export const addressOfLogs = (id: string) => addressOfInstance(id, "logs");
+
 /** Opens the logs of an instance. */
 export function goToLogs(id: string) {
-  window.location.hash = addressOfInstance(id, "logs");
+  window.location.hash = addressOfLogs(id);
 }
 
 /** Opens a screen when something is done, without a link. */

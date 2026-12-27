@@ -1,5 +1,7 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
-import type { Instance, SignIn, Task, UnusableInstance } from "../core/bindings";
+import type { Instance, RunningGame, SignIn, Task, UnusableInstance } from "../core/bindings";
+import { RunsFor } from "../launch/Running";
+import { useGames } from "../launch/useGames";
 import { Button, ButtonLink } from "../parts/Button";
 import { Icon } from "../parts/Icon";
 import { Problem } from "../parts/Problem";
@@ -23,6 +25,7 @@ type Shown = "all" | "fabric" | "vanilla";
 /** The main screen: a card for each instance. */
 export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefined; heading: RefObject<HTMLHeadingElement | null> }) {
   const tasks = useTasks();
+  const games = useGames();
   // A task that ends may have brought the game of an instance.
   const { instances, problem, lookAgain } = useInstances(lastEnding(tasks));
   const [shown, setShown] = useState<Shown>("all");
@@ -125,7 +128,13 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
       {found.length + foundUnusable.length > 0 ? (
         <ul className="instances">
           {found.map((instance) => (
-            <Card key={instance.id} instance={instance} task={taskOf(instance.id)} isAllowed={canPlay(signIn)} />
+            <Card
+              key={instance.id}
+              instance={instance}
+              task={taskOf(instance.id)}
+              game={games.find((game) => game.instance === instance.id)}
+              isAllowed={canPlay(signIn)}
+            />
           ))}
           {foundUnusable.map((instance) => (
             <UnusableCard
@@ -183,14 +192,22 @@ function about({ game, loader, worlds, mods, installed, lastPlayed }: Instance, 
   return [[...kind, ...counted], lastPlayed == null ? say("instances.ready") : played(lastPlayed)];
 }
 
-function Card({ instance, task, isAllowed }: { instance: Instance; task: Task | undefined; isAllowed: boolean }) {
+interface CardProps {
+  instance: Instance;
+  task: Task | undefined;
+  /** Its game, while it runs. */
+  game: RunningGame | undefined;
+  isAllowed: boolean;
+}
+
+function Card({ instance, task, game, isAllowed }: CardProps) {
   const { id, name } = instance;
   const [facts, state] = about(instance, task);
   const needsYou = task?.state.type === "failed" && (!instance.installed || task.instance?.work === "launch");
   const { refused, play } = usePlay(id, isAllowed);
 
   return (
-    <li className="instance">
+    <li className={game ? "instance instance-running" : "instance"}>
       <div className="instance-head">
         <Block id={id} />
         <div>
@@ -204,11 +221,17 @@ function Card({ instance, task, isAllowed }: { instance: Instance; task: Task | 
       </div>
       <div className="instance-about">
         <p>{facts.join(" · ")}</p>
-        <p className={needsYou ? "instance-needs-you" : undefined}>{state}</p>
+        {game ? <RunsFor game={game} /> : <p className={needsYou ? "instance-needs-you" : undefined}>{state}</p>}
       </div>
       <Problem>{refused}</Problem>
       <div className="instance-actions">
-        <PlayButton name={name} task={task && isGoing(task) ? task : undefined} isAllowed={isAllowed} play={play} />
+        <PlayButton
+          name={name}
+          game={game}
+          task={task && isGoing(task) ? task : undefined}
+          isAllowed={isAllowed}
+          play={play}
+        />
         <ButtonLink
           href={addressOfInstance(id)}
           aria-label={say("instances.manage-which", { name })}

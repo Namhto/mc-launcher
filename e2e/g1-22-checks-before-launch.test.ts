@@ -51,7 +51,7 @@ test.skipIf(!inject("testBuild"))("G1-22 The checks before a launch are on the L
     `Signed in as ${player} (done)`,
     expect.stringMatching(/^Checking the game files \(did not work\) .+ Try again$/),
     "Checking Java",
-    "Getting the game ready to start",
+    "Starting the game",
   ]);
   await page.setViewportSize({ width: 960, height: 600 });
   const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -66,7 +66,7 @@ test.skipIf(!inject("testBuild"))("G1-22 The checks before a launch are on the L
     `Signed in as ${player} (done)`,
     "Game files downloaded and checked (done)",
     "Java 8 is ready (done)",
-    expect.stringMatching(/^The game is ready\. .+ \(done\)$/),
+    "The game has ended (done)",
   ]);
   const command = main.getByRole("region", { name: "Launch command" });
   expect(await command.innerText()).toMatch(/java .*-cp \.\.\. net\.minecraft\.client\.main\.Main --username /);

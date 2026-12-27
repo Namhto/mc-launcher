@@ -101,6 +101,7 @@ These were considered and decided against. Do not add them unasked.
 - Data packs as their own kind of preset.
 - A second content source or a second loader in the first release. Both are prepared for (E24).
 - From the comparison with the Modrinth App: scheduled world backups, an invite file, and sandboxing of the game.
+- Keeping a player who is not signed in from deleting or changing an instance (27 Dec 2026). The folders are open to everyone at the computer, a session that Microsoft ends would lock players out of their own instances, and Delete asks first and uses the recycle bin. Instances, worlds and presets belong to the Windows user and are shared by all accounts; an account only decides who plays.
 
 ## Needs the user
 

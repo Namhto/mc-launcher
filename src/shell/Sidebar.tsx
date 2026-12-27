@@ -1,5 +1,6 @@
 import type { Ref } from "react";
 import type { SignIn } from "../core/bindings";
+import { RunningGames } from "../launch/Running";
 import { Icon } from "../parts/Icon";
 import { TaskTray } from "../tasks/TaskTray";
 import { say } from "../text/say";
@@ -64,6 +65,7 @@ export function Sidebar({ open, signIn, current, onTrayGone }: Props) {
           </a>
         ))}
       </div>
+      <RunningGames />
       <TaskTray onGone={onTrayGone} />
       <a className="sidebar-account" {...link(player ? "account" : SIGN_IN)}>
         <span className="sidebar-face">

@@ -6,6 +6,8 @@ interface Props extends Omit<ComponentProps<"button">, "className"> {
   primary?: boolean;
   /** Takes something away. It is outlined in the colour of danger. */
   danger?: boolean;
+  /** Has a violet border: it belongs to what goes on now. */
+  accent?: boolean;
   /** How far the work is that the button shows, in percent. Nothing when no number is known yet. */
   progress?: number | null;
 }
@@ -16,11 +18,12 @@ export function ButtonLink({ primary = false, ...rest }: Omit<ComponentProps<"a"
 }
 
 /** The button of every screen: outlined, or filled for the main action. */
-export function Button({ primary = false, danger = false, type = "button", progress, children, ...rest }: Props) {
+export function Button({ primary = false, danger = false, accent = false, type = "button", progress, children, ...rest }: Props) {
   const isWorking = progress !== undefined;
-  const look = isWorking ? " button-working" : primary ? " button-primary" : danger ? " button-danger" : "";
+  const looks = { "button-working": isWorking, "button-primary": primary, "button-danger": danger, "button-accent": accent };
+  const [look] = Object.entries(looks).find(([, is]) => is) ?? [];
   return (
-    <button type={type} className={`button${look}`} {...rest}>
+    <button type={type} className={look ? `button ${look}` : "button"} {...rest}>
       {isWorking && <span aria-hidden="true" className="button-progress" style={{ width: `${progress ?? 0}%` }} />}
       {children}
     </button>

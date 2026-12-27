@@ -4,7 +4,7 @@ use serde::Serialize;
 use specta::Type;
 
 use crate::auth::SignIn;
-use crate::launch::Launch;
+use crate::launch::{Launch, RunningGame};
 use crate::task::Task;
 
 /// One message from the core. On its way to the UI it is `{ "type": "task", "data": { ... } }`.
@@ -19,6 +19,10 @@ pub enum Event {
     SignIn(SignIn),
     /// A launch got a step further or ended. It carries all of it.
     Launch(Launch),
+    /// The game of the instance with this ID has started.
+    GameStarted(String),
+    /// A game started, ended or is being stopped. These are all that run now.
+    Games(Vec<RunningGame>),
     /// A line was added to the launcher log.
     Log(LogLine),
     /// The player wants to close the launcher while tasks run, so the UI asks what they want.

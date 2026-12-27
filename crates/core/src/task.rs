@@ -94,7 +94,8 @@ impl Task {
 }
 
 impl TaskState {
-    fn is_going(&self) -> bool {
+    /// Whether its work still goes on.
+    pub fn is_going(&self) -> bool {
         matches!(self, Self::Running | Self::Cancelling)
     }
 

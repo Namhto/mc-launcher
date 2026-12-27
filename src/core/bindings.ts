@@ -72,6 +72,10 @@ export const commands = {
 	play: (instance: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("play", { instance }, options)),
 	/** How the last launch of an instance got on, when there was one since the launcher was started. */
 	launchOf: (instance: string, options?: InvokeOptions) => __TAURI_INVOKE<Launch | null>("launch_of", { instance }, options),
+	/** The games that run now. */
+	runningGames: (options?: InvokeOptions) => __TAURI_INVOKE<RunningGame[]>("running_games", undefined, options),
+	/** Ends the game of an instance, whatever it has not saved. */
+	stopGame: (instance: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("stop_game", { instance }, options)),
 	/** Changes one setting of an instance. */
 	changeInstance: (instance: string, change: InstanceChange, options?: InvokeOptions) => typedError<Instance, CoreError>(__TAURI_INVOKE("change_instance", { instance, change }, options)),
 	/** Checks the game files of an instance, as a task whose number is the answer. */
@@ -174,6 +178,8 @@ export type ErrorCode =
 "gameRunning" | 
 /**  The Java that a game needs is there and does not start. */
 "javaDoesNotStart" | 
+/**  The game ended with an error. */
+"gameFailed" | 
 /**  The disk or the folder does not let the launcher read or write. */
 "storage" | 
 /**  A file is there, but its content makes no sense. */
@@ -223,6 +229,10 @@ export type Event =
 { type: "signIn"; data: SignIn } | 
 /**  A launch got a step further or ended. It carries all of it. */
 { type: "launch"; data: Launch } | 
+/**  The game of the instance with this ID has started. */
+{ type: "gameStarted"; data: string } | 
+/**  A game started, ended or is being stopped. These are all that run now. */
+{ type: "games"; data: RunningGame[] } | 
 /**  A line was added to the launcher log. */
 { type: "log"; data: LogLine } | 
 /**  The player wants to close the launcher while tasks run, so the UI asks what they want. */
@@ -339,6 +349,8 @@ export type Launch = {
 	steps: LaunchStep[],
 	/**  The command that starts the game, without the token. There is one once the checks have passed. */
 	command?: string | null,
+	/**  What the game ended with, once it has ended and the launcher was told. */
+	exit_code?: number | null,
 };
 
 /**  What a step of a launch is about. */
@@ -351,7 +363,7 @@ export type LaunchPart =
 "files" | 
 /**  The Java of the version starts. */
 "java" | 
-/**  The game itself: its command, its native code and its assets. */
+/**  The game itself. The step goes on for as long as the game runs. */
 "game";
 
 /**  One step of a launch. */
@@ -403,6 +415,18 @@ export type Player = {
 	 *  the launcher could not get the skin.
 	 */
 	face?: string[] | null,
+};
+
+/**  The game of an instance, while it runs. */
+export type RunningGame = {
+	/**  The ID of the instance. */
+	instance: string,
+	/**  What the instance was called when its game started. */
+	name: string,
+	/**  When it started, in seconds since 1970. */
+	since: number,
+	/**  Whether the player is stopping it. */
+	stopping: boolean,
 };
 
 /**  The versions of the game that a Java serves. Each is a generation of Java that Mojang has moved to. */

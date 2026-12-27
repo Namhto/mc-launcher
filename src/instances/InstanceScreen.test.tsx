@@ -3,8 +3,9 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CoreError, GameWindow, Instance, InstanceChange, SignIn, Task } from "../core/bindings";
+import type { CoreError, GameWindow, Instance, InstanceChange, RunningGame, SignIn, Task } from "../core/bindings";
 import { addressOfInstance } from "../shell/route";
+import { clock } from "../tasks/format";
 import { OPEN_TRAY } from "../tasks/going";
 import { InstanceScreen } from "./InstanceScreen";
 import { InstancesScreen } from "./InstancesScreen";
@@ -21,6 +22,8 @@ let usual: GameWindow;
 let noCheck: CoreError | undefined;
 /** How many milliseconds the core needs to read the instances. */
 let readingTakes = 0;
+/** Why the core does not stop a game. */
+let stopRefusal = "";
 /** Refuses a change with this name. */
 const REFUSED = "";
 
@@ -49,7 +52,7 @@ beforeEach(() => {
   noCheck = undefined;
   readingTakes = 0;
   mockIPC(async (command, args) => {
-    if (command === "tasks") return [];
+    if (command === "tasks" || command === "running_games") return [];
     if (command === "settings") {
       return { settings: { whenGameStarts: "keepOpen", gameWindow: usual }, problem: null };
     }
@@ -59,6 +62,7 @@ beforeEach(() => {
     asked.push([command, args]);
     if (command === "verify_instance") return noCheck ? fail(noCheck) : 7;
     if (command === "play") fail(refusal);
+    if (command === "stop_game" && stopRefusal) fail({ code: "unavailable", message: stopRefusal });
     if (command !== "change_instance") return null;
     const { change } = args as { change: InstanceChange };
     // The first change takes longer than those after it.
@@ -393,4 +397,65 @@ test("while the game starts, the button says so and leads to the logs", async ()
   fireEvent.click(screen.getByRole("button", { name: "Starting: Survival. Open logs" }));
 
   expect(window.location.hash).toBe("#/instance/survival/logs");
+});
+
+test("a game that runs is stopped after a question", async () => {
+  await open();
+  const since = Date.now() / 1000 - 65 * 60;
+  const game = { instance: "survival", name: "Survival", since, stopping: false };
+  const tell = (games: RunningGame[]) => act(() => emit("core-event", { type: "games", data: games }));
+  const pressed = async (name: string) => {
+    fireEvent.click(screen.getByRole("button", { name }));
+    await act(() => new Promise((done) => setTimeout(done, 5)));
+  };
+  const button = screen.getByRole("button", { name: "Play Survival" });
+
+  await tell([{ ...game, instance: "pvp" }]);
+  expect(button.textContent).toBe("Play");
+  await tell([game]);
+  const head = document.querySelector(".running-since")!.textContent;
+  expect(head).toBe(`Running 1 h 5 min · started ${clock(since)}`);
+  // The same button, so that the keyboard stays on it.
+  expect(button.textContent).toBe("Stop game");
+
+  await pressed("Stop game");
+  const question = screen.getByRole("dialog", { name: "Stop the game of Survival?" });
+  within(question).getByText(/^The game ends at once, and what it has not saved yet is lost\./);
+  fireEvent.click(within(question).getByRole("button", { name: "Keep playing" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(asked).toEqual([]);
+
+  fireEvent.click(button);
+  stopRefusal = "MC Launcher could not stop the game.";
+  const stop = async () => {
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Stop game" }));
+    await act(() => new Promise((done) => setTimeout(done, 5)));
+  };
+  await stop();
+  within(screen.getByRole("dialog")).getByText("MC Launcher could not stop the game.");
+  stopRefusal = "";
+  await stop();
+  expect(asked).toEqual(Array(2).fill(["stop_game", { instance: "survival" }]));
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  await tell([{ ...game, stopping: true }]);
+  expect(document.querySelector(".running-word")!.textContent).toBe("Stopping");
+  fireEvent.click(button);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await tell([]);
+  expect(button.textContent).toBe("Play");
+});
+
+test("the question goes when the game ends by itself", async () => {
+  await open();
+  const game = { instance: "survival", name: "Survival", since: 0, stopping: false };
+  await act(() => emit("core-event", { type: "games", data: [game] }));
+  fireEvent.click(screen.getByRole("button", { name: "Stop game" }));
+  screen.getByRole("dialog");
+
+  await act(() => emit("core-event", { type: "games", data: [] }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  // And it does not come back with the next game.
+  await act(() => emit("core-event", { type: "games", data: [game] }));
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

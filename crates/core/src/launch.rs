@@ -2,6 +2,8 @@
 //! version names. What stands in `${...}` in them is filled in here.
 
 mod checks;
+mod crash_file;
+mod games;
 mod launcher;
 mod running;
 #[cfg(test)]
@@ -15,10 +17,13 @@ use crate::app_info;
 use crate::auth::ForAGame;
 use crate::meta::{Feature, Resolved};
 use crate::secret::Secret;
-use crate::settings::GameWindow;
+use crate::settings::{GameWindow, WhenGameStarts};
 
 pub(crate) use checks::Launches;
 pub use checks::{Launch, LaunchPart, LaunchStep, LaunchStepState};
+pub(crate) use crash_file::{FILE as JAVA_CRASH, RAW as RAW_JAVA_CRASH};
+pub(crate) use games::Games;
+pub use games::RunningGame;
 pub(crate) use launcher::Launcher;
 pub(crate) use running::FILE as RUNNING;
 
@@ -31,6 +36,23 @@ const HIDDEN: &str = "[secret]";
 /// A game gets this in the place of a token when the session could not be renewed. Single-player works
 /// with it, and a server refuses it.
 const NO_TOKEN: &str = "0";
+
+/// What the window of the launcher does when a game has started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowForAGame {
+    Stays,
+    GoesDown,
+    Closes,
+}
+
+/// Closing would end the tasks of other instances that still go on, so then the window only goes down.
+pub(crate) fn window_for_a_game(wish: WhenGameStarts, others_go_on: bool) -> WindowForAGame {
+    match wish {
+        WhenGameStarts::KeepOpen => WindowForAGame::Stays,
+        WhenGameStarts::Close if !others_go_on => WindowForAGame::Closes,
+        WhenGameStarts::Close | WhenGameStarts::Minimise => WindowForAGame::GoesDown,
+    }
+}
 
 /// The places on the disk that the options name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +68,8 @@ pub(crate) struct Places {
     /// The file that says how the game writes its log.
     pub logging: Option<PathBuf>,
     pub natives: PathBuf,
+    /// Where Java writes what it has to say when it crashes itself.
+    pub crash: PathBuf,
     /// The `.minecraft` folder of the instance. The game runs in it.
     pub game: PathBuf,
 }
@@ -60,7 +84,6 @@ pub(crate) struct Argument {
 
 impl Argument {
     /// The option as Java gets it, and nobody else.
-    #[allow(dead_code, reason = "story E6-3 uses it")]
     pub fn expose(&self) -> &str {
         self.real.expose()
     }
@@ -139,6 +162,7 @@ pub(crate) fn command(
     for option in java_options {
         filling.plain(option);
     }
+    filling.plain(&crash_file::option(&places.crash));
     for option in &resolved.jvm {
         filling.add(option);
     }
@@ -320,6 +344,10 @@ mod command_tests {
             game_assets: shared.join("assets"),
             logging: Some(shared.join("assets").join("log.xml")),
             natives: root.join("instances").join("survival").join("natives"),
+            crash: root
+                .join("instances")
+                .join("survival")
+                .join("java-crash.raw"),
             game,
         }
     }

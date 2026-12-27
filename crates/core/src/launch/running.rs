@@ -16,9 +16,9 @@ pub(crate) const FILE: &str = "running.json";
 /// of its start belongs to it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Running {
-    process: u32,
+    pub process: u32,
     /// In seconds since 1970, as the system says it.
-    started: u64,
+    pub started: u64,
 }
 
 impl Document for Running {
@@ -41,9 +41,38 @@ impl Running {
     }
 
     /// Writes it down for the instance in this folder.
-    #[allow(dead_code, reason = "story E6-3 uses it")]
     pub fn keep(&self, folder: &Path) -> Result<()> {
         store::write(&folder.join(FILE), self)
+    }
+
+    /// Ends the process and every one that came from it, and says whether that worked. It blocks.
+    pub fn end(&self) -> bool {
+        let Ok(mut system) = System::new() else {
+            return false;
+        };
+        let nothing_more = ProcessRefreshKind::nothing();
+        system.refresh_processes_specifics(ProcessesToUpdate::All, true, nothing_more);
+        let first = system.process(Pid::from_u32(self.process));
+        let Some(first) = first.filter(|process| process.start_time() == self.started) else {
+            // It has ended by itself.
+            return true;
+        };
+        let mut tree = vec![first];
+        let mut at = 0;
+        while let Some(parent) = tree.get(at).copied() {
+            // The number of a parent that has ended can belong to another process, which is younger.
+            let came_from_it = |process: &&Process| {
+                process.parent() == Some(parent.pid())
+                    && process.start_time() >= parent.start_time()
+                    && !tree.iter().any(|known| known.pid() == process.pid())
+            };
+            let found: Vec<_> = system.processes().values().filter(came_from_it).collect();
+            tree.extend(found);
+            at += 1;
+        }
+        // The first one goes first, so that it starts nothing more.
+        let ended: Vec<bool> = tree.iter().map(|process| process.kill()).collect();
+        ended[0]
     }
 }
 

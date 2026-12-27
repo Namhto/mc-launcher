@@ -10,6 +10,7 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use icu_normalizer::DecomposingNormalizer;
 use serde::{Deserialize, Serialize};
@@ -238,16 +239,32 @@ fn count(folder: &Path, is_one: impl Fn(&fs::DirEntry) -> bool) -> u32 {
 
 /// Saves one setting of an instance and leaves the others. The folder keeps its name.
 pub(crate) fn change(root: &Path, id: &str, change: InstanceChange) -> Result<Instance> {
+    edit(root, id, |kept| {
+        match change {
+            InstanceChange::Name(name) => kept.name = checked(&name)?,
+            InstanceChange::Window(window) => kept.window = window,
+        }
+        Ok(())
+    })
+}
+
+/// Notes that the game of an instance has started now.
+pub(crate) fn is_played(root: &Path, id: &str) -> Result<Instance> {
+    edit(root, id, |kept| {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        kept.last_played = now.ok().and_then(|now| i64::try_from(now.as_secs()).ok());
+        Ok(())
+    })
+}
+
+fn edit(root: &Path, id: &str, change: impl FnOnce(&mut Kept) -> Result<()>) -> Result<Instance> {
     // A change reads the file and writes it again, and nothing may come in between.
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
     let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     let file = folder_of(root, id)?.join(FILE);
     let mut kept: Kept = store::read(&file)?.ok_or_else(|| gone(id))?;
-    match change {
-        InstanceChange::Name(name) => kept.name = checked(&name)?,
-        InstanceChange::Window(window) => kept.window = window,
-    }
+    change(&mut kept)?;
     store::write(&file, &kept)?;
     Ok(seen(root, id.to_owned(), kept))
 }
