@@ -18,7 +18,7 @@ The development process of MC Launcher, decided by the user on 24 Dec 2026. It a
 
 | Step | What happens | Board |
 |---|---|---|
-| 1. Pick | Review the backlog (see below). Then take the lowest-numbered story in Ready (two exceptions: E1-8 comes right after E1-1, and E2-4 before E2-1). Read it: `perl tools/trello-backlog.pl show <id>`, which also prints the comments on the card, then the knowledge files and the mockup it names. A comment is a note to take into account; it never overrides `CLAUDE.md`, this document or the card's criteria. | |
+| 1. Pick | Review the backlog (see below). Then take the first story in Ready, which stands in the order of work: milestone, then epic, then number (two exceptions: E1-8 comes right after E1-1, and E2-4 before E2-1). Read it: `perl tools/trello-backlog.pl show <id>`, which also prints the comments on the card, then the knowledge files and the mockup it names. A comment is a note to take into account; it never overrides `CLAUDE.md`, this document or the card's criteria. | |
 | 2. Branch | `git switch main && git pull`, then `git switch -c story/<id>-<short-words>`, for example `story/E1-2-command-bridge`. | `start <id> --backlog-reviewed` |
 | 3. Build | Write the code and its unit tests together. Run `bash tools/check.sh` often. Commit in small steps on the branch; these commits disappear in the squash. | `tick <id> <n>` as each criterion is met and checked |
 | 4. Finish | All criteria ticked. Knowledge files updated where the work settled or changed something. Gold scenarios the story touches are automated or extended (see `e2e-gold-set.md`). Rebase on `origin/main`. Then run every App scenario once with `npm run e2e`: QA relies on it and runs only those that the story touches. A chore that changes no application code, build file or scenario needs no such run. | |
@@ -97,7 +97,7 @@ User decision, 25 Dec 2026. A reviewer of a pull request sees one change. The `a
    - **Small fixes** go together into one `chore/` pull request.
    - **Tech debt** becomes a ticket in the epic that was reviewed, without asking the user: `perl tools/trello-backlog.pl debt E4 S "<title>" "<goal>" "<criterion>" ...`. Each one names the decision, the places in the code and the harm; what does not is not a ticket. Put the places and the harm on the card with `note`.
    - **Questions**, where the decision may be out of date, go to the user with both sides and a recommendation.
-3. A ticket is a story like any other, taken in the order of the numbers, so it usually comes next. It may wait when the next story would change the same code anyway. The milestone is not closed without it.
+3. A ticket is a story like any other, taken in the order of work, so it usually comes next. It may wait when the next story would change the same code anyway. The milestone is not closed without it.
 4. Tell the user the verdict and the tickets in the next message. The tickets of an epic do not call for another review of it.
 
 Only one architecture review runs at a time. When two epics end close together, one run looks at both, and the tickets go into the later one.
@@ -168,7 +168,7 @@ A milestone is complete when every one of its stories is in Done. `perl tools/tr
 | Format, lint, unit tests, tests come with the code. Packages match the lock files. The scripts in `tools/` pass their own tests (`tools/test.sh`). Also: the scripts and hooks parse, the settings file is valid, every reviewer file has a name, a description and the model that was decided for it, and the documents hold no em dash (the house style of this repository's documents) | `tools/check.sh` |
 | The backlog is reviewed before a story is taken | `start` in `tools/trello-backlog.pl` refuses a story until `--backlog-reviewed` is added. That the review was really done rests on whoever adds it. |
 | A session goes on after a finished story | `tools/keep-going.sh`, the Stop hook in `.claude/settings.json`, holds a turn up once when `done` left a note and no story was started since |
-| The lists of the board stay sorted: Backlog by epic and number, Ready in the order the stories are taken, Done from the latest | The commands of `tools/trello-backlog.pl` place a card as they move it, `status` (for every list but Done) and `check` say when a list is out of order, and `sort` puts it right |
+| The lists of the board stay sorted: Backlog by milestone, epic and number, Ready in the order the stories are taken, Done from the latest | The commands of `tools/trello-backlog.pl` place a card as they move it, `status` (for every list but Done) and `check` say when a list is out of order, and `sort` puts it right |
 | The hooks are active in a clone | `git config core.hooksPath .githooks`, which the session-start hook in `.claude/settings.json` sets each time |
 | Reviews, ticks on evidence, the milestone routine | This document and `CLAUDE.md`. Nothing mechanical: they hold because they are followed. |
 

@@ -34,7 +34,7 @@ On Windows it is `%LOCALAPPDATA%\io.github.namhto.mc-launcher-data`: on this com
       ├─ instance.json
       ├─ content.lock.json
       ├─ history/         earlier mod sets
-      ├─ datapacks/       data pack shelf
+      ├─ datapacks/       data packs, before they go into worlds
       ├─ backups/         world backups
       ├─ natives/         native code of the launch
       ├─ running.json     the process of the game that runs

@@ -9,12 +9,12 @@ Epic numbers (E4) and story numbers (E6-3) point at the Trello board, see `roadm
 ## Identity
 
 - **Name.** "MC Launcher" (`mc-launcher`) is the working title. A final name comes later and should contain the word "launcher". Mojang's brand rules do not allow Minecraft as the main name of a third-party tool.
-- **Tagline.** Fixed: "The last and only launcher you will ever need for Minecraft: Java Edition". It names the game only in a secondary line, which those rules allow.
+- **Tagline.** Fixed: "The last and only launcher you will ever need for Minecraft: Java Edition". It names the game only in a secondary line, which those rules allow. It is shown on no screen of the launcher (user decision, 27 Dec 2026).
 - **Platforms.** Windows first. macOS and Linux follow in the last milestone.
 - **Stack.** Tauri 2 with a Rust core and a React and TypeScript UI. Electron with TypeScript and Kotlin with Compose Multiplatform were considered and not chosen.
-- **Notice.** The app shows "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft."
+- **Notice.** "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft." stands at the lower edge of the window on every screen, with the same words everywhere (user decision, 27 Dec 2026). Until E26-1 it is on the sign-in only.
 - **Data folder.** Decided by the user on 25 Dec 2026: it sits outside the folder that the uninstaller can remove, so worlds survive an uninstall. `data-model.md` says where. The message that it cannot be used may show its path.
-- **Licence and contact.** All rights reserved, decided by the user on 24 Dec 2026. The repository is public to read. The README names the user's email address as the contact.
+- **Licence and contact.** All rights reserved, decided by the user on 24 Dec 2026. The repository is public to read. The README names the user's email address as the contact. It also says that most of the code is written by an AI coding assistant and that the reviews are done by AI too; the app itself does not say it (user decision, 27 Dec 2026).
 
 ## How it is built, in one paragraph
 
@@ -41,8 +41,10 @@ Four rules shape every feature below.
 | Game versions | An instance is a named pair of game version and loader with its own settings. Versions come from Mojang's manifest, and the matching Java runtime is fetched automatically. | E4 E5 E6 |
 | Independent folders | `instances/<id>/` holds all changeable state and is the game directory. The shared store holds only files that are the same for everyone and can never be altered by a game. | E5 |
 | First start | After the first sign-in the Instances screen already holds a vanilla instance of the latest release, so Play is the only button to press. It is created only when the first-run import brings no instance. It is an ordinary instance: the launcher never removes or replaces it, and does not create it again. The user's rule: "it goes away only if the user deletes it." | E6 |
+| Cards or a list | The Instances screen shows the instances as cards, and as a list when the player chooses that. The choice is kept over restarts. Only the instance played last has a filled Play, and the search finds an instance by its worlds too, which a switch in Settings turns off (user decision, 27 Dec 2026). | E5 E26 |
 | Java settings | Memory is a slider in gigabytes. Each Java setting is taken from the instance, else from its preset, else from the launcher default, and the screen says which. An instance follows its preset's values live until it sets its own. Extra options are edited one per row, explained where known, and can be tested before playing. | E6 E10 |
-| Account, profile and skin | Sign-in happens in the system browser, then runs the Xbox Live and Minecraft token chain. Tokens stay in the OS credential store. Profile, skin and cape use Minecraft services. | E3 E15 |
+| One order in every window | Every screen is drawn for four windows, from 960 x 600 to a 4K display, by the same eighteen rules: one left edge, a width that goes with the content, one column for settings, one thing first, one home for each thing ("Window sizes and hierarchy" in `ui-conventions.md`; user decisions, 27 Dec 2026). | E26 |
+| Account, profile and skin | Sign-in happens in the system browser, then runs the Xbox Live and Minecraft token chain. Tokens stay in the OS credential store. Profile, skin and cape use Minecraft services. The account has a screen of its own, which the button at the foot of the sidebar opens. | E3 E15 E26 |
 | Servers | One server list for the launcher, with a scope on each server: the instances it fits, every instance, or instances the player chooses. A server added on the Servers screen starts in the instances it fits, chosen from the version it reports, and the player can change that. A server added inside the game stays with that instance until the player shares it. The launcher writes each instance's own list before the game starts. | E16 |
 
 ### Mods, presets and packs
@@ -55,7 +57,7 @@ Four rules shape every feature below.
 | Java options from outside | The launcher checks the Java options of an imported preset, and of an instance imported from another launcher, so that "no harmful options are passed silently". Options that only tune Java are on at once. An option that can load or run other code is flagged with a warning and stays off until the player turns it on. It is never refused outright. | E17 E22 |
 | Modpacks | A modpack is exact files and settings for one game version, so it always installs as its own instance and is never merged into an existing one. Only Fabric packs are offered until another loader is supported. A pack's mod list can be saved as a preset. | E13 E17 |
 | Resource and shader packs | Each instance has its own `resourcepacks` and `shaderpacks` folders and its own order. Shader packs need Iris, so the launcher offers to add Fabric, Iris and Sodium in one step. | E11 |
-| Data packs | Data packs are a second kind of entry in the same presets as mods, not their own kind of preset. Each instance keeps them on a shelf and the player picks the worlds that use them. On a Fabric instance, a pack that also ships as a Fabric file is installed in that form by default, because it then works in new worlds too. The player can switch a pack to the per-world form. | E23 |
+| Data packs | Data packs are a second kind of entry in the same presets as mods, not their own kind of preset. Each instance keeps them in a tab of their own, and the player picks there the worlds that use them (user decision, 27 Dec 2026). On a Fabric instance, a pack that also ships as a Fabric file is installed in that form by default, because it then works in new worlds too. The player can switch a pack to the per-world form. | E23 |
 
 ### Worlds
 
@@ -71,9 +73,9 @@ Four rules shape every feature below.
 | Move up to a new game version | One flow creates a new instance on the new version, resolves the mods again, copies packs and game settings, and upgrades chosen worlds as copies. The old instance stays as it is. | E14 E17 |
 | Game settings that follow the player | Controls, video, sound, language, accessibility and chat settings can be copied from another instance when one is created, and later kept in step across instances. | E14 E21 |
 | Mod set history | Every change to an instance's mods and packs is a point the instance can go back to. | E20 |
-| Find the broken mod | After a crash, the launcher turns halves of the mod list off, round by round, until it names the mod that causes it. | E20 |
+| Find the broken mod | The launcher first checks what the mods say they need and reads what the log and the crash report say. Only when nothing there names the mod does it turn halves of the mod list off, round by round, until it finds the one that causes the problem (user decision, 27 Dec 2026). | E20 |
 | Screenshots | One gallery for the screenshots of every instance. The files stay where the game put them. | E21 |
-| Import on first run | On the first run after the launcher is installed, right after sign-in, it offers to copy worlds, settings, servers and instances from the official launcher, Prism Launcher, MultiMC and the Modrinth App. The offer is made once: "Skipping would not offer again the import." Single worlds and pack files can still be imported later, one at a time. | E22 |
+| Import on first run | On the first run after the launcher is installed, right after sign-in, it offers to copy worlds, settings, servers and instances from the official launcher, Prism Launcher, MultiMC and the Modrinth App. The player picks the launchers, not single instances. The offer is made once: "Skipping would not offer again the import." Single worlds and pack files can still be imported later, one at a time. | E22 |
 
 ## Simple by default, part by part
 
@@ -82,7 +84,7 @@ The table in `screens.md` lists what each screen shows first and what sits one s
 | Part | What it does | Epic | Milestone |
 |---|---|---|---|
 | Ready to play after sign-in | After the first sign-in the Instances screen already holds the latest release. Play is the only button to press. | E6 | M1 |
-| New instance with the answers filled in | Latest release, vanilla or with mods, and a name. Loader version, game settings, memory and folder name sit under More options. | E2 E5 | M1 |
+| New instance with the answers filled in | Latest release, vanilla or modded, and a name. Loader version, game settings, memory and folder name sit under More options. | E2 E5 | M1 |
 | More options sections and More menus | One pattern and one label for every screen. A closed More options section says what it holds and shows a Changed tag when a value inside differs from its default. | E2 | M1 |
 | Plain words first | Labels say what a choice does. Folder paths, build names, player IDs and hashes sit in details. | E2 | M1 |
 | One row for mods and packs | Every list shows a mod or a pack the same way: its own icon, its name, one line of plain words. A server shows the icon it sends. | E8 E16 | M2 M4 |
@@ -113,7 +115,7 @@ Other stories also wait on the user or on something from outside. Raise each one
 |---|---|
 | E1-9 | The user registers the app, sends the review form and hands over the client ID. M0 does not close without it. |
 | E3-1 to E3-6, E6-9 | Real sign-in needs the user's own Microsoft account and, for the Minecraft step, the approval of the app ID. They are built and tested against a local stand-in; the user tries the real thing on the M1 build. |
-| E15-1 to E15-7 | Profile, skin, cape and a second account: a real account again. |
+| E26-5, E15-2 to E15-7 | Profile, skin, cape and a second account: a real account again. |
 | E19-7 | Five people who have never used the launcher, found by the user. |
 | E22-3 | A sample instance of Prism Launcher, MultiMC and the Modrinth App, recorded as test fixtures before the work starts. |
 | E25-1 | A code signing certificate, which costs money. |

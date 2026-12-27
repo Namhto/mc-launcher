@@ -11,7 +11,7 @@ What was decided before the first line of code, in a form that is quick to read 
 | [data-model.md](data-model.md) | The data folder layout and the shape of `instance.json`, a preset file and a lockfile entry. |
 | [flows.md](flows.md) | The steps of sign-in, install and launch, and applying a preset. |
 | [rules.md](rules.md) | Case-by-case behaviour: Java settings, preset or modpack, server scopes, moving up, first-run import, data packs, moving a world. |
-| [screens.md](screens.md) | The first five minutes, what each screen shows first and what sits one step deeper, and all 31 screens with their mockup and stories. |
+| [screens.md](screens.md) | The first five minutes, what each screen shows first and what sits one step deeper, and all screens with their mockup and stories. |
 | [ui-conventions.md](ui-conventions.md) | Simple by default, the fixed wording, colours, type, shared parts, and how to read and check the mockups. |
 | [roadmap.md](roadmap.md) | Milestones, epics, order of work, and how to read the backlog, which lives in Trello. |
 
@@ -21,8 +21,9 @@ What was decided before the first line of code, in a form that is quick to read 
 |---|---|---|
 | Stories, status, acceptance criteria | Trello board [mc-launcher](https://trello.com/b/PGuyKfqV/mc-launcher) | The only copy. Read and kept current with `perl tools/trello-backlog.pl`, see [roadmap.md](roadmap.md). |
 | Design knowledge | This folder | The only copy of the design, and the working reference during implementation. |
-| Mockups | [Minecraft launcher mockups](https://claude.ai/artifact/W3kZBFa1xtfV9jHRxhYFLJ) | Sources live in the canvas, not in this repository. |
-| Mockup pictures in the README | `docs/images/` | The artboards `Main`, `NewInstance`, `Presets`, `MoveUp`, `InstanceSettings` and `SignIn` at the frame size in `canvas.json`. `Presets` and `MoveUp` were taken on 24 Dec 2026, the other four on 26 Dec 2026, after the canvas was brought up to date. In copies of the artboards, the block icon and the pixel face were replaced by neutral drawings (user decision; the canvas keeps its icons): the play mark that was the app icon until 27 Dec 2026 (a violet square with a dark triangle; the user keeps it here while Mojang looks at the project), a stack of layers in the colours of the instance, a plain silhouette. The icons of the mods on `Presets` were hidden. Do the same when a mockup changes and a picture is taken again. |
+| Mockups | [Minecraft launcher mockups](https://claude.ai/artifact/W3kZBFa1xtfV9jHRxhYFLJ) | Sources live in the canvas, not in this repository. Its pages: Screens, Rules, Parts, Window sizes, Easter egg. |
+| How the rules for window sizes came about | [MC Launcher: window sizes and hierarchy](https://claude.ai/artifact/D5P9s5VtexoqoxJzdEhYi7) | The drafts of 27 Dec 2026 with every window and the variants that were not taken. The settled result is in [ui-conventions.md](ui-conventions.md) and on the canvas above. |
+| Mockup pictures in the README | `docs/images/` | The artboards `Main`, `NewInstance`, `Presets`, `MoveUp`, `InstanceSettings` and `SignIn` at the frame size in `canvas.json`. All six were taken on 27 Dec 2026, after the canvas was drawn anew. In copies of the artboards, the block icon and the pixel face were replaced by neutral drawings (user decision; the canvas keeps its icons): the play mark that was the app icon until 27 Dec 2026 (a violet square with a dark triangle; the user keeps it here while Mojang looks at the project), a stack of layers in the colours of the instance, a plain silhouette. The icons of the mods on `Presets` were left out. Do the same when a mockup changes and a picture is taken again. |
 | Architecture picture in the README | `docs/images/architecture.svg` | Written by hand after the drawing of the first plan page. Kept in step with [architecture.md](architecture.md). |
 | Mockup run check | `docs/mockup-check/` | See [ui-conventions.md](ui-conventions.md). |
 | Microsoft app registration | `docs/microsoft-app-registration.md` | What the user has to do for story E1-9, and what to hand back. |

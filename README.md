@@ -42,7 +42,7 @@ These show the intended design. The instances, versions and numbers on them are 
 | **Presets** | **Moving up to a new game version** |
 | ![Mockup of the Presets screen: a table that shows for which game versions each mod is available](docs/images/presets.png) | ![Mockup of the Move up screen: what comes along to the new version, and what will happen](docs/images/move-up.png) |
 | **Instance settings** | **Sign in** |
-| ![Mockup of the settings of an instance: a memory slider, the window size, and rarer options one step deeper](docs/images/instance-settings.png) | ![Mockup of the sign-in screen: one button that opens Microsoft's page in the browser](docs/images/sign-in.png) |
+| ![Mockup of the settings of an instance: a memory slider, the name, the game window, and rarer options one step deeper](docs/images/instance-settings.png) | ![Mockup of the sign-in screen: one button that opens Microsoft's page in the browser, and a link for a code on another device](docs/images/sign-in.png) |
 
 ## Sign-in, game files and privacy
 
@@ -65,6 +65,8 @@ The full rules are in [Security and compliance](docs/knowledge/architecture.md#s
 The window talks only to the core. The core is the only part that reaches the internet, the credential store and the disk. A running game reads the shared files and writes only into the folder of its own instance, which is what keeps instances independent. M0 to M5 say in which milestone a part arrives; those of M0 are built, and some of M1.
 
 The app is made with [Tauri 2](https://tauri.app), the core in Rust, the window in React and TypeScript. [Architecture](docs/knowledge/architecture.md) describes every part and the reasons for the choices.
+
+Most of the code of MC Launcher is written by an AI coding assistant. I decide what the launcher does and how it looks, and I test each milestone. Every change has to pass automated tests and a review, which is also done by AI, before it goes in.
 
 ## Where the project stands
 

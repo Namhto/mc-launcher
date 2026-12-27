@@ -66,10 +66,10 @@ Everything is copied and the other launcher's folder is never changed. Default l
 
 | Situation | Where the launcher puts it | Which worlds get it |
 |---|---|---|
-| Fabric instance, and the project also ships as a Fabric file | In the mods folder, as a mod. The shelf still lists it. | Every world of the instance, new ones included. |
-| Fabric instance, data pack form only | On the instance's shelf. | The worlds the player picks. The pack is copied into each one. |
-| Vanilla instance | On the instance's shelf. | The worlds the player picks. |
-| A new world made in the game | The launcher cannot reach the game's own screen. It opens the shelf folder so packs can be dragged in. | After the game exits, the launcher offers the shelf's packs for the new world. |
+| Fabric instance, and the project also ships as a Fabric file | In the mods folder, as a mod. The Data packs tab still lists it. | Every world of the instance, new ones included. |
+| Fabric instance, data pack form only | In the instance's folder for data packs. | The worlds the player picks. The pack is copied into each one. |
+| Vanilla instance | In the instance's folder for data packs. | The worlds the player picks. |
+| A new world made in the game | The launcher cannot reach the game's own screen. The Data packs tab says so and opens the folder, so that packs can be dragged in. | After the game exits, the launcher offers the instance's other packs for the new world. |
 | A world generation pack and an existing world | Added or removed only after a warning and a backup. | Best added when the world is created. |
 | World upgrade and move up | In the copy, a pack with a build for the new version is replaced by it. | A pack without one is left out or kept, as the player chooses. |
 
