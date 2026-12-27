@@ -34,11 +34,11 @@
 }
 
 .mark {
-  fill: var(--accent);
+  fill: var(--accent-dim);
 }
 
 .mark path {
-  fill: var(--on-accent);
+  fill: var(--accent);
 }
 
 .sidebar-screens {
