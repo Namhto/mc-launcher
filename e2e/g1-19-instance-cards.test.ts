@@ -89,8 +89,10 @@ test.skipIf(!inject("testBuild"))("G1-19 The cards of the instances say how each
   // Play gets the game first, once, and the card follows it.
   await play.click();
   await card("PvP").getByText("Getting the game").waitFor();
-  await play.click();
-  const trayButton = page.getByRole("button", { name: /task/i });
+  await card("PvP").getByRole("button", { name: /^Downloading/ }).click();
+  await page.getByRole("region", { name: "Tasks" }).getByText("PvP: getting the game").waitFor();
+  await page.keyboard.press("Escape");
+  const trayButton = page.getByRole("button", { name: /tasks? running|failed|^Tasks/ });
   await expect.poll(() => trayButton.innerText()).toMatch(/^1 task running/);
   expect(await card("Summer").getByText("Play downloads it first").count()).toBe(1);
   goOn();

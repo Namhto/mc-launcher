@@ -18,6 +18,8 @@ pub enum Event {
     SignIn(SignIn),
     /// A line was added to the launcher log.
     Log(LogLine),
+    /// The player wants to close the launcher while tasks run, so the UI asks what they want.
+    CloseAsked,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]

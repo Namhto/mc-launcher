@@ -14,6 +14,13 @@ use super::*;
 use crate::event::LogLine;
 use crate::net::{Download, Expected, Net, Settings};
 
+fn of(instance: &str) -> ForInstance {
+    ForInstance {
+        id: instance.to_owned(),
+        work: InstanceWork::Install,
+    }
+}
+
 const TOO_LONG: Duration = Duration::from_secs(20);
 
 struct Bench {
@@ -372,12 +379,15 @@ fn an_instance_has_one_task_at_a_time_and_a_new_try_replaces_a_failed_one() {
                 Err(Error::new(ErrorCode::Network, "no answer", ""))
             }
         };
-        bench.tasks.start_for(instance, "Download", work).unwrap()
+        bench
+            .tasks
+            .start_for(of(instance), "Download", work)
+            .unwrap()
     };
 
     let first = begin("survival");
     assert_eq!(begin("survival"), first);
-    assert_eq!(bench.tasks.list()[0].instance.as_deref(), Some("survival"));
+    assert_eq!(bench.tasks.list()[0].instance, Some(of("survival")));
     let other = begin("pvp");
     assert_ne!(other, first);
     go_on.send(false).unwrap();
@@ -407,7 +417,7 @@ fn an_instance_has_one_task_at_a_time_and_a_new_try_replaces_a_failed_one() {
     go_on.send(true).unwrap();
     bench.ended(third);
     bench.tasks.retry(other).unwrap();
-    assert_eq!(bench.tasks.list()[0].instance.as_deref(), Some("pvp"));
+    assert_eq!(bench.tasks.list()[0].instance, Some(of("pvp")));
     go_on.send(true).unwrap();
 }
 
@@ -419,10 +429,15 @@ fn nothing_goes_on_for_an_instance_that_is_gone() {
         Err(net::cancelled())
     };
     let fails = |_| async { Err(Error::new(ErrorCode::Network, "no answer", "")) };
-    let begin = |instance: &str| bench.tasks.start_for(instance, "Download", waits).unwrap();
+    let begin = |instance: &str| {
+        bench
+            .tasks
+            .start_for(of(instance), "Download", waits)
+            .unwrap()
+    };
     let failed = bench
         .tasks
-        .start_for("creative", "Download", fails)
+        .start_for(of("creative"), "Download", fails)
         .unwrap();
     bench.ended(failed);
     let (gone, stays) = (begin("survival"), begin("pvp"));
@@ -441,6 +456,40 @@ fn nothing_goes_on_for_an_instance_that_is_gone() {
         left,
         [(gone, TaskState::Cancelled), (stays, TaskState::Running)]
     );
+}
+
+#[test]
+fn the_end_waits_until_every_task_has_come_to_rest() {
+    let bench = Bench::new();
+    assert!(!bench.tasks.are_going());
+    let tidied = Arc::new(AtomicU32::new(0));
+    for _ in 0..2 {
+        let tidied = Arc::clone(&tidied);
+        let work = move |step: Step| {
+            let tidied = Arc::clone(&tidied);
+            async move {
+                step.stop().cancelled().await;
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                tidied.fetch_add(1, Ordering::SeqCst);
+                Err(net::cancelled())
+            }
+        };
+        bench.tasks.start("Download", work).unwrap();
+    }
+    assert!(bench.tasks.are_going());
+
+    bench.tasks.end_all(TOO_LONG);
+
+    assert_eq!(tidied.load(Ordering::SeqCst), 2);
+    assert!(!bench.tasks.are_going());
+
+    // One that does not end holds up nobody for good.
+    bench
+        .tasks
+        .start("Stuck", |_| std::future::pending())
+        .unwrap();
+    bench.tasks.end_all(Duration::from_millis(50));
+    assert_eq!(bench.tasks.list()[2].state, TaskState::Cancelling);
 }
 
 #[test]
@@ -1187,7 +1236,10 @@ fn work_that_is_being_cancelled_is_not_in_the_way_of_the_next() {
                 Ok(Text::default())
             }
         };
-        bench.tasks.start_for("survival", "Download", work).unwrap()
+        bench
+            .tasks
+            .start_for(of("survival"), "Download", work)
+            .unwrap()
     };
 
     let first = begin();

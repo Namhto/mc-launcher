@@ -91,6 +91,7 @@
   "instances.getting-it": "Getting the game",
   "instances.not-got": "The download did not finish. Play tries again.",
   "instances.ready": "Ready to play",
+  "instances.being-checked": "Checking the game files",
   "instances.played.today": "Played today",
   "instances.played.yesterday": "Played yesterday",
   "instances.played.days": "Played {count} days ago",
@@ -113,6 +114,7 @@
   "instance.more": "A check of the game files. Most players never need it.",
   "instance.check": "Check game files",
   "instance.check.line": "Finds and repairs missing or damaged files",
+  "instance.check.open": "Press to see it in the tasks",
 
   "game-window.full-screen": "Full screen",
   "game-window.size": "{width} x {height}",
@@ -154,6 +156,16 @@
   "more-options.title": "More options",
   "more-options.changed": "Changed",
   "dialog.cancel": "Cancel",
+
+  "closing.title": "Close MC Launcher?",
+  "closing.line": {
+    "one": "{count} task is still running. Closing stops it, and no half file is left behind.",
+    "other": "{count} tasks are still running. Closing stops them, and no half file is left behind."
+  },
+  "closing.nothing": "Nothing is running any more.",
+  "closing.tidying": "Stopping what runs. This takes a moment.",
+  "closing.stay": "Keep it open",
+  "closing.close": "Close",
 
   "duplicate.menu": "Duplicate",
   "duplicate.title": "Duplicate {name}",
@@ -225,6 +237,11 @@
   "tasks.clear-line": "Finished tasks are cleared when MC Launcher closes.",
   "tasks.clear": "Clear finished",
 
+  "task.running": "Working",
+  "task.downloading": "Downloading",
+  "task.checking": "Checking",
+  "task.so-far": "{task} {percent}%",
+  "task.open-tray": "{task}: {name}. Open tasks",
   "task.starting": "Starting",
   "task.cancelling": "Cancelling",
   "task.cancelled": "Cancelled by you. No half file was left behind.",

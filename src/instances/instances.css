@@ -9,6 +9,7 @@
 }
 
 .instance {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
@@ -89,6 +90,13 @@
   display: flex;
   gap: var(--space-4);
   margin-top: auto;
+}
+
+/* On a narrow card there is room for the words alone. */
+@container (width < 284px) {
+  .instance-actions .button-working svg {
+    display: none;
+  }
 }
 
 /* In a narrow window both go below the title together. */

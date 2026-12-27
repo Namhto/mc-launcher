@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
@@ -8,10 +8,11 @@ import { filledActions, TECHNICAL } from "./screen-rules";
 test.skipIf(!inject("testBuild"))("G1-9 An instance is created, and the task tray follows its install", async () => {
   const server = await mojang();
   // The game stops arriving after a third of it, until the test lets it go on.
-  server.client = (response) => {
+  const stalls: typeof server.client = (response) => {
     response.writeHead(200, { "Content-Length": server.size });
     response.write(Buffer.alloc(server.size / 3, "the game itself"));
   };
+  server.client = stalls;
   const app = await startApp(inject("executable"), undefined, { MC_LAUNCHER_TEST_SERVICES: server.address });
   const { page, dataFolder } = app;
   const instances = path.join(dataFolder, "instances");
@@ -51,15 +52,19 @@ test.skipIf(!inject("testBuild"))("G1-9 An instance is created, and the task tra
   // A folder that is taken is not used, and the player goes on from there.
   await folder.fill("vanilla-1-1");
   await main.getByRole("button", { name: "Create instance" }).click();
-  await page.getByText("There is a folder with this name already. Choose another name for it.").waitFor();
+  const refusal = main.getByText("There is a folder with this name already. Choose another name for it.");
+  await refusal.waitFor();
+  const { y, height } = (await refusal.boundingBox())!;
+  expect(y >= 0 && y + height <= 600).toBe(true);
   await folder.fill("");
+  expect(await refusal.count()).toBe(0);
   await name.fill("Survival");
   await name.press("Enter");
 
   // Back on Instances, with the instance there and its game on the way.
   await main.getByRole("heading", { name: "Survival" }).waitFor();
   const tray = page.getByRole("region", { name: "Tasks" });
-  const trayButton = page.getByRole("button", { name: /task/i });
+  const trayButton = page.getByRole("button", { name: /tasks? running|failed|^Tasks/ });
   await expect.poll(() => trayButton.innerText()).toMatch(/^1 task running/);
   await trayButton.click();
   await tray.getByText("Survival: getting the game").waitFor();
@@ -68,9 +73,19 @@ test.skipIf(!inject("testBuild"))("G1-9 An instance is created, and the task tra
   const place = (await tray.boundingBox())!;
   expect(place.x >= 0 && place.y >= 0 && place.x + place.width <= 960 && place.y + place.height <= 600).toBe(true);
 
+  // The button of the instance says the same, and leads to the tray.
+  await page.keyboard.press("Escape");
+  await expect.poll(() => tray.count()).toBe(0);
+  const progress = main.getByRole("button", { name: "Downloading 33%: Survival. Open tasks" });
+  expect(await progress.innerText()).toBe("Downloading 33%");
+  await progress.click();
+  await tray.waitFor();
+  expect(await tray.evaluate((opened) => opened === document.activeElement)).toBe(true);
+
   // Cancel leaves no unfinished file.
   await tray.getByRole("button", { name: "Cancel" }).click();
   await tray.getByText("Cancelled by you. No half file was left behind.").waitFor();
+  await main.getByRole("button", { name: "Play Survival" }).waitFor();
   expect(await readdir(path.join(dataFolder, "cache", "downloads"))).toEqual([]);
   await tray.getByRole("button", { name: "Clear finished" }).click();
   await trayButton.waitFor({ state: "detached" });
@@ -105,5 +120,32 @@ test.skipIf(!inject("testBuild"))("G1-9 An instance is created, and the task tra
   await trayButton.waitFor({ state: "detached" });
   const focused = page.locator(":focus-visible");
   expect(await focused.innerText()).toBe("Instances");
-  await app.finish();
+
+  // While something runs, the launcher asks before it closes, also when its window is minimized.
+  await rm(path.join(dataFolder, "shared", "versions", "1.1"), { recursive: true });
+  server.client = stalls;
+  await main.getByRole("link", { name: "New instance" }).click();
+  await name.fill("Skyblock");
+  await name.press("Enter");
+  const running = main.getByRole("button", { name: "Downloading 33%: Skyblock. Open tasks" });
+  await running.waitFor();
+  const question = page.getByRole("dialog", { name: "Close MC Launcher?" });
+  app.minimize();
+  await expect.poll(() => app.isMinimized()).toBe(true);
+  app.askToClose();
+  await question.getByText("1 task is still running. Closing stops it, and no half file is left behind.").waitFor();
+  expect(await app.isMinimized()).toBe(false);
+  await question.getByText("Skyblock: getting the game").waitFor();
+  expect(await question.innerText()).not.toMatch(TECHNICAL);
+  await question.getByRole("button", { name: "Keep it open" }).click();
+  await expect.poll(() => question.count()).toBe(0);
+  expect(await running.innerText()).toBe("Downloading 33%");
+  app.askToClose();
+  await question.getByRole("button", { name: "Close" }).click();
+  await app.ended();
+  expect(await readdir(path.join(dataFolder, "cache", "downloads"))).toEqual([]);
+  expect(await readdir(path.join(dataFolder, "shared", "versions", "1.1"))).not.toContain("1.1.jar");
+
+  // With nothing running it closes at once.
+  await (await startApp(inject("executable"), dataFolder)).finish();
 });

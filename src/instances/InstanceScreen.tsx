@@ -6,6 +6,7 @@ import { openHere } from "../shell/openHere";
 import { addressOf, addressOfInstance, goTo } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
+import { goingFor } from "../tasks/going";
 import { lastEnding, useTasks } from "../tasks/useTasks";
 import { say } from "../text/say";
 import { Block } from "./Block";
@@ -47,7 +48,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
         tags={instance && <Tags {...instance} />}
         heading={heading}
       >
-        {instance && <PlayButton name={instance.name} isAllowed={isAllowed} play={play} />}
+        {instance && <PlayButton name={instance.name} task={goingFor(tasks, id)} isAllowed={isAllowed} play={play} />}
       </ScreenHead>
       <Problem>{problem || refused}</Problem>
       {instance && answers && (

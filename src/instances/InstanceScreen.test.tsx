@@ -2,9 +2,10 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import type { CoreError, GameWindow, Instance, InstanceChange, SignIn, Task } from "../core/bindings";
 import { addressOfInstance } from "../shell/route";
+import { OPEN_TRAY } from "../tasks/going";
 import { InstanceScreen } from "./InstanceScreen";
 import { InstancesScreen } from "./InstancesScreen";
 
@@ -218,7 +219,7 @@ test("the check of the game files says what it is doing and what came of it", as
   const task: Task = {
     id: 7,
     title: "Survival: checking the game files",
-    instance: "survival",
+    instance: { id: "survival", work: "verify" },
     state: { type: "running" },
     stage: "Checking the files that are there",
     percent: null,
@@ -235,16 +236,43 @@ test("the check of the game files says what it is doing and what came of it", as
     fireEvent.click(screen.getByRole("button", { name: /^Check game files/, hidden: true }));
     await Promise.resolve();
   });
-  await send(task);
+  await send({ ...task, percent: 40 });
+  const button = screen.getByRole("button", { name: /^Checking 40%\s*Press to see it in the tasks$/, hidden: true });
+  const opened = vi.fn();
+  window.addEventListener(OPEN_TRAY, opened, { once: true });
+  fireEvent.click(button);
+  expect(opened).toHaveBeenCalledOnce();
+  screen.getByRole("button", { name: "Checking 40%: Survival. Open tasks" });
   expect(news().textContent).toBe("Checking the files that are there");
   // Another task is not the one.
-  await send({ ...task, id: 8, stage: "Something else" });
+  await send({ ...task, id: 8, instance: null, stage: "Something else" });
   await send({ ...task, state: { type: "finished" }, stage: "Every file is as it should be", ended: 1, ending: 1 });
+  expect(button.textContent).toMatch(/^Check game files/);
   expect(news().textContent).toBe("Every file is as it should be");
   await send({ ...task, state: { type: "failed", error: { code: "network", message: "No answer." } } });
   expect(news().textContent).toBe("No answer.");
   expect(news().className).toContain("failed");
   expect(asked).toEqual([["verify_instance", { instance: "survival" }]]);
+});
+
+test("Check game files says nothing of a download that Play began", async () => {
+  await open();
+  const task: Task = {
+    id: 7,
+    title: "Survival: getting the game",
+    instance: { id: "survival", work: "install" },
+    state: { type: "running" },
+    stage: "",
+    percent: 62,
+    doneBytes: null,
+    totalBytes: null,
+    ended: null,
+    ending: null,
+  };
+  await act(() => emit("core-event", { type: "task", data: task }));
+
+  screen.getByRole("button", { name: "Downloading 62%: Survival. Open tasks" });
+  screen.getByRole("button", { name: /^Check game files\s*Finds and repairs/, hidden: true });
 });
 
 test("a check of the game files that cannot begin says why", async () => {

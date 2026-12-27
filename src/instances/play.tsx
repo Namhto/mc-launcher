@@ -1,8 +1,10 @@
 import { useState } from "react";
-import { commands, type Instance, type SignIn } from "../core/bindings";
+import { commands, type Instance, type SignIn, type Task } from "../core/bindings";
 import { Button, ButtonLink } from "../parts/Button";
+import { Icon } from "../parts/Icon";
 import { openHere } from "../shell/openHere";
 import { addressOf, SIGN_IN } from "../shell/route";
+import { inShort, openTray } from "../tasks/going";
 import { say } from "../text/say";
 
 /** The sentence that says why nobody can play now. Every Play button names it. */
@@ -36,7 +38,27 @@ export function usePlay(id: string, isAllowed: boolean) {
   return { refused, play };
 }
 
-export function PlayButton({ name, isAllowed, play }: { name: string; isAllowed: boolean; play: () => Promise<void> }) {
+interface PlayProps {
+  name: string;
+  /** The work that goes on for the instance. The button shows it, and leads to the tray. */
+  task: Task | undefined;
+  isAllowed: boolean;
+  play: () => Promise<void>;
+}
+
+/** One button for both, so that it keeps the keyboard when the work begins and when it ends. */
+export function PlayButton({ name, task, isAllowed, play }: PlayProps) {
+  if (task) {
+    const progress = inShort(task);
+    return (
+      <Button progress={task.percent ?? null} aria-label={say("task.open-tray", { task: progress, name })} onClick={openTray}>
+        <Icon size={16}>
+          <path d="M12 4v11M7 11l5 5 5-5M5 20h14" />
+        </Icon>
+        <span>{progress}</span>
+      </Button>
+    );
+  }
   return (
     <Button
       primary

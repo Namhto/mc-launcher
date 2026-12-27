@@ -50,7 +50,7 @@ use meta::{Computer, Described, GameVersions, JavaRuntime, Resolved, versions};
 use net::Net;
 use settings::{CurrentSettings, SettingChange, SettingsFile};
 use store::DataFolder;
-use task::{Task, TaskState, Tasks};
+use task::{ForInstance, InstanceWork, Task, TaskState, Tasks};
 use text::{Text, fill, say};
 use throttle::{Pass, Throttle};
 
@@ -132,6 +132,7 @@ impl Outlet {
                 }
                 Event::Log(line)
             }
+            Event::CloseAsked => event,
             Event::Task(task) => Event::Task(Task {
                 title: self.clean_text(&task.title),
                 stage: self.clean_text(&task.stage),
@@ -346,10 +347,13 @@ impl Core {
         let installer = self.installer()?;
         let version = instance.game.version;
         let title = fill("verify.title", &[("name", &instance.name)]);
-        self.tasks.start_for(id, title, move |step| {
-            let (installer, version) = (Arc::clone(&installer), version.clone());
-            async move { installer.verify(&version, &step).await }
-        })
+        let id = id.to_owned();
+        let work = InstanceWork::Verify;
+        self.tasks
+            .start_for(ForInstance { id, work }, title, move |step| {
+                let (installer, version) = (Arc::clone(&installer), version.clone());
+                async move { installer.verify(&version, &step).await }
+            })
     }
 
     /// Copies an instance under another name, as a task. The answer is the number of the task.
@@ -431,7 +435,11 @@ impl Core {
         let installer = self.installer()?;
         let version = instance.game.version.clone();
         let title = fill("install.title", &[("name", &instance.name)]);
-        let begun = self.tasks.start_for(&instance.id, title, move |step| {
+        let instance = ForInstance {
+            id: instance.id.clone(),
+            work: InstanceWork::Install,
+        };
+        let begun = self.tasks.start_for(instance, title, move |step| {
             let (installer, version) = (Arc::clone(&installer), version.clone());
             async move { installer.install(&version, &step).await }
         });

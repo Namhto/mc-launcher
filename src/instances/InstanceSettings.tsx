@@ -3,6 +3,7 @@ import { commands, type GameWindow, type Instance, type InstanceChange, type Tas
 import { Choice } from "../parts/Choice";
 import { MoreOptions } from "../parts/MoreOptions";
 import { useSettings } from "../settings/useSettings";
+import { goingFor, inShort, openTray } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
 import { say } from "../text/say";
 import { kindOf } from "./kindOf";
@@ -111,6 +112,8 @@ function FileCheck({ id, tasks }: { id: string; tasks: Task[] }) {
   const [started, setStarted] = useState<number>();
   const [refused, setRefused] = useState("");
   const task = tasks.find((task) => task.id === started);
+  const going = goingFor(tasks, id);
+  const checking = going?.instance?.work === "verify" ? going : undefined;
   const check = async () => {
     const answer = await commands.verifyInstance(id);
     setRefused(answer.status === "ok" ? "" : answer.error.message);
@@ -118,9 +121,9 @@ function FileCheck({ id, tasks }: { id: string; tasks: Task[] }) {
   };
   return (
     <>
-      <button type="button" className="option" onClick={() => void check()}>
-        <span className="option-name">{say("instance.check")}</span>
-        <span>{say("instance.check.line")}</span>
+      <button type="button" className="option" onClick={() => (checking ? openTray() : void check())}>
+        <span className="option-name">{checking ? inShort(checking) : say("instance.check")}</span>
+        <span>{say(checking ? "instance.check.open" : "instance.check.line")}</span>
       </button>
       {/* It stays, so that a screen reader hears what appears in it. */}
       <p className={refused || task?.state.type === "failed" ? "option-news option-failed" : "option-news"} role="status">

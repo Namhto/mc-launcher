@@ -7,6 +7,7 @@ import { openHere } from "../shell/openHere";
 import { addressOf, addressOfInstance, NEW_INSTANCE } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
+import { isGoing } from "../tasks/going";
 import { lastEnding, useTasks } from "../tasks/useTasks";
 import { say } from "../text/say";
 import { Block } from "./Block";
@@ -18,7 +19,6 @@ import { played } from "./played";
 import { useInstances } from "./useInstances";
 
 type Shown = "all" | "fabric" | "vanilla";
-type TaskKind = Task["state"]["type"] | undefined;
 
 /** The main screen: a card for each instance. */
 export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefined; heading: RefObject<HTMLHeadingElement | null> }) {
@@ -54,7 +54,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
   const foundUnusable = shown === "all" ? unusable.filter(({ id }) => fits(id)) : [];
 
   /** How the task of an instance stands, while there is one in the tray. */
-  const taskOf = (id: string) => tasks.findLast(({ instance }) => instance === id)?.state.type;
+  const taskOf = (id: string) => tasks.findLast(({ instance }) => instance?.id === id);
 
   const newInstance = (
     <ButtonLink primary={isEmpty} href={addressOf(NEW_INSTANCE)} onClick={openHere}>
@@ -164,7 +164,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
 }
 
 /** What there is to say of an instance: what it is and what is in it, and how it stands. */
-function about({ game, loader, worlds, mods, installed, lastPlayed }: Instance, task: TaskKind): [string[], string] {
+function about({ game, loader, worlds, mods, installed, lastPlayed }: Instance, task: Task | undefined): [string[], string] {
   const kind = kindOf(game) ? [kindOf(game)] : [];
   const counted = [
     ...(loader ? [mods ? say("instances.mods", { count: mods }) : say("instances.no-mods")] : []),
@@ -172,16 +172,17 @@ function about({ game, loader, worlds, mods, installed, lastPlayed }: Instance, 
   ];
   if (!installed) {
     const facts = [...kind, say("instances.not-installed"), ...(worlds + mods > 0 ? counted : [])];
-    if (task === "failed") return [facts, say("instances.not-got")];
-    return [facts, say(task === "running" ? "instances.getting-it" : "instances.gets-it-first")];
+    if (task?.state.type === "failed") return [facts, say("instances.not-got")];
+    return [facts, say(task && isGoing(task) ? "instances.getting-it" : "instances.gets-it-first")];
   }
+  if (task?.instance?.work === "verify" && isGoing(task)) return [[...kind, ...counted], say("instances.being-checked")];
   return [[...kind, ...counted], lastPlayed == null ? say("instances.ready") : played(lastPlayed)];
 }
 
-function Card({ instance, task, isAllowed }: { instance: Instance; task: TaskKind; isAllowed: boolean }) {
+function Card({ instance, task, isAllowed }: { instance: Instance; task: Task | undefined; isAllowed: boolean }) {
   const { id, name } = instance;
   const [facts, state] = about(instance, task);
-  const needsYou = !instance.installed && task === "failed";
+  const needsYou = !instance.installed && task?.state.type === "failed";
   const { refused, play } = usePlay(id, isAllowed);
 
   return (
@@ -203,7 +204,7 @@ function Card({ instance, task, isAllowed }: { instance: Instance; task: TaskKin
       </div>
       <Problem>{refused}</Problem>
       <div className="instance-actions">
-        <PlayButton name={name} isAllowed={isAllowed} play={play} />
+        <PlayButton name={name} task={task && isGoing(task) ? task : undefined} isAllowed={isAllowed} play={play} />
         <ButtonLink
           href={addressOfInstance(id)}
           aria-label={say("instances.manage-which", { name })}

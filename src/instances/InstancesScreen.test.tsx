@@ -2,8 +2,9 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import type { CoreError, Instance, Instances, SignIn, Task } from "../core/bindings";
+import { OPEN_TRAY } from "../tasks/going";
 import { InstancesScreen } from "./InstancesScreen";
 
 const instance = (id: string, name: string, version: string, more: Partial<Instance> = {}): Instance => ({
@@ -283,7 +284,7 @@ test("a card follows the download of its game", async () => {
   const task: Task = {
     id: 1,
     title: "Survival: getting the game",
-    instance: "survival",
+    instance: { id: "survival", work: "install" },
     state: { type: "running" },
     stage: "",
     percent: 5,
@@ -301,11 +302,33 @@ test("a card follows the download of its game", async () => {
 
   await send(task);
   expect(state()).toEqual(["Getting the game", "Play downloads it first"]);
+  // The button shows it, leads to the tray and keeps the keyboard.
+  const button = within(cards()[0]!).getByRole("button");
+  expect(button.textContent).toBe("Downloading 5%");
+  expect(button.getAttribute("aria-label")).toBe("Downloading 5%: Survival. Open tasks");
+  button.focus();
+  const opened = vi.fn();
+  window.addEventListener(OPEN_TRAY, opened, { once: true });
+  fireEvent.click(button);
+  expect(opened).toHaveBeenCalledOnce();
+  expect(played).toEqual([]);
+  await send({ ...task, percent: null });
+  expect(button.textContent).toBe("Downloading");
+  await send({ ...task, state: { type: "cancelling" } });
+  expect(button.textContent).toBe("Cancelling");
+  expect(state()[0]).toBe("Getting the game");
   const error = { code: "network" as const, message: "No answer." };
   await send({ ...task, state: { type: "failed", error }, ended: 1, ending: 0 });
   expect(state()).toEqual(["The download did not finish. Play tries again.", "Play downloads it first"]);
+  expect(button.textContent).toBe("Play");
+  expect(document.activeElement).toBe(button);
   await send({ ...task, id: 2 });
   expect(state()).toEqual(["Getting the game", "Play downloads it first"]);
   await send({ ...task, id: 2, state: { type: "finished" }, ended: 2, ending: 1 });
+  await waitFor(() => expect(state()).toEqual(["Ready to play", "Ready to play"]));
+  const check = { id: task.instance!.id, work: "verify" as const };
+  await send({ ...task, id: 3, instance: check, percent: 40 });
+  expect(state()).toEqual(["Checking the game files", "Ready to play"]);
+  await send({ ...task, id: 3, instance: check, state: { type: "finished" }, ended: 3, ending: 2 });
   await waitFor(() => expect(state()).toEqual(["Ready to play", "Ready to play"]));
 });

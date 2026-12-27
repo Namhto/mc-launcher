@@ -1,7 +1,8 @@
 import { type CoreEvent, events } from "./bindings";
 
-/** What an event of this type carries. */
-type Data<Type extends CoreEvent["type"]> = Extract<CoreEvent, { type: Type }>["data"];
+/** What an event of this type carries. Some carry nothing. */
+type Data<Type extends CoreEvent["type"]> =
+  Extract<CoreEvent, { type: Type }> extends { data: infer Carried } ? Carried : undefined;
 
 export interface Subscription {
   /** Resolves once no event is missed any more. Ask the core for the present state after that. */
@@ -22,7 +23,7 @@ export function onCoreEvent<Type extends CoreEvent["type"]>(
   const listening = events.coreEvent.listen(({ payload }) => {
     if (!active || payload.type !== type) return;
     try {
-      handler(payload.data as Data<Type>);
+      handler(("data" in payload ? payload.data : undefined) as Data<Type>);
     } catch (error) {
       // Tauri would swallow it, and skip whoever comes after this subscriber.
       reportError(error);
