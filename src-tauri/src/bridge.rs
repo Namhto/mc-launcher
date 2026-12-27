@@ -7,7 +7,7 @@
 use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
-use mc_launcher_core::meta::GameVersions;
+use mc_launcher_core::meta::{GameVersions, JavaRuntime};
 use mc_launcher_core::settings::{CurrentSettings, SettingChange};
 use mc_launcher_core::store::DataFolder;
 use mc_launcher_core::task::Task;
@@ -118,6 +118,12 @@ async fn game_versions(core: State<'_, Core>) -> Result<GameVersions> {
     core.answer("game_versions", core.game_versions().await)
 }
 
+/// Every Java that a version of the game can need, and which of them are installed.
+#[tauri::command(async)]
+fn java_runtimes(core: State<'_, Core>) -> Vec<JavaRuntime> {
+    core.java_runtimes()
+}
+
 /// The long work of the launcher as it is now: what runs, what failed and what has finished.
 #[tauri::command]
 fn tasks(core: State<'_, Core>) -> Vec<Task> {
@@ -164,6 +170,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             cancel_sign_in,
             sign_out,
             game_versions,
+            java_runtimes,
             tasks,
             cancel_task,
             retry_task,
@@ -406,6 +413,19 @@ mod tests {
         assert_eq!(
             list,
             json!({ "latest": "26.4.1", "versions": versions, "updated": 1_798_200_000, "problem": null })
+        );
+    }
+
+    #[test]
+    fn the_ui_gets_the_java_runtimes_without_a_network() {
+        let (window, _events, _folder) = window();
+
+        let runtimes = call(&window, "java_runtimes", json!({})).expect("there is a list");
+
+        assert_eq!(runtimes.as_array().unwrap().len(), 5);
+        assert_eq!(
+            runtimes[1],
+            json!({ "version": "21", "serves": "from1_20_5To1_21_11", "installed": false })
         );
     }
 

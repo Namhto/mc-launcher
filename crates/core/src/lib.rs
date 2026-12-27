@@ -40,7 +40,7 @@ use filter::Filter;
 use install::Installer;
 use log::LogFile;
 use meta::description::kept::{self, Sources};
-use meta::{Described, GameVersions, Resolved, versions};
+use meta::{Computer, Described, GameVersions, JavaRuntime, Resolved, versions};
 use net::Net;
 use settings::{CurrentSettings, SettingChange, SettingsFile};
 use store::DataFolder;
@@ -410,6 +410,22 @@ impl Core {
             let (installer, id) = (Arc::clone(&installer), id.clone());
             async move { installer.install(&id, &step).await }
         })
+    }
+
+    /// The Java that an installed version runs on: the program that starts the game. It runs inside a
+    /// tokio runtime.
+    pub async fn java_of(&self, resolved: &Resolved) -> Result<PathBuf> {
+        let component = resolved.java.component.clone();
+        store::on_the_disk(self.data.root(), move |root| {
+            install::program_of(&component, &Computer::this(), root)
+        })
+        .await
+    }
+
+    /// Every Java that a version of the game can need, with those that are installed. Nobody is asked
+    /// over the network. It reads small files, so it blocks for a moment.
+    pub fn java_runtimes(&self) -> Vec<JavaRuntime> {
+        install::overview(self.data.root(), &Computer::this())
     }
 
     /// Makes a folder for one launch of an installed version, with the native code that has to be

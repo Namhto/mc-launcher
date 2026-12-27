@@ -2,8 +2,7 @@
 //! cache, so that there is one to show without a network, and Mojang is asked each time whether it has
 //! changed.
 
-use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -12,11 +11,12 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use super::Services;
+use super::list::{self, Listing, now};
 use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
-use crate::net::{Fetched, Net};
-use crate::store::{self, Document, on_the_disk};
+use crate::net::Net;
+use crate::store::Document;
 use crate::text::say;
 
 /// Where the list is kept, inside the data folder.
@@ -77,6 +77,33 @@ struct Entry {
     sha1: String,
 }
 
+impl Listing for Kept {
+    const NAME: &str = "the list of versions";
+
+    fn address(services: &Services) -> &str {
+        &services.versions
+    }
+
+    fn read(body: &[u8], etag: Option<String>, _: &Services, out: &Outlet) -> Result<Self> {
+        read(body, etag, out)
+    }
+
+    fn unreadable(reason: &str) -> Error {
+        unreadable(reason)
+    }
+
+    fn etag(&self) -> Option<&str> {
+        self.etag.as_deref()
+    }
+
+    fn confirmed(self) -> Self {
+        Self {
+            updated: now(),
+            ..self
+        }
+    }
+}
+
 impl Kept {
     /// Where the description of a version is. `None` for a version that the list does not have.
     fn about(&self, id: &str) -> Option<Published> {
@@ -111,63 +138,9 @@ pub(crate) async fn list(
     file: PathBuf,
     out: &Outlet,
 ) -> Result<GameVersions> {
-    let kept = in_the_cache(&file, out).await;
-    let (list, problem) = asked(services, net, &file, kept, out).await?;
+    let kept: Option<Kept> = list::in_the_cache(&file, out).await;
+    let (list, problem) = list::asked(services, net, &file, kept, out).await?;
     Ok(list.shown(problem))
-}
-
-/// The list in the cache. `None` when there is none, or one that cannot be read, which the log says.
-/// Mojang has it all, so nothing is lost then.
-async fn in_the_cache(file: &Path, out: &Outlet) -> Option<Kept> {
-    let kept = on_the_disk(file, store::read::<Kept>).await;
-    kept.unwrap_or_else(|error| {
-        out.log(LogLevel::Warning, format!("the list of versions: {error}"));
-        None
-    })
-}
-
-/// The list as Mojang has it now, or else `kept`, the one from before, with the reason.
-async fn asked(
-    services: &Services,
-    net: &Net,
-    file: &Path,
-    kept: Option<Kept>,
-    out: &Outlet,
-) -> Result<(Kept, Option<Error>)> {
-    let patience = match kept {
-        Some(_) => services.patience,
-        None => services.patience_without_a_list,
-    };
-    let etag = kept.as_ref().and_then(|kept| kept.etag.as_deref());
-
-    let answer = net.get_list(&services.versions, etag, patience).await;
-    let new = match (answer, &kept) {
-        (Ok(Fetched::Same), Some(kept)) => Ok(Kept {
-            updated: now(),
-            ..kept.clone()
-        }),
-        (Ok(Fetched::Same), None) => Err(unreadable("nothing has changed, but there is no list")),
-        (Ok(Fetched::New { body, etag }), _) => read(&body, etag, out),
-        (Err(error), _) => Err(error),
-    };
-    match (new, kept) {
-        (Ok(new), _) => {
-            let written = new.clone();
-            let saved = on_the_disk(file, move |file| store::write(file, &written)).await;
-            if let Err(error) = saved {
-                out.log(LogLevel::Warning, format!("the list of versions: {error}"));
-            }
-            Ok((new, None))
-        }
-        (Err(problem), Some(kept)) => {
-            out.log(
-                LogLevel::Warning,
-                format!("the list of versions: {problem}"),
-            );
-            Ok((kept, Some(problem)))
-        }
-        (Err(problem), None) => Err(problem),
-    }
 }
 
 /// Where Mojang has the description of one version, and the hash of that file. Both are as Mojang sent
@@ -196,7 +169,7 @@ pub(super) struct List {
 impl List {
     /// The list in the cache. Mojang is not asked.
     pub async fn open(file: PathBuf, out: &Outlet) -> Self {
-        let kept = in_the_cache(&file, out).await;
+        let kept = list::in_the_cache(&file, out).await;
         Self { file, kept }
     }
 
@@ -216,15 +189,10 @@ impl List {
         out: &Outlet,
     ) -> Result<Option<Error>> {
         let before = self.kept.take();
-        let (kept, problem) = asked(services, net, &self.file, before, out).await?;
+        let (kept, problem) = list::asked(services, net, &self.file, before, out).await?;
         self.kept = Some(kept);
         Ok(problem)
     }
-}
-
-fn now() -> i64 {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH);
-    since.map_or(0, |since| since.as_secs().try_into().unwrap_or(i64::MAX))
 }
 
 /// Mojang's answer. What it has beside the parts named here is left aside.
@@ -319,6 +287,7 @@ mod tests {
     use super::*;
     use crate::event::Event;
     use crate::net;
+    use crate::store;
 
     /// A server in place of Mojang, and a folder for the list.
     struct Trial {

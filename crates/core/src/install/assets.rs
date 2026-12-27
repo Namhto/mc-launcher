@@ -9,13 +9,12 @@ use std::sync::{Mutex, PoisonError};
 
 use serde::Deserialize;
 
-use super::{Files, damaged, expected, fits};
-use crate::error::{Error, ErrorCode, Result};
+use super::{Files, damaged, expected, fits, not_unpacked};
+use crate::error::Result;
 use crate::meta::description::{cut, is_path_with_spaces, sha1};
 use crate::meta::{Remote, Resolved, unreadable};
 use crate::net::Download;
 use crate::store::patiently;
-use crate::text::say;
 
 const ASSETS: &str = "shared/assets";
 
@@ -113,13 +112,7 @@ pub fn lay_out(resolved: &Resolved, root: &Path, game_folder: &Path) -> Result<P
         if !fits(&expected, &kept)? {
             return Err(damaged(&kept, "it is not the asset of the index"));
         }
-        copy(&kept, &place).map_err(|error| {
-            Error::new(
-                ErrorCode::Storage,
-                say("install.not-unpacked"),
-                format!("{}: {error}", place.display()),
-            )
-        })?;
+        copy(&kept, &place).map_err(|error| not_unpacked(&place, &error))?;
     }
     Ok(folder)
 }
@@ -189,6 +182,7 @@ mod tests {
 
     use super::super::tests::{Bench, LANGUAGE, SOUND, failure, index, object, sha1_of};
     use super::*;
+    use crate::error::ErrorCode;
     use crate::meta::{Computer, description};
     use crate::task::TaskState;
 

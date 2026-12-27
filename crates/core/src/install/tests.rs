@@ -39,6 +39,10 @@ const ASM_PATH: &str = "org/ow2/asm/asm/9.6/asm-9.6.jar";
 const BRIGADIER_PATH: &str = "com/mojang/brigadier/1.1.8/brigadier-1.1.8.jar";
 const LWJGL_PATH: &str = "org/lwjgl/lwjgl/3.2.2/lwjgl-3.2.2-natives.jar";
 
+/// The Java that a version names when its description names none.
+pub(super) const OLD_JAVA: &str = "jre-legacy";
+pub(super) const OLD_BUILD: &str = "8u51-cacert462b08";
+
 /// Where the server has the file that belongs at a path of the libraries.
 fn at(path: &str) -> String {
     format!("/libraries/{path}")
@@ -65,6 +69,18 @@ pub(super) fn object(content: &[u8]) -> String {
     format!("{}/{hash}", &hash[..2])
 }
 
+/// The files of a build of Java, with what is in them.
+pub(super) fn java_files(version: &str) -> Vec<(String, String)> {
+    let program = java::program(java::platforms(&Computer::this())[0]);
+    vec![
+        (program.to_owned(), format!("the program of {version}")),
+        (
+            "lib/splash@2x.gif".to_owned(),
+            format!("a picture of {version}"),
+        ),
+    ]
+}
+
 pub(super) struct Bench {
     pub server: Server,
     pub folder: TempDir,
@@ -83,6 +99,7 @@ impl Bench {
         outside.net.http_to_this_computer = true;
         outside.meta.versions = server.url("/versions");
         outside.meta.assets = server.url("/assets");
+        outside.meta.java = server.url("/v/java");
         outside.meta.hosts.push("127.0.0.1".to_owned());
         let (told, tasks) = mpsc::channel();
         let (said, logged) = mpsc::channel();
@@ -162,7 +179,48 @@ impl Bench {
         self.server.serve("/versions", [list]);
     }
 
+    /// Mojang has these builds of Java for this computer: the name of each runtime and its version.
+    pub fn mojang_has_java(&self, builds: &[(&str, &str)]) {
+        let platform = java::platforms(&Computer::this())[0];
+        let mut components = serde_json::Map::new();
+        for (component, version) in builds {
+            let content = java_files(version);
+            let mut files = serde_json::Map::new();
+            for (path, content) in &content {
+                // Mojang leaves the sign out of the address.
+                let at = format!("/java/{version}/{}", path.replace('@', ""));
+                self.server.serve(&at, [Answer::file(content.as_bytes())]);
+                let file = self.file(&at, content.as_bytes());
+                let is_program = path.starts_with("bin/");
+                files.insert(
+                    path.clone(),
+                    json!({ "type": "file", "executable": is_program,
+                    "downloads": { "raw": file, "lzma": self.file("/packed", b"packed") } }),
+                );
+            }
+            files.insert("legal/empty".to_owned(), json!({ "type": "directory" }));
+            let list = json!({ "files": files }).to_string();
+            let at = format!("/java/{version}.json");
+            self.server.serve(&at, [Answer::file(list.as_bytes())]);
+            let build = json!({ "availability": { "group": 1, "progress": 100 },
+                "manifest": self.file(&at, list.as_bytes()),
+                "version": { "name": version, "released": "2026-11-30T12:10:47+00:00" } });
+            components.insert((*component).to_owned(), json!([build]));
+        }
+        components.insert("not-for-this-computer".to_owned(), json!([]));
+        let list = json!({ platform: components }).to_string();
+        let list = Answer::status(200).body(list);
+        self.server.serve("/v/java", [list]);
+    }
+
+    /// The folder of one build in the store.
+    pub fn java_home(&self, component: &str, version: &str) -> PathBuf {
+        let platform = java::platforms(&Computer::this())[0];
+        self.in_the_store(&format!("java/{component}/{platform}/{version}"))
+    }
+
     pub fn mojang_has_the_files(&self) {
+        self.mojang_has_java(&[(OLD_JAVA, OLD_BUILD)]);
         let index = index().to_string();
         self.server.serve("/index.json", [Answer::file(index)]);
         for content in [SOUND, LANGUAGE] {
@@ -217,7 +275,7 @@ impl Bench {
     fn store(&self) -> BTreeMap<String, Vec<u8>> {
         let shared = self.in_the_store("");
         let mut files = files_below(&shared);
-        files.retain(|name, _| !name.ends_with(".json"));
+        files.retain(|name, _| is_of_the_game(name));
         files
     }
 
@@ -227,7 +285,7 @@ impl Bench {
         let began = Instant::now();
         loop {
             let mut names = names_below(&self.in_the_store(""));
-            names.retain(|name| !name.ends_with(".json"));
+            names.retain(|name| is_of_the_game(name));
             if names.len() == files {
                 return;
             }
@@ -236,21 +294,33 @@ impl Bench {
         }
     }
 
-    /// How often the server was asked for something that is no list and no description.
+    /// How often the server was asked for something that is no list, no description and no Java.
     pub fn files_asked_for(&self) -> Vec<String> {
         let requests = self.server.requests().into_iter();
         let mut paths: Vec<String> = requests
             .map(|request| request.path)
-            .filter(|path| !path.starts_with("/v"))
+            .filter(|path| !path.starts_with("/v") && !path.starts_with("/java/"))
             .collect();
         paths.sort();
         paths
     }
 
-    fn log(&self) -> Vec<String> {
+    pub fn log(&self) -> Vec<String> {
         let logged = self.logged.lock().unwrap();
         logged.try_iter().map(|line| line.text).collect()
     }
+}
+
+/// Whether a file of the store is a part of the game and no description or list. The Java has tests of
+/// its own.
+fn is_of_the_game(name: &str) -> bool {
+    !name.ends_with(".json") && !name.starts_with("java/")
+}
+
+/// How large the Java of the old versions is.
+fn java_size() -> usize {
+    let files = java_files(OLD_BUILD);
+    files.iter().map(|(_, content)| content.len()).sum()
 }
 
 /// The files in a folder and in the folders below it, by their paths from there.
@@ -316,7 +386,8 @@ fn a_version_is_fetched_into_the_store_as_a_task() {
     assert_eq!(ended.title, "Snapshot testing: getting the game");
     assert_eq!(ended.stage, "Downloaded and checked");
     let libraries = ASM.len() + BRIGADIER.len() + LWJGL.len();
-    let bytes = (CLIENT.len() + libraries + SOUND.len() + LANGUAGE.len()) as u64;
+    let assets = SOUND.len() + LANGUAGE.len();
+    let bytes = (CLIENT.len() + libraries + assets + java_size()) as u64;
     assert_eq!(
         (ended.done_bytes, ended.total_bytes),
         (Some(bytes), Some(bytes))
@@ -494,25 +565,26 @@ fn a_file_that_is_not_the_described_one_is_not_kept() {
 }
 
 #[test]
-fn cancel_does_not_wait_for_the_index_of_the_assets() {
-    let bench = Bench::with_a_version();
-    let stalls = Answer::file(index().to_string()).stall_after(5);
-    bench.server.serve("/index.json", [stalls]);
+fn cancel_does_not_wait_for_a_list_of_files() {
+    let of_the_java = format!("/java/{OLD_BUILD}.json");
+    for list in ["/index.json", "/v/java", &of_the_java] {
+        let bench = Bench::with_a_version();
+        let silent = Answer::status(200).body("{}").after(TOO_LONG);
+        bench.server.serve(list, [silent]);
 
-    let id = bench.core.install_version("1.18.2", NAME).unwrap();
-    let began = Instant::now();
-    while bench.server.requests_for("/index.json").is_empty() {
-        assert!(began.elapsed() < TOO_LONG);
-        sleep(Duration::from_millis(5));
+        let id = bench.core.install_version("1.18.2", NAME).unwrap();
+        let began = Instant::now();
+        while bench.server.requests_for(list).is_empty() {
+            assert!(began.elapsed() < TOO_LONG, "{list}");
+            sleep(Duration::from_millis(5));
+        }
+        let cancelled = Instant::now();
+        bench.core.tasks().cancel(id);
+
+        assert_eq!(bench.ended(id).state, TaskState::Cancelled, "{list}");
+        // A server that says nothing more is given up after a longer time than this.
+        assert!(cancelled.elapsed() < Duration::from_secs(10), "{list}");
     }
-    let cancelled = Instant::now();
-    bench.core.tasks().cancel(id);
-
-    assert_eq!(bench.ended(id).state, TaskState::Cancelled);
-    // A server that says nothing more is given up after a longer time than this.
-    assert!(cancelled.elapsed() < Duration::from_secs(10));
-    let unfinished = bench.folder.path().join("data/cache/downloads");
-    assert_eq!(files_below(&unfinished), BTreeMap::new());
 }
 
 #[test]
@@ -521,7 +593,7 @@ fn cancel_ends_the_install_and_leaves_no_unfinished_file() {
     let stalls = Answer::file(CLIENT).stall_after(5);
     bench.server.serve("/client.jar", [stalls]);
     let libraries = ASM.len() + BRIGADIER.len() + LWJGL.len();
-    let rest = (5 + libraries + SOUND.len() + LANGUAGE.len()) as u64;
+    let rest = (5 + libraries + SOUND.len() + LANGUAGE.len() + java_size()) as u64;
 
     let id = bench.core.install_version("1.18.2", NAME).unwrap();
     bench.until("all but a part of the game is there", |task| {

@@ -56,6 +56,8 @@ export const commands = {
 	signOut: (options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("sign_out", undefined, options)),
 	/** Every version of the game, for the player to choose from. It asks Mojang and waits for the answer. */
 	gameVersions: (options?: InvokeOptions) => typedError<GameVersions, CoreError>(__TAURI_INVOKE("game_versions", undefined, options)),
+	/** Every Java that a version of the game can need, and which of them are installed. */
+	javaRuntimes: (options?: InvokeOptions) => __TAURI_INVOKE<JavaRuntime[]>("java_runtimes", undefined, options),
 	/** The long work of the launcher as it is now: what runs, what failed and what has finished. */
 	tasks: (options?: InvokeOptions) => __TAURI_INVOKE<Task[]>("tasks", undefined, options),
 	/** Stops a running task. */
@@ -208,6 +210,14 @@ export type GameVersions = {
 	problem?: CoreError | null,
 };
 
+/**  A Java as the player sees it on the Settings screen. */
+export type JavaRuntime = {
+	/**  The version, such as "25.0.5". While it is not known, the number of the generation: "25". */
+	version: string,
+	serves: Serves,
+	installed: boolean,
+};
+
 /**  What sort of version it is, for the player to filter by. */
 export type Kind = "release" | 
 /**  Snapshots, pre-releases and release candidates. */
@@ -231,6 +241,21 @@ export type Player = {
 	 */
 	face?: string[] | null,
 };
+
+/**  The versions of the game that a Java serves. Each is a generation of Java that Mojang has moved to. */
+export type Serves = 
+/**  Java 25. */
+"since26_1" | 
+/**  Java 21. */
+"from1_20_5To1_21_11" | 
+/**  Java 17. */
+"from1_18To1_20_4" | 
+/**  Java 16. */
+"only1_17" | 
+/**  Java 8. */
+"upTo1_16_5" | 
+/**  One that Mojang brought out after this launcher. */
+"others";
 
 /**  One setting and its new value. The name of each kind is the name of its field in [`Settings`]. */
 export type SettingChange = { type: "whenGameStarts"; data: WhenGameStarts };

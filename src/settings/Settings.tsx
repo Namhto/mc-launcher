@@ -7,6 +7,7 @@ import { Problem } from "../parts/Problem";
 import { say } from "../text/say";
 import { AccountSection, accountProblem } from "./AccountSection";
 import { Diagnostics } from "./Diagnostics";
+import { JavaRuntimes } from "./JavaRuntimes";
 import "./settings.css";
 import { useSettings } from "./useSettings";
 
@@ -55,7 +56,12 @@ export function Settings({ signIn }: { signIn: SignIn | undefined }) {
         </div>
       </div>
       <MoreOptions hint={say("settings.more-options")}>
-        <Detail name={say("settings.data-folder")} value={folder} />
+        <div className="settings-more">
+          <div>
+            <Detail name={say("settings.data-folder")} value={folder} />
+          </div>
+          <JavaRuntimes />
+        </div>
       </MoreOptions>
     </>
   );

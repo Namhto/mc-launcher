@@ -13,7 +13,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::meta::Services;
 use crate::meta::versions::{self, List, Listed, Published};
-use crate::net::Net;
+use crate::net::{Net, not_reached};
 use crate::store::{self, on_the_disk};
 use crate::text::say;
 
@@ -177,11 +177,6 @@ async fn known(id: &str, kept: bool, list: &mut List, from: &Sources<'_>) -> Kno
         },
         Err(error) => Known::NoList(error),
     }
-}
-
-/// Whether an error says that a service gave no answer, as without a network.
-fn not_reached(error: &Error) -> bool {
-    matches!(error.code, ErrorCode::Network | ErrorCode::Unavailable)
 }
 
 /// Fetches the description that Mojang's list names and puts it into the shared store.

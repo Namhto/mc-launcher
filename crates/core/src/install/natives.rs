@@ -8,12 +8,11 @@ use std::path::{Path, PathBuf};
 
 use zip::ZipArchive;
 
-use super::{damaged, expected, fits, library_of};
-use crate::error::{Error, ErrorCode, Result};
+use super::{damaged, expected, fits, library_of, not_unpacked};
+use crate::error::Result;
 use crate::meta::description::{cut, is_path};
 use crate::meta::{Native, Resolved, unreadable};
 use crate::store::patiently;
-use crate::text::say;
 
 /// Where the folders of the launches are, inside the data folder. They can be deleted once their game
 /// has ended.
@@ -33,7 +32,7 @@ pub(crate) fn unpack(resolved: &Resolved, root: &Path) -> Result<PathBuf> {
         .join(FOLDER)
         .join(format!("{:016x}", fastrand::u64(..)));
     let unpacked = fs::create_dir_all(&folder)
-        .map_err(|error| not_unpacked(&folder, error))
+        .map_err(|error| not_unpacked(&folder, &error))
         .and_then(|()| {
             let mut room = LARGEST;
             let mut natives = resolved.natives.iter();
@@ -92,15 +91,7 @@ fn write(file: &Path, content: &[u8]) -> Result<()> {
     let parent = file.parent().expect("the file is below a folder");
     fs::create_dir_all(parent)
         .and_then(|()| patiently(|| fs::write(file, content)))
-        .map_err(|error| not_unpacked(file, error))
-}
-
-fn not_unpacked(path: &Path, error: std::io::Error) -> Error {
-    Error::new(
-        ErrorCode::Storage,
-        say("install.not-unpacked"),
-        format!("{}: {error}", path.display()),
-    )
+        .map_err(|error| not_unpacked(file, &error))
 }
 
 #[cfg(test)]
@@ -113,6 +104,7 @@ mod tests {
     use zip::write::{SimpleFileOptions, ZipWriter};
 
     use super::*;
+    use crate::error::{Error, ErrorCode};
     use crate::meta::Remote;
 
     fn archive(entries: &[(&str, &[u8])]) -> Vec<u8> {

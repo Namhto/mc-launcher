@@ -17,6 +17,19 @@
   gap: var(--space-8);
 }
 
+/* What is in More options stands side by side where a table has room for it. */
+.settings-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-6) var(--space-12);
+}
+
+.settings-more > * {
+  flex: 1 1 380px;
+  min-width: 0;
+}
+
 .settings-section {
   display: flex;
   flex-direction: column;

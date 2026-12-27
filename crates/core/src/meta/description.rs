@@ -24,7 +24,7 @@ pub(crate) use fields::cut;
 use fields::{Fault, Fields, Reading};
 use library::Part;
 pub use rules::{Arch, Computer, Feature, Os};
-pub(crate) use safe::{is_path, is_path_with_spaces, sha1};
+pub(crate) use safe::{comes_from, is_part, is_path, is_path_with_spaces, sha1};
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::text::say;

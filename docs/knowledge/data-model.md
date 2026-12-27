@@ -21,8 +21,10 @@ On Windows it is `%LOCALAPPDATA%\io.github.namhto.mc-launcher-data`: on this com
 │  ├─ libraries/          Maven layout
 │  ├─ assets/             indexes/, objects/ by hash, log_configs/, virtual/ for old versions
 │  └─ java/java-runtime-epsilon/windows-x64/
+│                          25.0.5.1-1/ and 25.0.5.1-1.json, its list of files; installed.json
 ├─ cache/                 HTTP answers, icons, downloads
 │  ├─ versions.json       Mojang's list of game versions
+│  ├─ java-runtimes.json  Mojang's list of Java runtimes, asked for again after a day
 │  ├─ downloads/          unfinished downloads, <hash>.part
 │  └─ natives/            native code unpacked for one launch, a folder for each
 ├─ logs/                  launcher.log, and the full ones launcher.1.log to launcher.3.log
@@ -48,6 +50,8 @@ Deleting `shared/` or `cache/` loses nothing: both are downloaded again. `logs/`
 `cache/downloads/` appears with the first download. A file in it is a download that is not complete, named after the first 40 digits of the hash that is expected of it (of the SHA-512 when there is one). It becomes a file elsewhere in the data folder by a rename, once it is complete and has been checked, so nothing that is half there or unchecked is ever in `shared/` or in an instance. A file left there by a download that failed, or by a launcher that was ended, is taken up by the next try for the same content. A cancelled download removes its file, also the one an earlier try left when it is cancelled before it begins; only a file that another download is writing at that moment is left to that download. A failed task that the player dismisses leaves its file here, and so does a download that failed while it was being cancelled: nothing points at such a file until the same content is asked for again. Cleaning up the shared store (story E18-2) removes the ones that nobody took up.
 
 `shared/assets/` has the index of the assets under its name (`indexes/36.json`), each asset once under its SHA-1 (`objects/0c/0ce67b…`), and the files that tell the game how to write its log (`log_configs/client-1.21.2.xml`). Versions from 13w24a to 13w48b, such as 1.6.4 and 1.7.2, look for the assets under their names, so a launch copies them into `virtual/legacy/`. Earlier ones, such as 1.5.2, look for them in the folder of the game: there a launch copies them into `.minecraft/resources/`, and leaves a file alone that is there already, because in an instance it is the player's.
+
+`shared/java/<runtime>/<platform>/` has a folder for each build of a Java, and beside it the list of its files as Mojang published it. `installed.json` names the build in use, with the address, size and SHA-1 of its list. A newer build gets a folder of its own, because a running game keeps the files of its Java open; the older folder stays until the shared store is cleaned up (E18-2).
 
 `cache/natives/<16 hexadecimal digits>/` is the folder of one launch. For a version before 1.19 the launcher unpacks the native code from the archives in `shared/libraries/` into it; a later version unpacks its own there. It belongs to one running game alone, and can be deleted once that game has ended.
 

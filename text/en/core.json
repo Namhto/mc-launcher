@@ -53,6 +53,8 @@
   "install.unreadable": "MC Launcher cannot read a part of the game that is on this computer. Restart the computer, then try again.",
   "install.damaged": "A part of the game on this computer is damaged. Start the game again, and MC Launcher downloads that part anew.",
   "install.not-unpacked": "MC Launcher could not unpack a part of the game. Check that the disk is not full.",
+  "java.unreadable": "MC Launcher cannot read what Mojang sent about the Java that this version needs. Try again later.",
+  "java.none": "Mojang has no Java for this computer that this version of the game runs on.",
 
   "sign-in.cancelled": "The sign-in was cancelled. You can start it again at any time.",
   "sign-in.refused": "The sign-in was cancelled on Microsoft's page. Sign in again and accept what Microsoft asks about MC Launcher.",
