@@ -157,7 +157,7 @@ pub(crate) fn in_use(error: &io::Error) -> bool {
 }
 
 /// Windows does not replace a file that is marked as read-only. For a file of the shared store, which no
-/// player changes, the mark is taken away. When that does not work, replacing the file says why.
+/// player changes, the mark is taken away. A file of an instance is the player's, and its mark stays. When that does not work, replacing the file says why.
 #[cfg(windows)]
 pub(crate) fn allow_to_replace(file: &Path) {
     let Ok(mut permissions) = fs::metadata(file).map(|found| found.permissions()) else {

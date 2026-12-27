@@ -69,20 +69,26 @@ impl Installer {
     }
 
     /// Reads every file of a version, and fetches those that are not there or not as they should be. The
-    /// answer says which these were.
+    /// answer says which these were. It is an error when one file could not be checked or put right.
     pub async fn verify(&self, id: &str, step: &Step) -> Result<Text> {
         let needed = self.look_up(id, Wanted::InUse, step).await?;
         let downloading = say("verify.downloading");
         let java = &needed.java.runtime;
         let files = self.fetch(&needed.resolved, java, downloading, step);
+        let files = files.await;
         let mut fetched = needed.lists;
-        fetched.extend(files.await?);
+        fetched.extend(files.iter().flatten().cloned());
         if !fetched.is_empty() {
             let names = repair::names(&fetched, &self.root);
             let line = format!("the files of {id} that were fetched again: {names}");
             self.out.log(LogLevel::Info, line);
         }
-        Ok(repair::report(&fetched, &self.root))
+        files?;
+        match needed.in_doubt {
+            None => Ok(repair::report(&fetched, &self.root)),
+            Some(error) if fetched.is_empty() => Err(with_state(error, say("install.nothing-new"))),
+            Some(error) => Err(with_state(error, say("install.kept"))),
+        }
     }
 
     async fn look_up(&self, id: &str, java: Wanted, step: &Step) -> Result<Needed> {
@@ -110,6 +116,7 @@ impl Installer {
             resolved,
             java,
             lists,
+            in_doubt: described.in_doubt,
         })
     }
 
@@ -138,7 +145,8 @@ impl Installer {
         let before = on_the_disk(&self.root, move |root| {
             Ok(Runtime::installed(&name, &this, root))
         });
-        let before = before.await?;
+        let hosts = &self.services.hosts;
+        let before = before.await?.filter(|before| before.comes_from(hosts));
         if let (Wanted::InUse, Some(runtime)) = (wanted, &before) {
             self.list(runtime.list()?, lists, step).await?;
             return Ok(Java {
@@ -245,6 +253,8 @@ struct Needed {
     java: Java,
     /// The descriptions and the lists of files that had to be fetched to know it.
     lists: Vec<PathBuf>,
+    /// Why a description in the store is perhaps not the one that Mojang has.
+    in_doubt: Option<Error>,
 }
 
 /// Whether something newer is not to be had from Mojang, or is of no use, so that what is there already

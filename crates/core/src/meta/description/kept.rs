@@ -38,8 +38,18 @@ pub struct Described {
     pub not_understood: Vec<String>,
     /// How many places more were not understood: of one file, 100 are named at most.
     pub more_not_understood: usize,
-    /// The versions whose files were not in the store, or not the right ones, and were fetched.
+    /// The versions whose files were not in the store, or not the right ones, and were put there.
     pub fetched: Vec<String>,
+    /// Why the store does not have a file as Mojang has it, or why nobody knows whether it does. The
+    /// description can be used all the same.
+    pub in_doubt: Option<Error>,
+}
+
+/// What became of the files in the store while a description was read.
+#[derive(Default)]
+struct Kept {
+    fetched: Vec<String>,
+    in_doubt: Option<Error>,
 }
 
 /// What `describe` works with.
@@ -58,7 +68,7 @@ pub(crate) async fn describe(id: &str, from: &Sources<'_>) -> Result<Described> 
     let mut layers: Vec<Description> = Vec::new();
     let mut not_understood = Vec::new();
     let mut more_not_understood = 0;
-    let mut fetched = Vec::new();
+    let mut store = Kept::default();
     let mut next = Some(id.to_owned());
     while let Some(layer) = next.take() {
         // Descriptions that inherit in a circle end here as well.
@@ -66,7 +76,7 @@ pub(crate) async fn describe(id: &str, from: &Sources<'_>) -> Result<Described> 
             let fault = format!("it inherits from {layer:?}, which is one layer too many");
             return Err(unreadable(id, fault));
         }
-        let (description, notes) = one(&layer, &mut list, &mut fetched, from).await?;
+        let (description, notes) = one(&layer, &mut list, &mut store, from).await?;
         more_not_understood += notes.more;
         let places = notes.places.into_iter();
         not_understood.extend(places.map(|place| format!("{layer}: {place}")));
@@ -93,16 +103,17 @@ pub(crate) async fn describe(id: &str, from: &Sources<'_>) -> Result<Described> 
         description,
         not_understood,
         more_not_understood,
-        fetched,
+        fetched: store.fetched,
+        in_doubt: store.in_doubt,
     })
 }
 
-/// One description as its file has it, and what of it was not understood. When its file has to be
-/// fetched, its ID is added to `fetched`.
+/// One description as its file has it, and what of it was not understood. What became of its file goes
+/// into `store`.
 async fn one(
     id: &str,
     list: &mut List,
-    fetched: &mut Vec<String>,
+    store: &mut Kept,
     from: &Sources<'_>,
 ) -> Result<(Description, Notes)> {
     if !safe::is_name(id) {
@@ -122,11 +133,12 @@ async fn one(
     // A file from the store that could not be checked, when Mojang could not be asked: it is used when
     // it reads as a whole, and the log says so. When it does not, the reason that is told is the one
     // why Mojang was not asked, and why the file was of no use goes to the log.
-    let unchecked = |kept: &[u8], not_asked: Error| match understood(kept) {
+    let mut unchecked = |kept: &[u8], not_asked: Error| match understood(kept) {
         Ok(whole) => {
             let line =
                 format!("the description of {id} is used as it is in the store: {not_asked}");
             from.out.log(LogLevel::Warning, line);
+            store.in_doubt.get_or_insert(not_asked);
             Ok(whole)
         }
         Err(fault) => {
@@ -144,8 +156,16 @@ async fn one(
                 return understood(kept);
             }
             match (fetch(id, &published.url, &sha1, &file, from).await, kept) {
-                (Ok(bytes), _) => {
-                    fetched.push(id.to_owned());
+                (Ok((bytes, saved)), _) => {
+                    // It was read, so the launcher can go on. The next time it is fetched again.
+                    match saved {
+                        Ok(()) => store.fetched.push(id.to_owned()),
+                        Err(error) => {
+                            let line = format!("the description of {id}: {error}");
+                            from.out.log(LogLevel::Warning, line);
+                            store.in_doubt.get_or_insert(error);
+                        }
+                    }
                     understood(&bytes)
                 }
                 // Mojang has published the version anew and cannot be reached. The file of before
@@ -192,14 +212,15 @@ async fn known(id: &str, kept: bool, list: &mut List, from: &Sources<'_>) -> Kno
     }
 }
 
-/// Fetches the description that Mojang's list names and puts it into the shared store.
+/// Fetches the description that Mojang's list names and puts it into the shared store. The second answer
+/// says whether it got there.
 async fn fetch(
     id: &str,
     url: &str,
     sha1: &str,
     file: &Path,
     from: &Sources<'_>,
-) -> Result<Vec<u8>> {
+) -> Result<(Vec<u8>, Result<()>)> {
     if !safe::comes_from(url, &from.services.hosts) {
         let fault = format!(
             "{:?} is not on a server that game files come from",
@@ -218,14 +239,7 @@ async fn fetch(
         store::allow_to_replace(file);
         store::replace(file, &written)
     });
-    // It was read, so the launcher can go on. The next time it is fetched again.
-    if let Err(error) = saved.await {
-        from.out.log(
-            LogLevel::Warning,
-            format!("the description of {id}: {error}"),
-        );
-    }
-    Ok(bytes)
+    Ok((bytes, saved.await))
 }
 
 /// The file as it is in the store. `None` when there is none, or one that is no description for its
@@ -587,6 +601,7 @@ mod tests {
         let described = trial.describe("1.20.1").await.unwrap();
 
         assert_eq!(described.description.id(), "1.20.1");
+        assert_eq!(described.in_doubt.unwrap().code, ErrorCode::Unavailable);
         let logged = trial.logged();
         assert_eq!(logged.len(), 1, "{logged:?}");
         assert!(
@@ -1239,6 +1254,8 @@ mod tests {
             logged[0].starts_with("the description of 1.20.1: Storage: "),
             "{logged:?}"
         );
+        assert_eq!(described.fetched, [""; 0]);
+        assert_eq!(described.in_doubt.unwrap().code, ErrorCode::Storage);
         // The next time it is fetched again.
         trial.describe("1.20.1").await.unwrap();
         assert_eq!(trial.asked_for("1.20.1"), 2);

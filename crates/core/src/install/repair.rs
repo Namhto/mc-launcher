@@ -249,12 +249,73 @@ mod tests {
         assert_eq!(error.code, ErrorCode::Storage);
         assert_eq!(
             error.message,
-            "MC Launcher could not replace a file, because another program uses it. If the game is \
-             running, close it, then try again. The other files that arrived are kept for the next try."
+            "MC Launcher could not replace a file. Another program uses it, or it is protected. If \
+             the game is running, close it, then try again. The other files that arrived are kept for the next try."
         );
         drop(open);
         assert_eq!(bench.verify().stage, "Downloaded again: libraries (1)");
         assert_eq!(fs::read(library).unwrap(), ASM);
+    }
+
+    /// As above, for the file that says what the version is made of. The game would start with what was
+    /// read, but the file is still damaged.
+    #[cfg(windows)]
+    #[test]
+    fn a_damaged_description_that_is_in_use_is_no_repair() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let bench = Bench::installed();
+        let description = bench.in_the_store("versions/1.18.2/1.18.2.json");
+        let library = bench.in_the_store("libraries").join(ASM_PATH);
+        fs::write(&description, b"damaged").unwrap();
+        fs::write(&library, b"A library").unwrap();
+        let open = fs::File::options()
+            .read(true)
+            .share_mode(1)
+            .open(&description);
+
+        let failed = bench.verify();
+
+        let error = failure(&failed);
+        assert_eq!(error.code, ErrorCode::Storage);
+        assert_eq!(
+            error.message,
+            "MC Launcher could not save the file 1.18.2.json. Check that the disk is not full and that no \
+             other program uses the file. The other files that arrived are kept for the next try."
+        );
+        // Everything else was put right, and the log says so.
+        assert_eq!(fs::read(library).unwrap(), ASM);
+        let log = bench.log();
+        let line = log.iter().find(|line| line.contains("fetched again"));
+        assert!(
+            line.is_some_and(|line| !line.contains("1.18.2.json")),
+            "{log:?}"
+        );
+        drop(open);
+        assert_eq!(bench.verify().stage, "Downloaded again: game files (1)");
+    }
+
+    #[test]
+    fn a_file_that_nobody_could_check_is_not_called_right() {
+        let bench = Bench::installed();
+        let description = bench.in_the_store("versions/1.18.2/1.18.2.json");
+        // It still reads as a whole, and is no longer Mojang's.
+        let mut changed = fs::read(&description).unwrap();
+        changed.push(b' ');
+        fs::write(&description, &changed).unwrap();
+        let away = || Answer::status(503);
+        bench.server.serve("/v/1.18.2.json", [away(), away()]);
+
+        let failed = bench.verify();
+
+        let error = failure(&failed);
+        assert_eq!(error.code, ErrorCode::Network);
+        assert!(
+            error.message.ends_with(" Nothing new was downloaded."),
+            "{}",
+            error.message
+        );
+        assert_eq!(fs::read(description).unwrap(), changed);
     }
 
     fn files(paths: &[&str]) -> Vec<PathBuf> {

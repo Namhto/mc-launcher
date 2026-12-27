@@ -15,7 +15,7 @@ use serde::Deserialize;
 
 use super::{Files, damaged, fits, not_unpacked};
 use crate::error::{Error, Result};
-use crate::meta::description::{comes_from, cut, is_path, sha1};
+use crate::meta::description::{comes_from, cut, is_part, is_path, sha1};
 pub(super) use crate::meta::java::platforms;
 use crate::meta::java::{self, GENERATIONS, Published, shown};
 use crate::meta::{Computer, JavaRuntime, Remote, Serves};
@@ -49,10 +49,17 @@ impl Runtime {
     pub fn installed(component: &str, computer: &Computer, root: &Path) -> Option<Self> {
         platforms(computer).iter().find_map(|platform| {
             let folder = folder_of(root, component, platform);
-            // One that cannot be read is written anew by the next install.
+            // One that cannot be read is written anew by the next install. So is one that somebody
+            // changed: the version is the name of a folder, and never a way out of the store.
             let build: Published = store::read(&folder.join(INSTALLED)).ok()??;
-            Some(Self { build, folder })
+            let is_this = build.component == component && build.platform == *platform;
+            (is_this && is_part(&build.version)).then_some(Self { build, folder })
         })
+    }
+
+    /// Whether the list of its files is on a server that game files come from.
+    pub fn comes_from(&self, hosts: &[String]) -> bool {
+        comes_from(&self.build.url, hosts)
     }
 
     pub fn version(&self) -> &str {
@@ -487,6 +494,34 @@ mod tests {
 
         assert!(is_whole(&bench, EPSILON, OLD));
         assert_eq!(java_of(&bench, EPSILON).unwrap(), program);
+    }
+
+    #[test]
+    fn a_changed_record_of_the_java_leads_nowhere() {
+        let elsewhere = "http://localhost/list.json";
+        for (member, value) in [
+            ("version", "../../../../../escaped"),
+            ("platform", "another"),
+            ("url", elsewhere),
+        ] {
+            let bench = with_java_25(OLD);
+            bench.install("26.4.1");
+            let record = bench.java_home(EPSILON, INSTALLED);
+            let whole = fs::read(&record).unwrap();
+            let mut changed: serde_json::Value = serde_json::from_slice(&whole).unwrap();
+            changed[member] = value.into();
+            fs::write(&record, changed.to_string()).unwrap();
+            // The list is not there, so it has to come from somewhere.
+            fs::remove_file(bench.java_home(EPSILON, &format!("{OLD}.json"))).unwrap();
+
+            let id = bench.core.verify_files("26.4.1", "Newest").unwrap();
+
+            assert_eq!(bench.ended(id).state, TaskState::Finished, "{member}");
+            assert!(is_whole(&bench, EPSILON, OLD), "{member}");
+            assert_eq!(fs::read(&record).unwrap(), whole, "{member}");
+            assert!(!bench.folder.path().join("escaped.json").exists());
+            assert!(!bench.folder.path().join("escaped").exists());
+        }
     }
 
     #[test]

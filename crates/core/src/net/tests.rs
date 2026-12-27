@@ -1724,6 +1724,10 @@ async fn a_target_that_cannot_be_written_is_a_problem_of_the_disk_and_the_file_s
     let error = bench.download(&file).await.unwrap_err();
 
     assert_eq!(error.code, ErrorCode::Storage);
+    assert_eq!(
+        error.message,
+        "MC Launcher could not save a file it downloaded. Check that the disk is not full."
+    );
     assert_eq!(fs::read(bench.partial(&file)).unwrap(), content);
 }
 
