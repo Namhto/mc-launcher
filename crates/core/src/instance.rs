@@ -293,6 +293,19 @@ pub(crate) fn folder_of(root: &Path, id: &str) -> Result<PathBuf> {
     }
 }
 
+/// The folder that the game of an instance runs in, which is made anew when somebody has taken it away.
+/// Only this folder: an instance that was deleted meanwhile does not come back.
+pub(crate) fn game_of(root: &Path, id: &str) -> Result<PathBuf> {
+    let folder = folder_of(root, id)?.join(GAME);
+    match fs::create_dir(&folder) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Err(gone(id)),
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
+            Err(store::not_saved(&folder, error))
+        }
+        _ => Ok(folder),
+    }
+}
+
 fn gone(id: &str) -> Error {
     let detail = format!("no instance {id:?}");
     Error::new(ErrorCode::InvalidInput, say("instance.gone"), detail)
@@ -505,6 +518,22 @@ mod tests {
 
     fn free_id(folder: &Path, name: &str) -> String {
         super::free_id(folder.parent().unwrap(), name)
+    }
+
+    #[test]
+    fn the_folder_of_the_game_is_made_anew_but_not_the_instance() {
+        let temp = tempfile::tempdir().unwrap();
+        let first = temp.path().join(FOLDER).join("first");
+
+        assert_eq!(game_of(temp.path(), "first").unwrap_err(), gone("first"));
+        assert!(!first.exists());
+
+        fs::create_dir_all(&first).unwrap();
+        for _ in 0..2 {
+            let game = game_of(temp.path(), "first").unwrap();
+            assert_eq!(game, first.join(GAME));
+            assert!(game.is_dir());
+        }
     }
 
     /// Makes an instance with a folder of the launcher's choice.

@@ -132,10 +132,22 @@ One Cargo workspace at the repository root, and one npm project beside it.
 `crates/core/src/instance.rs`, and `crates/core/src/instance/copy.rs` for the copy (stories E5-1 to E5-5). The format of the files is in `data-model.md`, the steps in `flows.md`.
 
 - **The folder is the instance.** The core keeps no list of them: `Core::instances` reads `instances/` each time, so a folder that a player has added, renamed or taken away by hand is right at the next look. One whose `instance.json` cannot be used is listed with the name of its folder and the reason.
-- **Its ID** is the name of its folder, made from the name of the instance. icu_normalizer takes the accents off the letters for that; the build has it anyway, through the addresses of the network.
+- **Its ID** is the name of its folder, made from the name of the instance, or the one that the player typed for it. icu_normalizer takes the accents off the letters for that; the build has it anyway, through the addresses of the network.
 - **Commands** for the UI: `instances`, `create_instance`, `instance_folder`, `change_instance`, `duplicate_instance`, `delete_instance`, `verify_instance` and `play`. A change is one setting at a time, like one of the launcher. A copy is a task and can be cancelled: it is made in `cache/copies` and becomes an instance only when it is whole. Delete is a command, because the recycle bin of the system cannot be stopped half way.
 - **Play** (`Core::play`) fetches the game when it is not there. The start of the game comes with E6-3.
 - **The screens** (`src/instances/`) look at the folders again when the player comes back to the window and when a task has ended.
+
+### The launch command
+
+`crates/core/src/launch.rs` makes the command that starts a game (story E6-1): the program of its Java, the options, and the folder it runs in, which is always the `.minecraft` of the instance. `Core::launch_command` gathers what it needs for an installed instance. Starting it comes with E6-3.
+
+- **The order.** First the options that can be changed, then those of Java from the description with the class path (the libraries in their order, the game itself last), the option for the log, the main class, and the options of the game. Java takes the last of two options that say the same, so one of the first group does not replace one of the launcher. The order alone is no protection, because a word without a hyphen is the class to start and `@file` brings more options, so E6-6 looks at what a player writes. Until E6-6 the first group is what Mojang suggests for the version, which only versions from 26.1 on have.
+- **What stands in `${...}`** is filled in once: a value is never searched for another name. A name that is not known stays as it is, as in Mojang's launcher, and is in the log, so a new version of the game still starts. The account counts as one of Microsoft (`msa`). `clientid` and `auth_xuid` stay empty, which the game takes as none: they only name the player in what the game reports to Mojang about its use.
+- **The token** is in the options that Java gets and nowhere else. Each option is kept twice, as Java gets it (a `Secret`) and with `[secret]` in place of the token, and only the second can be printed. Without a session that is good the game gets `0`, with which single-player works and a server refuses. 1.8.9 writes the token into its own log, and other old versions may, so whoever shows the log takes it out (E6-4).
+- **The window** is the one of the instance, or else the one of the launcher: a size, for which the description has its own options, or `--fullscreen`.
+- **On Windows** the game is started with `javaw.exe`, which opens no window for its output.
+- **Known to work.** The files in `crates/core/tests/fixtures/launch` have the whole command for 26.4.1, 1.20.1 and 1.8.9, and a test compares them. These versions were started with their commands as a demo and reached their title screen (27 Dec 2026).
+- **A limit.** No Java on Windows starts from a folder with letters that the language of Windows does not have, such as Chinese letters in a user name on an English Windows. The short names of Windows (`UKASZ~1`) do not help: tried with Java 8, 17 and 25 on 27 Dec 2026. The checks before a launch have to say so (E6-2).
 
 ### Texts
 

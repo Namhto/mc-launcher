@@ -14,6 +14,7 @@ pub mod event;
 mod filter;
 mod install;
 pub mod instance;
+mod launch;
 mod log;
 pub mod meta;
 pub mod net;
@@ -526,7 +527,7 @@ impl Core {
 
     /// The player and the token for a game that is about to start, with a session that lasts for an
     /// evening where that is possible.
-    #[allow(dead_code, reason = "stories E6-1 and E6-2 use it")]
+    #[allow(dead_code, reason = "story E6-2 uses it")]
     pub(crate) async fn sign_in_for_a_game(&self) -> Result<auth::ForAGame> {
         self.auth.for_a_game(self.net()?).await
     }
@@ -636,6 +637,53 @@ impl Core {
             install::lay_out(&resolved, root, &game_folder)
         })
         .await
+    }
+
+    /// The command that starts the game of an instance for a player. The game has to be installed. What a
+    /// launch needs beside the shared store is made for it: the native code, and the assets by their names.
+    /// It runs inside a tokio runtime.
+    #[allow(dead_code, reason = "stories E6-2 and E6-3 use it")]
+    pub(crate) async fn launch_command(
+        &self,
+        id: &str,
+        player: &auth::ForAGame,
+    ) -> Result<launch::Command> {
+        let root = self.data.root();
+        let instance = instance::one(root, id)?;
+        let window = instance.window;
+        let window = window.unwrap_or_else(|| self.settings().settings.game_window);
+        let described = self.describe_version(&instance.game.version).await?;
+        let features = launch::features(window);
+        let resolved = described.description.resolve(&Computer::this(), features)?;
+
+        let java = self.java_of(&resolved).await?;
+        let game = instance::game_of(root, id)?;
+        let game_assets = self.lay_out_assets(&resolved, &game).await?;
+        let natives = self.unpack_natives(&resolved, id).await?;
+        let store = install::in_the_store(&resolved, root);
+        let spelled = |path: &Path| path.components().collect();
+        let places = launch::Places {
+            java: spelled(&launch::without_a_window(&java)),
+            client: spelled(&store.client),
+            libraries: spelled(&store.libraries),
+            assets: spelled(&store.assets),
+            game_assets: spelled(&game_assets),
+            logging: store.logging.map(|file| spelled(&file)),
+            natives: spelled(&natives),
+            game: spelled(&game),
+        };
+        // What Mojang suggests for the memory and the garbage collector. The player gets to change it with
+        // story E6-6.
+        let java_options = &resolved.default_user_jvm;
+        let command = launch::command(&resolved, &places, player, window, java_options);
+        for name in &command.not_filled {
+            let line = format!(
+                "the options of {} have ${{{name}}}, which is not known",
+                resolved.id
+            );
+            self.log(LogLevel::Warning, line);
+        }
+        Ok(command)
     }
 
     /// Prepares the result of a command for whoever called it. The answer leaves out the detail of an

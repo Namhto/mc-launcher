@@ -46,7 +46,6 @@
   "download.wrong-content.unnamed": "A file from the download server is not the one MC Launcher expected, so it was not kept. Try again later.",
   "download.not-saved": "MC Launcher could not save a file it downloaded. Check that the disk is not full.",
   "download.not-replaced": "MC Launcher could not replace a file. Another program uses it, or it is protected. If the game is running, close it, then try again.",
-  "cancelled": "This was cancelled.",
   "network.no-answer": "MC Launcher got no answer from {service}. Check your internet connection and try again.",
   "network.no-answer.unnamed": "MC Launcher got no answer from the server. Check your internet connection and try again.",
   "network.unusable": "MC Launcher cannot use the network. Close MC Launcher and start it again.",
@@ -119,6 +118,7 @@
   "sign-in.page.refused": "Go back to MC Launcher. It says what you can do. You can close this tab.",
   "browser.not-opened": "MC Launcher could not open your browser. Check which browser is the default one in the settings of Windows, then try again.",
 
+  "cancelled": "This was cancelled.",
   "task.no-runtime": "MC Launcher could not start the work. Close MC Launcher and start it again.",
   "task.broken": "Something went wrong inside MC Launcher. Try again.",
   "report.empty": "There is nothing to report."
