@@ -523,6 +523,33 @@ fn play_fetches_the_game_of_an_instance_once_and_first() {
 }
 
 #[test]
+fn the_files_of_an_instance_are_checked_as_its_task() {
+    let bench = Bench::with_a_version();
+    let game = Game {
+        version: "1.18.2".to_owned(),
+        kind: Kind::Release,
+    };
+    let wanted = NewInstance {
+        name: "First".to_owned(),
+        game,
+        folder: None,
+    };
+    bench.core.create_instance(wanted).unwrap();
+    let download = bench.core.tasks().list()[0].id;
+    assert_eq!(bench.ended(download).state, TaskState::Finished);
+    fs::remove_file(bench.in_the_store("versions/1.18.2/1.18.2.jar")).unwrap();
+
+    let id = bench.core.verify_instance("first").unwrap();
+
+    let done = bench.ended(id);
+    assert_eq!(done.title, "First: checking the game files");
+    assert_eq!(done.stage, "Downloaded again: game files (1)");
+    assert_eq!(done.instance.as_deref(), Some("first"));
+    let gone = bench.core.verify_instance("second").unwrap_err();
+    assert_eq!(gone.code, ErrorCode::InvalidInput);
+}
+
+#[test]
 fn nobody_plays_without_a_sign_in() {
     let bench = Bench::with_a_version();
 
@@ -536,20 +563,20 @@ fn nobody_plays_without_a_sign_in() {
 #[test]
 fn the_version_of_an_instance_never_leads_out_of_the_store() {
     let folder = tempfile::tempdir().unwrap();
-    let root = folder.path().join("data");
+    let within = fs::canonicalize(folder.path()).unwrap();
+    // Deep enough that no way up leaves the folder of the test.
+    let root = folder.path().join("a/b/c/data");
     let elsewhere = folder.path().join("elsewhere");
-    for id in [
-        "../..",
-        "../../../elsewhere",
-        "",
-        elsewhere.to_str().unwrap(),
-    ] {
+    for id in ["../..", "", elsewhere.to_str().unwrap()] {
         // There is a mark where this ID would lead.
         let mark = mark_of(&root, id);
         fs::create_dir_all(root.join("shared/versions")).unwrap();
         fs::create_dir_all(mark.parent().unwrap()).unwrap();
         fs::write(&mark, "{}").unwrap();
-        assert!(mark.is_file(), "{id}");
+        assert!(
+            fs::canonicalize(&mark).unwrap().starts_with(&within),
+            "{id}"
+        );
 
         assert!(!is_whole(&root, id), "{id}");
     }

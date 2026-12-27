@@ -101,7 +101,20 @@
   "instances.manage-which": "Manage {name}",
 
   "instance.gone": "This instance is not there any more.",
-  "instance.later": "The mods, worlds and settings of an instance come here with a later version of MC Launcher.",
+  "instance.parts": "Parts of this instance",
+  "instance.settings": "Settings",
+  "instance.window": "Game window",
+  "instance.window.size": "Size",
+  "instance.window.usual": "As usual, {size}",
+  "instance.this": "This instance",
+  "instance.name": "Name",
+  "instance.version": "Game version",
+  "instance.more": "A check of the game files. Most players never need it.",
+  "instance.check": "Check game files",
+  "instance.check.line": "Finds and repairs missing or damaged files",
+
+  "game-window.full-screen": "Full screen",
+  "game-window.size": "{width} x {height}",
 
   "new-instance.title": "New instance",
   "new-instance.line": "Everything is filled in already. Change what you like, then create it.",

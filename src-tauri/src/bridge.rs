@@ -7,7 +7,7 @@
 use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
-use mc_launcher_core::instance::{Instance, Instances, NewInstance};
+use mc_launcher_core::instance::{Instance, InstanceChange, Instances, NewInstance};
 use mc_launcher_core::meta::{GameVersions, JavaRuntime};
 use mc_launcher_core::settings::{CurrentSettings, SettingChange};
 use mc_launcher_core::store::DataFolder;
@@ -145,6 +145,22 @@ fn play(core: State<'_, Core>, instance: String) -> Result<()> {
     core.answer("play", core.play(&instance))
 }
 
+/// Changes one setting of an instance.
+#[tauri::command(async)]
+fn change_instance(
+    core: State<'_, Core>,
+    instance: String,
+    change: InstanceChange,
+) -> Result<Instance> {
+    core.answer("change_instance", core.change_instance(&instance, change))
+}
+
+/// Checks the game files of an instance, as a task whose number is the answer.
+#[tauri::command(async)]
+fn verify_instance(core: State<'_, Core>, instance: String) -> Result<u32> {
+    core.answer("verify_instance", core.verify_instance(&instance))
+}
+
 /// Every Java that a version of the game can need, and which of them are installed.
 #[tauri::command(async)]
 fn java_runtimes(core: State<'_, Core>) -> Vec<JavaRuntime> {
@@ -201,6 +217,8 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             instances,
             create_instance,
             play,
+            change_instance,
+            verify_instance,
             instance_folder,
             tasks,
             cancel_task,
@@ -354,8 +372,11 @@ mod tests {
     #[test]
     fn the_ui_reads_and_changes_the_settings() {
         let (window, _events, folder) = window();
-        let settings =
-            |value: &str| Ok(json!({ "settings": { "whenGameStarts": value }, "problem": null }));
+        let settings = |value: &str| {
+            let window = json!({ "size": { "width": 1280, "height": 720 } });
+            let settings = json!({ "whenGameStarts": value, "gameWindow": window });
+            Ok(json!({ "settings": settings, "problem": null }))
+        };
         assert_eq!(call(&window, "settings", json!({})), settings("keepOpen"));
 
         let change = |value: &str| {
@@ -475,8 +496,14 @@ mod tests {
             instances,
             json!({ "all": [{ "id": "survival", "name": "Survival",
                 "game": { "version": "26.4.1", "type": "release" }, "loader": null, "worlds": 0,
-                "mods": 0, "lastPlayed": null, "installed": false }], "unusable": [] })
+                "mods": 0, "lastPlayed": null, "window": null, "installed": false }], "unusable": [] })
         );
+        let change =
+            json!({ "instance": "survival", "change": { "type": "window", "data": "fullScreen" } });
+        let changed = call(&window, "change_instance", change).unwrap();
+        assert_eq!(changed["window"], "fullScreen");
+        let gone = call(&window, "verify_instance", json!({ "instance": "pvp" })).unwrap_err();
+        assert_eq!(gone["code"], "invalidInput");
         let refused = call(&window, "play", json!({ "instance": "survival" })).unwrap_err();
         assert_eq!(refused["code"], "signIn");
     }

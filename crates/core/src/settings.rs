@@ -20,6 +20,26 @@ pub(crate) const FILE: &str = "launcher.json";
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub when_game_starts: WhenGameStarts,
+    /// The window of a game whose instance sets none of its own. The Settings screen changes it from
+    /// E19-1 on.
+    pub game_window: GameWindow,
+}
+
+/// How large the window of the game is when it starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum GameWindow {
+    FullScreen,
+    Size { width: u16, height: u16 },
+}
+
+impl Default for GameWindow {
+    fn default() -> Self {
+        Self::Size {
+            width: 1280,
+            height: 720,
+        }
+    }
 }
 
 impl Document for Settings {
@@ -137,7 +157,8 @@ mod tests {
 
         assert_eq!(
             fs::read_to_string(&file.path).unwrap(),
-            "{\n  \"schema\": 1,\n  \"whenGameStarts\": \"close\"\n}\n"
+            "{\n  \"schema\": 1,\n  \"whenGameStarts\": \"close\",\n  \"gameWindow\": {\n    \"size\": {\n      \
+             \"width\": 1280,\n      \"height\": 720\n    }\n  }\n}\n"
         );
         let after = SettingsFile::at(file.path.clone()).current();
         assert_eq!(after.settings.when_game_starts, WhenGameStarts::Close);

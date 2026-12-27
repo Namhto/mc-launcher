@@ -5,6 +5,7 @@ import { Icon } from "../parts/Icon";
 import { say } from "../text/say";
 import { clock, progress } from "./format";
 import "./tasks.css";
+import { lineOf } from "./lineOf";
 import { useTasks } from "./useTasks";
 
 type Kind = Task["state"]["type"];
@@ -74,25 +75,25 @@ function Bar({ name, percent }: { name: string; percent: number | null }) {
   );
 }
 
-/** What stands at the right of the title, and the line below it. */
-function wordsOf(task: Task): { aside: string; line: string } {
+/** What stands at the right of the title. */
+function asideOf(task: Task): string {
   const ended = task.ended == null ? "" : clock(task.ended);
   switch (task.state.type) {
     case "running":
-      return { aside: progress(task), line: task.stage || say("task.starting") };
+      return progress(task);
     case "cancelling":
-      return { aside: "", line: say("task.cancelling") };
+      return "";
     case "failed":
-      return { aside: say("task.stopped-at", { time: ended }), line: task.state.error.message };
+      return say("task.stopped-at", { time: ended });
     case "finished":
-      return { aside: ended, line: task.stage };
     case "cancelled":
-      return { aside: ended, line: say("task.cancelled") };
+      return ended;
   }
 }
 
 function Row({ task }: { task: Task }) {
-  const { aside, line } = wordsOf(task);
+  const aside = asideOf(task);
+  const line = lineOf(task);
   /** Why the last press on Retry began nothing. The task stays as it is then. */
   const [refused, setRefused] = useState("");
   const retry = async () => {

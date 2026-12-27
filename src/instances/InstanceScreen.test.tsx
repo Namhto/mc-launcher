@@ -1,26 +1,210 @@
+import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { beforeEach, expect, test } from "vitest";
+import type { CoreError, Instance, InstanceChange, SignIn, Task } from "../core/bindings";
 import { InstanceScreen } from "./InstanceScreen";
 
-beforeEach(() =>
-  mockIPC(() => ({
-    all: [{ id: "survival", name: "Long-term survival", game: { version: "26.4.1", type: "release" }, loader: null }],
-    unusable: [],
-  })),
-);
+const signedIn: SignIn = { type: "signedIn", player: { name: "PixelMarten", face: null }, problem: null };
+const signedOut: SignIn = { type: "signedOut", problem: null, failed: null };
+const refusal: CoreError = { code: "invalidInput", message: "Give the instance a name." };
 
-test("the screen of an instance has its name", async () => {
-  render(<InstanceScreen id="survival" heading={createRef()} />);
+/** What the core has on the disk, and what it was asked for. */
+let saved: Instance[];
+let asked: unknown[];
+/** Refuses a change with this name. */
+const REFUSED = "";
 
-  await screen.findByRole("heading", { name: "Long-term survival" });
-  expect(screen.getByRole("link", { name: "Instances" }).getAttribute("href")).toBe("#/instances");
-  expect(screen.getByRole("alert").textContent).toBe("");
+function fail(answer: unknown): never {
+  throw answer;
+}
+
+beforeEach(() => {
+  saved = [
+    {
+      id: "survival",
+      name: "Survival",
+      game: { version: "26.4.1", type: "release" },
+      loader: null,
+      worlds: 0,
+      mods: 0,
+      lastPlayed: null,
+      window: null,
+      installed: true,
+    },
+  ];
+  asked = [];
+  mockIPC(async (command, args) => {
+    if (command === "tasks") return [];
+    if (command === "settings") {
+      return { settings: { whenGameStarts: "keepOpen", gameWindow: { size: { width: 1280, height: 720 } } }, problem: null };
+    }
+    if (command === "instances") return { all: saved, unusable: [{ id: "broken", problem: { ...refusal, message: "Damaged." } }] };
+    asked.push([command, args]);
+    if (command === "verify_instance") return 7;
+    if (command === "play") fail(refusal);
+    if (command !== "change_instance") return null;
+    const { change } = args as { change: InstanceChange };
+    // The first change takes longer than those after it.
+    if (asked.length === 1) await new Promise((done) => setTimeout(done, 20));
+    if (change.data === REFUSED) fail(refusal);
+    saved = saved.map((instance) => ({ ...instance, [change.type]: change.data }));
+    return saved[0];
+  }, { shouldMockEvents: true });
 });
 
-test("an instance that was deleted meanwhile is not there", async () => {
-  render(<InstanceScreen id="pvp" heading={createRef()} />);
+const open = async (id = "survival", signIn: SignIn | undefined = signedIn) => {
+  render(<InstanceScreen id={id} signIn={signIn} heading={createRef()} />);
+  // The events are heard once the tasks were asked for.
+  await act(() => new Promise((done) => setTimeout(done, 5)));
+};
+const title = () => screen.getByRole("heading", { level: 1 }).textContent;
+const problem = () => screen.getByRole("alert").textContent;
+const name = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Name" });
+const size = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Size" });
+const type = (value: string) => {
+  fireEvent.change(name(), { target: { value } });
+  fireEvent.blur(name());
+};
 
-  await screen.findByText("This instance is not there any more.");
+test("the screen of an instance says what it is and begins with its settings", async () => {
+  await open();
+
+  expect(title()).toBe("Survival");
+  expect(screen.getByRole("link", { name: "Instances" }).getAttribute("href")).toBe("#/instances");
+  expect(screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
+  expect(document.querySelector(".screen-head .instance-tags")!.textContent).toBe("26.4.1 Vanilla");
+  expect(screen.getAllByRole("heading", { level: 2 }).map((title) => title.textContent)).toEqual([
+    "Game window",
+    "This instance",
+  ]);
+  expect(document.querySelector("details")!.open).toBe(false);
+  expect(problem()).toBe("");
+});
+
+test("an instance that is gone or damaged says so, and has no settings", async () => {
+  await open("pvp");
+  expect(problem()).toBe("This instance is not there any more.");
+  expect(screen.queryByRole("textbox")).toBeNull();
+
+  await open("broken");
+  expect(screen.getAllByRole("alert")[1]!.textContent).toBe("Damaged.");
+});
+
+test("a new name is seen at once and saved when the player leaves the field or presses Enter", async () => {
+  await open();
+
+  type(" Winter ");
+  expect(title()).toBe("Winter");
+  fireEvent.change(name(), { target: { value: "Spring" } });
+  expect(title()).toBe("Winter");
+  fireEvent.keyDown(name(), { key: "Enter" });
+  expect(title()).toBe("Spring");
+
+  await waitFor(() => expect(saved[0]!.name).toBe("Spring"));
+  expect(asked).toEqual(
+    ["Winter", "Spring"].map((data) => ["change_instance", { instance: "survival", change: { type: "name", data } }]),
+  );
+  // The same name is no change.
+  type("Spring");
+  expect(asked).toHaveLength(2);
+});
+
+test("a name that is refused goes back, and what was changed after it is saved", async () => {
+  await open();
+
+  type("");
+  fireEvent.change(size(), { target: { value: '"fullScreen"' } });
+
+  await waitFor(() => expect(problem()).toBe("Give the instance a name."));
+  expect(name().value).toBe("Survival");
+  expect(size().selectedOptions[0]!.text).toBe("Full screen");
+  expect(saved[0]!.window).toBe("fullScreen");
+
+  // The next change that is saved ends the news.
+  type("Winter");
+  await waitFor(() => expect(problem()).toBe(""));
+});
+
+test("the size of the game window is the usual one until the player chooses another", async () => {
+  await open();
+
+  expect(size().selectedOptions[0]!.text).toBe("As usual, 1280 x 720");
+  expect([...size().options].map((option) => option.text)).toEqual([
+    "As usual, 1280 x 720",
+    "1280 x 720",
+    "1920 x 1080",
+    "Full screen",
+  ]);
+  fireEvent.change(size(), { target: { value: size().options[2]!.value } });
+  await waitFor(() => expect(saved[0]!.window).toEqual({ size: { width: 1920, height: 1080 } }));
+  fireEvent.change(size(), { target: { value: size().options[0]!.value } });
+  await waitFor(() => expect(saved[0]!.window).toBeNull());
+});
+
+test("a size that the player wrote into the file is shown as it is", async () => {
+  saved[0]!.window = { size: { width: 1600, height: 900 } };
+  await open();
+
+  expect(size().selectedOptions[0]!.text).toBe("1600 x 900");
+});
+
+test("the check of the game files says what it is doing and what came of it", async () => {
+  await open();
+  const task: Task = {
+    id: 7,
+    title: "Survival: checking the game files",
+    instance: "survival",
+    state: { type: "running" },
+    stage: "Checking the files that are there",
+    percent: null,
+    doneBytes: null,
+    totalBytes: null,
+    ended: null,
+    ending: null,
+  };
+  const send = (task: Task) => act(() => emit("core-event", { type: "task", data: task }));
+  const news = () => screen.getByRole("status", { hidden: true });
+  expect(news().textContent).toBe("");
+
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: /^Check game files/, hidden: true }));
+    await Promise.resolve();
+  });
+  await send(task);
+  expect(news().textContent).toBe("Checking the files that are there");
+  // Another task is not the one.
+  await send({ ...task, id: 8, stage: "Something else" });
+  await send({ ...task, state: { type: "finished" }, stage: "Every file is as it should be", ended: 1, ending: 1 });
+  expect(news().textContent).toBe("Every file is as it should be");
+  await send({ ...task, state: { type: "failed", error: { code: "network", message: "No answer." } } });
+  expect(news().textContent).toBe("No answer.");
+  expect(news().className).toContain("failed");
+  expect(asked).toEqual([["verify_instance", { instance: "survival" }]]);
+});
+
+test("Play is there as on the card, with the reason when nobody is signed in", async () => {
+  await open("survival", signedOut);
+  const play = () => screen.getByRole("button", { name: "Play Survival" });
+  expect(play().getAttribute("aria-disabled")).toBe("true");
+  expect(document.getElementById(play().getAttribute("aria-describedby")!)!.textContent).toBe(
+    "Sign in with your Microsoft account to play.",
+  );
+});
+
+test("a refusal of Play is at the top", async () => {
+  await open();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Play Survival" }));
+    await Promise.resolve();
+  });
+  expect(problem()).toBe("Give the instance a name.");
+});
+
+test("what was changed by hand is there when the player comes back", async () => {
+  await open();
+  saved = [{ ...saved[0]!, name: "Renamed by hand" }];
+  fireEvent.focus(window);
+  await waitFor(() => expect(title()).toBe("Renamed by hand"));
 });

@@ -81,11 +81,13 @@ The settings of the launcher as a whole (`crates/core/src/settings.rs`).
 ```
 {
   "schema": 1,
-  "whenGameStarts": "keepOpen"
+  "whenGameStarts": "keepOpen",
+  "gameWindow": { "size": { "width": 1280, "height": 720 } }
 }
 ```
 
 - `whenGameStarts` is `keepOpen`, `minimise` or `close`. The game start of story E6-3 follows it.
+- `gameWindow` is the window of every game whose instance sets none of its own: `fullScreen`, or a `size`. The Settings screen gets a control for it with E19-1.
 - A setting that the file does not have has its usual value, so a story that adds one does not change the schema. The price is accepted: when a player goes back to an older launcher and changes a setting there, the settings that launcher does not know are lost, and a value it does not know makes the file a damaged one for it.
 - The file appears with the first change. It is read whenever the settings are asked for.
 - When it is damaged, cannot be read or comes from a newer launcher, the usual settings hold and the Settings screen says why. A change then puts a damaged file aside and begins a new one. In the other two cases the change is refused, because the file may be in order.
@@ -119,7 +121,9 @@ A folder below `instances/` with this file in it is an instance (`crates/core/sr
 - **The ID** of a new instance is made from its name: the letters and digits in small and without accents (`ß` is `ss`, `ø` is `o`), with hyphens between the words, 40 signs at most before a number that follows. A name without any becomes `instance`. When something has that name already, or Windows keeps it for a device, a number follows: `survival-2`. The player can type another ID on New instance, which has to be made of the same signs and to be free. A new name for the instance changes `name` alone, and the folder keeps its ID.
 - **The file is written last**, after the folder and its `.minecraft`, so whatever has one is whole.
 - **What the launcher does not know is left alone**: files and folders beside the instances and inside them, and a folder without this file. An instance whose file is damaged or from a newer launcher is on the screen with the name of its folder and the reason, and nobody touches it.
-- `name` has 60 letters at most. So far the launcher writes `name` and `game` (E5-1) and reads `loader` and `lastPlayed` as well (E5-3); the rest below comes with the stories that use it.
+- `name` has 60 letters at most. So far the launcher writes `name` and `game` (E5-1) and reads `loader` and `lastPlayed` as well (E5-3), and the player sets `name` and `window` (E5-4); the rest below comes with the stories that use it.
+- `window` is as `gameWindow` in `launcher.json`. Without it the game has the window that is set there.
+- **A change writes one value** and leaves every other as it is, also those that this launcher does not know.
 - `lastPlayed` is when the game was started last, in seconds since 1970. E6-3 writes it.
 - **Counted at each look**, and in no file: the worlds are the folders of `saves/` with a `level.dat` in them, and the mods are the files of `mods/` that end in `.jar` or, switched off, in `.jar.disabled`.
 
@@ -129,6 +133,7 @@ A folder below `instances/` with this file in it is an instance (`crates/core/sr
   "name": "Fabric Performance",
   "game": { "version": "26.4.1", "type": "release" },
   "lastPlayed": 1798293600,
+  "window": "fullScreen",
   "loader": { "kind": "fabric", "version": "0.20.1" },
   "java": {
     "mode": "managed",

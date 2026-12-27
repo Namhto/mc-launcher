@@ -28,7 +28,8 @@ test("G1-18 What the player does to the folders of the instances is what the lau
   await comeBack();
   await expect.poll(names).toEqual(["PvP", "Survival", "Survival"]);
   expect(await page.getByRole("listitem").first().innerText()).toMatch(/^PvP\s+1\.8\.9\s+Vanilla\s+Not installed yet/);
-  expect(await filledActions(page)).toEqual(["Play"]);
+  // Nobody is signed in.
+  expect(await filledActions(page)).toEqual(["Sign in"]);
   expect(await page.locator("body").innerText()).not.toMatch(TECHNICAL);
 
   // Deleted, renamed and damaged by hand.

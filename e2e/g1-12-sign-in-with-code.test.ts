@@ -35,9 +35,9 @@ test.skipIf(!inject("testBuild"))("G1-12 The sign-in goes on with a code on anot
   await useCode.press("Enter");
   await page.getByText("FIRST234").waitFor();
   await page.getByText("www.microsoft.com/link", { exact: true }).waitFor();
-  // Nobody waits for the browser any more.
+  // Nobody waits for the browser any more, and a sign-in is under way already.
   await expect(fetch(new URL(opened.trim()).searchParams.get("redirect_uri")!)).rejects.toThrow();
-  expect(await filledActions(page)).toEqual(["Sign in with Microsoft"]);
+  expect(await filledActions(page)).toEqual([]);
   expect(await page.locator("body").innerText()).not.toMatch(TECHNICAL);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
 

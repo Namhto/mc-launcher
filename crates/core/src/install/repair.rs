@@ -281,7 +281,7 @@ mod tests {
         assert_eq!(
             error.message,
             "MC Launcher could not save the file 1.18.2.json. Check that the disk is not full and that no \
-             other program uses the file. The other files that arrived are kept for the next try."
+             other program uses the file. Every other file is as it should be now."
         );
         // Everything else was put right, and the log says so.
         assert_eq!(fs::read(library).unwrap(), ASM);
@@ -311,7 +311,9 @@ mod tests {
         let error = failure(&failed);
         assert_eq!(error.code, ErrorCode::Network);
         assert!(
-            error.message.ends_with(" Nothing new was downloaded."),
+            error
+                .message
+                .ends_with(" Every other file is as it should be now."),
             "{}",
             error.message
         );

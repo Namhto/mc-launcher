@@ -1,28 +1,54 @@
 import type { Ref } from "react";
-import { Icon } from "../parts/Icon";
+import type { SignIn } from "../core/bindings";
 import { Problem } from "../parts/Problem";
-import { addressOf } from "../shell/route";
+import { openHere } from "../shell/openHere";
+import { addressOf, addressOfInstance } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
+import { lastEnding, useTasks } from "../tasks/useTasks";
 import { say } from "../text/say";
-import { useInstances } from "./useInstances";
+import { Block } from "./Block";
+import "./instanceScreen.css";
+import { InstanceSettings } from "./InstanceSettings";
+import "./instances.css";
+import { canPlay, PlayButton, SignInNotice, Tags, usePlay } from "./play";
+import { useInstance } from "./useInstance";
 
-/** One instance. So far it says which one it is; its tabs come with their stories, Settings first (E5-4). */
-export function InstanceScreen({ id, heading }: { id: string; heading: Ref<HTMLHeadingElement> }) {
-  const { instances, problem } = useInstances();
-  const { name, drawing } = ABOUT.instances;
-  const instance = instances?.all.find((one) => one.id === id);
-  const isGone = instances && !instance;
+interface Props {
+  id: string;
+  signIn: SignIn | undefined;
+  heading: Ref<HTMLHeadingElement>;
+}
+
+/** One instance. Its tabs come with their stories, and so far there is Settings. */
+export function InstanceScreen({ id, signIn, heading }: Props) {
+  const tasks = useTasks();
+  const { instance, problem, change } = useInstance(id, lastEnding(tasks));
+  const isAllowed = canPlay(signIn);
+  const { refused, play } = usePlay(id, isAllowed);
 
   return (
     <>
-      <ScreenHead name={instance?.name ?? id} from={{ name: say(name), address: addressOf("instances") }} heading={heading} />
-      <Problem>{problem || (isGone && say("instance.gone"))}</Problem>
+      <ScreenHead
+        name={instance?.name ?? id}
+        from={{ name: say(ABOUT.instances.name), address: addressOf("instances") }}
+        picture={<Block id={id} size={52} />}
+        tags={instance && <Tags {...instance} />}
+        heading={heading}
+      >
+        {instance && <PlayButton name={instance.name} isAllowed={isAllowed} play={play} />}
+      </ScreenHead>
+      <Problem>{problem || refused}</Problem>
       {instance && (
-        <div className="not-here-yet">
-          <Icon size={26}>{drawing}</Icon>
-          <p>{say("instance.later")}</p>
-        </div>
+        <>
+          <SignInNotice signIn={signIn} />
+          <nav className="tabs" aria-label={say("instance.parts")}>
+            <a href={addressOfInstance(id)} aria-current="page" onClick={openHere}>
+              {say("instance.settings")}
+            </a>
+          </nav>
+          <InstanceSettings instance={instance} tasks={tasks} change={change} />
+        </>
       )}
     </>
   );
