@@ -14,7 +14,6 @@ use tokio_util::sync::CancellationToken;
 use super::{FILE, FOLDER, GAME, Kept, WORLDS, checked, folder_of, gone, ids};
 use crate::error::{Error, ErrorCode, Result};
 use crate::install::NATIVES;
-use crate::net;
 use crate::store::{self, patiently};
 use crate::text::{Text, say};
 
@@ -124,7 +123,7 @@ pub(crate) fn duplicate(
     let mut done = 0;
     for Part { path, file } in &parts.all {
         if stop.is_cancelled() {
-            return Err(net::cancelled());
+            return Err(Error::cancelled());
         }
         let (source, target) = (from.join(path), copy.0.join(path));
         let made = match file {

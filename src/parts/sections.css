@@ -1,0 +1,41 @@
+/* The sections of a settings screen: those of the launcher and those of an instance. Two columns, also in
+   the smallest window (the mockup "Settings"). */
+.settings-columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-10);
+}
+
+.settings-columns > * {
+  flex: 1 1 300px;
+  min-width: 0;
+}
+
+.settings-columns > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-8) var(--space-9);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.settings-section h2 {
+  margin: 0;
+  font-size: var(--size-section);
+  font-weight: var(--weight-strong);
+}
+
+.settings-section p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}

@@ -3,7 +3,7 @@
 use serde::Serialize;
 use specta::Type;
 
-use crate::text::Text;
+use crate::text::{Text, say};
 
 /// What kind of failure it is. The UI decides by this what to offer, never by the wording.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
@@ -65,6 +65,12 @@ impl Error {
             message: message.into(),
             detail: detail.into(),
         }
+    }
+
+    /// How work ends that was asked to stop.
+    pub(crate) fn cancelled() -> Self {
+        let detail = "cancelled by whoever asked for it";
+        Self::new(ErrorCode::Cancelled, say("cancelled"), detail)
     }
 
     /// The same error with one more sentence for the player. Long work says with it what state

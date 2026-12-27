@@ -4,6 +4,7 @@ import { Choice } from "../parts/Choice";
 import { Detail } from "../parts/Detail";
 import { MoreOptions } from "../parts/MoreOptions";
 import { Problem } from "../parts/Problem";
+import "../parts/sections.css";
 import { say } from "../text/say";
 import { AccountSection, accountProblem } from "./AccountSection";
 import { Diagnostics } from "./Diagnostics";

@@ -51,7 +51,8 @@ beforeEach(() => {
     if (command === "settings") {
       return { settings: { whenGameStarts: "keepOpen", gameWindow: usual }, problem: null };
     }
-    if (command === "instances") await new Promise((done) => setTimeout(done, readingTakes));
+    // Without a timer when there is nothing to wait for: on a busy computer it can come after those of the test.
+    if (command === "instances" && readingTakes) await new Promise((done) => setTimeout(done, readingTakes));
     if (command === "instances") return { all: saved, unusable: [{ id: "broken", worlds: 0, problem: { ...refusal, message: "Damaged." } }] };
     asked.push([command, args]);
     if (command === "verify_instance") return noCheck ? fail(noCheck) : 7;

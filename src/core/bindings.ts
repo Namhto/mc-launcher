@@ -93,7 +93,7 @@ export const commands = {
 	dismissTask: (task: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("dismiss_task", { task }, options),
 	/** Takes the finished and the cancelled tasks out of the list. */
 	clearFinishedTasks: (options?: InvokeOptions) => __TAURI_INVOKE<void>("clear_finished_tasks", undefined, options),
-	/** Cancels what still runs, waits until nothing half done is left of it, and closes the launcher. */
+	/** Ends what still runs and closes the launcher. */
 	closeLauncher: (options?: InvokeOptions) => __TAURI_INVOKE<void>("close_launcher", undefined, options),
 };
 

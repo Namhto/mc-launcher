@@ -426,7 +426,7 @@ fn nothing_goes_on_for_an_instance_that_is_gone() {
     let bench = Bench::new();
     let waits = |step: Step| async move {
         step.stop().cancelled().await;
-        Err(net::cancelled())
+        Err(Error::cancelled())
     };
     let fails = |_| async { Err(Error::new(ErrorCode::Network, "no answer", "")) };
     let begin = |instance: &str| {
@@ -471,7 +471,7 @@ fn the_end_waits_until_every_task_has_come_to_rest() {
                 step.stop().cancelled().await;
                 tokio::time::sleep(Duration::from_millis(100)).await;
                 tidied.fetch_add(1, Ordering::SeqCst);
-                Err(net::cancelled())
+                Err(Error::cancelled())
             }
         };
         bench.tasks.start("Download", work).unwrap();

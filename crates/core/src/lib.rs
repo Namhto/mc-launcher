@@ -94,6 +94,9 @@ const LARGEST_REPORT: usize = 100_000;
 const ERRORS_SHOWN: usize = 20;
 const LONGEST_ERROR_SHOWN: usize = 1000;
 
+/// How long the tasks have to tidy up before the launcher ends. Most need far less than a second.
+const LAST_PATIENCE: Duration = Duration::from_secs(10);
+
 /// Where every event leaves the core, whichever part of it has something to say. Nothing gets past
 /// the filter here, neither to the listener nor into the file of the launcher log.
 pub(crate) struct Outlet {
@@ -444,6 +447,21 @@ impl Core {
             async move { installer.install(&version, &step).await }
         });
         begun.map(|_| ())
+    }
+
+    /// Whether the player has to be asked before the launcher ends, because a task still runs. If so, the
+    /// UI is told to ask.
+    pub fn asks_before_the_end(&self) -> bool {
+        let is_going = self.tasks.are_going();
+        if is_going {
+            self.send(Event::CloseAsked);
+        }
+        is_going
+    }
+
+    /// Cancels what still runs and waits until nothing half done is left of it. It blocks.
+    pub fn end(&self) {
+        self.tasks.end_all(LAST_PATIENCE);
     }
 
     /// Tells the listener what happened. It must not take long: it runs in the caller's thread.
@@ -1173,7 +1191,6 @@ mod tests {
         assert!(!folder.path().join("instances/test").exists());
     }
 
-    #[cfg(windows)]
     #[test]
     fn an_instance_is_not_deleted_while_it_is_copied() {
         let folder = with_survival();
@@ -1184,25 +1201,17 @@ mod tests {
         };
         let data = DataFolder::open(folder.path()).unwrap();
         let core = Core::with_outside(data, outside, |_| {});
-        let in_use = kept_from_others(&survival.join("options.txt"));
-        let wanted = InstanceCopy {
-            name: "Test".to_owned(),
-            worlds: true,
-        };
+        // As its copy holds it, for as long as this test wants.
+        let held = core.copying.hold("survival");
 
-        core.duplicate_instance("survival", wanted).unwrap();
-        let copies = folder.path().join("cache/copies");
-        wait_until("no copy began", || {
-            std::fs::read_dir(&copies).is_ok_and(|mut some| some.next().is_some())
-        });
         let refused = core.delete_instance("survival", "").unwrap_err();
-        drop(in_use);
 
         assert_eq!(
             refused.message,
             "This instance is being copied. Delete it when the copy is ready, or cancel the copy first."
         );
-        wait_until("the copy did not end", || !core.copying.has("survival"));
+        assert!(survival.exists());
+        drop(held);
         core.delete_instance("survival", "").unwrap();
         assert!(!survival.exists());
     }
