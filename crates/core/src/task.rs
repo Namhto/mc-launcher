@@ -18,7 +18,7 @@ use tokio::time::MissedTickBehavior;
 use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
-use crate::net::{CancellationToken, Transfer};
+use crate::net::{self, CancellationToken, Transfer};
 use crate::text::{Text, say};
 
 /// How often a running task is looked at for new numbers. The UI gets an event only when they
@@ -117,6 +117,19 @@ impl Step {
         &self.transfer
     }
 
+    /// Waits for work that has no stop signal of its own, and gives it up with the code `cancelled` when
+    /// the player stops the task.
+    pub(crate) async fn unless_stopped<T>(
+        &self,
+        work: impl Future<Output = Result<T>>,
+    ) -> Result<T> {
+        tokio::select! {
+            biased;
+            () = self.stop.cancelled() => Err(net::cancelled()),
+            done = work => done,
+        }
+    }
+
     /// Is cancelled when the player stops the task. The work then ends as soon as it can, removes
     /// what it had begun, and answers with the code `cancelled`. It is cancelled as well when the
     /// try has ended, so that nothing the work started goes on by itself.
@@ -142,9 +155,10 @@ struct Entry {
 impl Entry {
     /// Whether the task still listens to this step: the try it belongs to is the one that runs.
     /// Work that left something running behind cannot change a task that has ended, or the next
-    /// try of it.
+    /// try of it. A task that is being cancelled does not listen either: it tidies up, and how far
+    /// it had come is no news any more.
     fn hears(&self, step: &Step) -> bool {
-        self.r#try == step.r#try && self.task.state.is_going()
+        self.r#try == step.r#try && self.task.state == TaskState::Running
     }
 
     /// Takes the bytes of the task from its counter, and the percent that follows from them.

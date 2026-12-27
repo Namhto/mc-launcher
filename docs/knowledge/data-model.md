@@ -23,7 +23,8 @@ On Windows it is `%LOCALAPPDATA%\io.github.namhto.mc-launcher-data`: on this com
 │  └─ java/java-runtime-epsilon/windows-x64/
 ├─ cache/                 HTTP answers, icons, downloads
 │  ├─ versions.json       Mojang's list of game versions
-│  └─ downloads/          unfinished downloads, <hash>.part
+│  ├─ downloads/          unfinished downloads, <hash>.part
+│  └─ natives/            native code unpacked for one launch, a folder for each
 ├─ logs/                  launcher.log, and the full ones launcher.1.log to launcher.3.log
 ├─ presets/vanilla-essentials.json
 └─ instances/
@@ -45,6 +46,8 @@ The first run creates the folders down to `versions/`, `libraries/`, `indexes/`,
 Deleting `shared/` or `cache/` loses nothing: both are downloaded again. `logs/` holds the launcher's own log and can be deleted too; the log of a game is in its instance. Deleting an instance folder removes that instance and nothing else.
 
 `cache/downloads/` appears with the first download. A file in it is a download that is not complete, named after the first 40 digits of the hash that is expected of it (of the SHA-512 when there is one). It becomes a file elsewhere in the data folder by a rename, once it is complete and has been checked, so nothing that is half there or unchecked is ever in `shared/` or in an instance. A file left there by a download that failed, or by a launcher that was ended, is taken up by the next try for the same content. A cancelled download removes its file, also the one an earlier try left when it is cancelled before it begins; only a file that another download is writing at that moment is left to that download. A failed task that the player dismisses leaves its file here, and so does a download that failed while it was being cancelled: nothing points at such a file until the same content is asked for again. Cleaning up the shared store (story E18-2) removes the ones that nobody took up.
+
+`cache/natives/<16 hexadecimal digits>/` is the folder of one launch. For a version before 1.19 the launcher unpacks the native code from the archives in `shared/libraries/` into it; a later version unpacks its own there. It belongs to one running game alone, and can be deleted once that game has ended.
 
 ## How JSON files are read and written
 

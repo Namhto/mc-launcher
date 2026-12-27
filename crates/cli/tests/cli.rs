@@ -48,6 +48,7 @@ fn anything_else_prints_the_usage_and_fails() {
             "file",
         ],
         &["folder", "fetch", "https://example.org/file", "5", "00"],
+        &["folder", "install"],
         &[
             "folder",
             "task",
@@ -180,6 +181,29 @@ fn g0_5_a_file_survives_a_stop_in_mid_write() {
         last_round = round;
     }
     assert!(last_round > Some(0), "nothing was written");
+}
+
+/// The install itself is tried against a stand-in of Mojang in the core, and against Mojang by the live
+/// scenario G1-2.
+#[test]
+fn an_install_is_a_task_that_says_why_it_failed() {
+    let folder = tempfile::tempdir().unwrap();
+
+    // No version has such a name, so nobody is asked.
+    let output = run(&[folder.path().to_str().unwrap(), "install", "../26.4.1"]);
+
+    assert_eq!(output.status.code(), Some(1));
+    let lines = json_lines(&output);
+    assert_eq!(
+        lines[0]["event"]["data"]["title"],
+        "../26.4.1: getting the game"
+    );
+    assert_eq!(
+        lines.last().unwrap(),
+        &json!({ "error": { "code": "invalidInput",
+            "message": "MC Launcher does not know this game version. Choose another one. \
+                Nothing new was downloaded." } })
+    );
 }
 
 #[test]

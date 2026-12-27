@@ -213,7 +213,8 @@ fn every_recorded_version_resolves_to_what_its_file_says() {
                 "{}",
                 assets.file.url
             );
-            let client = &resolved.client;
+            assert_eq!(resolved.client.version, resolved.id);
+            let client = &resolved.client.file;
             assert_eq!(
                 (client.sha1.as_deref().unwrap(), client.size.unwrap()),
                 version.client,
@@ -1323,7 +1324,7 @@ fn what_the_description_on_top_brings_counts_before_what_is_below() {
         "https://piston-meta.mojang.com/top-index.json"
     );
     assert_eq!(
-        both.client.url,
+        both.client.file.url,
         "https://piston-meta.mojang.com/top-client.jar"
     );
     let logging = both.logging.unwrap();

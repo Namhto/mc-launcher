@@ -31,7 +31,7 @@ pub(super) fn is_part(text: &str) -> bool {
 }
 
 /// Whether a text is a path below a folder, with `/` between its parts, as Maven writes one.
-pub(super) fn is_path(text: &str) -> bool {
+pub(crate) fn is_path(text: &str) -> bool {
     text.split('/').all(is_part)
 }
 

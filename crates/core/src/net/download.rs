@@ -32,8 +32,8 @@ use crate::text::say;
 pub struct Download {
     /// Where the file is. Only https, and http to this computer, are asked.
     pub url: String,
-    /// Where the file goes, with its full path. Folders that are missing are created, and a file
-    /// that is there is replaced.
+    /// Where the file goes, with its full path. Folders that are missing are created. A file that is
+    /// there is replaced, unless it is the expected one: then nothing is asked for.
     pub target: PathBuf,
     pub expected: Expected,
 }
@@ -209,6 +209,12 @@ pub(super) async fn fetch(
         one_answer: false,
         begun_anew: false,
     };
+    // Whoever this download waited for may have fetched the very file.
+    if job.is_in_place().await {
+        job.forget().await;
+        job.count(file.expected.size());
+        return Ok(());
+    }
     let result = job.run().await;
     if matches!(result, Err(Stopped::Cancelled)) {
         job.forget().await;
@@ -293,6 +299,15 @@ impl Job<'_> {
             ));
             self.stops.unless(sleep(pause)).await?;
         }
+    }
+
+    /// Whether the expected file is in its place already. One that cannot be read counts as another
+    /// file: what is wrong with its place shows when the new one is moved there.
+    async fn is_in_place(&self) -> bool {
+        let (target, expected) = (self.file.target.clone(), self.file.expected.clone());
+        tokio::task::spawn_blocking(move || expected.fits(&target).unwrap_or(false))
+            .await
+            .expect("checking a file does not panic")
     }
 
     /// Sends one request and writes what comes to the end of the unfinished file, which has

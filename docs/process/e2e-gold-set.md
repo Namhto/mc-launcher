@@ -42,11 +42,11 @@ A switch exists in test builds only. A scenario that needs one runs against the 
 | Needs the stand-ins for Microsoft, Mojang and the browser (`MC_LAUNCHER_TEST_SERVICES`, `MC_LAUNCHER_TEST_BROWSER`) | G1-11, G1-12, G1-13, G1-14, G1-15, G1-16, G1-17 |
 | Needs the demo launch (E6-5), because it starts the game without an account | G1-3, G1-5, G1-6, G2-1, G2-6, G3-6, G4-6, G4-7, G4-8, G5-2 |
 | Needs a way past the sign-in screen or to the local test server, to be settled by its story | G1-9, G2-5, G4-3, G5-4, G5-5, G6-2 |
-| Drives the command-line binary, which is not part of the installed app | every scenario of the kind Core, and G1-2, G2-2, G2-3 |
-| Is a test of the core itself, with no executable | G1-8 |
+| Drives the command-line binary, which is not part of the installed app | every scenario of the kind Core, and G2-2, G2-3 |
+| Is a test of the core itself, with no executable | G1-2, G1-8 |
 | Done by hand on the milestone build | every scenario of the kind User |
 
-State of a scenario: **planned** (written here, not automated), **automated**, or **manual**.
+State of a scenario: **planned** (written here, not automated), **in part** (automated as far as its text says), **automated**, or **manual**.
 
 ## M0 Foundations
 
@@ -69,7 +69,7 @@ State of a scenario: **planned** (written here, not automated), **automated**, o
 | Id | Scenario | Passes when | Kind | State |
 |---|---|---|---|---|
 | G1-1 | First sign-in | After signing in with Microsoft in the system browser, the latest release is ready and Play is the only button to press. "What is MC Launcher doing?" goes through its four steps on the way. The sidebar shows the player's name and the face of their own skin, the right way round and with its hat. If possible, an account that has the game through Game Pass signs in as well. No token is in any file. | User | planned |
-| G1-2 | Any release installs | For 26.4.1, 1.21.11, 1.20.1, 1.16.5 and 1.8.9: creating a vanilla instance fetches the game and the right Java, and every file matches its hash. | Live | planned |
+| G1-2 | Any release installs | For 26.4.1, 1.21.11, 1.20.1, 1.16.5, 1.8.9 and 1.7.10: creating a vanilla instance fetches the game and the right Java, and every file matches its hash. Automated so far for the game and its libraries: they are installed into an empty store, every file is read again and matches its size and its SHA-1, a second install downloads nothing, and the native code of the versions before 1.19 is unpacked into a folder of the launch, without `META-INF`. The assets (E4-4), the Java (E4-5) and the instance (E5-2) join with their stories. | Live | in part |
 | G1-3 | The game starts | The demo launch of the newest release and of 1.8.9 reaches the game's first log lines, and the launcher shows the game running, then stopped. | Live | planned |
 | G1-4 | Two instances share nothing a player can change | A change to the options and a new world in one instance leave the other instance byte for byte the same. The shared game files are unchanged. | Core | planned |
 | G1-5 | Memory per instance | Moving the memory slider of one instance changes the memory the game is started with for that instance only. | App | planned |

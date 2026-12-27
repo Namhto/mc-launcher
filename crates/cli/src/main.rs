@@ -31,7 +31,11 @@ const USAGE: &str = "usage: mc-launcher-cli info
                                                 the same as a task; on its input, a line \"cancel\"
                                                 stops it and a line \"retry\" runs it again after
                                                 it has failed; a failed task waits for that line
-                                                until the input ends";
+                                                until the input ends
+       mc-launcher-cli <data folder> install <version>
+                                                fetches the files of a game version from Mojang into
+                                                the shared store, as a task that takes the same
+                                                lines";
 
 fn main() -> ExitCode {
     // `args_os`, because `args` panics on an argument that is not valid Unicode.
@@ -64,9 +68,18 @@ fn main() -> ExitCode {
                 return wrong_call();
             };
             with_core(folder, |core| {
-                fetch_as_a_task(core, address, size, sha1, file)
+                // What goes wrong before there is a task is logged like the error of any command. The
+                // failure of the task itself is logged by the task.
+                let begun = begin(core, address, size, sha1, file);
+                follow(core, core.answer("task fetch", begun)?)
             })
         }
+        Some([folder, "install", version]) => with_core(folder, |core| {
+            follow(
+                core,
+                core.answer("install", core.install_version(version, version))?,
+            )
+        }),
         _ => wrong_call(),
     }
 }
@@ -160,15 +173,11 @@ fn download(core: &Core, address: &str, size: u64, sha1: &str, file: &str) -> Re
     })
 }
 
-/// The same download as a task of the core, the way the launcher runs all long work. Every change
-/// of the task is printed as an event. On the input, a line "cancel" stops the task, and a line
+/// Waits for a task of the core, which is how the launcher runs all long work. Every change of the
+/// task is printed as an event. On the input, a line "cancel" stops the task, and a line
 /// "retry" runs it again once it has failed; a failed task waits for that line until the input
 /// ends. The answer is the task as it ended, or the error it failed with.
-fn fetch_as_a_task(core: &Core, address: &str, size: u64, sha1: &str, file: &str) -> Result<Task> {
-    // What goes wrong before there is a task is logged like the error of any command. The failure
-    // of the task itself is logged by the task.
-    let id = core.answer("task fetch", begin(core, address, size, sha1, file))?;
-
+fn follow(core: &Core, id: u32) -> Result<Task> {
     // The input is read in a thread of its own, which ends with the process: a read that waits
     // cannot be given up.
     let (said, lines) = mpsc::channel();

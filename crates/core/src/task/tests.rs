@@ -324,6 +324,37 @@ fn the_bytes_of_a_task_are_not_read_while_it_is_being_cancelled() {
 }
 
 #[test]
+fn a_task_that_is_being_cancelled_hears_no_stage_and_no_percent() {
+    let bench = Bench::new();
+    let id = bench
+        .tasks
+        .start("Backup", |step| async move {
+            step.stage("Copying the world");
+            step.percent(40);
+            step.stop().cancelled().await;
+            step.stage("Removing the copy");
+            step.percent(90);
+            Err(cancelled())
+        })
+        .unwrap();
+    let copying = bench.until("it copies", |task| task.percent == Some(40));
+    bench.tasks.cancel(id);
+
+    let events = up_to_the_end(&bench);
+
+    let Event::Task(cancelling) = &events[0] else {
+        panic!("only the task has something to say: {events:?}");
+    };
+    let expected = Task {
+        state: TaskState::Cancelling,
+        ..copying
+    };
+    assert_eq!(*cancelling, expected);
+    // The next one is its end.
+    assert_eq!(events.len(), 2, "{events:?}");
+}
+
+#[test]
 fn cancel_is_shown_at_once_and_the_task_ends_when_its_work_has() {
     let bench = Bench::new();
     let (may_end, asked) = mpsc::channel::<()>();

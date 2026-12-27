@@ -20,9 +20,11 @@ use serde::Serialize;
 use serde_json::Value;
 
 use arguments::Argument;
+pub(crate) use fields::cut;
 use fields::{Fault, Fields, Reading};
 use library::Part;
 pub use rules::{Arch, Computer, Feature, Os};
+pub(crate) use safe::is_path;
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::text::say;
@@ -55,6 +57,15 @@ pub struct AssetIndex {
     pub file: Remote,
     /// The size of everything that the list names.
     pub total_size: Option<u64>,
+}
+
+/// The game itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Client {
+    /// The version whose file it is. For a version that a mod loader made it is Mojang's, so that both
+    /// use the same file.
+    pub version: String,
+    pub file: Remote,
 }
 
 /// How the game is told to write its log, so that a launcher can read it.
@@ -96,7 +107,7 @@ pub struct Description {
     main_class: Option<String>,
     java: Option<Java>,
     asset_index: Option<AssetIndex>,
-    client: Option<Remote>,
+    client: Option<Client>,
     logging: Option<Logging>,
     /// The libraries of each description that was laid over the next one, the uppermost first.
     libraries: Vec<Vec<library::Library>>,
@@ -126,8 +137,7 @@ pub struct Resolved {
     pub main_class: String,
     pub java: Java,
     pub asset_index: AssetIndex,
-    /// The game itself.
-    pub client: Remote,
+    pub client: Client,
     pub logging: Option<Logging>,
     /// The class path in its order, without the game itself.
     pub libraries: Vec<Library>,
@@ -204,9 +214,13 @@ impl Description {
                     "client_mappings",
                     "server_mappings",
                 ]);
-                client
-                    .map(|mut client| Remote::read(&mut client))
-                    .transpose()?
+                match client {
+                    Some(mut client) => Some(Client {
+                        version: id.clone(),
+                        file: Remote::read(&mut client)?,
+                    }),
+                    None => None,
+                }
             }
             None => None,
         };

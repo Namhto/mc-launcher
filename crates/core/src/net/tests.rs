@@ -1513,6 +1513,43 @@ async fn the_same_content_for_two_places_is_fetched_for_each_without_mixing() {
 }
 
 #[tokio::test]
+async fn a_file_that_is_in_its_place_is_not_asked_for() {
+    let server = Server::start();
+    let bench = Bench::new(quick());
+    let content = some_bytes(50_000, 1);
+    server.serve("/file", [Answer::file(content.clone())]);
+    let file = bench.file(&server, "/file", &content);
+    bench.download(&file).await.unwrap();
+    // What another download of the same content left.
+    fs::write(bench.partial(&file), &content[..100]).unwrap();
+
+    let (ended, transfer) = bench.download_all(std::slice::from_ref(&file)).await;
+
+    assert_eq!(ended, Ok(()));
+    assert_eq!((transfer.done(), transfer.total()), (50_000, 50_000));
+    assert_eq!(server.requests().len(), 1);
+    assert_eq!(bench.partials(), [] as [&str; 0]);
+}
+
+#[tokio::test]
+async fn whoever_waited_for_a_download_of_the_same_file_does_not_fetch_it_again() {
+    let server = Server::start();
+    let bench = Bench::new(quick());
+    let content = some_bytes(50_000, 1);
+    server.serve(
+        "/file",
+        [Answer::file(content.clone()).after(Duration::from_millis(50))],
+    );
+    let file = bench.file(&server, "/file", &content);
+
+    let (first, second) = tokio::join!(bench.download(&file), bench.download(&file));
+
+    assert_eq!((first, second), (Ok(()), Ok(())));
+    assert_eq!(fs::read(&file.target).unwrap(), content);
+    assert_eq!(server.requests().len(), 1);
+}
+
+#[tokio::test]
 async fn no_download_at_all_is_done_at_once() {
     let bench = Bench::new(quick());
 
