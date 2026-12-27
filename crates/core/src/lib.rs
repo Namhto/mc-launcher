@@ -35,6 +35,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use specta::Type;
+use sysinfo::{MemoryRefreshKind, System};
 
 use auth::{Auth, Kept, SignIn, Way};
 use browser::{Browser, Opener};
@@ -47,6 +48,7 @@ use install::Installer;
 use instance::{
     Instance, InstanceChange, InstanceCopy, Instances, NewInstance, Recycler, UnusableInstance,
 };
+use java::{JavaSettings, Layers, Memory, MemoryOf};
 use launch::{
     GameLog, Games, Launch, Launcher, Launches, RunningGame, WindowForAGame, folder_of_the_logs,
 };
@@ -212,6 +214,8 @@ pub struct Outside {
     pub recycle: Recycler,
     /// Shows a folder to the player, in the Explorer of Windows.
     pub show_folder: FolderShower,
+    /// How much memory the computer has.
+    pub memory_mb: u32,
     /// Starts the demo of the game, without an account. A release build has no such thing.
     #[cfg(debug_assertions)]
     pub demo: bool,
@@ -228,10 +232,20 @@ impl Default for Outside {
             credentials: Arc::new(InMemory::default()),
             recycle: Box::new(|_| Err(std::io::Error::other("this core has no recycle bin"))),
             show_folder: Box::new(|_| Err(std::io::Error::other("this core shows no folders"))),
+            memory_mb: memory_of_this_computer(),
             #[cfg(debug_assertions)]
             demo: false,
         }
     }
+}
+
+/// Nothing when the system does not say.
+fn memory_of_this_computer() -> u32 {
+    let Ok(mut system) = System::new() else {
+        return 0;
+    };
+    system.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
+    u32::try_from(system.total_memory() / 1024 / 1024).unwrap_or(u32::MAX)
 }
 
 /// The running core. Whoever creates it opens the data folder and says where the events go.
@@ -243,10 +257,13 @@ pub struct Core {
     reports: Mutex<Throttle>,
     /// What the log says of the instances that the last look could not use.
     unusable: Mutex<HashSet<String>>,
+    /// What the log says last of the settings that could not be read.
+    settings_problem: Mutex<Option<String>>,
     recycle: Recycler,
     busy: Busy,
     show_folder: FolderShower,
     is_demo: bool,
+    memory_mb: u32,
     settings: Arc<SettingsFile>,
     net_settings: net::Settings,
     net: OnceLock<Result<Net>>,
@@ -289,6 +306,7 @@ impl Core {
             credentials,
             recycle,
             show_folder,
+            memory_mb,
             #[cfg(debug_assertions)]
                 demo: is_demo,
         } = outside;
@@ -332,6 +350,8 @@ impl Core {
             busy,
             show_folder,
             is_demo,
+            memory_mb,
+            settings_problem: Mutex::default(),
             reports: Mutex::new(Throttle::new(REPORTS_PER_MINUTE, Duration::from_secs(60))),
             net_settings,
             net: OnceLock::new(),
@@ -346,10 +366,40 @@ impl Core {
     /// ones hold, and the answer says why.
     pub fn settings(&self) -> CurrentSettings {
         let current = self.settings.current();
-        if let Some(problem) = &current.problem {
-            self.log(LogLevel::Error, format!("settings: {problem}"));
+        let problem = current.problem.as_ref();
+        let problem = problem.map(|problem| format!("settings: {problem}"));
+        let mut known = self
+            .settings_problem
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        // The screens read them again and again, and the log needs a problem once.
+        if let Some(problem) = problem.as_ref().filter(|_| *known != problem) {
+            self.log(LogLevel::Error, problem.clone());
         }
+        *known = problem;
+        drop(known);
         current
+    }
+
+    /// What a slider for the memory goes by.
+    pub fn memory(&self, of: &MemoryOf) -> Result<Memory> {
+        let nothing = JavaSettings::default();
+        if let MemoryOf::Instance(id) = of {
+            instance::one(self.data.root(), id)?;
+        }
+        let everywhere = match of {
+            MemoryOf::Launcher => nothing.clone(),
+            MemoryOf::NewInstance | MemoryOf::Instance(_) => self.settings().settings.java,
+        };
+        let layers = Layers {
+            instance: &nothing,
+            // They come with story E9-1.
+            presets: &[],
+            launcher: &everywhere,
+            usual_memory_mb: java::usual_memory(self.memory_mb),
+        };
+        let inherited = java::resolve(&layers, &[]).memory_mb;
+        Ok(Memory::new(self.memory_mb, inherited))
     }
 
     /// Saves one setting of the launcher.
@@ -728,6 +778,7 @@ impl Core {
             launches: Arc::clone(&self.launches),
             games: Arc::clone(&self.games),
             is_demo: self.is_demo,
+            computer_memory_mb: self.memory_mb,
         })
     }
 
@@ -894,6 +945,50 @@ mod tests {
     }
 
     #[test]
+    fn the_memory_goes_from_the_computer_to_the_launcher_and_to_the_instance() {
+        let folder = tempfile::tempdir().unwrap();
+        let data = DataFolder::open(folder.path()).unwrap();
+        let outside = Outside {
+            memory_mb: 16_200,
+            ..Default::default()
+        };
+        let core = Core::with_outside(data, outside, |_| {});
+        let wanted = |name: &str, memory_mb| NewInstance {
+            name: name.to_owned(),
+            game: instance::Game {
+                version: "26.4.1".to_owned(),
+                kind: meta::Kind::Release,
+            },
+            folder: None,
+            memory_mb,
+        };
+        let own = core.create_instance(wanted("Own", Some(6144))).unwrap();
+        let other = core.create_instance(wanted("Other", None)).unwrap();
+        assert_eq!(
+            (own.java.memory_mb, other.java.memory_mb),
+            (Some(6144), None)
+        );
+        let inherited = |of| core.memory(&of).unwrap().inherited.value;
+        let own = || MemoryOf::Instance(own.id.clone());
+        assert_eq!([inherited(MemoryOf::Launcher), inherited(own())], [4096; 2]);
+
+        core.change_setting(SettingChange::Memory(3072)).unwrap();
+
+        assert_eq!(core.memory(&MemoryOf::Launcher).unwrap().total_mb, 16384);
+        assert_eq!(inherited(MemoryOf::Launcher), 4096);
+        // What it would be without a value of its own.
+        assert_eq!(
+            [inherited(own()), inherited(MemoryOf::NewInstance)],
+            [3072; 2]
+        );
+        let gone = MemoryOf::Instance("gone".to_owned());
+        assert_eq!(
+            core.memory(&gone).unwrap_err().message,
+            "This instance is not there any more."
+        );
+    }
+
+    #[test]
     fn settings_that_cannot_be_read_are_logged_with_the_detail() {
         let (core, events) = core();
         std::fs::write(core.data().root().join("launcher.json"), "{").unwrap();
@@ -910,6 +1005,15 @@ mod tests {
             line.text
         );
         assert!(line.text.contains("EOF"), "{}", line.text);
+
+        // The screens ask again and again, and the log needs it once, until it was put right.
+        core.settings();
+        assert!(events.try_recv().is_err());
+        core.change_setting(SettingChange::Memory(2048)).unwrap();
+        assert!(core.settings().problem.is_none());
+        std::fs::write(core.data().root().join("launcher.json"), "{").unwrap();
+        core.settings();
+        assert!(events.try_recv().is_ok());
     }
 
     #[test]

@@ -213,6 +213,7 @@ mod tests {
                 kind: Kind::Release,
             },
             folder: None,
+            memory_mb: None,
         };
         create(root.path(), survival).unwrap();
         for (path, content) in [

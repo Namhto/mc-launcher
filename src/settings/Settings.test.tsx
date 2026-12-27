@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
-import type { CurrentSettings, JavaRuntime, SettingChange, SignIn, WhenGameStarts } from "../core/bindings";
+import type { CurrentSettings, JavaRuntime, Memory, SettingChange, SignIn, WhenGameStarts } from "../core/bindings";
 import { Settings } from "./Settings";
 
 const signedOut: SignIn = { type: "signedOut", problem: null, failed: null };
@@ -27,6 +27,8 @@ let refuse: ((value: WhenGameStarts) => unknown) | undefined;
 let hold: Promise<void> | undefined;
 /** How many changes the core has ended with. */
 let ended: number;
+/** What the slider for the memory goes by. */
+let memory: Memory;
 /** How often the player was signed out, and what the core answers in place of it. */
 let signedOutTimes: number;
 let staysSignedIn: object | undefined;
@@ -37,7 +39,15 @@ function fail(answer: unknown): never {
 }
 
 beforeEach(() => {
-  saved = { settings: { whenGameStarts: "keepOpen" }, problem: null };
+  saved = { settings: { whenGameStarts: "keepOpen", java: {} }, problem: null };
+  memory = {
+    totalMb: 32768,
+    spareMb: 28672,
+    neededMb: 1024,
+    leastMb: 512,
+    mostMb: 16384,
+    inherited: { value: 4096, origin: { type: "launcher" } },
+  };
   runtimes = everyRuntime;
   asked = [];
   refuse = undefined;
@@ -53,19 +63,25 @@ beforeEach(() => {
     }
     if (command === "data_folder") return "D:\\Games\\data";
     if (command === "java_runtimes") return runtimes;
+    if (command === "memory") return memory;
     if (command === "tasks") return [];
     if (command === "sign_out") {
       if (staysSignedIn) fail(staysSignedIn);
       signedOutTimes++;
     }
     if (command !== "change_setting") return null;
-    const { data } = (args as { change: SettingChange }).change;
+    const { change } = args as { change: SettingChange };
+    if (change.type === "memory") {
+      saved = { ...saved, settings: { ...saved.settings, java: { memoryMb: change.data } } };
+      return null;
+    }
+    const { data } = change;
     asked.push(data);
     const refusal = await refuse?.(data);
     if (refusal) fail(refusal);
     // The first change takes longer than those after it.
     if (asked.length === 1) await new Promise((done) => setTimeout(done, 30));
-    saved = { settings: { whenGameStarts: data }, problem: null };
+    saved = { settings: { ...saved.settings, whenGameStarts: data }, problem: null };
     ended++;
     return null;
   }, { shouldMockEvents: true });
@@ -329,4 +345,22 @@ test("nothing is said about the account before the core has said how it stands",
 
   expect(screen.queryByRole("button", { name: /^Sign/ })).toBeNull();
   expect(screen.getByRole("region", { name: "Account" }).textContent).toBe("Account");
+});
+
+test("the memory for every game is set by a slider, which begins with what is usual on this computer", async () => {
+  render(<Settings signIn={signedOut} />);
+  const slider = await screen.findByRole<HTMLInputElement>("slider", { name: "Memory for the game" });
+  expect(slider.getAttribute("aria-valuetext")).toBe("4 GB");
+  expect([slider.min, slider.max, slider.step]).toEqual(["512", "16384", "512"]);
+  screen.getByText("This computer has 32 GB. The game may use up to 4 GB, which leaves 28 GB for everything else.");
+
+  fireEvent.input(slider, { target: { value: "6656" } });
+  screen.getByText("This computer has 32 GB. The game may use up to 6.5 GB, which leaves 25.5 GB for everything else.");
+  expect(saved.settings.java).toEqual({});
+  fireEvent.change(slider);
+
+  await waitFor(() => expect(saved.settings.java).toEqual({ memoryMb: 6656 }));
+  expect(slider.getAttribute("aria-valuetext")).toBe("6.5 GB");
+  // The other settings stay.
+  expect((await gameStarts()).value).toBe("keepOpen");
 });

@@ -566,8 +566,9 @@ mod command_tests {
             instance: &own,
             presets: &[],
             launcher: &JavaSettings::default(),
+            usual_memory_mb: 2048,
         };
-        assert_eq!(resolve(&layers, &owned).options(&[]), mine[..2]);
+        assert_eq!(resolve(&layers, &owned).options(&[])[1..], mine[..2]);
     }
 
     #[test]

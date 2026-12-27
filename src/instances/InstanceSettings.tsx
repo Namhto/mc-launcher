@@ -3,6 +3,7 @@ import { commands, type GameWindow, type Instance, type InstanceChange, type Tas
 import { Choice } from "../parts/Choice";
 import { MoreOptions } from "../parts/MoreOptions";
 import "../parts/sections.css";
+import { InstanceMemory } from "../settings/Memory";
 import { useSettings } from "../settings/useSettings";
 import { goingFor, inShort, openTray, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
@@ -20,6 +21,11 @@ export function InstanceSettings({ instance, tasks, change }: Props) {
   return (
     <div className="settings-columns">
       <div>
+        <InstanceMemory
+          id={instance.id}
+          java={instance.java}
+          onChange={(data) => change({ type: "memory", data })}
+        />
         <section className="settings-section" aria-labelledby="game-window">
           <h2 id="game-window">{say("instance.window")}</h2>
           <WindowSize value={instance.window ?? null} onChange={(data) => change({ type: "window", data })} />

@@ -10,7 +10,8 @@ use specta::Type;
 #[serde(rename_all = "camelCase", default)]
 pub struct JavaSettings {
     /// The most memory that the game may take.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "at_least", skip_serializing_if = "Option::is_none")]
+    #[specta(type = Option<u32>)]
     pub memory_mb: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gc: Option<Collector>,
@@ -24,9 +25,17 @@ pub struct JavaSettings {
     pub dropped_args: Vec<String>,
 }
 
-/// A `null` in the file says as little as a missing list.
-fn or_none<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<String>, D::Error> {
+/// A `null` in the file says as little as a missing value.
+pub(crate) fn or_none<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(
+    from: D,
+) -> Result<T, D::Error> {
     Ok(Option::deserialize(from)?.unwrap_or_default())
+}
+
+/// Java refuses to start with none at all. The slider goes no lower than this either.
+fn at_least<'de, D: Deserializer<'de>>(from: D) -> Result<Option<u32>, D::Error> {
+    let memory: Option<u32> = Option::deserialize(from)?;
+    Ok(memory.map(|memory| memory.max(LEAST)))
 }
 
 /// How Java frees the memory that the game no longer uses.
@@ -48,7 +57,7 @@ pub enum Origin {
     Preset(String),
     /// The default for all instances.
     Launcher,
-    /// Nobody has set it, so it is as the game brings it.
+    /// Nobody has set it, so it is as the version of the game suggests.
     Game,
 }
 
@@ -91,8 +100,7 @@ pub enum Fate {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolvedJava {
-    /// In megabytes. Without a value it is as Mojang suggests for the version, or else as Java decides.
-    pub memory_mb: Sourced<Option<u32>>,
+    pub memory_mb: Sourced<u32>,
     pub gc: Sourced<Collector>,
     pub extra: Vec<ExtraOption>,
 }
@@ -103,6 +111,8 @@ pub(crate) struct Layers<'a> {
     /// Those of the instance with their IDs, in the order in which they were applied.
     pub presets: &'a [(&'a str, &'a JavaSettings)],
     pub launcher: &'a JavaSettings,
+    /// The memory while nobody has set any. It is the launcher that decides it, for this computer.
+    pub usual_memory_mb: u32,
 }
 
 /// Says what holds. `owned` are the options that the launcher gives Java by itself.
@@ -111,6 +121,7 @@ pub(crate) fn resolve(layers: &Layers, owned: &[String]) -> ResolvedJava {
         instance,
         presets,
         launcher,
+        usual_memory_mb,
     } = layers;
     // The most memory that one of them asks for, and of two that ask for the same the first.
     let mut of_presets = None;
@@ -119,23 +130,17 @@ pub(crate) fn resolve(layers: &Layers, owned: &[String]) -> ResolvedJava {
             of_presets = preset.memory_mb.map(|memory| (*id, memory));
         }
     }
-    let memory_mb = first(
-        instance.memory_mb,
-        of_presets,
-        launcher.memory_mb,
-        Option::Some,
-        None,
-    );
+    let memory_mb = first(instance.memory_mb, of_presets, launcher.memory_mb).unwrap_or(Sourced {
+        value: *usual_memory_mb,
+        origin: Origin::Launcher,
+    });
     let of_presets = presets
         .iter()
         .find_map(|(id, preset)| Some((*id, preset.gc?)));
-    let gc = first(
-        instance.gc,
-        of_presets,
-        launcher.gc,
-        |gc| gc,
-        Collector::Automatic,
-    );
+    let gc = first(instance.gc, of_presets, launcher.gc).unwrap_or(Sourced {
+        value: Collector::Automatic,
+        origin: Origin::Game,
+    });
 
     let of_presets = presets
         .iter()
@@ -175,28 +180,17 @@ pub(crate) fn resolve(layers: &Layers, owned: &[String]) -> ResolvedJava {
 }
 
 /// The value of the first place that has one.
-fn first<T, V>(
+fn first<T>(
     instance: Option<T>,
     preset: Option<(&str, T)>,
     launcher: Option<T>,
-    as_value: impl Fn(T) -> V,
-    otherwise: V,
-) -> Sourced<V> {
+) -> Option<Sourced<T>> {
     let preset = preset.map(|(id, value)| (value, Origin::Preset(id.to_owned())));
     let found = instance
         .map(|value| (value, Origin::Instance))
         .or(preset)
         .or_else(|| launcher.map(|value| (value, Origin::Launcher)));
-    match found {
-        Some((value, origin)) => Sourced {
-            value: as_value(value),
-            origin,
-        },
-        None => Sourced {
-            value: otherwise,
-            origin: Origin::Game,
-        },
-    }
+    found.map(|(value, origin)| Sourced { value, origin })
 }
 
 fn fate_of(option: &str, gc: Collector, owned: &[String]) -> Fate {
@@ -295,10 +289,12 @@ fn sets_the_memory(option: &str) -> bool {
         )
 }
 
-/// Java gets each option as one word and knows none with a space in its name, such as `--add-opens a=b`.
+/// Java gets each option as one word and knows none with a space in its name, such as `--add-opens a=b`. Only
+/// a property can have any name.
 fn has_a_space_in_its_name(option: &str) -> bool {
+    let option = option.strip_prefix("-XX:").unwrap_or(option);
     let name = option.split(['=', ':']).next().unwrap_or_default();
-    name.contains(char::is_whitespace)
+    !name.starts_with("-D") && name.contains(char::is_whitespace)
 }
 
 /// Whether it switches a collector on or off.
@@ -313,6 +309,75 @@ fn chooses_a_collector(option: &str) -> bool {
     option.starts_with("-XX:+") && sets_the_collector(option)
 }
 
+/// What the slider for the memory goes by, in megabytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Memory {
+    /// What the computer has.
+    pub total_mb: u32,
+    /// With more than this for the game, too little is left for everything else.
+    pub spare_mb: u32,
+    /// With less than this the game may not start.
+    pub needed_mb: u32,
+    /// The ends of the slider.
+    pub least_mb: u32,
+    pub most_mb: u32,
+    /// What holds where nothing else is set: for an instance what its presets and the launcher say, and for
+    /// the launcher what is usual on this computer.
+    pub inherited: Sourced<u32>,
+}
+
+/// Whose memory a slider sets.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Type)]
+#[serde(tag = "type", content = "data", rename_all = "camelCase")]
+pub enum MemoryOf {
+    /// The default for all instances.
+    Launcher,
+    /// One that the player is about to create.
+    NewInstance,
+    /// The one with this ID.
+    Instance(String),
+}
+
+const GB: u32 = 1024;
+
+/// The newest release shows its menu with 512 MB and ends before it with 256 (tried with 26.4.1), and a
+/// world needs more than the menu.
+const NEEDED: u32 = GB;
+
+/// One step below that, so that the player can go there and read why not to.
+const LEAST: u32 = GB / 2;
+
+/// The computer needs this much for itself, or half of what it has when that is less.
+const FOR_EVERYTHING_ELSE: u32 = 4 * GB;
+
+impl Memory {
+    pub(crate) fn new(total_mb: u32, inherited: Sourced<u32>) -> Self {
+        // What the system reports is a little less than what is built in.
+        let total_mb = in_halves(total_mb).max(GB);
+        Self {
+            total_mb,
+            spare_mb: total_mb - FOR_EVERYTHING_ELSE.min(total_mb / 2),
+            needed_mb: NEEDED,
+            least_mb: LEAST,
+            most_mb: (total_mb / 2).max(16 * GB).min(total_mb),
+            inherited,
+        }
+    }
+}
+
+/// To the nearest half gigabyte, which is one step of the slider.
+fn in_halves(mb: u32) -> u32 {
+    const STEP: u32 = GB / 2;
+    (mb.saturating_add(STEP / 2) / STEP).saturating_mul(STEP)
+}
+
+/// The memory for a game while nobody has set any: a quarter of what the computer has and at most 4 GB, as
+/// Mojang suggests, but enough for the game.
+pub(crate) fn usual_memory(total_mb: u32) -> u32 {
+    in_halves(total_mb / 4).clamp(2 * GB, 4 * GB)
+}
+
 impl ResolvedJava {
     /// The options for Java. What Mojang suggests for the version comes first and only as far as nobody has
     /// set something else, because Java takes the last one of two that say the same.
@@ -325,13 +390,11 @@ impl ResolvedJava {
             Collector::Zgc => Some("-XX:+UseZGC".to_owned()),
         };
         let has_collector = collector.is_some() || used.iter().any(|one| sets_the_collector(one));
-        let memory = self.memory_mb.value.map(|memory| format!("-Xmx{memory}M"));
         let holds = |option: &&String| {
-            !(memory.is_some() && sets_the_memory(option)
-                || has_collector && sets_the_collector(option))
+            !(sets_the_memory(option) || has_collector && sets_the_collector(option))
         };
         let mut options: Vec<String> = suggested.iter().filter(holds).cloned().collect();
-        options.extend(memory);
+        options.push(format!("-Xmx{}M", self.memory_mb.value));
         options.extend(collector);
         options.extend(used);
         options
@@ -369,6 +432,7 @@ mod tests {
             instance,
             presets,
             launcher,
+            usual_memory_mb: 3584,
         };
         resolve(&layers, &texts(&["-Djna.tmpdir=x", "-Xss1M", "-cp", "y"]))
     }
@@ -394,23 +458,25 @@ mod tests {
 
         assert_eq!(
             of(resolved(&instance, &[("heavy", &preset)], &launcher)),
-            (Some(2048), Collector::Automatic, Origin::Instance)
+            (2048, Collector::Automatic, Origin::Instance)
         );
         assert_eq!(
             of(resolved(&nothing, &[("heavy", &preset)], &launcher)),
-            (
-                Some(4096),
-                Collector::Zgc,
-                Origin::Preset("heavy".to_owned())
-            )
+            (4096, Collector::Zgc, Origin::Preset("heavy".to_owned()))
         );
         assert_eq!(
             of(resolved(&nothing, &[("empty", &nothing)], &launcher)),
-            (Some(3072), Collector::G1, Origin::Launcher)
+            (3072, Collector::G1, Origin::Launcher)
+        );
+        // Nobody has set any: the launcher knows how much is usual, and the game how it frees it.
+        let now = resolved(&nothing, &[], &nothing);
+        assert_eq!(
+            (now.memory_mb.value, now.memory_mb.origin),
+            (3584, Origin::Launcher)
         );
         assert_eq!(
-            of(resolved(&nothing, &[], &nothing)),
-            (None, Collector::Automatic, Origin::Game)
+            (now.gc.value, now.gc.origin),
+            (Collector::Automatic, Origin::Game)
         );
 
         // Each value for itself.
@@ -435,7 +501,7 @@ mod tests {
 
         let now = resolved(&nothing, &presets, &light);
 
-        assert_eq!(now.memory_mb.value, Some(8192));
+        assert_eq!(now.memory_mb.value, 8192);
         assert_eq!(now.memory_mb.origin, Origin::Preset("heavy".to_owned()));
         assert_eq!(now.gc.value, Collector::G1);
         assert_eq!(now.gc.origin, Origin::Preset("heavy".to_owned()));
@@ -473,7 +539,7 @@ mod tests {
         // The most specific one last, which is the one that Java listens to.
         assert_eq!(
             now.options(&[]),
-            ["-Da=1", "-Dc=1", "-Da=2", "-Da=3", "-Dd=1"]
+            ["-Xmx3584M", "-Da=1", "-Dc=1", "-Da=2", "-Da=3", "-Dd=1"]
         );
     }
 
@@ -509,11 +575,13 @@ mod tests {
             "--source",
             "--add-opens java.base/java.lang=ALL-UNNAMED",
             "-p C:/mine",
+            "-XX:+UseStringDeduplication -XX:+AlwaysPreTouch",
         ] {
             assert_eq!(fate(option), Fate::NotAnOption, "{option}");
         }
         for option in [
             "-Dfile.encoding=UTF-8",
+            "-Dmy name=1",
             "-Djava.library.pathology=1",
             "-Xms1G",
             "-XX:+UseStringDeduplication",
@@ -528,7 +596,7 @@ mod tests {
         let bad = settings(json!({ "extraArgs": ["-cp", "-Djava.library.path=C:/mine"] }));
         let now = resolved(&bad, &[("bad", &bad)], &bad);
         assert_eq!(now.extra.len(), 6);
-        assert_eq!(now.options(&[]), [""; 0]);
+        assert_eq!(now.options(&[]), ["-Xmx3584M"]);
     }
 
     #[test]
@@ -549,14 +617,15 @@ mod tests {
 
         let (fate, options) = own(Some("g1"));
         assert_eq!(fate, Fate::SetAsCollector);
-        assert_eq!(options[2..], ["-XX:+AlwaysPreTouch", "-XX:+UseG1GC"]);
+        let memory = "-Xmx3584M";
+        assert_eq!(options, ["-XX:+AlwaysPreTouch", memory, "-XX:+UseG1GC"]);
         // Two collectors would keep Java from starting.
         for nothing in [None, Some("automatic")] {
             let (fate, options) = own(nothing);
             assert_eq!(fate, Fate::Used);
             assert_eq!(
-                options[2..],
-                ["-XX:+AlwaysPreTouch", "-XX:+UseShenandoahGC"]
+                options,
+                ["-XX:+AlwaysPreTouch", memory, "-XX:+UseShenandoahGC"]
             );
         }
     }
@@ -575,19 +644,17 @@ mod tests {
         assert_eq!(fates(&now), [Fate::Replaced, Fate::Replaced, Fate::Used]);
         assert_eq!(
             now.options(&texts(&SUGGESTED))[2..],
-            [
-                "-XX:+AlwaysPreTouch",
-                "-Da=1",
-                "-Da=1",
-                "-XX:+UseZGC",
-                "-Da=1"
-            ]
+            ["-Da=1", "-Da=1", "-XX:+UseZGC", "-Da=1"]
         );
         // Nothing takes the place of the one before it here.
         for other in ["-XX:-UseZGC", "-XX:+UseMaximumCompactionOnSystemGC"] {
             let now = resolved(&one(other), &[], &launcher);
             assert_eq!(fates(&now), [Fate::Used, Fate::Used], "{other}");
         }
+        // One that is not used replaces nothing.
+        let without = settings(json!({ "droppedArgs": ["-XX:+UseParallelGC"] }));
+        let now = resolved(&without, &[("p", &preset)], &launcher);
+        assert_eq!(fates(&now), [Fate::Used, Fate::Dropped]);
         // Java 8 has two that belong together, and a place that names both means both.
         let both = settings(json!({
             "extraArgs": ["-XX:+UseConcMarkSweepGC", "-XX:+UseParNewGC"],
@@ -603,8 +670,10 @@ mod tests {
             now.options(&texts(&SUGGESTED))
         };
 
-        assert_eq!(options(json!({})), SUGGESTED);
-        assert_eq!(options(json!({ "gc": "automatic" })), SUGGESTED);
+        // The memory is always the one that the screen shows.
+        let usual = ["-XX:+AlwaysPreTouch", "-XX:+UseZGC", "-Xmx3584M"];
+        assert_eq!(options(json!({})), usual);
+        assert_eq!(options(json!({ "gc": "automatic" })), usual);
         assert_eq!(
             options(json!({ "memoryMb": 6144 })),
             ["-XX:+AlwaysPreTouch", "-XX:+UseZGC", "-Xmx6144M"]
@@ -616,6 +685,38 @@ mod tests {
     }
 
     #[test]
+    fn the_slider_goes_by_the_memory_of_the_computer() {
+        let of = |total| {
+            let usual = Sourced {
+                value: usual_memory(total),
+                origin: Origin::Launcher,
+            };
+            let memory = Memory::new(total, usual);
+            assert_eq!((memory.least_mb, memory.needed_mb), (512, 1024));
+            [
+                memory.total_mb,
+                memory.inherited.value,
+                memory.spare_mb,
+                memory.most_mb,
+            ]
+            .map(|mb| f64::from(mb) / f64::from(GB))
+        };
+
+        // What there is, what is usual, what can be spared, and where the slider ends. A computer
+        // reports a little less than what is built in.
+        assert_eq!(of(32_460), [31.5, 4.0, 27.5, 16.0]);
+        assert_eq!(of(16_300), [16.0, 4.0, 12.0, 16.0]);
+        assert_eq!(of(15_700), [15.5, 4.0, 11.5, 15.5]);
+        assert_eq!(of(12_200), [12.0, 3.0, 8.0, 12.0]);
+        assert_eq!(of(8_100), [8.0, 2.0, 4.0, 8.0]);
+        assert_eq!(of(4_000), [4.0, 2.0, 2.0, 4.0]);
+        assert_eq!(of(130_900), [128.0, 4.0, 124.0, 64.0]);
+        // Nobody knows how much there is.
+        assert_eq!(of(0), [1.0, 2.0, 0.5, 1.0]);
+        assert_eq!(of(u32::MAX)[1], 4.0);
+    }
+
+    #[test]
     fn a_missing_value_and_an_empty_one_say_the_same() {
         let empty = json!({ "memoryMb": null, "gc": null, "extraArgs": null, "droppedArgs": null });
         assert_eq!(settings(empty), JavaSettings::default());
@@ -624,5 +725,13 @@ mod tests {
             serde_json::to_value(JavaSettings::default()).unwrap(),
             json!({})
         );
+    }
+
+    #[test]
+    fn less_memory_than_the_slider_can_say_is_raised_to_that() {
+        for (written, is) in [(0, 512), (511, 512), (512, 512), (700, 700)] {
+            let own = settings(json!({ "memoryMb": written }));
+            assert_eq!(own.memory_mb, Some(is), "{written}");
+        }
     }
 }

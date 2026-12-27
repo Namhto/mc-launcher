@@ -11,6 +11,7 @@ use mc_launcher_core::busy::Begun;
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
 use mc_launcher_core::instance::{Instance, InstanceChange, InstanceCopy, Instances, NewInstance};
+use mc_launcher_core::java::{Memory, MemoryOf};
 use mc_launcher_core::launch::{GameLog, Launch, RunningGame, WindowForAGame};
 use mc_launcher_core::meta::{GameVersions, JavaRuntime};
 use mc_launcher_core::settings::{CurrentSettings, SettingChange};
@@ -189,6 +190,12 @@ fn change_instance(
     core.answer("change_instance", core.change_instance(&instance, change))
 }
 
+/// What a slider for the memory goes by.
+#[tauri::command(async)]
+fn memory(core: State<'_, Core>, of: MemoryOf) -> Result<Memory> {
+    core.answer("memory", core.memory(&of))
+}
+
 /// Checks the game files of an instance, as a task.
 #[tauri::command(async)]
 fn verify_instance(core: State<'_, Core>, instance: String) -> Result<Begun> {
@@ -326,6 +333,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             game_log,
             show_log_folder,
             change_instance,
+            memory,
             verify_instance,
             duplicate_instance,
             delete_instance,

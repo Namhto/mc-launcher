@@ -9,6 +9,7 @@ import { say } from "../text/say";
 import { AccountSection, accountProblem } from "./AccountSection";
 import { Diagnostics } from "./Diagnostics";
 import { JavaRuntimes } from "./JavaRuntimes";
+import { MemoryLine } from "./Memory";
 import "./settings.css";
 import { useSettings } from "./useSettings";
 
@@ -48,7 +49,17 @@ export function Settings({ signIn }: { signIn: SignIn | undefined }) {
           </section>
           <section className="settings-section" aria-labelledby="game-defaults">
             <h2 id="game-defaults">{say("settings.game-defaults")}</h2>
-            <p>{say("settings.game-defaults.later")}</p>
+            <p>{say("settings.game-defaults.line")}</p>
+            {settings && (
+              <MemoryLine
+                of="launcher"
+                value={settings.java.memoryMb}
+                onChange={(data) => {
+                  setStillSignedIn("");
+                  change({ type: "memory", data });
+                }}
+              />
+            )}
           </section>
         </div>
         <div>

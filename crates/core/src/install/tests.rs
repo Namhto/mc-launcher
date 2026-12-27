@@ -471,6 +471,7 @@ fn a_new_instance_gets_its_game_and_nothing_else_is_written() {
             name: name.to_owned(),
             game,
             folder: None,
+            memory_mb: None,
         };
         let made = bench.core.create_instance(wanted).unwrap();
         let task = bench.core.tasks().list().last().unwrap().id;
@@ -527,6 +528,7 @@ fn an_instance_is_installed_while_every_file_is_there() {
         name: "First".to_owned(),
         game,
         folder: None,
+        memory_mb: None,
     };
     bench.server.serve("/client.jar", [Answer::status(404)]);
 
@@ -584,6 +586,7 @@ fn the_files_of_an_instance_are_checked_as_its_task() {
         name: "First".to_owned(),
         game,
         folder: None,
+        memory_mb: None,
     };
     bench.core.create_instance(wanted).unwrap();
     let download = bench.core.tasks().list()[0].id;

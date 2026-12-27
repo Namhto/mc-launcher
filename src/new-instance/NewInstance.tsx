@@ -4,6 +4,7 @@ import { Button, ButtonLink } from "../parts/Button";
 import { MoreOptions } from "../parts/MoreOptions";
 import { Problem } from "../parts/Problem";
 import { Tile, Tiles } from "../parts/Tile";
+import { MemoryLine } from "../settings/Memory";
 import { openHere } from "../shell/openHere";
 import { addressOf, goTo } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
@@ -77,6 +78,9 @@ function Choices({ versions }: { versions: GameVersions }) {
   const usualFolder = useFolder(name);
   const ownFolder = typedFolder && typedFolder !== usualFolder ? typedFolder : null;
 
+  /** Nothing while it is the usual one. */
+  const [memoryMb, setMemoryMb] = useState<number | null>(null);
+
   const [isCreating, setIsCreating] = useState(false);
   const [problem, setProblem] = useState("");
   const isOpen = useRef(true);
@@ -92,7 +96,7 @@ function Choices({ versions }: { versions: GameVersions }) {
     setIsCreating(true);
     setProblem("");
     const game = { version: version.id, type: version.kind };
-    const answer = await commands.createInstance({ name, game, folder: ownFolder });
+    const answer = await commands.createInstance({ name, game, folder: ownFolder, memoryMb });
     // The player may have gone elsewhere meanwhile, and stays there.
     if (!isOpen.current) return;
     if (answer.status === "ok") {
@@ -138,7 +142,12 @@ function Choices({ versions }: { versions: GameVersions }) {
               onChange={(event) => setTypedName(event.target.value)}
             />
           </label>
-          <MoreOptions hint={say("new-instance.more")} changed={ownFolder !== null}>
+          <MoreOptions hint={say("new-instance.more")} changed={ownFolder !== null || memoryMb !== null}>
+            <MemoryLine
+              of="newInstance"
+              value={memoryMb}
+              onChange={(to, isUsual) => setMemoryMb(isUsual ? null : to)}
+            />
             <label className="new-instance-folder">
               {say("new-instance.folder")}
               <input

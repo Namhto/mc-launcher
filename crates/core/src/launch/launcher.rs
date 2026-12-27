@@ -44,6 +44,7 @@ pub(crate) struct Launcher {
     pub games: Arc<Games>,
     /// Starts the demo of the game, which needs no account. Only a test build can ask for it.
     pub is_demo: bool,
+    pub computer_memory_mb: u32,
 }
 
 impl Launcher {
@@ -219,6 +220,7 @@ impl Launcher {
             // They come with story E9-1.
             presets: &[],
             launcher: &everywhere,
+            usual_memory_mb: java::usual_memory(self.computer_memory_mb),
         };
         let java = java::resolve(&layers, &owned(&resolved));
         let java_options = java.options(&resolved.default_user_jvm);
