@@ -23,6 +23,11 @@
   color: var(--accent);
 }
 
+/* As wide as its words. */
+.memory-value ~ .button {
+  align-self: flex-start;
+}
+
 .memory-value {
   display: flex;
   align-items: center;
