@@ -45,7 +45,7 @@ Four rules shape every feature below.
 | Colour of an instance | A new instance, a copy too, gets the one of seven colours that the fewest instances have, and keeps it. An instance from before keeps the colour it has. The player can choose another one in the settings of the instance (user decision, 27 Dec 2026). The colour means nothing else. | E18 E26 |
 | Java settings | Memory is a slider in gigabytes. Each Java setting is taken from the instance, else from its preset, else from the launcher default, and the screen says which. An instance follows its preset's values live until it sets its own. Extra options are edited one per row, explained where known, and can be tested before playing. | E6 E10 |
 | One order in every window | Every screen is drawn for four windows, from 960 x 600 to a 4K display, by the same eighteen rules: one left edge, a width that goes with the content, one column for settings, one thing first, one home for each thing ("Window sizes and hierarchy" in `ui-conventions.md`; user decisions, 27 Dec 2026). | E26 |
-| Account, profile and skin | Sign-in happens in the system browser, then runs the Xbox Live and Minecraft token chain. Tokens stay in the OS credential store. Profile, skin and cape use Minecraft services. The account has a screen of its own, which the button at the foot of the sidebar opens. A new skin comes from a file, also one that is dropped onto that screen, or from a player whose name is typed. The figure shows it first, and nothing is sent before "Use this skin" (user decision, 27 Dec 2026). | E3 E15 E26 |
+| Account, profile and skin | Sign-in happens in the system browser, then runs the Xbox Live and Minecraft token chain. Tokens stay in the OS credential store. Profile, skin and cape use Minecraft services. The account has a screen of its own, which the button at the foot of the sidebar opens. A new skin comes from a file, also one that is dropped onto that screen, from a player whose name is typed, or from a link that the player copied on mcprofiles.me, which the screen leads to. The figure shows it first, and nothing is sent before "Use this skin". The capes that the account owns are shown as small pictures (user decisions, 27 Dec 2026). | E3 E15 E26 |
 | Servers | One server list for the launcher, with a scope on each server: the instances it fits, every instance, or instances the player chooses. A server added on the Servers screen starts in the instances it fits, chosen from the version it reports, and the player can change that. A server added inside the game stays with that instance until the player shares it. The launcher writes each instance's own list before the game starts. | E16 |
 
 ### Mods, presets and packs
@@ -104,7 +104,8 @@ These were considered and decided against. Do not add them unasked.
 - Data packs as their own kind of preset.
 - A second content source or a second loader in the first release. Both are prepared for (E24).
 - From the comparison with the Modrinth App: scheduled world backups, an invite file, and sandboxing of the game.
-- A search for new skins in the launcher (27 Dec 2026). No service fits: Mojang has no search, and MineSkin and laby.net, which were looked at, are not made for it. A skin comes from a file or from a player whose name is typed.
+- A search for new skins inside the launcher (27 Dec 2026). No service fits. Mojang has no search. The rules of MineSkin want a key, which a program that everybody downloads cannot keep secret, and those of laby.net could not be read. Players search on mcprofiles.me in their browser and paste the link (E15-10).
+- Capes of one's own (27 Dec 2026). Mojang has no such thing, and the capes of OptiFine and other mods are seen only by players with the same mod.
 - Keeping a player who is not signed in from deleting or changing an instance (27 Dec 2026). The folders are open to everyone at the computer, a session that Microsoft ends would lock players out of their own instances, and Delete asks first and uses the recycle bin. Instances, worlds and presets belong to the Windows user and are shared by all accounts; an account only decides who plays.
 
 ## Needs the user
@@ -117,7 +118,7 @@ Other stories also wait on the user or on something from outside. Raise each one
 |---|---|
 | E1-9 | The user registers the app, sends the review form and hands over the client ID. M0 does not close without it. |
 | E3-1 to E3-6, E6-9 | Real sign-in needs the user's own Microsoft account and, for the Minecraft step, the approval of the app ID. They are built and tested against a local stand-in; the user tries the real thing on the M1 build. |
-| E26-5, E15-2 to E15-7, E15-9 | Profile, skin, cape and a second account: a real account again. |
+| E26-5, E15-2 to E15-7, E15-9, E15-10 | Profile, skin, cape and a second account: a real account again. |
 | E19-7 | Five people who have never used the launcher, found by the user. |
 | E22-3 | A sample instance of Prism Launcher, MultiMC and the Modrinth App, recorded as test fixtures before the work starts. |
 | E25-1 | A code signing certificate, which costs money. |
