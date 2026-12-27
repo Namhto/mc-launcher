@@ -1,6 +1,8 @@
 //! What Mojang says about the game: which versions there are, and what each one is made of.
 
 pub mod description;
+pub(crate) mod java;
+mod list;
 pub mod versions;
 
 use std::time::Duration;
@@ -8,6 +10,7 @@ use std::time::Duration;
 pub use description::kept::Described;
 pub(crate) use description::unreadable;
 pub use description::{Arch, Computer, Description, Feature, Native, Os, Remote, Resolved};
+pub use java::{JavaRuntime, Serves};
 pub use versions::{GameVersion, GameVersions, Kind};
 
 /// Where Mojang is asked, and how long the player waits for the answer.
@@ -15,6 +18,8 @@ pub use versions::{GameVersion, GameVersions, Kind};
 pub struct Services {
     /// The list of every version of the game.
     pub versions: String,
+    /// The list of the Java runtimes.
+    pub java: String,
     /// When there is a list from before to show in its place.
     pub patience: Duration,
     pub patience_without_a_list: Duration,
@@ -40,6 +45,7 @@ impl Default for Services {
     fn default() -> Self {
         Self {
             versions: "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json".into(),
+            java: "https://piston-meta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json".into(),
             patience: Duration::from_secs(5),
             patience_without_a_list: Duration::from_secs(30),
             hosts: HOSTS.map(str::to_owned).to_vec(),

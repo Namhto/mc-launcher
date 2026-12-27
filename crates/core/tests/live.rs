@@ -9,6 +9,7 @@ mod common;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
+use std::process::Command;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -19,8 +20,8 @@ use mc_launcher_core::net::Expected;
 use mc_launcher_core::task::{Task, TaskState};
 use serde_json::Value;
 
-/// G1-2, as far as it goes: the game, its libraries and its assets. The Java comes with E4-5 and the
-/// instance with E5-2.
+/// G1-2, as far as it goes: the game, its libraries, its assets and its Java. The instance comes with
+/// E5-2.
 #[test]
 #[ignore = "asks Mojang: bash tools/check.sh --live"]
 fn g1_2_any_release_installs() {
@@ -28,16 +29,19 @@ fn g1_2_any_release_installs() {
     if let Err(error) = stop_a_large_install(&mojang, "26.4.1") {
         return println!("NOT RUN: G1-2: {error}");
     }
-    for (id, has_natives, assets) in [
-        ("26.4.1", false, "shared/assets"),
-        ("1.21.11", false, "shared/assets"),
-        ("1.20.1", false, "shared/assets"),
-        ("1.16.5", true, "shared/assets"),
-        ("1.8.9", true, "shared/assets"),
-        ("1.7.10", true, "shared/assets"),
+    for (id, has_natives, java, assets) in [
+        ("26.4.1", false, "25.", "shared/assets"),
+        ("1.21.11", false, "21.", "shared/assets"),
+        ("1.20.1", false, "17.", "shared/assets"),
+        // One generation of Java for this version alone, and another name for that of 1.20.1.
+        ("1.17.1", true, "16.", "shared/assets"),
+        ("1.18.2", true, "17.", "shared/assets"),
+        ("1.16.5", true, "1.8.", "shared/assets"),
+        ("1.8.9", true, "1.8.", "shared/assets"),
+        ("1.7.10", true, "1.8.", "shared/assets"),
         // The two old ways to find the assets.
-        ("1.7.2", true, "shared/assets/virtual/legacy"),
-        ("1.5.2", true, "game/resources"),
+        ("1.7.2", true, "1.8.", "shared/assets/virtual/legacy"),
+        ("1.5.2", true, "1.8.", "game/resources"),
     ] {
         let began = Instant::now();
         let first = install(&mojang, id);
@@ -54,6 +58,12 @@ fn g1_2_any_release_installs() {
         let data = mojang.core.data().root();
         let files = every_file_is_right(&resolved, data);
         let objects = every_asset_is_right(&resolved, data);
+
+        let program = mojang.core.java_of(&resolved);
+        let program = mojang.runtime.block_on(program);
+        let program = program.unwrap_or_else(|error| panic!("{id}: {error}"));
+        let version = version_of(&program);
+        assert!(version.starts_with(java), "{id} runs on Java {version}");
 
         // Nothing is fetched the second time.
         let second = install(&mojang, id);
@@ -87,12 +97,23 @@ fn g1_2_any_release_installs() {
             }
         }
         println!(
-            "G1-2: {id}: {files} files and {objects} assets, {} MB fetched, {} files of native code, {} s",
+            "G1-2: {id}: Java {version}, {files} files and {objects} assets, {} MB fetched, {} files of native code, {} s",
             first.total_bytes.unwrap_or(0) / 1_000_000,
             unpacked.len(),
             began.elapsed().as_secs()
         );
     }
+}
+
+/// Starts a Java and reads what it says about itself: `openjdk version "25.0.5" 2026-10-20 LTS`.
+fn version_of(java: &Path) -> String {
+    let said = Command::new(java).arg("-version").output();
+    let said = said.unwrap_or_else(|error| panic!("{}: {error}", java.display()));
+    let said = String::from_utf8_lossy(&said.stderr).into_owned();
+    let version = said.split('"').nth(1);
+    version
+        .unwrap_or_else(|| panic!("no version: {said}"))
+        .to_owned()
 }
 
 /// Cancels an install of hundreds of megabytes when a part of it is there. The install after it goes on
@@ -109,7 +130,7 @@ fn stop_a_large_install(mojang: &Mojang, id: &str) -> Result<(), String> {
             "it is stopped long before its end"
         );
         percents.extend(task.percent);
-        if task.done_bytes > Some(200_000_000) {
+        if task.done_bytes > Some(300_000_000) {
             break task.total_bytes.expect("the size of all files");
         }
         sleep(Duration::from_millis(50));
@@ -135,14 +156,14 @@ fn stop_a_large_install(mojang: &Mojang, id: &str) -> Result<(), String> {
         }
         sleep(Duration::from_millis(50));
     };
-    // The files that were on their way are gone, eight at most, and the game alone has 40 MB.
+    // The files that were on their way are gone, eight at most, and the largest are of 40 and 80 MB.
     assert!(
         left + 100_000_000 < whole,
         "{left} of {whole} bytes are left"
     );
     went_well(&ended(mojang, number))?;
     println!(
-        "G1-2: {id}: stopped at 200 MB, then {} of {} MB were left",
+        "G1-2: {id}: stopped at 300 MB, then {} of {} MB were left",
         left / 1_000_000,
         whole / 1_000_000
     );

@@ -1,0 +1,67 @@
+/* The table "Java runtimes" of the mockup "Settings". */
+.java {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.java-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-6);
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+.java-head h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--size-section);
+  font-weight: var(--weight-strong);
+}
+
+.java table {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.java th,
+.java td {
+  height: 38px;
+  padding: 0 var(--space-6);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--size-secondary);
+  font-weight: var(--weight-normal);
+  text-align: left;
+}
+
+.java tr > :nth-child(1) {
+  width: 24%;
+}
+
+.java tr > :nth-child(2) {
+  width: 40%;
+}
+
+.java thead th {
+  height: 32px;
+  color: var(--muted);
+  font-size: var(--size-label);
+  font-weight: var(--weight-strong);
+}
+
+.java tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.java tbody th {
+  font-family: var(--font-mono);
+  font-size: var(--size-label);
+}
+
+.java-later {
+  color: var(--muted);
+}

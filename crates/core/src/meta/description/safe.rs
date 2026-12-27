@@ -26,7 +26,7 @@ pub(super) fn is_name(text: &str) -> bool {
 }
 
 /// Whether a text can be one part of a path that a description gives: a name without a space.
-pub(super) fn is_part(text: &str) -> bool {
+pub(crate) fn is_part(text: &str) -> bool {
     is_name(text) && !text.contains(' ')
 }
 
@@ -59,7 +59,7 @@ pub(crate) fn sha1(text: &str) -> Option<String> {
 
 /// Whether an address is on one of these servers. The network decides about the rest of it, such as
 /// that it is https.
-pub(super) fn comes_from(address: &str, hosts: &[String]) -> bool {
+pub(crate) fn comes_from(address: &str, hosts: &[String]) -> bool {
     let url = Url::parse(address).ok();
     let host = url.as_ref().and_then(Url::host_str);
     host.is_some_and(|host| hosts.iter().any(|known| known == host))

@@ -29,10 +29,13 @@ test("G1-10 A setting is there after a restart, and the data folder is one step 
   const folder = again.getByText(dataFolder, { exact: true });
   await folder.waitFor({ state: "attached" });
   expect(await folder.isVisible()).toBe(false);
-  expect(await again.locator("summary").innerText()).toMatch(/^More options\s+Where MC Launcher keeps /);
+  expect(await again.locator("summary").innerText()).toMatch(/^More options\s+Java, and where MC Launcher keeps /);
   await again.locator("summary").focus();
   await again.keyboard.press("Enter");
   expect(await folder.isVisible()).toBe(true);
+  const runtimes = again.getByRole("table", { name: "Java runtimes" }).getByRole("row");
+  expect(await runtimes.count()).toBe(6);
+  expect(await runtimes.nth(2).innerText()).toMatch(/^21\s+1\.20\.5 to 1\.21\.11\s+Not needed yet$/);
   await again.keyboard.press("Tab");
   expect(await again.evaluate(() => document.activeElement!.getAttribute("aria-label"))).toBe("Copy: Data folder");
   expect(await again.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);

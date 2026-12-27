@@ -299,6 +299,11 @@ impl From<Stopped> for Error {
     }
 }
 
+/// Whether an error says that a service gave no answer, as without a network.
+pub(crate) fn not_reached(error: &Error) -> bool {
+    matches!(error.code, ErrorCode::Network | ErrorCode::Unavailable)
+}
+
 /// How work ends that was asked to stop.
 pub(crate) fn cancelled() -> Error {
     Error::new(

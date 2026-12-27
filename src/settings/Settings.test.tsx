@@ -1,11 +1,20 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import type { CurrentSettings, SettingChange, SignIn, WhenGameStarts } from "../core/bindings";
+import type { CurrentSettings, JavaRuntime, SettingChange, SignIn, WhenGameStarts } from "../core/bindings";
 import { Settings } from "./Settings";
 
 const signedOut: SignIn = { type: "signedOut", problem: null, failed: null };
 const signedIn: SignIn = { type: "signedIn", player: { name: "PixelMarten", face: null }, problem: null };
+
+const runtimes: JavaRuntime[] = [
+  { version: "25.0.5", serves: "since26_1", installed: true },
+  { version: "21.0.13", serves: "from1_20_5To1_21_11", installed: false },
+  { version: "17", serves: "from1_18To1_20_4", installed: false },
+  { version: "16.0.1", serves: "only1_17", installed: false },
+  { version: "8u51", serves: "upTo1_16_5", installed: true },
+  { version: "29.0.1", serves: "others", installed: true },
+];
 
 /** What the core has on the disk, and what it was asked to change. */
 let saved: CurrentSettings;
@@ -40,6 +49,7 @@ beforeEach(() => {
       return now;
     }
     if (command === "data_folder") return "D:\\Games\\data";
+    if (command === "java_runtimes") return runtimes;
     if (command === "sign_out") {
       if (staysSignedIn) fail(staysSignedIn);
       signedOutTimes++;
@@ -83,6 +93,22 @@ test("the screen begins with General and Game defaults, and More options is clos
   expect(container.querySelector("details")!.open).toBe(false);
   await screen.findByText("D:\\Games\\data");
   expect(problem()).toBe("");
+});
+
+test("More options says which Java each version of the game runs on", async () => {
+  render(<Settings signIn={signedOut} />);
+  const table = await screen.findByRole<HTMLTableElement>("table", { name: "Java runtimes", hidden: true });
+
+  expect([...table.rows].map((row) => [...row.cells].map((cell) => cell.textContent))).toEqual([
+    ["Runtime", "Used for", "Status"],
+    ["25.0.5", "26.1 and newer", "Installed"],
+    ["21.0.13", "1.20.5 to 1.21.11", "Not needed yet"],
+    ["17", "1.18 to 1.20.4", "Not needed yet"],
+    ["16.0.1", "1.17", "Not needed yet"],
+    ["8u51", "1.16.5 and older", "Installed"],
+    ["29.0.1", "Other versions", "Installed"],
+  ]);
+  expect(table.closest("details")).not.toBeNull();
 });
 
 test("a change is seen at once, is saved, and is there when the screen opens again", async () => {

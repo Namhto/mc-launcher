@@ -1,8 +1,9 @@
 //! Puts the files of a game version into the shared store: the game itself, its libraries, its native
-//! code and its assets. Every file is the one that the description of the version names, by its size and
-//! its SHA-1. What is there already is checked and not fetched again.
+//! code, its assets and the Java it runs on. Every file is the one that Mojang names, by its size and its
+//! SHA-1. What is there already is checked and not fetched again.
 
 mod assets;
+mod java;
 mod natives;
 
 use std::collections::HashMap;
@@ -15,14 +16,17 @@ use std::thread;
 
 use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
+use crate::event::LogLevel;
 use crate::meta::description::kept::{self, Sources};
-use crate::meta::{Computer, Remote, Resolved, Services, unreadable};
-use crate::net::{self, CancellationToken, Download, Expected, Net, Transfer};
+use crate::meta::{self, Computer, Remote, Resolved, Services, unreadable};
+use crate::net::{self, CancellationToken, Download, Expected, Net, Transfer, not_reached};
 use crate::store::{on_the_disk, patiently};
 use crate::task::Step;
 use crate::text::{Text, say};
 
 pub(crate) use assets::lay_out;
+use java::Runtime;
+pub(crate) use java::{overview, program_of};
 pub(crate) use natives::unpack;
 
 const LIBRARIES: &str = "shared/libraries";
@@ -43,47 +47,133 @@ impl Installer {
     /// Brings one version into the store, as the work of a task. The answer says what came of it, and an
     /// error says what state things are in.
     pub async fn install(&self, id: &str, step: &Step) -> Result<Text> {
-        let missing = self.missing(id, step).await;
-        let missing = missing.map_err(|error| with_state(error, say("install.nothing-new")))?;
-        if missing.is_empty() {
+        let looked_up = self.look_up(id, step).await;
+        let (resolved, java) =
+            looked_up.map_err(|error| with_state(error, say("install.nothing-new")))?;
+        let error = match self.fetch(&resolved, &java.runtime, step).await {
+            Err(error) if not_reached(&error) => error,
+            done => return done,
+        };
+        // Mojang has a newer Java, which did not arrive. The game still starts with the one of before.
+        if let Some(before) = &java.before
+            && let Ok(missing) = self.missing(&resolved, before, step).await
+            && missing.is_empty()
+        {
+            self.goes_on_with(before, &error);
             return Ok(say("install.all-there"));
         }
-
-        step.stage(say("install.downloading"));
-        self.net
-            .download_all(missing, step.transfer(), step.stop())
-            .await
-            .map_err(|error| with_state(error, say("install.kept")))?;
-        Ok(say("install.done"))
+        Err(error)
     }
 
-    /// What the store does not have of a version.
-    async fn missing(&self, id: &str, step: &Step) -> Result<Vec<Download>> {
+    /// What the version is made of, and the Java that it runs on.
+    async fn look_up(&self, id: &str, step: &Step) -> Result<(Resolved, Java)> {
         step.stage(say("install.reading"));
-        let from = Sources {
-            services: &self.services,
-            net: &self.net,
-            root: &self.root,
-            out: &self.out,
-        };
+        let computer = Computer::this();
+        let from = self.sources();
         let described = step.unless_stopped(kept::describe(id, &from)).await?;
-        let resolved = described.description.resolve(&Computer::this(), &[])?;
-        // The index of the assets says what else there is to fetch, so it comes first. It is not in the
-        // numbers of the task: they begin when it is known how much there is.
+        let resolved = described.description.resolve(&computer, &[])?;
+        // The lists of the assets and of the files of the Java say what else there is to fetch, so they
+        // come first. They are not in the numbers of the task: these begin when it is known how much
+        // there is.
         let index = assets::index_of(&resolved, &self.root)?;
-        let uncounted = Transfer::new();
-        self.net.download(&index, &uncounted, step.stop()).await?;
+        self.net
+            .download(&index, &Transfer::new(), step.stop())
+            .await?;
+        let java = self.java(&resolved.java.component, &computer, step).await?;
+        Ok((resolved, java))
+    }
 
+    async fn java(&self, component: &str, computer: &Computer, step: &Step) -> Result<Java> {
+        let (name, this) = (component.to_owned(), computer.clone());
+        let before = on_the_disk(&self.root, move |root| {
+            Ok(Runtime::installed(&name, &this, root))
+        });
+        let before = before.await?;
+        let from = self.sources();
+        let newest = async {
+            let found = step.unless_stopped(meta::java::find(component, computer, &from));
+            let runtime = Runtime::new(found.await?, &self.root);
+            let list = runtime.list()?;
+            self.net
+                .download(&list, &Transfer::new(), step.stop())
+                .await?;
+            Ok(runtime)
+        };
+        match (newest.await, before) {
+            (Ok(runtime), before) => Ok(Java {
+                before: before.filter(|before| *before != runtime),
+                runtime,
+            }),
+            (Err(error), Some(before)) if not_reached(&error) => {
+                self.goes_on_with(&before, &error);
+                Ok(Java {
+                    runtime: before,
+                    before: None,
+                })
+            }
+            (Err(error), _) => Err(error),
+        }
+    }
+
+    fn goes_on_with(&self, before: &Runtime, error: &Error) {
+        let version = before.version();
+        let line = format!("the Java {version} of before is used: {error}");
+        self.out.log(LogLevel::Warning, line);
+    }
+
+    /// Fetches what the store does not have of the version and its Java.
+    async fn fetch(&self, resolved: &Resolved, java: &Runtime, step: &Step) -> Result<Text> {
+        let missing = self.missing(resolved, java, step).await;
+        let missing = missing.map_err(|error| with_state(error, say("install.nothing-new")))?;
+        let done = if missing.is_empty() {
+            say("install.all-there")
+        } else {
+            step.stage(say("install.downloading"));
+            self.net
+                .download_all(missing, step.transfer(), step.stop())
+                .await
+                .map_err(|error| with_state(error, say("install.kept")))?;
+            say("install.done")
+        };
+        let (java, hosts) = (java.clone(), self.services.hosts.clone());
+        on_the_disk(&self.root, move |_| java.finish(&hosts)).await?;
+        Ok(done)
+    }
+
+    async fn missing(
+        &self,
+        resolved: &Resolved,
+        java: &Runtime,
+        step: &Step,
+    ) -> Result<Vec<Download>> {
         step.stage(say("install.checking"));
         let stop = step.stop().clone();
-        let server = self.services.assets.clone();
+        let (resolved, java) = (resolved.clone(), java.clone());
+        let Services { assets, hosts, .. } = self.services.clone();
         on_the_disk(&self.root, move |root| {
             let mut files = files_of(&resolved, root)?;
-            assets::add(&mut files, &resolved, root, &server)?;
+            assets::add(&mut files, &resolved, root, &assets)?;
+            java.add_to(&mut files, &hosts)?;
             missing(files.all, &stop)
         })
         .await
     }
+
+    fn sources(&self) -> Sources<'_> {
+        Sources {
+            services: &self.services,
+            net: &self.net,
+            root: &self.root,
+            out: &self.out,
+        }
+    }
+}
+
+/// The Java that an install brings.
+struct Java {
+    runtime: Runtime,
+    /// The build that is there, when Mojang has a newer one.
+    before: Option<Runtime>,
 }
 
 /// The error with a sentence about the state things are in. A player who stopped the install needs none.
@@ -226,6 +316,15 @@ fn fits(expected: &Expected, file: &Path) -> Result<bool> {
 fn damaged(file: &Path, why: &str) -> Error {
     let detail = format!("{}: {why}", file.display());
     Error::new(ErrorCode::DamagedFile, say("install.damaged"), detail)
+}
+
+/// A file that could not be put where the game looks for it.
+fn not_unpacked(path: &Path, error: &std::io::Error) -> Error {
+    Error::new(
+        ErrorCode::Storage,
+        say("install.not-unpacked"),
+        format!("{}: {error}", path.display()),
+    )
 }
 
 #[cfg(test)]
