@@ -75,6 +75,7 @@ function Choices({ versions }: { versions: GameVersions }) {
   const name = typedName ?? (version ? say("new-instance.name.vanilla", { version: version.id }) : "");
   const [typedFolder, setTypedFolder] = useState<string>();
   const usualFolder = useFolder(name);
+  const ownFolder = typedFolder && typedFolder !== usualFolder ? typedFolder : null;
 
   const [isCreating, setIsCreating] = useState(false);
   const [problem, setProblem] = useState("");
@@ -91,7 +92,7 @@ function Choices({ versions }: { versions: GameVersions }) {
     setIsCreating(true);
     setProblem("");
     const game = { version: version.id, type: version.kind };
-    const answer = await commands.createInstance({ name, game, folder: typedFolder || null });
+    const answer = await commands.createInstance({ name, game, folder: ownFolder });
     // The player may have gone elsewhere meanwhile, and stays there.
     if (!isOpen.current) return;
     if (answer.status === "ok") {
@@ -104,7 +105,9 @@ function Choices({ versions }: { versions: GameVersions }) {
 
   return (
     <>
-      <div className="new-instance-columns">
+      <Problem toView>{problem}</Problem>
+      {/* What was refused is over with the next change. */}
+      <div className="new-instance-columns" onChange={() => setProblem("")}>
         <div>
           <VersionChoice versions={versions} value={chosen?.id} onChange={setWanted} />
           <fieldset className="new-instance-part">
@@ -135,10 +138,7 @@ function Choices({ versions }: { versions: GameVersions }) {
               onChange={(event) => setTypedName(event.target.value)}
             />
           </label>
-          <MoreOptions
-            hint={say("new-instance.more")}
-            changed={!!typedFolder && typedFolder !== usualFolder}
-          >
+          <MoreOptions hint={say("new-instance.more")} changed={ownFolder !== null}>
             <label className="new-instance-folder">
               {say("new-instance.folder")}
               <input
@@ -156,7 +156,6 @@ function Choices({ versions }: { versions: GameVersions }) {
           <p>{say("new-instance.gets")}</p>
         </form>
       </div>
-      <Problem>{problem}</Problem>
       <div className="new-instance-foot">
         <p>{version && say("new-instance.download", { version: version.id })}</p>
         <ButtonLink href={INSTANCES} onClick={openHere}>

@@ -1,6 +1,6 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CoreError, GameVersion, GameVersions, Kind, NewInstance as Wanted } from "../core/bindings";
 import { NewInstance } from "./NewInstance";
 
@@ -261,22 +261,41 @@ test("a folder name that is left empty is the usual one again", async () => {
   expect(wanted[0]!.folder).toBeNull();
 });
 
+test("the usual folder name is no wish of the player, also when they typed it", async () => {
+  open();
+  await latest();
+  type("Name", "Survival");
+  await waitFor(() => expect(field("Folder name").value).toBe("survival"));
+  type("Folder name", "surviva");
+  screen.getByText("Changed");
+  type("Folder name", "survival");
+  expect(screen.queryByText("Changed")).toBeNull();
+  press();
+
+  await waitFor(() => expect(wanted).toHaveLength(1));
+  expect(wanted[0]!.folder).toBeNull();
+});
+
 test("what the core refuses is said, and the player can go on", async () => {
   refusal = { code: "invalidInput", message: "Give the instance a name." };
   open();
   await latest();
   type("Name", "");
   expect(field("Name").value).toBe("");
+  const scrolled = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
   press();
 
   await waitFor(() => expect(alerts()).toBe(refusal!.message));
+  // The button can be far below what it says.
+  expect(scrolled).toHaveBeenCalledOnce();
+  expect((scrolled.mock.contexts[0] as HTMLElement).textContent).toBe(refusal.message);
   expect(window.location.hash).toBe("#/new-instance");
 
   refusal = undefined;
   type("Name", "Mine");
+  expect(alerts()).toBe("");
   press();
   await waitFor(() => expect(window.location.hash).toBe("#/instances"));
-  expect(alerts()).toBe("");
   expect(wanted.map(({ name }) => name)).toEqual(["", "Mine"]);
 });
 

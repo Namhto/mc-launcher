@@ -1,8 +1,8 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { expect, test } from "vitest";
-import type { CoreEvent, Task } from "../core/bindings";
+import { beforeEach, expect, test } from "vitest";
+import type { CoreError, CoreEvent, Task } from "../core/bindings";
 import { clock } from "./format";
 import { TaskTray } from "./TaskTray";
 
@@ -70,6 +70,12 @@ const preset: Task = {
   ending: 1,
 };
 
+/** What the core answers to Retry in place of trying again. */
+let refusal: CoreError | undefined;
+beforeEach(() => {
+  refusal = undefined;
+});
+
 /** Stands in for the core: it has these tasks, and notes what the tray asks of it. */
 function core(tasks: Task[] | Promise<Task[]>) {
   const asked: [string, unknown][] = [];
@@ -77,6 +83,9 @@ function core(tasks: Task[] | Promise<Task[]>) {
     (command, args) => {
       if (command === "tasks") return tasks;
       asked.push([command, args]);
+      // Tauri fails with the plain answer, not with an `Error`.
+      // eslint-disable-next-line @typescript-eslint/only-throw-error
+      if (command === "retry_task" && refusal) throw refusal;
       return command === "retry_task" ? null : undefined;
     },
     { shouldMockEvents: true },
@@ -191,17 +200,14 @@ test("the tray lists what runs, what needs the player and what has finished", as
 
 test("a retry that cannot begin says why", async () => {
   const { tray } = await openTray([jade]);
-  const refusal = { code: "network", message: "MC Launcher cannot use the network." };
-  mockIPC((command) => {
-    // Tauri fails with the plain answer, not with an `Error`.
-    // eslint-disable-next-line @typescript-eslint/only-throw-error
-    if (command === "retry_task") throw refusal;
-  });
+  refusal = { code: "network", message: "MC Launcher cannot use the network." };
 
   fireEvent.click(within(tray).getByRole("button", { name: `Retry ${jade.title}` }));
 
   expect((await within(rowOf(jade.title)).findByRole("alert")).textContent).toBe(refusal.message);
-  within(rowOf(jade.title)).getByRole("button", { name: `Retry ${jade.title}` });
+  // Once it runs again, the reason is over.
+  await send({ type: "task", data: { ...jade, state: { type: "running" } } });
+  expect(within(rowOf(jade.title)).queryByRole("alert")).toBeNull();
 });
 
 test("a group without tasks is left out, and so is the line about finished tasks", async () => {

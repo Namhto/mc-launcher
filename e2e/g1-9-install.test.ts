@@ -40,6 +40,14 @@ test.skipIf(!inject("testBuild"))("G1-9 An instance is created, and the task tra
   }));
   expect(layout).toEqual({ sideways: 0, small: 0 });
 
+  // Cancel leads back and makes nothing.
+  await main.getByRole("link", { name: "Cancel" }).click();
+  await main.getByRole("heading", { name: "Instances", level: 1 }).waitFor();
+  expect(await readdir(instances)).toEqual(["vanilla-1-1"]);
+  await main.getByRole("link", { name: "New instance" }).click();
+  await name.waitFor();
+  await page.getByText("More options").click();
+
   // A folder that is taken is not used, and the player goes on from there.
   await folder.fill("vanilla-1-1");
   await main.getByRole("button", { name: "Create instance" }).click();

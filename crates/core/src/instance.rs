@@ -168,7 +168,7 @@ fn checked(name: &str) -> Result<String> {
         Err(Error::new(
             ErrorCode::InvalidInput,
             message,
-            format!("{name:?}"),
+            for_the_log(name),
         ))
     };
     if name.is_empty() {
@@ -184,13 +184,19 @@ fn checked(name: &str) -> Result<String> {
     Ok(name.to_owned())
 }
 
+/// The beginning of what the player typed. A name that is much too long would fill the log.
+fn for_the_log(typed: &str) -> String {
+    let begins: String = typed.chars().take(2 * LONGEST_NAME).collect();
+    format!("{begins:?}, {} characters", typed.chars().count())
+}
+
 /// The name of a folder that the player typed, when it could be the ID of an instance.
 fn checked_id(typed: &str) -> Result<&str> {
     let refused = |message| {
         Err(Error::new(
             ErrorCode::InvalidInput,
             message,
-            format!("{typed:?}"),
+            for_the_log(typed),
         ))
     };
     if id_of(typed) != typed {
@@ -434,8 +440,8 @@ mod tests {
             assert_eq!(refused.code, ErrorCode::InvalidInput, "{id:?}");
             assert_eq!(
                 refused.message,
-                "A folder name is made of small letters from a to z and digits, with single hyphens between \
-                 them, and has 40 signs at most.",
+                "A folder name is made of lowercase letters from a to z and digits, with single hyphens between \
+                 them, and has 40 characters at most.",
                 "{id:?}"
             );
         }
@@ -495,11 +501,11 @@ mod tests {
             ("\u{200b} \u{202e}", "Give the instance a name."),
             (
                 &"a".repeat(61),
-                "This name is too long. A name has 60 letters at most.",
+                "This name is too long. A name has 60 characters at most.",
             ),
             (
                 "one\ntwo",
-                "This name has a sign in it that cannot be shown. Choose another one.",
+                "This name has a character in it that cannot be shown. Choose another one.",
             ),
         ] {
             let refused = create(&folder, name, game("26.4.1")).unwrap_err();
@@ -507,6 +513,12 @@ mod tests {
             assert_eq!(refused.code, ErrorCode::InvalidInput, "{name:?}");
             assert_eq!(refused.message, message);
         }
+        // A name of any length does not fill the log.
+        let refused = create(&folder, &"a".repeat(20_000), game("26.4.1")).unwrap_err();
+        assert_eq!(
+            refused.detail,
+            format!("{:?}, 20000 characters", "a".repeat(120))
+        );
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
         assert!(create(&folder, &"é".repeat(60), game("26.4.1")).is_ok());
     }

@@ -96,6 +96,7 @@ function Row({ task }: { task: Task }) {
   /** Why the last press on Retry began nothing. The task stays as it is then. */
   const [refused, setRefused] = useState("");
   const retry = async () => {
+    setRefused("");
     const answer = await commands.retryTask(task.id);
     setRefused(answer.status === "ok" ? "" : answer.error.message);
   };
