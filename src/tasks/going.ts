@@ -8,14 +8,18 @@ export const goingFor = (tasks: Task[], instance: string) =>
   tasks.findLast((task) => task.instance?.id === instance && isGoing(task));
 
 /** What a button says in place of its name while the work that it started goes on: "Downloading 62%". */
-export function inShort({ state, instance, percent }: Task): string {
+export function inShort({ state, instance, percent, totalBytes }: Task): string {
   if (state.type === "cancelling") return say("task.cancelling");
+  // A launch fetches what is missing first. After that nobody knows how long the start takes.
+  const isFetching = totalBytes != null && percent !== 100;
   const words: Record<InstanceWork, string> = {
     install: say("task.downloading"),
     verify: say("task.checking"),
+    launch: isFetching ? say("task.downloading") : say("task.starting"),
   };
   const word = instance ? words[instance.work] : say("task.running");
-  return percent == null ? word : say("task.so-far", { task: word, percent });
+  const isCounted = percent != null && (instance?.work !== "launch" || isFetching);
+  return isCounted ? say("task.so-far", { task: word, percent }) : word;
 }
 
 /** The event that opens the tray. The button of the tray is elsewhere on the window. */

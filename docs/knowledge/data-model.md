@@ -37,6 +37,7 @@ On Windows it is `%LOCALAPPDATA%\io.github.namhto.mc-launcher-data`: on this com
       ├─ datapacks/       data pack shelf
       ├─ backups/         world backups
       ├─ natives/         native code of the launch
+      ├─ running.json     the process of the game that runs
       └─ .minecraft/      the game directory
          ├─ mods/  resourcepacks/  shaderpacks/
          ├─ saves/  config/  options.txt
@@ -53,6 +54,8 @@ Deleting `shared/` or `cache/` loses nothing: both are downloaded again. `logs/`
 `shared/assets/` has the index of the assets under its name (`indexes/36.json`), each asset once under its SHA-1 (`objects/0c/0ce67b…`), and the files that tell the game how to write its log (`log_configs/client-1.21.2.xml`). Versions from 13w24a to 13w48b, such as 1.6.4 and 1.7.2, look for the assets under their names, so a launch copies them into `virtual/legacy/`. Earlier ones, such as 1.5.2, look for them in the folder of the game: there a launch copies them into `.minecraft/resources/`, and leaves a file alone that is there already, because in an instance it is the player's.
 
 `shared/java/<runtime>/<platform>/` has a folder for each build of a Java, and beside it the list of its files as Mojang published it. `installed.json` names the build in use, with the address, size and SHA-1 of its list. A newer build gets a folder of its own, because a running game keeps the files of its Java open; the older folder stays until the shared store is cleaned up (E18-2).
+
+`instances/<id>/running.json` has the number of the process of the running game and the time of its start in seconds since 1970 (`crates/core/src/launch/running.rs`). When there is no such process any more, or another one has the number, the game does not run. A copy of the instance leaves the file out.
 
 `instances/<id>/natives/` has the native code of the launch. For a version before 1.19 the launcher unpacks it from the archives in `shared/libraries/`; a later version unpacks its own there. Each launch empties the folder first, a copy of the instance leaves it out, and it can be deleted while the game does not run.
 

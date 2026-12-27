@@ -430,9 +430,9 @@ mod tests {
 
     fn is_whole(bench: &Bench, component: &str, build: &str) -> bool {
         let home = bench.java_home(component, build);
-        java_files(build).iter().all(|(path, content)| {
-            fs::read_to_string(home.join(path)).is_ok_and(|is| is == *content)
-        })
+        java_files(build)
+            .iter()
+            .all(|(path, content)| fs::read(home.join(path)).is_ok_and(|is| is == *content))
     }
 
     #[test]

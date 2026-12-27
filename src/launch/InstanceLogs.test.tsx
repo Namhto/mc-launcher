@@ -1,0 +1,101 @@
+import { emit } from "@tauri-apps/api/event";
+import { mockIPC } from "@tauri-apps/api/mocks";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
+import type { Launch, LaunchStep } from "../core/bindings";
+import { InstanceLogs } from "./InstanceLogs";
+
+const step = (part: LaunchStep["part"], text: string, state: LaunchStep["state"]): LaunchStep => ({ part, text, state });
+const steps = [
+  step("notRunning", "The game is not running yet", { type: "done" }),
+  step("session", "Your session was not renewed.", { type: "noted" }),
+  step("files", "Checking the game files", { type: "going" }),
+  step("java", "Checking Java", { type: "waiting" }),
+];
+const launch: Launch = { instance: "survival", steps, command: null };
+
+/** What the core answers when it is asked for the launch. */
+let kept: Launch | null;
+let play: ReturnType<typeof vi.fn<() => Promise<void>>>;
+
+beforeEach(() => {
+  kept = launch;
+  play = vi.fn(async () => {});
+  mockIPC((command) => (command === "launch_of" ? kept : null), { shouldMockEvents: true });
+});
+
+const wait = () => act(() => new Promise((done) => setTimeout(done, 5)));
+async function open() {
+  render(<InstanceLogs id="survival" play={play} />);
+  await wait();
+}
+const tell = (told: Launch) => act(() => emit("core-event", { type: "launch", data: told }));
+const lines = () => screen.getAllByRole("listitem").map((line) => line.textContent);
+const withStep = (at: number, changed: Partial<LaunchStep>, command: string | null = null): Launch => ({
+  ...launch,
+  steps: steps.map((one, place) => (place === at ? { ...one, ...changed } : one)),
+  command,
+});
+
+test("the steps say how each stands, and follow the launch", async () => {
+  await open();
+
+  screen.getByRole("heading", { name: "Launch steps" });
+  expect(lines()).toEqual([
+    "The game is not running yet (done)",
+    "Your session was not renewed. (done, with a note)",
+    "Checking the game files (in progress)",
+    "Checking Java ",
+  ]);
+  expect(screen.getAllByRole("listitem").findIndex((line) => line.getAttribute("aria-current") === "step")).toBe(2);
+  expect(screen.queryByRole("heading", { name: "Launch command" })).toBeNull();
+
+  await tell(withStep(2, { text: "Game files checked", state: { type: "done" } }, "javaw -cp ... Main [secret]"));
+  expect(lines()[2]).toBe("Game files checked (done)");
+  within(screen.getByRole("region", { name: "Launch command" })).getByText("javaw -cp ... Main [secret]");
+
+  // Another instance is none of this one's business.
+  await tell({ ...launch, instance: "pvp", steps: [] });
+  expect(lines()).toHaveLength(4);
+  await tell(withStep(2, { state: { type: "stopped" } }));
+  expect(lines()[2]).toBe("Checking the game files (stopped by you)");
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("a check that failed says why, and offers what helps", async () => {
+  await open();
+
+  await tell(withStep(2, { state: { type: "failed", error: { code: "network", message: "No answer from Mojang." } } }));
+  expect(lines()[2]).toMatch(/^Checking the game files \(did not work\)No answer from Mojang\./);
+  expect(screen.queryByRole("link")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(play).toHaveBeenCalledOnce();
+
+  await tell(withStep(1, { state: { type: "failed", error: { code: "signInOver", message: "Sign in again." } } }));
+  expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("#/sign-in");
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("without a launch the screen says when there is one", async () => {
+  kept = null;
+  await open();
+
+  screen.getByText("The steps of a launch appear here when you press Play.");
+  await tell(launch);
+  expect(lines()).toHaveLength(4);
+});
+
+test("what the core told meanwhile is newer than its answer", async () => {
+  let answer = () => {};
+  mockIPC(
+    (command) => (command === "launch_of" ? new Promise((done) => (answer = () => done(null))) : null),
+    { shouldMockEvents: true },
+  );
+  await open();
+
+  await tell(launch);
+  answer();
+  await wait();
+
+  expect(lines()).toHaveLength(4);
+});

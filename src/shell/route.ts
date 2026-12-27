@@ -31,8 +31,14 @@ export type Place = Screen | typeof SIGN_IN | keyof typeof OPENS_FROM;
 /** Where a link to a screen leads. The part after the # never leaves the page. */
 export const addressOf = (screen: Place) => `#/${screen}`;
 
+/** What the screen of an instance shows below its head. The first is what a link to the instance opens. */
+const INSTANCE_PARTS = ["settings", "logs"] as const;
+
+export type InstancePart = (typeof INSTANCE_PARTS)[number];
+
 /** Where a link to an instance leads. A folder made by hand can have any sign in its name. */
-export const addressOfInstance = (id: string) => `${addressOf(INSTANCE)}/${encodeURIComponent(id)}`;
+export const addressOfInstance = (id: string, part: InstancePart = INSTANCE_PARTS[0]) =>
+  `${addressOf(INSTANCE)}/${encodeURIComponent(id)}${part === INSTANCE_PARTS[0] ? "" : `/${part}`}`;
 
 /** The ID in the address of an instance, or nothing. */
 export function instanceAt(hash: string): string {
@@ -41,6 +47,15 @@ export function instanceAt(hash: string): string {
   } catch {
     return "";
   }
+}
+
+/** The part in the address of an instance. */
+export const partAt = (hash: string): InstancePart =>
+  INSTANCE_PARTS.find((part) => part === hash.split("/")[3]) ?? INSTANCE_PARTS[0];
+
+/** Opens the logs of an instance. */
+export function goToLogs(id: string) {
+  window.location.hash = addressOfInstance(id, "logs");
 }
 
 /** Opens a screen when something is done, without a link. */
@@ -69,6 +84,11 @@ function onMove(moved: () => void) {
 /** The ID of the instance whose screen is open now, or nothing. */
 export function useInstanceId(): string {
   return useSyncExternalStore(onMove, () => instanceAt(window.location.hash));
+}
+
+/** The part of an instance that is open now. */
+export function useInstancePart(): InstancePart {
+  return useSyncExternalStore(onMove, () => partAt(window.location.hash));
 }
 
 /** The screen that is open now. */

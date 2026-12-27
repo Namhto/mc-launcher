@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { InstanceScreen } from "./instances/InstanceScreen";
+import { useFailedLaunch } from "./launch/useLaunch";
 import { InstancesScreen } from "./instances/InstancesScreen";
 import { NewInstance } from "./new-instance/NewInstance";
 import { Icon } from "./parts/Icon";
@@ -29,6 +30,8 @@ function Screens() {
   const open = useScreen();
   const instance = useInstanceId();
   const signIn = useSignIn();
+  // Where Play is. A player who has gone elsewhere is not taken away from there: the tray has it as well.
+  useFailedLaunch(open === "instances" || open === INSTANCE);
   const current = useRef<HTMLAnchorElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 

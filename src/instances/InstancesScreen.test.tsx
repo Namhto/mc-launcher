@@ -343,6 +343,9 @@ test("a card follows the download of its game", async () => {
   const error = { code: "network" as const, message: "No answer." };
   await send({ ...task, state: { type: "failed", error }, ended: 1, ending: 0 });
   expect(state()).toEqual(["The download did not finish. Play tries again.", "Play downloads it first"]);
+  const launch = { id: task.instance!.id, work: "launch" as const };
+  await send({ ...task, instance: launch, state: { type: "failed", error }, ended: 1, ending: 0 });
+  expect(state()).toEqual(["The game did not start. The logs say why.", "Play downloads it first"]);
   expect(button.textContent).toBe("Play");
   expect(document.activeElement).toBe(button);
   await send({ ...task, id: 2 });

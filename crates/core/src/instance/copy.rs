@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use super::{FILE, FOLDER, GAME, Kept, WORLDS, checked, folder_of, gone, ids};
 use crate::error::{Error, ErrorCode, Result};
 use crate::install::NATIVES;
+use crate::launch::RUNNING;
 use crate::store::{self, patiently};
 use crate::text::{Text, say};
 
@@ -108,8 +109,8 @@ pub(crate) fn duplicate(
     let name = checked(&wanted.name)?;
     let from = folder_of(root, id)?;
     let kept: Kept = store::read(&from.join(FILE))?.ok_or_else(|| gone(id))?;
-    // The next launch makes it, and a running game has it open.
-    let mut left_out = vec![NATIVES.into()];
+    // The next launch makes them, and they belong to the game that runs now.
+    let mut left_out = vec![NATIVES.into(), RUNNING.into()];
     if !wanted.worlds {
         left_out.extend([Path::new(GAME).join(WORLDS), BACKUPS.into()]);
     }

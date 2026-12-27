@@ -13,6 +13,10 @@ pub enum ErrorCode {
     InvalidInput,
     /// Another launcher uses the data folder.
     AlreadyRunning,
+    /// The game of this instance runs already.
+    GameRunning,
+    /// The Java that a game needs is there and does not start.
+    JavaDoesNotStart,
     /// The disk or the folder does not let the launcher read or write.
     Storage,
     /// A file is there, but its content makes no sense.

@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use mc_launcher_test_server::{Answer, Server};
+use mc_launcher_test_server::{Answer, STAND_IN_JAVA, Server};
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
 use tempfile::TempDir;
@@ -16,47 +16,50 @@ use tempfile::TempDir;
 use super::*;
 use crate::error::Error;
 use crate::event::{Event, LogLine};
-use crate::instance::{Game, InstanceChange, NewInstance};
+use crate::instance::{Game, NewInstance};
+use crate::launch::Launch;
 use crate::meta::{Kind, description};
-use crate::settings::GameWindow;
 use crate::store::DataFolder;
-use crate::task::{ForInstance, InstanceWork, Task, TaskState};
+use crate::task::{InstanceWork, Task, TaskState};
 use crate::{Core, Outside};
 
 /// Far longer than anything here takes, and short enough for a test that hangs to fail.
 const TOO_LONG: Duration = Duration::from_secs(30);
 
 /// What the player calls the instance.
-pub(super) const NAME: &str = "Snapshot testing";
+pub(crate) const NAME: &str = "Snapshot testing";
 
-pub(super) const CLIENT: &[u8] = b"the game itself";
-pub(super) const ASM: &[u8] = b"a library";
+pub(crate) const CLIENT: &[u8] = b"the game itself";
+pub(crate) const ASM: &[u8] = b"a library";
 const BRIGADIER: &[u8] = b"another library";
 const LWJGL: &[u8] = b"an archive with native code";
 
-pub(super) const SOUND: &[u8] = b"a sound";
-pub(super) const LANGUAGE: &[u8] = b"a language";
+pub(crate) const SOUND: &[u8] = b"a sound";
+pub(crate) const LANGUAGE: &[u8] = b"a language";
 
-pub(super) const ASM_PATH: &str = "org/ow2/asm/asm/9.6/asm-9.6.jar";
+pub(crate) const ASM_PATH: &str = "org/ow2/asm/asm/9.6/asm-9.6.jar";
 const BRIGADIER_PATH: &str = "com/mojang/brigadier/1.1.8/brigadier-1.1.8.jar";
 const LWJGL_PATH: &str = "org/lwjgl/lwjgl/3.2.2/lwjgl-3.2.2-natives.jar";
 
 /// The Java that a version names when its description names none.
-pub(super) const OLD_JAVA: &str = "jre-legacy";
-pub(super) const OLD_BUILD: &str = "8u51-cacert462b08";
+pub(crate) const OLD_JAVA: &str = "jre-legacy";
+pub(crate) const OLD_BUILD: &str = "8u51-cacert462b08";
+
+/// A build whose program does not start.
+pub(crate) const BROKEN_BUILD: &str = "8u51-broken";
 
 /// Where the server has the file that belongs at a path of the libraries.
 fn at(path: &str) -> String {
     format!("/libraries/{path}")
 }
 
-pub(super) fn sha1_of(content: &[u8]) -> String {
+pub(crate) fn sha1_of(content: &[u8]) -> String {
     let digits = Sha1::digest(content);
     digits.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// The assets of the small version: a sound under two names, and a language.
-pub(super) fn index() -> Value {
+pub(crate) fn index() -> Value {
     let object = |content: &[u8]| json!({ "hash": sha1_of(content), "size": content.len() });
     json!({ "objects": {
         "sounds/wood click.ogg": object(SOUND),
@@ -66,28 +69,36 @@ pub(super) fn index() -> Value {
 }
 
 /// Where the store and the server have an asset, below their folders.
-pub(super) fn object(content: &[u8]) -> String {
+pub(crate) fn object(content: &[u8]) -> String {
     let hash = sha1_of(content);
     format!("{}/{hash}", &hash[..2])
 }
 
 /// The files of a build of Java, with what is in them.
-pub(super) fn java_files(version: &str) -> Vec<(String, String)> {
+pub(crate) fn java_files(version: &str) -> Vec<(String, Vec<u8>)> {
     let program = java::program(java::platforms(&Computer::this())[0]);
+    // What stands behind a program does not keep it from running.
+    let starts = if version == BROKEN_BUILD {
+        b""
+    } else {
+        STAND_IN_JAVA
+    };
+    let content = [starts, format!("the program of {version}").as_bytes()].concat();
     vec![
-        (program.to_owned(), format!("the program of {version}")),
+        (program.to_owned(), content),
         (
             "lib/splash@2x.gif".to_owned(),
-            format!("a picture of {version}"),
+            format!("a picture of {version}").into_bytes(),
         ),
     ]
 }
 
-pub(super) struct Bench {
+pub(crate) struct Bench {
     pub server: Server,
     pub folder: TempDir,
     pub core: Core,
     tasks: Mutex<Receiver<Task>>,
+    launches: Mutex<Receiver<Launch>>,
     logged: Mutex<Receiver<LogLine>>,
 }
 
@@ -99,6 +110,9 @@ impl Bench {
         outside.net.first_pause = Duration::from_millis(1);
         outside.net.tries = 2;
         outside.net.http_to_this_computer = true;
+        // Nobody outside is asked, whatever a test does.
+        outside.sign_in.token = server.url("/token");
+        outside.recycle = Box::new(|folder| fs::remove_dir_all(folder));
         outside.meta.versions = server.url("/versions");
         outside.meta.assets = server.url("/assets");
         outside.meta.java = server.url("/v/java");
@@ -106,10 +120,12 @@ impl Bench {
         outside.recycle = Box::new(|folder| fs::remove_dir_all(folder));
         let (told, tasks) = mpsc::channel();
         let (said, logged) = mpsc::channel();
+        let (got_on, launches) = mpsc::channel();
         let data = DataFolder::open(folder.path().join("data")).unwrap();
         let core = Core::with_outside(data, outside, move |event| {
             let _ = match event {
                 Event::Task(task) => told.send(task).is_ok(),
+                Event::Launch(launch) => got_on.send(launch).is_ok(),
                 Event::Log(line) => said.send(line).is_ok(),
                 _ => true,
             };
@@ -119,6 +135,7 @@ impl Bench {
             folder,
             core,
             tasks: Mutex::new(tasks),
+            launches: Mutex::new(launches),
             logged: Mutex::new(logged),
         }
     }
@@ -192,8 +209,8 @@ impl Bench {
             for (path, content) in &content {
                 // Mojang leaves the sign out of the address.
                 let at = format!("/java/{version}/{}", path.replace('@', ""));
-                self.server.serve(&at, [Answer::file(content.as_bytes())]);
-                let file = self.file(&at, content.as_bytes());
+                self.server.serve(&at, [Answer::file(content.as_slice())]);
+                let file = self.file(&at, content);
                 let is_program = path.starts_with("bin/");
                 files.insert(
                     path.clone(),
@@ -238,6 +255,41 @@ impl Bench {
         ] {
             self.server.serve(&at(path), [Answer::file(content)]);
         }
+    }
+
+    /// Mojang has one version that can start, because its native code is an archive, and there is an
+    /// instance `first` of it whose game is not here yet. The version is so old that it looks for its
+    /// assets in its own folder.
+    pub fn with_an_instance() -> Self {
+        let bench = Self::new();
+        let mut game = bench.game("1.5.2");
+        let line = "${auth_player_name} ${auth_session} --gameDir ${game_directory} \
+                    --assetsDir ${game_assets} ${later}";
+        game["minecraftArguments"] = json!(line);
+        let mut index = index();
+        index["map_to_resources"] = json!(true);
+        let index = index.to_string();
+        let mut file = bench.file("/index.json", index.as_bytes());
+        file["id"] = json!("pre-1.6");
+        game["assetIndex"] = file;
+        let native = archive("lwjgl.dll", b"native code");
+        let library = &mut game["libraries"][3]["downloads"]["classifiers"]["natives"];
+        *library = bench.library(LWJGL_PATH, &native);
+        bench.mojang_has_the_files();
+        bench.server.serve("/index.json", [Answer::file(index)]);
+        bench.server.serve(&at(LWJGL_PATH), [Answer::file(native)]);
+        bench.mojang_describes(&[game]);
+        let content = json!({ "schema": 1, "name": "First",
+            "game": { "version": "1.5.2", "type": "release" } });
+        fs::create_dir_all(bench.first()).unwrap();
+        fs::write(bench.first().join("instance.json"), content.to_string()).unwrap();
+        bench
+    }
+
+    /// The folder of the instance `first`.
+    pub fn first(&self) -> PathBuf {
+        let folder = self.folder.path().join("data/instances/first");
+        folder.components().collect()
     }
 
     /// Mojang has one version with all its files.
@@ -308,6 +360,11 @@ impl Bench {
         paths
     }
 
+    /// How the launches got on, since this was asked last.
+    pub fn launches(&self) -> Vec<Launch> {
+        self.launches.lock().unwrap().try_iter().collect()
+    }
+
     pub fn log(&self) -> Vec<String> {
         let logged = self.logged.lock().unwrap();
         logged.try_iter().map(|line| line.text).collect()
@@ -327,7 +384,7 @@ fn java_size() -> usize {
 }
 
 /// The files in a folder and in the folders below it, by their paths from there.
-pub(super) fn files_below(folder: &Path) -> BTreeMap<String, Vec<u8>> {
+pub(crate) fn files_below(folder: &Path) -> BTreeMap<String, Vec<u8>> {
     let names = names_below(folder).into_iter();
     names
         .map(|name| {
@@ -372,7 +429,7 @@ fn whole_store(client: &str) -> BTreeMap<String, Vec<u8>> {
     ])
 }
 
-pub(super) fn failure(task: &Task) -> &Error {
+pub(crate) fn failure(task: &Task) -> &Error {
     match &task.state {
         TaskState::Failed(error) => error,
         other => panic!("it should have failed: {other:?}"),
@@ -491,190 +548,6 @@ fn an_instance_is_installed_while_every_file_is_there() {
     let id = bench.core.verify_files("1.18.2", NAME).unwrap();
     assert_eq!(bench.ended(id).state, TaskState::Finished);
     assert!(is_installed(&bench));
-}
-
-#[test]
-fn play_fetches_the_game_of_an_instance_once_and_first() {
-    let bench = Bench::with_a_version();
-    let folder = bench.folder.path().join("data/instances/first");
-    fs::create_dir_all(&folder).unwrap();
-    let content =
-        r#"{ "schema": 1, "name": "First", "game": { "version": "1.18.2", "type": "release" } }"#;
-    fs::write(folder.join("instance.json"), content).unwrap();
-    bench.server.serve(
-        "/client.jar",
-        [Answer::file(CLIENT).after(Duration::from_millis(200))],
-    );
-
-    bench.core.play_signed_in("first").unwrap();
-    // A second press while it is on its way begins nothing.
-    bench.core.play_signed_in("first").unwrap();
-
-    let tasks = bench.core.tasks().list();
-    assert_eq!(tasks.len(), 1);
-    assert_eq!(tasks[0].title, "First: getting the game");
-    let first = |work| {
-        let id = "first".to_owned();
-        Some(ForInstance { id, work })
-    };
-    assert_eq!(tasks[0].instance, first(InstanceWork::Install));
-    assert_eq!(bench.ended(tasks[0].id).state, TaskState::Finished);
-    let there = bench.core.play_signed_in("first").unwrap_err();
-    assert_eq!(there.code, ErrorCode::Unavailable);
-    assert_eq!(bench.core.tasks().list().len(), 1);
-    for gone in ["second", "../instances/first", ""] {
-        let error = bench.core.play_signed_in(gone).unwrap_err();
-        assert_eq!(error.message, "This instance is not there any more.");
-    }
-}
-
-/// An archive with one file.
-fn archive(name: &str, content: &[u8]) -> Vec<u8> {
-    use std::io::Write;
-
-    let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let options = zip::write::SimpleFileOptions::default();
-    archive.start_file(name, options).unwrap();
-    archive.write_all(content).unwrap();
-    archive.finish().unwrap().into_inner()
-}
-
-/// What the core tells of the command for an instance, for a player without a session.
-fn launch(bench: &Bench, id: &str) -> crate::error::Result<crate::launch::Command> {
-    let player = crate::auth::ForAGame {
-        id: "069a79f444e94726a5befca90e38aaf5".to_owned(),
-        name: "Notch".to_owned(),
-        token: None,
-        notice: None,
-    };
-    let runtime = tokio::runtime::Runtime::new().unwrap();
-    runtime.block_on(bench.core.launch_command(id, &player))
-}
-
-#[test]
-fn an_instance_starts_with_its_own_folder_and_its_own_window() {
-    let bench = Bench::new();
-    let mut game = bench.game("1.5.2");
-    let line = "${auth_player_name} ${auth_session} --gameDir ${game_directory} --assetsDir ${game_assets} ${later}";
-    game["minecraftArguments"] = json!(line);
-    // It looks for its assets in its own folder.
-    let mut index = index();
-    index["map_to_resources"] = json!(true);
-    let index = index.to_string();
-    let mut file = bench.file("/index.json", index.as_bytes());
-    file["id"] = json!("pre-1.6");
-    game["assetIndex"] = file;
-    let native = archive("lwjgl.dll", b"native code");
-    let library = &mut game["libraries"][3]["downloads"]["classifiers"]["natives"];
-    *library = bench.library(LWJGL_PATH, &native);
-    bench.mojang_has_the_files();
-    bench.server.serve("/index.json", [Answer::file(index)]);
-    bench.server.serve(&at(LWJGL_PATH), [Answer::file(native)]);
-    bench.mojang_describes(&[game]);
-    let wanted = NewInstance {
-        name: "First".to_owned(),
-        game: Game {
-            version: "1.5.2".to_owned(),
-            kind: Kind::Release,
-        },
-        folder: None,
-    };
-    bench.core.create_instance(wanted).unwrap();
-    let task = bench.core.tasks().list()[0].id;
-    assert_eq!(bench.ended(task).state, TaskState::Finished);
-    let folder = bench.folder.path().join("data/instances/first");
-    let folder: std::path::PathBuf = folder.components().collect();
-    // Somebody has cleaned up.
-    fs::remove_dir(folder.join(".minecraft")).unwrap();
-
-    let command = launch(&bench, "first").unwrap();
-
-    let game = folder.join(".minecraft");
-    assert_eq!(command.folder, game);
-    assert!(
-        command
-            .program
-            .starts_with(bench.folder.path().join("data").join("shared"))
-    );
-    assert!(command.program.is_file());
-    let shown: Vec<&str> = command.arguments.iter().map(|one| one.shown()).collect();
-    let main = shown
-        .iter()
-        .position(|one| *one == "net.minecraft.client.main.Main");
-    let resources = game.join("resources");
-    let (java, options) = shown.split_at(main.unwrap() + 1);
-    let expected = [
-        "Notch",
-        "token:0:069a79f444e94726a5befca90e38aaf5",
-        "--gameDir",
-        game.to_str().unwrap(),
-        "--assetsDir",
-        resources.to_str().unwrap(),
-        "${later}",
-        "--width",
-        "1280",
-        "--height",
-        "720",
-    ];
-    assert_eq!(options, expected);
-    assert!(game.join("resources/lang/de_DE.lang").is_file());
-    let natives = folder.join("natives");
-    let path = format!("-Djava.library.path={}", natives.display());
-    assert!(java.contains(&path.as_str()), "{java:?}");
-    assert!(natives.join("lwjgl.dll").is_file());
-    let class_path = java[java.len() - 2];
-    let entries: Vec<_> = std::env::split_paths(class_path).collect();
-    assert_eq!(entries.len(), 3);
-    assert!(entries.iter().all(|entry| entry.is_file()), "{entries:?}");
-    assert!(entries[2].ends_with("1.5.2.jar"));
-    let logged = bench.log();
-    assert!(
-        logged
-            .iter()
-            .any(|line| line.contains("${later}, which is not known"))
-    );
-
-    let window = InstanceChange::Window(Some(GameWindow::FullScreen));
-    bench.core.change_instance("first", window).unwrap();
-    let command = launch(&bench, "first").unwrap();
-    assert_eq!(command.arguments.last().unwrap().shown(), "--fullscreen");
-    let gone = launch(&bench, "second").unwrap_err();
-    assert_eq!(gone.code, ErrorCode::InvalidInput);
-}
-
-#[test]
-fn a_command_has_what_the_version_suggests_and_the_window_of_the_launcher() {
-    let bench = Bench::new();
-    let mut game = bench.game("1.18.2");
-    // The native code of the bench is no archive.
-    game["libraries"].as_array_mut().unwrap().truncate(3);
-    game["arguments"] = json!({ "default-user-jvm": [{ "value": ["-Xmx2G", "-XX:+UseZGC"] }] });
-    bench.mojang_describes(&[game]);
-    bench.mojang_has_the_files();
-    let wanted = NewInstance {
-        name: "First".to_owned(),
-        game: Game {
-            version: "1.18.2".to_owned(),
-            kind: Kind::Release,
-        },
-        folder: None,
-    };
-    bench.core.create_instance(wanted).unwrap();
-    let task = bench.core.tasks().list()[0].id;
-    assert_eq!(bench.ended(task).state, TaskState::Finished);
-    let settings = r#"{ "schema": 1, "gameWindow": "fullScreen" }"#;
-    let file = bench.folder.path().join("data/launcher.json");
-    fs::write(file, settings).unwrap();
-    assert_eq!(
-        bench.core.settings().settings.game_window,
-        GameWindow::FullScreen
-    );
-
-    let command = launch(&bench, "first").unwrap();
-
-    let shown: Vec<&str> = command.arguments.iter().map(|one| one.shown()).collect();
-    assert_eq!(shown[..2], ["-Xmx2G", "-XX:+UseZGC"]);
-    assert_eq!(*shown.last().unwrap(), "--fullscreen");
 }
 
 #[test]
@@ -1155,4 +1028,15 @@ fn a_failed_install_is_in_the_log_with_its_reason() {
             && line.contains("/client.jar: status 404")),
         "{log:#?}"
     );
+}
+
+/// An archive with one file.
+pub(crate) fn archive(name: &str, content: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+
+    let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    archive.start_file(name, options).unwrap();
+    archive.write_all(content).unwrap();
+    archive.finish().unwrap().into_inner()
 }

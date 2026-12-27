@@ -37,6 +37,13 @@
   padding: 0 var(--space-7);
 }
 
+/* The screen that is open was opened from the menu. */
+.more-menu-tab[aria-current] {
+  border-bottom: 2px solid var(--accent);
+  color: var(--text);
+  font-weight: var(--weight-strong);
+}
+
 .more-menu-dots {
   width: var(--target);
   padding: 0;

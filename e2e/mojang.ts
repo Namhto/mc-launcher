@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { createServer, type RequestListener, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach } from "vitest";
+import { afterEach, inject } from "vitest";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => cleanups.splice(0).forEach((clean) => clean()));
@@ -41,7 +42,7 @@ export async function mojang(others: RequestListener = (_, response) => void res
   const sound = Buffer.from("a sound");
   put(`/assets/${sha1(sound).slice(0, 2)}/${sha1(sound)}`, sound);
   const index = put("/index.json", { objects: { "sounds/click.ogg": { hash: sha1(sound), size: sound.length } } });
-  const program = put("/java/program", "the program of Java");
+  const program = put("/java/program", await readFile(inject("java")));
   const list = put("/java/list.json", {
     files: { "bin/java.exe": { type: "file", executable: true, downloads: { raw: program } } },
   });

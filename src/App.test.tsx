@@ -190,3 +190,24 @@ test("when the last task goes with the keyboard on it, the keyboard is on the op
   await gone();
   expect(document.activeElement).toBe(links()[0]);
 });
+
+test("a launch that fails opens its logs, unless the player has gone elsewhere", async () => {
+  await openWindow();
+  const error = { code: "network", message: "No answer." };
+  const tell = async (instance: string, state: object) => {
+    const steps = [{ part: "files", text: "Checking the game files", state }];
+    await act(() => emit("core-event", { type: "launch", data: { instance, steps, command: null } }));
+    // The page hears of a new address a moment later.
+    await act(() => new Promise((done) => setTimeout(done, 20)));
+  };
+
+  await tell("été 100%", { type: "going" });
+  expect(window.location.hash).toBe("");
+  await tell("été 100%", { type: "failed", error });
+  expect(window.location.hash).toBe("#/instance/%C3%A9t%C3%A9%20100%25/logs");
+  expect(document.activeElement).toBe(title());
+
+  await go("#/new-instance");
+  await tell("survival", { type: "failed", error });
+  expect(window.location.hash).toBe("#/new-instance");
+});

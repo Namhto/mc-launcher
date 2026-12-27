@@ -68,8 +68,10 @@ export const commands = {
 	 * launcher makes the network ready, so this does not run in the thread of the window.
 	 */
 	createInstance: (wanted: NewInstance, options?: InvokeOptions) => typedError<Instance, CoreError>(__TAURI_INVOKE("create_instance", { wanted }, options)),
-	/** Plays an instance: gets its game first when it is not there. It reads the folders. */
+	/** Plays an instance, as a task: checks what the game needs, and gets what is not there. */
 	play: (instance: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("play", { instance }, options)),
+	/** How the last launch of an instance got on, when there was one since the launcher was started. */
+	launchOf: (instance: string, options?: InvokeOptions) => __TAURI_INVOKE<Launch | null>("launch_of", { instance }, options),
 	/** Changes one setting of an instance. */
 	changeInstance: (instance: string, change: InstanceChange, options?: InvokeOptions) => typedError<Instance, CoreError>(__TAURI_INVOKE("change_instance", { instance, change }, options)),
 	/** Checks the game files of an instance, as a task whose number is the answer. */
@@ -168,6 +170,10 @@ export type ErrorCode =
 "invalidInput" | 
 /**  Another launcher uses the data folder. */
 "alreadyRunning" | 
+/**  The game of this instance runs already. */
+"gameRunning" | 
+/**  The Java that a game needs is there and does not start. */
+"javaDoesNotStart" | 
 /**  The disk or the folder does not let the launcher read or write. */
 "storage" | 
 /**  A file is there, but its content makes no sense. */
@@ -215,6 +221,8 @@ export type Event =
 { type: "tasksGone"; data: number[] } | 
 /**  The sign-in got further or ended. It carries how far it is now. */
 { type: "signIn"; data: SignIn } | 
+/**  A launch got a step further or ended. It carries all of it. */
+{ type: "launch"; data: Launch } | 
 /**  A line was added to the launcher log. */
 { type: "log"; data: LogLine } | 
 /**  The player wants to close the launcher while tasks run, so the UI asks what they want. */
@@ -295,7 +303,9 @@ export type InstanceWork =
 /**  Its game is fetched. */
 "install" | 
 /**  The files of its game are checked. */
-"verify";
+"verify" | 
+/**  Its game is started, and fetched first when it is not there. */
+"launch";
 
 /**
  *  What a look at the folders found. The one played last comes first, and those that were never played come
@@ -320,6 +330,45 @@ export type Kind = "release" |
 "snapshot" | 
 /**  From before the first release: alpha and beta. */
 "old";
+
+/**  The last launch of an instance. */
+export type Launch = {
+	/**  The ID of the instance. */
+	instance: string,
+	/**  All steps, in the order they are taken. */
+	steps: LaunchStep[],
+	/**  The command that starts the game, without the token. There is one once the checks have passed. */
+	command?: string | null,
+};
+
+/**  What a step of a launch is about. */
+export type LaunchPart = 
+/**  The same instance does not run already. */
+"notRunning" | 
+/**  The session of the player is good. */
+"session" | 
+/**  Every file of the game is there and right. */
+"files" | 
+/**  The Java of the version starts. */
+"java";
+
+/**  One step of a launch. */
+export type LaunchStep = {
+	part: LaunchPart,
+	state: LaunchStepState,
+	/**  For the player: what the step is for, and once it is done what came of it. */
+	text: string,
+};
+
+export type LaunchStepState = 
+/**  Not begun. It stays so when an earlier step ends the launch. */
+{ type: "waiting" } | { type: "going" } | { type: "done" } | 
+/**  Done, and the player has to know something about it. */
+{ type: "noted" } | 
+/**  The player stopped the launch here. */
+{ type: "stopped" } | 
+/**  This is why the game does not start. */
+{ type: "failed"; error: CoreError };
 
 /**  What loads the mods of an instance. */
 export type Loader = {

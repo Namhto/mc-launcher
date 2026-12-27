@@ -1,6 +1,12 @@
 //! The command that starts a game: the program of its Java, with the options that the description of the
 //! version names. What stands in `${...}` in them is filled in here.
 
+mod checks;
+mod launcher;
+mod running;
+#[cfg(test)]
+mod tests;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -10,6 +16,11 @@ use crate::auth::ForAGame;
 use crate::meta::{Feature, Resolved};
 use crate::secret::Secret;
 use crate::settings::GameWindow;
+
+pub(crate) use checks::Launches;
+pub use checks::{Launch, LaunchPart, LaunchStep, LaunchStepState};
+pub(crate) use launcher::Launcher;
+pub(crate) use running::FILE as RUNNING;
 
 /// What the game puts into its crash reports as the launcher that started it.
 const BRAND: &str = "mc-launcher";
@@ -55,7 +66,6 @@ impl Argument {
     }
 
     /// The option as it can be read in a log and on the screen.
-    #[allow(dead_code, reason = "story E6-4 uses it")]
     pub fn shown(&self) -> &str {
         &self.shown
     }
@@ -77,6 +87,27 @@ pub(crate) struct Command {
     /// What stands in `${...}` in the options and is not known here. It stays as it is, as in Mojang's
     /// launcher, and the log names it.
     pub not_filled: BTreeSet<String>,
+}
+
+/// As the player reads it: without the token, and without the long list of libraries. The program and the
+/// options with a space in them stand in quotes, so that one sees where each ends.
+impl fmt::Display for Command {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let program = self.program.file_stem().unwrap_or_default();
+        write!(f, "{}", program.to_string_lossy())?;
+        let mut is_class_path = false;
+        for argument in &self.arguments {
+            match argument.shown() {
+                _ if is_class_path => write!(f, " ...")?,
+                shown if shown.is_empty() || shown.contains(char::is_whitespace) => {
+                    write!(f, " \"{shown}\"")?;
+                }
+                shown => write!(f, " {shown}")?,
+            }
+            is_class_path = matches!(argument.shown(), "-cp" | "-classpath" | "--class-path");
+        }
+        Ok(())
+    }
 }
 
 /// What a launch asks of the description, for a window like this one.
@@ -263,7 +294,7 @@ pub(crate) fn without_a_window(java: &Path) -> PathBuf {
 }
 
 #[cfg(test)]
-mod tests {
+mod command_tests {
     use super::*;
     use crate::meta::{Arch, Computer, Os, Services, description};
 

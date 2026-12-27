@@ -90,16 +90,14 @@ test.skipIf(!inject("testBuild"))("G1-19 The cards of the instances say how each
   await play.click();
   await card("PvP").getByText("Getting the game").waitFor();
   await card("PvP").getByRole("button", { name: /^Downloading/ }).click();
-  await page.getByRole("region", { name: "Tasks" }).getByText("PvP: getting the game").waitFor();
-  await page.keyboard.press("Escape");
+  await main.getByRole("region", { name: "Launch steps" }).getByText("Checking the game files").waitFor();
+  await main.getByRole("link", { name: "Instances" }).click();
   const trayButton = page.getByRole("button", { name: /tasks? running|failed|^Tasks/ });
   await expect.poll(() => trayButton.innerText()).toMatch(/^1 task running/);
   expect(await card("Summer").getByText("Play downloads it first").count()).toBe(1);
   goOn();
   await card("PvP").getByText("Ready to play").waitFor();
   expect(await card("PvP").innerText()).toMatch(/Vanilla\s+No worlds\s+Ready to play/);
-  await play.click();
-  await card("PvP").getByText("The game is ready.").waitFor();
   const kept = JSON.parse(await readFile(path.join(folder, "pvp", "instance.json"), "utf8")) as { name: string };
   expect(kept.name).toBe("PvP");
 

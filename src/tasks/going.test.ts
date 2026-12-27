@@ -1,22 +1,42 @@
 import { expect, test } from "vitest";
-import type { Task } from "../core/bindings";
-import { goingFor } from "./going";
+import type { InstanceWork, Task } from "../core/bindings";
+import { goingFor, inShort } from "./going";
+
+const task = (work: InstanceWork | null, more: Partial<Task> = {}): Task => ({
+  id: 1,
+  title: "Survival: starting",
+  instance: work && { id: "survival", work },
+  state: { type: "running" },
+  stage: "",
+  percent: null,
+  doneBytes: null,
+  totalBytes: null,
+  ended: null,
+  ending: null,
+  ...more,
+});
+
+test("a button says in short what goes on, and how far it is", () => {
+  expect(inShort(task("install"))).toBe("Downloading");
+  expect(inShort(task("install", { percent: 62 }))).toBe("Downloading 62%");
+  expect(inShort(task("verify", { percent: 5 }))).toBe("Checking 5%");
+  expect(inShort(task(null))).toBe("Working");
+  expect(inShort(task("launch", { state: { type: "cancelling" } }))).toBe("Cancelling");
+});
+
+test("a launch counts only what it fetches", () => {
+  expect(inShort(task("launch"))).toBe("Starting");
+  expect(inShort(task("launch", { percent: 62, totalBytes: 100 }))).toBe("Downloading 62%");
+  expect(inShort(task("launch", { percent: 100, totalBytes: 100 }))).toBe("Starting");
+});
 
 test("the work of an instance is the newest that still goes on", () => {
-  const task = (id: number, instance: string, type: "running" | "cancelling" | "finished"): Task => ({
-    id,
-    title: "",
-    instance: { id: instance, work: "install" },
-    state: { type },
-    stage: "",
-    percent: null,
-    doneBytes: null,
-    totalBytes: null,
-    ended: null,
-    ending: null,
-  });
-  const tasks = [task(1, "survival", "cancelling"), task(2, "survival", "running"), task(3, "survival", "finished"), task(4, "pvp", "running")];
-
+  const tasks = [
+    task("install", { id: 1, state: { type: "cancelling" } }),
+    task("install", { id: 2 }),
+    task("install", { id: 3, state: { type: "finished" } }),
+    task("install", { id: 4, instance: { id: "pvp", work: "install" } }),
+  ];
   expect(goingFor(tasks, "survival")?.id).toBe(2);
   expect(goingFor(tasks.slice(0, 1), "survival")?.id).toBe(1);
   expect(goingFor(tasks, "creative")).toBeUndefined();

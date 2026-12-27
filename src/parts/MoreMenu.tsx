@@ -27,6 +27,8 @@ interface Props {
   of?: string;
   /** Whether the button stands at the end of a row of tabs, and looks like one of them. */
   tab?: boolean;
+  /** The name of the entry whose screen is open. The button names it, and looks like the current tab. */
+  open?: string;
 }
 
 /** Where the keyboard goes from entry `at` of `count`, or from the button, for which `at` is -1. */
@@ -38,7 +40,7 @@ const MOVES: Record<string, (at: number, count: number) => number> = {
 };
 
 /** The menu for the less common actions of a screen, a tab or a row of a list. */
-export function MoreMenu({ groups, danger = [], of, tab = false }: Props) {
+export function MoreMenu({ groups, danger = [], of, tab = false, open: shownScreen }: Props) {
   // Which entry gets the keyboard as the menu opens. Without one the menu is closed.
   const [open, setOpen] = useState<"first" | "last">();
   const button = useRef<HTMLButtonElement>(null);
@@ -116,6 +118,7 @@ export function MoreMenu({ groups, danger = [], of, tab = false }: Props) {
         type="button"
         className={of !== undefined ? "more-menu-dots" : tab ? "more-menu-tab" : "button"}
         aria-label={of === undefined ? undefined : say("more-menu.of", { name: of })}
+        aria-current={shownScreen === undefined ? undefined : "page"}
         aria-haspopup="menu"
         aria-expanded={open !== undefined}
         aria-controls={open && `${id}-menu`}
@@ -123,7 +126,7 @@ export function MoreMenu({ groups, danger = [], of, tab = false }: Props) {
       >
         {of === undefined ? (
           <>
-            {say("more-menu.title")}
+            {shownScreen === undefined ? say("more-menu.title") : say("more-menu.open", { name: shownScreen })}
             <Icon size={14} strokeWidth={2.5}>
               <path d="m6 9 6 6 6-6" />
             </Icon>

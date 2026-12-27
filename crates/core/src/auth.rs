@@ -19,6 +19,8 @@ mod renewal;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
+#[cfg(test)]
+use std::time::SystemTime;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -253,6 +255,31 @@ struct Now {
     page: Option<String>,
     /// Of the player who is signed in.
     session: Option<Session>,
+}
+
+#[cfg(test)]
+impl Auth {
+    /// Signs a player in without asking anybody, with a session that is good for so long.
+    pub(crate) fn takes_in(&self, id: &str, name: &str, token: &str, good_for: Duration) {
+        let session = Session {
+            refresh: Secret::new("a refresh token".to_owned()),
+            minecraft: Some(Minecraft {
+                token: Secret::new(token.to_owned()),
+                until: SystemTime::now() + good_for,
+            }),
+            account: Account {
+                id: id.to_owned(),
+                name: name.to_owned(),
+                face: None,
+                signed_out: false,
+            },
+            not_kept: None,
+            not_renewed: None,
+        };
+        let mut now = self.now.lock().unwrap();
+        now.state = session.state();
+        now.session = Some(session);
+    }
 }
 
 /// The sign-in of the player.

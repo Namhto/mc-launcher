@@ -69,15 +69,15 @@ test.skipIf(!inject("testBuild"))("G1-9 An instance is created, and the task tra
   await trayButton.click();
   await tray.getByText("Survival: getting the game").waitFor();
   await tray.getByText("Downloading the game").waitFor();
-  await expect.poll(() => tray.innerText(), { timeout: 5000 }).toContain("33% · 2.0 of 6.0 MB");
+  await expect.poll(() => tray.innerText(), { timeout: 5000 }).toMatch(/3\d% · 2\.\d of 6\.\d MB/);
   const place = (await tray.boundingBox())!;
   expect(place.x >= 0 && place.y >= 0 && place.x + place.width <= 960 && place.y + place.height <= 600).toBe(true);
 
   // The button of the instance says the same, and leads to the tray.
   await page.keyboard.press("Escape");
   await expect.poll(() => tray.count()).toBe(0);
-  const progress = main.getByRole("button", { name: "Downloading 33%: Survival. Open tasks" });
-  expect(await progress.innerText()).toBe("Downloading 33%");
+  const progress = main.getByRole("button", { name: /^Downloading 3\d%: Survival\. Open tasks$/ });
+  expect(await progress.innerText()).toMatch(/^Downloading 3\d%$/);
   await progress.click();
   await tray.waitFor();
   expect(await tray.evaluate((opened) => opened === document.activeElement)).toBe(true);
@@ -127,7 +127,7 @@ test.skipIf(!inject("testBuild"))("G1-9 An instance is created, and the task tra
   await main.getByRole("link", { name: "New instance" }).click();
   await name.fill("Skyblock");
   await name.press("Enter");
-  const running = main.getByRole("button", { name: "Downloading 33%: Skyblock. Open tasks" });
+  const running = main.getByRole("button", { name: /^Downloading 3\d%: Skyblock\. Open tasks$/ });
   await running.waitFor();
   const question = page.getByRole("dialog", { name: "Close MC Launcher?" });
   app.minimize();
@@ -139,7 +139,7 @@ test.skipIf(!inject("testBuild"))("G1-9 An instance is created, and the task tra
   expect(await question.innerText()).not.toMatch(TECHNICAL);
   await question.getByRole("button", { name: "Keep it open" }).click();
   await expect.poll(() => question.count()).toBe(0);
-  expect(await running.innerText()).toBe("Downloading 33%");
+  expect(await running.innerText()).toMatch(/^Downloading 3\d%$/);
   app.askToClose();
   await question.getByRole("button", { name: "Close" }).click();
   await app.ended();

@@ -22,8 +22,8 @@ Taken on 24 Dec 2026 from the original plan page, which no longer exists. Each f
 1. **Resolve.** Read the version description, layer the Fabric profile over it when there is one, and evaluate its rules for this OS and architecture.
 2. **Plan.** List the client jar, libraries, assets, log configuration and Java runtime. Skip every file already present with the right hash.
 3. **Download and verify.** Fetch in parallel. A file enters the shared store only after its hash matches.
-4. **Check.** Session fresh, mods folder matches the lockfile, dependencies present, instance not already running.
-5. **Compose.** Build the class path and the Java and game options, with `--gameDir` set to the instance's `.minecraft` folder (`Core::launch_command`). A version from before 13w49a (so 1.7.2 and older) gets its assets laid out under their names first (`Core::lay_out_assets`).
+4. **Check.** Instance not already running, session fresh, game files whole (steps 1 to 3 again, which fetch what is missing), Java starts. From M2 on also: mods folder matches the lockfile, dependencies present. The Logs screen shows each check as a step.
+5. **Compose.** Build the class path and the Java and game options, with `--gameDir` set to the instance's `.minecraft` folder (`Launcher::command`). A version from before 13w49a (so 1.7.2 and older) gets its assets laid out under their names first (`Core::lay_out_assets`).
 6. **Run and watch.** Start Java, stream the log to the Logs screen with the token removed, record the exit code and point to the crash report when there is one.
 
 ## Apply a preset to a game version

@@ -20,18 +20,21 @@ use serde::{Deserialize, Serialize};
 use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
+use crate::instance;
 use crate::meta::description::is_name;
 use crate::meta::description::kept::{self, Sources};
-use crate::meta::{self, Computer, Remote, Resolved, Services, unreadable};
+use crate::meta::{self, Computer, Described, Remote, Resolved, Services, unreadable};
 use crate::net::{CancellationToken, Download, Expected, Net, Transfer, not_reached};
 use crate::store::{self, Document, on_the_disk, patiently};
 use crate::task::Step;
 use crate::text::{Text, say};
 
-pub(crate) use assets::lay_out;
+use assets::lay_out;
 use java::Runtime;
-pub(crate) use java::{overview, program_of};
-pub(crate) use natives::{FOLDER as NATIVES, unpack};
+pub(crate) use java::overview;
+use java::program_of;
+pub(crate) use natives::FOLDER as NATIVES;
+use natives::unpack;
 
 const LIBRARIES: &str = "shared/libraries";
 
@@ -54,12 +57,19 @@ impl Installer {
     /// Brings one version into the store, as the work of a task. The answer says what came of it, and an
     /// error says what state things are in.
     pub async fn install(&self, id: &str, step: &Step) -> Result<Text> {
+        Ok(match self.bring(id, step).await? {
+            true => say("install.done"),
+            false => say("install.all-there"),
+        })
+    }
+
+    /// The same, for work that has more to do. The answer says whether something was missing.
+    pub async fn bring(&self, id: &str, step: &Step) -> Result<bool> {
         let needed = self.look_up(id, Wanted::Newest, step).await?;
         let (resolved, java) = (&needed.resolved, &needed.java);
         let downloading = say("install.downloading");
         let error = match self.fetch(resolved, &java.runtime, downloading, step).await {
-            Ok(fetched) if fetched.is_empty() => return Ok(say("install.all-there")),
-            Ok(_) => return Ok(say("install.done")),
+            Ok(fetched) => return Ok(!fetched.is_empty()),
             Err(error) if did_not_come(&error) => error,
             Err(error) => return Err(error),
         };
@@ -70,7 +80,7 @@ impl Installer {
         {
             self.goes_on_with(before, &error);
             self.is_now_whole(&resolved.id).await?;
-            return Ok(say("install.all-there"));
+            return Ok(false);
         }
         Err(error)
     }
@@ -95,6 +105,38 @@ impl Installer {
             None => Ok(repair::report(&fetched, &self.root)),
             Some(error) => Err(with_state(error, say("verify.others"))),
         }
+    }
+
+    /// What Mojang says of a version. It runs inside a tokio runtime.
+    pub async fn describe(&self, id: &str) -> Result<Described> {
+        kept::describe(id, &self.sources()).await
+    }
+
+    /// The program of the Java that a version runs on.
+    pub async fn java_of(&self, resolved: &Resolved) -> Result<PathBuf> {
+        let component = resolved.java.component.clone();
+        on_the_disk(&self.root, move |root| {
+            program_of(&component, &Computer::this(), root)
+        })
+        .await
+    }
+
+    /// Unpacks the native code of a version for an instance, and says where it is.
+    pub async fn unpack_natives(&self, resolved: &Resolved, instance: &str) -> Result<PathBuf> {
+        let (resolved, instance) = (resolved.clone(), instance.to_owned());
+        on_the_disk(&self.root, move |root| {
+            unpack(&resolved, root, &instance::folder_of(root, &instance)?)
+        })
+        .await
+    }
+
+    /// Lays the assets out by their names, for a version that looks for them so, and says where.
+    pub async fn lay_out_assets(&self, resolved: &Resolved, game_folder: &Path) -> Result<PathBuf> {
+        let (resolved, game_folder) = (resolved.clone(), game_folder.to_owned());
+        on_the_disk(&self.root, move |root| {
+            lay_out(&resolved, root, &game_folder)
+        })
+        .await
     }
 
     async fn look_up(&self, id: &str, java: Wanted, step: &Step) -> Result<Needed> {
@@ -481,4 +523,4 @@ fn not_unpacked(path: &Path, error: &std::io::Error) -> Error {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

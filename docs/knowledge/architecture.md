@@ -69,7 +69,7 @@ One Cargo workspace at the repository root, and one npm project beside it.
 |---|---|---|
 | `crates/core` | The core, the library `mc-launcher-core` | No UI code and no dependency on Tauri. The modules below are built here. |
 | `crates/cli` | The command-line test binary `mc-launcher-cli` | Calls the core with no window, for tests and the Core scenarios of the gold set. Not part of the installed app. |
-| `crates/test-server` | The local test server `mc-launcher-test-server` | Stands in for the outside services in tests. A test says what each path answers, request after request, and reads afterwards what was asked. It can fail, be slow, send nothing, or cut a connection in the middle of a file. Plain HTTP, on this computer only, no dependencies. Not part of the installed app. |
+| `crates/test-server` | The local test server `mc-launcher-test-server` | Stands in for the outside services in tests. A test says what each path answers, request after request, and reads afterwards what was asked. It can fail, be slow, send nothing, or cut a connection in the middle of a file. Plain HTTP, on this computer only, no dependencies. Has the program that stands in for Java too. Not part of the installed app. |
 | `src-tauri` | The app `mc-launcher` | Opens the window and connects the UI to the core. Holds the Tauri settings, the content security policy and the icons. `src/bridge.rs` lists every command the UI may call, `src/outside.rs` gives the core the real services, the browser, the credential store and the recycle bin, or the stand-ins of a test, `capabilities/` what it may use of Tauri itself. No launcher logic. |
 | `src` | The React and TypeScript UI | Vite builds it into `dist/`, which goes into the executable. Component tests sit beside the code as `*.test.tsx` and run in Vitest. `src/core/` is the UI's side of the bridge. `src/shell/` is the frame of the window with the sidebar and the way between the screens, each screen has a folder of its own (`src/settings/`, `src/sign-in/`) with its hook, its style sheet and its tests, `src/tasks/` is the task tray, `src/text/` gives the words, `src/parts/` holds the parts that every screen shares, among them the More options section and the More menu, and `src/tokens.css` the colours, type, distances and corners. |
 | `text/en` | Every text the player reads, in English | `ui.json` for the UI, `core.json` for the core and for what the app says before it has a window. See "Texts" below. |
@@ -139,7 +139,7 @@ One Cargo workspace at the repository root, and one npm project beside it.
 
 ### The launch command
 
-`crates/core/src/launch.rs` makes the command that starts a game (story E6-1): the program of its Java, the options, and the folder it runs in, which is always the `.minecraft` of the instance. `Core::launch_command` gathers what it needs for an installed instance. Starting it comes with E6-3.
+`crates/core/src/launch.rs` makes the command that starts a game (story E6-1): the program of its Java, the options, and the folder it runs in, which is always the `.minecraft` of the instance. `Launcher::command` gathers what it needs for an installed instance. Starting it comes with E6-3.
 
 - **The order.** First the options that can be changed, then those of Java from the description with the class path (the libraries in their order, the game itself last), the option for the log, the main class, and the options of the game. Java takes the last of two options that say the same, so one of the first group does not replace one of the launcher. The order alone is no protection, because a word without a hyphen is the class to start and `@file` brings more options, so E6-6 looks at what a player writes. Until E6-6 the first group is what Mojang suggests for the version, which only versions from 26.1 on have.
 - **What stands in `${...}`** is filled in once: a value is never searched for another name. A name that is not known stays as it is, as in Mojang's launcher, and is in the log, so a new version of the game still starts. The account counts as one of Microsoft (`msa`). `clientid` and `auth_xuid` stay empty, which the game takes as none: they only name the player in what the game reports to Mojang about its use.
@@ -147,7 +147,20 @@ One Cargo workspace at the repository root, and one npm project beside it.
 - **The window** is the one of the instance, or else the one of the launcher: a size, for which the description has its own options, or `--fullscreen`.
 - **On Windows** the game is started with `javaw.exe`, which opens no window for its output.
 - **Known to work.** The files in `crates/core/tests/fixtures/launch` have the whole command for 26.4.1, 1.20.1 and 1.8.9, and a test compares them. These versions were started with their commands as a demo and reached their title screen (27 Dec 2026).
-- **A limit.** No Java on Windows starts from a folder with letters that the language of Windows does not have, such as Chinese letters in a user name on an English Windows. The short names of Windows (`UKASZ~1`) do not help: tried with Java 8, 17 and 25 on 27 Dec 2026. The checks before a launch have to say so (E6-2).
+- **A limit.** No Java on Windows starts from a folder with letters that the language of Windows does not have, such as Chinese letters in a user name on an English Windows. The short names of Windows (`UKASZ~1`) do not help: tried with Java 8, 17 and 25 on 27 Dec 2026. The check of Java before a launch says so. A way out for the player comes with the setting that moves the data folder (E19-2).
+
+### The checks before a launch
+
+Play begins a task of its instance (`Core::play`, `crates/core/src/launch/launcher.rs`, story E6-2). It takes four steps, and the first one that fails ends the launch with a message of its own, before a window of the game could fail to open:
+
+1. **The game of the instance does not run already.** The process of a running game is in `instances/<id>/running.json`, with the time of its start, because the system gives the number of a process that has ended to another one. So a launcher that was closed and opened again still knows of the game (`launch/running.rs`, with the crate `sysinfo`).
+2. **The session is good**, and is renewed when that is due (`Auth::for_a_game`). A session that could not be renewed is a note and no failure, because single-player works without it.
+3. **Every file of the game is there and right.** This is the install itself, so what is missing or damaged is fetched on the way, and the first Play gets the whole game. Without a network it goes on with what is there.
+4. **Java starts.** The launcher lets the Java of the version say its version. That finds what no look at its files can: a virus scanner that keeps it from running, and a folder that it cannot read.
+
+After them the launcher makes the command. How a launch got on is a `Launch` with its steps, which the core keeps for the last launch of each instance while the launcher runs (`launch/checks.rs`). It goes to the UI with each change as the event `launch`, and the command `launch_of` gives it to a screen that opens. The command that starts the game is in it as text without the token and without the class path. The UI opens the logs of an instance by itself when its launch fails and the player is still where Play is.
+
+In tests a program of the test server stands in for Java (`crates/test-server/src/bin/stand-in-java.rs`). The build script of that crate compiles it, so that a test can put its bytes on the server, and the end-to-end harness builds it for its stand-in for Mojang.
 
 ### Texts
 

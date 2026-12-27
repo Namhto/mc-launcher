@@ -415,7 +415,10 @@ fn a_token_that_is_still_good_starts_the_game_although_it_was_not_renewed() {
 #[test]
 fn a_service_that_never_answers_holds_a_game_up_for_a_while_only() {
     let mut trial = a_player_from_before();
-    trial.core.auth.services.patience_for_renewal = Duration::from_millis(300);
+    Arc::get_mut(&mut trial.core.auth)
+        .unwrap()
+        .services
+        .patience_for_renewal = Duration::from_millis(300);
     trial
         .server
         .serve("/xbox", [Answer::status(200).body("x").stall_after(0)]);
