@@ -643,6 +643,41 @@ fn an_instance_starts_with_its_own_folder_and_its_own_window() {
 }
 
 #[test]
+fn a_command_has_what_the_version_suggests_and_the_window_of_the_launcher() {
+    let bench = Bench::new();
+    let mut game = bench.game("1.18.2");
+    // The native code of the bench is no archive.
+    game["libraries"].as_array_mut().unwrap().truncate(3);
+    game["arguments"] = json!({ "default-user-jvm": [{ "value": ["-Xmx2G", "-XX:+UseZGC"] }] });
+    bench.mojang_describes(&[game]);
+    bench.mojang_has_the_files();
+    let wanted = NewInstance {
+        name: "First".to_owned(),
+        game: Game {
+            version: "1.18.2".to_owned(),
+            kind: Kind::Release,
+        },
+        folder: None,
+    };
+    bench.core.create_instance(wanted).unwrap();
+    let task = bench.core.tasks().list()[0].id;
+    assert_eq!(bench.ended(task).state, TaskState::Finished);
+    let settings = r#"{ "schema": 1, "gameWindow": "fullScreen" }"#;
+    let file = bench.folder.path().join("data/launcher.json");
+    fs::write(file, settings).unwrap();
+    assert_eq!(
+        bench.core.settings().settings.game_window,
+        GameWindow::FullScreen
+    );
+
+    let command = launch(&bench, "first").unwrap();
+
+    let shown: Vec<&str> = command.arguments.iter().map(|one| one.shown()).collect();
+    assert_eq!(shown[..2], ["-Xmx2G", "-XX:+UseZGC"]);
+    assert_eq!(*shown.last().unwrap(), "--fullscreen");
+}
+
+#[test]
 fn what_is_fetched_for_an_instance_ends_when_the_instance_is_deleted() {
     let bench = Bench::with_a_version();
     let folder = bench.folder.path().join("data/instances/first");

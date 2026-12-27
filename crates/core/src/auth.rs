@@ -43,7 +43,6 @@ use code::Standing;
 use doorway::{Arrival, Doorway, word};
 use kept::Account;
 pub(crate) use kept::{FILE as ACCOUNTS, Kept};
-#[allow(unused_imports, reason = "stories E6-1 and E6-2 use it")]
 pub(crate) use renewal::ForAGame;
 use renewal::{Renewals, Stop};
 

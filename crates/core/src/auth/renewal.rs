@@ -68,7 +68,7 @@ pub(super) struct Renewals {
 }
 
 /// What a game is started with.
-#[allow(dead_code, reason = "stories E6-1 and E6-2 use it")]
+#[allow(dead_code, reason = "story E6-2 uses it")]
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct ForAGame {
     pub id: String,
@@ -79,7 +79,7 @@ pub(crate) struct ForAGame {
     pub notice: Option<Error>,
 }
 
-#[allow(dead_code, reason = "stories E6-1 and E6-2 use it")]
+#[allow(dead_code, reason = "story E6-2 uses it")]
 impl ForAGame {
     /// What the state has for a game, whether the session was renewed or not.
     pub(super) async fn of(now: Arc<std::sync::Mutex<Now>>) -> Result<Self> {
@@ -137,7 +137,7 @@ impl Auth {
 
     /// The player and the token for a game that is about to start. The session is renewed first when that
     /// is due. An error means that the player has to sign in.
-    #[allow(dead_code, reason = "stories E6-1 and E6-2 use it")]
+    #[allow(dead_code, reason = "story E6-2 uses it")]
     pub async fn for_a_game(&self, net: &Net) -> Result<ForAGame> {
         self.renewal(net).await;
         ForAGame::of(Arc::clone(&self.now)).await

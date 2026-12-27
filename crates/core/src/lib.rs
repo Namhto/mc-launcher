@@ -527,7 +527,7 @@ impl Core {
 
     /// The player and the token for a game that is about to start, with a session that lasts for an
     /// evening where that is possible.
-    #[allow(dead_code, reason = "stories E6-1 and E6-2 use it")]
+    #[allow(dead_code, reason = "story E6-2 uses it")]
     pub(crate) async fn sign_in_for_a_game(&self) -> Result<auth::ForAGame> {
         self.auth.for_a_game(self.net()?).await
     }

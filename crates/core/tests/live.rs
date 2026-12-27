@@ -108,7 +108,7 @@ fn g1_2_any_release_installs() {
     }
 }
 
-/// G1-6, as far as it goes: Verify files in the place of Play. The start of the game comes with E6-1.
+/// G1-6, as far as it goes: Verify files in the place of Play. The start of the game comes with E6-3.
 #[test]
 #[ignore = "asks Mojang: bash tools/check.sh --live"]
 fn g1_6_a_damaged_file_is_repaired() {

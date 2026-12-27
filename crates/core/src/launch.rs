@@ -88,8 +88,9 @@ pub(crate) fn features(window: GameWindow) -> &'static [Feature] {
 }
 
 /// The command for a version that was resolved with the `features` of the window. `java_options` come
-/// before those of the version. Java takes the last one of two that say the same, so none of them changes
-/// what the launcher decides.
+/// before those of the version, and Java takes the last one of two that say the same. The order does not
+/// protect from everything: a word without a hyphen is the class to start, and `@file` brings more options.
+/// So whoever takes options from a player looks at them first.
 pub(crate) fn command(
     resolved: &Resolved,
     places: &Places,
@@ -220,7 +221,7 @@ impl Filling {
     fn add(&mut self, option: &str) {
         let (mut real, mut shown) = (String::new(), String::new());
         let mut rest = option;
-        // A value is not looked at again: a player can be called `${classpath}` in nobody's file.
+        // A value is not searched again, so a `${...}` inside of it stays as it is.
         while let Some((before, name, after)) = next_name(rest) {
             real.push_str(before);
             shown.push_str(before);
@@ -358,6 +359,18 @@ mod tests {
             assert_eq!(command.folder, places.game);
             assert!(command.not_filled.is_empty(), "{:?}", command.not_filled);
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_program_that_opens_no_window_is_taken_where_there_is_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let java = folder.path().join("java.exe");
+        assert_eq!(without_a_window(&java), java);
+
+        let other = folder.path().join("javaw.exe");
+        std::fs::write(&other, "").unwrap();
+        assert_eq!(without_a_window(&java), other);
     }
 
     #[test]
