@@ -150,7 +150,7 @@ pub(crate) fn features(window: GameWindow, is_demo: bool) -> Vec<Feature> {
 /// The command for a version that was resolved with the `features` of the window. `java_options` come
 /// before those of the version, and Java takes the last one of two that say the same. The order does not
 /// protect from everything: a word without a hyphen is the class to start, and `@file` brings more options.
-/// So whoever takes options from a player looks at them first.
+/// So `java.rs` looks at the options of a player first.
 pub(crate) fn command(
     resolved: &Resolved,
     places: &Places,
@@ -191,6 +191,12 @@ pub(crate) fn command(
         folder: places.game.clone(),
         not_filled: filling.not_filled,
     }
+}
+
+/// The options that a version gives Java by itself.
+pub(crate) fn owned(resolved: &Resolved) -> Vec<String> {
+    let logging = resolved.logging.iter().map(|logging| &logging.argument);
+    resolved.jvm.iter().chain(logging).cloned().collect()
 }
 
 /// What the names in `${...}` stand for: the value, and the same without the token.

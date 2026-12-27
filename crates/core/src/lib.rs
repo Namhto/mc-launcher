@@ -15,6 +15,7 @@ pub mod event;
 mod filter;
 mod install;
 pub mod instance;
+pub mod java;
 pub mod launch;
 mod log;
 pub mod meta;

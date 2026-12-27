@@ -498,7 +498,7 @@ mod tests {
         let (window, _events, folder) = window();
         let settings = |value: &str| {
             let window = json!({ "size": { "width": 1280, "height": 720 } });
-            let settings = json!({ "whenGameStarts": value, "gameWindow": window });
+            let settings = json!({ "whenGameStarts": value, "gameWindow": window, "java": {} });
             Ok(json!({ "settings": settings, "problem": null }))
         };
         assert_eq!(call(&window, "settings", json!({})), settings("keepOpen"));
@@ -626,7 +626,7 @@ mod tests {
             instances,
             json!({ "all": [{ "id": "survival", "name": "Survival",
                 "game": { "version": "26.4.1", "type": "release" }, "loader": null, "worlds": 0,
-                "mods": 0, "lastPlayed": null, "window": null, "installed": false }], "unusable": [] })
+                "mods": 0, "lastPlayed": null, "window": null, "java": {}, "installed": false }], "unusable": [] })
         );
         let change =
             json!({ "instance": "survival", "change": { "type": "window", "data": "fullScreen" } });

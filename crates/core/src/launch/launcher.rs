@@ -12,12 +12,13 @@ use tokio::time::timeout;
 use super::checks::{Checks, LaunchPart, Launches, Passed};
 use super::games::Games;
 use super::running::Running;
-use super::{Command, Places, command, crash_file, features, without_a_window};
+use super::{Command, Places, command, crash_file, features, owned, without_a_window};
 use crate::auth::{Auth, ForAGame};
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
 use crate::install::{self, Installer};
 use crate::instance::{self, Instance};
+use crate::java::{self, Layers};
 use crate::meta::{Computer, Resolved};
 use crate::settings::{GameWindow, SettingsFile};
 use crate::store::on_the_disk;
@@ -211,10 +212,17 @@ impl Launcher {
             crash: spelled(&crash_file::place(&instance::folder_of(root, id)?)),
             game: spelled(&game),
         };
-        // What Mojang suggests for the memory and the garbage collector. The player gets to change it with
-        // story E6-6.
-        let java_options = &resolved.default_user_jvm;
-        let command = command(&resolved, &places, player, window, java_options);
+        let own = self.instance(id).await?.java;
+        let everywhere = self.settings.current().settings.java;
+        let layers = Layers {
+            instance: &own,
+            // They come with story E9-1.
+            presets: &[],
+            launcher: &everywhere,
+        };
+        let java = java::resolve(&layers, &owned(&resolved));
+        let java_options = java.options(&resolved.default_user_jvm);
+        let command = command(&resolved, &places, player, window, &java_options);
         for name in &command.not_filled {
             let line = format!(
                 "the options of {} have ${{{name}}}, which is not known",
