@@ -494,6 +494,28 @@ fn a_file_that_is_not_the_described_one_is_not_kept() {
 }
 
 #[test]
+fn cancel_does_not_wait_for_the_index_of_the_assets() {
+    let bench = Bench::with_a_version();
+    let stalls = Answer::file(index().to_string()).stall_after(5);
+    bench.server.serve("/index.json", [stalls]);
+
+    let id = bench.core.install_version("1.18.2", NAME).unwrap();
+    let began = Instant::now();
+    while bench.server.requests_for("/index.json").is_empty() {
+        assert!(began.elapsed() < TOO_LONG);
+        sleep(Duration::from_millis(5));
+    }
+    let cancelled = Instant::now();
+    bench.core.tasks().cancel(id);
+
+    assert_eq!(bench.ended(id).state, TaskState::Cancelled);
+    // A server that says nothing more is given up after a longer time than this.
+    assert!(cancelled.elapsed() < Duration::from_secs(10));
+    let unfinished = bench.folder.path().join("data/cache/downloads");
+    assert_eq!(files_below(&unfinished), BTreeMap::new());
+}
+
+#[test]
 fn cancel_ends_the_install_and_leaves_no_unfinished_file() {
     let bench = Bench::with_a_version();
     let stalls = Answer::file(CLIENT).stall_after(5);

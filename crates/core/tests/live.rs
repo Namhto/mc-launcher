@@ -41,9 +41,7 @@ fn g1_2_any_release_installs() {
     ] {
         let began = Instant::now();
         let first = install(&mojang, id);
-        if let TaskState::Failed(error) = &first.state
-            && matches!(error.code, ErrorCode::Network | ErrorCode::Unavailable)
-        {
+        if let Err(error) = went_well(&first) {
             return println!("NOT RUN: G1-2: {error}");
         }
         assert_eq!(first.state, TaskState::Finished, "{id}");
@@ -104,9 +102,7 @@ fn stop_a_large_install(mojang: &Mojang, id: &str) -> Result<(), String> {
     let mut percents = BTreeSet::new();
     let whole = loop {
         let task = task(mojang, number);
-        if let TaskState::Failed(error) = &task.state {
-            return Err(error.to_string());
-        }
+        went_well(&task)?;
         assert_eq!(
             task.state,
             TaskState::Running,
@@ -133,9 +129,7 @@ fn stop_a_large_install(mojang: &Mojang, id: &str) -> Result<(), String> {
     let number = begin(mojang, id);
     let left = loop {
         let task = task(mojang, number);
-        if let TaskState::Failed(error) = &task.state {
-            return Err(error.to_string());
-        }
+        went_well(&task)?;
         if let Some(left) = task.total_bytes {
             break left;
         }
@@ -146,15 +140,27 @@ fn stop_a_large_install(mojang: &Mojang, id: &str) -> Result<(), String> {
         left + 100_000_000 < whole,
         "{left} of {whole} bytes are left"
     );
-    if let TaskState::Failed(error) = ended(mojang, number).state {
-        return Err(error.to_string());
-    }
+    went_well(&ended(mojang, number))?;
     println!(
         "G1-2: {id}: stopped at 200 MB, then {} of {} MB were left",
         left / 1_000_000,
         whole / 1_000_000
     );
     Ok(())
+}
+
+/// The error is that Mojang gave no answer, which says nothing about the launcher. Any other failure of a
+/// task is a panic.
+fn went_well(task: &Task) -> Result<(), String> {
+    match &task.state {
+        TaskState::Failed(error)
+            if matches!(error.code, ErrorCode::Network | ErrorCode::Unavailable) =>
+        {
+            Err(error.to_string())
+        }
+        TaskState::Failed(error) => panic!("{}: {error}", task.title),
+        _ => Ok(()),
+    }
 }
 
 fn install(mojang: &Mojang, id: &str) -> Task {

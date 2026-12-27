@@ -177,7 +177,7 @@ fn read(resolved: &Resolved, root: &Path) -> Result<Index> {
             return Err(faulty(format!("{:?} is no path below a folder", cut(name))));
         }
         let hash = sha1(&object.hash);
-        object.hash = hash.ok_or_else(|| faulty(format!("{name:?} has no SHA-1")))?;
+        object.hash = hash.ok_or_else(|| faulty(format!("{:?} has no SHA-1", cut(name))))?;
     }
     Ok(index)
 }
@@ -365,6 +365,25 @@ mod tests {
         let mut expected = whole();
         expected[2].1 = b"mine".to_vec();
         assert_eq!(read_all(&folder), expected);
+    }
+
+    #[test]
+    fn launches_at_the_same_time_share_the_folder_of_an_old_version() {
+        let (_bench, resolved, root) = installed("virtual");
+        for _ in 0..20 {
+            let folder = root.join("shared/assets/virtual/5");
+            let _ = fs::remove_dir_all(&folder);
+
+            std::thread::scope(|scope| {
+                let lay_out = || lay_out(&resolved, &root, &root);
+                let launches: Vec<_> = (0..8).map(|_| scope.spawn(lay_out)).collect();
+                for launch in launches {
+                    assert_eq!(launch.join().unwrap().unwrap(), folder);
+                }
+            });
+
+            assert_eq!(read_all(&folder), whole());
+        }
     }
 
     #[test]

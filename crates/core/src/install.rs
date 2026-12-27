@@ -1,6 +1,6 @@
 //! Puts the files of a game version into the shared store: the game itself, its libraries, its native
-//! code and its assets. Every file is the one that the description of the version names, by its size and its SHA-1. What
-//! is there already is checked and not fetched again.
+//! code and its assets. Every file is the one that the description of the version names, by its size and
+//! its SHA-1. What is there already is checked and not fetched again.
 
 mod assets;
 mod natives;
