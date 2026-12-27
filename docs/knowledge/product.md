@@ -105,6 +105,7 @@ These were considered and decided against. Do not add them unasked.
 - A second content source or a second loader in the first release. Both are prepared for (E24).
 - From the comparison with the Modrinth App: scheduled world backups, an invite file, and sandboxing of the game.
 - A search for new skins inside the launcher (27 Dec 2026). No service fits. Mojang has no search. The rules of MineSkin want a key, which a program that everybody downloads cannot keep secret, and those of laby.net could not be read. Players search on mcprofiles.me in their browser and paste the link (E15-10).
+- A service that tells the status of servers (27 Dec 2026). The launcher asks each server itself: that works for private servers too, and nobody else learns which servers a player has.
 - Capes of one's own (27 Dec 2026). Mojang has no such thing, and the capes of OptiFine and other mods are seen only by players with the same mod.
 - Keeping a player who is not signed in from deleting or changing an instance (27 Dec 2026). The folders are open to everyone at the computer, a session that Microsoft ends would lock players out of their own instances, and Delete asks first and uses the recycle bin. Instances, worlds and presets belong to the Windows user and are shared by all accounts; an account only decides who plays.
 

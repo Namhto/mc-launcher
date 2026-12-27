@@ -314,7 +314,7 @@ The Windows installer is NSIS only and installs per user. On a computer without 
 | Fabric Meta and Maven | Loader versions per game version, launch profile, loader libraries. | Supports game versions from 1.14. Loader 0.20.1 is the stable one today. |
 | Modrinth API and CDN | Search, projects, builds per game version and loader, lookup and update check by file hash, downloads. | 300 requests per minute, an identifying User-Agent is required, files come with SHA-1 and SHA-512. Modpacks are `.mrpack` files whose index lists each file with both hashes. |
 | mcprofiles.me | The picture of a skin whose short link the player pasted (E15-10). A link with the long code is loaded from Mojang. | A small site of one person, so everything works without it. The address that takes the short code is not in its documentation. The launcher builds the address itself and checks the picture against the code. The story adds the site to the pictures of the architecture. |
-| Game servers the player listed | Status request: players, version text, icon. | Sent only to servers in the server book. The answer is written by the server, so it is shown as a hint. |
+| Game servers the player listed | Status request: players, version text, icon. | Sent only to servers in the server book and, once, to the address that the player is just adding, when it is typed and not on every key. Never through another service. The answer is written by the server, so it is shown as a hint. |
 
 ## Security and compliance
 
