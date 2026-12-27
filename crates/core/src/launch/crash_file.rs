@@ -29,18 +29,19 @@ pub(super) fn place(instance: &Path) -> PathBuf {
 pub(super) fn see_to(folder: &Path, process: Option<u32>, out: &Outlet) {
     // Java goes on to these when it cannot write to the place it was given, as below a folder whose name has
     // letters that it does not know.
-    let elsewhere = [folder.join(GAME), std::env::temp_dir()];
-    let elsewhere = process.into_iter().flat_map(|number| {
-        let name = format!("hs_err_pid{number}.log");
-        elsewhere.each_ref().map(|folder| folder.join(&name))
-    });
+    let elsewhere = process.map(|number| self::elsewhere(folder, number));
     see_to_one(folder, &place(folder), out);
-    for file in elsewhere {
+    for file in elsewhere.into_iter().flatten() {
         // Another program can have had the number.
         if fs::read(&file).is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains(RAW)) {
             see_to_one(folder, &file, out);
         }
     }
+}
+
+pub(super) fn elsewhere(folder: &Path, process: u32) -> [PathBuf; 2] {
+    [folder.join(GAME), std::env::temp_dir()]
+        .map(|place| place.join(format!("hs_err_pid{process}.log")))
 }
 
 fn see_to_one(folder: &Path, raw: &Path, out: &Outlet) {

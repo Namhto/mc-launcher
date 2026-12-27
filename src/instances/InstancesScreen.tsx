@@ -174,8 +174,18 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
   );
 }
 
-/** What there is to say of an instance: what it is and what is in it, and how it stands. */
-function about({ game, loader, worlds, mods, installed, lastPlayed }: Instance, task: Task | undefined, isBroken: boolean): [string[], string] {
+interface About {
+  /** What it is and what is in it. */
+  facts: string[];
+  /** How it stands. */
+  state: string;
+  /** Something went wrong, and the player can do something about it. */
+  needsYou?: boolean;
+}
+
+/** What there is to say of an instance. */
+function about(instance: Instance, task: Task | undefined, isBroken: boolean): About {
+  const { game, loader, worlds, mods, installed, lastPlayed } = instance;
   const kind = kindOf(game) ? [kindOf(game)] : [];
   const counted = [
     ...(loader ? [mods ? say("instances.mods", { count: mods }) : say("instances.no-mods")] : []),
@@ -184,14 +194,15 @@ function about({ game, loader, worlds, mods, installed, lastPlayed }: Instance, 
   const notStarted = task?.instance?.work === "launch" && task.state.type === "failed";
   if (!installed) {
     const facts = [...kind, say("instances.not-installed"), ...(worlds + mods > 0 ? counted : [])];
-    if (notStarted) return [facts, say("instances.not-started")];
-    if (task?.state.type === "failed") return [facts, say("instances.not-got")];
-    return [facts, say(task && isGoing(task) ? "instances.getting-it" : "instances.gets-it-first")];
+    if (notStarted) return { facts, state: say("instances.not-started"), needsYou: true };
+    if (task?.state.type === "failed") return { facts, state: say("instances.not-got"), needsYou: true };
+    return { facts, state: say(task && isGoing(task) ? "instances.getting-it" : "instances.gets-it-first") };
   }
-  if (task?.instance?.work === "verify" && isGoing(task)) return [[...kind, ...counted], say("instances.being-checked")];
-  if (notStarted) return [[...kind, ...counted], say("instances.not-started")];
-  if (isBroken) return [[...kind, ...counted], say("instances.broke")];
-  return [[...kind, ...counted], lastPlayed == null ? say("instances.ready") : played(lastPlayed)];
+  const facts = [...kind, ...counted];
+  if (task?.instance?.work === "verify" && isGoing(task)) return { facts, state: say("instances.being-checked") };
+  if (notStarted) return { facts, state: say("instances.not-started"), needsYou: true };
+  if (isBroken) return { facts, state: say("instances.broke"), needsYou: true };
+  return { facts, state: lastPlayed == null ? say("instances.ready") : played(lastPlayed) };
 }
 
 interface CardProps {
@@ -204,10 +215,7 @@ interface CardProps {
 
 function Card({ instance, task, game, isAllowed }: CardProps) {
   const { id, name } = instance;
-  const isBroken = hasBroken(useLaunch(id));
-  const [facts, state] = about(instance, task, isBroken);
-  const hasNotStarted = task?.state.type === "failed" && (!instance.installed || task.instance?.work === "launch");
-  const needsYou = isBroken || hasNotStarted;
+  const { facts, state, needsYou } = about(instance, task, hasBroken(useLaunch(id)));
   const { refused, play } = usePlay(id, isAllowed);
 
   return (

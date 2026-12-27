@@ -199,9 +199,15 @@ impl Games {
 
     fn ended(&self, instance: &str, running: Option<Running>, code: Option<i32>) {
         let mut all = self.all();
-        // Another game of the same instance may have begun since.
-        let is_this = all.get(instance).map(|entry| entry.running) == running;
-        let entry = is_this.then(|| all.remove(instance)).flatten();
+        // One that ended at once was never entered, and another may have begun since. The launch is about that
+        // one then.
+        if all
+            .get(instance)
+            .is_some_and(|entry| Some(entry.running) != running)
+        {
+            return;
+        }
+        let entry = all.remove(instance);
         let was_stopped = entry.as_ref().is_some_and(|entry| entry.game.stopping);
         if let Some(entry) = &entry {
             // Left behind it does no harm: no process has its number and its time.

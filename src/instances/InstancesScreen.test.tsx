@@ -28,6 +28,18 @@ const performance = instance("performance", "Fabric Performance", "26.4.1", {
 const signedIn: SignIn = { type: "signedIn", player: { name: "PixelMarten", face: null }, problem: null };
 const signedOut: SignIn = { type: "signedOut", problem: null, failed: null };
 const none: Instances = { all: [], unusable: [] };
+const task: Task = {
+  id: 1,
+  title: "Survival: getting the game",
+  instance: { id: "survival", work: "install" },
+  state: { type: "running" },
+  stage: "",
+  percent: 5,
+  doneBytes: null,
+  totalBytes: null,
+  ended: null,
+  ending: null,
+};
 
 /** Who plays, which instances they pressed Play on, and what the core answers in place of playing. */
 let player: SignIn | undefined;
@@ -251,6 +263,11 @@ test("a card says that its last game ended with an error", async () => {
   within(first!).getByText("Ready to play");
   expect(within(second!).getByText("The game ended with an error. The logs say why.").className).toBe("instance-needs-you");
 
+  // The check that the message advises goes on.
+  const check = { ...task, instance: { id: "survival", work: "verify" } };
+  await act(() => emit("core-event", { type: "task", data: check }));
+  expect(within(second!).getByText("Checking the game files").className).toBe("");
+
   // The next try takes the place of the last one.
   await act(() => emit("core-event", { type: "launch", data: { ...launch, steps: [] } }));
   expect(within(second!).queryByText(/^The game ended with an error/)).toBeNull();
@@ -320,18 +337,6 @@ test("the instances are filtered by what they are and by their names", async () 
 });
 
 test("a card follows the download of its game", async () => {
-  const task: Task = {
-    id: 1,
-    title: "Survival: getting the game",
-    instance: { id: "survival", work: "install" },
-    state: { type: "running" },
-    stage: "",
-    percent: 5,
-    doneBytes: null,
-    totalBytes: null,
-    ended: null,
-    ending: null,
-  };
   const without = { ...survival, installed: false };
   await open({ all: [without, { ...pvp, installed: false }], unusable: [] }, { all: [survival, pvp], unusable: [] });
   // The events are heard once the tasks were asked for.

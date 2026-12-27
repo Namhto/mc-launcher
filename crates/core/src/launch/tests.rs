@@ -710,6 +710,44 @@ fn a_crash_of_a_game_that_was_found_leaves_no_token() {
 }
 
 #[test]
+fn what_java_wrote_elsewhere_goes_when_its_game_has_ended() {
+    let left = |bench: &Bench, process| {
+        let files = super::crash_file::elsewhere(&bench.first(), process);
+        let text = format!("-XX:ErrorFile=x/{RAW_JAVA_CRASH} --accessToken {TOKEN}");
+        for file in &files {
+            fs::write(file, &text).unwrap();
+        }
+        files
+    };
+    let is_seen_to = |bench: &Bench, files: [std::path::PathBuf; 2]| {
+        assert_eq!(files.each_ref().map(|file| file.exists()), [false, false]);
+        let kept = bench.first().join(JAVA_CRASH);
+        assert!(!fs::read_to_string(&kept).unwrap().contains(TOKEN));
+        fs::remove_file(kept).unwrap();
+    };
+    let bench = Bench::with_an_instance().signed_in();
+    bench.game_does("wait");
+    bench.play();
+    let game = Running::of(&bench.first()).unwrap();
+    let files = left(&bench, game.process);
+    assert_eq!(
+        files[0].parent(),
+        Some(bench.first().join(".minecraft").as_path())
+    );
+    assert_eq!(files[1].parent(), Some(std::env::temp_dir().as_path()));
+
+    bench.core.stop_game("first").unwrap();
+    bench.until_the_game_has_ended();
+    is_seen_to(&bench, files);
+
+    // It ended while no launcher was there: only the record has its number.
+    game.keep(&bench.first()).unwrap();
+    let files = left(&bench, game.process);
+    bench.core.find_running_games().unwrap();
+    is_seen_to(&bench, files);
+}
+
+#[test]
 fn what_java_wrote_elsewhere_and_the_name_of_the_user_do_not_stay() {
     let temp = tempfile::tempdir().unwrap();
     let folder = temp.path();
