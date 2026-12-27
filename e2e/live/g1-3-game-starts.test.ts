@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { expect, inject, test } from "vitest";
-import { latestRelease, logOf, OLD, play, processOf, runs, startAgain, startDemo, stop } from "./game";
+import { runs } from "../processes";
+import { latestRelease, logOf, OLD, play, processOf, startAgain, startDemo, stop } from "./game";
 
 /** Long enough for a game that nobody reads any more to have written a lot. */
 const ALONE = 20_000;

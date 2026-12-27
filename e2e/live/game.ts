@@ -2,6 +2,10 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { inject } from "vitest";
 import { type App, startApp } from "../app";
+import type { ErrorCode, Launch } from "../../src/core/bindings";
+
+/** These say that Mojang gave no answer, which says nothing about the launcher. */
+const NO_ANSWER: ErrorCode[] = ["network", "unavailable"];
 
 /** The version of these scenarios that is small, and the one whose log has the token in it. */
 export const OLD = "1.8.9";
@@ -15,7 +19,7 @@ const SILENCE = "soundCategory_master:0.0\nsoundCategory_music:0.0\nsound:0.0\nm
  * starts the demo of the game, which needs no account.
  */
 export async function startDemo(instances: Record<string, string>): Promise<App> {
-  const dataFolder = path.resolve(import.meta.dirname, "../../target/live/données du jeu");
+  const dataFolder = path.resolve(import.meta.dirname, "../../target/live/mc-launcher-e2e-live/données du jeu");
   await rm(path.join(dataFolder, "instances"), { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   for (const [name, version] of Object.entries(instances)) {
     const game = path.join(dataFolder, "instances", name.toLowerCase(), ".minecraft");
@@ -54,25 +58,19 @@ export async function play(app: App, name: string): Promise<string | undefined> 
   const failed = main.locator(".launch-step-failed");
   await said.or(failed).first().waitFor({ timeout: 1_500_000 });
   if ((await failed.count()) === 0) return undefined;
-  const why = await failed.innerText();
-  if (/Mojang|internet|network/i.test(why)) return why;
-  throw new Error(`The game did not start: ${why}`);
+  const error = await page.evaluate(async (instance) => {
+    const core = window as unknown as { __TAURI_INTERNALS__: { invoke(command: string, args: unknown): Promise<Launch> } };
+    const launch = await core.__TAURI_INTERNALS__.invoke("launch_of", { instance });
+    return launch.steps.map(({ state }) => (state.type === "failed" ? state.error : undefined)).find(Boolean);
+  }, name.toLowerCase());
+  if (error && NO_ANSWER.includes(error.code)) return error.message;
+  throw new Error(`The game did not start: ${error?.message}`);
 }
 
 /** The process of the game of an instance. */
 export async function processOf({ dataFolder }: App, id: string): Promise<number> {
   const file = path.join(dataFolder, "instances", id, "running.json");
   return (JSON.parse(await readFile(file, "utf8")) as { process: number }).process;
-}
-
-/** Whether a process with this number runs. */
-export function runs(number: number): boolean {
-  try {
-    process.kill(number, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** Every file in a folder, by its path in there. */

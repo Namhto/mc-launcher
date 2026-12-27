@@ -5,7 +5,14 @@ import path from "node:path";
 import { expect, test } from "vitest";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { removeOldFolders } from "./app";
+import { removeCredentials, removeOldFolders, startApp } from "./app";
+
+test("nothing but the entries of a scenario is taken out of the credential store", async () => {
+  await expect(removeCredentials("live")).rejects.toThrow('not in "live"');
+  await expect(removeCredentials("")).rejects.toThrow("has to be in a folder");
+  // Such an app does not even start.
+  await expect(startApp("nowhere.exe", path.join(tmpdir(), "live", "data"))).rejects.toThrow('not in "live"');
+});
 
 test("only the folders of the harness are removed, and only after a day", async () => {
   const where = await mkdtemp(path.join(tmpdir(), "mc-launcher-unit-"));

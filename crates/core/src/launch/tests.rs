@@ -923,6 +923,7 @@ fn the_folder_of_the_logs_is_shown() {
     assert_eq!(*shown.lock().unwrap(), [game.clone(), game.join("logs")]);
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn the_demo_starts_without_an_account_and_asks_nobody() {
     let folder = tempfile::tempdir().unwrap();

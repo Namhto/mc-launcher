@@ -5,17 +5,8 @@ import { expect, inject, test } from "vitest";
 import { type App, startApp } from "./app";
 import { signInWithCode, standIn } from "./microsoft";
 import { mojang } from "./mojang";
+import { runs } from "./processes";
 import { filledActions } from "./screen-rules";
-
-/** Whether a process with this number runs. */
-function runs(process_: number) {
-  try {
-    process.kill(process_, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /** Reads a file that a program writes sooner or later. */
 async function eventually(file: string) {

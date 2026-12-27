@@ -19,7 +19,7 @@ mod renewal;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
-#[cfg(debug_assertions)]
+#[cfg(any(test, debug_assertions))]
 use std::time::SystemTime;
 
 use base64::Engine;
@@ -257,9 +257,10 @@ struct Now {
     session: Option<Session>,
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(test, debug_assertions))]
 impl Auth {
     /// Makes up a player for the demo of the game, which asks for no account. Nothing of it is kept.
+    #[cfg(debug_assertions)]
     pub(crate) fn plays_a_demo(&self) {
         const NOBODY: &str = "00000000000000000000000000000000";
         const A_YEAR: Duration = Duration::from_secs(365 * 24 * 60 * 60);
