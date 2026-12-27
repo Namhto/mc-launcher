@@ -8,8 +8,11 @@ export const goingFor = (tasks: Task[], instance: string) =>
   tasks.findLast((task) => task.instance?.id === instance && isGoing(task));
 
 /** Why the work that somebody asked for did not begin, or nothing when it did. */
-export const whyNotBegun = (answer: { status: "ok"; data: Begun } | { status: "error"; error: CoreError }) =>
-  answer.status === "error" ? answer.error.message : answer.data.type === "inTheWay" ? say("task.in-the-way") : "";
+export const whyNotBegun = (answer: { status: "ok"; data: Begun } | { status: "error"; error: CoreError }) => {
+  if (answer.status === "error") return answer.error.message;
+  if (answer.data.type === "task") return "";
+  return say(answer.data.data === "game" ? "task.game-in-the-way" : "task.in-the-way");
+};
 
 /** What a button says in place of its name while the work that it started goes on: "Downloading 62%". */
 export function inShort({ state, instance, percent, totalBytes }: Task): string {

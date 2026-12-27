@@ -11,7 +11,7 @@ use mc_launcher_core::busy::Begun;
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
 use mc_launcher_core::instance::{Instance, InstanceChange, InstanceCopy, Instances, NewInstance};
-use mc_launcher_core::launch::{Launch, RunningGame, WindowForAGame};
+use mc_launcher_core::launch::{GameLog, Launch, RunningGame, WindowForAGame};
 use mc_launcher_core::meta::{GameVersions, JavaRuntime};
 use mc_launcher_core::settings::{CurrentSettings, SettingChange};
 use mc_launcher_core::store::DataFolder;
@@ -167,6 +167,18 @@ fn stop_game(core: State<'_, Core>, instance: String) -> Result<()> {
     core.answer("stop_game", core.stop_game(&instance))
 }
 
+/// What the game of an instance has written, from the line with the number `after` on.
+#[tauri::command(async)]
+fn game_log(core: State<'_, Core>, instance: String, after: u32) -> Result<GameLog> {
+    core.answer("game_log", core.game_log(&instance, after))
+}
+
+/// Shows the player the folder where the game of an instance keeps its logs.
+#[tauri::command(async)]
+fn show_log_folder(core: State<'_, Core>, instance: String) -> Result<()> {
+    core.answer("show_log_folder", core.show_log_folder(&instance))
+}
+
 /// Changes one setting of an instance.
 #[tauri::command(async)]
 fn change_instance(
@@ -311,6 +323,8 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             launch_of,
             running_games,
             stop_game,
+            game_log,
+            show_log_folder,
             change_instance,
             verify_instance,
             duplicate_instance,

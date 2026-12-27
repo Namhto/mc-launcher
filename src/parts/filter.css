@@ -1,0 +1,28 @@
+.filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.filter > button {
+  height: var(--target);
+  padding: 0 var(--space-7);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--size-secondary);
+  cursor: pointer;
+}
+
+.filter > button:hover {
+  background: var(--hover);
+}
+
+.filter > button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: var(--weight-strong);
+}

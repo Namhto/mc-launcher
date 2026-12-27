@@ -76,6 +76,10 @@ export const commands = {
 	runningGames: (options?: InvokeOptions) => __TAURI_INVOKE<RunningGame[]>("running_games", undefined, options),
 	/** Ends the game of an instance, whatever it has not saved. */
 	stopGame: (instance: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("stop_game", { instance }, options)),
+	/** What the game of an instance has written, from the line with the number `after` on. */
+	gameLog: (instance: string, after: number, options?: InvokeOptions) => typedError<GameLog, CoreError>(__TAURI_INVOKE("game_log", { instance, after }, options)),
+	/** Shows the player the folder where the game of an instance keeps its logs. */
+	showLogFolder: (instance: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("show_log_folder", { instance }, options)),
 	/** Changes one setting of an instance. */
 	changeInstance: (instance: string, change: InstanceChange, options?: InvokeOptions) => typedError<Instance, CoreError>(__TAURI_INVOKE("change_instance", { instance, change }, options)),
 	/** Checks the game files of an instance, as a task. */
@@ -242,6 +246,8 @@ export type Event =
 { type: "gameStarted"; data: string } | 
 /**  A game started, ended or is being stopped. These are all that run now. */
 { type: "games"; data: RunningGame[] } | 
+/**  The game of the instance with this ID has written more into its log. */
+{ type: "gameLog"; data: string } | 
 /**  A line was added to the launcher log. */
 { type: "log"; data: LogLine } | 
 /**  The player wants to close the launcher while tasks run, so the UI asks what they want. */
@@ -259,6 +265,29 @@ export type Game = {
 	/**  The ID of the version, such as "26.4.1". */
 	version: string,
 	type: Kind,
+};
+
+/**  The lines of a log after the ones that somebody has already. */
+export type GameLog = {
+	lines: GameLogLine[],
+	/**  The number of the oldest line that is kept. What came before it is gone. */
+	first: number,
+	/**  The number of the line that comes next. */
+	next: number,
+};
+
+/**  One entry of the log of a game. With the trace of an error it has more than one line of text. */
+export type GameLogLine = {
+	/**  Goes up by one from line to line, also over the logs of several games of the instance. */
+	number: number,
+	/**  When it was written, in seconds since 1970. */
+	at?: number | null,
+	/**  The time of day, from a file that says no more than that: "12:01:07". */
+	clock?: string | null,
+	/**  Which part of the game wrote it: "Render thread". */
+	thread?: string | null,
+	level: LogLevel,
+	text: string,
 };
 
 export type GameVersion = {

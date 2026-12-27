@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { expect, inject, test } from "vitest";
@@ -109,7 +109,15 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
 
   // The next start of the launcher finds it, and can stop it as well.
   const again = await startApp(inject("executable"), dataFolder, more);
+  const logs = path.join(game, "logs");
+  await mkdir(logs, { recursive: true });
+  await writeFile(path.join(logs, "latest.log"), "[09:00:00] [main/INFO]: Before the launcher came\n");
   await card(again).getByRole("button", { name: "Logs: PvP" }).click();
+  // Its log is live as well, from the file that the game writes.
+  const log = again.page.getByRole("region", { name: "Game log" });
+  await log.getByText("Before the launcher came").waitFor();
+  await appendFile(path.join(logs, "latest.log"), "[09:00:01] [main/INFO]: After it came\n");
+  await log.getByText("After it came").waitFor();
   await again.page.getByRole("button", { name: "Stop game" }).click();
   await again.page.getByRole("dialog").getByRole("button", { name: "Stop game" }).click();
   await expect.poll(() => runs(alone.process)).toBe(false);

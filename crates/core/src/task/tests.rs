@@ -26,6 +26,7 @@ const TOO_LONG: Duration = Duration::from_secs(20);
 
 struct Bench {
     tasks: Tasks,
+    busy: Busy,
     events: Receiver<Event>,
     folder: TempDir,
     net: Net,
@@ -52,8 +53,10 @@ impl Bench {
             ..Settings::default()
         };
         let net = Net::new(folder.path().join("partials"), settings, |_, _| {}).unwrap();
+        let busy = Busy::default();
         Self {
-            tasks: Tasks::new(out, tick, Busy::default()),
+            tasks: Tasks::new(out, tick, busy.clone()),
+            busy,
             events,
             folder,
             net,
@@ -643,6 +646,23 @@ fn a_cancelled_task_is_not_logged_as_a_failure() {
         ]
     );
     assert_eq!(bench.so_far(), []);
+}
+
+#[test]
+fn a_task_is_not_tried_again_while_something_is_in_its_way() {
+    let bench = Bench::new();
+    let fails = |_| async { Err(Error::new(ErrorCode::Network, "no answer", "")) };
+    let begun = bench.tasks.start_for(of("survival"), "Download", fails);
+    let id = begun.unwrap().task().unwrap();
+    bench.ended(id);
+    let delete = bench.busy.begin("survival", InstanceWork::Delete).unwrap();
+
+    let error = bench.tasks.retry(id).unwrap_err();
+
+    assert_eq!(error.code, ErrorCode::InstanceBusy);
+    assert!(bench.tasks.list()[0].has_failed());
+    drop(delete);
+    bench.tasks.retry(id).unwrap();
 }
 
 #[test]

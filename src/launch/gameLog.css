@@ -1,0 +1,94 @@
+/* The log on the mockup "Logs", the file Console. */
+.game-log {
+  display: flex;
+  flex: 999 1 480px;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+/* It keeps its height, whatever is said in it. */
+.game-log-box {
+  display: flex;
+  flex-direction: column;
+  height: calc(60vh + 65px);
+  min-height: 345px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--log);
+}
+
+.game-log-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-6);
+  border-bottom: 1px solid var(--line);
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  background: var(--surface);
+}
+
+/* It gives way first, so that the tools stay in one row in the smallest window. */
+.game-log-tools > .search {
+  flex: 1 1 110px;
+}
+
+.game-log-said {
+  margin: 0;
+  padding: var(--space-4) var(--space-8);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+.game-log-said:empty {
+  padding: 0;
+  border: 0;
+}
+
+/* It scrolls by itself, so that the end stays in view while lines come. */
+.game-log-lines {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-7) var(--space-8);
+  font-family: var(--font-mono);
+  font-size: var(--size-label);
+  line-height: var(--leading-log);
+  overflow-wrap: anywhere;
+}
+
+.game-log-lines > .button {
+  font-family: var(--font);
+}
+
+.game-log-lines > p {
+  margin: 0 0 var(--space-6);
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: var(--size-secondary);
+}
+
+/* A log has thousands of lines, and only the blocks in view cost anything. */
+.game-log-block {
+  content-visibility: auto;
+}
+
+.game-log-line {
+  white-space: pre-wrap;
+}
+
+.game-log-line > span {
+  color: var(--muted);
+}
+
+.game-log-line-warning,
+.game-log-line-warning > span {
+  color: var(--attention);
+}
+
+.game-log-line-error,
+.game-log-line-error > span {
+  color: var(--danger);
+}

@@ -3,16 +3,24 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: var(--space-8);
+  gap: var(--space-10);
+  max-width: 1600px;
+}
+
+.logs-about {
+  display: flex;
+  flex: 1 1 250px;
+  flex-direction: column;
+  gap: var(--space-10);
+  min-width: 0;
 }
 
 .logs-card {
   display: flex;
-  flex: 1 1 320px;
   flex-direction: column;
   gap: var(--space-5);
   min-width: 0;
-  padding: var(--space-8);
+  padding: var(--space-9);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   background: var(--surface);
@@ -83,9 +91,9 @@
 
 /* As wide as the signs, so that the texts begin on one line. */
 .launch-dot {
-  flex: 0 0 12px;
-  height: 12px;
-  margin: var(--space-2) var(--space-1) 0;
+  flex: 0 0 10px;
+  height: 10px;
+  margin: var(--space-2) var(--space-2) 0 var(--space-1);
   border-radius: 50%;
   background: var(--line-strong);
 }
@@ -104,4 +112,24 @@
   font-family: var(--font-mono);
   font-size: var(--size-label);
   overflow-wrap: anywhere;
+}
+
+/* Without room beside each other, the log comes before the command, which few players read. */
+@media (max-width: 1180px) {
+  .logs-about {
+    display: contents;
+  }
+
+  .logs-card,
+  .game-log {
+    flex: 1 1 100%;
+  }
+
+  .game-log {
+    order: 1;
+  }
+
+  .logs-card ~ .logs-card {
+    order: 2;
+  }
 }

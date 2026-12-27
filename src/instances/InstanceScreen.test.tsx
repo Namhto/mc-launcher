@@ -55,6 +55,7 @@ beforeEach(() => {
   readingTakes = 0;
   mockIPC(async (command, args) => {
     if (command === "tasks" || command === "running_games") return [];
+    if (command === "game_log") return { lines: [], first: 0, next: 0 };
     if (command === "settings") {
       return { settings: { whenGameStarts: "keepOpen", gameWindow: usual }, problem: null };
     }
@@ -405,6 +406,12 @@ test("while the game starts, the button says so and leads to the logs", async ()
   fireEvent.click(screen.getByRole("button", { name: "Starting: Survival. Open logs" }));
 
   expect(window.location.hash).toBe("#/instance/survival/logs");
+
+  // There it leads on to the tasks.
+  const opened = vi.fn();
+  window.addEventListener(OPEN_TRAY, opened, { once: true });
+  fireEvent.click(await screen.findByRole("button", { name: "Starting: Survival. Open tasks" }));
+  expect(opened).toHaveBeenCalledOnce();
 });
 
 test("a game that runs is stopped after a question", async () => {

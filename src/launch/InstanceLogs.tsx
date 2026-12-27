@@ -8,6 +8,7 @@ import { addressOf, SIGN_IN } from "../shell/route";
 import { say } from "../text/say";
 import "./launch.css";
 import { useGames } from "./useGames";
+import { GameLog } from "./GameLog";
 import { useLaunch } from "./useLaunch";
 
 interface Props {
@@ -16,7 +17,7 @@ interface Props {
   play: () => Promise<void>;
 }
 
-/** What the last launch of an instance did. The log of the game comes beside it with its story. */
+/** What the last launch of an instance did, and beside it the log of its game. */
 export function InstanceLogs({ id, signIn, play }: Props) {
   const launch = useLaunch(id);
   const isRunning = useGames().some((game) => game.instance === id);
@@ -30,27 +31,30 @@ export function InstanceLogs({ id, signIn, play }: Props) {
   if (launch === undefined) return null;
   return (
     <div className="logs">
-      <section className="logs-card" aria-labelledby="launch-steps">
-        <h2 id="launch-steps" ref={heading} tabIndex={-1}>
-          {say("launch.steps")}
-        </h2>
-        {launch ? (
-          <ol className="launch-steps">
-            {launch.steps.map((step) => (
-              <Step key={step.part} step={step} signIn={signIn} tryAgain={tryAgain} />
-            ))}
-          </ol>
-        ) : (
-          <p>{say(isRunning ? "launch.none-running" : "launch.none")}</p>
-        )}
-      </section>
-      {launch?.command && (
-        <section className="logs-card" aria-labelledby="launch-command">
-          <h2 id="launch-command">{say("launch.command")}</h2>
-          <code className="launch-command">{launch.command}</code>
-          <p>{say("launch.command.line")}</p>
+      <div className="logs-about">
+        <section className="logs-card" aria-labelledby="launch-steps">
+          <h2 id="launch-steps" ref={heading} tabIndex={-1}>
+            {say("launch.steps")}
+          </h2>
+          {launch ? (
+            <ol className="launch-steps">
+              {launch.steps.map((step) => (
+                <Step key={step.part} step={step} signIn={signIn} tryAgain={tryAgain} />
+              ))}
+            </ol>
+          ) : (
+            <p>{say(isRunning ? "launch.none-running" : "launch.none")}</p>
+          )}
         </section>
-      )}
+        {launch?.command && (
+          <section className="logs-card" aria-labelledby="launch-command">
+            <h2 id="launch-command">{say("launch.command")}</h2>
+            <code className="launch-command">{launch.command}</code>
+            <p>{say("launch.command.line")}</p>
+          </section>
+        )}
+      </div>
+      <GameLog id={id} />
     </div>
   );
 }

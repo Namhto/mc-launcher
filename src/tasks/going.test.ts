@@ -28,7 +28,9 @@ test("work that did not begin has a reason", () => {
   expect(whyNotBegun({ status: "ok", data: { type: "task", data: 7 } })).toBe("");
   expect(whyNotBegun({ status: "error", error: { code: "signIn", message: "Sign in." } })).toBe("Sign in.");
   const inTheWay = "Something else is going on for this instance. Try again when it is done.";
-  expect(whyNotBegun({ status: "ok", data: { type: "inTheWay", data: "game" } })).toBe(inTheWay);
+  expect(whyNotBegun({ status: "ok", data: { type: "inTheWay", data: "delete" } })).toBe(inTheWay);
+  const running = "The game of this instance is running. Stop it first, then try again.";
+  expect(whyNotBegun({ status: "ok", data: { type: "inTheWay", data: "game" } })).toBe(running);
 });
 
 test("a launch counts only what it fetches", () => {

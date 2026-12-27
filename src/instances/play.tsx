@@ -46,12 +46,14 @@ interface PlayProps {
   onStop?: () => void;
   /** The work that goes on for the instance. The button shows it, and leads to where it is told. */
   task: Task | undefined;
+  /** The logs of the instance are open, so the button of a launch leads to the tasks. */
+  isInLogs?: boolean;
   isAllowed: boolean;
   play: () => Promise<void>;
 }
 
 /** One button for all of it, so that it keeps the keyboard when the work or the game begins and when it ends. */
-export function PlayButton({ name, game, onStop, task, isAllowed, play }: PlayProps) {
+export function PlayButton({ name, game, onStop, task, isInLogs = false, isAllowed, play }: PlayProps) {
   if (game && onStop) {
     return (
       <Button danger large aria-disabled={game.stopping} onClick={game.stopping ? undefined : onStop}>
@@ -71,7 +73,7 @@ export function PlayButton({ name, game, onStop, task, isAllowed, play }: PlayPr
   }
   if (task) {
     const progress = inShort(task);
-    const launch = task.instance?.work === "launch" ? task.instance : undefined;
+    const launch = task.instance?.work === "launch" && !isInLogs ? task.instance : undefined;
     const label = launch ? say("task.open-logs", { task: progress, name }) : say("task.open-tray", { task: progress, name });
     return (
       <Button progress={task.percent ?? null} aria-label={label} onClick={() => (launch ? goToLogs(launch.id) : openTray())}>
