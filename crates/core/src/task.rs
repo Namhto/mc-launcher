@@ -16,6 +16,7 @@ use tokio::runtime::Runtime;
 use tokio::time::MissedTickBehavior;
 
 use crate::Outlet;
+use crate::busy::{Begun, Busy, ForInstance, Held};
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
 use crate::net::{CancellationToken, Transfer};
@@ -57,25 +58,6 @@ pub struct Task {
     pub ending: Option<u64>,
 }
 
-/// The work on the files of one instance.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
-pub struct ForInstance {
-    /// The ID of the instance.
-    pub id: String,
-    pub work: InstanceWork,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub enum InstanceWork {
-    /// Its game is fetched.
-    Install,
-    /// The files of its game are checked.
-    Verify,
-    /// Its game is started, and fetched first when it is not there.
-    Launch,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "type", content = "error", rename_all = "camelCase")]
 pub enum TaskState {
@@ -90,6 +72,10 @@ pub enum TaskState {
 impl Task {
     fn is_for(&self, instance: &str) -> bool {
         self.instance.as_ref().is_some_and(|one| one.id == instance)
+    }
+
+    fn has_failed(&self) -> bool {
+        matches!(self.state, TaskState::Failed(_))
     }
 }
 
@@ -178,6 +164,8 @@ struct Entry {
     said: Option<u8>,
     /// How often the work was started again.
     r#try: u32,
+    /// Says that the work goes on, for work on an instance.
+    held: Option<Held>,
 }
 
 impl Entry {
@@ -261,6 +249,8 @@ impl List {
         let stopped = entry.task.state == TaskState::Cancelling;
         // Whatever the work has left running is told to stop.
         entry.stop.cancel();
+        // Before anyone hears of the end, because they may begin the next work at once.
+        entry.held = None;
         entry.task.ended = Some(now());
         entry.task.ending = Some(ending);
         // The event leaves the detail of an error out, so it is logged here.
@@ -330,14 +320,16 @@ fn now() -> u64 {
 /// The tasks of the running launcher.
 pub struct Tasks {
     list: Arc<List>,
+    busy: Busy,
     tick: Duration,
     /// Where the work runs. It is made with the first task.
     runtime: OnceLock<Result<Runtime>>,
 }
 
 impl Tasks {
-    pub(crate) fn new(out: Arc<Outlet>, tick: Duration) -> Self {
+    pub(crate) fn new(out: Arc<Outlet>, tick: Duration, busy: Busy) -> Self {
         Self {
+            busy,
             list: Arc::new(List {
                 out,
                 entries: Mutex::default(),
@@ -383,38 +375,46 @@ impl Tasks {
         self.begin(None, title.into(), work)
     }
 
-    /// The same for the work on the files of one instance. While such work runs no other
-    /// one begins, and the answer is the number of the one that runs. One that is being cancelled is not in
-    /// the way. What failed before goes out of the list, because this is the next try.
+    /// The same for the work on one instance. It only begins when nothing is in the way there, which
+    /// `Busy` says. What failed before goes out of the list, because this is the next try.
     pub fn start_for<W, F>(
         &self,
         instance: ForInstance,
         title: impl Into<Text>,
+        work: W,
+    ) -> Result<Begun>
+    where
+        W: Fn(Step) -> F + Send + Sync + 'static,
+        F: Future<Output = Result<Text>> + Send + 'static,
+    {
+        // Before there is a hold on the instance, because nobody would take it back.
+        self.runtime()?;
+        match self.busy.begin(&instance.id, instance.work) {
+            Ok(held) => self
+                .begin(Some((instance, held)), title.into(), work)
+                .map(Begun::Task),
+            Err(in_the_way) => Ok(Begun::InTheWay(in_the_way)),
+        }
+    }
+
+    fn begin<W, F>(
+        &self,
+        instance: Option<(ForInstance, Held)>,
+        title: Text,
         work: W,
     ) -> Result<u32>
     where
         W: Fn(Step) -> F + Send + Sync + 'static,
         F: Future<Output = Result<Text>> + Send + 'static,
     {
-        self.begin(Some(instance), title.into(), work)
-    }
-
-    fn begin<W, F>(&self, instance: Option<ForInstance>, title: Text, work: W) -> Result<u32>
-    where
-        W: Fn(Step) -> F + Send + Sync + 'static,
-        F: Future<Output = Result<Text>> + Send + 'static,
-    {
         self.runtime()?;
         let work: Work = Arc::new(move |step| Box::pin(work(step)));
+        let (instance, held) = instance.unzip();
         let id = {
             let mut entries = self.list.entries();
             if let Some(ForInstance { id, .. }) = &instance {
-                let same = |task: &&Task| task.is_for(id);
-                let tasks = || entries.all.iter().map(|entry| &entry.task).filter(same);
-                if let Some(running) = tasks().find(|task| task.state == TaskState::Running) {
-                    return Ok(running.id);
-                }
-                let failed = tasks().filter(|task| matches!(task.state, TaskState::Failed(_)));
+                let failed = entries.all.iter().map(|entry| &entry.task);
+                let failed = failed.filter(|task| task.is_for(id) && task.has_failed());
                 let failed: Vec<u32> = failed.map(|task| task.id).collect();
                 self.list.remove(&mut entries, &failed);
             }
@@ -439,6 +439,7 @@ impl Tasks {
                 transfer: Arc::new(Transfer::new()),
                 said: None,
                 r#try: 0,
+                held,
             });
             entries.last
         };
@@ -504,6 +505,9 @@ impl Tasks {
             if entry.task.state == TaskState::Running {
                 entry.task.state = TaskState::Cancelling;
                 entry.stop.cancel();
+                if let Some(held) = &entry.held {
+                    held.is_ending();
+                }
             }
         });
     }
@@ -511,12 +515,21 @@ impl Tasks {
     /// Runs a failed task again. What it had fetched so far counts, where the work can go on.
     pub fn retry(&self, id: u32) -> Result<()> {
         self.runtime()?;
-        let mut again = false;
+        let mut again = Ok(false);
         self.list.change(id, |entry| {
-            if !matches!(entry.task.state, TaskState::Failed(_)) {
+            if !entry.task.has_failed() {
                 return;
             }
-            again = true;
+            if let Some(ForInstance { id, work }) = &entry.task.instance {
+                match self.busy.begin(id, *work) {
+                    Ok(held) => entry.held = Some(held),
+                    Err(in_the_way) => {
+                        again = Err(in_the_way.is_in_the_way(id));
+                        return;
+                    }
+                }
+            }
+            again = Ok(true);
             entry.r#try += 1;
             // The signal of the try before was set when that try ended.
             entry.stop = CancellationToken::new();
@@ -535,7 +548,7 @@ impl Tasks {
                 ending: None,
             };
         });
-        if again { self.run(id) } else { Ok(()) }
+        if again? { self.run(id) } else { Ok(()) }
     }
 
     /// Takes a task that has ended out of the list.
@@ -550,7 +563,7 @@ impl Tasks {
         for task in self.list().iter().filter(|task| of_it(task)) {
             self.cancel(task.id);
         }
-        self.leave(|task| of_it(task) && matches!(task.state, TaskState::Failed(_)));
+        self.leave(|task| of_it(task) && task.has_failed());
     }
 
     /// Whether something runs, or is still tidying up.

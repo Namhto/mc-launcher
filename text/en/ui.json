@@ -272,6 +272,7 @@
   "task.downloading": "Downloading",
   "task.checking": "Checking",
   "task.so-far": "{task} {percent}%",
+  "task.in-the-way": "Something else is going on for this instance. Try again when it is done.",
   "task.open-logs": "{task}: {name}. Open logs",
   "task.open-tray": "{task}: {name}. Open tasks",
   "task.starting": "Starting",

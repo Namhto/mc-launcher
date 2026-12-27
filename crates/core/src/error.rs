@@ -15,6 +15,8 @@ pub enum ErrorCode {
     AlreadyRunning,
     /// The game of this instance runs already.
     GameRunning,
+    /// Something else goes on for this instance. It works once that is over.
+    InstanceBusy,
     /// The Java that a game needs is there and does not start.
     JavaDoesNotStart,
     /// The game ended with an error.

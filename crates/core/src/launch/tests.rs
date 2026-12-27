@@ -11,10 +11,11 @@ use serde_json::json;
 
 use super::running::Running;
 use super::*;
+use crate::busy::{Begun, Busy, InstanceWork};
 use crate::error::ErrorCode;
 use crate::install::tests::{BROKEN_BUILD, Bench, CLIENT, LOST_BUILD, OLD_JAVA, failure};
 use crate::instance::{InstanceChange, InstanceCopy};
-use crate::task::{InstanceWork, Task, TaskState};
+use crate::task::{Task, TaskState};
 
 const ID: &str = "069a79f444e94726a5befca90e38aaf5";
 const TOKEN: &str = "a-token-that-nobody-reads";
@@ -448,8 +449,7 @@ fn a_game_that_another_launch_started_meanwhile_is_not_started_again() {
         assert!(began.elapsed() < Duration::from_secs(20));
         sleep(Duration::from_millis(5));
     }
-    let this = Running::look(id()).unwrap();
-    this.keep(&bench.first()).unwrap();
+    let _game = bench.core.busy.begin("first", InstanceWork::Game);
     is_started.store(true, Ordering::Release);
     let task = bench.ended(bench.core.tasks().list()[0].id);
 
@@ -501,8 +501,8 @@ fn a_game_is_followed_from_its_start_to_its_end() {
     let after = crate::instance::one(bench.core.data().root(), "first").unwrap();
     assert!(after.last_played.unwrap().abs_diff(kept.started as i64) < 60);
     // It is not started twice, and not deleted under the game.
-    let (again, _) = bench.play();
-    assert_eq!(failure(&again).code, ErrorCode::GameRunning);
+    let again = bench.core.play("first").unwrap();
+    assert_eq!(again, Begun::InTheWay(InstanceWork::Game));
     let kept_from_it = bench.core.delete_instance("first", "").unwrap_err();
     assert_eq!(kept_from_it.code, ErrorCode::GameRunning);
 
@@ -515,9 +515,9 @@ fn a_game_is_followed_from_its_start_to_its_end() {
     while !log.contains(&"the game of \"first\" has ended: exit code 0".to_owned()) {
         log.extend(bench.log());
     }
-    // The launch that was refused meanwhile is not the one of this game.
-    let refused = bench.core.launch_of("first").unwrap();
-    assert_eq!((seen(&refused)[4].1, refused.exit_code), ("waiting", None));
+    // The press on Play meanwhile began no launch of its own.
+    let launch = bench.core.launch_of("first").unwrap();
+    assert_eq!((seen(&launch)[4].1, launch.exit_code), ("done", Some(0)));
 }
 
 #[test]
@@ -590,7 +590,8 @@ fn a_launcher_that_starts_again_finds_the_game() {
     let out = Arc::new(crate::Outlet::to(move |event| {
         let _ = told.send(event);
     }));
-    let next = Arc::new(Games::new(Arc::clone(&out), Arc::new(Launches::new(out))));
+    let launches = Arc::new(Launches::new(Arc::clone(&out)));
+    let next = Arc::new(Games::new(out, launches, Busy::default()));
     let instance = crate::instance::one(root, "first").unwrap();
     let runtime = bench.core.tasks().runtime().unwrap();
     next.find(&[(instance, bench.first())], runtime);
@@ -634,7 +635,7 @@ fn the_window_closes_only_when_nobody_elses_work_would_end() {
         step.stop().cancelled().await;
         Err(crate::error::Error::cancelled())
     };
-    let of = |id: &str| crate::task::ForInstance {
+    let of = |id: &str| crate::busy::ForInstance {
         id: id.to_owned(),
         work: InstanceWork::Launch,
     };
@@ -646,10 +647,13 @@ fn the_window_closes_only_when_nobody_elses_work_would_end() {
         .unwrap();
     assert_eq!(window(), super::WindowForAGame::Closes);
 
-    let other = tasks.start_for(of("second"), "A download", waits).unwrap();
+    let other = tasks
+        .start_for(of("second"), "A download", waits)
+        .unwrap()
+        .task();
     assert_eq!(window(), super::WindowForAGame::GoesDown);
-    tasks.cancel(other);
-    bench.ended(other);
+    tasks.cancel(other.unwrap());
+    bench.ended(other.unwrap());
     assert_eq!(window(), super::WindowForAGame::Closes);
 
     // A copy belongs to no instance.
@@ -686,16 +690,24 @@ fn a_crash_of_a_game_that_was_found_leaves_no_token() {
     bench.game_does("wait\ncrash");
     bench.play();
     let out = Arc::new(crate::Outlet::to(|_| {}));
-    let next = Arc::new(Games::new(Arc::clone(&out), Arc::new(Launches::new(out))));
+    let next = Arc::new(Games::new(
+        Arc::clone(&out),
+        Arc::new(Launches::new(out)),
+        Busy::default(),
+    ));
     let instance = crate::instance::one(bench.core.data().root(), "first").unwrap();
     // The first launcher does not look at this one.
     let folder = bench.folder.path().join("beside");
     fs::create_dir_all(&folder).unwrap();
-    Running::of(&bench.first()).unwrap().keep(&folder).unwrap();
+    let game = Running::of(&bench.first()).unwrap();
+    game.keep(&folder).unwrap();
     let runtime = bench.core.tasks().runtime().unwrap();
     next.find(&[(instance, folder.clone())], runtime);
     let raw = folder.join(RAW_JAVA_CRASH);
     fs::write(&raw, format!("java_command: --accessToken {TOKEN}")).unwrap();
+    let elsewhere = &super::crash_file::elsewhere(&folder, game.process)[0];
+    fs::create_dir(elsewhere.parent().unwrap()).unwrap();
+    fs::write(elsewhere, format!("{RAW_JAVA_CRASH} --accessToken {TOKEN}")).unwrap();
 
     fs::write(bench.first().join(".minecraft/go-on.txt"), "").unwrap();
 
@@ -705,8 +717,9 @@ fn a_crash_of_a_game_that_was_found_leaves_no_token() {
         sleep(Duration::from_millis(5));
     }
     assert!(!raw.exists());
+    assert!(!elsewhere.exists());
     let left = fs::read_to_string(folder.join(JAVA_CRASH)).unwrap();
-    assert_eq!(left, "java_command: --accessToken [removed]");
+    assert_eq!(left, "java-crash.raw --accessToken [removed]");
 }
 
 #[test]

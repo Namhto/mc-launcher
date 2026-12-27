@@ -25,7 +25,7 @@ use crate::store::{self, Document, patiently};
 use crate::text::{fill, say};
 
 pub use copy::InstanceCopy;
-pub(crate) use copy::{Copying, duplicate, tidy_up};
+pub(crate) use copy::{duplicate, tidy_up};
 
 /// Puts a folder into the recycle bin of the system.
 pub type Recycler = Box<dyn Fn(&Path) -> io::Result<()> + Send + Sync>;
@@ -275,9 +275,10 @@ pub(crate) fn one(root: &Path, id: &str) -> Result<Instance> {
     Ok(seen(root, id.to_owned(), kept.ok_or_else(|| gone(id))?))
 }
 
-/// Puts the folder of an instance into the recycle bin, also when its file cannot be used. While there are
-/// worlds in it, `typed` has to be its name, or the one of the folder when nobody can read the name.
-pub(crate) fn delete(root: &Path, id: &str, typed: &str, recycle: &Recycler) -> Result<()> {
+/// Whether an instance may be deleted, also when its file cannot be used. The answer is its folder. While
+/// there are worlds in it, `typed` has to be its name, or the one of the folder when nobody can read the
+/// name.
+pub(crate) fn to_delete(root: &Path, id: &str, typed: &str) -> Result<PathBuf> {
     let folder = folder_of(root, id)?;
     let name = match store::read::<Kept>(&folder.join(FILE)) {
         Ok(Some(kept)) => seen(root, id.to_owned(), kept).name,
@@ -294,7 +295,12 @@ pub(crate) fn delete(root: &Path, id: &str, typed: &str, recycle: &Recycler) -> 
             format!("{id:?} has worlds, and another name was typed"),
         ));
     }
-    recycle(&folder).map_err(|error| {
+    Ok(folder)
+}
+
+/// Puts the folder of an instance into the recycle bin.
+pub(crate) fn delete(folder: &Path, recycle: &Recycler) -> Result<()> {
+    recycle(folder).map_err(|error| {
         let detail = format!("{}: {error}", folder.display());
         Error::new(ErrorCode::Storage, say("delete.not-done"), detail)
     })
@@ -992,6 +998,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(find(&folder).unwrap().all[2].name, "a-new");
+    }
+
+    fn delete(root: &Path, id: &str, typed: &str, recycle: &Recycler) -> Result<()> {
+        super::delete(&to_delete(root, id, typed)?, recycle)
     }
 
     /// A recycle bin that takes the folder away for good.

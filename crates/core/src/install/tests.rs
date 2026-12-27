@@ -14,13 +14,14 @@ use sha1::{Digest, Sha1};
 use tempfile::TempDir;
 
 use super::*;
+use crate::busy::InstanceWork;
 use crate::error::Error;
 use crate::event::{Event, LogLine};
 use crate::instance::{Game, NewInstance};
 use crate::launch::Launch;
 use crate::meta::{Kind, description};
 use crate::store::DataFolder;
-use crate::task::{InstanceWork, Task, TaskState};
+use crate::task::{Task, TaskState};
 use crate::{Core, Outside};
 
 /// Far longer than anything here takes, and short enough for a test that hangs to fail.
@@ -564,10 +565,11 @@ fn what_is_fetched_for_an_instance_ends_when_the_instance_is_deleted() {
         "/client.jar",
         [Answer::file(CLIENT).after(Duration::from_secs(1))],
     );
-    let id = bench.core.verify_instance("first").unwrap();
+    let begun = bench.core.verify_instance("first").unwrap();
 
     bench.core.delete_instance("first", "").unwrap();
 
+    let id = begun.task().unwrap();
     assert_eq!(bench.ended(id).state, TaskState::Cancelled);
 }
 
@@ -588,9 +590,9 @@ fn the_files_of_an_instance_are_checked_as_its_task() {
     assert_eq!(bench.ended(download).state, TaskState::Finished);
     fs::remove_file(bench.in_the_store("versions/1.18.2/1.18.2.jar")).unwrap();
 
-    let id = bench.core.verify_instance("first").unwrap();
+    let begun = bench.core.verify_instance("first").unwrap();
 
-    let done = bench.ended(id);
+    let done = bench.ended(begun.task().unwrap());
     assert_eq!(done.title, "First: checking the game files");
     assert_eq!(done.stage, "Downloaded again: game files (1)");
     let instance = done.instance.unwrap();

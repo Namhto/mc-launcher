@@ -1,0 +1,250 @@
+//! What goes on for the instances. Whoever begins something for one asks here first, and nobody keeps a list
+//! of their own, so that a new kind of work cannot forget one.
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use specta::Type;
+
+use crate::error::{Error, ErrorCode};
+use crate::text::say;
+
+/// Something that goes on for one instance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct ForInstance {
+    /// The ID of the instance.
+    pub id: String,
+    pub work: InstanceWork,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum InstanceWork {
+    /// Its game is fetched.
+    Install,
+    /// The files of its game are checked.
+    Verify,
+    /// Its game is started, and fetched first when it is not there.
+    Launch,
+    /// Its game runs.
+    Game,
+    /// It is copied. This is the original.
+    Copy,
+    /// It goes into the recycle bin.
+    Delete,
+}
+
+/// What came of asking for some work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(tag = "type", content = "data", rename_all = "camelCase")]
+pub enum Begun {
+    /// It began, as the task with this number.
+    Task(u32),
+    /// Nothing began, because this goes on for the instance.
+    InTheWay(InstanceWork),
+}
+
+impl Begun {
+    /// The number of the task that began.
+    pub fn task(self) -> Option<u32> {
+        match self {
+            Self::Task(id) => Some(id),
+            Self::InTheWay(_) => None,
+        }
+    }
+}
+
+impl InstanceWork {
+    /// Every rule about two things at the same instance is here: whether this one, which goes on, keeps
+    /// `next` from beginning. One that `is_ending` was cancelled and only tidies up.
+    fn keeps_out(self, next: Self, is_ending: bool) -> bool {
+        use InstanceWork::*;
+        match (self, next) {
+            (Delete, _) => true,
+            // They have the folder of the instance open.
+            (Copy | Game, Delete) => true,
+            // One at a time.
+            (Install | Verify | Launch, Install | Verify | Launch) => !is_ending,
+            (Game, Launch | Game) => true,
+            // A delete ends these itself, and a launch goes on until its game runs.
+            (Install | Verify | Launch, Delete | Game) => false,
+            // The game itself is shared by all instances, and its files are replaced whole.
+            (Game, Install | Verify) => false,
+            // A copy only reads.
+            (Copy, Install | Verify | Launch | Game | Copy) => false,
+            (Install | Verify | Launch | Game, Copy) => false,
+        }
+    }
+
+    /// For whoever cannot go on because of this.
+    pub(crate) fn is_in_the_way(self, id: &str) -> Error {
+        let detail = format!("{self:?} goes on for {id:?}");
+        match self {
+            Self::Game => Error::new(
+                ErrorCode::GameRunning,
+                say("launch.running.already"),
+                detail,
+            ),
+            _ => Error::new(ErrorCode::InstanceBusy, say("instance.busy"), detail),
+        }
+    }
+}
+
+/// The one list.
+#[derive(Clone, Default)]
+pub(crate) struct Busy(Arc<Mutex<All>>);
+
+#[derive(Default)]
+struct All {
+    last: u64,
+    held: Vec<Entry>,
+}
+
+struct Entry {
+    number: u64,
+    what: ForInstance,
+    is_ending: bool,
+}
+
+/// Says until it is dropped that something goes on for an instance.
+pub(crate) struct Held {
+    busy: Busy,
+    number: u64,
+}
+
+impl Busy {
+    /// Begins something, or says what is in the way.
+    pub fn begin(&self, id: &str, work: InstanceWork) -> Result<Held, InstanceWork> {
+        let mut all = self.all();
+        let in_the_way = all
+            .held
+            .iter()
+            .filter(|one| one.what.id == id)
+            .find(|one| one.what.work.keeps_out(work, one.is_ending));
+        if let Some(one) = in_the_way {
+            return Err(one.what.work);
+        }
+        all.last += 1;
+        let number = all.last;
+        let id = id.to_owned();
+        all.held.push(Entry {
+            number,
+            what: ForInstance { id, work },
+            is_ending: false,
+        });
+        Ok(Held {
+            busy: self.clone(),
+            number,
+        })
+    }
+
+    /// Waits until nothing goes on for an instance but what `held` stands for, and says whether that came
+    /// about in time. It blocks.
+    pub fn is_at_rest(&self, id: &str, held: &Held, patience: Duration) -> bool {
+        let began = Instant::now();
+        let goes_on = |one: &Entry| one.what.id == id && one.number != held.number;
+        while self.all().held.iter().any(goes_on) {
+            if began.elapsed() >= patience {
+                return false;
+            }
+            sleep(Duration::from_millis(10));
+        }
+        true
+    }
+
+    #[cfg(test)]
+    pub fn goes_on(&self, id: &str, work: InstanceWork) -> bool {
+        let what = |one: &Entry| one.what.id == id && one.what.work == work;
+        self.all().held.iter().any(what)
+    }
+
+    fn all(&self) -> MutexGuard<'_, All> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Held {
+    /// It was cancelled and only tidies up.
+    pub fn is_ending(&self) {
+        let mut all = self.busy.all();
+        let mut held = all.held.iter_mut();
+        if let Some(this) = held.find(|one| one.number == self.number) {
+            this.is_ending = true;
+        }
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let mut all = self.busy.all();
+        all.held.retain(|one| one.number != self.number);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::InstanceWork::*;
+    use super::*;
+
+    const ALL: [InstanceWork; 6] = [Install, Verify, Launch, Game, Copy, Delete];
+
+    /// What may begin while `goes_on` does.
+    fn beside(goes_on: InstanceWork, is_ending: bool) -> Vec<InstanceWork> {
+        let busy = Busy::default();
+        let held = busy.begin("one", goes_on).ok().unwrap();
+        if is_ending {
+            held.is_ending();
+        }
+        let begins = |work: &InstanceWork| match busy.begin("one", *work) {
+            Ok(_) => true,
+            Err(in_the_way) => {
+                assert_eq!(in_the_way, goes_on);
+                false
+            }
+        };
+        ALL.into_iter().filter(begins).collect()
+    }
+
+    #[test]
+    fn what_goes_on_says_what_may_begin_beside_it() {
+        for work in [Install, Verify, Launch] {
+            assert_eq!(beside(work, false), [Game, Copy, Delete], "{work:?}");
+            assert_eq!(beside(work, true), ALL, "{work:?}");
+        }
+        assert_eq!(beside(Game, false), [Install, Verify, Copy]);
+        assert_eq!(beside(Copy, false), [Install, Verify, Launch, Game, Copy]);
+        assert_eq!(beside(Delete, false), []);
+    }
+
+    #[test]
+    fn another_instance_is_free_and_so_is_one_whose_work_is_over() {
+        let busy = Busy::default();
+        let held = busy.begin("one", Delete).ok().unwrap();
+        assert!(busy.begin("two", Delete).is_ok());
+        assert_eq!(busy.begin("one", Launch).err(), Some(Delete));
+
+        drop(held);
+        assert!(busy.begin("one", Launch).is_ok());
+    }
+
+    #[test]
+    fn a_delete_waits_for_everything_else() {
+        let busy = Busy::default();
+        let launch = busy.begin("one", Launch).ok().unwrap();
+        let _other = busy.begin("two", Launch).ok().unwrap();
+        let delete = busy.begin("one", Delete).ok().unwrap();
+        // Also for what was cancelled and is not over.
+        launch.is_ending();
+        assert!(!busy.is_at_rest("one", &delete, Duration::from_millis(30)));
+
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                sleep(Duration::from_millis(30));
+                drop(launch);
+            });
+            assert!(busy.is_at_rest("one", &delete, Duration::from_secs(20)));
+        });
+    }
+}

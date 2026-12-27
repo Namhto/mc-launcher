@@ -11,6 +11,7 @@ use sha1::{Digest, Sha1};
 use tempfile::TempDir;
 
 use super::*;
+use crate::busy::InstanceWork;
 use crate::event::LogLine;
 use crate::net::{Download, Expected, Net, Settings};
 
@@ -52,7 +53,7 @@ impl Bench {
         };
         let net = Net::new(folder.path().join("partials"), settings, |_, _| {}).unwrap();
         Self {
-            tasks: Tasks::new(out, tick),
+            tasks: Tasks::new(out, tick, Busy::default()),
             events,
             folder,
             net,
@@ -192,6 +193,7 @@ fn every_change_of_a_task_is_an_event_with_the_whole_task_in_order() {
         })),
         // No tick comes in between.
         Duration::from_secs(3600),
+        Busy::default(),
     );
 
     tasks
@@ -385,10 +387,10 @@ fn an_instance_has_one_task_at_a_time_and_a_new_try_replaces_a_failed_one() {
             .unwrap()
     };
 
-    let first = begin("survival");
-    assert_eq!(begin("survival"), first);
+    let first = begin("survival").task().unwrap();
+    assert_eq!(begin("survival"), Begun::InTheWay(InstanceWork::Install));
     assert_eq!(bench.tasks.list()[0].instance, Some(of("survival")));
-    let other = begin("pvp");
+    let other = begin("pvp").task().unwrap();
     assert_ne!(other, first);
     go_on.send(false).unwrap();
     go_on.send(false).unwrap();
@@ -407,17 +409,18 @@ fn an_instance_has_one_task_at_a_time_and_a_new_try_replaces_a_failed_one() {
         std::thread::sleep(Duration::from_millis(2));
     }
 
-    let second = begin("survival");
+    let second = begin("survival").task().unwrap();
     assert_eq!(left(), [other, second]);
     go_on.send(true).unwrap();
     bench.ended(second);
     // One that finished stays in the list, and a retry keeps the instance.
-    let third = begin("survival");
+    let third = begin("survival").task().unwrap();
     assert_eq!(left(), [other, second, third]);
     go_on.send(true).unwrap();
     bench.ended(third);
     bench.tasks.retry(other).unwrap();
     assert_eq!(bench.tasks.list()[0].instance, Some(of("pvp")));
+    assert_eq!(begin("pvp"), Begun::InTheWay(InstanceWork::Install));
     go_on.send(true).unwrap();
 }
 
@@ -434,10 +437,14 @@ fn nothing_goes_on_for_an_instance_that_is_gone() {
             .tasks
             .start_for(of(instance), "Download", waits)
             .unwrap()
+            .task()
+            .unwrap()
     };
     let failed = bench
         .tasks
         .start_for(of("creative"), "Download", fails)
+        .unwrap()
+        .task()
         .unwrap();
     bench.ended(failed);
     let (gone, stays) = (begin("survival"), begin("pvp"));
@@ -1239,6 +1246,8 @@ fn work_that_is_being_cancelled_is_not_in_the_way_of_the_next() {
         bench
             .tasks
             .start_for(of("survival"), "Download", work)
+            .unwrap()
+            .task()
             .unwrap()
     };
 
