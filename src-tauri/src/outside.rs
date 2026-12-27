@@ -1,5 +1,5 @@
-//! What the core reaches outside of itself: the real services, the browser of the player and the
-//! credential store of the system. In a test build variables put a stand-in in their place. A
+//! What the core reaches outside of itself: the real services, the browser of the player, and the
+//! credential store and the recycle bin of the system. In a test build variables put a stand-in in their place. A
 //! release build has no code that reads them, so nobody can send a player's sign-in elsewhere with them.
 
 use mc_launcher_core::{Outside, credentials};
@@ -18,6 +18,10 @@ pub const BROWSER_VARIABLE: &str = "MC_LAUNCHER_TEST_BROWSER";
 #[cfg(debug_assertions)]
 pub const CREDENTIALS_VARIABLE: &str = "MC_LAUNCHER_TEST_CREDENTIALS";
 
+/// Names the folder that gets what a test deletes, in place of the recycle bin of whoever runs it.
+#[cfg(debug_assertions)]
+pub const RECYCLE_BIN_VARIABLE: &str = "MC_LAUNCHER_TEST_RECYCLE_BIN";
+
 /// What the entries of the launcher are called there.
 const CREDENTIALS: &str = "io.github.namhto.mc-launcher";
 
@@ -25,6 +29,7 @@ pub fn outside() -> Outside {
     let real = Outside {
         browser: Box::new(system::open_in_browser),
         credentials: credentials::of_the_system(CREDENTIALS),
+        recycle: Box::new(system::put_into_the_recycle_bin),
         ..Outside::default()
     };
     #[cfg(debug_assertions)]
@@ -65,6 +70,13 @@ fn with_stand_ins(mut outside: Outside, given: impl Fn(&str) -> Option<String>) 
     if let Some(name) = given(CREDENTIALS_VARIABLE) {
         outside.credentials = credentials::of_the_system(&name);
     }
+    if let Some(bin) = given(RECYCLE_BIN_VARIABLE) {
+        let bin = std::path::PathBuf::from(bin);
+        outside.recycle = Box::new(move |folder| {
+            let name = folder.file_name().unwrap_or_default();
+            std::fs::rename(folder, bin.join(name))
+        });
+    }
     outside
 }
 
@@ -92,8 +104,14 @@ mod tests {
         let outside = with_stand_ins(Outside::default(), |name| match name {
             SERVICES_VARIABLE => Some("http://127.0.0.1:5000".into()),
             BROWSER_VARIABLE => Some(file.display().to_string()),
+            RECYCLE_BIN_VARIABLE => Some(folder.path().join("bin").display().to_string()),
             _ => None,
         });
+        std::fs::create_dir_all(folder.path().join("bin")).unwrap();
+        std::fs::create_dir(folder.path().join("survival")).unwrap();
+        (outside.recycle)(&folder.path().join("survival")).unwrap();
+        assert!(folder.path().join("bin/survival").is_dir());
+        assert!(!folder.path().join("survival").exists());
 
         (outside.browser)("http://127.0.0.1:5000/a").unwrap();
         (outside.browser)("http://127.0.0.1:5000/b").unwrap();

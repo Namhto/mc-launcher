@@ -1,14 +1,16 @@
-import type { Ref } from "react";
+import { type Ref, useState } from "react";
 import type { SignIn } from "../core/bindings";
+import { MoreMenu } from "../parts/MoreMenu";
 import { Problem } from "../parts/Problem";
 import { openHere } from "../shell/openHere";
-import { addressOf, addressOfInstance } from "../shell/route";
+import { addressOf, addressOfInstance, goTo } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { lastEnding, useTasks } from "../tasks/useTasks";
 import { say } from "../text/say";
 import { Block } from "./Block";
 import "./instanceScreen.css";
+import { DeleteDialog, DuplicateDialog } from "./InstanceDialogs";
 import { InstanceSettings } from "./InstanceSettings";
 import "./instances.css";
 import { canPlay, PlayButton, SignInNotice, Tags, usePlay } from "./play";
@@ -27,6 +29,15 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
   const isAllowed = canPlay(signIn);
   const { refused, play } = usePlay(id, isAllowed);
 
+  /** Which question is open. */
+  const [asked, setAsked] = useState<"duplicate" | "delete">();
+  const answers = instance && {
+    instance,
+    onClose: () => setAsked(undefined),
+    // The copy appears there, and the deleted one is there no more.
+    onDone: () => goTo("instances"),
+  };
+
   return (
     <>
       <ScreenHead
@@ -39,14 +50,21 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
         {instance && <PlayButton name={instance.name} isAllowed={isAllowed} play={play} />}
       </ScreenHead>
       <Problem>{problem || refused}</Problem>
-      {instance && (
+      {instance && answers && (
         <>
           <SignInNotice signIn={signIn} />
           <nav className="tabs" aria-label={say("instance.parts")}>
             <a href={addressOfInstance(id)} aria-current="page" onClick={openHere}>
               {say("instance.settings")}
             </a>
+            <MoreMenu
+              tab
+              groups={[[{ name: say("duplicate.menu"), onChoose: () => setAsked("duplicate") }]]}
+              danger={[{ name: say("delete.menu"), onChoose: () => setAsked("delete") }]}
+            />
           </nav>
+          {asked === "duplicate" && <DuplicateDialog {...answers} />}
+          {asked === "delete" && <DeleteDialog {...answers} />}
           <InstanceSettings instance={instance} tasks={tasks} change={change} />
         </>
       )}

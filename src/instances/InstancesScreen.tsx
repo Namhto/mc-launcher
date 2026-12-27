@@ -11,6 +11,7 @@ import { lastEnding, useTasks } from "../tasks/useTasks";
 import { say } from "../text/say";
 import { Block } from "./Block";
 import "./instances.css";
+import { DeleteDialog } from "./InstanceDialogs";
 import { kindOf } from "./kindOf";
 import { canPlay, PlayButton, SignInNotice, Tags, usePlay } from "./play";
 import { played } from "./played";
@@ -23,7 +24,7 @@ type TaskKind = Task["state"]["type"] | undefined;
 export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefined; heading: Ref<HTMLHeadingElement> }) {
   const tasks = useTasks();
   // A task that ends may have brought the game of an instance.
-  const { instances, problem } = useInstances(lastEnding(tasks));
+  const { instances, problem, lookAgain } = useInstances(lastEnding(tasks));
   const [shown, setShown] = useState<Shown>("all");
   const [typed, setTyped] = useState("");
   const search = useRef<HTMLInputElement>(null);
@@ -118,7 +119,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
             <Card key={instance.id} instance={instance} task={taskOf(instance.id)} isAllowed={canPlay(signIn)} />
           ))}
           {foundUnusable.map((instance) => (
-            <UnusableCard key={instance.id} {...instance} />
+            <UnusableCard key={instance.id} instance={instance} onGone={lookAgain} />
           ))}
         </ul>
       ) : (
@@ -201,11 +202,19 @@ function Card({ instance, task, isAllowed }: { instance: Instance; task: TaskKin
 }
 
 /** Of this one only the name of its folder is known. */
-function UnusableCard({ id, problem }: UnusableInstance) {
+function UnusableCard({ instance, onGone }: { instance: UnusableInstance; onGone: () => void }) {
+  const { id, problem } = instance;
+  const [isAsked, setAsked] = useState(false);
   return (
     <li className="instance instance-unusable">
       <h2>{id}</h2>
       <p>{problem.message}</p>
+      <Button aria-label={say("instances.delete-which", { name: id })} onClick={() => setAsked(true)}>
+        {say("delete.menu")}
+      </Button>
+      {isAsked && (
+        <DeleteDialog instance={{ ...instance, name: id }} onClose={() => setAsked(false)} onDone={onGone} />
+      )}
     </li>
   );
 }

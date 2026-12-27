@@ -147,11 +147,26 @@ test("a late answer does not take the place of a newer one", async () => {
 
 test("a folder that cannot be used says so and is never hidden", async () => {
   const problem = { code: "damagedFile" as const, message: "The file instance.json is damaged." };
-  await open({ all: [], unusable: [{ id: "old-worlds", problem }] });
+  await open({ all: [], unusable: [{ id: "old-worlds", worlds: 0, problem }] });
 
   expect(names()).toEqual(["old-worlds"]);
   screen.getByText("The file instance.json is damaged.");
   expect(screen.queryByText(/^You have no instance yet\./)).toBeNull();
+});
+
+test("a folder that cannot be used can be deleted, and is gone from the screen then", async () => {
+  const problem = { code: "damagedFile" as const, message: "The file instance.json is damaged." };
+  await open({ all: [], unusable: [{ id: "old-worlds", worlds: 1, problem }] }, none);
+
+  fireEvent.click(screen.getByRole("button", { name: "Delete old-worlds" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Delete old-worlds?" }));
+  dialog.getByRole("textbox", { name: /^There is 1 world in it\./ });
+  await act(async () => {
+    fireEvent.click(dialog.getByRole("button", { name: "Delete" }));
+    await new Promise((done) => setTimeout(done, 5));
+  });
+
+  expect(names()).toEqual([]);
 });
 
 test("when the folders cannot be read the screen says why and keeps what it had", async () => {
@@ -235,7 +250,7 @@ test("Manage and the name lead to the instance, whatever its folder is called", 
 
 test("the instances are filtered by what they are and by their names", async () => {
   const problem = { code: "damagedFile" as const, message: "Damaged." };
-  await open({ all: [performance, pvp, survival], unusable: [{ id: "old-worlds", problem }] });
+  await open({ all: [performance, pvp, survival], unusable: [{ id: "old-worlds", worlds: 0, problem }] });
   const show = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
   const search = () => screen.getByRole<HTMLInputElement>("searchbox", { name: "Search instances" });
   const type = (value: string) => fireEvent.change(search(), { target: { value } });

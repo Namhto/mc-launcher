@@ -138,6 +138,7 @@ fn outside(
         },
         browser: Box::new(browser),
         credentials: Arc::clone(credentials) as Arc<dyn CredentialStore>,
+        ..Outside::default()
     }
 }
 

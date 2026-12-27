@@ -3,6 +3,8 @@
 //! itself says that there is an instance, and its name is the ID: nothing is kept about it elsewhere, so
 //! the list is right whatever was done to the folders meanwhile.
 
+mod copy;
+
 use std::cmp::Reverse;
 use std::fs;
 use std::io;
@@ -20,6 +22,12 @@ use crate::meta::description::is_device;
 use crate::settings::GameWindow;
 use crate::store::{self, Document, patiently};
 use crate::text::{fill, say};
+
+pub use copy::InstanceCopy;
+pub(crate) use copy::{duplicate, tidy_up};
+
+/// Puts a folder into the recycle bin of the system.
+pub type Recycler = Box<dyn Fn(&Path) -> io::Result<()> + Send + Sync>;
 
 /// Where the instances are, inside the data folder.
 pub(crate) const FOLDER: &str = "instances";
@@ -140,6 +148,8 @@ pub enum InstanceChange {
 pub struct UnusableInstance {
     /// The name of its folder, which is all that is known about it.
     pub id: String,
+    /// How many worlds are in it, which nobody should lose with it.
+    pub worlds: u32,
     pub problem: Error,
 }
 
@@ -175,6 +185,7 @@ pub(crate) fn find(root: &Path) -> Result<Instances> {
             Ok(Some(kept)) => found.all.push(seen(root, id, kept)),
             Ok(None) => {}
             Err(error) => found.unusable.push(UnusableInstance {
+                worlds: worlds_in(&path),
                 id,
                 problem: error.with_state(say("instance.left-alone")),
             }),
@@ -190,8 +201,7 @@ pub(crate) fn find(root: &Path) -> Result<Instances> {
 
 /// An instance as it is now: what its file says, and what is in its folder.
 fn seen(root: &Path, id: String, kept: Kept) -> Instance {
-    let game = root.join(FOLDER).join(&id).join(GAME);
-    let is_world = |entry: &fs::DirEntry| entry.path().join("level.dat").is_file();
+    let folder = root.join(FOLDER).join(&id);
     // A mod that is turned off has another ending, and is one of them all the same.
     let is_mod = |entry: &fs::DirEntry| {
         let name = entry.file_name().to_string_lossy().to_lowercase();
@@ -203,14 +213,20 @@ fn seen(root: &Path, id: String, kept: Kept) -> Instance {
     Instance {
         name: if is_named { name } else { id.clone() },
         id,
-        worlds: count(&game.join(WORLDS), is_world),
-        mods: count(&game.join(MODS), is_mod),
+        worlds: worlds_in(&folder),
+        mods: count(&folder.join(GAME).join(MODS), is_mod),
         installed: install::is_whole(root, &kept.game.version),
         game: kept.game,
         loader: kept.loader,
         last_played: kept.last_played.filter(|at| (0..=LAST_SECOND).contains(at)),
         window: kept.window,
     }
+}
+
+/// How many worlds are in the folder of an instance.
+fn worlds_in(folder: &Path) -> u32 {
+    let is_world = |entry: &fs::DirEntry| entry.path().join("level.dat").is_file();
+    count(&folder.join(GAME).join(WORLDS), is_world)
 }
 
 /// How many entries of a folder are what is looked for. A folder that is not there or cannot be read has
@@ -240,6 +256,31 @@ pub(crate) fn change(root: &Path, id: &str, change: InstanceChange) -> Result<In
 pub(crate) fn one(root: &Path, id: &str) -> Result<Instance> {
     let kept = store::read(&folder_of(root, id)?.join(FILE))?;
     Ok(seen(root, id.to_owned(), kept.ok_or_else(|| gone(id))?))
+}
+
+/// Puts the folder of an instance into the recycle bin, also when its file cannot be used. While there are
+/// worlds in it, `typed` has to be its name, or the one of the folder when nobody can read the name.
+pub(crate) fn delete(root: &Path, id: &str, typed: &str, recycle: &Recycler) -> Result<()> {
+    let folder = folder_of(root, id)?;
+    let name = match store::read::<Kept>(&folder.join(FILE)) {
+        Ok(Some(kept)) => seen(root, id.to_owned(), kept).name,
+        Ok(None) => return Err(gone(id)),
+        Err(_) => id.to_owned(),
+    };
+    // A screen shows one space where there are more.
+    let words =
+        |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_owned).collect() };
+    if worlds_in(&folder) > 0 && words(typed) != words(&name) {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            say("delete.other-name"),
+            format!("{id:?} has worlds, and another name was typed"),
+        ));
+    }
+    recycle(&folder).map_err(|error| {
+        let detail = format!("{}: {error}", folder.display());
+        Error::new(ErrorCode::Storage, say("delete.not-done"), detail)
+    })
 }
 
 /// The folder of an instance. The ID comes from outside, so it has to be the name of one folder and never
@@ -300,7 +341,7 @@ fn is_invisible(sign: char) -> bool {
 }
 
 /// The name without spaces around it, when it can be one.
-fn checked(name: &str) -> Result<String> {
+pub(crate) fn checked(name: &str) -> Result<String> {
     let name = name.trim_matches(|sign: char| sign.is_whitespace() || is_invisible(sign));
     let refused = |message| {
         Err(Error::new(
@@ -901,6 +942,68 @@ mod tests {
         )
         .unwrap();
         assert_eq!(find(&folder).unwrap().all[2].name, "a-new");
+    }
+
+    /// A recycle bin that takes the folder away for good.
+    fn bin() -> Recycler {
+        Box::new(|folder| fs::remove_dir_all(folder))
+    }
+
+    #[test]
+    fn a_deleted_instance_goes_into_the_recycle_bin_and_the_others_stay() {
+        let (temp, folder) = folder();
+        create(&folder, "first", game("26.4.1")).unwrap();
+        create(&folder, "second", game("26.4.1")).unwrap();
+        fs::create_dir(folder.join("no instance")).unwrap();
+
+        delete(temp.path(), "first", "", &bin()).unwrap();
+
+        assert_eq!(ids(&find(&folder).unwrap()), ["second"]);
+        for id in ["first", "no instance", "..", ".", "", "second/.minecraft"] {
+            let error = delete(temp.path(), id, "", &bin()).unwrap_err();
+            assert_eq!(
+                error.message, "This instance is not there any more.",
+                "{id}"
+            );
+        }
+        let full: Recycler = Box::new(|_| Err(io::Error::other("it is full")));
+        let error = delete(temp.path(), "second", "", &full).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Storage);
+        assert!(error.detail.ends_with("it is full"), "{}", error.detail);
+        assert_eq!(ids(&find(&folder).unwrap()), ["second"]);
+        assert!(folder.join("no instance").is_dir());
+    }
+
+    #[test]
+    fn an_instance_with_worlds_is_deleted_only_with_its_name() {
+        let (temp, folder) = folder();
+        let world = |id: &str| {
+            let world = folder.join(id).join(GAME).join(WORLDS).join("Oakridge");
+            fs::create_dir_all(&world).unwrap();
+            fs::write(world.join("level.dat"), "").unwrap();
+        };
+        create(&folder, "My  Survival", game("26.4.1")).unwrap();
+        world("my-survival");
+        create(&folder, "Broken", game("26.4.1")).unwrap();
+        world("broken");
+        fs::write(folder.join("broken").join(FILE), "{").unwrap();
+        assert_eq!(find(&folder).unwrap().unusable[0].worlds, 1);
+
+        for (id, typed) in [
+            ("my-survival", ""),
+            ("my-survival", "my survival"),
+            ("my-survival", "my-survival"),
+            // Nobody can read its name.
+            ("broken", "Broken"),
+        ] {
+            let error = delete(temp.path(), id, typed, &bin()).unwrap_err();
+            assert_eq!(error.code, ErrorCode::InvalidInput, "{typed}");
+            assert!(folder.join(id).is_dir());
+        }
+        // A screen shows one space.
+        delete(temp.path(), "my-survival", " My Survival ", &bin()).unwrap();
+        delete(temp.path(), "broken", "broken", &bin()).unwrap();
+        assert_eq!(find(&folder).unwrap(), Instances::default());
     }
 
     #[test]

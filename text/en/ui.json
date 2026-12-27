@@ -97,6 +97,7 @@
   "instances.played.day": "Played {day}",
   "instances.play": "Play",
   "instances.play-which": "Play {name}",
+  "instances.delete-which": "Delete {name}",
   "instances.manage": "Manage",
   "instances.manage-which": "Manage {name}",
 
@@ -152,6 +153,24 @@
 
   "more-options.title": "More options",
   "more-options.changed": "Changed",
+  "dialog.cancel": "Cancel",
+
+  "duplicate.menu": "Duplicate",
+  "duplicate.title": "Duplicate {name}",
+  "duplicate.line": "The copy is an instance of its own. What you change in one does not touch the other.",
+  "duplicate.name": "Name of the copy",
+  "duplicate.name-of-copy": "{name} copy",
+  "duplicate.worlds": { "one": "Copy its {count} world too", "other": "Copy its {count} worlds too" },
+  "duplicate.do": "Duplicate",
+  "delete.menu": "Delete",
+  "delete.title": "Delete {name}?",
+  "delete.line": "The instance goes to the recycle bin with everything in it. You can get it back from there.",
+  "delete.type-name": {
+    "one": "There is {count} world in it. To delete it too, type the name of the instance.",
+    "other": "There are {count} worlds in it. To delete them too, type the name of the instance."
+  },
+  "delete.do": "Delete",
+
   "more-menu.title": "More",
   "more-menu.of": "More for {name}",
 

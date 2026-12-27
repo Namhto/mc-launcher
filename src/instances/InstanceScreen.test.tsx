@@ -1,9 +1,10 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 import { beforeEach, expect, test } from "vitest";
 import type { CoreError, GameWindow, Instance, InstanceChange, SignIn, Task } from "../core/bindings";
+import { addressOfInstance } from "../shell/route";
 import { InstanceScreen } from "./InstanceScreen";
 import { InstancesScreen } from "./InstancesScreen";
 
@@ -46,7 +47,7 @@ beforeEach(() => {
     if (command === "settings") {
       return { settings: { whenGameStarts: "keepOpen", gameWindow: usual }, problem: null };
     }
-    if (command === "instances") return { all: saved, unusable: [{ id: "broken", problem: { ...refusal, message: "Damaged." } }] };
+    if (command === "instances") return { all: saved, unusable: [{ id: "broken", worlds: 0, problem: { ...refusal, message: "Damaged." } }] };
     asked.push([command, args]);
     if (command === "verify_instance") return noCheck ? fail(noCheck) : 7;
     if (command === "play") fail(refusal);
@@ -272,6 +273,27 @@ test("a refusal of Play is at the top", async () => {
     await Promise.resolve();
   });
   expect(problem()).toBe("Give the instance a name.");
+});
+
+test("More duplicates or deletes the instance, and leads to the others", async () => {
+  await open();
+  const choose = (entry: string) => {
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: entry }));
+  };
+
+  choose("Duplicate");
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Duplicate Survival" })).getByText("Cancel"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  window.location.hash = addressOfInstance("survival");
+  choose("Delete");
+  await act(async () => {
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Delete Survival?" })).getByText("Delete"));
+    await Promise.resolve();
+  });
+  expect(asked).toEqual([["delete_instance", { instance: "survival", typed: "" }]]);
+  expect(window.location.hash).toBe("#/instances");
 });
 
 test("what was changed by hand is there when the player comes back", async () => {

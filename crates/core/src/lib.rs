@@ -40,7 +40,9 @@ use error::{Error, ErrorCode, Result};
 use event::{Event, LogLevel, LogLine};
 use filter::Filter;
 use install::Installer;
-use instance::{Instance, InstanceChange, Instances, NewInstance, UnusableInstance};
+use instance::{
+    Instance, InstanceChange, InstanceCopy, Instances, NewInstance, Recycler, UnusableInstance,
+};
 use log::LogFile;
 use meta::description::kept::{self, Sources};
 use meta::{Computer, Described, GameVersions, JavaRuntime, Resolved, versions};
@@ -180,8 +182,8 @@ impl Outlet {
     }
 }
 
-/// What the core reaches outside of itself. The app has the real services, the browser of the player and
-/// the credential store of the system; a test has its own.
+/// What the core reaches outside of itself. The app has the real services, the browser of the player, and
+/// the credential store and the recycle bin of the system; a test has its own.
 pub struct Outside {
     pub net: net::Settings,
     pub sign_in: auth::Services,
@@ -189,10 +191,11 @@ pub struct Outside {
     pub browser: Opener,
     /// Where the sign-in is kept when the launcher ends.
     pub credentials: Arc<dyn CredentialStore>,
+    pub recycle: Recycler,
 }
 
 impl Default for Outside {
-    /// The real services, no browser, and a sign-in that ends with the core.
+    /// The real services, no browser, no recycle bin, and a sign-in that ends with the core.
     fn default() -> Self {
         Self {
             net: net::Settings::default(),
@@ -200,6 +203,7 @@ impl Default for Outside {
             meta: meta::Services::default(),
             browser: Box::new(|_| Err(std::io::Error::other("this core has no browser"))),
             credentials: Arc::new(InMemory::default()),
+            recycle: Box::new(|_| Err(std::io::Error::other("this core has no recycle bin"))),
         }
     }
 }
@@ -213,6 +217,7 @@ pub struct Core {
     reports: Mutex<Throttle>,
     /// What the log says of the instances that the last look could not use.
     unusable: Mutex<HashSet<String>>,
+    recycle: Recycler,
     settings: SettingsFile,
     net_settings: net::Settings,
     net: OnceLock<Result<Net>>,
@@ -251,7 +256,9 @@ impl Core {
             meta,
             browser,
             credentials,
+            recycle,
         } = outside;
+        instance::tidy_up(data.root());
         let browser = Browser::new(browser, net_settings.http_to_this_computer);
         let system = os_info::get().to_string();
         let file = LogFile::in_folder(data.root().join(log::FOLDER));
@@ -272,6 +279,7 @@ impl Core {
             meta,
             out,
             unusable: Mutex::default(),
+            recycle,
             reports: Mutex::new(Throttle::new(REPORTS_PER_MINUTE, Duration::from_secs(60))),
             net_settings,
             net: OnceLock::new(),
@@ -339,6 +347,37 @@ impl Core {
             let (installer, version) = (Arc::clone(&installer), version.clone());
             async move { installer.verify(&version, &step).await }
         })
+    }
+
+    /// Copies an instance under another name, as a task. The answer is the number of the task.
+    pub fn duplicate_instance(&self, id: &str, wanted: InstanceCopy) -> Result<u32> {
+        let name = instance::checked(&wanted.name)?;
+        instance::one(self.data.root(), id)?;
+        let (root, id) = (self.data.root().to_owned(), id.to_owned());
+        let title = fill("duplicate.title", &[("name", &name)]);
+        self.tasks.start(title, move |step| {
+            let (root, id, wanted) = (root.clone(), id.clone(), wanted.clone());
+            async move {
+                step.stage(say("duplicate.copying"));
+                store::on_the_disk(&root, move |root| {
+                    let percent = |percent| step.percent(percent);
+                    instance::duplicate(root, &id, &wanted, percent, step.stop())
+                })
+                .await
+            }
+        })
+    }
+
+    /// Puts an instance into the recycle bin of the system and ends what still runs for it. `typed` is the
+    /// name of the instance as the player typed it, which has to be right when there are worlds in it.
+    pub fn delete_instance(&self, id: &str, typed: &str) -> Result<()> {
+        instance::delete(self.data.root(), id, typed, &self.recycle)?;
+        self.tasks.end_for(id);
+        self.log(
+            LogLevel::Info,
+            format!("the instance {id:?} is in the recycle bin"),
+        );
+        Ok(())
     }
 
     /// The name of the folder that a new instance of this name would get now.

@@ -7,7 +7,7 @@
 use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
-use mc_launcher_core::instance::{Instance, InstanceChange, Instances, NewInstance};
+use mc_launcher_core::instance::{Instance, InstanceChange, InstanceCopy, Instances, NewInstance};
 use mc_launcher_core::meta::{GameVersions, JavaRuntime};
 use mc_launcher_core::settings::{CurrentSettings, SettingChange};
 use mc_launcher_core::store::DataFolder;
@@ -161,6 +161,26 @@ fn verify_instance(core: State<'_, Core>, instance: String) -> Result<u32> {
     core.answer("verify_instance", core.verify_instance(&instance))
 }
 
+/// Copies an instance under another name, as a task whose number is the answer.
+#[tauri::command(async)]
+fn duplicate_instance(
+    core: State<'_, Core>,
+    instance: String,
+    wanted: InstanceCopy,
+) -> Result<u32> {
+    core.answer(
+        "duplicate_instance",
+        core.duplicate_instance(&instance, wanted),
+    )
+}
+
+/// Puts an instance into the recycle bin, which can take the system a while. `typed` is its name as the
+/// player typed it, for one with worlds.
+#[tauri::command(async)]
+fn delete_instance(core: State<'_, Core>, instance: String, typed: String) -> Result<()> {
+    core.answer("delete_instance", core.delete_instance(&instance, &typed))
+}
+
 /// Every Java that a version of the game can need, and which of them are installed.
 #[tauri::command(async)]
 fn java_runtimes(core: State<'_, Core>) -> Vec<JavaRuntime> {
@@ -219,6 +239,8 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             play,
             change_instance,
             verify_instance,
+            duplicate_instance,
+            delete_instance,
             instance_folder,
             tasks,
             cancel_task,
@@ -506,6 +528,41 @@ mod tests {
         assert_eq!(gone["code"], "invalidInput");
         let refused = call(&window, "play", json!({ "instance": "survival" })).unwrap_err();
         assert_eq!(refused["code"], "signIn");
+    }
+
+    #[test]
+    fn the_ui_duplicates_and_deletes_an_instance() {
+        let outside = Outside {
+            recycle: Box::new(|folder| std::fs::remove_dir_all(folder)),
+            ..Outside::default()
+        };
+        let (window, _events, folder) = window_with(outside);
+        let folder = folder.path().join("instances");
+        let world = folder.join("survival/.minecraft/saves/Oakridge");
+        std::fs::create_dir_all(&world).unwrap();
+        std::fs::write(world.join("level.dat"), "").unwrap();
+        let content = r#"{ "schema": 1, "name": "Survival", "game": { "version": "26.4.1", "type": "release" } }"#;
+        std::fs::write(folder.join("survival/instance.json"), content).unwrap();
+
+        let wanted =
+            json!({ "instance": "survival", "wanted": { "name": "Test", "worlds": true } });
+        assert_eq!(call(&window, "duplicate_instance", wanted), Ok(json!(1)));
+        let began = std::time::Instant::now();
+        while !folder.join("test").exists() {
+            assert!(began.elapsed().as_secs() < 10, "there is no copy");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let tasks = call(&window, "tasks", json!({})).unwrap();
+        assert_eq!(tasks[0]["title"], "Test: copying the instance");
+
+        let delete = |typed: &str| {
+            let arguments = json!({ "instance": "survival", "typed": typed });
+            call(&window, "delete_instance", arguments)
+        };
+        assert_eq!(delete("").unwrap_err()["code"], "invalidInput");
+        assert_eq!(delete("Survival"), Ok(Value::Null));
+        assert!(!folder.join("survival").exists());
+        assert!(folder.join("test/.minecraft/saves/Oakridge").is_dir());
     }
 
     #[test]

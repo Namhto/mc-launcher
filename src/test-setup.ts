@@ -14,6 +14,13 @@ afterEach(async () => {
 
 // jsdom has no top layer, and hides what belongs there. Here it is shown in its place on the page.
 if (typeof HTMLElement !== "undefined") {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+    this.querySelector<HTMLElement>("[autofocus], input, button")?.focus();
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
   HTMLElement.prototype.showPopover = function () {
     this.style.display = "block";
   };
