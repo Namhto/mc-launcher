@@ -40,7 +40,7 @@ const rows = (page: Page) => page.getByRole("radiogroup", { name: "Versions" }).
 const open = (page: Page) => page.getByRole("main").getByRole("link", { name: "New instance" }).click();
 
 test.skipIf(!inject("testBuild"))("G1-17 The player picks a version, also without a network", async () => {
-  const mojang = await standIn();
+  const mojang = await standIn(true);
   mojang.answers.push(manifest);
   const first = await startApp(inject("executable"), undefined, { MC_LAUNCHER_TEST_SERVICES: mojang.address });
   const { page, dataFolder } = first;

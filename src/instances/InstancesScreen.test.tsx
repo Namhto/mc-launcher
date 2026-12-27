@@ -219,6 +219,38 @@ test("when the folders cannot be read the screen says why and keeps what it had"
   expect(screen.getByRole("alert").textContent).toBe("");
 });
 
+test("after the first sign-in the latest release is there alone, with Play as the only filled button", async () => {
+  const latest = instance("minecraft-26-4-1", "Minecraft 26.4.1", "26.4.1", { installed: false });
+  await open({ all: [latest], unusable: [], first: latest.id });
+
+  screen.getByText("Welcome, PixelMarten. The latest Minecraft is set up for you.");
+  screen.getByText(/downloaded the first time you press Play/);
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(names()).toEqual(["Minecraft 26.4.1"]);
+  expect(screen.getByRole("link", { name: "Minecraft 26.4.1" }).getAttribute("href")).toBe("#/instance/minecraft-26-4-1");
+  const filled = [...document.querySelectorAll(".button-primary")].map((button) => button.textContent);
+  expect(filled).toEqual(["Play"]);
+  await press(play("Minecraft 26.4.1"));
+  expect(played).toEqual(["minecraft-26-4-1"]);
+  cleanup();
+
+  // It is one like the others once it was played, or once there is another.
+  for (const all of [[{ ...latest, lastPlayed: 1_798_200_000 }], [latest, survival]]) {
+    await open({ all, unusable: [], first: latest.id });
+    screen.getByRole("searchbox");
+    expect(names()).toHaveLength(all.length);
+    cleanup();
+  }
+});
+
+test("a player without a sign-in is led to it, also before there is an instance", async () => {
+  player = signedOut;
+  await open(none);
+
+  expect(screen.getByRole("link", { name: "Sign in" }).className).toContain("button-primary");
+  expect(newInstance().className).not.toContain("button-primary");
+});
+
 test("while nobody knows the instances, the screen counts none", async () => {
   const isUncounted = () => {
     expect(document.body.textContent).not.toMatch(/\d/);

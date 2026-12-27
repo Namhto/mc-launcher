@@ -257,8 +257,16 @@ export type Event =
 { type: "gameLog"; data: string } | 
 /**  A line was added to the launcher log. */
 { type: "log"; data: LogLine } | 
+/**  The instance for the first start was made. */
+{ type: "firstInstance" } | 
 /**  The player wants to close the launcher while tasks run, so the UI asks what they want. */
 { type: "closeAsked" };
+
+/**  It is there once somebody has signed in, so that the launcher makes an instance once and not again. */
+export type FirstSignIn = {
+	/**  The ID of the instance that was made then. Whoever had one already got none. */
+	instance?: string | null,
+};
 
 /**  Something that goes on for one instance. */
 export type ForInstance = {
@@ -379,6 +387,8 @@ export type InstanceWork =
 export type Instances = {
 	all: Instance[],
 	unusable: UnusableInstance[],
+	/**  The ID of the one that was made for the first start, also when it is gone. */
+	first?: string | null,
 };
 
 /**  A Java as the player sees it on the Settings screen. */
@@ -569,6 +579,8 @@ export type Settings = {
 	gameWindow?: GameWindow,
 	/**  What holds for every game whose instance and presets do not say something else. */
 	java?: JavaSettings,
+	/**  What came of the first sign-in. No screen changes it. */
+	firstSignIn?: FirstSignIn | null,
 };
 
 /**  How far the sign-in is, for the screen. */

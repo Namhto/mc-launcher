@@ -27,6 +27,8 @@ pub enum Event {
     GameLog(String),
     /// A line was added to the launcher log.
     Log(LogLine),
+    /// The instance for the first start was made.
+    FirstInstance,
     /// The player wants to close the launcher while tasks run, so the UI asks what they want.
     CloseAsked,
 }

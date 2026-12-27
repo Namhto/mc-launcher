@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use specta::Type;
 use tokio::runtime::Runtime;
+use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
@@ -347,8 +348,9 @@ impl Auth {
     }
 
     /// Begins a sign-in in the background. While one is going on, or when the player is signed in, this
-    /// does nothing. Only a code may take the place of a browser that does not come back.
-    pub fn start(&self, way: Way, net: &Net, runtime: &Runtime) {
+    /// does nothing. Only a code may take the place of a browser that does not come back. The answer ends
+    /// with the sign-in.
+    pub fn start(&self, way: Way, net: &Net, runtime: &Runtime) -> Option<JoinHandle<()>> {
         let (number, stop) = {
             let mut now = lock(&self.now);
             let may_begin = match now.state {
@@ -357,7 +359,7 @@ impl Auth {
                 _ => false,
             };
             if !may_begin {
-                return;
+                return None;
             }
             now.stop.cancel();
             now.page = None;
@@ -371,7 +373,7 @@ impl Auth {
             (now.number, now.stop.clone())
         };
         let attempt = Arc::new(self.attempt(net, number));
-        runtime.spawn(async move {
+        Some(runtime.spawn(async move {
             // A task of its own, so that a mistake in the program ends the sign-in, and the screen does
             // not wait for ever. It ends with the handle.
             let mine = Arc::clone(&attempt);
@@ -386,7 +388,7 @@ impl Auth {
                     }
                 }
             }
-        });
+        }))
     }
 
     fn attempt(&self, net: &Net, number: u64) -> Attempt {

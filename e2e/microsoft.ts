@@ -12,13 +12,16 @@ afterEach(() => cleanups.splice(0).forEach((clean) => clean()));
 /** A status with an object to send as JSON, or with a picture, and headers of its own. */
 export type Reply = [number, object, Record<string, string>?];
 
-/** Stands in for Microsoft and for Mojang: gives the answers in their order, and keeps what was sent and where to. Another server passes on to `listener`. */
-export async function standIn() {
+/** Stands in for Microsoft and for Mojang: gives the answers in their order, and keeps what was sent and where to. Another
+ * server passes on to `listener`. The list of the versions counts only with `hasVersions`, because the launcher asks for
+ * it by itself after a sign-in. */
+export async function standIn(hasVersions = false) {
   const forms: URLSearchParams[] = [];
   const paths: string[] = [];
   const headers: IncomingHttpHeaders[] = [];
   const answers: Reply[] = [];
   const listener: RequestListener = (request, response) => {
+    if (!hasVersions && request.url === "/versions") return void response.writeHead(404).end();
     let body = "";
     request.on("data", (part) => (body += String(part)));
     request.on("end", () => {

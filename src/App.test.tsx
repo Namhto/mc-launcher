@@ -1,7 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import type { Task } from "./core/bindings";
 
@@ -119,6 +119,20 @@ test("a click opens the screen here, whatever key is held", async () => {
     await act(() => moved);
     expect(current()).toEqual([link]);
   }
+});
+
+test("after the first sign-in the window goes to the instances by itself, unless there is a message to read", async () => {
+  const state = { type: "signedIn", player: { name: "PixelMarten", face: null }, problem: null };
+  const tell = (event: object) => act(() => emit("core-event", event));
+  await openWindow();
+
+  await go("#/sign-in");
+  await tell({ type: "signIn", data: { ...state, problem: { code: "storage", message: "It ends with MC Launcher." } } });
+  await tell({ type: "firstInstance" });
+  expect(title().textContent).toBe("Signed in");
+
+  await tell({ type: "signIn", data: state });
+  await vi.waitFor(() => expect(title().textContent).toBe("Instances"));
 });
 
 test("each instance has a screen of its own, also when one leads to the other", async () => {

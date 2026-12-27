@@ -15,6 +15,7 @@
   "settings.usual": "The usual settings are used for now.",
   "settings.not-saved": "The usual settings are used for now, and your change was not saved.",
 
+  "first-start.name": "Minecraft {version}",
   "instance.no-name": "Give the instance a name.",
   "instance.long-name": "This name is too long. A name has {most} characters at most.",
   "instance.odd-name": "This name has a character in it that cannot be shown. Choose another one.",

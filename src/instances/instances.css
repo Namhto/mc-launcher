@@ -55,6 +55,37 @@
   min-width: 0;
 }
 
+/* The one of the first start, as on the mockup "FirstStart". */
+.instance-first {
+  flex-flow: row wrap;
+  align-items: center;
+  gap: var(--space-10) var(--space-11);
+  padding: var(--space-11);
+  border-color: var(--accent-dim);
+}
+
+.instance-first-about {
+  display: flex;
+  flex: 1 1 320px;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.instance-first h2 {
+  font-size: var(--size-heading);
+}
+
+.instance.instance-first p {
+  font-size: var(--size-text);
+}
+
+.instance-first > .button {
+  min-width: 180px;
+  height: 56px;
+  font-size: var(--size-heading);
+}
+
 /* The name can be pressed over the height of a button, and takes only the height of its line. */
 .instance h2 a {
   display: inline-block;
