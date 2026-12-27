@@ -148,6 +148,8 @@ main {
 
 .screen-head h1 {
   margin: 0;
+  /* The name of an instance can be one long word. */
+  overflow-wrap: anywhere;
   font-family: var(--font-title);
   font-size: var(--size-title);
   font-weight: var(--weight-normal);

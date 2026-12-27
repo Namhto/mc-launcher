@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { commands, type GameWindow, type Instance, type InstanceChange, type Task } from "../core/bindings";
 import { Choice } from "../parts/Choice";
 import { MoreOptions } from "../parts/MoreOptions";
@@ -73,7 +73,7 @@ function WindowSize({ value, onChange }: { value: GameWindow | null; onChange: (
   );
 }
 
-/** The name is saved when the player leaves the field or presses Enter. */
+/** The name is saved when the player leaves the field or the screen, or presses Enter. */
 function Name({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   /** Nothing while the player does not type. */
   const [typed, setTyped] = useState<string>();
@@ -81,6 +81,12 @@ function Name({ value, onChange }: { value: string; onChange: (value: string) =>
     if (typed !== undefined && typed.trim() !== value) onChange(typed.trim());
     setTyped(undefined);
   };
+  // The way back through the history takes the field away without leaving it first.
+  const atTheEnd = useRef(save);
+  useEffect(() => {
+    atTheEnd.current = save;
+  });
+  useEffect(() => () => atTheEnd.current(), []);
   return (
     <label className="choice">
       {say("instance.name")}

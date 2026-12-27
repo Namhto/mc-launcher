@@ -4,7 +4,7 @@ import { makeKept } from "../parts/useKept";
 /** The core always sends every setting. Only a file may leave one out. */
 type AllSettings = Required<Settings>;
 
-const useKept = makeKept<undefined, AllSettings, SettingChange>({
+const { useKept } = makeKept<undefined, AllSettings, SettingChange>({
   read: async () => {
     const { settings, problem } = await commands.settings();
     return { state: settings as AllSettings, problem: problem?.message };

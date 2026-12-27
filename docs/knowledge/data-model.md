@@ -123,7 +123,7 @@ A folder below `instances/` with this file in it is an instance (`crates/core/sr
 - **What the launcher does not know is left alone**: files and folders beside the instances and inside them, and a folder without this file. An instance whose file is damaged or from a newer launcher is on the screen with the name of its folder and the reason, and nobody touches it.
 - `name` has 60 letters at most. So far the launcher writes `name` and `game` (E5-1) and reads `loader` and `lastPlayed` as well (E5-3), and the player sets `name` and `window` (E5-4); the rest below comes with the stories that use it.
 - `window` is as `gameWindow` in `launcher.json`. Without it the game has the window that is set there.
-- **A change writes one value** and leaves every other as it is, also those that this launcher does not know.
+- **A change writes one value** and leaves every other as it is, also a member of the file that this launcher does not know. Inside `game` and `loader` only what is listed here is kept.
 - `lastPlayed` is when the game was started last, in seconds since 1970. E6-3 writes it.
 - **Counted at each look**, and in no file: the worlds are the folders of `saves/` with a `level.dat` in them, and the mods are the files of `mods/` that end in `.jar` or, switched off, in `.jar.disabled`.
 

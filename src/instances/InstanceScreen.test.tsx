@@ -1,10 +1,11 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { beforeEach, expect, test } from "vitest";
-import type { CoreError, Instance, InstanceChange, SignIn, Task } from "../core/bindings";
+import type { CoreError, GameWindow, Instance, InstanceChange, SignIn, Task } from "../core/bindings";
 import { InstanceScreen } from "./InstanceScreen";
+import { InstancesScreen } from "./InstancesScreen";
 
 const signedIn: SignIn = { type: "signedIn", player: { name: "PixelMarten", face: null }, problem: null };
 const signedOut: SignIn = { type: "signedOut", problem: null, failed: null };
@@ -13,6 +14,9 @@ const refusal: CoreError = { code: "invalidInput", message: "Give the instance a
 /** What the core has on the disk, and what it was asked for. */
 let saved: Instance[];
 let asked: unknown[];
+let usual: GameWindow;
+/** Why the core does not check the files. */
+let noCheck: CoreError | undefined;
 /** Refuses a change with this name. */
 const REFUSED = "";
 
@@ -35,14 +39,16 @@ beforeEach(() => {
     },
   ];
   asked = [];
+  usual = { size: { width: 1280, height: 720 } };
+  noCheck = undefined;
   mockIPC(async (command, args) => {
     if (command === "tasks") return [];
     if (command === "settings") {
-      return { settings: { whenGameStarts: "keepOpen", gameWindow: { size: { width: 1280, height: 720 } } }, problem: null };
+      return { settings: { whenGameStarts: "keepOpen", gameWindow: usual }, problem: null };
     }
     if (command === "instances") return { all: saved, unusable: [{ id: "broken", problem: { ...refusal, message: "Damaged." } }] };
     asked.push([command, args]);
-    if (command === "verify_instance") return 7;
+    if (command === "verify_instance") return noCheck ? fail(noCheck) : 7;
     if (command === "play") fail(refusal);
     if (command !== "change_instance") return null;
     const { change } = args as { change: InstanceChange };
@@ -127,6 +133,55 @@ test("a name that is refused goes back, and what was changed after it is saved",
   await waitFor(() => expect(problem()).toBe(""));
 });
 
+test("why a name was refused stays when the player comes back, or a task ends", async () => {
+  await open();
+  type("");
+  await waitFor(() => expect(problem()).toBe("Give the instance a name."));
+
+  saved = [{ ...saved[0]!, name: "Renamed by hand" }];
+  fireEvent.focus(window);
+  await waitFor(() => expect(title()).toBe("Renamed by hand"));
+  expect(problem()).toBe("Give the instance a name.");
+});
+
+test("a name that is still in its field is saved when the screen goes", async () => {
+  await open();
+  fireEvent.change(name(), { target: { value: "Winter" } });
+  cleanup();
+  await waitFor(() => expect(saved[0]!.name).toBe("Winter"));
+
+  // With nothing typed there is nothing to save.
+  await open();
+  cleanup();
+  expect(asked).toHaveLength(1);
+});
+
+test("a refusal is said on the instance it is about, and on no other", async () => {
+  saved.push({ ...saved[0]!, id: "pvp", name: "PvP" });
+  render(<InstanceScreen key="survival" id="survival" signIn={signedIn} heading={createRef()} />);
+  await waitFor(() => expect(title()).toBe("Survival"));
+  type("");
+  // The player goes on before the answer is there.
+  cleanup();
+  await open("pvp");
+  await waitFor(() => expect(title()).toBe("PvP"));
+  expect(problem()).toBe("");
+  cleanup();
+
+  await open();
+  await waitFor(() => expect(problem()).toBe("Give the instance a name."));
+});
+
+test("the list of the instances waits for a name that is being saved", async () => {
+  await open();
+  type("Winter");
+  cleanup();
+  render(<InstancesScreen signIn={signedIn} heading={createRef()} />);
+
+  await screen.findByRole("heading", { level: 2, name: "Winter" });
+  expect(screen.queryByRole("heading", { level: 2, name: "Survival" })).toBeNull();
+});
+
 test("the size of the game window is the usual one until the player chooses another", async () => {
   await open();
 
@@ -141,6 +196,13 @@ test("the size of the game window is the usual one until the player chooses anot
   await waitFor(() => expect(saved[0]!.window).toEqual({ size: { width: 1920, height: 1080 } }));
   fireEvent.change(size(), { target: { value: size().options[0]!.value } });
   await waitFor(() => expect(saved[0]!.window).toBeNull());
+});
+
+test("the usual size is the one that the settings of the launcher say", async () => {
+  usual = "fullScreen";
+  await open();
+
+  expect(size().selectedOptions[0]!.text).toBe("As usual, Full screen");
 });
 
 test("a size that the player wrote into the file is shown as it is", async () => {
@@ -182,6 +244,16 @@ test("the check of the game files says what it is doing and what came of it", as
   expect(news().textContent).toBe("No answer.");
   expect(news().className).toContain("failed");
   expect(asked).toEqual([["verify_instance", { instance: "survival" }]]);
+});
+
+test("a check of the game files that cannot begin says why", async () => {
+  noCheck = { code: "invalidInput", message: "This instance is not there any more." };
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: /^Check game files/, hidden: true }));
+
+  const news = () => screen.getByRole("status", { hidden: true });
+  await waitFor(() => expect(news().textContent).toBe("This instance is not there any more."));
+  expect(news().className).toContain("failed");
 });
 
 test("Play is there as on the card, with the reason when nobody is signed in", async () => {

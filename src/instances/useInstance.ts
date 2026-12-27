@@ -3,7 +3,7 @@ import { commands, type Instance, type InstanceChange } from "../core/bindings";
 import { makeKept } from "../parts/useKept";
 import { say } from "../text/say";
 
-const useKept = makeKept<string, Instance, InstanceChange>({
+const { useKept, whenSaved } = makeKept<string, Instance, InstanceChange>({
   read: async (id) => {
     const answer = await commands.instances();
     if (answer.status === "error") return { problem: answer.error.message };
@@ -19,6 +19,9 @@ const useKept = makeKept<string, Instance, InstanceChange>({
   changed: (instance, change) => ({ ...instance, [change.type]: change.data }),
 });
 
+/** Done when no change of an instance waits any more. */
+export const instancesAreSaved = whenSaved;
+
 /**
  * One instance, once the core has given it, and a way to change a setting of it. It is looked at again
  * when the player comes back to the window, and when `ending` is another number.
@@ -30,7 +33,6 @@ export function useInstance(id: string, ending: number) {
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, []);
-  // Both only grow.
-  const { state: instance, ...rest } = useKept(id, visits + ending);
+  const { state: instance, ...rest } = useKept(id, `${visits} ${ending}`);
   return { instance, ...rest };
 }

@@ -192,7 +192,8 @@
   font-size: var(--size-label);
 }
 
-.instance-tags > * {
+.instance-tags > *,
+.instance-version {
   padding: 0 var(--space-3);
   border: 1px solid transparent;
   border-radius: var(--radius-tag);
@@ -201,6 +202,7 @@
 .instance-version {
   background: var(--hover);
   font-family: var(--font-mono);
+  font-size: var(--size-label);
 }
 
 /* A little brighter than the line, so that the tag is seen on the card. */

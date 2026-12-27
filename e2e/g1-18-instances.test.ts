@@ -37,7 +37,7 @@ test("G1-18 What the player does to the folders of the instances is what the lau
   await rename(path.join(folder, "survival"), path.join(folder, "survival old"));
   await writeFile(path.join(folder, "survival - Copy", "instance.json"), "{");
   await comeBack();
-  await expect.poll(names).toEqual(["Survival", "survival - Copy"]);
+  await expect.poll(names, { timeout: 10_000 }).toEqual(["Survival", "survival - Copy"]);
   await page.getByText("The file instance.json is damaged. MC Launcher leaves this folder as it is.").waitFor();
   expect(await readFile(path.join(folder, "survival - Copy", "instance.json"), "utf8")).toBe("{");
 

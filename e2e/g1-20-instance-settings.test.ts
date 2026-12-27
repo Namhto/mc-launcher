@@ -52,8 +52,10 @@ test.skipIf(!inject("testBuild"))("G1-20 The settings of one instance leave the 
 
   // The check brings what is missing, here all of it, and then finds nothing to do.
   await main.getByText("More options").click();
-  await check.click();
   const news = main.getByRole("status");
+  // A screen reader knows the line before there is something in it.
+  expect(await news.count()).toBe(1);
+  await check.click();
   await expect.poll(() => news.innerText(), { timeout: 20_000 }).toMatch(/^Downloaded again: game files \(2\), /);
   await rm(path.join(dataFolder, "shared", "versions", "1.1", "1.1.jar"));
   await check.click();
@@ -68,8 +70,13 @@ test.skipIf(!inject("testBuild"))("G1-20 The settings of one instance leave the 
   }));
   expect(layout).toEqual({ sideways: 0, small: 0 });
 
-  // The card has the new name, and after a restart too.
+  // The card has the new name. A refusal that comes when the player has gone on is not said about another one.
+  await name.fill("");
   await main.getByRole("link", { name: "Instances" }).click();
   await main.getByRole("heading", { name: "Long-term survival" }).waitFor();
+  await main.getByRole("link", { name: "Manage PvP" }).click();
+  await main.getByRole("heading", { name: "PvP" }).waitFor();
+  await size.waitFor();
+  expect(await main.getByText("Give the instance a name.").count()).toBe(0);
   await app.finish();
 });
