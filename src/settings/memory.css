@@ -1,9 +1,8 @@
 /* The memory on the mockups "InstanceSettings" and "Settings". */
 .memory-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-4) var(--space-5);
+  gap: var(--space-5);
   min-height: var(--target);
 }
 
@@ -48,22 +47,8 @@
   white-space: nowrap;
 }
 
-.memory-bar {
-  display: flex;
-  gap: var(--space-1);
-  height: 10px;
-  border-radius: var(--radius-tag);
-  background: var(--line-strong);
-  overflow: hidden;
-}
-
-.memory-bar span {
-  border-right: var(--space-1) solid var(--surface);
-  background: var(--accent);
-}
-
-.settings-section .memory-left {
-  color: var(--text);
+.memory-left {
+  color: var(--muted);
 }
 
 .memory-warning {

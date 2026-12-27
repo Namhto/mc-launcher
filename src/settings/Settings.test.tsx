@@ -352,10 +352,10 @@ test("the memory for every game is set by a slider, which begins with what is us
   const slider = await screen.findByRole<HTMLInputElement>("slider", { name: "Memory for the game" });
   expect(slider.getAttribute("aria-valuetext")).toBe("4 GB");
   expect([slider.min, slider.max, slider.step]).toEqual(["512", "16384", "512"]);
-  screen.getByText("This computer has 32 GB. The game may use up to 4 GB, which leaves 28 GB for everything else.");
+  screen.getByText("This computer has 32 GB, so 28 GB are left for Windows and other programs.");
 
   fireEvent.input(slider, { target: { value: "6656" } });
-  screen.getByText("This computer has 32 GB. The game may use up to 6.5 GB, which leaves 25.5 GB for everything else.");
+  screen.getByText("This computer has 32 GB, so 25.5 GB are left for Windows and other programs.");
   expect(saved.settings.java).toEqual({});
   fireEvent.change(slider);
 

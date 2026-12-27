@@ -175,6 +175,23 @@ mod tests {
     }
 
     #[test]
+    fn a_new_memory_leaves_the_other_settings_of_java() {
+        let content =
+            r#"{ "schema": 1, "java": { "memoryMb": 2048, "gc": "zgc", "extraArgs": ["-Da=1"] } }"#;
+        let (_folder, file) = file(Some(content));
+
+        file.change(SettingChange::Memory(4096)).unwrap();
+
+        let expected = JavaSettings {
+            memory_mb: Some(4096),
+            gc: Some(crate::java::Collector::Zgc),
+            extra_args: vec!["-Da=1".to_owned()],
+            ..JavaSettings::default()
+        };
+        assert_eq!(file.current().settings.java, expected);
+    }
+
+    #[test]
     fn two_changes_at_the_same_time_are_both_kept() {
         let (_folder, file) = file(None);
         for memory in 1001..=1020 {

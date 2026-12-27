@@ -61,25 +61,30 @@ function useSlider(memory: Memory | undefined, value: number, onChange: (value: 
       max={Math.max(memory.mostMb, value)}
       step={STEP}
       value={shown}
-      onInput={(event) => setMoved(Number(event.currentTarget.value))}
+      onInput={(event) => {
+        const to = Number(event.currentTarget.value);
+        // Back where it was, it is not moved: the page sends no "change" when the player lets go of it there.
+        setMoved(to === value ? undefined : to);
+      }}
       // React wants it beside a value.
       onChange={() => undefined}
     />
   );
-  return { shown, slider };
+  return { shown, slider, focus: () => input.current?.focus() };
 }
 
 /** What the computer has, what is left of it, and what is wrong with the value. */
-function InPlainWords({ memory, value }: { memory: Memory; value: number }) {
-  const left = Math.max(memory.totalMb - value, 0);
+function InPlainWords({ memory, value, before, after }: { memory: Memory; value: number; before?: string; after?: string }) {
   const warning =
     value < memory.neededMb
       ? say("memory.little", { size: inWords(memory.neededMb) })
       : value > memory.spareMb && say("memory.much");
-  const sizes = { total: inWords(memory.totalMb), size: inWords(value), left: inWords(left) };
+  // The number and its unit stay on one line.
+  const size = (mb: number) => inWords(mb).replace(" ", "\u00a0");
+  const left = say("memory.left", { total: size(memory.totalMb), left: size(Math.max(memory.totalMb - value, 0)) });
   return (
     <>
-      <p className="memory-left">{say("memory.left", sizes)}</p>
+      <p className="memory-left">{[before, left, after].filter(Boolean).join(" ")}</p>
       {/* It stays, so that a screen reader hears what appears in it. */}
       <p className="memory-news" role="status">
         {warning && <span className="memory-warning">{warning}</span>}
@@ -106,7 +111,7 @@ interface OfAnInstance {
 export function InstanceMemory({ id, java, onChange }: OfAnInstance) {
   const { memory, problem } = useMemory("newInstance", id);
   const value = java.memoryMb ?? memory?.inherited.value ?? 0;
-  const { shown, slider } = useSlider(memory, value, onChange);
+  const { shown, slider, focus } = useSlider(memory, value, onChange);
   const isOwn = java.memoryMb != null;
   let origin: ReactNode;
   if (memory) {
@@ -121,11 +126,6 @@ export function InstanceMemory({ id, java, onChange }: OfAnInstance) {
       <div className="memory-head">
         <h2 id="memory">{say("memory.title")}</h2>
         {origin}
-        {memory && isOwn && (
-          <Button onClick={() => onChange(null)}>
-            {say("memory.back", { size: inWords(memory.inherited.value) })}
-          </Button>
-        )}
       </div>
       {problem && <Problem>{problem}</Problem>}
       {memory && (
@@ -136,11 +136,18 @@ export function InstanceMemory({ id, java, onChange }: OfAnInstance) {
               {inWords(shown)}
             </span>
           </div>
-          <div aria-hidden="true" className="memory-bar">
-            <span style={{ width: `${Math.min((shown / memory.totalMb) * 100, 100)}%` }} />
-          </div>
-          <InPlainWords memory={memory} value={shown} />
-          <p>{say("memory.range")}</p>
+          <InPlainWords memory={memory} value={shown} after={say("memory.range")} />
+          {/* Below the slider, which stays under the pointer when this comes and goes. */}
+          {isOwn && (
+            <Button
+              onClick={() => {
+                onChange(null);
+                focus();
+              }}
+            >
+              {say("memory.back", { size: inWords(memory.inherited.value) })}
+            </Button>
+          )}
         </>
       )}
     </section>
@@ -169,7 +176,11 @@ export function MemoryLine({ of, value, onChange }: Line) {
           <span aria-hidden="true">{inWords(shown)}</span>
         </span>
       </div>
-      <InPlainWords memory={memory} value={shown} />
+      <InPlainWords
+        memory={memory}
+        value={shown}
+        before={of === "newInstance" && shown === usual ? say("memory.untouched") : undefined}
+      />
     </>
   );
 }

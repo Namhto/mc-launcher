@@ -352,7 +352,10 @@ test("the memory is under More options, and only a value of its own goes with th
     fireEvent.change(slider);
   };
 
+  const untouched = /^The usual amount, until you move it\. This computer has/;
+  screen.getByText(untouched);
   move(6144);
+  expect(screen.queryByText(untouched)).toBeNull();
   expect(options().textContent).toContain("Changed");
   move(4096);
   expect(options().textContent).not.toContain("Changed");

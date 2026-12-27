@@ -508,7 +508,7 @@ test("the memory comes from the settings until the slider sets it, and can go ba
   expect(part.getByRole("status").textContent).toBe("");
 
   move(6144);
-  part.getByText("This computer has 16 GB. The game may use up to 6 GB, which leaves 10 GB for everything else.");
+  part.getByText("This computer has 16 GB, so 10 GB are left for Windows and other programs. With mods, 4 to 8 GB is usual.");
   part.getByText("Set for this instance");
   await waitFor(() => expect(saved[0]!.java).toEqual({ memoryMb: 6144 }));
 
@@ -522,7 +522,14 @@ test("the memory comes from the settings until the slider sets it, and can go ba
   move(512);
   expect(part.getByRole("status").textContent).toMatch(/^The game needs about 1 GB\./);
 
+  // Moved away and back to where it was, which the page does not call a change.
+  await waitFor(() => expect(saved[0]!.java).toEqual({ memoryMb: 512 }));
+  fireEvent.input(slider, { target: { value: "9216" } });
+  fireEvent.input(slider, { target: { value: "512" } });
+
   fireEvent.click(part.getByRole("button", { name: "Back to the usual 4 GB" }));
+  // The button is gone, and the keyboard is on the slider.
+  expect(document.activeElement).toBe(slider);
   expect(slider.getAttribute("aria-valuetext")).toBe("4 GB");
   await waitFor(() => expect(saved[0]!.java).toEqual({ memoryMb: null }));
   expect(part.queryByRole("button")).toBeNull();

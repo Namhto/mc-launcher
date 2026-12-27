@@ -110,7 +110,11 @@ impl Bench {
     pub fn new() -> Self {
         let server = Server::start();
         let folder = tempfile::tempdir().unwrap();
-        let mut outside = Outside::default();
+        let mut outside = Outside {
+            // Of these a game gets 3 GB while nobody has set any memory.
+            memory_mb: 12_200,
+            ..Outside::default()
+        };
         outside.net.first_pause = Duration::from_millis(1);
         outside.net.tries = 2;
         outside.net.http_to_this_computer = true;
