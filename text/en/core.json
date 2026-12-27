@@ -75,7 +75,7 @@
   "duplicate.done": "Copied",
   "duplicate.without-links": "Copied without the links to other folders",
   "delete.other-name": "This is not the name of the instance. Type it as it stands above.",
-  "delete.not-done": "MC Launcher could not put the folder into the recycle bin. Close the game and every other program that uses its files, then try again.",
+  "delete.not-done": "MC Launcher could not put the folder into the recycle bin, so nothing was deleted. Close the game and every other program that uses its files, and check that the recycle bin has room for it. Then try again.",
   "verify.title": "{name}: checking the game files",
   "verify.downloading": "Downloading what was missing or damaged",
   "verify.fine": "Every file is as it should be",
