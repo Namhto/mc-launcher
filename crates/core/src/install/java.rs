@@ -5,7 +5,7 @@
 //! Each build has a folder of its own. A game that runs keeps the files of its Java open, so a newer
 //! build goes beside the older one and not over it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -22,7 +22,7 @@ use crate::meta::{Computer, JavaRuntime, Remote, Serves};
 use crate::net::{Download, Expected};
 use crate::store::{self, Document, patiently};
 
-const FOLDER: &str = "shared/java";
+pub const FOLDER: &str = "shared/java";
 
 /// Says which build is in use. It is written when every file of the build is in its place.
 const INSTALLED: &str = "installed.json";
@@ -76,6 +76,11 @@ impl Runtime {
     /// beside it.
     pub fn program(&self) -> PathBuf {
         self.home().join(program(&self.build.platform))
+    }
+
+    /// Whether the list of its files can be used. It has to be in the store.
+    pub fn check(&self, hosts: &[String]) -> Result<()> {
+        self.contents(hosts).map(|_| ())
     }
 
     /// Adds every file to the files of the install. The list has to be in the store.
@@ -183,6 +188,7 @@ pub fn overview(root: &Path, computer: &Computer) -> Vec<JavaRuntime> {
         .map(|runtime| shown(runtime.version()))
         .collect();
     others.sort();
+    others.dedup();
     let others = others.into_iter().map(|version| JavaRuntime {
         version,
         serves: Serves::Others,
@@ -283,6 +289,21 @@ fn read(bytes: &[u8], program: &str, hosts: &[String]) -> std::result::Result<Co
                 contents.links.push((path, target));
             }
         }
+    }
+    // The check of a link counts the folders above it, which would be wrong if one of them were a link.
+    let links = contents.links.iter().map(|(link, _)| link);
+    let links: BTreeSet<String> = links.map(|link| link.to_lowercase()).collect();
+    let files = contents.files.iter().map(|(path, _)| path);
+    let mut paths = files
+        .chain(&contents.folders)
+        .chain(contents.links.iter().map(|(path, _)| path));
+    let below_a_link = |path: &&String| {
+        let path = path.to_lowercase();
+        let mut above = path.match_indices('/').map(|(at, _)| &path[..at]);
+        above.any(|folder| links.contains(folder))
+    };
+    if let Some(path) = paths.find(below_a_link) {
+        return Err(format!("{:?} is below a link", cut(path)));
     }
     if contents.files.iter().any(|(path, _)| path == program) {
         Ok(contents)
@@ -520,6 +541,59 @@ mod tests {
     }
 
     #[test]
+    fn the_program_is_where_mojang_puts_it_on_each_system() {
+        for (platform, path) in [
+            ("windows-x64", "bin/java.exe"),
+            ("windows-x86", "bin/java.exe"),
+            ("windows-arm64", "bin/java.exe"),
+            ("mac-os", "jre.bundle/Contents/Home/bin/java"),
+            ("mac-os-arm64", "jre.bundle/Contents/Home/bin/java"),
+            ("linux", "bin/java"),
+            ("linux-i386", "bin/java"),
+        ] {
+            assert_eq!(program(platform), path, "{platform}");
+        }
+    }
+
+    #[test]
+    fn a_newer_build_that_is_of_no_use_does_not_keep_the_player_from_the_game() {
+        let of_a_new_kind = json!({ "files": { "bin": { "type": "socket" } } }).to_string();
+        let platform = platforms(&Computer::this())[0];
+        for what in ["the list of all", "the list of its files", "a file"] {
+            let bench = with_java_25(OLD);
+            bench.install("26.4.1");
+            a_new_build_comes(&bench);
+            let program = format!("/java/{NEW}/{}", java_files(NEW)[0].0);
+            match what {
+                "the list of all" => bench.server.serve("/v/java", [Answer::file("{")]),
+                "a file" => bench
+                    .server
+                    .serve(&program, [Answer::file("something else")]),
+                _ => {
+                    // A part of the game has to come as well, which the older Java does not hinder.
+                    fs::remove_file(bench.in_the_store("versions/26.4.1/26.4.1.jar")).unwrap();
+                    bench
+                        .server
+                        .serve("/java/new.json", [Answer::file(&*of_a_new_kind)]);
+                    let build = json!({ "manifest": bench.file("/java/new.json", of_a_new_kind.as_bytes()),
+                        "version": { "name": NEW, "released": "2026-12-20T12:10:47+00:00" } });
+                    let list = json!({ platform: { EPSILON: [build] } }).to_string();
+                    bench.server.serve("/v/java", [Answer::file(list)]);
+                }
+            }
+
+            let ended = bench.install("26.4.1");
+
+            assert_eq!(ended.state, TaskState::Finished, "{what}");
+            let program = java_of(&bench, EPSILON).unwrap();
+            assert!(program.starts_with(bench.java_home(EPSILON, OLD)), "{what}");
+            let logged = bench.log();
+            let line = "the Java 25.0.5.1-1 of before is used: ";
+            assert!(logged.iter().any(|one| one.starts_with(line)), "{logged:?}");
+        }
+    }
+
+    #[test]
     fn without_a_java_the_install_says_why() {
         for gone in ["/v/java".to_owned(), format!("/java/{OLD}.json")] {
             let bench = with_java_25(OLD);
@@ -567,11 +641,12 @@ mod tests {
             ("java-runtime-gamma", "17.0.21.1-1"),
         ]);
         bench.install("26.4.1");
-        // Java 17 has several names, and one that is there counts. The last is from the future.
+        // Java 17 has several names, and one that is there counts. The last two are from the future, and one row says it all.
         let this = platforms(&Computer::this())[0];
         for (component, version) in [
             ("java-runtime-beta", "17.0.20.1-1"),
             ("java-runtime-omega", "29.0.1.1-1"),
+            ("java-runtime-omega-snapshot", "29.0.1.1-1"),
         ] {
             let folder = folder_of(&root(&bench), component, this);
             fs::create_dir_all(&folder).unwrap();
@@ -679,6 +754,8 @@ mod tests {
             ("bin/javaw", link("java/../../../evil"), "which is outside"),
             ("bin/javaw", link(".."), "which is outside"),
             ("bin/java", link("javaw"), "it has no bin/java"),
+            // macOS takes the two names for one.
+            ("BIN", link("lib"), "is below a link"),
         ] {
             let refused = with(path, entry).unwrap_err();
             assert!(refused.contains(fault), "{path}: {refused}");

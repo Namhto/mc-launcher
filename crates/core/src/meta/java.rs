@@ -441,6 +441,24 @@ mod tests {
         assert_eq!(trial.asked(), 1);
     }
 
+    #[test]
+    fn every_kind_of_computer_has_the_name_that_mojang_gives_it() {
+        // As Mojang's list had them on 27 Dec 2026.
+        for (os, arch, names) in [
+            (Os::Windows, Arch::X64, &["windows-x64"][..]),
+            (Os::Windows, Arch::X86, &["windows-x86"]),
+            (Os::Windows, Arch::Arm64, &["windows-arm64", "windows-x64"]),
+            (Os::MacOs, Arch::X64, &["mac-os"]),
+            (Os::MacOs, Arch::Arm64, &["mac-os-arm64", "mac-os"]),
+            (Os::Linux, Arch::X64, &["linux"]),
+            (Os::Linux, Arch::X86, &["linux-i386"]),
+            // Mojang has none, and Linux does not run the usual one there.
+            (Os::Linux, Arch::Arm64, &[]),
+        ] {
+            assert_eq!(platforms(&on(os, arch)), names, "{os:?} {arch:?}");
+        }
+    }
+
     #[tokio::test]
     async fn each_computer_gets_the_java_that_runs_on_it() {
         let trial = Trial::new();
@@ -492,6 +510,19 @@ mod tests {
             assert_eq!(found.version, expected, "{ago}");
             assert_eq!(trial.asked(), asked, "{ago}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_runtime_that_a_fresh_list_does_not_have_is_asked_for() {
+        let trial = Trial::new();
+        trial.mojang_says(&json!({ "windows-x64": { "jre-legacy": build("8u51") } }));
+        trial.find("jre-legacy", &windows()).await.unwrap();
+        trial.mojang_says(&mojangs_list());
+
+        let found = trial.find(EPSILON, &windows()).await.unwrap();
+
+        assert_eq!(found.version, "25.0.5.1-1");
+        assert_eq!(trial.asked(), 2);
     }
 
     #[tokio::test]

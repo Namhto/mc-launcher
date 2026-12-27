@@ -51,7 +51,7 @@ impl Installer {
         let (resolved, java) =
             looked_up.map_err(|error| with_state(error, say("install.nothing-new")))?;
         let error = match self.fetch(&resolved, &java.runtime, step).await {
-            Err(error) if not_reached(&error) => error,
+            Err(error) if did_not_come(&error) => error,
             done => return done,
         };
         // Mojang has a newer Java, which did not arrive. The game still starts with the one of before.
@@ -97,6 +97,9 @@ impl Installer {
             self.net
                 .download(&list, &Transfer::new(), step.stop())
                 .await?;
+            // One that this launcher does not understand is as good as none.
+            let (read, hosts) = (runtime.clone(), self.services.hosts.clone());
+            on_the_disk(&self.root, move |_| read.check(&hosts)).await?;
             Ok(runtime)
         };
         match (newest.await, before) {
@@ -104,7 +107,7 @@ impl Installer {
                 before: before.filter(|before| *before != runtime),
                 runtime,
             }),
-            (Err(error), Some(before)) if not_reached(&error) => {
+            (Err(error), Some(before)) if did_not_come(&error) => {
                 self.goes_on_with(&before, &error);
                 Ok(Java {
                     runtime: before,
@@ -167,6 +170,12 @@ impl Installer {
             out: &self.out,
         }
     }
+}
+
+/// Whether something newer is not to be had from Mojang, or is of no use, so that what is there already
+/// has to do.
+fn did_not_come(error: &Error) -> bool {
+    not_reached(error) || error.code == ErrorCode::WrongContent
 }
 
 /// The Java that an install brings.
