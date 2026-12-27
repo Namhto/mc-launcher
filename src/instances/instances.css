@@ -1,0 +1,60 @@
+/* The cards of the mockup "Main". */
+.instances {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.instance {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-8);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.instance h2 {
+  margin: 0;
+  font-size: var(--size-lead);
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+}
+
+.instance p {
+  margin: 0;
+  color: var(--attention);
+  font-size: var(--size-secondary);
+}
+
+.instance-unusable {
+  border-color: var(--attention-line);
+}
+
+.instance-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  font-size: var(--size-label);
+}
+
+.instance-tags > * {
+  padding: 0 var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-tag);
+}
+
+.instance-version {
+  background: var(--hover);
+  font-family: var(--font-mono);
+}
+
+.instance-tags .instance-loader {
+  border-color: var(--line-strong);
+  color: var(--muted);
+}

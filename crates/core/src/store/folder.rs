@@ -18,7 +18,7 @@ const LAYOUT: [&str; 9] = [
     "cache",
     crate::log::FOLDER,
     "presets",
-    "instances",
+    crate::instance::FOLDER,
 ];
 
 /// Locked for as long as a launcher uses the folder. The system lets go of the lock when the

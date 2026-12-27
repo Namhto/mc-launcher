@@ -112,10 +112,16 @@ The accounts that are signed in on this computer (`crates/core/src/auth/kept.rs`
 
 ## instance.json
 
+A folder below `instances/` with this file in it is an instance (`crates/core/src/instance.rs`). The name of the folder is its ID, and nothing else keeps a list of them: whatever the player does to the folders by hand, a copy, a new name or a deletion, is what the launcher shows at the next look. It looks whenever the Instances screen opens and whenever the player comes back to the window.
+
+- **The ID** of a new instance is made from its name: the letters and digits in small and without accents (`ß` is `ss`, `ø` is `o`), with hyphens between the words, 40 signs at most before a number that follows. A name without any becomes `instance`. When something has that name already, or Windows keeps it for a device, a number follows: `survival-2`. A new name for the instance changes `name` alone, and the folder keeps its ID.
+- **The file is written last**, after the folder and its `.minecraft`, so whatever has one is whole.
+- **What the launcher does not know is left alone**: files and folders beside the instances and inside them, and a folder without this file. An instance whose file is damaged or from a newer launcher is on the screen with the name of its folder and the reason, and nobody touches it.
+- `name` has 60 letters at most. So far the file has `name` and `game` (E5-1); the rest below comes with the stories that use it.
+
 ```
 {
   "schema": 1,
-  "id": "fabric-performance",
   "name": "Fabric Performance",
   "game": { "version": "26.4.1", "type": "release" },
   "loader": { "kind": "fabric", "version": "0.20.1" },

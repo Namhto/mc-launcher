@@ -58,6 +58,11 @@ export const commands = {
 	gameVersions: (options?: InvokeOptions) => typedError<GameVersions, CoreError>(__TAURI_INVOKE("game_versions", undefined, options)),
 	/** Every Java that a version of the game can need, and which of them are installed. */
 	javaRuntimes: (options?: InvokeOptions) => __TAURI_INVOKE<JavaRuntime[]>("java_runtimes", undefined, options),
+	/**
+	 * The instances that have a folder now. It reads the folders, so it does not run in the thread of the
+	 * window.
+	 */
+	instances: (options?: InvokeOptions) => typedError<Instances, CoreError>(__TAURI_INVOKE("instances", undefined, options)),
 	/** The long work of the launcher as it is now: what runs, what failed and what has finished. */
 	tasks: (options?: InvokeOptions) => __TAURI_INVOKE<Task[]>("tasks", undefined, options),
 	/** Stops a running task. */
@@ -191,6 +196,13 @@ export type Event =
 /**  A line was added to the launcher log. */
 { type: "log"; data: LogLine };
 
+/**  The version of the game that an instance plays. */
+export type Game = {
+	/**  The ID of the version, such as "26.4.1". */
+	version: string,
+	type: Kind,
+};
+
 export type GameVersion = {
 	/**  The name that Mojang and the player use: "26.4.1". */
 	id: string,
@@ -208,6 +220,20 @@ export type GameVersions = {
 	updated: number,
 	/**  Why Mojang could not be asked now. The list is then the one from before. */
 	problem?: CoreError | null,
+};
+
+export type Instance = {
+	/**  The name of its folder. */
+	id: string,
+	/**  What the player calls it. */
+	name: string,
+	game: Game,
+};
+
+/**  What a look at the folders found. Both lists are in the order of the names. */
+export type Instances = {
+	all: Instance[],
+	unusable: UnusableInstance[],
 };
 
 /**  A Java as the player sees it on the Settings screen. */
@@ -323,6 +349,13 @@ export type Task = {
 export type TaskState = { type: "running" } | 
 /**  Cancel was asked for, and the task is tidying up. */
 { type: "cancelling" } | { type: "finished" } | { type: "cancelled" } | { type: "failed"; error: CoreError };
+
+/**  A folder with an `instance.json` that cannot be used. */
+export type UnusableInstance = {
+	/**  The name of its folder, which is all that is known about it. */
+	id: string,
+	problem: CoreError,
+};
 
 /**  What the window of the launcher does when a game starts. */
 export type WhenGameStarts = "keepOpen" | "minimise" | "close";

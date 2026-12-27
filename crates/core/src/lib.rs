@@ -13,6 +13,7 @@ pub mod error;
 pub mod event;
 mod filter;
 mod install;
+pub mod instance;
 mod log;
 pub mod meta;
 pub mod net;
@@ -24,6 +25,7 @@ pub mod task;
 pub mod text;
 mod throttle;
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -38,6 +40,7 @@ use error::{Error, ErrorCode, Result};
 use event::{Event, LogLevel, LogLine};
 use filter::Filter;
 use install::Installer;
+use instance::{Game, Instance, Instances, UnusableInstance};
 use log::LogFile;
 use meta::description::kept::{self, Sources};
 use meta::{Computer, Described, GameVersions, JavaRuntime, Resolved, versions};
@@ -208,6 +211,8 @@ pub struct Core {
     system: String,
     out: Arc<Outlet>,
     reports: Mutex<Throttle>,
+    /// What the log says of the instances that the last look could not use.
+    unusable: Mutex<HashSet<String>>,
     settings: SettingsFile,
     net_settings: net::Settings,
     net: OnceLock<Result<Net>>,
@@ -266,6 +271,7 @@ impl Core {
             auth: Auth::new(sign_in, Arc::new(browser), kept, Arc::clone(&out)),
             meta,
             out,
+            unusable: Mutex::default(),
             reports: Mutex::new(Throttle::new(REPORTS_PER_MINUTE, Duration::from_secs(60))),
             net_settings,
             net: OnceLock::new(),
@@ -289,6 +295,26 @@ impl Core {
     /// Saves one setting of the launcher.
     pub fn change_setting(&self, change: SettingChange) -> Result<()> {
         self.settings.change(change)
+    }
+
+    /// Every instance that has a folder now. It reads the folders each time it is asked.
+    pub fn instances(&self) -> Result<Instances> {
+        let found = instance::find(&self.data.root().join(instance::FOLDER))?;
+        let line = |one: &UnusableInstance| format!("the instance {:?}: {}", one.id, one.problem);
+        let problems: HashSet<String> = found.unusable.iter().map(line).collect();
+        let mut known = self.unusable.lock().unwrap_or_else(PoisonError::into_inner);
+        // The window looks each time the player comes back to it, and the log needs a problem once.
+        for problem in problems.difference(&known) {
+            self.log(LogLevel::Error, problem.clone());
+        }
+        *known = problems;
+        drop(known);
+        Ok(found)
+    }
+
+    /// Makes a new instance: a folder of its own, with nothing of the game in it yet.
+    pub fn create_instance(&self, name: &str, game: Game) -> Result<Instance> {
+        instance::create(&self.data.root().join(instance::FOLDER), name, game)
     }
 
     /// Tells the listener what happened. It must not take long: it runs in the caller's thread.
@@ -803,6 +829,23 @@ mod tests {
         let last = after.last().unwrap();
         assert!(last.ends_with("é..."), "{last}");
         assert_eq!(last.chars().count(), LONGEST_ERROR_SHOWN + 3);
+    }
+
+    #[test]
+    fn an_instance_that_cannot_be_used_is_logged_once_until_its_problem_changes() {
+        let (core, events) = core();
+        let folder = core.data.root().join(instance::FOLDER).join("old-worlds");
+        std::fs::create_dir_all(&folder).unwrap();
+        let logged = |content: &str| {
+            std::fs::write(folder.join("instance.json"), content).unwrap();
+            assert_eq!(core.instances().unwrap().unusable.len(), 1);
+            events.try_iter().count()
+        };
+
+        assert_eq!(logged("{"), 1);
+        assert_eq!(logged("{"), 0);
+        assert_eq!(logged(r#"{ "schema": 99 }"#), 1);
+        assert_eq!(logged("{"), 1);
     }
 
     #[test]

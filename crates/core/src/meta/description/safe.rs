@@ -40,7 +40,7 @@ pub(crate) fn is_path_with_spaces(text: &str) -> bool {
     text.split('/').all(is_name)
 }
 
-fn is_device(name: &str) -> bool {
+pub(crate) fn is_device(name: &str) -> bool {
     let before_the_dot = name.split('.').next().unwrap_or(name).trim_end();
     let upper = before_the_dot.to_ascii_uppercase();
     DEVICES.contains(&&*upper)

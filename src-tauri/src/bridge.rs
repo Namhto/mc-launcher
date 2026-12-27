@@ -7,6 +7,7 @@
 use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
+use mc_launcher_core::instance::Instances;
 use mc_launcher_core::meta::{GameVersions, JavaRuntime};
 use mc_launcher_core::settings::{CurrentSettings, SettingChange};
 use mc_launcher_core::store::DataFolder;
@@ -118,6 +119,13 @@ async fn game_versions(core: State<'_, Core>) -> Result<GameVersions> {
     core.answer("game_versions", core.game_versions().await)
 }
 
+/// The instances that have a folder now. It reads the folders, so it does not run in the thread of the
+/// window.
+#[tauri::command(async)]
+fn instances(core: State<'_, Core>) -> Result<Instances> {
+    core.answer("instances", core.instances())
+}
+
 /// Every Java that a version of the game can need, and which of them are installed.
 #[tauri::command(async)]
 fn java_runtimes(core: State<'_, Core>) -> Vec<JavaRuntime> {
@@ -171,6 +179,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             sign_out,
             game_versions,
             java_runtimes,
+            instances,
             tasks,
             cancel_task,
             retry_task,
@@ -426,6 +435,23 @@ mod tests {
         assert_eq!(
             runtimes[1],
             json!({ "version": "21", "serves": "from1_20_5To1_21_11", "installed": false })
+        );
+    }
+
+    #[test]
+    fn the_ui_gets_the_instances() {
+        let (window, _events, folder) = window();
+        let one = folder.path().join("instances/survival");
+        std::fs::create_dir(&one).unwrap();
+        let content = r#"{ "schema": 1, "name": "Survival", "game": { "version": "26.4.1", "type": "release" } }"#;
+        std::fs::write(one.join("instance.json"), content).unwrap();
+
+        let instances = call(&window, "instances", json!({})).expect("there is a list");
+
+        assert_eq!(
+            instances,
+            json!({ "all": [{ "id": "survival", "name": "Survival",
+                "game": { "version": "26.4.1", "type": "release" } }], "unusable": [] })
         );
     }
 

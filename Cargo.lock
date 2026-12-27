@@ -1825,6 +1825,7 @@ dependencies = [
  "fastrand",
  "getrandom 0.4.4",
  "httpdate",
+ "icu_normalizer",
  "keyring-core",
  "mc-launcher-test-server",
  "os_info",

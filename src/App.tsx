@@ -1,10 +1,10 @@
 import { useEffect, useRef } from "react";
+import { InstancesScreen } from "./instances/InstancesScreen";
 import { NewInstance } from "./new-instance/NewInstance";
-import { ButtonLink } from "./parts/Button";
 import { Icon } from "./parts/Icon";
 import { Settings } from "./settings/Settings";
-import { openHere } from "./shell/openHere";
 import { addressOf, NEW_INSTANCE, SIGN_IN, useScreen } from "./shell/route";
+import { ScreenHead } from "./shell/ScreenHead";
 import { ABOUT } from "./shell/screens";
 import "./shell/shell.css";
 import { Sidebar } from "./shell/Sidebar";
@@ -38,35 +38,31 @@ export function App() {
     <>
       <Sidebar open={screen} signIn={signIn} current={current} onTrayGone={() => current.current?.focus()} />
       <main aria-label={say("app.name")}>
-        <div className="screen-head">
-          {open === NEW_INSTANCE && (
-            <p>
-              <a className="screen-back" href={addressOf(screen)} onClick={openHere}>
-                {say(name)}
-              </a>{" "}
-              / {say("new-instance.title")}
-            </p>
-          )}
-          <h1 ref={heading} tabIndex={-1}>
-            {say(open === NEW_INSTANCE ? "new-instance.title" : title)}
-          </h1>
-          {line && <p>{say(open === NEW_INSTANCE ? "new-instance.line" : line)}</p>}
-        </div>
-        {open === "settings" ? (
-          <Settings signIn={signIn} />
-        ) : open === NEW_INSTANCE ? (
-          <NewInstance />
+        {open === NEW_INSTANCE ? (
+          <>
+            <ScreenHead
+              name="new-instance.title"
+              line="new-instance.line"
+              from={{ name, address: addressOf(screen) }}
+              heading={heading}
+            />
+            <NewInstance />
+          </>
+        ) : open === "instances" ? (
+          <InstancesScreen heading={heading} />
         ) : (
-          // Stands in for what the stories of each screen build.
-          <div className="not-here-yet">
-            <Icon size={26}>{drawing}</Icon>
-            <p>{say(open === "instances" ? "screen.instances.later" : "screen.later")}</p>
-            {open === "instances" && (
-              <ButtonLink primary href={addressOf(NEW_INSTANCE)} onClick={openHere}>
-                {say("new-instance.title")}
-              </ButtonLink>
+          <>
+            <ScreenHead name={title} line={line} heading={heading} />
+            {open === "settings" ? (
+              <Settings signIn={signIn} />
+            ) : (
+              // Stands in for what the stories of each screen build.
+              <div className="not-here-yet">
+                <Icon size={26}>{drawing}</Icon>
+                <p>{say("screen.later")}</p>
+              </div>
             )}
-          </div>
+          </>
         )}
       </main>
     </>
