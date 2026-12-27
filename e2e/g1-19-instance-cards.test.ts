@@ -94,7 +94,7 @@ test.skipIf(!inject("testBuild"))("G1-19 The cards of the instances say how each
   await main.getByRole("link", { name: "Instances" }).click();
   const trayButton = page.getByRole("button", { name: /tasks? running|failed|^Tasks/ });
   await expect.poll(() => trayButton.innerText()).toMatch(/^1 task running/);
-  expect(await card("Summer").getByText("Play downloads it first").count()).toBe(1);
+  await card("Summer").getByText("Play downloads it first").waitFor();
   goOn();
   await card("PvP").getByText("Played today").waitFor();
   expect(await card("PvP").innerText()).toMatch(/Vanilla\s+No worlds\s+Played today/);

@@ -630,7 +630,7 @@ mod tests {
             recycle: Box::new(|folder| std::fs::remove_dir_all(folder)),
             ..Outside::default()
         };
-        let (window, _events, folder) = window_with(outside);
+        let (window, events, folder) = window_with(outside);
         let folder = folder.path().join("instances");
         let world = folder.join("survival/.minecraft/saves/Oakridge");
         std::fs::create_dir_all(&world).unwrap();
@@ -641,11 +641,9 @@ mod tests {
         let wanted =
             json!({ "instance": "survival", "wanted": { "name": "Test", "worlds": true } });
         assert_eq!(call(&window, "duplicate_instance", wanted), Ok(json!(1)));
-        let began = std::time::Instant::now();
-        while !folder.join("test").exists() {
-            assert!(began.elapsed().as_secs() < 10, "there is no copy");
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        // The copy is in its place a moment before its task ends, and until then nothing else can begin.
+        task_event(&events, |task| task["state"]["type"] == "finished");
+        assert!(folder.join("test").is_dir());
         let tasks = call(&window, "tasks", json!({})).unwrap();
         assert_eq!(tasks[0]["title"], "Test: copying the instance");
 
