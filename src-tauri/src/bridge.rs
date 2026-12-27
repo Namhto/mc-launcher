@@ -4,6 +4,8 @@
 //! answer. `src/core/bindings.ts` is generated from this file and the core's types; after a change
 //! run `npm run bindings` and look at the difference.
 
+use std::time::Duration;
+
 use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
@@ -15,7 +17,7 @@ use mc_launcher_core::task::Task;
 use mc_launcher_core::{AppInfo, Core, Outside};
 use serde::Serialize;
 use specta::Type;
-use tauri::{Manager, Runtime, State};
+use tauri::{Manager, Runtime, State, Window, WindowEvent};
 use tauri_specta::{ErrorHandlingMode, Event as _, collect_commands, collect_events};
 
 /// Gives the UI an answer of the core as a value it has to look at, error or not. Anything else that
@@ -217,6 +219,35 @@ fn clear_finished_tasks(core: State<'_, Core>) {
     core.tasks().clear_finished();
 }
 
+/// Closes the window of the launcher, whatever still runs, and with it the launcher.
+struct Closer(Box<dyn Fn() + Send + Sync>);
+
+/// How long the tasks have to tidy up before the launcher closes. Most need far less than a second.
+const LAST_PATIENCE: Duration = Duration::from_secs(10);
+
+/// Cancels what still runs, waits until nothing half done is left of it, and closes the launcher.
+#[tauri::command(async)]
+fn close_launcher(core: State<'_, Core>, closer: State<'_, Closer>) {
+    core.tasks().end_all(LAST_PATIENCE);
+    (closer.0)();
+}
+
+/// While a task runs, the launcher does not close at once: the UI asks the player first.
+fn ask_before_closing<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
+    let WindowEvent::CloseRequested { api, .. } = event else {
+        return;
+    };
+    let Some(core) = window.try_state::<Core>() else {
+        return;
+    };
+    if core.tasks().are_going() {
+        api.prevent_close();
+        // It can be closed from the taskbar, and nobody sees a question in a window that is down there.
+        let _ = window.unminimize();
+        core.send(Event::CloseAsked);
+    }
+}
+
 fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
     tauri_specta::Builder::new()
         .commands(collect_commands![
@@ -246,7 +277,8 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             cancel_task,
             retry_task,
             dismiss_task,
-            clear_finished_tasks
+            clear_finished_tasks,
+            close_launcher
         ])
         .events(collect_events![CoreEvent])
         .error_handling(ErrorHandlingMode::Result)
@@ -266,6 +298,7 @@ pub fn connect<R: Runtime>(
 ) -> tauri::Builder<R> {
     let definition = definition();
     app.invoke_handler(definition.invoke_handler())
+        .on_window_event(ask_before_closing)
         .setup(move |app| {
             definition.mount_events(app)?;
             let handle = app.handle().clone();
@@ -276,6 +309,12 @@ pub fn connect<R: Runtime>(
             // Without a new session the player is told so, and the app starts all the same.
             let _ = core.answer("renew_sign_in", core.renew_sign_in());
             app.manage(core);
+            let handle = app.handle().clone();
+            app.manage(Closer(Box::new(move || {
+                for window in handle.webview_windows().values() {
+                    let _ = window.destroy();
+                }
+            })));
             Ok(())
         })
 }
@@ -288,7 +327,7 @@ mod tests {
 
     use mc_launcher_core::error::{Error, ErrorCode};
     use mc_launcher_core::event::LogLevel;
-    use mc_launcher_core::task::TaskState;
+    use mc_launcher_core::task::{ForInstance, InstanceWork, TaskState};
     use mc_launcher_core::text::Text;
     use serde_json::{Value, json};
     use tauri::ipc::{CallbackFn, InvokeBody};
@@ -423,7 +462,10 @@ mod tests {
         let task = Task {
             id: 7,
             title: Text::unlisted("Getting the game"),
-            instance: Some("survival".into()),
+            instance: Some(ForInstance {
+                id: "survival".to_owned(),
+                work: InstanceWork::Verify,
+            }),
             state: TaskState::Running,
             stage: Text::unlisted("Downloading"),
             percent: Some(50),
@@ -447,7 +489,8 @@ mod tests {
         core.log(LogLevel::Info, "hello");
 
         let running = json!({
-            "id": 7, "title": "Getting the game", "instance": "survival", "state": { "type": "running" },
+            "id": 7, "title": "Getting the game",
+            "instance": { "id": "survival", "work": "verify" }, "state": { "type": "running" },
             "stage": "Downloading", "percent": 50, "doneBytes": 5_000_000_000_u64,
             "totalBytes": null, "ended": null, "ending": null });
         let mut failed = running.clone();
@@ -709,6 +752,28 @@ mod tests {
             call(&window, "dismiss_task", json!({ "task": id })),
             Ok(Value::Null)
         );
+    }
+
+    #[test]
+    fn closing_the_launcher_ends_what_still_runs_first() {
+        let (window, _events, _folder) = window();
+        let core = window.state::<Core>();
+        let waits = |step: mc_launcher_core::task::Step| async move {
+            step.stop().cancelled().await;
+            Err(Error::new(
+                ErrorCode::Cancelled,
+                Text::unlisted("Cancelled."),
+                "a test",
+            ))
+        };
+        core.tasks()
+            .start(Text::unlisted("Backup of Oakridge"), waits)
+            .expect("the task starts");
+        assert!(core.tasks().are_going());
+
+        assert_eq!(call(&window, "close_launcher", json!({})), Ok(Value::Null));
+
+        assert_eq!(core.tasks().list()[0].state, TaskState::Cancelled);
     }
 
     #[test]

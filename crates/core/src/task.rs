@@ -8,7 +8,7 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use specta::Type;
@@ -40,8 +40,8 @@ pub struct Task {
     /// What the task is for, for the player: "Snapshot testing: getting the game".
     #[specta(type = String)]
     pub title: Text,
-    /// The ID of the instance that the work is for, when it is for one.
-    pub instance: Option<String>,
+    /// What the work is for, when it is for one instance.
+    pub instance: Option<ForInstance>,
     pub state: TaskState,
     /// What the task is doing now, for the player. Once it has finished: what came of it.
     #[specta(type = String)]
@@ -57,6 +57,23 @@ pub struct Task {
     pub ending: Option<u64>,
 }
 
+/// The work on the files of one instance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct ForInstance {
+    /// The ID of the instance.
+    pub id: String,
+    pub work: InstanceWork,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum InstanceWork {
+    /// Its game is fetched.
+    Install,
+    /// The files of its game are checked.
+    Verify,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "type", content = "error", rename_all = "camelCase")]
 pub enum TaskState {
@@ -66,6 +83,12 @@ pub enum TaskState {
     Finished,
     Cancelled,
     Failed(Error),
+}
+
+impl Task {
+    fn is_for(&self, instance: &str) -> bool {
+        self.instance.as_ref().is_some_and(|one| one.id == instance)
+    }
 }
 
 impl TaskState {
@@ -357,10 +380,15 @@ impl Tasks {
         self.begin(None, title.into(), work)
     }
 
-    /// The same for the work on the files of one instance, given by its ID. While such work runs no other
+    /// The same for the work on the files of one instance. While such work runs no other
     /// one begins, and the answer is the number of the one that runs. One that is being cancelled is not in
     /// the way. What failed before goes out of the list, because this is the next try.
-    pub fn start_for<W, F>(&self, instance: &str, title: impl Into<Text>, work: W) -> Result<u32>
+    pub fn start_for<W, F>(
+        &self,
+        instance: ForInstance,
+        title: impl Into<Text>,
+        work: W,
+    ) -> Result<u32>
     where
         W: Fn(Step) -> F + Send + Sync + 'static,
         F: Future<Output = Result<Text>> + Send + 'static,
@@ -368,7 +396,7 @@ impl Tasks {
         self.begin(Some(instance), title.into(), work)
     }
 
-    fn begin<W, F>(&self, instance: Option<&str>, title: Text, work: W) -> Result<u32>
+    fn begin<W, F>(&self, instance: Option<ForInstance>, title: Text, work: W) -> Result<u32>
     where
         W: Fn(Step) -> F + Send + Sync + 'static,
         F: Future<Output = Result<Text>> + Send + 'static,
@@ -377,8 +405,8 @@ impl Tasks {
         let work: Work = Arc::new(move |step| Box::pin(work(step)));
         let id = {
             let mut entries = self.list.entries();
-            if instance.is_some() {
-                let same = |task: &&Task| task.instance.as_deref() == instance;
+            if let Some(ForInstance { id, .. }) = &instance {
+                let same = |task: &&Task| task.is_for(id);
                 let tasks = || entries.all.iter().map(|entry| &entry.task).filter(same);
                 if let Some(running) = tasks().find(|task| task.state == TaskState::Running) {
                     return Ok(running.id);
@@ -391,7 +419,7 @@ impl Tasks {
             let task = Task {
                 id: entries.last,
                 title: self.list.out.clean_text(&title),
-                instance: instance.map(str::to_owned),
+                instance,
                 state: TaskState::Running,
                 stage: Text::default(),
                 percent: None,
@@ -515,11 +543,27 @@ impl Tasks {
     /// Ends everything for an instance that is gone. What runs is cancelled, and nobody has to look at what
     /// failed.
     pub fn end_for(&self, instance: &str) {
-        let of_it = |task: &Task| task.instance.as_deref() == Some(instance);
+        let of_it = |task: &Task| task.is_for(instance);
         for task in self.list().iter().filter(|task| of_it(task)) {
             self.cancel(task.id);
         }
         self.leave(|task| of_it(task) && matches!(task.state, TaskState::Failed(_)));
+    }
+
+    /// Whether something runs, or is still tidying up.
+    pub fn are_going(&self) -> bool {
+        self.list().iter().any(|task| task.state.is_going())
+    }
+
+    /// Cancels everything and waits until all of it has come to rest, `patience` at most. It blocks.
+    pub fn end_all(&self, patience: Duration) {
+        let began = Instant::now();
+        for task in self.list() {
+            self.cancel(task.id);
+        }
+        while self.are_going() && began.elapsed() < patience {
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     fn leave(&self, is_meant: impl Fn(&Task) -> bool) {

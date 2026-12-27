@@ -93,6 +93,8 @@ export const commands = {
 	dismissTask: (task: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("dismiss_task", { task }, options),
 	/** Takes the finished and the cancelled tasks out of the list. */
 	clearFinishedTasks: (options?: InvokeOptions) => __TAURI_INVOKE<void>("clear_finished_tasks", undefined, options),
+	/** Cancels what still runs, waits until nothing half done is left of it, and closes the launcher. */
+	closeLauncher: (options?: InvokeOptions) => __TAURI_INVOKE<void>("close_launcher", undefined, options),
 };
 
 /** Events */
@@ -214,7 +216,16 @@ export type Event =
 /**  The sign-in got further or ended. It carries how far it is now. */
 { type: "signIn"; data: SignIn } | 
 /**  A line was added to the launcher log. */
-{ type: "log"; data: LogLine };
+{ type: "log"; data: LogLine } | 
+/**  The player wants to close the launcher while tasks run, so the UI asks what they want. */
+{ type: "closeAsked" };
+
+/**  The work on the files of one instance. */
+export type ForInstance = {
+	/**  The ID of the instance. */
+	id: string,
+	work: InstanceWork,
+};
 
 /**  The version of the game that an instance plays. */
 export type Game = {
@@ -279,6 +290,12 @@ export type InstanceCopy = {
 	/**  Whether the worlds and their backups come along. */
 	worlds: boolean,
 };
+
+export type InstanceWork = 
+/**  Its game is fetched. */
+"install" | 
+/**  The files of its game are checked. */
+"verify";
 
 /**
  *  What a look at the folders found. The one played last comes first, and those that were never played come
@@ -404,8 +421,8 @@ export type Task = {
 	id: number,
 	/**  What the task is for, for the player: "Snapshot testing: getting the game". */
 	title: string,
-	/**  The ID of the instance that the work is for, when it is for one. */
-	instance?: string | null,
+	/**  What the work is for, when it is for one instance. */
+	instance?: ForInstance | null,
 	state: TaskState,
 	/**  What the task is doing now, for the player. Once it has finished: what came of it. */
 	stage: string,

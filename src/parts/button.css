@@ -53,3 +53,30 @@
   border-color: var(--hover);
   background: var(--hover);
 }
+
+/* Shows how far the work is that it started, in place of its name. */
+.button-working {
+  position: relative;
+  overflow: hidden;
+  padding: 0 var(--space-9);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  font-size: var(--size-text);
+  font-weight: var(--weight-strong);
+}
+
+.button-working:hover {
+  background: var(--accent-soft);
+}
+
+.button-working > * {
+  position: relative;
+}
+
+.button-working > .button-progress {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: var(--accent-dim);
+}

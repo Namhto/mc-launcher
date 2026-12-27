@@ -11,10 +11,21 @@ import "./shell/shell.css";
 import { Sidebar } from "./shell/Sidebar";
 import { SignInScreen } from "./sign-in/SignInScreen";
 import { useSignIn } from "./sign-in/useSignIn";
+import { ClosingQuestion } from "./tasks/ClosingQuestion";
 import { say } from "./text/say";
 
-/** The whole window: the sidebar, and beside it the screen that is open. The sign-in has it alone. */
+/** The whole window, and the question before it closes. */
 export function App() {
+  return (
+    <>
+      <Screens />
+      <ClosingQuestion />
+    </>
+  );
+}
+
+/** The sidebar, and beside it the screen that is open. The sign-in has the window alone. */
+function Screens() {
   const open = useScreen();
   const instance = useInstanceId();
   const signIn = useSignIn();

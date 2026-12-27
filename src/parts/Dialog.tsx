@@ -10,6 +10,8 @@ interface Props {
   title: string;
   /** The button that does it, and whether it takes something away. */
   action: string;
+  /** The button that leaves all as it is, when it is not "Cancel". */
+  cancel?: string;
   danger?: boolean;
   /** Why it could not be done. */
   problem: string;
@@ -23,7 +25,17 @@ interface Props {
 
 /** A question before something is done, over the whole window. Escape and Cancel close it. It looks the same
     wherever it was asked, so it stands outside of the part that asks. */
-export function Dialog({ title, action, danger = false, problem, busy = "", onAction, onClose, children }: Props) {
+export function Dialog({
+  title,
+  action,
+  cancel = say("dialog.cancel"),
+  danger = false,
+  problem,
+  busy = "",
+  onAction,
+  onClose,
+  children,
+}: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
 
@@ -64,7 +76,7 @@ export function Dialog({ title, action, danger = false, problem, busy = "", onAc
         <p role="status">{busy}</p>
         <div className="dialog-actions">
           <Button aria-disabled={busy !== ""} onClick={leave}>
-            {say("dialog.cancel")}
+            {cancel}
           </Button>
           <Button primary={!danger} danger={danger} type="submit" aria-disabled={busy !== ""}>
             {action}

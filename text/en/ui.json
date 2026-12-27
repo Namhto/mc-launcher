@@ -155,6 +155,16 @@
   "more-options.changed": "Changed",
   "dialog.cancel": "Cancel",
 
+  "closing.title": "Close MC Launcher?",
+  "closing.line": {
+    "one": "{count} task is still running. Closing stops it, and no half file is left behind.",
+    "other": "{count} tasks are still running. Closing stops them, and no half file is left behind."
+  },
+  "closing.nothing": "Nothing is running any more.",
+  "closing.tidying": "Stopping what runs. This takes a moment.",
+  "closing.stay": "Keep it open",
+  "closing.close": "Close",
+
   "duplicate.menu": "Duplicate",
   "duplicate.title": "Duplicate {name}",
   "duplicate.line": "The copy is an instance of its own. What you change in one does not touch the other.",
@@ -225,6 +235,11 @@
   "tasks.clear-line": "Finished tasks are cleared when MC Launcher closes.",
   "tasks.clear": "Clear finished",
 
+  "task.running": "Working",
+  "task.downloading": "Downloading",
+  "task.checking": "Checking",
+  "task.so-far": "{task} {percent}%",
+  "task.open-tray": "{task}: {name}. Open tasks",
   "task.starting": "Starting",
   "task.cancelling": "Cancelling",
   "task.cancelled": "Cancelled by you. No half file was left behind.",

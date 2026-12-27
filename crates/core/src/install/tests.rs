@@ -19,7 +19,7 @@ use crate::event::{Event, LogLine};
 use crate::instance::{Game, NewInstance};
 use crate::meta::{Kind, description};
 use crate::store::DataFolder;
-use crate::task::{Task, TaskState};
+use crate::task::{ForInstance, InstanceWork, Task, TaskState};
 use crate::{Core, Outside};
 
 /// Far longer than anything here takes, and short enough for a test that hangs to fail.
@@ -512,7 +512,11 @@ fn play_fetches_the_game_of_an_instance_once_and_first() {
     let tasks = bench.core.tasks().list();
     assert_eq!(tasks.len(), 1);
     assert_eq!(tasks[0].title, "First: getting the game");
-    assert_eq!(tasks[0].instance.as_deref(), Some("first"));
+    let first = |work| {
+        let id = "first".to_owned();
+        Some(ForInstance { id, work })
+    };
+    assert_eq!(tasks[0].instance, first(InstanceWork::Install));
     assert_eq!(bench.ended(tasks[0].id).state, TaskState::Finished);
     let there = bench.core.play_signed_in("first").unwrap_err();
     assert_eq!(there.code, ErrorCode::Unavailable);
@@ -564,7 +568,11 @@ fn the_files_of_an_instance_are_checked_as_its_task() {
     let done = bench.ended(id);
     assert_eq!(done.title, "First: checking the game files");
     assert_eq!(done.stage, "Downloaded again: game files (1)");
-    assert_eq!(done.instance.as_deref(), Some("first"));
+    let instance = done.instance.unwrap();
+    assert_eq!(
+        (instance.id.as_str(), instance.work),
+        ("first", InstanceWork::Verify)
+    );
     let gone = bench.core.verify_instance("second").unwrap_err();
     assert_eq!(gone.code, ErrorCode::InvalidInput);
 }

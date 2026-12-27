@@ -1,16 +1,17 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { commands, type Task } from "../core/bindings";
 import { Button } from "../parts/Button";
 import { Icon } from "../parts/Icon";
 import { say } from "../text/say";
 import { clock, progress } from "./format";
 import "./tasks.css";
+import { isGoing, OPEN_TRAY } from "./going";
 import { lineOf } from "./lineOf";
 import { useTasks } from "./useTasks";
 
 type Kind = Task["state"]["type"];
 
-const isGoing = (task: Task) => task.state.type === "running" || task.state.type === "cancelling";
 const hasFailed = (task: Task) => task.state.type === "failed";
 const isOver = (task: Task) => task.state.type === "finished" || task.state.type === "cancelled";
 
@@ -196,6 +197,16 @@ export function TaskTray({ onGone }: { onGone?: () => void }) {
 
   // With the last task the tray goes, and it stays closed when the next task comes.
   if (open && tasks.length === 0) setOpen(false);
+
+  // Another button shows how far its work is, and leads here.
+  useEffect(() => {
+    const onOpen = () => {
+      flushSync(() => setOpen(true));
+      tray.current?.focus();
+    };
+    window.addEventListener(OPEN_TRAY, onOpen);
+    return () => window.removeEventListener(OPEN_TRAY, onOpen);
+  }, []);
 
   useEffect(() => {
     if (!open) return;

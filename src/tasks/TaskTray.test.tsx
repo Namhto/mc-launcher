@@ -11,6 +11,7 @@ const MB = 1024 * 1024;
 const game: Task = {
   id: 1,
   title: "Snapshot testing: getting the game",
+  instance: null,
   state: { type: "running" },
   stage: "Downloading game files, step 2 of 4",
   percent: 62,
@@ -22,6 +23,7 @@ const game: Task = {
 const mods: Task = {
   id: 2,
   title: "Fabric Performance: updating 3 mods",
+  instance: null,
   state: { type: "running" },
   stage: "Sodium done. Now Iris Shaders",
   percent: 48,
@@ -33,6 +35,7 @@ const mods: Task = {
 const jade: Task = {
   id: 3,
   title: "Survival with friends: update of Jade",
+  instance: null,
   state: {
     type: "failed",
     error: {
@@ -50,6 +53,7 @@ const jade: Task = {
 const backup: Task = {
   id: 4,
   title: "Long-term survival: backup of Oakridge",
+  instance: null,
   state: { type: "finished" },
   stage: "1.4 GB, kept in the instance",
   percent: 100,
@@ -61,6 +65,7 @@ const backup: Task = {
 const preset: Task = {
   id: 5,
   title: "Classic 1.20.1: preset applied",
+  instance: null,
   state: { type: "cancelled" },
   stage: "",
   percent: null,

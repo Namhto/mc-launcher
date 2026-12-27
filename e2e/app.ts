@@ -44,6 +44,10 @@ export interface App {
   minimize(): void;
   /** Starts the app a second time, as a double click would, and gives its exit code when it ends. */
   startAgain(): Promise<number>;
+  /** Presses the button that closes the window. The launcher may ask first. */
+  askToClose(): void;
+  /** Waits until the app has ended, and expects no error code. */
+  ended(): Promise<void>;
   /**
    * Ends a scenario: waits a moment for late errors, expects none since the start of the app, then
    * closes the window as a player does and expects the app to end without an error code.
@@ -111,11 +115,14 @@ export async function startApp(
     isMinimized: () => program.isMinimized(),
     minimize: () => program.minimize(),
     startAgain: () => program.startAgain(),
+    askToClose: () => program.close(),
+    ended: () => hasEnded(program),
     finish: async () => {
       await sleep(SETTLE_TIME);
       const problems = await problemsOf(page);
       if (problems.length > 0) throw new Error(`The page has problems:\n${problems.join("\n")}`);
-      await closeWindow(program);
+      program.close();
+      await hasEnded(program);
     },
   };
 }
@@ -226,8 +233,7 @@ async function waitFor<T>(
 }
 
 /** Asks the window to close, as its close button does, and waits for the app to end. */
-async function closeWindow(program: HiddenProgram) {
-  program.close();
+async function hasEnded(program: HiddenProgram) {
   const end = Date.now() + CLOSE_TIMEOUT;
   while (program.exitCode === null && Date.now() < end) await sleep(50);
   if (program.exitCode === null) throw new Error("The app still runs after its window was closed");
