@@ -237,15 +237,16 @@ mod windows {
             std::fs::create_dir(&folder).unwrap();
             std::fs::write(folder.join("level.dat"), "a world").unwrap();
 
-            super::super::put_into_the_recycle_bin(&folder).unwrap();
+            // The one that the app gives to the core.
+            let recycle = crate::outside::outside().recycle;
+            recycle(&folder).unwrap();
 
             assert!(!folder.exists());
             let mut there = trash::os_limited::list().unwrap();
             there.retain(|item| item.original_path() == folder);
             assert_eq!(there.len(), 1);
             trash::os_limited::purge_all(there).unwrap();
-            let again = super::super::put_into_the_recycle_bin(&folder);
-            assert!(again.is_err(), "nothing is there any more");
+            assert!(recycle(&folder).is_err(), "nothing is there any more");
         }
 
         #[test]

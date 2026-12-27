@@ -4,6 +4,8 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::{self, JoinHandle};
 
 use serde::Deserialize;
 use specta::Type;
@@ -53,6 +55,44 @@ impl Drop for Aside {
     fn drop(&mut self) {
         if self.0.exists() {
             let _ = patiently(|| fs::remove_dir_all(&self.0));
+        }
+    }
+}
+
+/// The IDs of the instances that are being copied now. None of them is deleted meanwhile.
+#[derive(Clone, Default)]
+pub(crate) struct Copying(Arc<Mutex<Vec<String>>>);
+
+/// Says until it is dropped that an instance is being copied.
+pub(crate) struct Held {
+    copying: Copying,
+    id: String,
+}
+
+impl Copying {
+    pub fn hold(&self, id: &str) -> Held {
+        self.ids().push(id.to_owned());
+        Held {
+            copying: self.clone(),
+            id: id.to_owned(),
+        }
+    }
+
+    pub fn has(&self, id: &str) -> bool {
+        self.ids().iter().any(|held| held == id)
+    }
+
+    fn ids(&self) -> MutexGuard<'_, Vec<String>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let mut ids = self.copying.ids();
+        // The same instance can be copied twice at a time.
+        if let Some(at) = ids.iter().position(|id| *id == self.id) {
+            ids.swap_remove(at);
         }
     }
 }
@@ -116,7 +156,7 @@ fn look(from: &Path, below: &Path, left_out: &[PathBuf], parts: &mut Parts) -> R
         let entry = entry.map_err(unreadable)?;
         let path = below.join(entry.file_name());
         // The copy gets a file of its own.
-        if path == Path::new(FILE) || left_out.contains(&path) {
+        if is_same(&path, Path::new(FILE)) || left_out.iter().any(|out| is_same(&path, out)) {
             continue;
         }
         // It speaks of the entry itself, so a link is a link here, and a junction of Windows is one too.
@@ -135,6 +175,11 @@ fn look(from: &Path, below: &Path, left_out: &[PathBuf], parts: &mut Parts) -> R
         }
     }
     Ok(())
+}
+
+/// Whether two paths lead to the same place. To Windows, "Saves" and "saves" are one folder.
+fn is_same(one: &Path, other: &Path) -> bool {
+    one == other || cfg!(windows) && one.as_os_str().eq_ignore_ascii_case(other)
 }
 
 /// Gives a copy its place among the instances, below the first ID of its name that is free.
@@ -156,10 +201,18 @@ fn settle(copy: &Path, folder: &Path, name: &str) -> Result<()> {
     Err(not_copied(folder, &error))
 }
 
-/// Removes what a launcher that was ended in the middle of a copy left behind. Nothing is copied yet when
-/// this is called.
-pub(crate) fn tidy_up(root: &Path) {
-    let _ = fs::remove_dir_all(root.join(ASIDE));
+/// Removes what a launcher that was ended in the middle of a copy left behind. That can be thousands of
+/// files, so nobody waits for it. A copy that begins meanwhile is not among what is removed.
+pub(crate) fn tidy_up(root: &Path) -> Option<JoinHandle<()>> {
+    let left = fs::read_dir(root.join(ASIDE)).ok()?;
+    let left: Vec<PathBuf> = left.flatten().map(|entry| entry.path()).collect();
+    (!left.is_empty()).then(|| {
+        thread::spawn(move || {
+            for half in left {
+                let _ = fs::remove_dir_all(half);
+            }
+        })
+    })
 }
 
 fn not_copied(path: &Path, error: &io::Error) -> Error {
@@ -275,6 +328,19 @@ mod tests {
         assert_eq!(find(root.path()).unwrap().all[0].worlds, 1);
     }
 
+    /// The game does not mind how the folder is written on Windows, and neither does the count of the worlds.
+    #[cfg(windows)]
+    #[test]
+    fn worlds_in_a_folder_written_in_another_way_stay_out_too() {
+        let root = with_survival();
+        let game = root.path().join("instances/survival/.minecraft");
+        fs::rename(game.join("saves"), game.join("Saves")).unwrap();
+
+        copy(&root, "Test", false).unwrap();
+
+        assert!(!root.path().join("instances/test/.minecraft/saves").exists());
+    }
+
     #[test]
     fn a_copy_that_is_stopped_or_fails_leaves_nothing() {
         let root = with_survival();
@@ -342,9 +408,7 @@ mod tests {
         let link = root
             .path()
             .join("instances/survival/.minecraft/saves/Linked");
-        if !link_to(elsewhere.path(), &link) {
-            return;
-        }
+        link_to(elsewhere.path(), &link);
 
         let said = copy(&root, "B", true).unwrap();
 
@@ -356,16 +420,19 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn link_to(folder: &Path, link: &Path) -> bool {
-        std::os::unix::fs::symlink(folder, link).is_ok()
+    fn link_to(folder: &Path, link: &Path) {
+        std::os::unix::fs::symlink(folder, link).unwrap();
     }
 
     /// A junction, which everybody may make. A symbolic link needs a right that few users have.
     #[cfg(windows)]
-    fn link_to(folder: &Path, link: &Path) -> bool {
+    fn link_to(folder: &Path, link: &Path) {
+        // With the separator of Windows alone: what follows another one is an option to it.
+        let link: PathBuf = link.components().collect();
         let mut mklink = std::process::Command::new("cmd");
-        mklink.args(["/c", "mklink", "/J"]).arg(link).arg(folder);
-        mklink.output().unwrap().status.success()
+        mklink.args(["/c", "mklink", "/J"]).arg(&link).arg(folder);
+        assert!(mklink.output().unwrap().status.success());
+        assert!(link.join("level.dat").is_file());
     }
 
     #[test]
@@ -374,8 +441,9 @@ mod tests {
         let left = root.path().join(ASIDE).join("half/.minecraft");
         fs::create_dir_all(left).unwrap();
 
-        tidy_up(root.path());
+        tidy_up(root.path()).unwrap().join().unwrap();
 
         assert!(nothing_aside(&root));
+        assert!(tidy_up(root.path()).is_none());
     }
 }

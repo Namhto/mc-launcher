@@ -9,13 +9,17 @@ const survival = { id: "survival", name: "Survival", worlds: 2 };
 let asked: unknown[];
 let heard: string[];
 let refusal: CoreError | undefined;
+/** Lets the core answer, when it takes its time. */
+let answers: Promise<void> | undefined;
 
 beforeEach(() => {
   asked = [];
   heard = [];
   refusal = undefined;
-  mockIPC((command, args) => {
+  answers = undefined;
+  mockIPC(async (command, args) => {
     asked.push([command, args]);
+    if (answers) await answers;
     // eslint-disable-next-line @typescript-eslint/only-throw-error -- as the bridge does
     if (refusal) throw refusal;
     return command === "duplicate_instance" ? 7 : null;
@@ -66,6 +70,7 @@ test("what the core refuses is said in the question, which stays", async () => {
 
   await press("Delete");
   expect(screen.getByRole("alert").textContent).toBe("This is not the name of the instance.");
+  expect(screen.getByRole("button", { name: "Cancel" }).getAttribute("aria-disabled")).toBe("false");
   expect(heard).toEqual([]);
 
   refusal = undefined;
@@ -86,6 +91,37 @@ test("an instance without worlds is deleted without typing, and only once", asyn
     await Promise.resolve();
   });
   expect(asked).toHaveLength(1);
+});
+
+test("the name that is suggested is never too long", () => {
+  render(<DuplicateDialog instance={{ ...survival, name: `${"é".repeat(54)} and more` }} {...events} />);
+  expect(field(/^Name of the copy/).value).toBe(`${"é".repeat(54)} copy`);
+});
+
+test("the question cannot be left while the core works, and an answer after it is gone moves nobody", async () => {
+  let answer = () => {};
+  answers = new Promise((done) => (answer = done));
+  const { unmount } = render(<DeleteDialog instance={{ ...survival, worlds: 0 }} {...events} />);
+  const dialog = screen.getByRole("dialog");
+  const button = (name: string) => screen.getByRole("button", { name });
+  expect(screen.getByRole("status").textContent).toBe("");
+
+  await press("Delete");
+  expect(screen.getByRole("status").textContent).toBe("It is on its way to the recycle bin. This can take a moment.");
+  expect(button("Cancel").getAttribute("aria-disabled")).toBe("true");
+  expect(button("Delete").getAttribute("aria-disabled")).toBe("true");
+  await press("Cancel");
+  dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+  // A second Escape would close it without asking.
+  expect(fireEvent.keyDown(dialog, { key: "Escape" })).toBe(false);
+  expect(heard).toEqual([]);
+
+  unmount();
+  await act(async () => {
+    answer();
+    await new Promise((done) => setTimeout(done));
+  });
+  expect(heard).toEqual([]);
 });
 
 test("Cancel and Escape close the question and do nothing", async () => {

@@ -36,7 +36,7 @@
   border-color: var(--attention-line);
 }
 
-.instance-unusable > p,
+.instance-unusable p,
 .instance .instance-needs-you {
   color: var(--attention);
 }

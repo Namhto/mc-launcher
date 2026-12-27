@@ -28,6 +28,12 @@
 
 .dialog h2 {
   font-size: var(--size-section);
+  font-weight: var(--weight-strong);
+}
+
+/* It takes no room, and a screen reader still knows it, so that it hears what begins. */
+.dialog [role="status"]:empty {
+  position: absolute;
 }
 
 .dialog-field {

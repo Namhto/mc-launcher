@@ -162,14 +162,16 @@
   "duplicate.name-of-copy": "{name} copy",
   "duplicate.worlds": { "one": "Copy its {count} world too", "other": "Copy its {count} worlds too" },
   "duplicate.do": "Duplicate",
+  "duplicate.busy": "The copy is being prepared.",
   "delete.menu": "Delete",
   "delete.title": "Delete {name}?",
   "delete.line": "The instance goes to the recycle bin with everything in it. You can get it back from there.",
   "delete.type-name": {
-    "one": "There is {count} world in it. To delete it too, type the name of the instance.",
-    "other": "There are {count} worlds in it. To delete them too, type the name of the instance."
+    "one": "There is {count} world in it. To delete the instance with it, type its name.",
+    "other": "There are {count} worlds in it. To delete the instance with them, type its name."
   },
   "delete.do": "Delete",
+  "delete.busy": "It is on its way to the recycle bin. This can take a moment.",
 
   "more-menu.title": "More",
   "more-menu.of": "More for {name}",

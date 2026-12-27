@@ -1,6 +1,6 @@
 import { type ReactNode, type SubmitEvent, useId, useLayoutEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { say } from "../text/say";
-import "./button.css";
 import { Button } from "./Button";
 import "./dialog.css";
 import { Problem } from "./Problem";
@@ -13,13 +13,17 @@ interface Props {
   danger?: boolean;
   /** Why it could not be done. */
   problem: string;
+  /** What is being done, from the press of the button until the answer. The question cannot be left then,
+      because Cancel would not stop it. */
+  busy?: string;
   onAction: () => void;
   onClose: () => void;
   children: ReactNode;
 }
 
-/** A question before something is done, over the whole window. Escape and Cancel close it. */
-export function Dialog({ title, action, danger = false, problem, onAction, onClose, children }: Props) {
+/** A question before something is done, over the whole window. Escape and Cancel close it. It looks the same
+    wherever it was asked, so it stands outside of the part that asks. */
+export function Dialog({ title, action, danger = false, problem, busy = "", onAction, onClose, children }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
 
@@ -30,38 +34,44 @@ export function Dialog({ title, action, danger = false, problem, onAction, onClo
     return () => shown.close();
   }, []);
 
-  return (
+  const leave = () => {
+    if (!busy) onClose();
+  };
+
+  return createPortal(
     <dialog
       ref={dialog}
       className="dialog"
       aria-labelledby={id}
       onCancel={(event) => {
         event.preventDefault();
-        onClose();
+        leave();
+      }}
+      onKeyDown={(event) => {
+        // At a second Escape a browser closes it without asking.
+        if (busy && event.key === "Escape") event.preventDefault();
       }}
     >
       <form
         onSubmit={(event: SubmitEvent) => {
           event.preventDefault();
-          onAction();
+          if (!busy) onAction();
         }}
       >
         <h2 id={id}>{title}</h2>
         {children}
         <Problem>{problem}</Problem>
+        <p role="status">{busy}</p>
         <div className="dialog-actions">
-          <Button onClick={onClose}>{say("dialog.cancel")}</Button>
-          {danger ? (
-            <button type="submit" className="button button-danger">
-              {action}
-            </button>
-          ) : (
-            <Button primary type="submit">
-              {action}
-            </Button>
-          )}
+          <Button aria-disabled={busy !== ""} onClick={leave}>
+            {say("dialog.cancel")}
+          </Button>
+          <Button primary={!danger} danger={danger} type="submit" aria-disabled={busy !== ""}>
+            {action}
+          </Button>
         </div>
       </form>
-    </dialog>
+    </dialog>,
+    document.body,
   );
 }

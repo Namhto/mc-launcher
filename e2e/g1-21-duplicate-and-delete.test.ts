@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
@@ -61,6 +61,12 @@ test.skipIf(!inject("testBuild"))("G1-21 A copy to try something on, and the way
   await question.getByText("This is not the name of the instance.").waitFor();
   expect(await readdir(folder)).toContain("survival");
   await question.getByRole("textbox").fill("Survival");
+  // While another program has the world open, nothing of it goes.
+  const inUse = await open(world("survival"));
+  await question.getByRole("button", { name: "Delete" }).click();
+  await question.getByText("so nothing was deleted.").waitFor();
+  await inUse.close();
+  expect(await readFile(world("survival"), "utf8")).toBe("a world");
   await question.getByRole("button", { name: "Delete" }).click();
   await expect.poll(cards).toEqual(["Survival copy"]);
 
@@ -77,6 +83,8 @@ test.skipIf(!inject("testBuild"))("G1-21 A copy to try something on, and the way
   await question.getByRole("textbox").fill("survival-copy");
   await question.getByRole("button", { name: "Delete" }).click();
   await main.getByText("You have no instance yet.").waitFor();
+  const title = main.getByRole("heading", { level: 1 });
+  await expect.poll(() => title.evaluate((heading) => heading === document.activeElement)).toBe(true);
   expect(await readdir(folder)).toEqual([]);
   await rm(recycleBin, { recursive: true });
   await app.finish();

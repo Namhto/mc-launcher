@@ -74,6 +74,7 @@
   "duplicate.copying": "Copying the files",
   "duplicate.done": "Copied",
   "duplicate.without-links": "Copied without the links to other folders",
+  "delete.being-copied": "This instance is being copied. Delete it when the copy is ready, or cancel the copy first.",
   "delete.other-name": "This is not the name of the instance. Type it as it stands above.",
   "delete.not-done": "MC Launcher could not put the folder into the recycle bin, so nothing was deleted. Close the game and every other program that uses its files, and check that the recycle bin has room for it. Then try again.",
   "verify.title": "{name}: checking the game files",

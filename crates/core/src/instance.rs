@@ -24,7 +24,7 @@ use crate::store::{self, Document, patiently};
 use crate::text::{fill, say};
 
 pub use copy::InstanceCopy;
-pub(crate) use copy::{duplicate, tidy_up};
+pub(crate) use copy::{Copying, duplicate, tidy_up};
 
 /// Puts a folder into the recycle bin of the system.
 pub type Recycler = Box<dyn Fn(&Path) -> io::Result<()> + Send + Sync>;

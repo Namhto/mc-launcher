@@ -80,6 +80,7 @@ The mockups are drawn in a dark theme. The accent is violet. The user asked to d
 | Attention (copper): text and icon | `#E39A62` |
 | Attention: border and background | `#8A6444`, `#2E2A27` |
 | Danger text (Delete, Remove) | `#F2A29C` |
+| Over the window, below a question | `#000000`, two thirds of it |
 
 Text and its background keep a contrast of at least 4.5 to 1. A light theme is planned (Settings has a theme choice) and has no mockups yet; the planning documents used `#5B3FC4` as the violet on a light background.
 
@@ -104,7 +105,7 @@ Build each of these once and use it everywhere.
 - **Top of a screen** (`src/shell/ScreenHead.tsx`). The title, which takes the keyboard when the screen opens, one line about the screen, and on the other side what the player can do on the screen as a whole, such as New instance.
 - **Search and filter of a list** (`InstancesScreen.tsx`). The search is a field with its name inside, in the top of the screen. The filter is a row of buttons with the number of each, of which one is pressed (`aria-pressed`). A list whose filter has two or three values with a number each has this row; one with more values, or in a narrow place, has a Choice. While the list is not known, there is no number, no search and no filter. When nothing fits, the screen says so and has one button that shows everything again.
 - **The picture of an instance** (`src/instances/Block.tsx`). The block of the mockup `Main` in one of its seven colours, which goes with the name of the folder. Nobody chooses it, and it means nothing.
-- **Question** (`src/parts/Dialog.tsx`). Asks before something is done that takes a decision, over the whole window: the question as its title, a line that says what will happen, Cancel, and the button that does it, with the word of the menu entry that led here. What takes something away is outlined in the colour of danger. Escape is Cancel, Enter in a field presses the button, and a refusal stays inside.
+- **Question** (`src/parts/Dialog.tsx`). Asks before something is done that takes a decision, over the whole window: the question as its title, a line that says what will happen, Cancel, and the button that does it, with the word of the menu entry that led here. What takes something away is outlined in the colour of danger. Escape is Cancel, Enter in a field presses the button, and a refusal stays inside. While the core answers, the question says what is being done and cannot be left, because Cancel would not stop it any more.
 - **Tabs** (`.tabs` in `src/instances/instanceScreen.css`). The parts of an instance: links in a row, the open one in bold with a violet line below it.
 - **An option that does something** (`.option`, the same file). A line of More options with its name and one line about it, pressed as a whole, such as Check game files. What came of it stands below.
 - **Way back** (`.screen-back` in `src/shell/shell.css`). A screen that opens from another one has "Instances / New instance" above its title, with a link to where it came from. The link can be pressed over 44px, and takes only the height of its line.

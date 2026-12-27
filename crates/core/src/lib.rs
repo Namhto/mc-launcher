@@ -41,7 +41,8 @@ use event::{Event, LogLevel, LogLine};
 use filter::Filter;
 use install::Installer;
 use instance::{
-    Instance, InstanceChange, InstanceCopy, Instances, NewInstance, Recycler, UnusableInstance,
+    Copying, Instance, InstanceChange, InstanceCopy, Instances, NewInstance, Recycler,
+    UnusableInstance,
 };
 use log::LogFile;
 use meta::description::kept::{self, Sources};
@@ -218,6 +219,7 @@ pub struct Core {
     /// What the log says of the instances that the last look could not use.
     unusable: Mutex<HashSet<String>>,
     recycle: Recycler,
+    copying: Copying,
     settings: SettingsFile,
     net_settings: net::Settings,
     net: OnceLock<Result<Net>>,
@@ -280,6 +282,7 @@ impl Core {
             out,
             unusable: Mutex::default(),
             recycle,
+            copying: Copying::default(),
             reports: Mutex::new(Throttle::new(REPORTS_PER_MINUTE, Duration::from_secs(60))),
             net_settings,
             net: OnceLock::new(),
@@ -355,11 +358,14 @@ impl Core {
         instance::one(self.data.root(), id)?;
         let (root, id) = (self.data.root().to_owned(), id.to_owned());
         let title = fill("duplicate.title", &[("name", &name)]);
+        let copying = self.copying.clone();
         self.tasks.start(title, move |step| {
             let (root, id, wanted) = (root.clone(), id.clone(), wanted.clone());
+            let held = copying.hold(&id);
             async move {
                 step.stage(say("duplicate.copying"));
                 store::on_the_disk(&root, move |root| {
+                    let _held = held;
                     let percent = |percent| step.percent(percent);
                     instance::duplicate(root, &id, &wanted, percent, step.stop())
                 })
@@ -371,6 +377,14 @@ impl Core {
     /// Puts an instance into the recycle bin of the system and ends what still runs for it. `typed` is the
     /// name of the instance as the player typed it, which has to be right when there are worlds in it.
     pub fn delete_instance(&self, id: &str, typed: &str) -> Result<()> {
+        if self.copying.has(id) {
+            let detail = format!("{id:?} is being copied");
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                say("delete.being-copied"),
+                detail,
+            ));
+        }
         instance::delete(self.data.root(), id, typed, &self.recycle)?;
         self.tasks.end_for(id);
         self.log(
@@ -1090,6 +1104,97 @@ mod tests {
         assert_eq!(error.code, ErrorCode::InvalidInput);
         assert!(server.requests().is_empty());
         assert!(!file.target.exists());
+    }
+
+    /// A data folder with the instance `survival`, whose folder has two files of the game.
+    fn with_survival() -> tempfile::TempDir {
+        let folder = tempfile::tempdir().unwrap();
+        let survival = folder.path().join("instances/survival");
+        std::fs::create_dir_all(&survival).unwrap();
+        let content = r#"{ "schema": 1, "name": "Survival", "game": { "version": "26.4.1", "type": "release" } }"#;
+        std::fs::write(survival.join("instance.json"), content).unwrap();
+        std::fs::write(survival.join("options.txt"), "fov:1").unwrap();
+        std::fs::write(survival.join("servers.dat"), "").unwrap();
+        folder
+    }
+
+    fn wait_until(what: &str, holds: impl Fn() -> bool) {
+        let began = Instant::now();
+        while !holds() {
+            assert!(began.elapsed().as_secs() < 10, "{what}");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn a_start_removes_what_a_copy_left_that_was_ended() {
+        let folder = tempfile::tempdir().unwrap();
+        let half = folder.path().join("cache/copies/half/.minecraft");
+        std::fs::create_dir_all(&half).unwrap();
+
+        let _core = Core::new(DataFolder::open(folder.path()).unwrap(), |_| {});
+
+        wait_until("the half copy is still there", || !half.exists());
+    }
+
+    /// Keeps a file from being copied, and so the copy from its end. Only Windows can do that.
+    #[cfg(windows)]
+    fn kept_from_others(file: &Path) -> std::fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let mut alone = std::fs::OpenOptions::new();
+        alone.read(true).share_mode(0).open(file).unwrap()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_copy_that_is_cancelled_becomes_no_instance() {
+        let folder = with_survival();
+        let core = Core::new(DataFolder::open(folder.path()).unwrap(), |_| {});
+        let in_use = kept_from_others(&folder.path().join("instances/survival/options.txt"));
+        let wanted = InstanceCopy {
+            name: "Test".to_owned(),
+            worlds: true,
+        };
+
+        let id = core.duplicate_instance("survival", wanted).unwrap();
+        wait_until("no copy began", || core.copying.has("survival"));
+        core.tasks().cancel(id);
+        drop(in_use);
+
+        wait_until("the copy did not end", || !core.copying.has("survival"));
+        assert!(!folder.path().join("instances/test").exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_instance_is_not_deleted_while_it_is_copied() {
+        let folder = with_survival();
+        let survival = folder.path().join("instances/survival");
+        let outside = Outside {
+            recycle: Box::new(|folder| std::fs::remove_dir_all(folder)),
+            ..Outside::default()
+        };
+        let data = DataFolder::open(folder.path()).unwrap();
+        let core = Core::with_outside(data, outside, |_| {});
+        let in_use = kept_from_others(&survival.join("options.txt"));
+        let wanted = InstanceCopy {
+            name: "Test".to_owned(),
+            worlds: true,
+        };
+
+        core.duplicate_instance("survival", wanted).unwrap();
+        wait_until("no copy began", || core.copying.has("survival"));
+        let refused = core.delete_instance("survival", "").unwrap_err();
+        drop(in_use);
+
+        assert_eq!(
+            refused.message,
+            "This instance is being copied. Delete it when the copy is ready, or cancel the copy first."
+        );
+        wait_until("the copy did not end", || !core.copying.has("survival"));
+        core.delete_instance("survival", "").unwrap();
+        assert!(!survival.exists());
     }
 
     #[test]

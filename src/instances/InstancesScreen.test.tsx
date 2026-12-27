@@ -167,6 +167,7 @@ test("a folder that cannot be used can be deleted, and is gone from the screen t
   });
 
   expect(names()).toEqual([]);
+  expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
 });
 
 test("when the folders cannot be read the screen says why and keeps what it had", async () => {
