@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use zip::ZipArchive;
 
-use super::{expected, fits, library_of};
+use super::{damaged, expected, fits, library_of};
 use crate::error::{Error, ErrorCode, Result};
 use crate::meta::description::{cut, is_path};
 use crate::meta::{Native, Resolved, unreadable};
@@ -22,8 +22,8 @@ const FOLDER: &str = "cache/natives";
 /// What an archive says about itself. No game looks for it, and not every description leaves it out.
 const ABOUT_THE_ARCHIVE: &str = "META-INF/";
 
-/// The most bytes that the native code of one version may unpack to. The most that Mojang has
-/// is that of 1.7.10, with about 27 MB.
+/// The most bytes that the native code of one version may unpack to. The most among the versions tried
+/// is about 25 MB, in 1.8.9 and 1.7.10.
 const LARGEST: u64 = 256 * 1024 * 1024;
 
 /// Makes a new folder for one launch and unpacks the native code of the version into it. The archives
@@ -51,14 +51,11 @@ pub(crate) fn unpack(resolved: &Resolved, root: &Path) -> Result<PathBuf> {
 fn one(id: &str, native: &Native, root: &Path, folder: &Path, room: &mut u64) -> Result<()> {
     let archive = library_of(root, &native.path);
     let faulty = |fault: String| unreadable(id, format!("{}: {fault}", native.path));
-    let damaged = |why: String| {
-        let detail = format!("{}: {why}", archive.display());
-        Error::new(ErrorCode::DamagedFile, say("install.damaged"), detail)
-    };
     if !fits(&expected(id, &native.file)?, &archive)? {
-        return Err(damaged("it is not the file of the description".to_owned()));
+        return Err(damaged(&archive, "it is not the file of the description"));
     }
-    let file = patiently(|| File::open(&archive)).map_err(|error| damaged(error.to_string()))?;
+    let file = patiently(|| File::open(&archive))
+        .map_err(|error| damaged(&archive, &error.to_string()))?;
     let mut entries = ZipArchive::new(file).map_err(|error| faulty(error.to_string()))?;
     for at in 0..entries.len() {
         let mut entry = entries

@@ -24,7 +24,7 @@ pub mod task;
 pub mod text;
 mod throttle;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -419,6 +419,17 @@ impl Core {
         let resolved = resolved.clone();
         store::on_the_disk(self.data.root(), move |root| {
             install::unpack(&resolved, root)
+        })
+        .await
+    }
+
+    /// Puts the assets of an installed version where it looks for them, and says which folder that is: the
+    /// one that `${game_assets}` in the options of an old version stands for. `game_folder` is the folder
+    /// that the game runs in. It runs inside a tokio runtime.
+    pub async fn lay_out_assets(&self, resolved: &Resolved, game_folder: &Path) -> Result<PathBuf> {
+        let (resolved, game_folder) = (resolved.clone(), game_folder.to_owned());
+        store::on_the_disk(self.data.root(), move |root| {
+            install::lay_out(&resolved, root, &game_folder)
         })
         .await
     }

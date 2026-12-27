@@ -14,3 +14,8 @@ mc-launcher-test-server = { path = "crates/test-server" }
 [profile.release]
 # Keeps the home folder of whoever builds, and so their user name, out of the executable.
 trim-paths = "all"
+
+# Reading game files again is mostly making their hashes, which takes ten times as long without this.
+[profile.dev.package]
+sha1.opt-level = 3
+sha2.opt-level = 3

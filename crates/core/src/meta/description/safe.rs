@@ -35,6 +35,11 @@ pub(crate) fn is_path(text: &str) -> bool {
     text.split('/').all(is_part)
 }
 
+/// The same for names that may have spaces in them, as those of a few assets do.
+pub(crate) fn is_path_with_spaces(text: &str) -> bool {
+    text.split('/').all(is_name)
+}
+
 fn is_device(name: &str) -> bool {
     let before_the_dot = name.split('.').next().unwrap_or(name).trim_end();
     let upper = before_the_dot.to_ascii_uppercase();
@@ -47,7 +52,7 @@ fn is_device(name: &str) -> bool {
 }
 
 /// A SHA-1 as 40 hexadecimal digits, in small letters.
-pub(super) fn sha1(text: &str) -> Option<String> {
+pub(crate) fn sha1(text: &str) -> Option<String> {
     let fits = text.len() == 40 && text.bytes().all(|digit| digit.is_ascii_hexdigit());
     fits.then(|| text.to_ascii_lowercase())
 }

@@ -17,7 +17,7 @@ Taken on 24 Dec 2026 from the original plan page, which no longer exists. Each f
 2. **Plan.** List the client jar, libraries, assets, log configuration and Java runtime. Skip every file already present with the right hash.
 3. **Download and verify.** Fetch in parallel. A file enters the shared store only after its hash matches.
 4. **Check.** Session fresh, mods folder matches the lockfile, dependencies present, instance not already running.
-5. **Compose.** Build the class path and the Java and game options, with `--gameDir` set to the instance's `.minecraft` folder.
+5. **Compose.** Build the class path and the Java and game options, with `--gameDir` set to the instance's `.minecraft` folder. A version from before 1.7.4 gets its assets laid out under their names first (`Core::lay_out_assets`).
 6. **Run and watch.** Start Java, stream the log to the Logs screen with the token removed, record the exit code and point to the crash report when there is one.
 
 ## Apply a preset to a game version
