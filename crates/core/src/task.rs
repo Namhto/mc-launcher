@@ -18,7 +18,7 @@ use tokio::time::MissedTickBehavior;
 use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
-use crate::net::{self, CancellationToken, Transfer};
+use crate::net::{CancellationToken, Transfer};
 use crate::text::{Text, say};
 
 /// How often a running task is looked at for new numbers. The UI gets an event only when they
@@ -150,7 +150,7 @@ impl Step {
     ) -> Result<T> {
         tokio::select! {
             biased;
-            () = self.stop.cancelled() => Err(net::cancelled()),
+            () = self.stop.cancelled() => Err(Error::cancelled()),
             done = work => done,
         }
     }

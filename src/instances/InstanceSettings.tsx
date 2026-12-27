@@ -2,6 +2,7 @@ import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { commands, type GameWindow, type Instance, type InstanceChange, type Task } from "../core/bindings";
 import { Choice } from "../parts/Choice";
 import { MoreOptions } from "../parts/MoreOptions";
+import "../parts/sections.css";
 import { useSettings } from "../settings/useSettings";
 import { goingFor, inShort, openTray } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";

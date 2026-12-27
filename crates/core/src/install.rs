@@ -23,7 +23,7 @@ use crate::event::LogLevel;
 use crate::meta::description::is_name;
 use crate::meta::description::kept::{self, Sources};
 use crate::meta::{self, Computer, Remote, Resolved, Services, unreadable};
-use crate::net::{self, CancellationToken, Download, Expected, Net, Transfer, not_reached};
+use crate::net::{CancellationToken, Download, Expected, Net, Transfer, not_reached};
 use crate::store::{self, Document, on_the_disk, patiently};
 use crate::task::Step;
 use crate::text::{Text, say};
@@ -404,7 +404,7 @@ fn missing(files: Vec<Download>, stop: &CancellationToken) -> Result<Vec<Downloa
         let mut missing = Vec::new();
         while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
             let looked = if stop.is_cancelled() {
-                Err(net::cancelled())
+                Err(Error::cancelled())
             } else {
                 fits(&file.expected, &file.target)
             };

@@ -4,8 +4,6 @@
 //! answer. `src/core/bindings.ts` is generated from this file and the core's types; after a change
 //! run `npm run bindings` and look at the difference.
 
-use std::time::Duration;
-
 use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
@@ -222,27 +220,15 @@ fn clear_finished_tasks(core: State<'_, Core>) {
 /// Closes the window of the launcher, whatever still runs, and with it the launcher.
 struct Closer(Box<dyn Fn() + Send + Sync>);
 
-/// How long the tasks have to tidy up before the launcher closes. Most need far less than a second.
-const LAST_PATIENCE: Duration = Duration::from_secs(10);
-
-/// Cancels what still runs, waits until nothing half done is left of it, and closes the launcher.
+/// Ends what still runs and closes the launcher.
 #[tauri::command(async)]
 fn close_launcher(core: State<'_, Core>, closer: State<'_, Closer>) {
     end_and_close(&core, &closer);
 }
 
 fn end_and_close(core: &Core, closer: &Closer) {
-    core.tasks().end_all(LAST_PATIENCE);
+    core.end();
     (closer.0)();
-}
-
-/// Has the UI ask the player when a task still runs, and says whether it did.
-fn asks_first(core: &Core) -> bool {
-    let is_going = core.tasks().are_going();
-    if is_going {
-        core.send(Event::CloseAsked);
-    }
-    is_going
 }
 
 /// While a task runs, the launcher does not close at once: the UI asks the player first.
@@ -253,7 +239,7 @@ fn ask_before_closing<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     let Some(core) = window.try_state::<Core>() else {
         return;
     };
-    if asks_first(&core) {
+    if core.asks_before_the_end() {
         api.prevent_close();
         // It can be closed from the taskbar, and nobody sees a question in a window that is down there.
         let _ = window.unminimize();
@@ -772,7 +758,7 @@ mod tests {
     fn closing_the_launcher_asks_first_and_ends_what_still_runs() {
         let (window, events, _folder) = window();
         let core = window.state::<Core>();
-        assert!(!asks_first(&core), "nothing runs");
+        assert!(!core.asks_before_the_end(), "nothing runs");
         assert_eq!(events.try_iter().count(), 0);
         let waits = |step: mc_launcher_core::task::Step| async move {
             step.stop().cancelled().await;
@@ -785,7 +771,7 @@ mod tests {
         core.tasks()
             .start(Text::unlisted("Backup of Oakridge"), waits)
             .expect("the task starts");
-        assert!(asks_first(&core));
+        assert!(core.asks_before_the_end());
         assert!(
             events
                 .try_iter()
@@ -800,7 +786,7 @@ mod tests {
         assert_eq!(core.tasks().list()[0].state, TaskState::Cancelled);
         assert_eq!(closes.try_iter().count(), 1);
 
-        assert!(!asks_first(&core), "it is over");
+        assert!(!core.asks_before_the_end(), "it is over");
         assert_eq!(call(&window, "close_launcher", json!({})), Ok(Value::Null));
     }
 

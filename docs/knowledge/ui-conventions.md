@@ -96,7 +96,7 @@ Text and its background keep a contrast of at least 4.5 to 1. A light theme is p
 
 ## Shared parts
 
-Build each of these once and use it everywhere.
+Build each of these once and use it everywhere. A part that only one screen has so far may stand in the files of that screen, as named here. The story that brings its second user moves it to `src/parts/` and does not copy it.
 
 - **Sidebar.** The app name, then Instances, Presets, Modpacks, Servers, Screenshots and Settings. Below them: what is running now, the task tray button ("2 tasks running", and "1 failed" beside it in copper), and the signed-in account. The sign-in screen has the whole window and no sidebar. The mark beside the app name is the play mark of the app icon, as in the pictures of the README, and not the block of the mockups. While nobody is signed in, the account item says "Account" and "Not signed in" with a plain silhouette, "Sign in again" when the renewal of the session ended the sign-in of a player who did not sign out (Microsoft wants to see them, or the account no longer owns the game), until the launcher is closed, and "Signing in" while a sign-in is going on. After that it says the player's name and "Microsoft account", with the face of the player's skin (`src/shell/Face.tsx`), or the silhouette when the launcher could not get the skin. The player ID is not shown there. The current item has its own background; the account item also gets a border in the accent colour. When the last task is taken away while the keyboard is in the task tray, the keyboard goes to the current item.
 - **Primary button.** For the main action only: accent background, dark text, 44px high. Other actions are outlined buttons or sit in a More menu. Both are `src/parts/Button.tsx`.

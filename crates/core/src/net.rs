@@ -294,7 +294,7 @@ impl From<Stopped> for Error {
     fn from(stopped: Stopped) -> Self {
         match stopped {
             Stopped::Failed(error) => error,
-            Stopped::Cancelled | Stopped::Halted => cancelled(),
+            Stopped::Cancelled | Stopped::Halted => Error::cancelled(),
         }
     }
 }
@@ -302,15 +302,6 @@ impl From<Stopped> for Error {
 /// Whether an error says that a service gave no answer, as without a network.
 pub(crate) fn not_reached(error: &Error) -> bool {
     matches!(error.code, ErrorCode::Network | ErrorCode::Unavailable)
-}
-
-/// How work ends that was asked to stop.
-pub(crate) fn cancelled() -> Error {
-    Error::new(
-        ErrorCode::Cancelled,
-        say("download.cancelled"),
-        "cancelled by whoever asked for it",
-    )
 }
 
 #[cfg(test)]
