@@ -41,6 +41,8 @@ pub(crate) struct Launcher {
     pub settings: Arc<SettingsFile>,
     pub launches: Arc<Launches>,
     pub games: Arc<Games>,
+    /// Starts the demo of the game, which needs no account. Only a test build can ask for it.
+    pub is_demo: bool,
 }
 
 impl Launcher {
@@ -180,8 +182,8 @@ impl Launcher {
     /// The version of an instance with everything that this computer and the window of its game ask for.
     async fn resolved(&self, id: &str) -> Result<Resolved> {
         let described = self.installer.describe(&self.version_of(id).await?).await?;
-        let features = features(self.window_of(id).await?);
-        described.description.resolve(&Computer::this(), features)
+        let features = features(self.window_of(id).await?, self.is_demo);
+        described.description.resolve(&Computer::this(), &features)
     }
 
     /// The command that starts the game of an instance for a player. The game has to be installed. What a

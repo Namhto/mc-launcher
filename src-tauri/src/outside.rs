@@ -19,6 +19,10 @@ pub const BROWSER_VARIABLE: &str = "MC_LAUNCHER_TEST_BROWSER";
 #[cfg(debug_assertions)]
 pub const CREDENTIALS_VARIABLE: &str = "MC_LAUNCHER_TEST_CREDENTIALS";
 
+/// Any value starts the demo of the game, which needs no account.
+#[cfg(debug_assertions)]
+pub const DEMO_VARIABLE: &str = "MC_LAUNCHER_TEST_DEMO";
+
 /// Names the folder that gets what a test deletes, in place of the recycle bin of whoever runs it.
 #[cfg(debug_assertions)]
 pub const RECYCLE_BIN_VARIABLE: &str = "MC_LAUNCHER_TEST_RECYCLE_BIN";
@@ -64,6 +68,7 @@ fn with_stand_ins(mut outside: Outside, given: impl Fn(&str) -> Option<String>) 
             Box::new(move |folder| add(&of_folders, &folder.display().to_string()));
         outside.browser = Box::new(move |address| add(&file, address));
     }
+    outside.demo = given(DEMO_VARIABLE).is_some();
     if let Some(name) = given(CREDENTIALS_VARIABLE) {
         outside.credentials = credentials::of_the_system(&name);
     }
@@ -97,6 +102,7 @@ mod tests {
         let outside = with_stand_ins(Outside::default(), |_| None);
 
         assert!(!outside.net.http_to_this_computer);
+        assert!(!outside.demo);
         assert!(
             outside
                 .sign_in
@@ -112,6 +118,7 @@ mod tests {
         let outside = with_stand_ins(Outside::default(), |name| match name {
             SERVICES_VARIABLE => Some("http://127.0.0.1:5000".into()),
             BROWSER_VARIABLE => Some(file.display().to_string()),
+            DEMO_VARIABLE => Some("1".into()),
             RECYCLE_BIN_VARIABLE => Some(folder.path().join("bin").display().to_string()),
             _ => None,
         });
@@ -125,6 +132,7 @@ mod tests {
         (outside.browser)("http://127.0.0.1:5000/b").unwrap();
 
         (outside.show_folder)(folder.path()).unwrap();
+        assert!(outside.demo);
 
         assert_eq!(outside.meta.versions, "http://127.0.0.1:5000/versions");
         assert_eq!(outside.meta.java, "http://127.0.0.1:5000/java");

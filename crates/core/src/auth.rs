@@ -19,7 +19,7 @@ mod renewal;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
-#[cfg(test)]
+#[cfg(debug_assertions)]
 use std::time::SystemTime;
 
 use base64::Engine;
@@ -257,8 +257,17 @@ struct Now {
     session: Option<Session>,
 }
 
-#[cfg(test)]
+#[cfg(debug_assertions)]
 impl Auth {
+    /// Makes up a player for the demo of the game, which asks for no account. Nothing of it is kept.
+    pub(crate) fn plays_a_demo(&self) {
+        const NOBODY: &str = "00000000000000000000000000000000";
+        const A_YEAR: Duration = Duration::from_secs(365 * 24 * 60 * 60);
+
+        // With a session that is good for long enough nobody asks Microsoft for another one.
+        self.takes_in(NOBODY, "Player", "no-token-in-a-demo", A_YEAR);
+    }
+
     /// Signs a player in without asking anybody, with a session that is good for so long.
     pub(crate) fn takes_in(&self, id: &str, name: &str, token: &str, good_for: Duration) {
         let session = Session {
@@ -276,7 +285,7 @@ impl Auth {
             not_kept: None,
             not_renewed: None,
         };
-        let mut now = self.now.lock().unwrap();
+        let mut now = lock(&self.now);
         now.state = session.state();
         now.session = Some(session);
     }

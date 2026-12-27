@@ -179,7 +179,7 @@ In tests a program of the test server stands in for Java (`crates/test-server/sr
 
 `crates/core/src/launch/game_log.rs` keeps what the games write (story E6-4).
 
-- **Where it comes from.** The launcher reads both outputs of the game. When the launcher closes, nobody reads them any more, and Java lets a game go on that writes to nobody. For a game that this launcher did not start, running or not, the log is `logs/latest.log` in the folder of the game, which is looked at once a second while the game runs.
+- **Where it comes from.** The launcher reads both outputs of the game. When the launcher closes, nobody reads them any more, and the game goes on all the same (26.4.1 and 1.8.9, tried by G1-3). For a game that this launcher did not start, running or not, the log is `logs/latest.log` in the folder of the game, which is looked at once a second while the game runs.
 - **What it looks like.** Mojang's configuration has the game write its log as events of log4j in XML. What Java itself says and the versions before 1.7 write plain lines, whose level is read where they have one. A line without one has the level of the line before when it goes on with it, and else it is a warning when it came from the error output.
 - **The token.** Each line goes through a filter that knows the token of the player, because old versions write it into their log, and then through the filter of all texts. That happens before a line is kept, so neither the screen nor Copy can have it.
 - **How much is kept.** 20,000 lines or 16 MB for each instance, in memory, until the launcher ends or the next game of the instance begins. The lines are numbered and the numbers go on from game to game.

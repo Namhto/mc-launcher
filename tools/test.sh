@@ -52,6 +52,14 @@ outcome "no test ran at all" "failed" 0 "running 0 tests
 
 test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s"
 outcome "nothing was printed" "failed" 0 ""
+started=" Test Files  2 passed (2)
+      Tests  2 passed (2)
+   Start at  08:17:05"
+outcome "scenarios with a window that ran and passed" "passed" 0 "$started"
+outcome "one of them did not run" "not run" 0 "NOT RUN: G1-3: no answer
+$started"
+outcome "one of them failed" "failed" 1 "${started/Tests  2 passed/Tests  1 failed | 1 passed}"
+outcome "all of them were skipped" "failed" 0 "      Tests  2 skipped (2)"
 
 # ---------------------------------------------------------------- when packages are installed again
 mkdir -p "$tmp/p/node_modules"; cd "$tmp/p" || exit 1

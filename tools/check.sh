@@ -105,6 +105,14 @@ if [ $LIVE -eq 1 ]; then
       *) bad "the live scenarios";;
     esac
   fi
+  # Those that start the game itself, in the app. Colours would be in the way of reading what came of it.
+  out=$( NO_COLOR=1 npm run --silent e2e:live 2>&1 ); rc=$?
+  printf '%s\n' "$out" | grep -E 'NOT RUN: |^G[0-9]+-[0-9]+: |^ +(Test Files|Tests) |FAIL|Error' | tail -40
+  case "$(printf '%s\n' "$out" | live_outcome $rc)" in
+    passed) echo "the live scenarios with a window passed";;
+    "not run") not_run=1;;
+    *) bad "npm run e2e:live";;
+  esac
 fi
 
 echo

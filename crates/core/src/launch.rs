@@ -137,11 +137,14 @@ impl fmt::Display for Command {
 }
 
 /// What a launch asks of the description, for a window like this one.
-pub(crate) fn features(window: GameWindow) -> &'static [Feature] {
-    match window {
-        GameWindow::Size { .. } => &[Feature::CustomResolution],
-        GameWindow::FullScreen => &[],
-    }
+pub(crate) fn features(window: GameWindow, is_demo: bool) -> Vec<Feature> {
+    let size = match window {
+        GameWindow::Size { .. } => Some(Feature::CustomResolution),
+        GameWindow::FullScreen => None,
+    };
+    size.into_iter()
+        .chain(is_demo.then_some(Feature::DemoUser))
+        .collect()
 }
 
 /// The command for a version that was resolved with the `features` of the window. `java_options` come
@@ -370,7 +373,9 @@ mod command_tests {
             arch: Arch::X64,
             os_version: "10.0.26300".to_owned(),
         };
-        description.resolve(&computer, features(window)).unwrap()
+        description
+            .resolve(&computer, &features(window, false))
+            .unwrap()
     }
 
     fn shown(command: &Command) -> Vec<&str> {

@@ -5,8 +5,8 @@ export default defineConfig({
   test: {
     root: import.meta.dirname,
     include: ["**/*.test.ts"],
-    // Unit tests of the harness need no app. They run with `npm test`.
-    exclude: [...configDefaults.exclude, "**/*.unit.test.ts"],
+    // Unit tests of the harness need no app and run with `npm test`. Those in `live` have live.config.ts.
+    exclude: [...configDefaults.exclude, "**/*.unit.test.ts", "live/**"],
     globalSetup: ["./global-setup.ts"],
     setupFiles: ["./after-each.ts"],
     // One app at a time, so that a slow start is the app's own doing.

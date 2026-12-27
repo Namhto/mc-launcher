@@ -15,12 +15,12 @@ reviewer_file_ok() {
 # What a run of the live scenarios came to: "passed", "not run" or "failed". They ask the real services, and a scenario
 # that could not reach its service prints a line with "NOT RUN: " and ends without a failure. Such a run has not passed
 # (docs/process/e2e-gold-set.md). A run in which no test ran has not passed either. $1 is the exit code of the run, and
-# what it printed comes on the input.
+# what it printed comes on the input: that of cargo, or of Vitest for the scenarios with a window.
 live_outcome() {
   local out; out=$(cat)
   if [ "$1" -ne 0 ]; then echo "failed"
   elif printf '%s\n' "$out" | grep -q 'NOT RUN: '; then echo "not run"
-  elif printf '%s\n' "$out" | grep -q -E '^test result: ok\. [1-9][0-9]* passed; 0 failed'; then echo "passed"
+  elif printf '%s\n' "$out" | grep -q -E '^test result: ok\. [1-9][0-9]* passed; 0 failed|^ +Tests +[1-9][0-9]* passed'; then echo "passed"
   else echo "failed"; fi
 }
 
