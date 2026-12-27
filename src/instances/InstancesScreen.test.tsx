@@ -171,6 +171,20 @@ test("a folder that cannot be used can be deleted, and is gone from the screen t
   expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
 });
 
+test("the question goes when the folder is deleted, also when the others cannot be read then", async () => {
+  const problem = { code: "damagedFile" as const, message: "The file instance.json is damaged." };
+  await open({ all: [], unusable: [{ id: "old-worlds", worlds: 0, problem }] }, new Error("MC Launcher cannot read the folder."));
+
+  fireEvent.click(screen.getByRole("button", { name: "Delete old-worlds" }));
+  await act(async () => {
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await new Promise((done) => setTimeout(done, 5));
+  });
+
+  expect(screen.queryByRole("dialog")).toBeNull();
+  screen.getByText("MC Launcher cannot read the folder.");
+});
+
 test("when the folders cannot be read the screen says why and keeps what it had", async () => {
   await open({ all: [survival], unusable: [] }, new Error("MC Launcher cannot read the folder."), none);
 

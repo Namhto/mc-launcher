@@ -26,6 +26,9 @@ export function makeKept<Of, State, Change>({ read, save, changed }: Kept<Of, St
   let refusal: { of: Of; why: string } | undefined;
   const whenSaved = () => saving.catch(() => undefined);
 
+  /** The refusal that waits to be shown for this one. */
+  const refusalOf = (of: Of) => (refusal && refusal.of === of ? refusal : undefined);
+
   /** `again` is another value when what holds may have changed from outside. */
   function useKept(of: Of, again: string | number = 0) {
     const [state, setState] = useState<State>();
@@ -33,11 +36,11 @@ export function makeKept<Of, State, Change>({ read, save, changed }: Kept<Of, St
     const [problem, setProblem] = useState("");
     const [refused, setRefused] = useState("");
     /** Shows what holds. */
-    const show = useRef<(isSaved: boolean) => Promise<void>>(async () => {});
+    const show = useRef(async () => {});
 
     useEffect(() => {
       let active = true;
-      show.current = async (isSaved) => {
+      show.current = async () => {
         const number = changes;
         const now = await read(of);
         // While a later change waits, the screen is ahead of the core.
@@ -45,13 +48,13 @@ export function makeKept<Of, State, Change>({ read, save, changed }: Kept<Of, St
         setState(now.state);
         setProblem(now.problem ?? "");
         // A look from outside, as when the player comes back to the window, does not end the news.
-        if (refusal && refusal.of === of) {
-          setRefused(refusal.why);
-          refusal = undefined;
-        } else if (isSaved) setRefused("");
+        const news = refusalOf(of);
+        if (!news) return;
+        setRefused(news.why);
+        refusal = undefined;
       };
       // The screen may have been left and opened again while a change is still being saved.
-      void whenSaved().then(() => show.current(false));
+      void whenSaved().then(() => show.current());
       return () => {
         active = false;
       };
@@ -63,7 +66,8 @@ export function makeKept<Of, State, Change>({ read, save, changed }: Kept<Of, St
       const next = async () => {
         const why = await save(of, change);
         if (why) refusal = { of, why };
-        if (number === changes) await show.current(true);
+        else if (!refusalOf(of)) setRefused("");
+        if (number === changes) await show.current();
       };
       // After one that broke, the next one is still saved.
       saving = whenSaved().then(next);

@@ -231,7 +231,15 @@ function UnusableCard({ instance, onGone }: { instance: UnusableInstance; onGone
         </Button>
       </div>
       {isAsked && (
-        <DeleteDialog instance={{ ...instance, name: id }} onClose={() => setAsked(false)} onDone={onGone} />
+        <DeleteDialog
+          instance={{ ...instance, name: id }}
+          onClose={() => setAsked(false)}
+          onDone={() => {
+            // The folders may not be readable now, and then the card stays.
+            setAsked(false);
+            onGone();
+          }}
+        />
       )}
     </li>
   );

@@ -31,7 +31,7 @@ use crate::text::{Text, say};
 pub(crate) use assets::lay_out;
 use java::Runtime;
 pub(crate) use java::{overview, program_of};
-pub(crate) use natives::unpack;
+pub(crate) use natives::{FOLDER as NATIVES, unpack};
 
 const LIBRARIES: &str = "shared/libraries";
 

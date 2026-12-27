@@ -113,6 +113,7 @@ function FileCheck({ id, tasks }: { id: string; tasks: Task[] }) {
   const [refused, setRefused] = useState("");
   const task = tasks.find((task) => task.id === started);
   const going = goingFor(tasks, id);
+  // While anything runs for the instance no check would begin, so a press shows what runs.
   const checking = going?.instance?.work === "verify" ? going : undefined;
   const check = async () => {
     const answer = await commands.verifyInstance(id);
@@ -121,7 +122,7 @@ function FileCheck({ id, tasks }: { id: string; tasks: Task[] }) {
   };
   return (
     <>
-      <button type="button" className="option" onClick={() => (checking ? openTray() : void check())}>
+      <button type="button" className="option" onClick={() => (going ? openTray() : void check())}>
         <span className="option-name">{checking ? inShort(checking) : say("instance.check")}</span>
         <span>{say(checking ? "instance.check.open" : "instance.check.line")}</span>
       </button>

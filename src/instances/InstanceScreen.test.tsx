@@ -135,7 +135,7 @@ test("a name that is refused goes back, and what was changed after it is saved",
   await waitFor(() => expect(problem()).toBe(""));
 });
 
-test("why a name was refused stays when the player comes back, or a task ends", async () => {
+test("why a name was refused stays when the player comes back to the window", async () => {
   await open();
   type("");
   await waitFor(() => expect(problem()).toBe("Give the instance a name."));
@@ -272,7 +272,12 @@ test("Check game files says nothing of a download that Play began", async () => 
   await act(() => emit("core-event", { type: "task", data: task }));
 
   screen.getByRole("button", { name: "Downloading 62%: Survival. Open tasks" });
-  screen.getByRole("button", { name: /^Check game files\s*Finds and repairs/, hidden: true });
+  const opened = vi.fn();
+  window.addEventListener(OPEN_TRAY, opened, { once: true });
+  fireEvent.click(screen.getByRole("button", { name: /^Check game files\s*Finds and repairs/, hidden: true }));
+  // No check would begin now.
+  expect(opened).toHaveBeenCalledOnce();
+  expect(asked).toEqual([]);
 });
 
 test("a check of the game files that cannot begin says why", async () => {

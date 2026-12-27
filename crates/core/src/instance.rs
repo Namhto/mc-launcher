@@ -285,7 +285,7 @@ pub(crate) fn delete(root: &Path, id: &str, typed: &str, recycle: &Recycler) -> 
 
 /// The folder of an instance. The ID comes from outside, so it has to be the name of one folder and never
 /// a way to another place. A player can give a folder any name that the system allows.
-fn folder_of(root: &Path, id: &str) -> Result<PathBuf> {
+pub(crate) fn folder_of(root: &Path, id: &str) -> Result<PathBuf> {
     let mut parts = Path::new(id).components();
     match (parts.next(), parts.next()) {
         (Some(Component::Normal(name)), None) if name == id => Ok(root.join(FOLDER).join(id)),
