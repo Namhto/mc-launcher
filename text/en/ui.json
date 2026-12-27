@@ -132,7 +132,7 @@
 
   "task.starting": "Starting",
   "task.cancelling": "Cancelling",
-  "task.cancelled": "Cancelled by you. No file was left behind.",
+  "task.cancelled": "Cancelled by you. No half file was left behind.",
   "task.stopped-at": "Stopped at {time}",
   "task.cancel": "Cancel",
   "task.cancel-which": "Cancel {task}",

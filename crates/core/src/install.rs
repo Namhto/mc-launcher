@@ -10,11 +10,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::Outlet;
-use crate::error::{ErrorCode, Result};
+use crate::error::{Error, ErrorCode, Result};
 use crate::meta::description::kept::{self, Sources};
 use crate::meta::{Computer, Remote, Resolved, Services, unreadable};
 use crate::net::{self, CancellationToken, Download, Expected, Net};
-use crate::store::{self, on_the_disk};
+use crate::store::{on_the_disk, patiently};
 use crate::task::Step;
 use crate::text::{Text, say};
 
@@ -32,8 +32,25 @@ pub(crate) struct Installer {
 }
 
 impl Installer {
-    /// Brings one version into the store, as the work of a task. The answer says what came of it.
+    /// Brings one version into the store, as the work of a task. The answer says what came of it, and an
+    /// error says what state things are in.
     pub async fn install(&self, id: &str, step: &Step) -> Result<Text> {
+        let missing = self.missing(id, step).await;
+        let missing = missing.map_err(|error| with_state(error, say("install.nothing-new")))?;
+        if missing.is_empty() {
+            return Ok(say("install.all-there"));
+        }
+
+        step.stage(say("install.downloading"));
+        self.net
+            .download_all(missing, step.transfer(), step.stop())
+            .await
+            .map_err(|error| with_state(error, say("install.kept")))?;
+        Ok(say("install.done"))
+    }
+
+    /// What the store does not have of a version.
+    async fn missing(&self, id: &str, step: &Step) -> Result<Vec<Download>> {
         step.stage(say("install.reading"));
         let from = Sources {
             services: &self.services,
@@ -47,21 +64,15 @@ impl Installer {
 
         step.stage(say("install.checking"));
         let stop = step.stop().clone();
-        let missing = on_the_disk(&self.root, move |_| missing(files, &stop)).await?;
-        if missing.is_empty() {
-            return Ok(say("install.all-there"));
-        }
+        on_the_disk(&self.root, move |_| missing(files, &stop)).await
+    }
+}
 
-        step.stage(say("install.downloading"));
-        let fetched = self
-            .net
-            .download_all(missing, step.transfer(), step.stop())
-            .await;
-        match fetched {
-            Ok(()) => Ok(say("install.done")),
-            Err(error) if error.code == ErrorCode::Cancelled => Err(error),
-            Err(error) => Err(error.with_state(say("install.kept"))),
-        }
+/// The error with a sentence about the state things are in. A player who stopped the install needs none.
+fn with_state(error: Error, sentence: Text) -> Error {
+    match error.code {
+        ErrorCode::Cancelled => error,
+        _ => error.with_state(sentence),
     }
 }
 
@@ -129,13 +140,23 @@ fn missing(files: Vec<Download>, stop: &CancellationToken) -> Result<Vec<Downloa
         if stop.is_cancelled() {
             return Err(net::cancelled());
         }
-        let fits = store::patiently(|| file.expected.fits(&file.target))
-            .map_err(|error| store::unreadable(&file.target, error))?;
-        if !fits {
+        if !fits(&file.expected, &file.target)? {
             missing.push(file);
         }
     }
     Ok(missing)
+}
+
+/// Whether the file in this place is the expected one. The message names no file: the name of a library
+/// means nothing to a player.
+fn fits(expected: &Expected, file: &Path) -> Result<bool> {
+    patiently(|| expected.fits(file)).map_err(|error| {
+        Error::new(
+            ErrorCode::Storage,
+            say("install.unreadable"),
+            format!("{}: {error}", file.display()),
+        )
+    })
 }
 
 #[cfg(test)]

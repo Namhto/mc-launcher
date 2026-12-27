@@ -48,7 +48,10 @@
   "install.downloading": "Downloading the game",
   "install.done": "Downloaded and checked",
   "install.all-there": "Every file was there already",
-  "install.kept": "The files that arrived are kept.",
+  "install.kept": "The other files that arrived are kept for the next try.",
+  "install.nothing-new": "Nothing new was downloaded.",
+  "install.unreadable": "MC Launcher cannot read a part of the game that is on this computer. Restart the computer, then try again.",
+  "install.damaged": "A part of the game on this computer is damaged. Start the game again, and MC Launcher downloads that part anew.",
   "install.not-unpacked": "MC Launcher could not unpack a part of the game. Check that the disk is not full.",
 
   "sign-in.cancelled": "The sign-in was cancelled. You can start it again at any time.",

@@ -184,7 +184,7 @@ test("the tray lists what runs, what needs the player and what has finished", as
   finished.getByText(clock(1_798_207_920));
   finished.getByText("1.4 GB, kept in the instance");
   expect(finished.queryByRole("button")).toBeNull();
-  within(rowOf(preset.title)).getByText("Cancelled by you. No file was left behind.");
+  within(rowOf(preset.title)).getByText("Cancelled by you. No half file was left behind.");
 
   within(tray).getByText("Finished tasks are cleared when MC Launcher closes.");
 });
@@ -405,7 +405,7 @@ test("Cancel stops the task, and the row says so until the task has ended", asyn
   expect(cancel.isConnected).toBe(true);
 
   await send({ type: "task", data: { ...preset, id: 1, title: game.title } });
-  within(rowOf(game.title)).getByText("Cancelled by you. No file was left behind.");
+  within(rowOf(game.title)).getByText("Cancelled by you. No half file was left behind.");
   expect(screen.queryByRole("button", { name: `Cancel ${game.title}` })).toBeNull();
 });
 

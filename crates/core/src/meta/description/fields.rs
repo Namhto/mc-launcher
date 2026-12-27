@@ -231,7 +231,7 @@ pub(super) fn text(value: Value, at: &str) -> Result<String, Fault> {
 }
 
 /// The beginning of a text from the file, for a fault or a note.
-pub(super) fn cut(text: &str) -> String {
+pub(crate) fn cut(text: &str) -> String {
     text.chars().take(MOST_SHOWN).collect()
 }
 

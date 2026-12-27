@@ -8,11 +8,11 @@ use std::path::{Path, PathBuf};
 
 use zip::ZipArchive;
 
-use super::library_of;
+use super::{expected, fits, library_of};
 use crate::error::{Error, ErrorCode, Result};
-use crate::meta::description::is_path;
+use crate::meta::description::{cut, is_path};
 use crate::meta::{Native, Resolved, unreadable};
-use crate::store::{self, patiently};
+use crate::store::patiently;
 use crate::text::say;
 
 /// Where the folders of the launches are, inside the data folder. They can be deleted once their game
@@ -22,7 +22,8 @@ const FOLDER: &str = "cache/natives";
 /// What an archive says about itself. No game looks for it, and not every description leaves it out.
 const ABOUT_THE_ARCHIVE: &str = "META-INF/";
 
-/// The most bytes that the native code of one version may unpack to. That of Mojang has about 5 MB.
+/// The most bytes that the native code of one version may unpack to. The most that Mojang has
+/// is that of 1.7.10, with about 27 MB.
 const LARGEST: u64 = 256 * 1024 * 1024;
 
 /// Makes a new folder for one launch and unpacks the native code of the version into it. The archives
@@ -45,12 +46,19 @@ pub(crate) fn unpack(resolved: &Resolved, root: &Path) -> Result<PathBuf> {
     Ok(folder)
 }
 
-/// Unpacks one archive. `room` is how many bytes may still come.
+/// Unpacks one archive, after a look whether it is still the one that the description names: what is in
+/// it runs as a part of the game. `room` is how many bytes may still come.
 fn one(id: &str, native: &Native, root: &Path, folder: &Path, room: &mut u64) -> Result<()> {
     let archive = library_of(root, &native.path);
     let faulty = |fault: String| unreadable(id, format!("{}: {fault}", native.path));
-    let file =
-        patiently(|| File::open(&archive)).map_err(|error| store::unreadable(&archive, error))?;
+    let damaged = |why: String| {
+        let detail = format!("{}: {why}", archive.display());
+        Error::new(ErrorCode::DamagedFile, say("install.damaged"), detail)
+    };
+    if !fits(&expected(id, &native.file)?, &archive)? {
+        return Err(damaged("it is not the file of the description".to_owned()));
+    }
+    let file = patiently(|| File::open(&archive)).map_err(|error| damaged(error.to_string()))?;
     let mut entries = ZipArchive::new(file).map_err(|error| faulty(error.to_string()))?;
     for at in 0..entries.len() {
         let mut entry = entries
@@ -67,7 +75,10 @@ fn one(id: &str, native: &Native, root: &Path, folder: &Path, room: &mut u64) ->
         }
         // The name comes from the archive, and must not lead out of the folder.
         if !is_path(&name) {
-            return Err(faulty(format!("{name:?} is no path below a folder")));
+            return Err(faulty(format!(
+                "{:?} is no path below a folder",
+                cut(&name)
+            )));
         }
         let mut content = Vec::new();
         let read = (&mut entry).take(*room + 1).read_to_end(&mut content);
@@ -99,6 +110,7 @@ fn not_unpacked(path: &Path, error: std::io::Error) -> Error {
 mod tests {
     use std::io::{Cursor, Write};
 
+    use sha1::{Digest, Sha1};
     use tempfile::TempDir;
     use zip::CompressionMethod;
     use zip::write::{SimpleFileOptions, ZipWriter};
@@ -131,13 +143,14 @@ mod tests {
             let file = library_of(root.path(), &path);
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(file, content).unwrap();
+            let sha1 = Sha1::digest(content);
             natives.push(Native {
                 name: format!("org.lwjgl:native:{at}"),
                 path,
                 file: Remote {
                     url: String::new(),
-                    sha1: None,
-                    size: None,
+                    sha1: Some(sha1.iter().map(|byte| format!("{byte:02x}")).collect()),
+                    size: Some(content.len() as u64),
                 },
                 exclude: exclude.iter().map(|&beginning| beginning.into()).collect(),
             });
@@ -186,7 +199,7 @@ mod tests {
             ("windows/x64/glfw.dll", b"more of it"),
         ]);
         let openal = archive(&[("OpenAL.dll", b"sound")]);
-        let (root, resolved) = version(&[&lwjgl, &openal], &["lwjgl.dll.", "META-INF/"]);
+        let (root, resolved) = version(&[&lwjgl, &openal], &["lwjgl.dll."]);
 
         let one = unpack(&resolved, root.path()).unwrap();
         let other = unpack(&resolved, root.path()).unwrap();
@@ -238,7 +251,7 @@ mod tests {
     }
 
     #[test]
-    fn what_is_no_archive_or_a_damaged_one_is_refused() {
+    fn what_is_no_archive_or_a_broken_one_is_refused() {
         let good = archive(&[("lwjgl.dll", &[7; 5000]), ("glfw.dll", b"stored as it is")]);
         let mut changed = good.clone();
         let at = changed.windows(6).position(|part| part == b"stored");
@@ -253,17 +266,37 @@ mod tests {
     }
 
     #[test]
-    fn an_archive_that_is_not_there_is_named() {
-        let (root, resolved) = version(&[b""], &[]);
-        fs::remove_file(library_of(root.path(), "org/lwjgl/native-0.jar")).unwrap();
+    fn an_archive_that_is_gone_or_another_one_is_not_unpacked() {
+        let (named, other) = (archive(&[("a.dll", b"a")]), archive(&[("a.dll", b"b")]));
+        let (root, resolved) = version(&[&named], &[]);
+        let file = library_of(root.path(), "org/lwjgl/native-0.jar");
+        let refused = || {
+            let error = unpack(&resolved, root.path()).unwrap_err();
+            assert_eq!(error.code, ErrorCode::DamagedFile);
+            assert_eq!(
+                error.message,
+                "A part of the game on this computer is damaged. Start the game again, and \
+                 MC Launcher downloads that part anew."
+            );
+            assert!(error.detail.contains("native-0.jar"), "{error}");
+            assert_eq!(launches(root.path()), 0);
+        };
 
-        let error = unpack(&resolved, root.path()).unwrap_err();
+        fs::write(&file, &other).unwrap();
+        refused();
+        fs::remove_file(&file).unwrap();
+        refused();
+        fs::write(&file, &named).unwrap();
+        assert!(unpack(&resolved, root.path()).is_ok());
+    }
 
-        assert_eq!(error.code, ErrorCode::Storage);
-        assert_eq!(
-            error.message,
-            "MC Launcher cannot read the file native-0.jar."
-        );
+    #[test]
+    fn a_long_name_is_cut_for_the_log() {
+        let name = format!("../{}", "a".repeat(5000));
+
+        let error = refused(&[&archive(&[(&name, b"evil")])]);
+
+        assert!(error.detail.len() < 500, "{} bytes", error.detail.len());
     }
 
     #[test]

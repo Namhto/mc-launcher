@@ -201,7 +201,8 @@ fn an_install_is_a_task_that_says_why_it_failed() {
     assert_eq!(
         lines.last().unwrap(),
         &json!({ "error": { "code": "invalidInput",
-            "message": "MC Launcher does not know this game version. Choose another one." } })
+            "message": "MC Launcher does not know this game version. Choose another one. \
+                Nothing new was downloaded." } })
     );
 }
 

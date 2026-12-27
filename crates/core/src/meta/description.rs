@@ -20,6 +20,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use arguments::Argument;
+pub(crate) use fields::cut;
 use fields::{Fault, Fields, Reading};
 use library::Part;
 pub use rules::{Arch, Computer, Feature, Os};

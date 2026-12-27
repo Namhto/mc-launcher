@@ -29,6 +29,8 @@ fn g1_2_any_release_installs() {
         ("1.20.1", false),
         ("1.16.5", true),
         ("1.8.9", true),
+        // The one with the largest native code.
+        ("1.7.10", true),
     ] {
         let first = install(&mojang, id);
         if let TaskState::Failed(error) = &first.state

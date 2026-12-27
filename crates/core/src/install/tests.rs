@@ -393,7 +393,7 @@ fn after_a_failure_what_arrived_is_kept_and_a_retry_fetches_the_rest() {
     assert_eq!(
         error.message,
         "A file that MC Launcher needs is not available from the download server. \
-         The files that arrived are kept."
+         The other files that arrived are kept for the next try."
     );
     assert_eq!(bench.store().len(), 3);
 
@@ -413,7 +413,13 @@ fn a_file_that_is_not_the_described_one_is_not_kept() {
 
     let failed = bench.install("1.18.2");
 
-    assert_eq!(failure(&failed).code, ErrorCode::WrongContent);
+    let error = failure(&failed);
+    assert_eq!(error.code, ErrorCode::WrongContent);
+    assert_eq!(
+        error.message,
+        "A file from the download server is not the one MC Launcher expected, so it was not kept. \
+         Try again later. The other files that arrived are kept for the next try."
+    );
     assert!(!bench.store().contains_key(&format!("libraries/{ASM_PATH}")));
 }
 
@@ -471,7 +477,7 @@ fn a_version_that_nobody_knows_is_refused() {
     assert_eq!(error.code, ErrorCode::InvalidInput);
     assert_eq!(
         error.message,
-        "MC Launcher does not know this game version. Choose another one."
+        "MC Launcher does not know this game version. Choose another one. Nothing new was downloaded."
     );
     assert_eq!(bench.files_asked_for(), [] as [&str; 0]);
 }
@@ -567,7 +573,11 @@ fn a_file_that_cannot_be_read_ends_the_check() {
     let error = missing(vec![file], &CancellationToken::new()).unwrap_err();
 
     assert_eq!(error.code, ErrorCode::Storage);
-    assert_eq!(error.message, "MC Launcher cannot read the file asm.jar.");
+    assert_eq!(
+        error.message,
+        "MC Launcher cannot read a part of the game that is on this computer. Restart the computer, \
+         then try again."
+    );
 }
 
 #[test]
