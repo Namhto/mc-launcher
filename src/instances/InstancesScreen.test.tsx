@@ -240,6 +240,22 @@ test("Play plays the instance of the card, and says there why it does not", asyn
   expect(played).toEqual(["survival", "pvp-1-8-9", "pvp-1-8-9"]);
 });
 
+test("a card says that its last game ended with an error", async () => {
+  await open({ all: [pvp, survival], unusable: [] });
+  const error = { code: "gameFailed", message: "The game ended with an error.", detail: "", cause: null };
+  const steps = [{ part: "game", text: "Running the game", state: { type: "failed", error } }];
+  const launch = { instance: "survival", steps, command: null, exitCode: 7 };
+  await act(() => emit("core-event", { type: "launch", data: launch }));
+
+  const [first, second] = cards();
+  within(first!).getByText("Ready to play");
+  expect(within(second!).getByText("The game ended with an error. The logs say why.").className).toBe("instance-needs-you");
+
+  // The next try takes the place of the last one.
+  await act(() => emit("core-event", { type: "launch", data: { ...launch, steps: [] } }));
+  expect(within(second!).queryByText(/^The game ended with an error/)).toBeNull();
+});
+
 test("without a sign-in nobody can play, and the screen says why and where to sign in", async () => {
   for (const state of [
     signedOut,

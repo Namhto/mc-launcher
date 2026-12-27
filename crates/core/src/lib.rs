@@ -470,7 +470,13 @@ impl Core {
             let folder = instance::folder_of(root, &one.id).ok()?;
             Some((one, folder))
         };
-        let all = instance::find(root)?.all.into_iter().filter_map(folder);
+        let found = instance::find(root)?;
+        for one in &found.unusable {
+            if let Ok(folder) = instance::folder_of(root, &one.id) {
+                self.games.tidy_after(&folder);
+            }
+        }
+        let all = found.all.into_iter().filter_map(folder);
         self.games
             .find(&all.collect::<Vec<_>>(), self.tasks.runtime()?);
         Ok(())

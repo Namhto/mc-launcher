@@ -40,12 +40,19 @@ impl Running {
         (Self::look(kept.process) == Some(kept)).then_some(kept)
     }
 
+    /// The number of the process that was written down last in this folder, whether it runs or not.
+    pub fn last(folder: &Path) -> Option<u32> {
+        let kept: Self = store::read(&folder.join(FILE)).ok().flatten()?;
+        Some(kept.process)
+    }
+
     /// Writes it down for the instance in this folder.
     pub fn keep(&self, folder: &Path) -> Result<()> {
         store::write(&folder.join(FILE), self)
     }
 
-    /// Ends the process and every one that came from it, and says whether that worked. It blocks.
+    /// Ends the process and every one that came from it, and says whether that worked. One whose own parent
+    /// has ended already is not known to have come from it, and goes on. It blocks.
     pub fn end(&self) -> bool {
         let Ok(mut system) = System::new() else {
             return false;
@@ -57,23 +64,48 @@ impl Running {
             // It has ended by itself.
             return true;
         };
-        let mut tree = vec![first];
-        let mut at = 0;
-        while let Some(parent) = tree.get(at).copied() {
-            // The number of a parent that has ended can belong to another process, which is younger.
-            let came_from_it = |process: &&Process| {
-                process.parent() == Some(parent.pid())
-                    && process.start_time() >= parent.start_time()
-                    && !tree.iter().any(|known| known.pid() == process.pid())
-            };
-            let found: Vec<_> = system.processes().values().filter(came_from_it).collect();
-            tree.extend(found);
-            at += 1;
-        }
+        let known = |process: &Process| Known {
+            number: process.pid(),
+            parent: process.parent(),
+            started: process.start_time(),
+        };
+        let all: Vec<_> = system.processes().values().map(known).collect();
+        let came_from_it = tree(known(first), &all);
         // The first one goes first, so that it starts nothing more.
-        let ended: Vec<bool> = tree.iter().map(|process| process.kill()).collect();
-        ended[0]
+        let is_ended = first.kill();
+        for one in came_from_it {
+            if let Some(process) = system.process(one.number) {
+                process.kill();
+            }
+        }
+        is_ended
     }
+}
+
+/// What the system says of a process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Known {
+    number: Pid,
+    parent: Option<Pid>,
+    started: u64,
+}
+
+/// Every process that came from the first one, without it.
+fn tree(first: Known, all: &[Known]) -> Vec<Known> {
+    let mut tree = vec![first];
+    let mut at = 0;
+    while let Some(parent) = tree.get(at).copied() {
+        // The number of a parent that has ended can belong to another process, which is younger.
+        let came_from_it = |one: &&Known| {
+            one.parent == Some(parent.number)
+                && one.started >= parent.started
+                && !tree.iter().any(|known| known.number == one.number)
+        };
+        let found: Vec<_> = all.iter().filter(came_from_it).copied().collect();
+        tree.extend(found);
+        at += 1;
+    }
+    tree.split_off(1)
 }
 
 fn on<T>(process: u32, look: impl FnOnce(&Process) -> T) -> Option<T> {
@@ -111,6 +143,54 @@ mod tests {
 
         fs::write(folder.join(FILE), "{").unwrap();
         assert_eq!(Running::of(folder), None);
+    }
+
+    #[test]
+    fn a_process_that_is_older_than_its_parent_did_not_come_from_it() {
+        let one = |number: u32, parent: u32, started| Known {
+            number: Pid::from_u32(number),
+            parent: Some(Pid::from_u32(parent)),
+            started,
+        };
+        let game = one(8, 4, 100);
+        let child = one(12, 8, 100);
+        let of_the_child = one(16, 12, 130);
+        // Its parent has ended, and the game got the number.
+        let older = one(20, 8, 99);
+        let of_the_older = one(24, 20, 140);
+        let another = one(28, 4, 120);
+        let all = [another, of_the_older, of_the_child, older, child, game];
+
+        assert_eq!(tree(game, &all), [child, of_the_child]);
+    }
+
+    /// The number belongs to another process by now.
+    #[test]
+    fn a_game_that_has_ended_ends_nobody_else() {
+        let temp = tempfile::tempdir().unwrap();
+        let program = temp.path().join("stand-in-java.exe");
+        fs::write(&program, mc_launcher_test_server::STAND_IN_JAVA).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let mut another = std::process::Command::new(&program)
+            .arg("wait")
+            .current_dir(temp.path())
+            .spawn()
+            .unwrap();
+        let now = Running::look(another.id()).unwrap();
+        let before = Running {
+            started: now.started - 1,
+            ..now
+        };
+
+        assert!(before.end());
+
+        assert_eq!(another.try_wait().unwrap(), None);
+        assert!(now.end());
+        another.wait().unwrap();
     }
 
     #[test]

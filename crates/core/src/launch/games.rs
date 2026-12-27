@@ -80,9 +80,9 @@ impl Games {
             .stderr(Stdio::null());
         #[cfg(windows)]
         program.creation_flags(launcher::NO_WINDOW);
-        let child = program
-            .spawn()
-            .map_err(|error| launcher::does_not_start(&command.program, &error.to_string()))?;
+        let child = program.spawn().map_err(|error| {
+            launcher::does_not_start(&command.program, &format!("the game: {error}"))
+        })?;
         // It can have ended already.
         let running = child.id().and_then(Running::look);
         if let Some(running) = running {
@@ -94,7 +94,7 @@ impl Games {
             self.enter(instance, running, folder.clone());
         }
         let (games, id) = (Arc::clone(self), instance.id.clone());
-        tokio::spawn(async move { games.follow(&id, &folder, child).await });
+        tokio::spawn(async move { games.follow(&id, &folder, running, child).await });
         Ok(())
     }
 
@@ -102,8 +102,7 @@ impl Games {
     pub fn find(self: &Arc<Self>, instances: &[(Instance, PathBuf)], runtime: &Runtime) {
         for (instance, folder) in instances {
             let Some(running) = Running::of(folder) else {
-                // It can have crashed while no launcher was there.
-                crash_file::see_to(folder, &self.out);
+                self.tidy_after(folder);
                 continue;
             };
             self.enter(instance, running, folder.clone());
@@ -112,10 +111,17 @@ impl Games {
                 while Running::look(running.process) == Some(running) {
                     sleep(LOOK_AGAIN).await;
                 }
-                crash_file::see_to(&folder, &games.out);
+                crash_file::see_to(&folder, Some(running.process), &games.out);
                 // Nobody told this launcher how it ended.
-                games.ended(&id, None);
+                games.ended(&id, Some(running), None);
             });
+        }
+    }
+
+    /// Sees to what a game left that ended while no launcher was there. It can have crashed.
+    pub fn tidy_after(&self, folder: &Path) {
+        if Running::of(folder).is_none() {
+            crash_file::see_to(folder, Running::last(folder), &self.out);
         }
     }
 
@@ -171,7 +177,14 @@ impl Games {
         self.out.send(Event::Games(games_of(all)));
     }
 
-    async fn follow(&self, instance: &str, folder: &Path, mut child: Child) {
+    async fn follow(
+        &self,
+        instance: &str,
+        folder: &Path,
+        running: Option<Running>,
+        mut child: Child,
+    ) {
+        let process = child.id();
         let code = match child.wait().await {
             Ok(status) => status.code(),
             Err(error) => {
@@ -180,13 +193,15 @@ impl Games {
                 None
             }
         };
-        crash_file::see_to(folder, &self.out);
-        self.ended(instance, code);
+        crash_file::see_to(folder, process, &self.out);
+        self.ended(instance, running, code);
     }
 
-    fn ended(&self, instance: &str, code: Option<i32>) {
+    fn ended(&self, instance: &str, running: Option<Running>, code: Option<i32>) {
         let mut all = self.all();
-        let entry = all.remove(instance);
+        // Another game of the same instance may have begun since.
+        let is_this = all.get(instance).map(|entry| entry.running) == running;
+        let entry = is_this.then(|| all.remove(instance)).flatten();
         let was_stopped = entry.as_ref().is_some_and(|entry| entry.game.stopping);
         if let Some(entry) = &entry {
             // Left behind it does no harm: no process has its number and its time.
@@ -224,7 +239,10 @@ impl Games {
             // A launch that was refused because the game runs is not the one of this game.
             if let Some(step) = step.filter(|step| step.state == LaunchStepState::Going) {
                 step.state = state;
-                step.text = say("launch.game.ended");
+                step.text = match step.state {
+                    LaunchStepState::Failed(_) => say("launch.game.failed"),
+                    _ => say("launch.game.ended"),
+                };
                 launch.exit_code = code;
             }
         });

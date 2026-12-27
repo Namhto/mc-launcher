@@ -433,9 +433,9 @@ fn a_command_has_what_the_version_suggests_and_the_window_of_the_launcher() {
     assert_eq!(*shown.last().unwrap(), "--fullscreen");
 }
 
-/// Two launchers can be open. The native code that a game has open stays where it is.
+/// A launch that was cancelled too late can do that. The native code that a game has open stays where it is.
 #[test]
-fn a_game_that_another_launcher_started_meanwhile_is_not_started_again() {
+fn a_game_that_another_launch_started_meanwhile_is_not_started_again() {
     let bench = Bench::with_an_instance().signed_in();
     let is_started = Arc::new(AtomicBool::new(false));
     let client = Answer::file(CLIENT).once(&is_started);
@@ -529,7 +529,7 @@ fn the_exit_code_of_a_game_that_breaks_is_recorded() {
     let launch = bench.until_the_game_has_ended();
 
     assert_eq!(launch.exit_code, Some(3));
-    let message = "The game ended with an error. The number of the error is 3.";
+    let message = "The game ended with an error (number 3). Try again. If it ends like this again, check the game files in the settings of the instance.";
     assert_eq!(
         seen(&launch)[4],
         (LaunchPart::Game, "failed", message.to_owned())
@@ -624,6 +624,39 @@ fn the_window_does_not_close_for_a_game_while_something_else_goes_on() {
     assert_eq!(window_for_a_game(KeepOpen, false), WindowForAGame::Stays);
 }
 
+/// Closing ends every task, so whose task goes on counts.
+#[test]
+fn the_window_closes_only_when_nobody_elses_work_would_end() {
+    let bench = Bench::with_an_instance();
+    let settings = r#"{ "schema": 1, "whenGameStarts": "close" }"#;
+    fs::write(bench.core.data().root().join("launcher.json"), settings).unwrap();
+    let waits = |step: crate::task::Step| async move {
+        step.stop().cancelled().await;
+        Err(crate::error::Error::cancelled())
+    };
+    let of = |id: &str| crate::task::ForInstance {
+        id: id.to_owned(),
+        work: InstanceWork::Launch,
+    };
+    let tasks = bench.core.tasks();
+    let window = || bench.core.window_for_a_game("first");
+
+    tasks
+        .start_for(of("first"), "Its own launch", waits)
+        .unwrap();
+    assert_eq!(window(), super::WindowForAGame::Closes);
+
+    let other = tasks.start_for(of("second"), "A download", waits).unwrap();
+    assert_eq!(window(), super::WindowForAGame::GoesDown);
+    tasks.cancel(other);
+    bench.ended(other);
+    assert_eq!(window(), super::WindowForAGame::Closes);
+
+    // A copy belongs to no instance.
+    tasks.start("A copy", waits).unwrap();
+    assert_eq!(window(), super::WindowForAGame::GoesDown);
+}
+
 /// What Java leaves of a crash holds its command line.
 #[test]
 fn a_crash_of_java_leaves_no_token() {
@@ -643,6 +676,83 @@ fn a_crash_of_java_leaves_no_token() {
     fs::write(&raw, format!("java_command: --accessToken {TOKEN} --later")).unwrap();
     bench.core.find_running_games().unwrap();
     assert_eq!(left(), "java_command: --accessToken [removed] --later");
+    assert!(!raw.exists());
+}
+
+/// The launcher does not hear the end of a game that another one started, and looks for it.
+#[test]
+fn a_crash_of_a_game_that_was_found_leaves_no_token() {
+    let bench = Bench::with_an_instance().signed_in();
+    bench.game_does("wait\ncrash");
+    bench.play();
+    let out = Arc::new(crate::Outlet::to(|_| {}));
+    let next = Arc::new(Games::new(Arc::clone(&out), Arc::new(Launches::new(out))));
+    let instance = crate::instance::one(bench.core.data().root(), "first").unwrap();
+    // The first launcher does not look at this one.
+    let folder = bench.folder.path().join("beside");
+    fs::create_dir_all(&folder).unwrap();
+    Running::of(&bench.first()).unwrap().keep(&folder).unwrap();
+    let runtime = bench.core.tasks().runtime().unwrap();
+    next.find(&[(instance, folder.clone())], runtime);
+    let raw = folder.join(RAW_JAVA_CRASH);
+    fs::write(&raw, format!("java_command: --accessToken {TOKEN}")).unwrap();
+
+    fs::write(bench.first().join(".minecraft/go-on.txt"), "").unwrap();
+
+    let began = Instant::now();
+    while !next.list().is_empty() {
+        assert!(began.elapsed() < Duration::from_secs(20));
+        sleep(Duration::from_millis(5));
+    }
+    assert!(!raw.exists());
+    let left = fs::read_to_string(folder.join(JAVA_CRASH)).unwrap();
+    assert_eq!(left, "java_command: --accessToken [removed]");
+}
+
+#[test]
+fn what_java_wrote_elsewhere_and_the_name_of_the_user_do_not_stay() {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = temp.path();
+    let game = folder.join(".minecraft");
+    fs::create_dir_all(&game).unwrap();
+    let out = crate::Outlet::to(|_| {});
+    // Java could not write to the place it was given. The file of another program has the same name.
+    let ours = game.join("hs_err_pid4711.log");
+    let other = game.join("hs_err_pid4712.log");
+    let command = format!(
+        "-XX:ErrorFile=x/{RAW_JAVA_CRASH} --accessToken {TOKEN}\r\nUSERNAME=Some One\r\nEND"
+    );
+    fs::write(&ours, command).unwrap();
+    fs::write(&other, "of another program").unwrap();
+
+    super::crash_file::see_to(folder, Some(4711), &out);
+    super::crash_file::see_to(folder, Some(4712), &out);
+
+    let left = fs::read_to_string(folder.join(JAVA_CRASH)).unwrap();
+    let expected = "-XX:ErrorFile=x/java-crash.raw --accessToken [removed]\nUSERNAME=<user>\nEND";
+    assert_eq!(left, expected);
+    assert!(!ours.exists());
+    assert!(other.exists());
+
+    // Nothing can be kept, and the token goes all the same.
+    fs::remove_file(folder.join(JAVA_CRASH)).unwrap();
+    fs::create_dir(folder.join(JAVA_CRASH)).unwrap();
+    let raw = folder.join(RAW_JAVA_CRASH);
+    fs::write(&raw, TOKEN).unwrap();
+    super::crash_file::see_to(folder, None, &out);
+    assert!(!raw.exists());
+}
+
+/// Nobody can read its settings, and its token does not stay either.
+#[test]
+fn a_crash_in_an_instance_that_cannot_be_used_is_seen_to() {
+    let bench = Bench::with_an_instance();
+    fs::write(bench.first().join("instance.json"), "{").unwrap();
+    let raw = bench.first().join(RAW_JAVA_CRASH);
+    fs::write(&raw, format!("--accessToken {TOKEN}")).unwrap();
+
+    bench.core.find_running_games().unwrap();
+
     assert!(!raw.exists());
 }
 

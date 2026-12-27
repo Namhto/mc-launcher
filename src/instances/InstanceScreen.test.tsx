@@ -455,6 +455,8 @@ test("the question goes when the game ends by itself", async () => {
 
   await act(() => emit("core-event", { type: "games", data: [] }));
   expect(screen.queryByRole("dialog")).toBeNull();
+  // An Enter that was meant for the question does not start the game.
+  expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
   // And it does not come back with the next game.
   await act(() => emit("core-event", { type: "games", data: [game] }));
   expect(screen.queryByRole("dialog")).toBeNull();

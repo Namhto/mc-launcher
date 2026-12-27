@@ -259,6 +259,9 @@ mod tests {
             (".minecraft/mods/sodium.jar", "a mod"),
             ("backups/Oakridge.zip", "a backup"),
             ("natives/lwjgl.dll", "native code of the last launch"),
+            (RUNNING, "{}"),
+            (RAW_JAVA_CRASH, "with a token"),
+            (JAVA_CRASH, "of the other game"),
         ] {
             let path = root.path().join("instances/survival").join(path);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -310,7 +313,9 @@ mod tests {
         assert_eq!(read(".minecraft/mods/sodium.jar"), "a mod");
         assert_eq!(read("backups/Oakridge.zip"), "a backup");
         assert!(read("instance.json").contains("mine"));
-        assert!(!folder.join("natives").exists());
+        for own in ["natives", RUNNING, RAW_JAVA_CRASH, JAVA_CRASH] {
+            assert!(!folder.join(own).exists(), "{own}");
+        }
         assert!(nothing_aside(&root));
 
         // What happens to one does not happen to the other.

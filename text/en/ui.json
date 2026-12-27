@@ -90,6 +90,7 @@
   "instances.gets-it-first": "Play downloads it first",
   "instances.getting-it": "Getting the game",
   "instances.not-started": "The game did not start. The logs say why.",
+  "instances.broke": "The game ended with an error. The logs say why.",
   "instances.not-got": "The download did not finish. Play tries again.",
   "instances.ready": "Ready to play",
   "instances.being-checked": "Checking the game files",
@@ -134,6 +135,7 @@
 
   "launch.steps": "Launch steps",
   "launch.none": "The steps of a launch appear here when you press Play.",
+  "launch.none-running": "This game was started before MC Launcher was opened, so its steps are not here.",
   "launch.step.going": "in progress",
   "launch.step.done": "done",
   "launch.step.noted": "done, with a note",

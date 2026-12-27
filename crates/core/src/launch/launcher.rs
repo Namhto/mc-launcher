@@ -128,11 +128,11 @@ impl Launcher {
                 format!("{}: {said}", answer.status)
             }
         };
-        Err(does_not_start(java, &said))
+        Err(does_not_start(java, &format!("-version: {said}")))
     }
 
     async fn start(&self, id: &str, player: &ForAGame, checks: &Checks<'_>) -> Result<()> {
-        // The files may have taken a while, and another launcher can have started it meanwhile.
+        // The files may have taken a while, and a launch that was cancelled too late can have started it meanwhile.
         self.is_not_running(id).await?;
         let command = self.command(id, player).await?;
         checks.show(&command.to_string());
@@ -223,7 +223,7 @@ impl Launcher {
 }
 
 pub(super) fn does_not_start(java: &Path, said: &str) -> Error {
-    let detail = format!("{} -version: {said}", java.display());
+    let detail = format!("{} {said}", java.display());
     // The Java of the game reads the names of its folders in the letters of one language only.
     let message = match java.to_string_lossy().is_ascii() {
         true => say("launch.java.does-not-start"),

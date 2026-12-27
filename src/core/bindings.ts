@@ -350,7 +350,7 @@ export type Launch = {
 	/**  The command that starts the game, without the token. There is one once the checks have passed. */
 	command?: string | null,
 	/**  What the game ended with, once it has ended and the launcher was told. */
-	exit_code?: number | null,
+	exitCode?: number | null,
 };
 
 /**  What a step of a launch is about. */

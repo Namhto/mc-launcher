@@ -1,4 +1,4 @@
-import { type Ref, useState } from "react";
+import { type RefObject, useEffect, useState } from "react";
 import type { SignIn } from "../core/bindings";
 import { MoreMenu } from "../parts/MoreMenu";
 import { Problem } from "../parts/Problem";
@@ -23,7 +23,7 @@ import { useInstance } from "./useInstance";
 interface Props {
   id: string;
   signIn: SignIn | undefined;
-  heading: Ref<HTMLHeadingElement>;
+  heading: RefObject<HTMLHeadingElement | null>;
 }
 
 /** One instance. Its tabs come with their stories. So far there are Settings, and the logs in the More menu. */
@@ -37,8 +37,16 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
 
   /** Which question is open. */
   const [asked, setAsked] = useState<"duplicate" | "delete" | "stop">();
-  // The game has ended by itself, and the question must not come back with the next one.
-  if (asked === "stop" && !game) setAsked(undefined);
+  // The game has ended by itself. The question must not come back with the next one, and an Enter that was
+  // meant for it must not start the game: the button behind it has become Play.
+  const [unanswered, setUnanswered] = useState(0);
+  if (asked === "stop" && !game) {
+    setAsked(undefined);
+    setUnanswered(unanswered + 1);
+  }
+  useEffect(() => {
+    if (unanswered) heading.current?.focus();
+  }, [unanswered, heading]);
   const answers = instance && {
     instance,
     onClose: () => setAsked(undefined),

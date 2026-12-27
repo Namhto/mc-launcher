@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { Launch, LaunchStep, SignIn } from "../core/bindings";
+import type { Launch, LaunchStep, RunningGame, SignIn } from "../core/bindings";
 import { InstanceLogs } from "./InstanceLogs";
 
 const step = (part: LaunchStep["part"], text: string, state: LaunchStep["state"]): LaunchStep => ({ part, text, state });
@@ -18,12 +18,14 @@ const signedIn: SignIn = { type: "signedIn", player: { name: "PixelMarten", face
 
 /** What the core answers when it is asked for the launch. */
 let kept: Launch | null;
+let running: RunningGame[];
 let play: ReturnType<typeof vi.fn<() => Promise<void>>>;
 
 beforeEach(() => {
   kept = launch;
+  running = [];
   play = vi.fn(async () => {});
-  mockIPC((command) => (command === "launch_of" ? kept : null), { shouldMockEvents: true });
+  mockIPC((command) => (command === "launch_of" ? kept : command === "running_games" ? running : null), { shouldMockEvents: true });
 });
 
 const wait = () => act(() => new Promise((done) => setTimeout(done, 5)));
@@ -95,10 +97,18 @@ test("without a launch the screen says when there is one", async () => {
   expect(lines()).toHaveLength(4);
 });
 
+test("of a game that an earlier launcher started there are no steps", async () => {
+  kept = null;
+  running = [{ instance: "survival", name: "Survival", since: 0, stopping: false }];
+  await open();
+
+  screen.getByText("This game was started before MC Launcher was opened, so its steps are not here.");
+});
+
 test("what the core told meanwhile is newer than its answer", async () => {
   let answer = () => {};
   mockIPC(
-    (command) => (command === "launch_of" ? new Promise((done) => (answer = () => done(null))) : null),
+    (command) => (command === "launch_of" ? new Promise((done) => (answer = () => done(null))) : []),
     { shouldMockEvents: true },
   );
   await open();

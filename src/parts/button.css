@@ -60,6 +60,12 @@
   font-weight: var(--weight-strong);
 }
 
+.button-large {
+  padding: 0 var(--space-9);
+  font-size: var(--size-text);
+  font-weight: var(--weight-strong);
+}
+
 /* Shows how far the work is that it started, in place of its name. */
 .button-working {
   position: relative;

@@ -54,14 +54,14 @@ interface PlayProps {
 export function PlayButton({ name, game, onStop, task, isAllowed, play }: PlayProps) {
   if (game && onStop) {
     return (
-      <Button danger aria-disabled={game.stopping} onClick={game.stopping ? undefined : onStop}>
+      <Button danger large aria-disabled={game.stopping} onClick={game.stopping ? undefined : onStop}>
         {say("stop.do")}
       </Button>
     );
   }
   if (game) {
     return (
-      <Button accent aria-label={say("instances.logs-which", { name })} onClick={() => goToLogs(game.instance)}>
+      <Button accent large aria-label={say("instances.logs-which", { name })} onClick={() => goToLogs(game.instance)}>
         <Icon size={16}>
           <path d="m5 8 4 4-4 4M12 16h7" />
         </Icon>

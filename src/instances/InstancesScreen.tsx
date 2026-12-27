@@ -2,6 +2,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import type { Instance, RunningGame, SignIn, Task, UnusableInstance } from "../core/bindings";
 import { RunsFor } from "../launch/Running";
 import { useGames } from "../launch/useGames";
+import { hasBroken, useLaunch } from "../launch/useLaunch";
 import { Button, ButtonLink } from "../parts/Button";
 import { Icon } from "../parts/Icon";
 import { Problem } from "../parts/Problem";
@@ -174,7 +175,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
 }
 
 /** What there is to say of an instance: what it is and what is in it, and how it stands. */
-function about({ game, loader, worlds, mods, installed, lastPlayed }: Instance, task: Task | undefined): [string[], string] {
+function about({ game, loader, worlds, mods, installed, lastPlayed }: Instance, task: Task | undefined, isBroken: boolean): [string[], string] {
   const kind = kindOf(game) ? [kindOf(game)] : [];
   const counted = [
     ...(loader ? [mods ? say("instances.mods", { count: mods }) : say("instances.no-mods")] : []),
@@ -189,6 +190,7 @@ function about({ game, loader, worlds, mods, installed, lastPlayed }: Instance, 
   }
   if (task?.instance?.work === "verify" && isGoing(task)) return [[...kind, ...counted], say("instances.being-checked")];
   if (notStarted) return [[...kind, ...counted], say("instances.not-started")];
+  if (isBroken) return [[...kind, ...counted], say("instances.broke")];
   return [[...kind, ...counted], lastPlayed == null ? say("instances.ready") : played(lastPlayed)];
 }
 
@@ -202,8 +204,10 @@ interface CardProps {
 
 function Card({ instance, task, game, isAllowed }: CardProps) {
   const { id, name } = instance;
-  const [facts, state] = about(instance, task);
-  const needsYou = task?.state.type === "failed" && (!instance.installed || task.instance?.work === "launch");
+  const isBroken = hasBroken(useLaunch(id));
+  const [facts, state] = about(instance, task, isBroken);
+  const hasNotStarted = task?.state.type === "failed" && (!instance.installed || task.instance?.work === "launch");
+  const needsYou = isBroken || hasNotStarted;
   const { refused, play } = usePlay(id, isAllowed);
 
   return (

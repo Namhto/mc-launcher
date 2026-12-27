@@ -17,6 +17,7 @@ use crate::text::{Text, say};
 
 /// The last launch of an instance.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
 pub struct Launch {
     /// The ID of the instance.
     pub instance: String,

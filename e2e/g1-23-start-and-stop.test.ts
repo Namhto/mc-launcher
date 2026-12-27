@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { expect, inject, test } from "vitest";
@@ -82,7 +82,22 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
   await card(app).getByRole("button", { name: "Play PvP" }).click();
   await expect.poll(() => app.isMinimized(), { timeout: 20_000 }).toBe(true);
   // This game broke at once: the logs open and say so.
-  await page.getByText("The game ended with an error. The number of the error is 7.").waitFor();
+  await page.getByText("The game ended with an error (number 7). Try again.").waitFor();
+  await page.getByRole("link", { name: "Instances" }).first().click();
+  await card(app).getByText("The game ended with an error. The logs say why.").waitFor();
+
+  // Java itself crashes: what it wrote is kept, and the token is in no file.
+  await writeFile(path.join(game, "stand-in-java.txt"), "crash\n");
+  await card(app).getByRole("button", { name: "Play PvP" }).click();
+  expect(await eventually(path.join(instance, "java-crash.log"))).toContain("[removed]");
+  await page.getByText("The game ended with an error (number 1). Try again.").waitFor();
+  expect(await readdir(instance)).not.toContain("java-crash.raw");
+  const files = await readdir(dataFolder, { recursive: true, withFileTypes: true });
+  // Nobody else can read the lock while the launcher runs. It is empty.
+  const ours = files.filter((file) => file.isFile() && file.name !== "launcher.lock");
+  const texts = await Promise.all(ours.map((file) => readFile(path.join(file.parentPath, file.name), "latin1")));
+  expect(texts.length).toBeGreaterThan(5);
+  expect(texts.filter((text) => text.includes("marked-minecraft"))).toEqual([]);
 
   // It closes, and the game goes on.
   await whenGameStarts(app, "Close MC Launcher");

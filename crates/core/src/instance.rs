@@ -41,7 +41,7 @@ const MODS: &str = "mods";
 const FILE: &str = "instance.json";
 
 /// The folder that the game runs in. It has the name of the one that every guide for players speaks of.
-const GAME: &str = ".minecraft";
+pub(crate) const GAME: &str = ".minecraft";
 
 /// How many letters a player can give a name.
 const LONGEST_NAME: usize = 60;
