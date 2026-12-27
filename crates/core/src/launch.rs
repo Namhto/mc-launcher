@@ -150,7 +150,7 @@ pub(crate) fn features(window: GameWindow, is_demo: bool) -> Vec<Feature> {
 /// The command for a version that was resolved with the `features` of the window. `java_options` come
 /// before those of the version, and Java takes the last one of two that say the same. The order does not
 /// protect from everything: a word without a hyphen is the class to start, and `@file` brings more options.
-/// So whoever takes options from a player looks at them first.
+/// So `java.rs` looks at the options of a player first.
 pub(crate) fn command(
     resolved: &Resolved,
     places: &Places,
@@ -191,6 +191,12 @@ pub(crate) fn command(
         folder: places.game.clone(),
         not_filled: filling.not_filled,
     }
+}
+
+/// The options that a version gives Java by itself.
+pub(crate) fn owned(resolved: &Resolved) -> Vec<String> {
+    let logging = resolved.logging.iter().map(|logging| &logging.argument);
+    resolved.jvm.iter().chain(logging).cloned().collect()
 }
 
 /// What the names in `${...}` stand for: the value, and the same without the token.
@@ -326,6 +332,7 @@ pub(crate) fn without_a_window(java: &Path) -> PathBuf {
 #[cfg(test)]
 mod command_tests {
     use super::*;
+    use crate::java::{JavaSettings, Layers, resolve};
     use crate::meta::{Arch, Computer, Os, Services, description};
 
     const TOKEN: &str = "eyJhbGciOiJSUzI1NiJ9.a-token";
@@ -532,6 +539,35 @@ mod command_tests {
         let last = &options[options.len() - 3..];
         assert_eq!(last, ["${auth_access_token}", "a${new}b1.8.9${", "${new}"]);
         assert_eq!(one.not_filled, BTreeSet::from(["new".to_owned()]));
+    }
+
+    #[test]
+    fn what_a_version_gives_java_is_owned_and_what_it_suggests_is_not() {
+        let resolved = version("26.4.1", USUAL);
+
+        let owned = owned(&resolved);
+
+        let has = |start: &str| owned.iter().any(|option| option.starts_with(start));
+        assert!(has("-Djna.tmpdir=") && has("-Dlog4j.configurationFile="));
+        assert!(!has("-XX:+UseZGC") && !has("-XX:MaxRAMPercentage"));
+
+        // The version has options of the first two names too, and Java takes all of them.
+        let mine = [
+            "--add-exports=java.base/sun.nio.ch=ALL-UNNAMED",
+            "--enable-native-access=mine",
+            "-Djna.tmpdir=C:/mine",
+        ];
+        assert!(has("--add-exports") && has("--enable-native-access"));
+        let own = JavaSettings {
+            extra_args: mine.map(str::to_owned).to_vec(),
+            ..JavaSettings::default()
+        };
+        let layers = Layers {
+            instance: &own,
+            presets: &[],
+            launcher: &JavaSettings::default(),
+        };
+        assert_eq!(resolve(&layers, &owned).options(&[]), mine[..2]);
     }
 
     #[test]

@@ -45,6 +45,7 @@ beforeEach(() => {
       mods: 0,
       lastPlayed: null,
       window: null,
+      java: {},
       installed: true,
     },
   ];

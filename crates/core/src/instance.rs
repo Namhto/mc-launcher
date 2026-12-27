@@ -18,6 +18,7 @@ use specta::Type;
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::install;
+use crate::java::JavaSettings;
 use crate::meta::Kind;
 use crate::meta::description::is_device;
 use crate::settings::GameWindow;
@@ -74,7 +75,18 @@ struct Kept {
     /// Without one the game has the window that the settings of the launcher say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     window: Option<GameWindow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    java: Option<KeptJava>,
     /// What this launcher does not know, such as the settings of a later one. A change leaves it alone.
+    #[serde(flatten)]
+    rest: serde_json::Map<String, serde_json::Value>,
+}
+
+/// The Java settings, with what this launcher does not know beside them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct KeptJava {
+    #[serde(flatten)]
+    settings: JavaSettings,
     #[serde(flatten)]
     rest: serde_json::Map<String, serde_json::Value>,
 }
@@ -122,6 +134,8 @@ pub struct Instance {
     pub last_played: Option<i64>,
     /// The window of the game. Without one it is the usual one of the launcher.
     pub window: Option<GameWindow>,
+    /// What it says itself about its Java. The rest comes from its presets and from the launcher.
+    pub java: JavaSettings,
     /// Whether everything that the game needs is there.
     pub installed: bool,
 }
@@ -221,6 +235,7 @@ fn seen(root: &Path, id: String, kept: Kept) -> Instance {
         loader: kept.loader,
         last_played: kept.last_played.filter(|at| (0..=LAST_SECOND).contains(at)),
         window: kept.window,
+        java: kept.java.unwrap_or_default().settings,
     }
 }
 
@@ -351,6 +366,7 @@ pub(crate) fn create(root: &Path, wanted: NewInstance) -> Result<Instance> {
         loader: None,
         last_played: None,
         window: None,
+        java: None,
         rest: serde_json::Map::new(),
     };
     // The file comes last: with it the folder is an instance, and all of it is there.
@@ -843,7 +859,7 @@ mod tests {
         let before = json!({
             "schema": 1, "name": "Summer", "game": { "version": "26.4.1", "type": "release" },
             "loader": { "kind": "fabric", "version": "0.20.1" }, "lastPlayed": 1_798_200_000,
-            "java": { "memoryMb": 6144 }, "pack": null,
+            "java": { "memoryMb": 6144, "mode": "managed" }, "pack": null,
         });
         fs::write(&file, before.to_string()).unwrap();
         let kept =

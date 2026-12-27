@@ -953,3 +953,28 @@ fn the_demo_starts_without_an_account_and_asks_nobody() {
     let (_, launch) = bench.play();
     assert!(!launch.command.unwrap().contains("--demo"));
 }
+
+#[test]
+fn the_java_settings_of_the_instance_and_of_the_launcher_are_in_the_command() {
+    let bench = Bench::with_an_instance().signed_in();
+    let instance = bench.first().join("instance.json");
+    let mut kept: serde_json::Value =
+        serde_json::from_slice(&fs::read(&instance).unwrap()).unwrap();
+    kept["java"] = serde_json::json!({
+        "memoryMb": 3072,
+        "extraArgs": ["-Dmine=1", "-Djava.library.path=C:/mine", "-cp", "Mine"],
+        "droppedArgs": ["-Dnobody=1"],
+    });
+    fs::write(&instance, kept.to_string()).unwrap();
+    let everywhere = r#"{ "schema": 1, "java": { "memoryMb": 1024, "gc": "g1",
+        "extraArgs": ["-Dall=1", "-Dnobody=1"] } }"#;
+    fs::write(bench.folder.path().join("data/launcher.json"), everywhere).unwrap();
+
+    let (_, launch) = bench.play();
+
+    let command = launch.command.unwrap();
+    let mine = "java -Xmx3072M -XX:+UseG1GC -Dall=1 -Dmine=1 ";
+    assert!(command.starts_with(mine), "{command}");
+    assert!(!command.contains("C:/mine") && !command.contains("Mine"));
+    assert!(command.contains("natives"), "{command}");
+}

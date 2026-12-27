@@ -15,6 +15,7 @@ const instance = (id: string, name: string, version: string, more: Partial<Insta
   worlds: 0,
   mods: 0,
   lastPlayed: null,
+  java: {},
   installed: true,
   ...more,
 });

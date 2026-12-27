@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::error::{Error, ErrorCode, Result};
+use crate::java::JavaSettings;
 use crate::store::{self, Document};
 use crate::text::say;
 
@@ -23,6 +24,8 @@ pub struct Settings {
     /// The window of a game whose instance sets none of its own. The Settings screen changes it from
     /// E19-1 on.
     pub game_window: GameWindow,
+    /// What holds for every game whose instance and presets do not say something else.
+    pub java: JavaSettings,
 }
 
 /// How large the window of the game is when it starts.
@@ -158,7 +161,7 @@ mod tests {
         assert_eq!(
             fs::read_to_string(&file.path).unwrap(),
             "{\n  \"schema\": 1,\n  \"whenGameStarts\": \"close\",\n  \"gameWindow\": {\n    \"size\": {\n      \
-             \"width\": 1280,\n      \"height\": 720\n    }\n  }\n}\n"
+             \"width\": 1280,\n      \"height\": 720\n    }\n  },\n  \"java\": {}\n}\n"
         );
         let after = SettingsFile::at(file.path.clone()).current();
         assert_eq!(after.settings.when_game_starts, WhenGameStarts::Close);

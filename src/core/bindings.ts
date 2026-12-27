@@ -162,6 +162,11 @@ export type Begun =
 /**  Nothing began, because this goes on for the instance. */
 { type: "inTheWay"; data: InstanceWork };
 
+/**  How Java frees the memory that the game no longer uses. */
+export type Collector = 
+/**  As Mojang suggests for the version, or else as Java decides. */
+"automatic" | "g1" | "zgc";
+
 /**  Why something did not work. */
 export type CoreError = {
 	code: ErrorCode,
@@ -330,6 +335,8 @@ export type Instance = {
 	lastPlayed?: number | null,
 	/**  The window of the game. Without one it is the usual one of the launcher. */
 	window?: GameWindow | null,
+	/**  What it says itself about its Java. The rest comes from its presets and from the launcher. */
+	java: JavaSettings,
 	/**  Whether everything that the game needs is there. */
 	installed: boolean,
 };
@@ -376,6 +383,17 @@ export type JavaRuntime = {
 	version: string,
 	serves: Serves,
 	installed: boolean,
+};
+
+/**  What one place says. Whatever it leaves open is taken from the next one. */
+export type JavaSettings = {
+	/**  The most memory that the game may take. */
+	memoryMb?: number | null,
+	gc?: Collector | null,
+	/**  Further options of Java, each as the player typed it. */
+	extraArgs?: string[],
+	/**  The options of a preset or of the launcher that an instance does without. Only an instance has them. */
+	droppedArgs?: string[],
 };
 
 /**  What sort of version it is, for the player to filter by. */
@@ -502,6 +520,8 @@ export type Settings = {
 	 *  E19-1 on.
 	 */
 	gameWindow?: GameWindow,
+	/**  What holds for every game whose instance and presets do not say something else. */
+	java?: JavaSettings,
 };
 
 /**  How far the sign-in is, for the screen. */
