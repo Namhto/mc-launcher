@@ -599,13 +599,12 @@ impl Core {
         install::overview(self.data.root(), &Computer::this())
     }
 
-    /// Makes a folder for one launch of an installed version, with the native code that has to be
-    /// unpacked for it. Whoever launches the game removes the folder when the game has ended. It runs
-    /// inside a tokio runtime.
-    pub async fn unpack_natives(&self, resolved: &Resolved) -> Result<PathBuf> {
-        let resolved = resolved.clone();
+    /// Unpacks the native code of an installed version for the launch of an instance and gives the folder,
+    /// which is in that of the instance. Each launch gets it anew. It runs inside a tokio runtime.
+    pub async fn unpack_natives(&self, resolved: &Resolved, instance: &str) -> Result<PathBuf> {
+        let (resolved, instance) = (resolved.clone(), instance.to_owned());
         store::on_the_disk(self.data.root(), move |root| {
-            install::unpack(&resolved, root)
+            install::unpack(&resolved, root, &instance::folder_of(root, &instance)?)
         })
         .await
     }
@@ -1192,7 +1191,10 @@ mod tests {
         };
 
         core.duplicate_instance("survival", wanted).unwrap();
-        wait_until("no copy began", || core.copying.has("survival"));
+        let copies = folder.path().join("cache/copies");
+        wait_until("no copy began", || {
+            std::fs::read_dir(&copies).is_ok_and(|mut some| some.next().is_some())
+        });
         let refused = core.delete_instance("survival", "").unwrap_err();
         drop(in_use);
 

@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{FILE, FOLDER, GAME, Kept, WORLDS, checked, folder_of, gone, ids};
 use crate::error::{Error, ErrorCode, Result};
+use crate::install::NATIVES;
 use crate::net;
 use crate::store::{self, patiently};
 use crate::text::{Text, say};
@@ -108,12 +109,13 @@ pub(crate) fn duplicate(
     let name = checked(&wanted.name)?;
     let from = folder_of(root, id)?;
     let kept: Kept = store::read(&from.join(FILE))?.ok_or_else(|| gone(id))?;
-    let left_out: &[PathBuf] = match wanted.worlds {
-        true => &[],
-        false => &[Path::new(GAME).join(WORLDS), BACKUPS.into()],
-    };
+    // The next launch makes it, and a running game has it open.
+    let mut left_out = vec![NATIVES.into()];
+    if !wanted.worlds {
+        left_out.extend([Path::new(GAME).join(WORLDS), BACKUPS.into()]);
+    }
     let mut parts = Parts::default();
-    look(&from, Path::new(""), left_out, &mut parts)?;
+    look(&from, Path::new(""), &left_out, &mut parts)?;
 
     let aside = root.join(ASIDE);
     let copy = Aside(aside.join(format!("{:016x}", fastrand::u64(..))));
@@ -204,7 +206,12 @@ fn settle(copy: &Path, folder: &Path, name: &str) -> Result<()> {
 /// Removes what a launcher that was ended in the middle of a copy left behind. That can be thousands of
 /// files, so nobody waits for it. A copy that begins meanwhile is not among what is removed.
 pub(crate) fn tidy_up(root: &Path) -> Option<JoinHandle<()>> {
-    let left = fs::read_dir(root.join(ASIDE)).ok()?;
+    let aside = root.join(ASIDE);
+    // Behind a link is the folder of somebody else.
+    if fs::symlink_metadata(&aside).ok()?.is_symlink() {
+        return None;
+    }
+    let left = fs::read_dir(aside).ok()?;
     let left: Vec<PathBuf> = left.flatten().map(|entry| entry.path()).collect();
     (!left.is_empty()).then(|| {
         thread::spawn(move || {
@@ -246,6 +253,7 @@ mod tests {
             (".minecraft/saves/Oakridge/level.dat", "a world"),
             (".minecraft/mods/sodium.jar", "a mod"),
             ("backups/Oakridge.zip", "a backup"),
+            ("natives/lwjgl.dll", "native code of the last launch"),
         ] {
             let path = root.path().join("instances/survival").join(path);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -297,6 +305,7 @@ mod tests {
         assert_eq!(read(".minecraft/mods/sodium.jar"), "a mod");
         assert_eq!(read("backups/Oakridge.zip"), "a backup");
         assert!(read("instance.json").contains("mine"));
+        assert!(!folder.join("natives").exists());
         assert!(nothing_aside(&root));
 
         // What happens to one does not happen to the other.
@@ -444,6 +453,12 @@ mod tests {
         tidy_up(root.path()).unwrap().join().unwrap();
 
         assert!(nothing_aside(&root));
+        assert!(tidy_up(root.path()).is_none());
+
+        let elsewhere = tempfile::tempdir().unwrap();
+        fs::write(elsewhere.path().join("level.dat"), "a world").unwrap();
+        fs::remove_dir(root.path().join(ASIDE)).unwrap();
+        link_to(elsewhere.path(), &root.path().join(ASIDE));
         assert!(tidy_up(root.path()).is_none());
     }
 }

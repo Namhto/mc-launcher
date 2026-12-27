@@ -1,9 +1,9 @@
 //! The native code of versions before 1.19. The game looks for it as files in one folder, and it comes as
-//! archives, so it is unpacked for each launch, into a folder that belongs to this launch alone. Later
-//! versions unpack their native code by themselves, into the same kind of folder.
+//! archives, so it is unpacked for each launch, into the folder of the instance. Later versions unpack their
+//! native code by themselves, into the same folder.
 
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use zip::ZipArchive;
@@ -14,9 +14,9 @@ use crate::meta::description::{cut, is_path};
 use crate::meta::{Native, Resolved, unreadable};
 use crate::store::patiently;
 
-/// Where the folders of the launches are, inside the data folder. They can be deleted once their game
-/// has ended.
-const FOLDER: &str = "cache/natives";
+/// Where the native code is, inside the folder of an instance. It can be deleted while its game does not
+/// run.
+pub(crate) const FOLDER: &str = "natives";
 
 /// What an archive says about itself. No game looks for it, and not every description leaves it out.
 const ABOUT_THE_ARCHIVE: &str = "META-INF/";
@@ -25,13 +25,13 @@ const ABOUT_THE_ARCHIVE: &str = "META-INF/";
 /// is about 25 MB, in 1.8.9 and 1.7.10.
 const LARGEST: u64 = 256 * 1024 * 1024;
 
-/// Makes a new folder for one launch and unpacks the native code of the version into it. The archives
-/// have to be in the store. After an error nothing is left of the folder. It blocks.
-pub(crate) fn unpack(resolved: &Resolved, root: &Path) -> Result<PathBuf> {
-    let folder = root
-        .join(FOLDER)
-        .join(format!("{:016x}", fastrand::u64(..)));
-    let unpacked = fs::create_dir_all(&folder)
+/// Unpacks the native code of the version into the folder that the instance has for it. What an earlier
+/// launch left there goes first, so an update of the game or a half finished launch leaves nothing behind.
+/// The archives have to be in the store. After an error the folder is deleted, as far as that is possible.
+/// The game of the instance must not run: what it has open stays, but other files of it would go. It blocks.
+pub(crate) fn unpack(resolved: &Resolved, root: &Path, instance: &Path) -> Result<PathBuf> {
+    let folder = instance.join(FOLDER);
+    let unpacked = emptied(&folder)
         .map_err(|error| not_unpacked(&folder, &error))
         .and_then(|()| {
             let mut room = LARGEST;
@@ -43,6 +43,16 @@ pub(crate) fn unpack(resolved: &Resolved, root: &Path) -> Result<PathBuf> {
         return Err(error);
     }
     Ok(folder)
+}
+
+/// Makes a folder that has nothing in it.
+fn emptied(folder: &Path) -> io::Result<()> {
+    match patiently(|| fs::remove_dir_all(folder)) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    // Only the folder itself: without its instance there is nothing to launch.
+    patiently(|| fs::create_dir(folder))
 }
 
 /// Unpacks one archive, after a look whether it is still the one that the description names: what is in
@@ -123,6 +133,16 @@ mod tests {
         archive.finish().unwrap().into_inner()
     }
 
+    /// The folder of the instance that is launched.
+    fn instance(root: &Path) -> PathBuf {
+        root.join("instances").join("survival")
+    }
+
+    fn unpacked(resolved: &Resolved, root: &TempDir) -> Result<PathBuf> {
+        fs::create_dir_all(instance(root.path())).unwrap();
+        unpack(resolved, root.path(), &instance(root.path()))
+    }
+
     /// A version with this native code in the store of a new data folder.
     fn version(archives: &[&[u8]], exclude: &[&str]) -> (TempDir, Resolved) {
         let root = tempfile::tempdir().unwrap();
@@ -163,22 +183,22 @@ mod tests {
         found.into_keys().collect()
     }
 
-    /// The folders of the launches that are there.
-    fn launches(root: &Path) -> usize {
-        fs::read_dir(root.join(FOLDER)).map_or(0, Iterator::count)
+    /// Whether nothing is in the folder of the instance.
+    fn nothing_is_left(root: &Path) -> bool {
+        fs::read_dir(instance(root)).unwrap().count() == 0
     }
 
     fn refused(archives: &[&[u8]]) -> Error {
         let (root, resolved) = version(archives, &[]);
-        let error = unpack(&resolved, root.path()).unwrap_err();
-        assert_eq!(launches(root.path()), 0, "nothing is left");
+        let error = unpacked(&resolved, &root).unwrap_err();
+        assert!(nothing_is_left(root.path()));
         // Nothing got out of its folder either.
-        assert_eq!(files(&root.path().join("cache")), [] as [&str; 0]);
+        assert_eq!(files(&root.path().join("instances")), [] as [&str; 0]);
         error
     }
 
     #[test]
-    fn native_code_is_unpacked_into_a_folder_of_the_launch() {
+    fn native_code_is_unpacked_into_the_folder_of_the_instance() {
         let lwjgl = archive(&[
             ("META-INF/", b""),
             ("META-INF/MANIFEST.MF", b"about the archive"),
@@ -190,26 +210,58 @@ mod tests {
         let openal = archive(&[("OpenAL.dll", b"sound")]);
         let (root, resolved) = version(&[&lwjgl, &openal], &["lwjgl.dll."]);
 
-        let one = unpack(&resolved, root.path()).unwrap();
-        let other = unpack(&resolved, root.path()).unwrap();
+        for _ in 0..2 {
+            let folder = unpacked(&resolved, &root).unwrap();
 
-        assert_ne!(one, other);
-        for folder in [one, other] {
-            assert_eq!(folder.parent().unwrap(), root.path().join(FOLDER));
+            assert_eq!(folder, instance(root.path()).join("natives"));
             assert_eq!(
                 files(&folder),
                 ["OpenAL.dll", "lwjgl.dll", "windows/x64/glfw.dll"]
             );
             assert_eq!(fs::read(folder.join("lwjgl.dll")).unwrap(), b"native code");
             assert_eq!(fs::read(folder.join("OpenAL.dll")).unwrap(), b"sound");
+            // The next launch, maybe of another version, does not find what this one leaves.
+            fs::write(folder.join("lwjgl.dll"), b"older").unwrap();
+            fs::write(folder.join("jna-1.dll"), b"unpacked by the game").unwrap();
         }
+    }
+
+    /// A folder in which nothing can be changed, as while its game runs.
+    #[cfg(windows)]
+    #[test]
+    fn what_a_running_game_has_open_stays_and_is_said() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let (root, resolved) = version(&[&archive(&[("lwjgl.dll", b"native code")])], &[]);
+        let library = unpacked(&resolved, &root).unwrap().join("lwjgl.dll");
+        let running = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&library);
+
+        let error = unpacked(&resolved, &root).unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::Storage);
+        assert_eq!(fs::read(&library).unwrap(), b"native code");
+        drop(running);
+        assert!(unpacked(&resolved, &root).is_ok());
+    }
+
+    #[test]
+    fn without_its_instance_nothing_is_unpacked() {
+        let (root, resolved) = version(&[], &[]);
+
+        let error = unpack(&resolved, root.path(), &instance(root.path())).unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::Storage);
+        assert!(!root.path().join("instances").exists());
     }
 
     #[test]
     fn a_version_without_native_code_gets_an_empty_folder() {
         let (root, resolved) = version(&[], &[]);
 
-        let folder = unpack(&resolved, root.path()).unwrap();
+        let folder = unpacked(&resolved, &root).unwrap();
 
         assert!(folder.is_dir());
         assert_eq!(files(&folder), [] as [&str; 0]);
@@ -260,7 +312,7 @@ mod tests {
         let (root, resolved) = version(&[&named], &[]);
         let file = library_of(root.path(), "org/lwjgl/native-0.jar");
         let refused = || {
-            let error = unpack(&resolved, root.path()).unwrap_err();
+            let error = unpacked(&resolved, &root).unwrap_err();
             assert_eq!(error.code, ErrorCode::DamagedFile);
             assert_eq!(
                 error.message,
@@ -268,7 +320,7 @@ mod tests {
                  MC Launcher downloads that part anew."
             );
             assert!(error.detail.contains("native-0.jar"), "{error}");
-            assert_eq!(launches(root.path()), 0);
+            assert!(nothing_is_left(root.path()));
         };
 
         fs::write(&file, &other).unwrap();
@@ -276,7 +328,7 @@ mod tests {
         fs::remove_file(&file).unwrap();
         refused();
         fs::write(&file, &named).unwrap();
-        assert!(unpack(&resolved, root.path()).is_ok());
+        assert!(unpacked(&resolved, &root).is_ok());
     }
 
     #[test]
@@ -309,13 +361,11 @@ mod tests {
     #[test]
     fn a_folder_that_cannot_be_made_is_a_problem_of_the_disk() {
         let (root, resolved) = version(&[], &[]);
-        fs::write(
-            root.path().join("cache"),
-            "a file in the place of the folder",
-        )
-        .unwrap();
+        fs::create_dir_all(instance(root.path())).unwrap();
+        let place = instance(root.path()).join(FOLDER);
+        fs::write(place, "a file in the place of the folder").unwrap();
 
-        let error = unpack(&resolved, root.path()).unwrap_err();
+        let error = unpacked(&resolved, &root).unwrap_err();
 
         assert_eq!(error.code, ErrorCode::Storage);
         assert_eq!(

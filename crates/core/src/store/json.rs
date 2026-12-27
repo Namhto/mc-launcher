@@ -178,8 +178,9 @@ pub(crate) fn in_use(error: &io::Error) -> bool {
                 .is_some_and(|code| SHARING_VIOLATIONS.contains(&code))
 }
 
-/// Windows does not replace a file that is marked as read-only. For a file of the shared store, which no
-/// player changes, the mark is taken away. A file of an instance is the player's, and its mark stays. When that does not work, replacing the file says why.
+/// Windows does not replace a file that is marked as read-only. Whoever replaces a file of the shared store
+/// takes the mark away first, because no player changes those files. It is not for the files of an instance:
+/// they are the player's, and so is the mark. When it does not work, replacing the file says why.
 #[cfg(windows)]
 pub(crate) fn allow_to_replace(file: &Path) {
     let Ok(mut permissions) = fs::metadata(file).map(|found| found.permissions()) else {
@@ -211,7 +212,11 @@ pub(crate) fn unreadable(path: &Path, reason: impl std::fmt::Display) -> Error {
     )
 }
 
+/// The most characters of a reason that go into the log. It can quote what is in the file.
+const LONGEST_REASON: usize = 300;
+
 pub(crate) fn damaged(path: &Path, reason: impl std::fmt::Display) -> Error {
+    let reason: String = reason.to_string().chars().take(LONGEST_REASON).collect();
     Error::new(
         ErrorCode::DamagedFile,
         fill("file.damaged", &[("file", &name(path))]),
@@ -371,6 +376,20 @@ pub(crate) mod tests {
             assert_eq!(error.code, ErrorCode::DamagedFile, "{content}");
             assert_eq!(fs::read_to_string(path).unwrap(), content);
         }
+    }
+
+    #[test]
+    fn what_a_damaged_file_says_does_not_fill_the_log() {
+        let number = format!(
+            r#"{{ "schema": 3, "name": "x", "memory_mb": "{}" }}"#,
+            "a".repeat(5000)
+        );
+        let (_temp, path) = file(&number);
+
+        let error = read::<Settings>(&path).unwrap_err();
+
+        assert!(error.detail.contains("invalid type: string"), "{error}");
+        assert!(error.detail.len() < 1000, "{} bytes", error.detail.len());
     }
 
     #[test]

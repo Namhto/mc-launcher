@@ -44,6 +44,35 @@ pub(crate) struct Published {
     pub size: u64,
 }
 
+impl Published {
+    /// Whether the names can be those of folders.
+    fn has_safe_names(&self) -> bool {
+        let names = [&self.component, &self.platform, &self.version];
+        names.into_iter().all(|name| is_part(name))
+    }
+
+    /// The same when it can be used, or why it cannot. Mojang's list and the one in the cache, which can
+    /// have been changed since, go through this alike.
+    fn checked(self, hosts: &[String]) -> std::result::Result<Self, String> {
+        for name in [&self.component, &self.platform, &self.version] {
+            if !is_part(name) {
+                return Err(format!("{:?} is no name for a folder", cut(name)));
+            }
+        }
+        if !comes_from(&self.url, hosts) {
+            let url = cut(&self.url);
+            return Err(format!(
+                "{url:?} is not on a server that game files come from"
+            ));
+        }
+        if self.size > LARGEST {
+            return Err(format!("the list of its files has {} bytes", self.size));
+        }
+        let sha1 = sha1(&self.sha1).ok_or("the list of its files has no SHA-1")?;
+        Ok(Self { sha1, ..self })
+    }
+}
+
 /// The versions of the game that a Java serves. Each is a generation of Java that Mojang has moved to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -201,28 +230,15 @@ fn published(
 ) -> std::result::Result<Published, String> {
     let Build { manifest, version } =
         serde_json::from_value(build).map_err(|error| error.to_string())?;
-    for name in [component, platform, &version.name] {
-        if !is_part(name) {
-            return Err(format!("{:?} is no name for a folder", cut(name)));
-        }
-    }
-    if !comes_from(&manifest.url, hosts) {
-        let url = cut(&manifest.url);
-        return Err(format!(
-            "{url:?} is not on a server that game files come from"
-        ));
-    }
-    if manifest.size > LARGEST {
-        return Err(format!("the list of its files has {} bytes", manifest.size));
-    }
-    Ok(Published {
+    let published = Published {
         component: component.to_owned(),
         platform: platform.to_owned(),
         version: version.name,
         url: manifest.url,
-        sha1: sha1(&manifest.sha1).ok_or("the list of its files has no SHA-1")?,
+        sha1: manifest.sha1,
         size: manifest.size,
-    })
+    };
+    published.checked(hosts)
 }
 
 /// What Mojang calls a kind of computer, the best fit first. Mojang has the older runtimes for few of
@@ -248,7 +264,16 @@ pub(crate) async fn find(
     from: &Sources<'_>,
 ) -> Result<Published> {
     let file = from.root.join(FILE);
-    let kept: Option<Kept> = list::in_the_cache(&file, from.out).await;
+    let mut kept: Option<Kept> = list::in_the_cache(&file, from.out).await;
+    let is_right = |one: &Published| one.clone().checked(&from.services.hosts).is_ok();
+    if kept
+        .as_ref()
+        .is_some_and(|kept| !kept.runtimes.iter().all(is_right))
+    {
+        let line = format!("{}: the one in the cache was changed", Kept::NAME);
+        from.out.log(LogLevel::Warning, line);
+        kept = None;
+    }
     if let Some(kept) = &kept
         // A list from the future was kept while the clock was wrong.
         && (0..FRESH).contains(&(now() - kept.updated))
@@ -267,6 +292,9 @@ pub(crate) fn known(root: &Path, computer: &Computer) -> BTreeMap<String, String
     let Ok(Some(kept)) = store::read::<Kept>(&root.join(FILE)) else {
         return BTreeMap::new();
     };
+    if !kept.runtimes.iter().all(Published::has_safe_names) {
+        return BTreeMap::new();
+    }
     let names = kept.runtimes.iter().map(|one| &one.component);
     let found = names.filter_map(|name| kept.of(name, computer));
     let found = found.map(|one| (one.component.clone(), one.version.clone()));
@@ -591,6 +619,41 @@ mod tests {
         assert_eq!(kept.runtimes, [found]);
         let logged = trial.logged.lock().unwrap();
         assert_eq!(logged.len(), 7, "{logged:?}");
+    }
+
+    #[tokio::test]
+    async fn a_list_that_was_changed_in_the_cache_counts_as_missing() {
+        type Change = fn(&mut Published);
+        let changes: [(Change, bool); 6] = [
+            (|one| one.component = "../evil".to_owned(), false),
+            (|one| one.platform = "a/b".to_owned(), false),
+            (|one| one.version = "..".to_owned(), false),
+            // The Settings screen shows the names alone.
+            (
+                |one| one.url = "https://example.org/a.json".to_owned(),
+                true,
+            ),
+            (|one| one.sha1 = "24da".to_owned(), true),
+            (|one| one.size = LARGEST + 1, true),
+        ];
+        for (at, (change, is_shown)) in changes.into_iter().enumerate() {
+            let trial = Trial::new();
+            trial.mojang_says(&mojangs_list());
+            let good = trial.find(EPSILON, &windows()).await.unwrap();
+            let mut kept: Kept = store::read(&trial.file()).unwrap().unwrap();
+            change(&mut kept.runtimes[0]);
+            store::write(&trial.file(), &kept).unwrap();
+
+            let shown = known(trial.folder.path(), &windows());
+            assert_eq!(shown.contains_key(EPSILON), is_shown, "{at}");
+            assert_eq!(trial.find(EPSILON, &windows()).await.unwrap(), good);
+
+            // Mojang was asked for all of it.
+            let asked = trial.server.requests_for("/java");
+            assert_eq!(asked.len(), 2, "{at}");
+            assert_eq!(asked[1].header("if-none-match"), None, "{at}");
+            assert_eq!(trial.logged.lock().unwrap().len(), 1, "{at}");
+        }
     }
 
     #[tokio::test]

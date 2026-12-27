@@ -19,6 +19,8 @@ let asked: unknown[];
 let usual: GameWindow;
 /** Why the core does not check the files. */
 let noCheck: CoreError | undefined;
+/** How many milliseconds the core needs to read the instances. */
+let readingTakes = 0;
 /** Refuses a change with this name. */
 const REFUSED = "";
 
@@ -43,11 +45,13 @@ beforeEach(() => {
   asked = [];
   usual = { size: { width: 1280, height: 720 } };
   noCheck = undefined;
+  readingTakes = 0;
   mockIPC(async (command, args) => {
     if (command === "tasks") return [];
     if (command === "settings") {
       return { settings: { whenGameStarts: "keepOpen", gameWindow: usual }, problem: null };
     }
+    if (command === "instances") await new Promise((done) => setTimeout(done, readingTakes));
     if (command === "instances") return { all: saved, unusable: [{ id: "broken", worlds: 0, problem: { ...refusal, message: "Damaged." } }] };
     asked.push([command, args]);
     if (command === "verify_instance") return noCheck ? fail(noCheck) : 7;
@@ -135,7 +139,22 @@ test("a name that is refused goes back, and what was changed after it is saved",
   await waitFor(() => expect(problem()).toBe(""));
 });
 
-test("why a name was refused stays when the player comes back, or a task ends", async () => {
+test("a refusal does not outlast the next save, also when the player comes back before the instance was read again", async () => {
+  await open();
+  type("");
+  await waitFor(() => expect(problem()).toBe("Give the instance a name."));
+
+  readingTakes = 200;
+  type("Winter");
+  await waitFor(() => expect(saved[0]!.name).toBe("Winter"));
+  fireEvent.focus(window);
+  await act(() => new Promise((done) => setTimeout(done, 500)));
+
+  expect(title()).toBe("Winter");
+  expect(problem()).toBe("");
+});
+
+test("why a name was refused stays when the player comes back to the window", async () => {
   await open();
   type("");
   await waitFor(() => expect(problem()).toBe("Give the instance a name."));
@@ -272,7 +291,19 @@ test("Check game files says nothing of a download that Play began", async () => 
   await act(() => emit("core-event", { type: "task", data: task }));
 
   screen.getByRole("button", { name: "Downloading 62%: Survival. Open tasks" });
-  screen.getByRole("button", { name: /^Check game files\s*Finds and repairs/, hidden: true });
+  const opened = vi.fn();
+  window.addEventListener(OPEN_TRAY, opened, { once: true });
+  fireEvent.click(screen.getByRole("button", { name: /^Check game files\s*Not while something else is going on\./, hidden: true }));
+  expect(opened).toHaveBeenCalledOnce();
+  expect(asked).toEqual([]);
+
+  // What is being cancelled is not in the way.
+  await act(() => emit("core-event", { type: "task", data: { ...task, state: { type: "cancelling" } } }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: /^Check game files\s*Finds and repairs/, hidden: true }));
+    await Promise.resolve();
+  });
+  expect(asked).toEqual([["verify_instance", { instance: "survival" }]]);
 });
 
 test("a check of the game files that cannot begin says why", async () => {

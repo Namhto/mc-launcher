@@ -7,6 +7,7 @@
 mod common;
 
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -85,7 +86,9 @@ fn g1_2_any_release_installs() {
             assert!(laid_out.join("icons/icon_16x16.png").is_file(), "{id}");
         }
 
-        let natives = mojang.core.unpack_natives(&resolved);
+        let instance = instance.file_name().and_then(OsStr::to_str);
+        let instance = instance.expect("the ID of the instance");
+        let natives = mojang.core.unpack_natives(&resolved, instance);
         let natives = mojang.runtime.block_on(natives);
         let natives = natives.unwrap_or_else(|error| panic!("{id}: {error}"));
         let unpacked = names_in(&natives);

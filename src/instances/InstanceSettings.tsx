@@ -114,6 +114,9 @@ function FileCheck({ id, tasks }: { id: string; tasks: Task[] }) {
   const task = tasks.find((task) => task.id === started);
   const going = goingFor(tasks, id);
   const checking = going?.instance?.work === "verify" ? going : undefined;
+  // No check begins while something else runs for the instance, so a press shows what it waits for.
+  const isBusy = !checking && going?.state.type === "running";
+  const line = isBusy ? "instance.check.busy" : checking ? "instance.check.open" : "instance.check.line";
   const check = async () => {
     const answer = await commands.verifyInstance(id);
     setRefused(answer.status === "ok" ? "" : answer.error.message);
@@ -121,9 +124,9 @@ function FileCheck({ id, tasks }: { id: string; tasks: Task[] }) {
   };
   return (
     <>
-      <button type="button" className="option" onClick={() => (checking ? openTray() : void check())}>
+      <button type="button" className="option" onClick={() => (checking || isBusy ? openTray() : void check())}>
         <span className="option-name">{checking ? inShort(checking) : say("instance.check")}</span>
-        <span>{say(checking ? "instance.check.open" : "instance.check.line")}</span>
+        <span>{say(line)}</span>
       </button>
       {/* It stays, so that a screen reader hears what appears in it. */}
       <p className={refused || task?.state.type === "failed" ? "option-news option-failed" : "option-news"} role="status">

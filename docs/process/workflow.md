@@ -43,7 +43,8 @@ User decision, 25 Dec 2026. Every story teaches something about the ones after i
 3. Act on what was found:
    - Nothing: go on, and say in one line of the next message to the user that the review found nothing.
    - Something to know for a later story: put it on that card with `note`, and go on. `remaining` does not print the comments; `show` does, when the story is taken.
-   - A change to what a story asks for, to its dependencies, to the order or to the set of stories is the user's decision. Propose the exact change in the next message. Wait for the answer only when it decides what the next story is or what it has to do; otherwise go on.
+   - A criterion of which a part already belongs to a later story: reword it so that it names that story, put a `note` on the card, and tell the user in the next message. This needs no question (user decision, 27 Dec 2026). Look for it in every review: a criterion that cannot be met holds up its story.
+   - Any other change to what a story asks for, to its dependencies, to the order or to the set of stories is the user's decision. Propose the exact change in the next message. Wait for the answer only when it decides what the next story is or what it has to do; otherwise go on.
 4. `start <id> --backlog-reviewed`. The option says that this review was done just before, so never add it without having done it.
 
 ### Going on

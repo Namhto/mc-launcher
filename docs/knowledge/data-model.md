@@ -26,8 +26,7 @@ On Windows it is `%LOCALAPPDATA%\io.github.namhto.mc-launcher-data`: on this com
 │  ├─ versions.json       Mojang's list of game versions
 │  ├─ java-runtimes.json  Mojang's list of Java runtimes, asked for again after a day
 │  ├─ downloads/          unfinished downloads, <hash>.part
-│  ├─ copies/             a copy of an instance while it is made
-│  └─ natives/            native code unpacked for one launch, a folder for each
+│  └─ copies/             a copy of an instance while it is made
 ├─ logs/                  launcher.log, and the full ones launcher.1.log to launcher.3.log
 ├─ presets/vanilla-essentials.json
 └─ instances/
@@ -37,6 +36,7 @@ On Windows it is `%LOCALAPPDATA%\io.github.namhto.mc-launcher-data`: on this com
       ├─ history/         earlier mod sets
       ├─ datapacks/       data pack shelf
       ├─ backups/         world backups
+      ├─ natives/         native code of the launch
       └─ .minecraft/      the game directory
          ├─ mods/  resourcepacks/  shaderpacks/
          ├─ saves/  config/  options.txt
@@ -54,7 +54,7 @@ Deleting `shared/` or `cache/` loses nothing: both are downloaded again. `logs/`
 
 `shared/java/<runtime>/<platform>/` has a folder for each build of a Java, and beside it the list of its files as Mojang published it. `installed.json` names the build in use, with the address, size and SHA-1 of its list. A newer build gets a folder of its own, because a running game keeps the files of its Java open; the older folder stays until the shared store is cleaned up (E18-2).
 
-`cache/natives/<16 hexadecimal digits>/` is the folder of one launch. For a version before 1.19 the launcher unpacks the native code from the archives in `shared/libraries/` into it; a later version unpacks its own there. It belongs to one running game alone, and can be deleted once that game has ended.
+`instances/<id>/natives/` has the native code of the launch. For a version before 1.19 the launcher unpacks it from the archives in `shared/libraries/`; a later version unpacks its own there. Each launch empties the folder first, a copy of the instance leaves it out, and it can be deleted while the game does not run.
 
 ## How JSON files are read and written
 

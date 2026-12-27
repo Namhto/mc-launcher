@@ -18,6 +18,9 @@ const KEPT_MESSAGES = 180;
 const FOLDER_PREFIX = "mc-launcher-e2e-";
 const DAY = 24 * 60 * 60 * 1000;
 
+/** The pages of the scenario that is going on. */
+const pages: Page[] = [];
+
 /** What `endApps` cleans up. Filled as soon as there is something to clean up. */
 const cleanups: (() => Promise<void>)[] = [];
 
@@ -161,6 +164,7 @@ export async function connect(
         .find((page) => page.url() !== "about:blank"),
     ),
   );
+  pages.push(page);
   await page.waitForLoadState("load", { timeout: Math.max(1, deadline - Date.now()) });
   return page;
 }
@@ -183,9 +187,27 @@ export async function problemsOf(page: Page) {
   ];
 }
 
+/**
+ * What a failed scenario needs to be understood: where each page was, and whether it was being drawn. A
+ * page that gets no frames keeps Playwright waiting although all is there.
+ */
+export async function stateOfPages() {
+  const looks = pages.map(async (page) => {
+    const look = page.evaluate(async () => {
+      const frame = new Promise((drawn) => requestAnimationFrame(() => drawn("drawn")));
+      const late = new Promise((done) => setTimeout(() => done("not drawn within a second"), 1_000));
+      return `${window.location.hash || "the first screen"}, ${document.visibilityState}, ${String(await Promise.race([frame, late]))}`;
+    });
+    const silent = sleep(5_000).then(() => "no answer");
+    return Promise.race([look, silent]).catch(() => "gone");
+  });
+  return (await Promise.all(looks)).join("; ") || "no page";
+}
+
 /** Ends what the scenario started, last first. One cleanup that fails does not stop the others. */
 export async function endApps() {
   const failures: unknown[] = [];
+  pages.length = 0;
   for (let next = cleanups.pop(); next; next = cleanups.pop()) {
     await next().catch((error: unknown) => failures.push(error));
   }

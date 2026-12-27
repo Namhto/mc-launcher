@@ -35,7 +35,8 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
   useEffect(() => {
     if (!deleted.current || instances?.unusable.some(({ id }) => id === deleted.current)) return;
     deleted.current = undefined;
-    heading.current?.focus();
+    // The card may go much later, when the folders can be read again. By then the player may be elsewhere.
+    if (document.activeElement === document.body) heading.current?.focus();
   }, [instances, heading]);
 
   const all = instances?.all ?? [];
@@ -231,7 +232,15 @@ function UnusableCard({ instance, onGone }: { instance: UnusableInstance; onGone
         </Button>
       </div>
       {isAsked && (
-        <DeleteDialog instance={{ ...instance, name: id }} onClose={() => setAsked(false)} onDone={onGone} />
+        <DeleteDialog
+          instance={{ ...instance, name: id }}
+          onClose={() => setAsked(false)}
+          onDone={() => {
+            // The folders may not be readable now, and then the card stays.
+            setAsked(false);
+            onGone();
+          }}
+        />
       )}
     </li>
   );
