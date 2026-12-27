@@ -266,7 +266,7 @@ impl Bench {
 
     /// Mojang has one version that can start, because its native code is an archive, and there is an
     /// instance `first` of it whose game is not here yet. The version is so old that it looks for its
-    /// assets in its own folder.
+    /// assets in its own folder. Of the other version, 1.5.1, there is no instance yet.
     pub fn with_an_instance() -> Self {
         let bench = Self::new();
         let mut game = bench.game("1.5.2");
@@ -285,7 +285,9 @@ impl Bench {
         bench.mojang_has_the_files();
         bench.server.serve("/index.json", [Answer::file(index)]);
         bench.server.serve(&at(LWJGL_PATH), [Answer::file(native)]);
-        bench.mojang_describes(&[game]);
+        let mut other = game.clone();
+        other["id"] = json!("1.5.1");
+        bench.mojang_describes(&[game, other]);
         let content = json!({ "schema": 1, "name": "First",
             "game": { "version": "1.5.2", "type": "release" } });
         fs::create_dir_all(bench.first()).unwrap();
