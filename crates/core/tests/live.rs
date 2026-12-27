@@ -8,20 +8,20 @@ mod common;
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use common::{Asked, Mojang, computers};
 use mc_launcher_core::error::ErrorCode;
+use mc_launcher_core::instance::{Game, NewInstance};
 use mc_launcher_core::meta::{Computer, Kind, Remote, Resolved};
 use mc_launcher_core::net::Expected;
 use mc_launcher_core::task::{Task, TaskState};
 use serde_json::Value;
 
-/// G1-2, as far as it goes: the game, its libraries, its assets and its Java. The instance comes with
-/// E5-2.
+/// G1-2: a new instance gets the game, its libraries, its assets and its Java.
 #[test]
 #[ignore = "asks Mojang: bash tools/check.sh --live"]
 fn g1_2_any_release_installs() {
@@ -44,11 +44,16 @@ fn g1_2_any_release_installs() {
         ("1.5.2", true, "1.8.", "game/resources"),
     ] {
         let began = Instant::now();
-        let first = install(&mojang, id);
+        let (instance, first) = install_for_an_instance(&mojang, id);
         if let Err(error) = went_well(&first) {
             return println!("NOT RUN: G1-2: {error}");
         }
         assert_eq!(first.state, TaskState::Finished, "{id}");
+        assert_eq!(names_in(&instance), [".minecraft", "instance.json"], "{id}");
+        assert!(names_in(&instance.join(".minecraft")).is_empty(), "{id}");
+        let kept = fs::read(instance.join("instance.json")).expect("the file of the instance");
+        let kept: Value = serde_json::from_slice(&kept).expect("it is JSON");
+        assert_eq!(kept["game"]["version"], *id);
 
         let resolved = match mojang.describe(id) {
             Asked::Answered(described) => described.description.resolve(&Computer::this(), &[]),
@@ -83,12 +88,7 @@ fn g1_2_any_release_installs() {
         let natives = mojang.core.unpack_natives(&resolved);
         let natives = mojang.runtime.block_on(natives);
         let natives = natives.unwrap_or_else(|error| panic!("{id}: {error}"));
-        let mut unpacked: Vec<String> = fs::read_dir(natives)
-            .expect("the folder of the launch")
-            .map(|entry| entry.expect("an entry").file_name())
-            .map(|name| name.to_string_lossy().into_owned())
-            .collect();
-        unpacked.sort();
+        let unpacked = names_in(&natives);
         assert_eq!(unpacked.is_empty(), !has_natives, "{id}: {unpacked:?}");
         assert!(!unpacked.contains(&"META-INF".to_owned()), "{id}");
         if cfg!(windows) && has_natives {
@@ -225,6 +225,35 @@ fn went_well(task: &Task) -> Result<(), String> {
         TaskState::Failed(error) => panic!("{}: {error}", task.title),
         _ => Ok(()),
     }
+}
+
+/// Creates a vanilla instance and waits until its game is there. Gives the folder of the instance too.
+fn install_for_an_instance(mojang: &Mojang, id: &str) -> (PathBuf, Task) {
+    let wanted = NewInstance {
+        name: format!("Vanilla {id}"),
+        game: Game {
+            version: id.to_owned(),
+            kind: Kind::Release,
+        },
+        folder: None,
+    };
+    let made = mojang.core.create_instance(wanted);
+    let made = made.expect("the instance is made");
+    let tasks = mojang.core.tasks().list();
+    let number = tasks.last().expect("its download has begun").id;
+    let folder = mojang.core.data().root().join("instances").join(made.id);
+    (folder, ended(mojang, number))
+}
+
+/// The names of what is in a folder, sorted.
+fn names_in(folder: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(folder)
+        .expect("the folder is there")
+        .map(|entry| entry.expect("an entry").file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
 }
 
 fn install(mojang: &Mojang, id: &str) -> Task {

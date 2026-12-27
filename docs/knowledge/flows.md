@@ -11,6 +11,12 @@ Taken on 24 Dec 2026 from the original plan page, which no longer exists. Each f
 5. **Licence and profile.** `entitlements/license` says whether the account owns the game, and `/minecraft/profile` gives player name, UUID, skins and capes. Without the game, or without a profile, the sign-in ends there and says what to do. The face of the skin comes from `textures.minecraft.net`; the sign-in goes on without it when it does not come.
 6. **Keep and renew.** Only the Microsoft refresh token is stored, in the OS credential store. The account is signed in again at the next start, until the player signs out, which deletes the token. At each start of the launcher, and before a game when the game token has less than 6 hours left, the refresh token gives a new Microsoft token and steps 2 to 5 run again silently. Without an answer, for example with no network, the player stays signed in, can start single-player, and reads that the session was not renewed. When Microsoft refuses the refresh token, or the account no longer owns the game, the player is signed out and asked to sign in again. The instances are not touched.
 
+## Create an instance
+
+1. **Fill in.** The screen has the latest release, Vanilla and a name made of the two. The core says which folder an instance of that name would get.
+2. **Create.** The core makes `instances/<id>/` with `.minecraft` and writes `instance.json` last. A folder that is there already is never used.
+3. **Download.** The core starts the install of the version as a task, and the player is back on Instances. The instance stays when the download fails or is cancelled.
+
 ## Install and launch
 
 1. **Resolve.** Read the version description, layer the Fabric profile over it when there is one, and evaluate its rules for this OS and architecture.

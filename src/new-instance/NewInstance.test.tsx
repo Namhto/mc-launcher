@@ -1,7 +1,7 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test } from "vitest";
-import type { CoreError, GameVersion, GameVersions, Kind } from "../core/bindings";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { CoreError, GameVersion, GameVersions, Kind, NewInstance as Wanted } from "../core/bindings";
 import { NewInstance } from "./NewInstance";
 
 const version = (id: string, kind: Kind, released: string): GameVersion => ({
@@ -22,10 +22,28 @@ const offline: CoreError = { code: "network", message: "MC Launcher got no answe
 
 /** What the core answers each time it is asked, the last one again and again. */
 let answers: (GameVersions | CoreError | Promise<GameVersions>)[];
+/** What the core was asked to make, and what it answers in place of making it. */
+let wanted: Wanted[];
+let refusal: CoreError | undefined;
 
 beforeEach(() => {
   answers = [list];
-  mockIPC((command) => {
+  wanted = [];
+  refusal = undefined;
+  window.history.replaceState(null, "", "#/new-instance");
+  mockIPC(async (command, args) => {
+    // The core has the folder "vanilla-1-8-9" already.
+    if (command === "instance_folder") {
+      const id = (args as { name: string }).name.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-") || "instance";
+      return id === "vanilla-1-8-9" ? `${id}-2` : id;
+    }
+    if (command === "create_instance") {
+      wanted.push((args as { wanted: Wanted }).wanted);
+      await Promise.resolve();
+      // eslint-disable-next-line @typescript-eslint/only-throw-error
+      if (refusal) throw refusal;
+      return { id: "made", ...wanted.at(-1) };
+    }
     if (command !== "game_versions") return null;
     const answer = answers.length > 1 ? answers.shift()! : answers[0]!;
     // Tauri fails with the plain answer, not with an `Error`.
@@ -40,6 +58,12 @@ afterEach(() => {
   clearMocks();
 });
 
+const open = () => render(<NewInstance heading={null} />);
+const alerts = () => screen.getAllByRole("alert").map((alert) => alert.textContent).join("");
+const tryAgain = () => screen.queryByRole("button", { name: /^(Try again|Show)/ });
+const field = (name: string) => screen.getByRole<HTMLInputElement>("textbox", { name, hidden: true });
+const type = (name: string, value: string) => fireEvent.change(field(name), { target: { value } });
+const press = () => fireEvent.click(screen.getByRole("button", { name: "Create instance" }));
 const latest = () => screen.findByRole<HTMLInputElement>("radio", { name: /^Latest release/ });
 const another = () => screen.getByRole<HTMLInputElement>("radio", { name: /^Another version/ });
 const all = () => screen.queryByRole("radiogroup", { name: "Versions" });
@@ -49,7 +73,7 @@ const search = (typed: string) => fireEvent.change(screen.getByRole("searchbox",
 const show = (kind: string) => fireEvent.change(screen.getByRole("combobox", { name: "Show" }), { target: { value: kind } });
 
 test("the latest release is chosen, and the list opens only for another version", async () => {
-  render(<NewInstance />);
+  open();
 
   expect((await latest()).checked).toBe(true);
   expect((await latest()).parentElement!.parentElement!.textContent).toBe("Latest release 26.4.1 · 17 Dec 2026");
@@ -73,7 +97,7 @@ test("the latest release is chosen, and the list opens only for another version"
 });
 
 test("the list is filtered by the sort of version and by what is typed", async () => {
-  render(<NewInstance />);
+  open();
   await latest();
   fireEvent.click(another());
   screen.getByText("3 versions found");
@@ -100,7 +124,7 @@ test("the list is filtered by the sort of version and by what is typed", async (
 });
 
 test("a search that finds nothing says where there is more", async () => {
-  render(<NewInstance />);
+  open();
   await latest();
   fireEvent.click(another());
 
@@ -114,18 +138,18 @@ test("a search that finds nothing says where there is more", async () => {
 
   search("nothing");
   screen.getByText("0 versions found");
-  expect(screen.queryByRole("button")).toBeNull();
+  expect(tryAgain()).toBeNull();
 });
 
 test("without a network the list from before says how old it is, until Mojang answers", async () => {
   answers = [{ ...list, problem: offline }, { ...list, problem: offline }, list];
-  render(<NewInstance />);
+  open();
 
   expect((await latest()).checked).toBe(true);
   const old = `${offline.message} This list was last updated on 24 Dec 2026.`;
   const line = screen.getByText(old);
   // The player can go on, so it is no problem.
-  expect(screen.getByRole("alert").textContent).toBe("");
+  expect(alerts()).toBe("");
   fireEvent.click(another());
   fireEvent.click(rows()[1]!);
 
@@ -136,7 +160,7 @@ test("without a network the list from before says how old it is, until Mojang an
 
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(line.textContent).toBe("The list of versions is up to date."));
-  expect(screen.queryByRole("button")).toBeNull();
+  expect(tryAgain()).toBeNull();
   // What was chosen stays.
   expect(rows()[1]!.checked).toBe(true);
 });
@@ -144,7 +168,7 @@ test("without a network the list from before says how old it is, until Mojang an
 test("the latest release stays the choice when a newer list names another one", async () => {
   const newer = version("26.5", "release", "2027-01-10");
   answers = [{ ...list, problem: offline }, { ...list, latest: "26.5", versions: [newer, ...versions] }];
-  render(<NewInstance />);
+  open();
   await latest();
   fireEvent.click(another());
   fireEvent.click(rows()[1]!);
@@ -163,15 +187,145 @@ test("the latest release stays the choice when a newer list names another one", 
 test("without any list the screen says why, and asks again", async () => {
   let answer: (list: GameVersions) => void;
   answers = [offline, new Promise((done) => (answer = done))];
-  render(<NewInstance />);
+  open();
   screen.getByText("Asking Mojang which versions there are.");
 
-  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(offline.message));
+  await waitFor(() => expect(alerts()).toBe(offline.message));
   expect(screen.queryByRole("radio")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect(screen.getByRole("alert").textContent).toBe("");
-  expect(screen.queryByRole("button")).toBeNull();
+  expect(alerts()).toBe("");
+  expect(tryAgain()).toBeNull();
 
   answer!(list);
   expect((await latest()).checked).toBe(true);
+});
+
+test("everything is filled in, and the instance is made with one press", async () => {
+  open();
+  await latest();
+
+  screen.getByText("Everything is filled in already. Change what you like, then create it.");
+  expect(screen.getByRole<HTMLInputElement>("radio", { name: /^Vanilla/ }).checked).toBe(true);
+  expect(field("Name").value).toBe("Vanilla 26.4.1");
+  await waitFor(() => expect(field("Folder name").value).toBe("vanilla-26-4-1"));
+  const more = field("Folder name").closest("details")!;
+  expect(more.open).toBe(false);
+  expect(more.textContent).not.toContain("Changed");
+  screen.getByText("Will download Minecraft 26.4.1.");
+
+  press();
+  // The second press of a double click.
+  press();
+
+  await waitFor(() => expect(window.location.hash).toBe("#/instances"));
+  expect(wanted).toEqual([
+    { name: "Vanilla 26.4.1", game: { version: "26.4.1", type: "release" }, folder: null },
+  ]);
+});
+
+test("the name and the folder follow the version until the player types their own", async () => {
+  open();
+  await latest();
+  fireEvent.click(another());
+  show("all");
+  fireEvent.click(rows()[3]!);
+
+  expect(field("Name").value).toBe("Vanilla 1.8.9");
+  await waitFor(() => expect(field("Folder name").value).toBe("vanilla-1-8-9-2"));
+  screen.getByText("Will download Minecraft 1.8.9.");
+
+  type("Name", "PvP");
+  await waitFor(() => expect(field("Folder name").value).toBe("pvp"));
+  type("Folder name", "my-pvp");
+  screen.getByText("Changed");
+  fireEvent.click(rows()[1]!);
+  expect(field("Name").value).toBe("PvP");
+  expect(field("Folder name").value).toBe("my-pvp");
+  fireEvent.submit(field("Name").form!);
+
+  await waitFor(() => expect(window.location.hash).toBe("#/instances"));
+  expect(wanted).toEqual([{ name: "PvP", game: { version: "26.4.1-rc-4", type: "snapshot" }, folder: "my-pvp" }]);
+});
+
+test("a folder name that is left empty is the usual one again", async () => {
+  open();
+  await latest();
+  type("Folder name", "");
+  expect(field("Folder name").value).toBe("");
+  fireEvent.blur(field("Folder name"));
+
+  await waitFor(() => expect(field("Folder name").value).toBe("vanilla-26-4-1"));
+  type("Folder name", "");
+  press();
+  await waitFor(() => expect(wanted).toHaveLength(1));
+  expect(wanted[0]!.folder).toBeNull();
+});
+
+test("the usual folder name is no wish of the player, also when they typed it", async () => {
+  open();
+  await latest();
+  type("Name", "Survival");
+  await waitFor(() => expect(field("Folder name").value).toBe("survival"));
+  type("Folder name", "surviva");
+  screen.getByText("Changed");
+  type("Folder name", "survival");
+  expect(screen.queryByText("Changed")).toBeNull();
+  press();
+
+  await waitFor(() => expect(wanted).toHaveLength(1));
+  expect(wanted[0]!.folder).toBeNull();
+});
+
+test("what the core refuses is said, and the player can go on", async () => {
+  refusal = { code: "invalidInput", message: "Give the instance a name." };
+  open();
+  await latest();
+  type("Name", "");
+  expect(field("Name").value).toBe("");
+  const scrolled = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+  press();
+
+  await waitFor(() => expect(alerts()).toBe(refusal!.message));
+  // The button can be far below what it says.
+  expect(scrolled).toHaveBeenCalledOnce();
+  expect((scrolled.mock.contexts[0] as HTMLElement).textContent).toBe(refusal.message);
+  expect(window.location.hash).toBe("#/new-instance");
+
+  refusal = undefined;
+  type("Name", "Mine");
+  expect(alerts()).toBe("");
+  press();
+  await waitFor(() => expect(window.location.hash).toBe("#/instances"));
+  expect(wanted.map(({ name }) => name)).toEqual(["", "Mine"]);
+});
+
+test("a version that a newer list does not have is not created", async () => {
+  const newer = { ...list, versions: versions.filter(({ id }) => id !== "1.8.9") };
+  answers = [{ ...list, problem: offline }, newer];
+  open();
+  await latest();
+  fireEvent.click(another());
+  fireEvent.click(rows()[2]!);
+  expect(field("Name").value).toBe("Vanilla 1.8.9");
+
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByText("The list of versions is up to date.");
+
+  expect(rows()[0]!.checked).toBe(true);
+  expect(field("Name").value).toBe("Vanilla 26.4.1");
+  press();
+  await waitFor(() => expect(wanted).toHaveLength(1));
+  expect(wanted[0]!.game).toEqual({ version: "26.4.1", type: "release" });
+});
+
+test("whoever leaves while the instance is made stays where they went", async () => {
+  const { unmount } = open();
+  await latest();
+  press();
+  window.history.replaceState(null, "", "#/settings");
+  unmount();
+
+  await waitFor(() => expect(wanted).toHaveLength(1));
+  await new Promise((done) => setTimeout(done, 20));
+  expect(window.location.hash).toBe("#/settings");
 });

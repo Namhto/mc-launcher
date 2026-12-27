@@ -1,0 +1,55 @@
+/* A choice of the mockup "New instance". */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-6);
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-7);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.tile:has(:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.tile-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 24px;
+  font-weight: var(--weight-strong);
+}
+
+/* Two lines, so that what is below does not move when a short name takes the place of the hint. */
+.tile-line {
+  min-height: 2lh;
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+.tile input {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* The whole tile can be pressed, so it shows the keyboard and not the small circle. */
+.tile:has(:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: var(--space-1);
+}
+
+.tile input:focus-visible {
+  outline-color: transparent;
+}

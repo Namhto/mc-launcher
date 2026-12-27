@@ -17,6 +17,7 @@ if (typeof HTMLElement !== "undefined") {
   HTMLElement.prototype.showPopover = function () {
     this.style.display = "block";
   };
+  HTMLElement.prototype.scrollIntoView = () => undefined;
   HTMLElement.prototype.hidePopover = function () {
     this.style.display = "";
   };

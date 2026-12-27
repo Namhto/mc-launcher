@@ -16,7 +16,8 @@ use tempfile::TempDir;
 use super::*;
 use crate::error::Error;
 use crate::event::{Event, LogLine};
-use crate::meta::description;
+use crate::instance::{Game, NewInstance};
+use crate::meta::{Kind, description};
 use crate::store::DataFolder;
 use crate::task::{Task, TaskState};
 use crate::{Core, Outside};
@@ -394,6 +395,58 @@ fn a_version_is_fetched_into_the_store_as_a_task() {
     );
     // The library of the other system is not among them.
     assert_eq!(bench.store(), whole_store("versions/1.18.2/1.18.2.jar"));
+}
+
+#[test]
+fn a_new_instance_gets_its_game_and_nothing_else_is_written() {
+    let bench = Bench::with_a_version();
+    let make = |name: &str| {
+        let game = Game {
+            version: "1.18.2".to_owned(),
+            kind: Kind::Release,
+        };
+        let wanted = NewInstance {
+            name: name.to_owned(),
+            game,
+            folder: None,
+        };
+        let made = bench.core.create_instance(wanted).unwrap();
+        let task = bench.core.tasks().list().last().unwrap().id;
+        (made, bench.ended(task))
+    };
+    make("First");
+    let data = bench.folder.path().join("data");
+    fs::write(data.join("instances/first/.minecraft/options.txt"), "fov:1").unwrap();
+    fs::remove_dir_all(data.join("shared")).unwrap();
+    // The launcher log and the cache belong to no instance.
+    let others = || {
+        let mut names = names_below(bench.folder.path());
+        let apart = [
+            "data/logs/",
+            "data/cache/",
+            "data/shared/",
+            "data/instances/",
+        ];
+        names.retain(|name| !apart.iter().any(|folder| name.starts_with(folder)));
+        names.sort();
+        names
+    };
+    let first = || files_below(&data.join("instances/first"));
+    let before = (others(), first());
+
+    let (made, ended) = make("Second");
+
+    assert_eq!(ended.state, TaskState::Finished);
+    assert_eq!(ended.title, "Second: getting the game");
+    assert_eq!(bench.store(), whole_store("versions/1.18.2/1.18.2.jar"));
+    assert_eq!(made.id, "second");
+    assert_eq!((others(), first()), before);
+    assert_eq!(fs::read_dir(data.join("instances")).unwrap().count(), 2);
+    // Playing has not begun, so the folder of the game is empty.
+    assert_eq!(
+        names_below(&data.join("instances/second")),
+        ["instance.json"]
+    );
 }
 
 #[test]

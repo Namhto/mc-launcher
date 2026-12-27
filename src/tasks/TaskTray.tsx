@@ -93,6 +93,13 @@ function wordsOf(task: Task): { aside: string; line: string } {
 
 function Row({ task }: { task: Task }) {
   const { aside, line } = wordsOf(task);
+  /** Why the last press on Retry began nothing. The task stays as it is then. */
+  const [refused, setRefused] = useState("");
+  const retry = async () => {
+    setRefused("");
+    const answer = await commands.retryTask(task.id);
+    setRefused(answer.status === "ok" ? "" : answer.error.message);
+  };
   return (
     // A row can take the keyboard, though Tab does not stop at it: see `TaskTray`.
     <li className="task-row" data-task={task.id} tabIndex={-1}>
@@ -103,6 +110,11 @@ function Row({ task }: { task: Task }) {
           {aside && <span className="task-aside">{aside}</span>}
         </span>
         {line && <span className="task-line">{line}</span>}
+        {hasFailed(task) && refused && (
+          <span role="alert" className="task-line">
+            {refused}
+          </span>
+        )}
         {isGoing(task) && <Bar name={task.title} percent={task.percent ?? null} />}
       </span>
       {isGoing(task) && (
@@ -122,8 +134,7 @@ function Row({ task }: { task: Task }) {
             <Button
               primary
               aria-label={say("task.retry-which", { task: task.title })}
-              // A try that cannot begin leaves the task as it is, and the core logs why.
-              onClick={() => void commands.retryTask(task.id)}
+              onClick={() => void retry()}
             >
               {say("task.retry")}
             </Button>

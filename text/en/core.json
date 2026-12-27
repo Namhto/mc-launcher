@@ -16,8 +16,11 @@
   "settings.not-saved": "The usual settings are used for now, and your change was not saved.",
 
   "instance.no-name": "Give the instance a name.",
-  "instance.long-name": "This name is too long. A name has {most} letters at most.",
-  "instance.odd-name": "This name has a sign in it that cannot be shown. Choose another one.",
+  "instance.long-name": "This name is too long. A name has {most} characters at most.",
+  "instance.odd-name": "This name has a character in it that cannot be shown. Choose another one.",
+  "instance.odd-folder": "A folder name is made of lowercase letters from a to z and digits, with single hyphens between them, and has {most} characters at most.",
+  "instance.folder-of-windows": "Windows keeps this folder name for itself. Choose another one.",
+  "instance.folder-taken": "There is a folder with this name already. Choose another name for it.",
   "instance.not-created": "MC Launcher could not create the folder of the instance. Check that the disk is not full.",
   "instance.left-alone": "MC Launcher leaves this folder as it is.",
   "instances.unreadable": "MC Launcher cannot read the folder of your instances. Restart the computer, then try again.",

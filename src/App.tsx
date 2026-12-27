@@ -3,7 +3,7 @@ import { InstancesScreen } from "./instances/InstancesScreen";
 import { NewInstance } from "./new-instance/NewInstance";
 import { Icon } from "./parts/Icon";
 import { Settings } from "./settings/Settings";
-import { addressOf, NEW_INSTANCE, SIGN_IN, useScreen } from "./shell/route";
+import { NEW_INSTANCE, SIGN_IN, useScreen } from "./shell/route";
 import { ScreenHead } from "./shell/ScreenHead";
 import { ABOUT } from "./shell/screens";
 import "./shell/shell.css";
@@ -39,15 +39,7 @@ export function App() {
       <Sidebar open={screen} signIn={signIn} current={current} onTrayGone={() => current.current?.focus()} />
       <main aria-label={say("app.name")}>
         {open === NEW_INSTANCE ? (
-          <>
-            <ScreenHead
-              name="new-instance.title"
-              line="new-instance.line"
-              from={{ name, address: addressOf(screen) }}
-              heading={heading}
-            />
-            <NewInstance />
-          </>
+          <NewInstance heading={heading} />
         ) : open === "instances" ? (
           <InstancesScreen heading={heading} />
         ) : (

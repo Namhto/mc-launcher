@@ -37,6 +37,10 @@ fn with_stand_ins(mut outside: Outside, given: impl Fn(&str) -> Option<String>) 
     if let Some(server) = given(SERVICES_VARIABLE) {
         outside.net.http_to_this_computer = true;
         outside.meta.versions = format!("{server}/versions");
+        outside.meta.java = format!("{server}/java");
+        outside.meta.assets = format!("{server}/assets");
+        // The descriptions of the stand-in name files that it has itself.
+        outside.meta.hosts = vec!["127.0.0.1".to_owned()];
         outside.sign_in.authorize = format!("{server}/authorize");
         outside.sign_in.token = format!("{server}/token");
         outside.sign_in.code = format!("{server}/devicecode");
@@ -95,6 +99,9 @@ mod tests {
         (outside.browser)("http://127.0.0.1:5000/b").unwrap();
 
         assert_eq!(outside.meta.versions, "http://127.0.0.1:5000/versions");
+        assert_eq!(outside.meta.java, "http://127.0.0.1:5000/java");
+        assert_eq!(outside.meta.assets, "http://127.0.0.1:5000/assets");
+        assert_eq!(outside.meta.hosts, ["127.0.0.1"]);
         assert_eq!(outside.sign_in.authorize, "http://127.0.0.1:5000/authorize");
         assert_eq!(outside.sign_in.token, "http://127.0.0.1:5000/token");
         assert_eq!(outside.sign_in.code, "http://127.0.0.1:5000/devicecode");

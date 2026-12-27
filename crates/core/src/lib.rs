@@ -40,7 +40,7 @@ use error::{Error, ErrorCode, Result};
 use event::{Event, LogLevel, LogLine};
 use filter::Filter;
 use install::Installer;
-use instance::{Game, Instance, Instances, UnusableInstance};
+use instance::{Instance, Instances, NewInstance, UnusableInstance};
 use log::LogFile;
 use meta::description::kept::{self, Sources};
 use meta::{Computer, Described, GameVersions, JavaRuntime, Resolved, versions};
@@ -312,9 +312,19 @@ impl Core {
         Ok(found)
     }
 
-    /// Makes a new instance: a folder of its own, with nothing of the game in it yet.
-    pub fn create_instance(&self, name: &str, game: Game) -> Result<Instance> {
-        instance::create(&self.data.root().join(instance::FOLDER), name, game)
+    /// Makes a new instance, which is a folder of its own, and begins to fetch the game for it as a task.
+    pub fn create_instance(&self, wanted: NewInstance) -> Result<Instance> {
+        let made = instance::create(&self.data.root().join(instance::FOLDER), wanted)?;
+        // The instance is there, whatever comes of the download, and Play can begin it anew.
+        if let Err(error) = self.install_version(&made.game.version, &made.name) {
+            self.log(LogLevel::Error, format!("install {:?}: {error}", made.id));
+        }
+        Ok(made)
+    }
+
+    /// The name of the folder that a new instance of this name would get now.
+    pub fn instance_folder(&self, name: &str) -> String {
+        instance::free_id(&self.data.root().join(instance::FOLDER), name)
     }
 
     /// Tells the listener what happened. It must not take long: it runs in the caller's thread.

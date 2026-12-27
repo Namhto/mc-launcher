@@ -1,4 +1,4 @@
-/* The left column of the mockup "New instance". The list of versions is not drawn there. */
+/* The mockup "New instance". The list of versions is not drawn there. */
 .versions-news {
   display: flex;
   flex-wrap: wrap;
@@ -23,59 +23,111 @@
   position: absolute;
 }
 
-.versions {
+/* Two columns, and in a small window one below the other. */
+.new-instance-columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-11) var(--space-13);
+}
+
+.new-instance-columns > * {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.new-instance-columns > div {
+  flex: 1 1 420px;
+  gap: var(--space-11);
+}
+
+.new-instance-columns > form {
+  flex: 1 1 380px;
+  gap: var(--space-9);
+}
+
+.new-instance-columns form p,
+.new-instance-foot p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+.versions,
+.new-instance-part {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
-  max-width: 640px;
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
 
-.versions legend {
+.versions legend,
+.new-instance-part legend {
   padding: 0 0 var(--space-5);
   font-size: var(--size-section);
   font-weight: var(--weight-strong);
 }
 
-.versions-ways {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-6);
-}
-
-.versions-way {
+.new-instance-name {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-6) var(--space-7);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  cursor: pointer;
-}
-
-.versions-way:has(:checked) {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.versions-way-name {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  min-height: 24px;
+  gap: var(--space-5);
+  font-size: var(--size-section);
   font-weight: var(--weight-strong);
 }
 
-/* Two lines, so that what is below does not move when a short name takes the place of the hint. */
-.versions-way-line {
-  min-height: 2lh;
+.new-instance-name input,
+.new-instance-folder input {
+  box-sizing: border-box;
+  min-width: 0;
+  height: var(--target);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  color: var(--text);
+  font: inherit;
 }
 
-.versions-way-line,
+.new-instance-name input {
+  padding: 0 var(--space-6);
+  background: var(--surface);
+  font-size: var(--size-text);
+  font-weight: var(--weight-normal);
+}
+
+.new-instance-folder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-6);
+  min-height: 52px;
+}
+
+.new-instance-folder input {
+  flex: 0 1 240px;
+  padding: 0 var(--space-5);
+  background: var(--window);
+  font-family: var(--font-mono);
+  font-size: var(--size-label);
+}
+
+.new-instance-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--line);
+}
+
+.new-instance-foot p {
+  flex: 1 1 320px;
+}
+
 .version-kind,
 .version-day {
   color: var(--muted);
@@ -88,7 +140,7 @@
   font-size: var(--size-label);
 }
 
-.versions input[type="radio"] {
+.version input {
   flex: 0 0 16px;
   width: 16px;
   height: 16px;
@@ -96,14 +148,13 @@
   accent-color: var(--accent);
 }
 
-/* The whole tile and the whole row can be pressed, so they show the keyboard and not the small circle. */
-.versions-way:has(:focus-visible),
+/* The whole row can be pressed, so it shows the keyboard and not the small circle. */
 .version:has(:focus-visible) {
   outline: var(--focus-ring);
   outline-offset: var(--space-1);
 }
 
-.versions label input[type="radio"]:focus-visible {
+.version input:focus-visible {
   outline-color: transparent;
 }
 
