@@ -398,18 +398,34 @@ impl Core {
     /// A file that is there and is the right one is not fetched again. `name` is what the player knows it
     /// by, the name of the instance: the ID of a mod loader's version is no word for a player.
     pub fn install_version(&self, id: &str, name: &str) -> Result<u32> {
-        let installer = Arc::new(Installer {
-            services: self.meta.clone(),
-            net: self.net()?.clone(),
-            root: self.data.root().to_owned(),
-            out: Arc::clone(&self.out),
-        });
+        let installer = self.installer()?;
         let id = id.to_owned();
         let title = fill("install.title", &[("name", name)]);
         self.tasks.start(title, move |step| {
             let (installer, id) = (Arc::clone(&installer), id.clone());
             async move { installer.install(&id, &step).await }
         })
+    }
+
+    /// Checks every file of a version, as a task, and fetches those that are not there or are not the
+    /// right ones. The task ends with a report of what was fetched. `name` is as for `install_version`.
+    pub fn verify_files(&self, id: &str, name: &str) -> Result<u32> {
+        let installer = self.installer()?;
+        let id = id.to_owned();
+        let title = fill("verify.title", &[("name", name)]);
+        self.tasks.start(title, move |step| {
+            let (installer, id) = (Arc::clone(&installer), id.clone());
+            async move { installer.verify(&id, &step).await }
+        })
+    }
+
+    fn installer(&self) -> Result<Arc<Installer>> {
+        Ok(Arc::new(Installer {
+            services: self.meta.clone(),
+            net: self.net()?.clone(),
+            root: self.data.root().to_owned(),
+            out: Arc::clone(&self.out),
+        }))
     }
 
     /// The Java that an installed version runs on: the program that starts the game. It runs inside a

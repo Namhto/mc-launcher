@@ -5,6 +5,7 @@
 mod assets;
 mod java;
 mod natives;
+mod repair;
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -47,16 +48,18 @@ impl Installer {
     /// Brings one version into the store, as the work of a task. The answer says what came of it, and an
     /// error says what state things are in.
     pub async fn install(&self, id: &str, step: &Step) -> Result<Text> {
-        let looked_up = self.look_up(id, step).await;
-        let (resolved, java) =
-            looked_up.map_err(|error| with_state(error, say("install.nothing-new")))?;
-        let error = match self.fetch(&resolved, &java.runtime, step).await {
+        let needed = self.look_up(id, Wanted::Newest, step).await?;
+        let (resolved, java) = (&needed.resolved, &needed.java);
+        let downloading = say("install.downloading");
+        let error = match self.fetch(resolved, &java.runtime, downloading, step).await {
+            Ok(fetched) if fetched.is_empty() => return Ok(say("install.all-there")),
+            Ok(_) => return Ok(say("install.done")),
             Err(error) if did_not_come(&error) => error,
-            done => return done,
+            Err(error) => return Err(error),
         };
         // Mojang has a newer Java, which did not arrive. The game still starts with the one of before.
         if let Some(before) = &java.before
-            && let Ok(missing) = self.missing(&resolved, before, step).await
+            && let Ok(missing) = self.missing(resolved, before, step).await
             && missing.is_empty()
         {
             self.goes_on_with(before, &error);
@@ -65,38 +68,97 @@ impl Installer {
         Err(error)
     }
 
-    /// What the version is made of, and the Java that it runs on.
-    async fn look_up(&self, id: &str, step: &Step) -> Result<(Resolved, Java)> {
+    /// Reads every file of a version, and fetches those that are not there or not as they should be. The
+    /// answer says which these were. It is an error when one file could not be checked or put right.
+    pub async fn verify(&self, id: &str, step: &Step) -> Result<Text> {
+        let needed = self.look_up(id, Wanted::InUse, step).await?;
+        let downloading = say("verify.downloading");
+        let java = &needed.java.runtime;
+        let files = self.fetch(&needed.resolved, java, downloading, step);
+        let files = files.await;
+        let mut fetched = needed.lists;
+        fetched.extend(files.iter().flatten().cloned());
+        if !fetched.is_empty() {
+            let names = repair::names(&fetched, &self.root);
+            let line = format!("the files of {id} that were fetched again: {names}");
+            self.out.log(LogLevel::Info, line);
+        }
+        files?;
+        match needed.in_doubt {
+            None => Ok(repair::report(&fetched, &self.root)),
+            Some(error) if fetched.is_empty() => Err(with_state(error, say("install.nothing-new"))),
+            Some(error) => Err(with_state(error, say("install.kept"))),
+        }
+    }
+
+    async fn look_up(&self, id: &str, java: Wanted, step: &Step) -> Result<Needed> {
+        let looked_up = self.read_the_lists(id, java, step).await;
+        looked_up.map_err(|error| with_state(error, say("install.nothing-new")))
+    }
+
+    async fn read_the_lists(&self, id: &str, java: Wanted, step: &Step) -> Result<Needed> {
         step.stage(say("install.reading"));
         let computer = Computer::this();
         let from = self.sources();
         let described = step.unless_stopped(kept::describe(id, &from)).await?;
         let resolved = described.description.resolve(&computer, &[])?;
+        let fetched = described.fetched.iter();
+        let mut lists: Vec<PathBuf> = fetched.map(|id| kept::file_of(&self.root, id)).collect();
         // The lists of the assets and of the files of the Java say what else there is to fetch, so they
         // come first. They are not in the numbers of the task: these begin when it is known how much
         // there is.
         let index = assets::index_of(&resolved, &self.root)?;
-        self.net
-            .download(&index, &Transfer::new(), step.stop())
-            .await?;
-        let java = self.java(&resolved.java.component, &computer, step).await?;
-        Ok((resolved, java))
+        self.list(index, &mut lists, step).await?;
+        let component = &resolved.java.component;
+        let java = self.java(component, &computer, java, &mut lists, step);
+        let java = java.await?;
+        Ok(Needed {
+            resolved,
+            java,
+            lists,
+            in_doubt: described.in_doubt,
+        })
     }
 
-    async fn java(&self, component: &str, computer: &Computer, step: &Step) -> Result<Java> {
+    /// Brings a list of files into the store, when it is not there.
+    async fn list(&self, list: Download, lists: &mut Vec<PathBuf>, step: &Step) -> Result<()> {
+        let (expected, target) = (list.expected.clone(), list.target.clone());
+        if on_the_disk(&self.root, move |_| fits(&expected, &target)).await? {
+            return Ok(());
+        }
+        self.net
+            .download(&list, &Transfer::new(), step.stop())
+            .await?;
+        lists.push(list.target);
+        Ok(())
+    }
+
+    async fn java(
+        &self,
+        component: &str,
+        computer: &Computer,
+        wanted: Wanted,
+        lists: &mut Vec<PathBuf>,
+        step: &Step,
+    ) -> Result<Java> {
         let (name, this) = (component.to_owned(), computer.clone());
         let before = on_the_disk(&self.root, move |root| {
             Ok(Runtime::installed(&name, &this, root))
         });
-        let before = before.await?;
+        let hosts = &self.services.hosts;
+        let before = before.await?.filter(|before| before.comes_from(hosts));
+        if let (Wanted::InUse, Some(runtime)) = (wanted, &before) {
+            self.list(runtime.list()?, lists, step).await?;
+            return Ok(Java {
+                runtime: runtime.clone(),
+                before: None,
+            });
+        }
         let from = self.sources();
         let newest = async {
             let found = step.unless_stopped(meta::java::find(component, computer, &from));
             let runtime = Runtime::new(found.await?, &self.root);
-            let list = runtime.list()?;
-            self.net
-                .download(&list, &Transfer::new(), step.stop())
-                .await?;
+            self.list(runtime.list()?, lists, step).await?;
             // One that this launcher does not understand is as good as none.
             let (read, hosts) = (runtime.clone(), self.services.hosts.clone());
             on_the_disk(&self.root, move |_| read.check(&hosts)).await?;
@@ -124,23 +186,27 @@ impl Installer {
         self.out.log(LogLevel::Warning, line);
     }
 
-    /// Fetches what the store does not have of the version and its Java.
-    async fn fetch(&self, resolved: &Resolved, java: &Runtime, step: &Step) -> Result<Text> {
+    /// Fetches what the store does not have of the version and its Java, and says which files these were.
+    async fn fetch(
+        &self,
+        resolved: &Resolved,
+        java: &Runtime,
+        downloading: Text,
+        step: &Step,
+    ) -> Result<Vec<PathBuf>> {
         let missing = self.missing(resolved, java, step).await;
         let missing = missing.map_err(|error| with_state(error, say("install.nothing-new")))?;
-        let done = if missing.is_empty() {
-            say("install.all-there")
-        } else {
-            step.stage(say("install.downloading"));
+        let fetched = missing.iter().map(|file| file.target.clone()).collect();
+        if !missing.is_empty() {
+            step.stage(downloading);
             self.net
                 .download_all(missing, step.transfer(), step.stop())
                 .await
                 .map_err(|error| with_state(error, say("install.kept")))?;
-            say("install.done")
-        };
+        }
         let (java, hosts) = (java.clone(), self.services.hosts.clone());
         on_the_disk(&self.root, move |_| java.finish(&hosts)).await?;
-        Ok(done)
+        Ok(fetched)
     }
 
     async fn missing(
@@ -170,6 +236,25 @@ impl Installer {
             out: &self.out,
         }
     }
+}
+
+/// Which build of the Java is meant.
+#[derive(Clone, Copy)]
+enum Wanted {
+    /// The one that Mojang has now.
+    Newest,
+    /// The one that is there, when there is one.
+    InUse,
+}
+
+/// What a version is made of, and the Java that it runs on.
+struct Needed {
+    resolved: Resolved,
+    java: Java,
+    /// The descriptions and the lists of files that had to be fetched to know it.
+    lists: Vec<PathBuf>,
+    /// Why a description in the store is perhaps not the one that Mojang has.
+    in_doubt: Option<Error>,
 }
 
 /// Whether something newer is not to be had from Mojang, or is of no use, so that what is there already

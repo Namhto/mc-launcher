@@ -105,6 +105,49 @@ fn g1_2_any_release_installs() {
     }
 }
 
+/// G1-6, as far as it goes: Verify files in the place of Play. The start of the game comes with E6-1.
+#[test]
+#[ignore = "asks Mojang: bash tools/check.sh --live"]
+fn g1_6_a_damaged_file_is_repaired() {
+    let mojang = Mojang::new();
+    // The smallest of those that have every kind of file.
+    let id = "1.5.2";
+    let first = install(&mojang, id);
+    if let Err(error) = went_well(&first) {
+        return println!("NOT RUN: G1-6: {error}");
+    }
+    let shared = mojang.core.data().root().join("shared");
+    let description = shared.join(format!("versions/{id}/{id}.json"));
+    let game = shared.join(format!("versions/{id}/{id}.jar"));
+    let java = mojang.core.java_runtimes().into_iter();
+    assert_eq!(java.filter(|java| java.installed).count(), 1);
+    let index = shared.join("assets/indexes/pre-1.6.json");
+    let was = [&description, &game, &index].map(|file| fs::read(file).expect("an installed file"));
+
+    fs::remove_file(&game).expect("the game is removed");
+    fs::write(&description, &was[0][..was[0].len() / 2]).expect("the description is cut");
+    fs::remove_file(mojang.core.data().root().join("cache/versions.json")).expect("the list");
+    fs::remove_file(&index).expect("the index is removed");
+    let repaired = verify(&mojang, id);
+    if let Err(error) = went_well(&repaired) {
+        return println!("NOT RUN: G1-6: {error}");
+    }
+
+    assert_eq!(repaired.state, TaskState::Finished);
+    assert_eq!(
+        repaired.total_bytes,
+        Some(was[1].len() as u64),
+        "the game alone"
+    );
+    let is = [&description, &game, &index].map(|file| fs::read(file).expect("a repaired file"));
+    assert!(is == was, "the files are as they were");
+    println!("G1-6: {id}: {}", repaired.stage);
+
+    let again = verify(&mojang, id);
+    assert_eq!(again.state, TaskState::Finished);
+    assert_eq!(again.total_bytes, None);
+}
+
 /// Starts a Java and reads what it says about itself: `openjdk version "25.0.5" 2026-10-20 LTS`.
 fn version_of(java: &Path) -> String {
     let said = Command::new(java).arg("-version").output();
@@ -186,6 +229,11 @@ fn went_well(task: &Task) -> Result<(), String> {
 
 fn install(mojang: &Mojang, id: &str) -> Task {
     ended(mojang, begin(mojang, id))
+}
+
+fn verify(mojang: &Mojang, id: &str) -> Task {
+    let started = mojang.core.verify_files(id, id);
+    ended(mojang, started.expect("the task starts"))
 }
 
 fn begin(mojang: &Mojang, id: &str) -> u32 {

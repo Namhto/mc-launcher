@@ -35,7 +35,10 @@ const USAGE: &str = "usage: mc-launcher-cli info
        mc-launcher-cli <data folder> install <version>
                                                 fetches the files of a game version from Mojang into
                                                 the shared store, as a task that takes the same
-                                                lines";
+                                                lines
+       mc-launcher-cli <data folder> verify <version>
+                                                checks the files of a game version and fetches those
+                                                that are missing or wrong, as a task like the others";
 
 fn main() -> ExitCode {
     // `args_os`, because `args` panics on an argument that is not valid Unicode.
@@ -78,6 +81,12 @@ fn main() -> ExitCode {
             follow(
                 core,
                 core.answer("install", core.install_version(version, version))?,
+            )
+        }),
+        Some([folder, "verify", version]) => with_core(folder, |core| {
+            follow(
+                core,
+                core.answer("verify", core.verify_files(version, version))?,
             )
         }),
         _ => wrong_call(),

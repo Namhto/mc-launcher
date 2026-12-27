@@ -11,7 +11,9 @@ pub use folder::DataFolder;
 #[cfg(test)]
 pub(crate) use json::tests::hold;
 pub use json::{Document, read, set_aside, write};
-pub(crate) use json::{damaged, not_saved, patiently, replace, unreadable};
+pub(crate) use json::{
+    allow_to_replace, damaged, in_use, not_saved, patiently, replace, unreadable,
+};
 
 /// Work with a file blocks, so it runs where that holds up nobody. `path` is the file or the folder that
 /// the work is about.

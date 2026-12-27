@@ -24,7 +24,7 @@ use super::host::Host;
 use super::{Inner, retry, words};
 use crate::error::{Error, ErrorCode};
 use crate::event::LogLevel;
-use crate::store::patiently;
+use crate::store::{allow_to_replace, in_use, patiently};
 use crate::text::say;
 
 /// One file to fetch.
@@ -518,6 +518,7 @@ impl Job<'_> {
             file.sync_all()?;
             drop(file);
             create_folder_of(&target)?;
+            allow_to_replace(&target);
             patiently(|| fs::rename(&partial, &target))?;
             Ok(None)
         })
@@ -612,9 +613,14 @@ impl Job<'_> {
     }
 
     fn not_saved(&self, path: &std::path::Path, error: io::Error) -> Stopped {
+        let message = if in_use(&error) && path.exists() {
+            say("download.not-replaced")
+        } else {
+            say("download.not-saved")
+        };
         Stopped::Failed(Error::new(
             ErrorCode::Storage,
-            say("download.not-saved"),
+            message,
             format!("{}: {}: {error}", self.address.shown(), path.display()),
         ))
     }
