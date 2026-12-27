@@ -16,8 +16,9 @@ use tempfile::TempDir;
 use super::*;
 use crate::error::Error;
 use crate::event::{Event, LogLine};
-use crate::instance::{Game, NewInstance};
+use crate::instance::{Game, InstanceChange, NewInstance};
 use crate::meta::{Kind, description};
+use crate::settings::GameWindow;
 use crate::store::DataFolder;
 use crate::task::{ForInstance, InstanceWork, Task, TaskState};
 use crate::{Core, Outside};
@@ -525,6 +526,120 @@ fn play_fetches_the_game_of_an_instance_once_and_first() {
         let error = bench.core.play_signed_in(gone).unwrap_err();
         assert_eq!(error.message, "This instance is not there any more.");
     }
+}
+
+/// An archive with one file.
+fn archive(name: &str, content: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+
+    let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    archive.start_file(name, options).unwrap();
+    archive.write_all(content).unwrap();
+    archive.finish().unwrap().into_inner()
+}
+
+/// What the core tells of the command for an instance, for a player without a session.
+fn launch(bench: &Bench, id: &str) -> crate::error::Result<crate::launch::Command> {
+    let player = crate::auth::ForAGame {
+        id: "069a79f444e94726a5befca90e38aaf5".to_owned(),
+        name: "Notch".to_owned(),
+        token: None,
+        notice: None,
+    };
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(bench.core.launch_command(id, &player))
+}
+
+#[test]
+fn an_instance_starts_with_its_own_folder_and_its_own_window() {
+    let bench = Bench::new();
+    let mut game = bench.game("1.5.2");
+    let line = "${auth_player_name} ${auth_session} --gameDir ${game_directory} --assetsDir ${game_assets} ${later}";
+    game["minecraftArguments"] = json!(line);
+    // It looks for its assets in its own folder.
+    let mut index = index();
+    index["map_to_resources"] = json!(true);
+    let index = index.to_string();
+    let mut file = bench.file("/index.json", index.as_bytes());
+    file["id"] = json!("pre-1.6");
+    game["assetIndex"] = file;
+    let native = archive("lwjgl.dll", b"native code");
+    let library = &mut game["libraries"][3]["downloads"]["classifiers"]["natives"];
+    *library = bench.library(LWJGL_PATH, &native);
+    bench.mojang_has_the_files();
+    bench.server.serve("/index.json", [Answer::file(index)]);
+    bench.server.serve(&at(LWJGL_PATH), [Answer::file(native)]);
+    bench.mojang_describes(&[game]);
+    let wanted = NewInstance {
+        name: "First".to_owned(),
+        game: Game {
+            version: "1.5.2".to_owned(),
+            kind: Kind::Release,
+        },
+        folder: None,
+    };
+    bench.core.create_instance(wanted).unwrap();
+    let task = bench.core.tasks().list()[0].id;
+    assert_eq!(bench.ended(task).state, TaskState::Finished);
+    let folder = bench.folder.path().join("data/instances/first");
+    let folder: std::path::PathBuf = folder.components().collect();
+    // Somebody has cleaned up.
+    fs::remove_dir(folder.join(".minecraft")).unwrap();
+
+    let command = launch(&bench, "first").unwrap();
+
+    let game = folder.join(".minecraft");
+    assert_eq!(command.folder, game);
+    assert!(
+        command
+            .program
+            .starts_with(bench.folder.path().join("data").join("shared"))
+    );
+    assert!(command.program.is_file());
+    let shown: Vec<&str> = command.arguments.iter().map(|one| one.shown()).collect();
+    let main = shown
+        .iter()
+        .position(|one| *one == "net.minecraft.client.main.Main");
+    let resources = game.join("resources");
+    let (java, options) = shown.split_at(main.unwrap() + 1);
+    let expected = [
+        "Notch",
+        "token:0:069a79f444e94726a5befca90e38aaf5",
+        "--gameDir",
+        game.to_str().unwrap(),
+        "--assetsDir",
+        resources.to_str().unwrap(),
+        "${later}",
+        "--width",
+        "1280",
+        "--height",
+        "720",
+    ];
+    assert_eq!(options, expected);
+    assert!(game.join("resources/lang/de_DE.lang").is_file());
+    let natives = folder.join("natives");
+    let path = format!("-Djava.library.path={}", natives.display());
+    assert!(java.contains(&path.as_str()), "{java:?}");
+    assert!(natives.join("lwjgl.dll").is_file());
+    let class_path = java[java.len() - 2];
+    let entries: Vec<_> = std::env::split_paths(class_path).collect();
+    assert_eq!(entries.len(), 3);
+    assert!(entries.iter().all(|entry| entry.is_file()), "{entries:?}");
+    assert!(entries[2].ends_with("1.5.2.jar"));
+    let logged = bench.log();
+    assert!(
+        logged
+            .iter()
+            .any(|line| line.contains("${later}, which is not known"))
+    );
+
+    let window = InstanceChange::Window(Some(GameWindow::FullScreen));
+    bench.core.change_instance("first", window).unwrap();
+    let command = launch(&bench, "first").unwrap();
+    assert_eq!(command.arguments.last().unwrap().shown(), "--fullscreen");
+    let gone = launch(&bench, "second").unwrap_err();
+    assert_eq!(gone.code, ErrorCode::InvalidInput);
 }
 
 #[test]

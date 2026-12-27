@@ -293,6 +293,13 @@ pub(crate) fn folder_of(root: &Path, id: &str) -> Result<PathBuf> {
     }
 }
 
+/// The folder that the game of an instance runs in, which is made anew when somebody has taken it away.
+pub(crate) fn game_of(root: &Path, id: &str) -> Result<PathBuf> {
+    let folder = folder_of(root, id)?.join(GAME);
+    fs::create_dir_all(&folder).map_err(|error| store::not_saved(&folder, error))?;
+    Ok(folder)
+}
+
 fn gone(id: &str) -> Error {
     let detail = format!("no instance {id:?}");
     Error::new(ErrorCode::InvalidInput, say("instance.gone"), detail)

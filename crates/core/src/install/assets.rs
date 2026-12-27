@@ -11,6 +11,7 @@ use serde::Deserialize;
 
 use super::{Files, damaged, expected, fits, not_unpacked};
 use crate::error::Result;
+use crate::meta::description::Logging;
 use crate::meta::description::{cut, is_path_with_spaces, sha1};
 use crate::meta::{Remote, Resolved, unreadable};
 use crate::net::Download;
@@ -54,12 +55,15 @@ pub fn index_of(resolved: &Resolved, root: &Path) -> Result<Download> {
     })
 }
 
+pub fn place_of_the_logging(root: &Path, logging: &Logging) -> PathBuf {
+    root.join(FOLDER).join("log_configs").join(&logging.id)
+}
+
 /// Adds every asset to the files of the install, and how the game writes its log. The index has to be
 /// in the store.
 pub fn add(files: &mut Files, resolved: &Resolved, root: &Path, server: &str) -> Result<()> {
     if let Some(logging) = &resolved.logging {
-        let place = root.join(FOLDER).join("log_configs").join(&logging.id);
-        files.add(place, &logging.file)?;
+        files.add(place_of_the_logging(root, logging), &logging.file)?;
     }
     let server = server.trim_end_matches('/');
     for object in read(resolved, root)?.objects.into_values() {

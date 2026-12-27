@@ -373,6 +373,26 @@ fn files_of(resolved: &Resolved, root: &Path) -> Result<Files> {
     Ok(files)
 }
 
+/// Where the store has the files of a version that a launch names.
+pub(crate) struct InTheStore {
+    pub client: PathBuf,
+    /// The folder of all libraries.
+    pub libraries: PathBuf,
+    pub assets: PathBuf,
+    /// The file that says how the game writes its log.
+    pub logging: Option<PathBuf>,
+}
+
+pub(crate) fn in_the_store(resolved: &Resolved, root: &Path) -> InTheStore {
+    let logging = resolved.logging.as_ref();
+    InTheStore {
+        client: client_of(root, &resolved.client.version),
+        libraries: root.join(LIBRARIES),
+        assets: root.join(assets::FOLDER),
+        logging: logging.map(|logging| assets::place_of_the_logging(root, logging)),
+    }
+}
+
 /// Where the game itself is kept, beside its description.
 fn client_of(root: &Path, version: &str) -> PathBuf {
     let versions = root.join(kept::FOLDER);
