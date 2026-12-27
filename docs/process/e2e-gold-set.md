@@ -5,7 +5,7 @@ The scenarios that must pass after each milestone. A scenario follows a player (
 ## How it is used
 
 - **After each milestone** every scenario of that milestone and of all earlier ones runs. The automated ones run on a test build of the milestone's commit: the same code, built with the development switches some scenarios need (the demo launch of story E6-5 is one, and release builds do not have it). The release build is made after that, and the scenarios that need no development switch, G0-1 first, run once more against the executable the user gets. See "Closing a milestone" in `workflow.md`.
-- **In a story** the scenarios that story touches run before its pull request is merged.
+- **In a story** every App scenario runs once before its pull request is opened, and QA runs those that the story touches again.
 - **It is enriched as the work goes:**
   - A story that builds a step of a scenario automates that step in the same pull request.
   - A story that adds a path a player will often take adds a scenario for it. The `qa` reviewer proposes these.
