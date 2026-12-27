@@ -3,7 +3,7 @@ import type { SignIn } from "../core/bindings";
 import { MoreMenu } from "../parts/MoreMenu";
 import { Problem } from "../parts/Problem";
 import { openHere } from "../shell/openHere";
-import { addressOf, addressOfInstance, goTo } from "../shell/route";
+import { addressOf, addressOfInstance, goTo, goToLogs, useInstancePart } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { goingFor } from "../tasks/going";
@@ -12,6 +12,7 @@ import { say } from "../text/say";
 import { Block } from "./Block";
 import "./instanceScreen.css";
 import { DeleteDialog, DuplicateDialog } from "./InstanceDialogs";
+import { InstanceLogs } from "../launch/InstanceLogs";
 import { InstanceSettings } from "./InstanceSettings";
 import "./instances.css";
 import { canPlay, PlayButton, SignInNotice, Tags, usePlay } from "./play";
@@ -23,9 +24,10 @@ interface Props {
   heading: Ref<HTMLHeadingElement>;
 }
 
-/** One instance. Its tabs come with their stories, and so far there is Settings. */
+/** One instance. Its tabs come with their stories. So far there are Settings, and the logs in the More menu. */
 export function InstanceScreen({ id, signIn, heading }: Props) {
   const tasks = useTasks();
+  const part = useInstancePart();
   const { instance, problem, change } = useInstance(id, lastEnding(tasks));
   const isAllowed = canPlay(signIn);
   const { refused, play } = usePlay(id, isAllowed);
@@ -55,18 +57,26 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
         <>
           <SignInNotice signIn={signIn} />
           <nav className="tabs" aria-label={say("instance.parts")}>
-            <a href={addressOfInstance(id)} aria-current="page" onClick={openHere}>
+            <a href={addressOfInstance(id)} aria-current={part === "settings" ? "page" : undefined} onClick={openHere}>
               {say("instance.settings")}
             </a>
             <MoreMenu
               tab
-              groups={[[{ name: say("duplicate.menu"), onChoose: () => setAsked("duplicate") }]]}
+              open={part === "logs" ? say("instance.logs") : undefined}
+              groups={[
+                [{ name: say("instance.logs"), onChoose: () => goToLogs(id) }],
+                [{ name: say("duplicate.menu"), onChoose: () => setAsked("duplicate") }],
+              ]}
               danger={[{ name: say("delete.menu"), onChoose: () => setAsked("delete") }]}
             />
           </nav>
           {asked === "duplicate" && <DuplicateDialog {...answers} />}
           {asked === "delete" && <DeleteDialog {...answers} />}
-          <InstanceSettings instance={instance} tasks={tasks} change={change} />
+          {part === "logs" ? (
+            <InstanceLogs id={id} signIn={signIn} play={play} />
+          ) : (
+            <InstanceSettings instance={instance} tasks={tasks} change={change} />
+          )}
         </>
       )}
     </>

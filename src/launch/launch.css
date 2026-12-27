@@ -1,0 +1,107 @@
+/* The mockup "Logs", the file Console: the steps and the command on the left, and the log beside them. */
+.logs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+.logs-card {
+  display: flex;
+  flex: 1 1 320px;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+  padding: var(--space-8);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.logs-card h2 {
+  margin: 0;
+  font-size: var(--size-section);
+  font-weight: var(--weight-strong);
+}
+
+.logs-card p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+.launch-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.launch-step {
+  display: flex;
+  gap: var(--space-5);
+  align-items: flex-start;
+}
+
+.launch-step > svg {
+  flex: 0 0 16px;
+  margin-top: var(--space-1);
+  color: var(--accent);
+}
+
+.launch-step > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.logs-card .launch-step p {
+  color: var(--text);
+}
+
+.logs-card .launch-step-waiting p {
+  color: var(--muted);
+}
+
+.logs-card .launch-step-going p {
+  font-weight: var(--weight-strong);
+}
+
+.launch-step-noted > svg,
+.launch-step-failed > svg,
+.logs-card .launch-step .launch-why {
+  color: var(--attention);
+}
+
+.launch-step-stopped > svg {
+  color: var(--muted);
+}
+
+/* As wide as the signs, so that the texts begin on one line. */
+.launch-dot {
+  flex: 0 0 12px;
+  height: 12px;
+  margin: var(--space-2) var(--space-1) 0;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+
+.launch-step-going .launch-dot {
+  background: var(--accent);
+}
+
+.launch-word {
+  color: var(--muted);
+  font-weight: var(--weight-normal);
+}
+
+.launch-command {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--size-label);
+  overflow-wrap: anywhere;
+}

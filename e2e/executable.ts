@@ -14,12 +14,18 @@ export function chooseExecutable(given: string | undefined, build: () => string)
   return executable;
 }
 
-/**
- * Builds the code as it is now, with the UI inside. The build has a folder of its own, so that an
- * app opened with `npm run tauri dev` is not in the way.
- */
+/** A folder of its own, so that an app opened with `npm run tauri dev` is not in the way. */
+const target = path.join(repository, "target", "e2e");
+
+/** Builds the program that stands in for the Java that Mojang gives out. */
+export function buildStandInJava() {
+  const args = ["build", "--locked", "-p", "mc-launcher-test-server", "--bin", "stand-in-java"];
+  execFileSync("cargo", args, { cwd: repository, stdio: "inherit", env: { ...process.env, CARGO_TARGET_DIR: target } });
+  return path.join(target, "debug", "stand-in-java.exe");
+}
+
+/** Builds the code as it is now, with the UI inside. */
 export function buildTestApp() {
-  const target = path.join(repository, "target", "e2e");
   const tauri = path.join(repository, "node_modules/@tauri-apps/cli/tauri.js");
   // Vitest sets NODE_ENV to "test", and Vite would then build the UI as it is while developing.
   const env = { ...process.env, NODE_ENV: "production", CARGO_TARGET_DIR: target };

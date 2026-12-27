@@ -72,6 +72,8 @@ pub enum InstanceWork {
     Install,
     /// The files of its game are checked.
     Verify,
+    /// Its game is started, and fetched first when it is not there.
+    Launch,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]

@@ -1372,7 +1372,10 @@ fn a_player_whose_skin_does_not_come_is_signed_in_all_the_same() {
     for (patience, (profile, texture, reason)) in cases {
         let mut trial = Trial::new();
         if let Some(patience) = patience {
-            trial.core.auth.services.patience_for_skin = patience;
+            Arc::get_mut(&mut trial.core.auth)
+                .unwrap()
+                .services
+                .patience_for_skin = patience;
         }
         trial.server.serve("/profile", [profile]);
         trial.server.serve("/texture/1a4af718", [texture]);

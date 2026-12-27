@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CoreError, GameWindow, Instance, InstanceChange, SignIn, Task } from "../core/bindings";
 import { addressOfInstance } from "../shell/route";
 import { OPEN_TRAY } from "../tasks/going";
@@ -27,6 +27,8 @@ const REFUSED = "";
 function fail(answer: unknown): never {
   throw answer;
 }
+
+afterEach(() => window.history.replaceState(null, "", "/"));
 
 beforeEach(() => {
   saved = [
@@ -361,4 +363,34 @@ test("what was changed by hand is there when the player comes back", async () =>
   saved = [{ ...saved[0]!, name: "Renamed by hand" }];
   fireEvent.focus(window);
   await waitFor(() => expect(title()).toBe("Renamed by hand"));
+});
+
+test("More opens the logs, and then says that they are open", async () => {
+  await open();
+
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Logs" }));
+
+  const more = await screen.findByRole("button", { name: "More: Logs" });
+  expect(more.getAttribute("aria-current")).toBe("page");
+  expect(window.location.hash).toBe("#/instance/survival/logs");
+  await screen.findByText("The steps of a launch appear here when you press Play.");
+  expect(screen.queryByRole("textbox")).toBeNull();
+  const settings = screen.getByRole("link", { name: "Settings" });
+  expect(settings.getAttribute("aria-current")).toBeNull();
+
+  fireEvent.click(settings);
+  await screen.findByRole("textbox", { name: "Name" });
+  expect(screen.getByRole("button", { name: "More" }).getAttribute("aria-current")).toBeNull();
+});
+
+test("while the game starts, the button says so and leads to the logs", async () => {
+  await open();
+  const launch = { id: 9, title: "Survival: starting", instance: { id: "survival", work: "launch" }, state: { type: "running" },
+    stage: "Checking Java", percent: 100, doneBytes: 5, totalBytes: 5, ended: null, ending: null };
+
+  await act(() => emit("core-event", { type: "task", data: launch }));
+  fireEvent.click(screen.getByRole("button", { name: "Starting: Survival. Open logs" }));
+
+  expect(window.location.hash).toBe("#/instance/survival/logs");
 });

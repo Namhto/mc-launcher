@@ -13,6 +13,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle, sleep};
 use std::time::{Duration, Instant};
 
+/// A program that stands in for Java: `src/bin/stand-in-java.rs`. A test writes it where Java is expected.
+pub const STAND_IN_JAVA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stand-in-java"));
+
 /// The longest request head the server reads, and the longest body.
 const LONGEST_HEAD: usize = 64 * 1024;
 const LONGEST_BODY: usize = 1024 * 1024;

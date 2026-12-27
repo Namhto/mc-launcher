@@ -8,6 +8,7 @@ use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
 use mc_launcher_core::instance::{Instance, InstanceChange, InstanceCopy, Instances, NewInstance};
+use mc_launcher_core::launch::Launch;
 use mc_launcher_core::meta::{GameVersions, JavaRuntime};
 use mc_launcher_core::settings::{CurrentSettings, SettingChange};
 use mc_launcher_core::store::DataFolder;
@@ -139,10 +140,16 @@ fn instance_folder(core: State<'_, Core>, name: String) -> String {
     core.instance_folder(&name)
 }
 
-/// Plays an instance: gets its game first when it is not there. It reads the folders.
+/// Plays an instance, as a task: checks what the game needs, and gets what is not there.
 #[tauri::command(async)]
 fn play(core: State<'_, Core>, instance: String) -> Result<()> {
     core.answer("play", core.play(&instance))
+}
+
+/// How the last launch of an instance got on, when there was one since the launcher was started.
+#[tauri::command]
+fn launch_of(core: State<'_, Core>, instance: String) -> Option<Launch> {
+    core.launch_of(&instance)
 }
 
 /// Changes one setting of an instance.
@@ -266,6 +273,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             instances,
             create_instance,
             play,
+            launch_of,
             change_instance,
             verify_instance,
             duplicate_instance,

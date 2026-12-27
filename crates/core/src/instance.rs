@@ -299,9 +299,8 @@ pub(crate) fn game_of(root: &Path, id: &str) -> Result<PathBuf> {
     let folder = folder_of(root, id)?.join(GAME);
     match fs::create_dir(&folder) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Err(gone(id)),
-        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
-            Err(store::not_saved(&folder, error))
-        }
+        // It can be there, but as a file.
+        Err(error) if !folder.is_dir() => Err(store::not_saved(&folder, error)),
         _ => Ok(folder),
     }
 }
@@ -534,6 +533,11 @@ mod tests {
             assert_eq!(game, first.join(GAME));
             assert!(game.is_dir());
         }
+
+        fs::remove_dir(first.join(GAME)).unwrap();
+        fs::write(first.join(GAME), "").unwrap();
+        let error = game_of(temp.path(), "first").unwrap_err();
+        assert_eq!(error.code, ErrorCode::Storage);
     }
 
     /// Makes an instance with a folder of the launcher's choice.

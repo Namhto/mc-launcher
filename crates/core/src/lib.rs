@@ -14,7 +14,7 @@ pub mod event;
 mod filter;
 mod install;
 pub mod instance;
-mod launch;
+pub mod launch;
 mod log;
 pub mod meta;
 pub mod net;
@@ -45,8 +45,8 @@ use instance::{
     Copying, Instance, InstanceChange, InstanceCopy, Instances, NewInstance, Recycler,
     UnusableInstance,
 };
+use launch::{Launch, Launcher, Launches};
 use log::LogFile;
-use meta::description::kept::{self, Sources};
 use meta::{Computer, Described, GameVersions, JavaRuntime, Resolved, versions};
 use net::Net;
 use settings::{CurrentSettings, SettingChange, SettingsFile};
@@ -136,7 +136,8 @@ impl Outlet {
                 }
                 Event::Log(line)
             }
-            Event::CloseAsked => event,
+            // The texts of a launch are filtered when it is kept.
+            Event::CloseAsked | Event::Launch(_) => event,
             Event::Task(task) => Event::Task(Task {
                 title: self.clean_text(&task.title),
                 stage: self.clean_text(&task.stage),
@@ -225,11 +226,12 @@ pub struct Core {
     unusable: Mutex<HashSet<String>>,
     recycle: Recycler,
     copying: Copying,
-    settings: SettingsFile,
+    settings: Arc<SettingsFile>,
     net_settings: net::Settings,
     net: OnceLock<Result<Net>>,
     tasks: Tasks,
-    auth: Auth,
+    auth: Arc<Auth>,
+    launches: Arc<Launches>,
     meta: meta::Services,
 }
 
@@ -278,11 +280,17 @@ impl Core {
         let accounts = data.root().join(auth::ACCOUNTS);
         let kept = Kept::new(accounts, credentials);
         Self {
-            settings: SettingsFile::at(data.root().join(settings::FILE)),
+            settings: Arc::new(SettingsFile::at(data.root().join(settings::FILE))),
             data,
             system,
             tasks: Tasks::new(Arc::clone(&out), task::TICK),
-            auth: Auth::new(sign_in, Arc::new(browser), kept, Arc::clone(&out)),
+            auth: Arc::new(Auth::new(
+                sign_in,
+                Arc::new(browser),
+                kept,
+                Arc::clone(&out),
+            )),
+            launches: Arc::new(Launches::new(Arc::clone(&out))),
             meta,
             out,
             unusable: Mutex::default(),
@@ -348,7 +356,7 @@ impl Core {
     /// task, or of the one that the instance has already.
     pub fn verify_instance(&self, id: &str) -> Result<u32> {
         let instance = instance::one(self.data.root(), id)?;
-        let installer = self.installer()?;
+        let installer = Arc::new(self.installer()?);
         let version = instance.game.version;
         let title = fill("verify.title", &[("name", &instance.name)]);
         let id = id.to_owned();
@@ -395,6 +403,7 @@ impl Core {
         }
         instance::delete(self.data.root(), id, typed, &self.recycle)?;
         self.tasks.end_for(id);
+        self.launches.forget(id);
         self.log(
             LogLevel::Info,
             format!("the instance {id:?} is in the recycle bin"),
@@ -407,8 +416,8 @@ impl Core {
         instance::free_id(self.data.root(), name)
     }
 
-    /// Plays an instance. So far this fetches the game when it is not there yet, as a task: the start of
-    /// the game comes with E6-3. Only a player who is signed in owns the game for certain.
+    /// Plays an instance, as a task: checks what a launch needs, fetches what is missing and gets the game
+    /// ready. Its start comes with E6-3. Only a player who is signed in owns the game for certain.
     pub fn play(&self, id: &str) -> Result<()> {
         if !matches!(self.sign_in_state(), SignIn::SignedIn { .. }) {
             let detail = "Play without a sign-in";
@@ -423,20 +432,28 @@ impl Core {
 
     fn play_signed_in(&self, id: &str) -> Result<()> {
         let instance = instance::one(self.data.root(), id)?;
-        if instance.installed {
-            let detail = "the start of the game is not built yet";
-            return Err(Error::new(
-                ErrorCode::Unavailable,
-                say("play.later"),
-                detail,
-            ));
-        }
-        self.install_for(&instance)
+        let launcher = Arc::new(self.launcher()?);
+        let title = fill("launch.title", &[("name", &instance.name)]);
+        let (id, work) = (id.to_owned(), InstanceWork::Launch);
+        let this = ForInstance {
+            id: id.clone(),
+            work,
+        };
+        let begun = self.tasks.start_for(this, title, move |step| {
+            let (launcher, id) = (Arc::clone(&launcher), id.clone());
+            async move { launcher.launch(&id, &step).await }
+        });
+        begun.map(|_| ())
+    }
+
+    /// The last launch of an instance since the launcher was started.
+    pub fn launch_of(&self, id: &str) -> Option<Launch> {
+        self.launches.of(id)
     }
 
     /// Fetches the game of an instance, unless that is going on already.
     fn install_for(&self, instance: &Instance) -> Result<()> {
-        let installer = self.installer()?;
+        let installer = Arc::new(self.installer()?);
         let version = instance.game.version.clone();
         let title = fill("install.title", &[("name", &instance.name)]);
         let instance = ForInstance {
@@ -527,7 +544,7 @@ impl Core {
 
     /// The player and the token for a game that is about to start, with a session that lasts for an
     /// evening where that is possible.
-    #[allow(dead_code, reason = "story E6-2 uses it")]
+    #[cfg(test)]
     pub(crate) async fn sign_in_for_a_game(&self) -> Result<auth::ForAGame> {
         self.auth.for_a_game(self.net()?).await
     }
@@ -559,20 +576,14 @@ impl Core {
     /// mod loader inherits. It comes from the shared store, and Mojang is asked for what is not there.
     /// It runs inside a tokio runtime.
     pub async fn describe_version(&self, id: &str) -> Result<Described> {
-        let from = Sources {
-            services: &self.meta,
-            net: self.net()?,
-            root: self.data.root(),
-            out: &self.out,
-        };
-        kept::describe(id, &from).await
+        self.installer()?.describe(id).await
     }
 
     /// Fetches the files of a version into the shared store, as a task, and gives the number of the task.
     /// A file that is there and is the right one is not fetched again. `name` is what the player knows it
     /// by, the name of the instance: the ID of a mod loader's version is no word for a player.
     pub fn install_version(&self, id: &str, name: &str) -> Result<u32> {
-        let installer = self.installer()?;
+        let installer = Arc::new(self.installer()?);
         let id = id.to_owned();
         let title = fill("install.title", &[("name", name)]);
         self.tasks.start(title, move |step| {
@@ -584,7 +595,7 @@ impl Core {
     /// Checks every file of a version, as a task, and fetches those that are not there or are not the
     /// right ones. The task ends with a report of what was fetched. `name` is as for `install_version`.
     pub fn verify_files(&self, id: &str, name: &str) -> Result<u32> {
-        let installer = self.installer()?;
+        let installer = Arc::new(self.installer()?);
         let id = id.to_owned();
         let title = fill("verify.title", &[("name", name)]);
         self.tasks.start(title, move |step| {
@@ -593,23 +604,28 @@ impl Core {
         })
     }
 
-    fn installer(&self) -> Result<Arc<Installer>> {
-        Ok(Arc::new(Installer {
+    fn installer(&self) -> Result<Installer> {
+        Ok(Installer {
             services: self.meta.clone(),
             net: self.net()?.clone(),
             root: self.data.root().to_owned(),
             out: Arc::clone(&self.out),
-        }))
+        })
+    }
+
+    pub(crate) fn launcher(&self) -> Result<Launcher> {
+        Ok(Launcher {
+            installer: self.installer()?,
+            auth: Arc::clone(&self.auth),
+            settings: Arc::clone(&self.settings),
+            launches: Arc::clone(&self.launches),
+        })
     }
 
     /// The Java that an installed version runs on: the program that starts the game. It runs inside a
     /// tokio runtime.
     pub async fn java_of(&self, resolved: &Resolved) -> Result<PathBuf> {
-        let component = resolved.java.component.clone();
-        store::on_the_disk(self.data.root(), move |root| {
-            install::program_of(&component, &Computer::this(), root)
-        })
-        .await
+        self.installer()?.java_of(resolved).await
     }
 
     /// Every Java that a version of the game can need, with those that are installed. Nobody is asked
@@ -621,69 +637,16 @@ impl Core {
     /// Unpacks the native code of an installed version for the launch of an instance and gives the folder,
     /// which is in that of the instance. Each launch gets it anew. It runs inside a tokio runtime.
     pub async fn unpack_natives(&self, resolved: &Resolved, instance: &str) -> Result<PathBuf> {
-        let (resolved, instance) = (resolved.clone(), instance.to_owned());
-        store::on_the_disk(self.data.root(), move |root| {
-            install::unpack(&resolved, root, &instance::folder_of(root, &instance)?)
-        })
-        .await
+        self.installer()?.unpack_natives(resolved, instance).await
     }
 
     /// Puts the assets of an installed version where it looks for them, and says which folder that is: the
     /// one that `${game_assets}` in the options of an old version stands for. `game_folder` is the folder
     /// that the game runs in. It runs inside a tokio runtime.
     pub async fn lay_out_assets(&self, resolved: &Resolved, game_folder: &Path) -> Result<PathBuf> {
-        let (resolved, game_folder) = (resolved.clone(), game_folder.to_owned());
-        store::on_the_disk(self.data.root(), move |root| {
-            install::lay_out(&resolved, root, &game_folder)
-        })
-        .await
-    }
-
-    /// The command that starts the game of an instance for a player. The game has to be installed. What a
-    /// launch needs beside the shared store is made for it: the native code, and the assets by their names.
-    /// It runs inside a tokio runtime.
-    #[allow(dead_code, reason = "stories E6-2 and E6-3 use it")]
-    pub(crate) async fn launch_command(
-        &self,
-        id: &str,
-        player: &auth::ForAGame,
-    ) -> Result<launch::Command> {
-        let root = self.data.root();
-        let instance = instance::one(root, id)?;
-        let window = instance.window;
-        let window = window.unwrap_or_else(|| self.settings().settings.game_window);
-        let described = self.describe_version(&instance.game.version).await?;
-        let features = launch::features(window);
-        let resolved = described.description.resolve(&Computer::this(), features)?;
-
-        let java = self.java_of(&resolved).await?;
-        let game = instance::game_of(root, id)?;
-        let game_assets = self.lay_out_assets(&resolved, &game).await?;
-        let natives = self.unpack_natives(&resolved, id).await?;
-        let store = install::in_the_store(&resolved, root);
-        let spelled = |path: &Path| path.components().collect();
-        let places = launch::Places {
-            java: spelled(&launch::without_a_window(&java)),
-            client: spelled(&store.client),
-            libraries: spelled(&store.libraries),
-            assets: spelled(&store.assets),
-            game_assets: spelled(&game_assets),
-            logging: store.logging.map(|file| spelled(&file)),
-            natives: spelled(&natives),
-            game: spelled(&game),
-        };
-        // What Mojang suggests for the memory and the garbage collector. The player gets to change it with
-        // story E6-6.
-        let java_options = &resolved.default_user_jvm;
-        let command = launch::command(&resolved, &places, player, window, java_options);
-        for name in &command.not_filled {
-            let line = format!(
-                "the options of {} have ${{{name}}}, which is not known",
-                resolved.id
-            );
-            self.log(LogLevel::Warning, line);
-        }
-        Ok(command)
+        self.installer()?
+            .lay_out_assets(resolved, game_folder)
+            .await
     }
 
     /// Prepares the result of a command for whoever called it. The answer leaves out the detail of an

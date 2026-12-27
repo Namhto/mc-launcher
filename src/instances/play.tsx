@@ -3,7 +3,7 @@ import { commands, type Instance, type SignIn, type Task } from "../core/binding
 import { Button, ButtonLink } from "../parts/Button";
 import { Icon } from "../parts/Icon";
 import { openHere } from "../shell/openHere";
-import { addressOf, SIGN_IN } from "../shell/route";
+import { addressOf, goToLogs, SIGN_IN } from "../shell/route";
 import { inShort, openTray } from "../tasks/going";
 import { say } from "../text/say";
 
@@ -40,7 +40,7 @@ export function usePlay(id: string, isAllowed: boolean) {
 
 interface PlayProps {
   name: string;
-  /** The work that goes on for the instance. The button shows it, and leads to the tray. */
+  /** The work that goes on for the instance. The button shows it, and leads to where it is told. */
   task: Task | undefined;
   isAllowed: boolean;
   play: () => Promise<void>;
@@ -50,8 +50,10 @@ interface PlayProps {
 export function PlayButton({ name, task, isAllowed, play }: PlayProps) {
   if (task) {
     const progress = inShort(task);
+    const launch = task.instance?.work === "launch" ? task.instance : undefined;
+    const label = launch ? say("task.open-logs", { task: progress, name }) : say("task.open-tray", { task: progress, name });
     return (
-      <Button progress={task.percent ?? null} aria-label={say("task.open-tray", { task: progress, name })} onClick={openTray}>
+      <Button progress={task.percent ?? null} aria-label={label} onClick={() => (launch ? goToLogs(launch.id) : openTray())}>
         <Icon size={16}>
           <path d="M12 4v11M7 11l5 5 5-5M5 20h14" />
         </Icon>

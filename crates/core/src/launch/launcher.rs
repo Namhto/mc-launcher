@@ -1,0 +1,207 @@
+//! Starts the game of an instance, as the work of a task: the checks first, each of which says what is wrong
+//! before the window of the game fails to open, and then the command.
+
+use std::path::Path;
+use std::process::Stdio;
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::process::Command as Program;
+use tokio::time::timeout;
+
+use super::checks::{Checks, LaunchPart, Launches, Passed};
+use super::running::Running;
+use super::{Command, Places, command, features, without_a_window};
+use crate::auth::{Auth, ForAGame};
+use crate::error::{Error, ErrorCode, Result};
+use crate::event::LogLevel;
+use crate::install::{self, Installer};
+use crate::instance::{self, Instance};
+use crate::meta::{Computer, Resolved};
+use crate::settings::{GameWindow, SettingsFile};
+use crate::store::on_the_disk;
+use crate::task::Step;
+use crate::text::{Text, fill, say};
+
+/// How long Java may take to say its version. The first time a virus scanner reads all of it.
+const PATIENCE_WITH_JAVA: Duration = Duration::from_secs(60);
+
+/// How much of what Java says goes into the log.
+const MOST_OF_JAVA: usize = 1000;
+
+/// Java is a program of the console, and none may appear.
+#[cfg(windows)]
+const NO_WINDOW: u32 = 0x0800_0000;
+
+/// What a launch works with. It goes on in the background, so everything in it can be shared.
+pub(crate) struct Launcher {
+    pub installer: Installer,
+    pub auth: Arc<Auth>,
+    pub settings: Arc<SettingsFile>,
+    pub launches: Arc<Launches>,
+}
+
+impl Launcher {
+    /// Launches an instance. What was not there of its game is fetched on the way.
+    pub async fn launch(&self, id: &str, task: &Step) -> Result<Text> {
+        let checks = self.launches.begin(id, task);
+        let not_running = self.is_not_running(id);
+        checks.take(LaunchPart::NotRunning, not_running).await?;
+        let player = checks.take(LaunchPart::Session, self.session()).await?;
+        let files = self.files(id, task);
+        checks.take(LaunchPart::Files, files).await?;
+        checks.take(LaunchPart::Java, self.java(id)).await?;
+        let game = self.game(id, &player, &checks);
+        checks.take(LaunchPart::Game, game).await?;
+        Ok(say("play.later"))
+    }
+
+    async fn is_not_running(&self, id: &str) -> Result<Passed<()>> {
+        let id = id.to_owned();
+        on_the_disk(&self.installer.root, move |root| {
+            match Running::of(&instance::folder_of(root, &id)?) {
+                None => Ok(Passed::with((), say("launch.running.done"))),
+                Some(running) => Err(Error::new(
+                    ErrorCode::GameRunning,
+                    say("launch.running.already"),
+                    format!("{id:?} runs already: {running:?}"),
+                )),
+            }
+        })
+        .await
+    }
+
+    async fn session(&self) -> Result<Passed<ForAGame>> {
+        let player = self.auth.for_a_game(&self.installer.net).await?;
+        Ok(match &player.notice {
+            Some(notice) => Passed {
+                text: notice.message.clone(),
+                is_note: true,
+                value: player,
+            },
+            None => {
+                let text = fill("launch.session.done", &[("name", &player.name)]);
+                Passed::with(player, text)
+            }
+        })
+    }
+
+    async fn files(&self, id: &str, task: &Step) -> Result<Passed<()>> {
+        let version = self.version_of(id).await?;
+        let was_missing = self.installer.bring(&version, task).await?;
+        let text = match was_missing {
+            true => say("launch.files.fetched"),
+            false => say("launch.files.done"),
+        };
+        Ok(Passed::with((), text))
+    }
+
+    /// Lets Java say its version. That finds what no look at its files can: a program that something keeps
+    /// from running, and a folder that Java cannot find its own files in.
+    async fn java(&self, id: &str) -> Result<Passed<()>> {
+        let resolved = self.resolved(id).await?;
+        let java = self.installer.java_of(&resolved).await?;
+        self.try_java(&java).await?;
+        let version = resolved.java.major.to_string();
+        let text = fill("launch.java.done", &[("version", &version)]);
+        Ok(Passed::with((), text))
+    }
+
+    async fn try_java(&self, java: &Path) -> Result<()> {
+        let mut program = Program::new(java);
+        program
+            .arg("-version")
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
+        #[cfg(windows)]
+        program.creation_flags(NO_WINDOW);
+        let said = match timeout(PATIENCE_WITH_JAVA, program.output()).await {
+            Err(_) => "it did not answer in time".to_owned(),
+            Ok(Err(error)) => error.to_string(),
+            Ok(Ok(answer)) if answer.status.success() => return Ok(()),
+            Ok(Ok(answer)) => {
+                let said = String::from_utf8_lossy(&answer.stderr);
+                let said: String = said.trim().chars().take(MOST_OF_JAVA).collect();
+                format!("{}: {said}", answer.status)
+            }
+        };
+        Err(does_not_start(java, &said))
+    }
+
+    /// Makes everything that the start needs. The start itself comes with story E6-3.
+    async fn game(&self, id: &str, player: &ForAGame, checks: &Checks<'_>) -> Result<Passed<()>> {
+        let command = self.command(id, player).await?;
+        checks.show(&command.to_string());
+        Ok(Passed::with((), say("play.later")))
+    }
+
+    /// The version of the game that an instance plays.
+    async fn version_of(&self, id: &str) -> Result<String> {
+        Ok(self.instance(id).await?.game.version)
+    }
+
+    async fn window_of(&self, id: &str) -> Result<GameWindow> {
+        let own = self.instance(id).await?.window;
+        Ok(own.unwrap_or_else(|| self.settings.current().settings.game_window))
+    }
+
+    async fn instance(&self, id: &str) -> Result<Instance> {
+        let id = id.to_owned();
+        on_the_disk(&self.installer.root, move |root| instance::one(root, &id)).await
+    }
+
+    /// The version of an instance with everything that this computer and the window of its game ask for.
+    async fn resolved(&self, id: &str) -> Result<Resolved> {
+        let described = self.installer.describe(&self.version_of(id).await?).await?;
+        let features = features(self.window_of(id).await?);
+        described.description.resolve(&Computer::this(), features)
+    }
+
+    /// The command that starts the game of an instance for a player. The game has to be installed. What a
+    /// launch needs beside the shared store is made for it: the native code, and the assets by their names.
+    pub async fn command(&self, id: &str, player: &ForAGame) -> Result<Command> {
+        let resolved = self.resolved(id).await?;
+        let window = self.window_of(id).await?;
+        let installer = &self.installer;
+        let root = &installer.root;
+        let java = installer.java_of(&resolved).await?;
+        let game = instance::game_of(root, id)?;
+        let game_assets = installer.lay_out_assets(&resolved, &game).await?;
+        let natives = installer.unpack_natives(&resolved, id).await?;
+        let store = install::in_the_store(&resolved, root);
+        // With the separators of this system, whatever a part of the path was made from.
+        let spelled = |path: &Path| path.components().collect();
+        let places = Places {
+            java: spelled(&without_a_window(&java)),
+            client: spelled(&store.client),
+            libraries: spelled(&store.libraries),
+            assets: spelled(&store.assets),
+            game_assets: spelled(&game_assets),
+            logging: store.logging.map(|file| spelled(&file)),
+            natives: spelled(&natives),
+            game: spelled(&game),
+        };
+        // What Mojang suggests for the memory and the garbage collector. The player gets to change it with
+        // story E6-6.
+        let java_options = &resolved.default_user_jvm;
+        let command = command(&resolved, &places, player, window, java_options);
+        for name in &command.not_filled {
+            let line = format!(
+                "the options of {} have ${{{name}}}, which is not known",
+                resolved.id
+            );
+            installer.out.log(LogLevel::Warning, line);
+        }
+        Ok(command)
+    }
+}
+
+pub(super) fn does_not_start(java: &Path, said: &str) -> Error {
+    let detail = format!("{} -version: {said}", java.display());
+    // The Java of the game reads the names of its folders in the letters of one language only.
+    let message = match java.to_string_lossy().is_ascii() {
+        true => say("launch.java.does-not-start"),
+        false => say("launch.java.letters"),
+    };
+    Error::new(ErrorCode::JavaDoesNotStart, message, detail)
+}

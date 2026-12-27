@@ -171,19 +171,22 @@ function about({ game, loader, worlds, mods, installed, lastPlayed }: Instance, 
     ...(loader ? [mods ? say("instances.mods", { count: mods }) : say("instances.no-mods")] : []),
     worlds ? say("instances.worlds", { count: worlds }) : say("instances.no-worlds"),
   ];
+  const notStarted = task?.instance?.work === "launch" && task.state.type === "failed";
   if (!installed) {
     const facts = [...kind, say("instances.not-installed"), ...(worlds + mods > 0 ? counted : [])];
+    if (notStarted) return [facts, say("instances.not-started")];
     if (task?.state.type === "failed") return [facts, say("instances.not-got")];
     return [facts, say(task && isGoing(task) ? "instances.getting-it" : "instances.gets-it-first")];
   }
   if (task?.instance?.work === "verify" && isGoing(task)) return [[...kind, ...counted], say("instances.being-checked")];
+  if (notStarted) return [[...kind, ...counted], say("instances.not-started")];
   return [[...kind, ...counted], lastPlayed == null ? say("instances.ready") : played(lastPlayed)];
 }
 
 function Card({ instance, task, isAllowed }: { instance: Instance; task: Task | undefined; isAllowed: boolean }) {
   const { id, name } = instance;
   const [facts, state] = about(instance, task);
-  const needsYou = !instance.installed && task?.state.type === "failed";
+  const needsYou = task?.state.type === "failed" && (!instance.installed || task.instance?.work === "launch");
   const { refused, play } = usePlay(id, isAllowed);
 
   return (

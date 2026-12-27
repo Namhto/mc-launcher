@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { addressOf, addressOfInstance, INSTANCE, instanceAt, NEW_INSTANCE, screenAt, SCREENS, sidebarOf, SIGN_IN } from "./route";
+import { addressOf, addressOfInstance, INSTANCE, instanceAt, NEW_INSTANCE, partAt, screenAt, SCREENS, sidebarOf, SIGN_IN } from "./route";
 
 test("an address leads to its screen, and any other to the instances", () => {
   for (const screen of [...SCREENS, SIGN_IN, NEW_INSTANCE, INSTANCE] as const) expect(screenAt(addressOf(screen))).toBe(screen);
@@ -18,6 +18,12 @@ test("the address of an instance has the name of its folder, whatever it is", ()
     expect(screenAt(addressOfInstance(id))).toBe(INSTANCE);
     expect(instanceAt(addressOfInstance(id))).toBe(id);
   }
+  for (const id of ["survival", "100%", "a/logs"]) {
+    expect(partAt(addressOfInstance(id))).toBe("settings");
+    expect(partAt(addressOfInstance(id, "logs"))).toBe("logs");
+    expect(instanceAt(addressOfInstance(id, "logs"))).toBe(id);
+  }
+  expect(partAt("#/instance/survival/nothing")).toBe("settings");
   expect(instanceAt("#/instance")).toBe("");
   expect(instanceAt("#/instance/%")).toBe("");
 });
