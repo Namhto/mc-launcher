@@ -72,6 +72,8 @@ Mojang's list of game versions as the launcher last got it (`crates/core/src/met
 
 The description of a version, byte for byte as it was published (`crates/core/src/meta/description/kept.rs`). The file has no `schema` number, because it is not the launcher's. Mojang's is checked against the SHA-1 in `cache/versions.json` each time it is read, and fetched again when it differs. When that list is missing, Mojang is asked for it first. Only while Mojang gives no list, or cannot be reached for a newer file, is the file used unchecked, with a line in the log. The profile of a mod loader is in the same place under its own ID, such as `fabric-loader-0.20.1-26.4.1`, and names the version it builds on in `inheritsFrom`. What the launcher reads in such a file is in `architecture.md` under "The description of a version".
 
+`installed.json` beside it says that every file of the version is in the store, with its libraries, its assets and its Java. An install and a file check write it at their end, and they remove it as soon as they find that a file is missing. It is there so that the Instances screen does not have to read thousands of files to say that an instance is installed. Nobody relies on it to start a game: every launch looks at the files themselves.
+
 ## launcher.json
 
 The settings of the launcher as a whole (`crates/core/src/settings.rs`).
@@ -117,13 +119,16 @@ A folder below `instances/` with this file in it is an instance (`crates/core/sr
 - **The ID** of a new instance is made from its name: the letters and digits in small and without accents (`ß` is `ss`, `ø` is `o`), with hyphens between the words, 40 signs at most before a number that follows. A name without any becomes `instance`. When something has that name already, or Windows keeps it for a device, a number follows: `survival-2`. The player can type another ID on New instance, which has to be made of the same signs and to be free. A new name for the instance changes `name` alone, and the folder keeps its ID.
 - **The file is written last**, after the folder and its `.minecraft`, so whatever has one is whole.
 - **What the launcher does not know is left alone**: files and folders beside the instances and inside them, and a folder without this file. An instance whose file is damaged or from a newer launcher is on the screen with the name of its folder and the reason, and nobody touches it.
-- `name` has 60 letters at most. So far the file has `name` and `game` (E5-1); the rest below comes with the stories that use it.
+- `name` has 60 letters at most. So far the launcher writes `name` and `game` (E5-1) and reads `loader` and `lastPlayed` as well (E5-3); the rest below comes with the stories that use it.
+- `lastPlayed` is when the game was started last, in seconds since 1970. E6-3 writes it.
+- **Counted at each look**, and in no file: the worlds are the folders of `saves/` with a `level.dat` in them, and the mods are the files of `mods/` that end in `.jar` or, switched off, in `.jar.disabled`.
 
 ```
 {
   "schema": 1,
   "name": "Fabric Performance",
   "game": { "version": "26.4.1", "type": "release" },
+  "lastPlayed": 1798293600,
   "loader": { "kind": "fabric", "version": "0.20.1" },
   "java": {
     "mode": "managed",

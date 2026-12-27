@@ -68,6 +68,8 @@ export const commands = {
 	 * launcher makes the network ready, so this does not run in the thread of the window.
 	 */
 	createInstance: (wanted: NewInstance, options?: InvokeOptions) => typedError<Instance, CoreError>(__TAURI_INVOKE("create_instance", { wanted }, options)),
+	/** Plays an instance: gets its game first when it is not there. It reads the folders. */
+	play: (instance: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("play", { instance }, options)),
 	/** The name of the folder that a new instance of this name would get now. It looks at the folders. */
 	instanceFolder: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("instance_folder", { name }, options),
 	/** The long work of the launcher as it is now: what runs, what failed and what has finished. */
@@ -235,9 +237,21 @@ export type Instance = {
 	/**  What the player calls it. */
 	name: string,
 	game: Game,
+	/**  Without one it is Vanilla. */
+	loader?: Loader | null,
+	/**  How many worlds and mods are in its folder. */
+	worlds: number,
+	mods: number,
+	/**  When it was played last, in seconds since 1970. */
+	lastPlayed?: number | null,
+	/**  Whether everything that the game needs is there. */
+	installed: boolean,
 };
 
-/**  What a look at the folders found. Both lists are in the order of the names. */
+/**
+ *  What a look at the folders found. The one played last comes first, and those that were never played come
+ *  last, in the order of their names.
+ */
 export type Instances = {
 	all: Instance[],
 	unusable: UnusableInstance[],
@@ -257,6 +271,14 @@ export type Kind = "release" |
 "snapshot" | 
 /**  From before the first release: alpha and beta. */
 "old";
+
+/**  What loads the mods of an instance. */
+export type Loader = {
+	kind: LoaderKind,
+	version: string,
+};
+
+export type LoaderKind = "fabric";
 
 export type LogLevel = "info" | "warning" | "error";
 
@@ -345,6 +367,8 @@ export type Task = {
 	id: number,
 	/**  What the task is for, for the player: "Snapshot testing: getting the game". */
 	title: string,
+	/**  The ID of the instance that the work is for, when it is for one. */
+	instance?: string | null,
 	state: TaskState,
 	/**  What the task is doing now, for the player. Once it has finished: what came of it. */
 	stage: string,

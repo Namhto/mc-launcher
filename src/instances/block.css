@@ -1,0 +1,88 @@
+/* The pictures of the mockup "Main". Each has a top, a side and dots in it. */
+.block {
+  flex: 0 0 44px;
+}
+
+.block-1 .block-top {
+  fill: var(--block-violet);
+}
+
+.block-1 .block-side {
+  fill: var(--block-violet-side);
+}
+
+.block-1 .block-dots {
+  fill: var(--block-violet-dots);
+}
+
+.block-2 .block-top {
+  fill: var(--block-grey);
+}
+
+.block-2 .block-side {
+  fill: var(--block-grey-side);
+}
+
+.block-2 .block-dots {
+  fill: var(--block-grey-dots);
+}
+
+.block-3 .block-top {
+  fill: var(--block-copper);
+}
+
+.block-3 .block-side {
+  fill: var(--block-copper-side);
+}
+
+.block-3 .block-dots {
+  fill: var(--block-copper-dots);
+}
+
+.block-4 .block-top {
+  fill: var(--block-blue);
+}
+
+.block-4 .block-side {
+  fill: var(--block-blue-side);
+}
+
+.block-4 .block-dots {
+  fill: var(--block-blue-dots);
+}
+
+.block-5 .block-top {
+  fill: var(--block-yellow);
+}
+
+.block-5 .block-side {
+  fill: var(--block-yellow-side);
+}
+
+.block-5 .block-dots {
+  fill: var(--block-yellow-dots);
+}
+
+.block-6 .block-top {
+  fill: var(--block-green);
+}
+
+.block-6 .block-side {
+  fill: var(--block-green-side);
+}
+
+.block-6 .block-dots {
+  fill: var(--block-green-dots);
+}
+
+.block-7 .block-top {
+  fill: var(--block-red);
+}
+
+.block-7 .block-side {
+  fill: var(--block-red-side);
+}
+
+.block-7 .block-dots {
+  fill: var(--block-red-dots);
+}

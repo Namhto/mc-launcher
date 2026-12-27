@@ -3,6 +3,7 @@
 //! itself says that there is an instance, and its name is the ID: nothing is kept about it elsewhere, so
 //! the list is right whatever was done to the folders meanwhile.
 
+use std::cmp::Reverse;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -12,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::error::{Error, ErrorCode, Result};
+use crate::install;
 use crate::meta::Kind;
 use crate::meta::description::is_device;
 use crate::store::{self, Document, patiently};
@@ -19,6 +21,10 @@ use crate::text::{fill, say};
 
 /// Where the instances are, inside the data folder.
 pub(crate) const FOLDER: &str = "instances";
+
+/// Where the game keeps the worlds, and where a mod loader looks for mods, below the folder of the game.
+const WORLDS: &str = "saves";
+const MODS: &str = "mods";
 
 /// What makes a folder an instance.
 const FILE: &str = "instance.json";
@@ -41,9 +47,16 @@ const MOST_OF_ONE_NAME: usize = 1000;
 
 /// The content of `instance.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Kept {
     name: String,
     game: Game,
+    /// Without one the game runs as Mojang ships it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    loader: Option<Loader>,
+    /// When the game was started last from here, in seconds since 1970.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_played: Option<i64>,
 }
 
 impl Document for Kept {
@@ -59,13 +72,36 @@ pub struct Game {
     pub kind: Kind,
 }
 
+/// What loads the mods of an instance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct Loader {
+    pub kind: LoaderKind,
+    pub version: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LoaderKind {
+    Fabric,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
 pub struct Instance {
     /// The name of its folder.
     pub id: String,
     /// What the player calls it.
     pub name: String,
     pub game: Game,
+    /// Without one it is Vanilla.
+    pub loader: Option<Loader>,
+    /// How many worlds and mods are in its folder.
+    pub worlds: u32,
+    pub mods: u32,
+    /// When it was played last, in seconds since 1970.
+    pub last_played: Option<i64>,
+    /// Whether everything that the game needs is there.
+    pub installed: bool,
 }
 
 /// What the player chose for a new instance.
@@ -85,7 +121,8 @@ pub struct UnusableInstance {
     pub problem: Error,
 }
 
-/// What a look at the folders found. Both lists are in the order of the names.
+/// What a look at the folders found. The one played last comes first, and those that were never played come
+/// last, in the order of their names.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Type)]
 pub struct Instances {
     pub all: Vec<Instance>,
@@ -93,8 +130,9 @@ pub struct Instances {
 }
 
 /// Looks at every folder of the instances. It changes nothing. What is no instance is passed over: a file,
-/// or a folder without an `instance.json`. `folder` is the one that they are in.
-pub(crate) fn find(folder: &Path) -> Result<Instances> {
+/// or a folder without an `instance.json`. `root` is the data folder.
+pub(crate) fn find(root: &Path) -> Result<Instances> {
+    let folder = &root.join(FOLDER);
     let entries = match fs::read_dir(folder) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Instances::default()),
@@ -112,7 +150,7 @@ pub(crate) fn find(folder: &Path) -> Result<Instances> {
             continue;
         }
         match store::read::<Kept>(&path.join(FILE)) {
-            Ok(Some(Kept { name, game })) => found.all.push(Instance { id, name, game }),
+            Ok(Some(kept)) => found.all.push(seen(root, id, kept)),
             Ok(None) => {}
             Err(error) => found.unusable.push(UnusableInstance {
                 id,
@@ -120,15 +158,48 @@ pub(crate) fn find(folder: &Path) -> Result<Instances> {
             }),
         }
     }
-    found
-        .all
-        .sort_by_cached_key(|one| (one.name.to_lowercase(), one.id.clone()));
+    found.all.sort_by_cached_key(|one| {
+        let played = Reverse(one.last_played);
+        (played, one.name.to_lowercase(), one.id.clone())
+    });
     found.unusable.sort_by(|one, other| one.id.cmp(&other.id));
     Ok(found)
 }
 
+/// An instance as it is now: what its file says, and what is in its folder.
+fn seen(root: &Path, id: String, kept: Kept) -> Instance {
+    let game = root.join(FOLDER).join(&id).join(GAME);
+    let is_world = |entry: &fs::DirEntry| entry.path().join("level.dat").is_file();
+    // A mod that is turned off has another ending, and is one of them all the same.
+    let is_mod = |entry: &fs::DirEntry| {
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        name.ends_with(".jar") || name.ends_with(".jar.disabled")
+    };
+    // Only a file that was changed by hand has no name.
+    let is_named = !kept.name.trim().is_empty();
+    Instance {
+        name: if is_named { kept.name } else { id.clone() },
+        id,
+        worlds: count(&game.join(WORLDS), is_world),
+        mods: count(&game.join(MODS), is_mod),
+        installed: install::is_whole(root, &kept.game.version),
+        game: kept.game,
+        loader: kept.loader,
+        last_played: kept.last_played,
+    }
+}
+
+/// How many entries of a folder are what is looked for. A folder that is not there or cannot be read has
+/// none.
+fn count(folder: &Path, is_one: impl Fn(&fs::DirEntry) -> bool) -> u32 {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    u32::try_from(entries.filter(is_one).count()).unwrap_or(u32::MAX)
+}
+
 /// Makes the folder of a new instance. A folder that is there already is never used, whatever is in it.
-pub(crate) fn create(folder: &Path, wanted: NewInstance) -> Result<Instance> {
+/// `root` is the data folder.
+pub(crate) fn create(root: &Path, wanted: NewInstance) -> Result<Instance> {
+    let folder = &root.join(FOLDER);
     let name = checked(&wanted.name)?;
     let game = wanted.game;
     let id = wanted.folder.as_deref().map(checked_id).transpose()?;
@@ -137,7 +208,12 @@ pub(crate) fn create(folder: &Path, wanted: NewInstance) -> Result<Instance> {
         Some(id) => (id.to_owned(), chosen_folder(folder, id)?),
         None => new_folder(folder, &name)?,
     };
-    let kept = Kept { name, game };
+    let kept = Kept {
+        name,
+        game,
+        loader: None,
+        last_played: None,
+    };
     // The file comes last: with it the folder is an instance, and all of it is there.
     let made = fs::create_dir(path.join(GAME))
         .map_err(|error| not_created(&path, &error))
@@ -148,8 +224,7 @@ pub(crate) fn create(folder: &Path, wanted: NewInstance) -> Result<Instance> {
         let _ = fs::remove_dir(&path);
         return Err(error);
     }
-    let Kept { name, game } = kept;
-    Ok(Instance { id, name, game })
+    Ok(seen(root, id, kept))
 }
 
 /// Signs that only say how the others are joined or in which direction they go. A name of nothing else
@@ -239,7 +314,8 @@ fn new_folder(folder: &Path, name: &str) -> Result<(String, PathBuf)> {
 }
 
 /// The folder that a new instance of this name would get now.
-pub(crate) fn free_id(folder: &Path, name: &str) -> String {
+pub(crate) fn free_id(root: &Path, name: &str) -> String {
+    let folder = root.join(FOLDER);
     let free = ids(name).find(|id| fs::symlink_metadata(folder.join(id)).is_err());
     free.unwrap_or_else(|| id_of(name))
 }
@@ -317,11 +393,20 @@ mod tests {
         }
     }
 
+    // The tests go by the folder of the instances, which is in the data folder.
+    fn find(folder: &Path) -> Result<Instances> {
+        super::find(folder.parent().unwrap())
+    }
+
+    fn free_id(folder: &Path, name: &str) -> String {
+        super::free_id(folder.parent().unwrap(), name)
+    }
+
     /// Makes an instance with a folder of the launcher's choice.
     fn create(folder: &Path, name: &str, game: Game) -> Result<Instance> {
         let name = name.to_owned();
         super::create(
-            folder,
+            folder.parent().unwrap(),
             NewInstance {
                 name,
                 game,
@@ -421,7 +506,7 @@ mod tests {
                 game: game("26.4.1"),
                 folder: Some(id.to_owned()),
             };
-            super::create(&folder, wanted)
+            super::create(folder.parent().unwrap(), wanted)
         };
 
         let made = make("my-world-2").unwrap();
@@ -475,8 +560,9 @@ mod tests {
             assert_eq!(create(&folder, name, game("26.4.1")).unwrap().id, id);
         }
         // Nothing is made for a look, and there may be no folder yet.
-        assert_eq!(free_id(&folder.join("none"), "Mine"), "mine");
-        assert!(!folder.join("none").exists());
+        fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(free_id(&folder, "Mine"), "mine");
+        assert!(!folder.exists());
     }
 
     #[test]
@@ -586,6 +672,65 @@ mod tests {
         fs::remove_dir_all(&folder).unwrap();
         assert_eq!(find(&folder).unwrap(), Instances::default());
         assert!(create(&folder, "again", game("26.4.1")).is_ok());
+    }
+
+    #[test]
+    fn an_instance_says_what_is_in_its_folder() {
+        let (_temp, folder) = folder();
+        let make = |id: &str, rest: &str| {
+            let content = format!(
+                r#"{{ "schema": 1, "name": "{id}", "game": {{ "version": "26.4.1", "type": "release" }}{rest} }}"#
+            );
+            fs::create_dir_all(folder.join(id).join(GAME)).unwrap();
+            fs::write(folder.join(id).join(FILE), content).unwrap();
+        };
+        make("b-new", "");
+        make("long-ago", r#", "lastPlayed": 1700000000"#);
+        make("a-new", "");
+        make(
+            "modded",
+            r#", "lastPlayed": 1798200000, "loader": { "kind": "fabric", "version": "0.20.1" }"#,
+        );
+        let game = folder.join("modded").join(GAME);
+        for file in [
+            "saves/Oakridge/level.dat",
+            "saves/New World/level.dat",
+            // No world.
+            "saves/a folder/notes.txt",
+            "saves/level.dat",
+            "mods/sodium.jar",
+            "mods/Lithium.JAR",
+            "mods/zoom.jar.disabled",
+            "mods/readme.txt",
+        ] {
+            let path = game.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "").unwrap();
+        }
+
+        let found = find(&folder).unwrap();
+
+        // The one played last comes first.
+        assert_eq!(ids(&found), ["modded", "long-ago", "a-new", "b-new"]);
+        let modded = &found.all[0];
+        assert_eq!((modded.worlds, modded.mods), (2, 3));
+        assert_eq!(modded.loader.as_ref().unwrap().kind, LoaderKind::Fabric);
+        assert_eq!(modded.last_played, Some(1_798_200_000));
+        let new = &found.all[2];
+        assert_eq!(
+            (new.worlds, new.mods, &new.loader, new.last_played),
+            (0, 0, &None, None)
+        );
+
+        // Without a name in the file, the one of the folder tells it apart.
+        let file = folder.join("a-new").join(FILE);
+        let content = fs::read_to_string(&file).unwrap();
+        fs::write(
+            &file,
+            content.replace("\"name\": \"a-new\"", "\"name\": \" \""),
+        )
+        .unwrap();
+        assert_eq!(find(&folder).unwrap().all[2].name, "a-new");
     }
 
     #[test]

@@ -12,7 +12,7 @@ const NUMBERED_DEVICES: [&str; 2] = ["COM", "LPT"];
 
 /// Whether a text can be the name of one file or folder, as the ID of a version becomes one. Mojang has
 /// IDs with spaces in them, such as "1.14 Pre-Release 5".
-pub(super) fn is_name(text: &str) -> bool {
+pub(crate) fn is_name(text: &str) -> bool {
     let plain =
         |sign: char| sign.is_ascii_alphanumeric() || matches!(sign, '.' | '_' | '+' | '-' | ' ');
     // Windows drops a dot or a space at the end, and `.` and `..` are other folders.

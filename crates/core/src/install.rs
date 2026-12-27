@@ -15,13 +15,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
+use serde::{Deserialize, Serialize};
+
 use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
+use crate::meta::description::is_name;
 use crate::meta::description::kept::{self, Sources};
 use crate::meta::{self, Computer, Remote, Resolved, Services, unreadable};
 use crate::net::{self, CancellationToken, Download, Expected, Net, Transfer, not_reached};
-use crate::store::{on_the_disk, patiently};
+use crate::store::{self, Document, on_the_disk, patiently};
 use crate::task::Step;
 use crate::text::{Text, say};
 
@@ -31,6 +34,9 @@ pub(crate) use java::{overview, program_of};
 pub(crate) use natives::unpack;
 
 const LIBRARIES: &str = "shared/libraries";
+
+/// Beside the description of a version. It is there while every file that the version needs is.
+const WHOLE: &str = "installed.json";
 
 /// How many files are read at a time at most.
 const MOST_READERS: usize = 8;
@@ -63,6 +69,7 @@ impl Installer {
             && missing.is_empty()
         {
             self.goes_on_with(before, &error);
+            self.is_now_whole(&resolved.id).await?;
             return Ok(say("install.all-there"));
         }
         Err(error)
@@ -198,6 +205,9 @@ impl Installer {
         let missing = missing.map_err(|error| with_state(error, say("install.nothing-new")))?;
         let fetched = missing.iter().map(|file| file.target.clone()).collect();
         if !missing.is_empty() {
+            let mark = mark_of(&self.root, &resolved.id);
+            // An error is no reason to stop: with the mark, the instance only looks readier than it is.
+            let _ = on_the_disk(&self.root, move |_| Ok(std::fs::remove_file(mark))).await;
             step.stage(downloading);
             self.net
                 .download_all(missing, step.transfer(), step.stop())
@@ -206,7 +216,19 @@ impl Installer {
         }
         let (java, hosts) = (java.clone(), self.services.hosts.clone());
         on_the_disk(&self.root, move |_| java.finish(&hosts)).await?;
+        self.is_now_whole(&resolved.id).await?;
         Ok(fetched)
+    }
+
+    async fn is_now_whole(&self, id: &str) -> Result<()> {
+        let mark = mark_of(&self.root, id);
+        on_the_disk(&self.root, move |_| {
+            if mark.is_file() {
+                return Ok(());
+            }
+            store::write(&mark, &Whole {})
+        })
+        .await
     }
 
     async fn missing(
@@ -236,6 +258,24 @@ impl Installer {
             out: &self.out,
         }
     }
+}
+
+/// The content of the mark. That it is there says it all.
+#[derive(Serialize, Deserialize)]
+struct Whole {}
+
+impl Document for Whole {
+    const SCHEMA: u32 = 1;
+}
+
+fn mark_of(root: &Path, id: &str) -> PathBuf {
+    kept::file_of(root, id).with_file_name(WHOLE)
+}
+
+/// Whether the last install of a version came to its end, and nothing was found missing since. It is a quick
+/// look, for a screen: whoever starts the game has every file checked first.
+pub(crate) fn is_whole(root: &Path, id: &str) -> bool {
+    is_name(id) && mark_of(root, id).is_file()
 }
 
 /// Which build of the Java is meant.

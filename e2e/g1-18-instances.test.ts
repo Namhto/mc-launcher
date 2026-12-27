@@ -27,8 +27,8 @@ test("G1-18 What the player does to the folders of the instances is what the lau
   await mkdir(path.join(folder, "my own backups"));
   await comeBack();
   await expect.poll(names).toEqual(["PvP", "Survival", "Survival"]);
-  expect(await page.getByRole("listitem").first().innerText()).toMatch(/^PvP\s+1\.8\.9\s+Vanilla$/);
-  expect(await filledActions(page)).toEqual([]);
+  expect(await page.getByRole("listitem").first().innerText()).toMatch(/^PvP\s+1\.8\.9\s+Vanilla\s+Not installed yet/);
+  expect(await filledActions(page)).toEqual(["Play"]);
   expect(await page.locator("body").innerText()).not.toMatch(TECHNICAL);
 
   // Deleted, renamed and damaged by hand.

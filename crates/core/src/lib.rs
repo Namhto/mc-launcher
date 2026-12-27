@@ -297,9 +297,10 @@ impl Core {
         self.settings.change(change)
     }
 
-    /// Every instance that has a folder now. It reads the folders each time it is asked.
+    /// Every instance that has a folder now, the one played last first. It reads the folders each time it
+    /// is asked.
     pub fn instances(&self) -> Result<Instances> {
-        let found = instance::find(&self.data.root().join(instance::FOLDER))?;
+        let found = instance::find(self.data.root())?;
         let line = |one: &UnusableInstance| format!("the instance {:?}: {}", one.id, one.problem);
         let problems: HashSet<String> = found.unusable.iter().map(line).collect();
         let mut known = self.unusable.lock().unwrap_or_else(PoisonError::into_inner);
@@ -314,9 +315,9 @@ impl Core {
 
     /// Makes a new instance, which is a folder of its own, and begins to fetch the game for it as a task.
     pub fn create_instance(&self, wanted: NewInstance) -> Result<Instance> {
-        let made = instance::create(&self.data.root().join(instance::FOLDER), wanted)?;
+        let made = instance::create(self.data.root(), wanted)?;
         // The instance is there, whatever comes of the download, and Play can begin it anew.
-        if let Err(error) = self.install_version(&made.game.version, &made.name) {
+        if let Err(error) = self.install_for(&made) {
             self.log(LogLevel::Error, format!("install {:?}: {error}", made.id));
         }
         Ok(made)
@@ -324,7 +325,55 @@ impl Core {
 
     /// The name of the folder that a new instance of this name would get now.
     pub fn instance_folder(&self, name: &str) -> String {
-        instance::free_id(&self.data.root().join(instance::FOLDER), name)
+        instance::free_id(self.data.root(), name)
+    }
+
+    /// Plays an instance. So far this fetches the game when it is not there yet, as a task: the start of
+    /// the game comes with E6-3. Only a player who is signed in owns the game for certain.
+    pub fn play(&self, id: &str) -> Result<()> {
+        if !matches!(self.sign_in_state(), SignIn::SignedIn { .. }) {
+            let detail = "Play without a sign-in";
+            return Err(Error::new(
+                ErrorCode::SignIn,
+                say("play.signed-out"),
+                detail,
+            ));
+        }
+        self.play_signed_in(id)
+    }
+
+    fn play_signed_in(&self, id: &str) -> Result<()> {
+        // The ID comes from outside, so it is looked for and never put into a path.
+        let found = instance::find(self.data.root())?.all;
+        let Some(instance) = found.into_iter().find(|one| one.id == id) else {
+            let detail = format!("no instance {id:?}");
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                say("instance.gone"),
+                detail,
+            ));
+        };
+        if instance.installed {
+            let detail = "the start of the game is not built yet";
+            return Err(Error::new(
+                ErrorCode::Unavailable,
+                say("play.later"),
+                detail,
+            ));
+        }
+        self.install_for(&instance)
+    }
+
+    /// Fetches the game of an instance, unless that is going on already.
+    fn install_for(&self, instance: &Instance) -> Result<()> {
+        let installer = self.installer()?;
+        let version = instance.game.version.clone();
+        let title = fill("install.title", &[("name", &instance.name)]);
+        let begun = self.tasks.start_for(&instance.id, title, move |step| {
+            let (installer, version) = (Arc::clone(&installer), version.clone());
+            async move { installer.install(&version, &step).await }
+        });
+        begun.map(|_| ())
     }
 
     /// Tells the listener what happened. It must not take long: it runs in the caller's thread.
@@ -760,6 +809,7 @@ mod tests {
         let task = |text: &str| Task {
             id: 1,
             title: format!("title {text}").into(),
+            instance: None,
             state: TaskState::Failed(Error::new(
                 ErrorCode::Internal,
                 format!("message {text}"),

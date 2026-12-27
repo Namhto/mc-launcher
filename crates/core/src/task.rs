@@ -40,6 +40,8 @@ pub struct Task {
     /// What the task is for, for the player: "Snapshot testing: getting the game".
     #[specta(type = String)]
     pub title: Text,
+    /// The ID of the instance that the work is for, when it is for one.
+    pub instance: Option<String>,
     pub state: TaskState,
     /// What the task is doing now, for the player. Once it has finished: what came of it.
     #[specta(type = String)]
@@ -352,14 +354,44 @@ impl Tasks {
         W: Fn(Step) -> F + Send + Sync + 'static,
         F: Future<Output = Result<Text>> + Send + 'static,
     {
+        self.begin(None, title.into(), work)
+    }
+
+    /// The same for the work on the files of one instance, given by its ID. While such work runs no other
+    /// one begins, and the answer is the number of the one that runs. What failed before goes out of the
+    /// list, because this is the next try.
+    pub fn start_for<W, F>(&self, instance: &str, title: impl Into<Text>, work: W) -> Result<u32>
+    where
+        W: Fn(Step) -> F + Send + Sync + 'static,
+        F: Future<Output = Result<Text>> + Send + 'static,
+    {
+        self.begin(Some(instance), title.into(), work)
+    }
+
+    fn begin<W, F>(&self, instance: Option<&str>, title: Text, work: W) -> Result<u32>
+    where
+        W: Fn(Step) -> F + Send + Sync + 'static,
+        F: Future<Output = Result<Text>> + Send + 'static,
+    {
         self.runtime()?;
         let work: Work = Arc::new(move |step| Box::pin(work(step)));
         let id = {
             let mut entries = self.list.entries();
+            if instance.is_some() {
+                let same = |task: &&Task| task.instance.as_deref() == instance;
+                let tasks = || entries.all.iter().map(|entry| &entry.task).filter(same);
+                if let Some(running) = tasks().find(|task| task.state == TaskState::Running) {
+                    return Ok(running.id);
+                }
+                let failed = tasks().filter(|task| matches!(task.state, TaskState::Failed(_)));
+                let failed: Vec<u32> = failed.map(|task| task.id).collect();
+                self.list.remove(&mut entries, &failed);
+            }
             entries.last += 1;
             let task = Task {
                 id: entries.last,
-                title: self.list.out.clean_text(&title.into()),
+                title: self.list.out.clean_text(&title),
+                instance: instance.map(str::to_owned),
                 state: TaskState::Running,
                 stage: Text::default(),
                 percent: None,
@@ -462,6 +494,7 @@ impl Tasks {
             entry.task = Task {
                 id,
                 title: std::mem::take(&mut entry.task.title),
+                instance: entry.task.instance.take(),
                 state: TaskState::Running,
                 stage: Text::default(),
                 percent: None,

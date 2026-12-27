@@ -449,6 +449,100 @@ fn a_new_instance_gets_its_game_and_nothing_else_is_written() {
     );
 }
 
+/// Whether the one instance is shown as installed.
+fn is_installed(bench: &Bench) -> bool {
+    bench.core.instances().unwrap().all[0].installed
+}
+
+#[test]
+fn an_instance_is_installed_while_every_file_is_there() {
+    let bench = Bench::with_a_version();
+    let game = Game {
+        version: "1.18.2".to_owned(),
+        kind: Kind::Release,
+    };
+    let wanted = NewInstance {
+        name: "First".to_owned(),
+        game,
+        folder: None,
+    };
+    bench.server.serve("/client.jar", [Answer::status(404)]);
+
+    let made = bench.core.create_instance(wanted).unwrap();
+    assert!(!made.installed);
+    let failed = bench.core.tasks().list()[0].id;
+    failure(&bench.ended(failed));
+    assert!(!is_installed(&bench), "a part of the game did not come");
+
+    bench.server.serve("/client.jar", [Answer::file(CLIENT)]);
+    assert_eq!(bench.install("1.18.2").state, TaskState::Finished);
+    assert!(is_installed(&bench));
+
+    // Something was found missing, and does not come.
+    fs::remove_file(bench.in_the_store("versions/1.18.2/1.18.2.jar")).unwrap();
+    bench.server.serve("/client.jar", [Answer::status(404)]);
+    failure(&bench.install("1.18.2"));
+    assert!(!is_installed(&bench));
+
+    // Verify files brings it back as well.
+    bench.server.serve("/client.jar", [Answer::file(CLIENT)]);
+    let id = bench.core.verify_files("1.18.2", NAME).unwrap();
+    assert_eq!(bench.ended(id).state, TaskState::Finished);
+    assert!(is_installed(&bench));
+}
+
+#[test]
+fn play_fetches_the_game_of_an_instance_once_and_first() {
+    let bench = Bench::with_a_version();
+    let folder = bench.folder.path().join("data/instances/first");
+    fs::create_dir_all(&folder).unwrap();
+    let content =
+        r#"{ "schema": 1, "name": "First", "game": { "version": "1.18.2", "type": "release" } }"#;
+    fs::write(folder.join("instance.json"), content).unwrap();
+    bench.server.serve(
+        "/client.jar",
+        [Answer::file(CLIENT).after(Duration::from_millis(200))],
+    );
+
+    bench.core.play_signed_in("first").unwrap();
+    // A second press while it is on its way begins nothing.
+    bench.core.play_signed_in("first").unwrap();
+
+    let tasks = bench.core.tasks().list();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].title, "First: getting the game");
+    assert_eq!(tasks[0].instance.as_deref(), Some("first"));
+    assert_eq!(bench.ended(tasks[0].id).state, TaskState::Finished);
+    let there = bench.core.play_signed_in("first").unwrap_err();
+    assert_eq!(there.code, ErrorCode::Unavailable);
+    assert_eq!(bench.core.tasks().list().len(), 1);
+    for gone in ["second", "../instances/first", ""] {
+        let error = bench.core.play_signed_in(gone).unwrap_err();
+        assert_eq!(error.message, "This instance is not there any more.");
+    }
+}
+
+#[test]
+fn nobody_plays_without_a_sign_in() {
+    let bench = Bench::with_a_version();
+
+    let refused = bench.core.play("first").unwrap_err();
+
+    assert_eq!(refused.code, ErrorCode::SignIn);
+    assert_eq!(refused.message, "Sign in to play.");
+    assert_eq!(bench.core.tasks().list(), []);
+}
+
+#[test]
+fn the_version_of_an_instance_never_leads_out_of_the_store() {
+    let folder = tempfile::tempdir().unwrap();
+    fs::create_dir_all(folder.path().join("shared/versions")).unwrap();
+    fs::write(folder.path().join(WHOLE), "{}").unwrap();
+
+    assert!(!is_whole(folder.path(), "../.."));
+    assert!(!is_whole(folder.path(), ""));
+}
+
 #[test]
 fn the_task_says_what_it_is_doing() {
     let bench = Bench::with_a_version();

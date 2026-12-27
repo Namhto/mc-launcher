@@ -24,7 +24,9 @@ pub(crate) use fields::cut;
 use fields::{Fault, Fields, Reading};
 use library::Part;
 pub use rules::{Arch, Computer, Feature, Os};
-pub(crate) use safe::{comes_from, is_device, is_part, is_path, is_path_with_spaces, sha1};
+pub(crate) use safe::{
+    comes_from, is_device, is_name, is_part, is_path, is_path_with_spaces, sha1,
+};
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::text::say;
@@ -402,7 +404,7 @@ impl Description {
 fn name(file: &mut Fields, key: &str) -> std::result::Result<Option<String>, Fault> {
     let name = file.text(key)?;
     match name {
-        Some(name) if !safe::is_name(&name) => Err(not_a_name(&file.at(key), &name)),
+        Some(name) if !is_name(&name) => Err(not_a_name(&file.at(key), &name)),
         name => Ok(name),
     }
 }
@@ -410,7 +412,7 @@ fn name(file: &mut Fields, key: &str) -> std::result::Result<Option<String>, Fau
 /// A member that becomes the name of a file or a folder, and has no space in it.
 fn part(file: &mut Fields, key: &str) -> std::result::Result<String, Fault> {
     let name = file.needed_text(key)?;
-    if safe::is_part(&name) {
+    if is_part(&name) {
         Ok(name)
     } else {
         Err(not_a_name(&file.at(key), &name))

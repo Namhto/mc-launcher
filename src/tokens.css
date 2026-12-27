@@ -27,6 +27,29 @@
   --attention-soft: #2e2a27;
   --danger: #f2a29c;
 
+  /* The pictures of the instances. */
+  --block-violet: #b197f7;
+  --block-violet-side: #5b4a9e;
+  --block-violet-dots: #44377a;
+  --block-grey: #8c92a0;
+  --block-grey-side: #4a4f5c;
+  --block-grey-dots: #3a3f4c;
+  --block-copper: #e39a62;
+  --block-copper-side: #8a5a36;
+  --block-copper-dots: #6b4528;
+  --block-blue: #7fb2f0;
+  --block-blue-side: #35557f;
+  --block-blue-dots: #294362;
+  --block-yellow: #e2c55a;
+  --block-yellow-side: #7a6a2e;
+  --block-yellow-dots: #5c5022;
+  --block-green: #8fc46b;
+  --block-green-side: #4e7a3a;
+  --block-green-dots: #3d6130;
+  --block-red: #f0717a;
+  --block-red-side: #7a3a40;
+  --block-red-dots: #5c2b30;
+
   /* Type. The fonts come with the app, see src/main.tsx. */
   --font: "Inter Variable", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", Consolas, monospace;
