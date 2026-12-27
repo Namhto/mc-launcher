@@ -66,6 +66,8 @@ The window talks only to the core. The core is the only part that reaches the in
 
 The app is made with [Tauri 2](https://tauri.app), the core in Rust, the window in React and TypeScript. [Architecture](docs/knowledge/architecture.md) describes every part and the reasons for the choices.
 
+Most of the code of MC Launcher is written by an AI coding assistant. I decide what the launcher does and how it looks, and I test each milestone. Every change has to pass automated tests and a review, which is also done by AI, before it goes in.
+
 ## Where the project stands
 
 The design is finished and written down, and the first milestone is done. You cannot play with it yet, and most screens are still empty. This works:
