@@ -63,6 +63,13 @@ export const commands = {
 	 * window.
 	 */
 	instances: (options?: InvokeOptions) => typedError<Instances, CoreError>(__TAURI_INVOKE("instances", undefined, options)),
+	/**
+	 * Makes a new instance and begins to fetch the game for it, which is a task. The first request of the
+	 * launcher makes the network ready, so this does not run in the thread of the window.
+	 */
+	createInstance: (wanted: NewInstance, options?: InvokeOptions) => typedError<Instance, CoreError>(__TAURI_INVOKE("create_instance", { wanted }, options)),
+	/** The name of the folder that a new instance of this name would get now. It looks at the folders. */
+	instanceFolder: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("instance_folder", { name }, options),
 	/** The long work of the launcher as it is now: what runs, what failed and what has finished. */
 	tasks: (options?: InvokeOptions) => __TAURI_INVOKE<Task[]>("tasks", undefined, options),
 	/** Stops a running task. */
@@ -256,6 +263,14 @@ export type LogLevel = "info" | "warning" | "error";
 export type LogLine = {
 	level: LogLevel,
 	text: string,
+};
+
+/**  What the player chose for a new instance. */
+export type NewInstance = {
+	name: string,
+	game: Game,
+	/**  The name of its folder, when the player wants a certain one. */
+	folder?: string | null,
 };
 
 /**  The player as the screens show them. */

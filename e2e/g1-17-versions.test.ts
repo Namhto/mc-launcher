@@ -53,7 +53,7 @@ test.skipIf(!inject("testBuild"))("G1-17 The player picks a version, also withou
   await latest(page).waitFor();
   expect(await latest(page).isChecked()).toBe(true);
   await page.getByText("1.100 · 17 Dec 2026").waitFor();
-  expect(await page.getByRole("radio").count()).toBe(2);
+  expect(await page.getByRole("group", { name: "Game version" }).getByRole("radio").count()).toBe(2);
 
   // With the keyboard: the list, a search in it, and a version.
   await latest(page).focus();

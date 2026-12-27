@@ -189,6 +189,21 @@ test("the tray lists what runs, what needs the player and what has finished", as
   within(tray).getByText("Finished tasks are cleared when MC Launcher closes.");
 });
 
+test("a retry that cannot begin says why", async () => {
+  const { tray } = await openTray([jade]);
+  const refusal = { code: "network", message: "MC Launcher cannot use the network." };
+  mockIPC((command) => {
+    // Tauri fails with the plain answer, not with an `Error`.
+    // eslint-disable-next-line @typescript-eslint/only-throw-error
+    if (command === "retry_task") throw refusal;
+  });
+
+  fireEvent.click(within(tray).getByRole("button", { name: `Retry ${jade.title}` }));
+
+  expect((await within(rowOf(jade.title)).findByRole("alert")).textContent).toBe(refusal.message);
+  within(rowOf(jade.title)).getByRole("button", { name: `Retry ${jade.title}` });
+});
+
 test("a group without tasks is left out, and so is the line about finished tasks", async () => {
   const { tray } = await openTray([game]);
 

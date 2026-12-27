@@ -1,13 +1,15 @@
-import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { emit } from "@tauri-apps/api/event";
+import { mockIPC } from "@tauri-apps/api/mocks";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, expect, test } from "vitest";
 import type { CurrentSettings, JavaRuntime, SettingChange, SignIn, WhenGameStarts } from "../core/bindings";
 import { Settings } from "./Settings";
 
 const signedOut: SignIn = { type: "signedOut", problem: null, failed: null };
 const signedIn: SignIn = { type: "signedIn", player: { name: "PixelMarten", face: null }, problem: null };
 
-const runtimes: JavaRuntime[] = [
+let runtimes: JavaRuntime[];
+const everyRuntime: JavaRuntime[] = [
   { version: "25.0.5", serves: "since26_1", installed: true },
   { version: "21.0.13", serves: "from1_20_5To1_21_11", installed: false },
   { version: "17", serves: "from1_18To1_20_4", installed: false },
@@ -36,6 +38,7 @@ function fail(answer: unknown): never {
 
 beforeEach(() => {
   saved = { settings: { whenGameStarts: "keepOpen" }, problem: null };
+  runtimes = everyRuntime;
   asked = [];
   refuse = undefined;
   hold = undefined;
@@ -50,6 +53,7 @@ beforeEach(() => {
     }
     if (command === "data_folder") return "D:\\Games\\data";
     if (command === "java_runtimes") return runtimes;
+    if (command === "tasks") return [];
     if (command === "sign_out") {
       if (staysSignedIn) fail(staysSignedIn);
       signedOutTimes++;
@@ -64,12 +68,7 @@ beforeEach(() => {
     saved = { settings: { whenGameStarts: data }, problem: null };
     ended++;
     return null;
-  });
-});
-
-afterEach(() => {
-  cleanup();
-  clearMocks();
+  }, { shouldMockEvents: true });
 });
 
 const gameStarts = () => screen.findByRole<HTMLSelectElement>("combobox", { name: "When a game starts" });
@@ -109,6 +108,20 @@ test("More options says which Java each version of the game runs on", async () =
     ["29.0.1", "Other versions", "Installed"],
   ]);
   expect(table.closest("details")).not.toBeNull();
+});
+
+test("a Java that an install brings is shown as installed while the screen is open", async () => {
+  render(<Settings signIn={signedOut} />);
+  const cell = () => screen.findByText("21.0.13").then((found) => found.closest("tr")!.cells[2]!.textContent);
+  expect(await cell()).toBe("Not needed yet");
+  // The events are heard once the tasks were asked for.
+  await act(() => new Promise((done) => setTimeout(done, 0)));
+
+  runtimes = everyRuntime.map((one) => ({ ...one, installed: true }));
+  const task = { id: 1, title: "Survival: getting the game", stage: "", percent: 100, ended: 1, ending: 1 };
+  await act(() => emit("core-event", { type: "task", data: { ...task, state: { type: "finished" } } }));
+
+  await waitFor(async () => expect(await cell()).toBe("Installed"));
 });
 
 test("a change is seen at once, is saved, and is there when the screen opens again", async () => {

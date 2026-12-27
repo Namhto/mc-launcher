@@ -225,7 +225,7 @@ The Windows installer is NSIS only and installs per user. On a computer without 
 | profile | Licence check, player profile, skin upload and reset, capes, request throttling. | E3 E15 |
 | meta | Version manifest, version description parsing, rule evaluation, merging a loader profile over vanilla, Java runtime choice. | E4 |
 | install | Download plan for client, libraries, assets and Java. Verify and repair. The shared store. | E4 E18 |
-| instance | Create, list (both E5-1), change, duplicate, delete. Folder layout and per-instance settings. The move-up flow, which joins presets, packs, settings and world upgrade. | E5 E14 |
+| instance | Create (which begins the download of the game), list, change, duplicate, delete. Folder layout and per-instance settings. The move-up flow, which joins presets, packs, settings and world upgrade. | E5 E14 |
 | launch | Pre-launch checks, the command line, the game process, log stream with token removal, exit and crash handling. | E6 E18 |
 | loader | Fabric Meta, loader versions, profile install, adding and removing a loader. | E7 |
 | content | The content source interface and its Modrinth client. Search, install with dependencies, updates, hand-added files, the lockfile. Used for mods, resource packs, shader packs and data packs. | E8 E11 E23 |

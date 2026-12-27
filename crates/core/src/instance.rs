@@ -68,6 +68,15 @@ pub struct Instance {
     pub game: Game,
 }
 
+/// What the player chose for a new instance.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Type)]
+pub struct NewInstance {
+    pub name: String,
+    pub game: Game,
+    /// The name of its folder, when the player wants a certain one.
+    pub folder: Option<String>,
+}
+
 /// A folder with an `instance.json` that cannot be used.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct UnusableInstance {
@@ -119,10 +128,15 @@ pub(crate) fn find(folder: &Path) -> Result<Instances> {
 }
 
 /// Makes the folder of a new instance. A folder that is there already is never used, whatever is in it.
-pub(crate) fn create(folder: &Path, name: &str, game: Game) -> Result<Instance> {
-    let name = checked(name)?;
+pub(crate) fn create(folder: &Path, wanted: NewInstance) -> Result<Instance> {
+    let name = checked(&wanted.name)?;
+    let game = wanted.game;
+    let id = wanted.folder.as_deref().map(checked_id).transpose()?;
     fs::create_dir_all(folder).map_err(|error| not_created(folder, &error))?;
-    let (id, path) = new_folder(folder, &name)?;
+    let (id, path) = match id {
+        Some(id) => (id.to_owned(), chosen_folder(folder, id)?),
+        None => new_folder(folder, &name)?,
+    };
     let kept = Kept { name, game };
     // The file comes last: with it the folder is an instance, and all of it is there.
     let made = fs::create_dir(path.join(GAME))
@@ -170,17 +184,42 @@ fn checked(name: &str) -> Result<String> {
     Ok(name.to_owned())
 }
 
-/// Makes a folder that was not there, with the ID as its name, and says both. The second instance of a
-/// name gets a number: `survival-2`.
+/// The name of a folder that the player typed, when it could be the ID of an instance.
+fn checked_id(typed: &str) -> Result<&str> {
+    let refused = |message| {
+        Err(Error::new(
+            ErrorCode::InvalidInput,
+            message,
+            format!("{typed:?}"),
+        ))
+    };
+    if id_of(typed) != typed {
+        let most = LONGEST_ID.to_string();
+        return refused(fill("instance.odd-folder", &[("most", &most)]));
+    }
+    if is_device(typed) {
+        return refused(say("instance.folder-of-windows"));
+    }
+    Ok(typed)
+}
+
+/// Makes the folder that the player wants, when nothing has its name.
+fn chosen_folder(folder: &Path, id: &str) -> Result<PathBuf> {
+    let path = folder.join(id);
+    match patiently(|| fs::create_dir(&path)) {
+        Ok(()) => Ok(path),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Err(Error::new(
+            ErrorCode::InvalidInput,
+            say("instance.folder-taken"),
+            path.display().to_string(),
+        )),
+        Err(error) => Err(not_created(&path, &error)),
+    }
+}
+
+/// Makes a folder that was not there, with the ID as its name, and says both.
 fn new_folder(folder: &Path, name: &str) -> Result<(String, PathBuf)> {
-    let plain = id_of(name);
-    for number in 1..=MOST_OF_ONE_NAME {
-        let id = match number {
-            // Windows keeps a few names for devices, such as `con`. With a number they are free.
-            1 if is_device(&plain) => continue,
-            1 => plain.clone(),
-            _ => format!("{plain}-{number}"),
-        };
+    for id in ids(name) {
         let path = folder.join(&id);
         // This fails when anything has the name, so nobody has to look before.
         match patiently(|| fs::create_dir(&path)) {
@@ -190,7 +229,25 @@ fn new_folder(folder: &Path, name: &str) -> Result<(String, PathBuf)> {
         }
     }
     let error = io::Error::from(io::ErrorKind::AlreadyExists);
-    Err(not_created(&folder.join(plain), &error))
+    Err(not_created(&folder.join(id_of(name)), &error))
+}
+
+/// The folder that a new instance of this name would get now.
+pub(crate) fn free_id(folder: &Path, name: &str) -> String {
+    let free = ids(name).find(|id| fs::symlink_metadata(folder.join(id)).is_err());
+    free.unwrap_or_else(|| id_of(name))
+}
+
+/// The IDs that an instance of this name can have, the first that is free. The second instance of a name
+/// gets a number: `survival-2`.
+fn ids(name: &str) -> impl Iterator<Item = String> {
+    let plain = id_of(name);
+    // Windows keeps a few names for devices, such as `con`. With a number they are free.
+    let first = if is_device(&plain) { 2 } else { 1 };
+    (first..=MOST_OF_ONE_NAME).map(move |number| match number {
+        1 => plain.clone(),
+        _ => format!("{plain}-{number}"),
+    })
 }
 
 /// The ID for a name: its letters and digits in small, with hyphens between the words. A letter loses its
@@ -252,6 +309,19 @@ mod tests {
             version: version.to_owned(),
             kind: Kind::Release,
         }
+    }
+
+    /// Makes an instance with a folder of the launcher's choice.
+    fn create(folder: &Path, name: &str, game: Game) -> Result<Instance> {
+        let name = name.to_owned();
+        super::create(
+            folder,
+            NewInstance {
+                name,
+                game,
+                folder: None,
+            },
+        )
     }
 
     fn folder() -> (TempDir, PathBuf) {
@@ -335,6 +405,75 @@ mod tests {
     }
 
     #[test]
+    fn the_player_can_name_the_folder() {
+        let (_temp, folder) = folder();
+        fs::create_dir(folder.join("taken")).unwrap();
+        fs::write(folder.join("taken/mine.txt"), "mine").unwrap();
+        let make = |id: &str| {
+            let wanted = NewInstance {
+                name: "Survival".to_owned(),
+                game: game("26.4.1"),
+                folder: Some(id.to_owned()),
+            };
+            super::create(&folder, wanted)
+        };
+
+        let made = make("my-world-2").unwrap();
+        assert_eq!(
+            (made.id.as_str(), made.name.as_str()),
+            ("my-world-2", "Survival")
+        );
+        assert_eq!(find(&folder).unwrap().all, [made]);
+
+        let long = "a".repeat(41);
+        for id in [
+            "", "..", "../evil", "a/b", "a\\b", "C:", "/etc", "My world", "é", "-a", "a-", "a--b",
+            "a.", &long,
+        ] {
+            let refused = make(id).unwrap_err();
+            assert_eq!(refused.code, ErrorCode::InvalidInput, "{id:?}");
+            assert_eq!(
+                refused.message,
+                "A folder name is made of small letters from a to z and digits, with single hyphens between \
+                 them, and has 40 signs at most.",
+                "{id:?}"
+            );
+        }
+        let device = make("con").unwrap_err();
+        assert_eq!(device.code, ErrorCode::InvalidInput);
+        assert_eq!(
+            device.message,
+            "Windows keeps this folder name for itself. Choose another one."
+        );
+        let taken = make("taken").unwrap_err();
+        assert_eq!(taken.code, ErrorCode::InvalidInput);
+        assert_eq!(
+            taken.message,
+            "There is a folder with this name already. Choose another name for it."
+        );
+        assert_eq!(fs::read(folder.join("taken/mine.txt")).unwrap(), b"mine");
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn the_folder_that_is_shown_is_the_one_that_is_made() {
+        let (_temp, folder) = folder();
+        fs::write(folder.join("survival-2"), "a file").unwrap();
+        for (name, id) in [
+            ("Survival", "survival"),
+            ("Survival", "survival-3"),
+            ("con", "con-2"),
+            ("世界", "instance"),
+        ] {
+            assert_eq!(free_id(&folder, name), id);
+            assert_eq!(create(&folder, name, game("26.4.1")).unwrap().id, id);
+        }
+        // Nothing is made for a look, and there may be no folder yet.
+        assert_eq!(free_id(&folder.join("none"), "Mine"), "mine");
+        assert!(!folder.join("none").exists());
+    }
+
+    #[test]
     fn instances_made_at_the_same_time_get_folders_of_their_own() {
         let (_temp, folder) = folder();
 
@@ -370,6 +509,25 @@ mod tests {
         }
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
         assert!(create(&folder, &"é".repeat(60), game("26.4.1")).is_ok());
+    }
+
+    /// The rights are those of a folder in which nobody may make a file, only folders.
+    #[cfg(windows)]
+    #[test]
+    fn an_instance_that_cannot_be_finished_leaves_nothing_behind() {
+        let (_temp, folder) = folder();
+        create(&folder, "Survival", game("26.4.1")).unwrap();
+        let world = folder.join("survival").join(GAME).join("a world");
+        fs::write(&world, "").unwrap();
+        let mut icacls = std::process::Command::new("icacls");
+        let denied = icacls.arg(&folder).args(["/deny", "*S-1-1-0:(CI)(IO)(WD)"]);
+        assert!(denied.output().unwrap().status.success());
+
+        let error = create(&folder, "Second", game("26.4.1")).unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::Storage);
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+        assert!(world.is_file());
     }
 
     #[test]

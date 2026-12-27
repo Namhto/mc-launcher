@@ -25,6 +25,11 @@ export type Place = Screen | typeof SIGN_IN | typeof NEW_INSTANCE;
 /** Where a link to a screen leads. The part after the # never leaves the page. */
 export const addressOf = (screen: Place) => `#/${screen}`;
 
+/** Opens a screen when something is done, without a link. */
+export function goTo(screen: Place) {
+  window.location.hash = addressOf(screen);
+}
+
 /** The screen an address names, or the first one when it names none. */
 export function screenAt(hash: string): Place {
   const name = hash.split("/")[1];

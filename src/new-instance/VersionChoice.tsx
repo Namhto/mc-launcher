@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import type { GameVersion, GameVersions, Kind } from "../core/bindings";
 import { Button } from "../parts/Button";
 import { Choice } from "../parts/Choice";
+import { Tile, Tiles } from "../parts/Tile";
 import { day } from "../text/day";
 import { say } from "../text/say";
 import { fits } from "./search";
@@ -32,32 +33,22 @@ export function VersionChoice({ versions, value, onChange }: Props) {
   return (
     <fieldset className="versions">
       <legend>{say("versions.title")}</legend>
-      <div className="versions-ways">
-        <label className="versions-way">
-          <span className="versions-way-name">
-            <input
-              type="radio"
-              name="way"
-              checked={!another}
-              onChange={() => {
-                setAnother(false);
-                onChange(undefined);
-              }}
-            />
-            {say("versions.latest")}
-          </span>{" "}
-          <span className="versions-way-line">{latest && <About version={latest} />}</span>
-        </label>
-        <label className="versions-way">
-          <span className="versions-way-name">
-            <input type="radio" name="way" checked={another} onChange={() => setAnother(true)} />
-            {say("versions.another")}
-          </span>{" "}
-          <span className="versions-way-line">
-            {chosen ? <About version={chosen} /> : say("versions.another.line")}
-          </span>
-        </label>
-      </div>
+      <Tiles>
+        <Tile
+          group="way"
+          name={say("versions.latest")}
+          checked={!another}
+          onChange={() => {
+            setAnother(false);
+            onChange(undefined);
+          }}
+        >
+          {latest && <About version={latest} />}
+        </Tile>
+        <Tile group="way" name={say("versions.another")} checked={another} onChange={() => setAnother(true)}>
+          {chosen ? <About version={chosen} /> : say("versions.another.line")}
+        </Tile>
+      </Tiles>
       {another && <VersionList versions={versions.versions} value={value ?? versions.latest} onChange={onChange} />}
     </fieldset>
   );

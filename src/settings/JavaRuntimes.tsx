@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { commands, type JavaRuntime, type Serves } from "../core/bindings";
+import { useTasks } from "../tasks/useTasks";
 import { say } from "../text/say";
 import "./javaRuntimes.css";
 
@@ -16,10 +17,18 @@ const versionsOf = (serves: Serves) =>
 /** Which Java each version of the game runs on, and which of them are on this computer. */
 export function JavaRuntimes() {
   const [runtimes, setRuntimes] = useState<JavaRuntime[]>([]);
+  // A task that ends may have brought a Java. The core numbers the endings.
+  const ending = Math.max(0, ...useTasks().map((task) => task.ending ?? 0));
 
   useEffect(() => {
-    void commands.javaRuntimes().then(setRuntimes);
-  }, []);
+    let active = true;
+    void commands.javaRuntimes().then((runtimes) => {
+      if (active) setRuntimes(runtimes);
+    });
+    return () => {
+      active = false;
+    };
+  }, [ending]);
 
   if (runtimes.length === 0) return null;
 

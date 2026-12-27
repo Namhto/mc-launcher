@@ -7,7 +7,7 @@
 use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
-use mc_launcher_core::instance::Instances;
+use mc_launcher_core::instance::{Instance, Instances, NewInstance};
 use mc_launcher_core::meta::{GameVersions, JavaRuntime};
 use mc_launcher_core::settings::{CurrentSettings, SettingChange};
 use mc_launcher_core::store::DataFolder;
@@ -126,6 +126,19 @@ fn instances(core: State<'_, Core>) -> Result<Instances> {
     core.answer("instances", core.instances())
 }
 
+/// Makes a new instance and begins to fetch the game for it, which is a task. The first request of the
+/// launcher makes the network ready, so this does not run in the thread of the window.
+#[tauri::command(async)]
+fn create_instance(core: State<'_, Core>, wanted: NewInstance) -> Result<Instance> {
+    core.answer("create_instance", core.create_instance(wanted))
+}
+
+/// The name of the folder that a new instance of this name would get now. It looks at the folders.
+#[tauri::command(async)]
+fn instance_folder(core: State<'_, Core>, name: String) -> String {
+    core.instance_folder(&name)
+}
+
 /// Every Java that a version of the game can need, and which of them are installed.
 #[tauri::command(async)]
 fn java_runtimes(core: State<'_, Core>) -> Vec<JavaRuntime> {
@@ -180,6 +193,8 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             game_versions,
             java_runtimes,
             instances,
+            create_instance,
+            instance_folder,
             tasks,
             cancel_task,
             retry_task,
@@ -453,6 +468,37 @@ mod tests {
             json!({ "all": [{ "id": "survival", "name": "Survival",
                 "game": { "version": "26.4.1", "type": "release" } }], "unusable": [] })
         );
+    }
+
+    #[test]
+    fn the_ui_makes_an_instance_and_its_game_is_fetched() {
+        let mut outside = Outside::default();
+        // Nobody answers there.
+        outside.net.http_to_this_computer = true;
+        outside.net.tries = 1;
+        outside.meta.versions = "http://127.0.0.1:9/versions".into();
+        let (window, _events, folder) = window_with(outside);
+        let game = json!({ "version": "26.4.1", "type": "release" });
+
+        let shown = call(&window, "instance_folder", json!({ "name": "Survival" }));
+        let wanted = json!({ "name": "Survival", "game": game, "folder": null });
+        let made = call(&window, "create_instance", json!({ "wanted": wanted }));
+        let wanted = json!({ "name": "Mine", "game": game, "folder": "survival" });
+        let refused = call(&window, "create_instance", json!({ "wanted": wanted }));
+
+        assert_eq!(shown, Ok(json!("survival")));
+        let instance = json!({ "id": "survival", "name": "Survival", "game": game });
+        assert_eq!(made, Ok(instance));
+        assert!(
+            folder
+                .path()
+                .join("instances/survival/instance.json")
+                .is_file()
+        );
+        assert_eq!(refused.unwrap_err()["code"], "invalidInput");
+        let tasks = call(&window, "tasks", json!({})).unwrap();
+        assert_eq!(tasks.as_array().unwrap().len(), 1);
+        assert_eq!(tasks[0]["title"], "Survival: getting the game");
     }
 
     #[test]
