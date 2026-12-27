@@ -5,6 +5,7 @@ C:\data\shared\java\javaw.exe
 -XX:+AlwaysPreTouch
 -XX:+UseStringDeduplication
 -XX:+UseZGC
+-XX:ErrorFile=C:\data\instances\survival\java-crash.raw
 -XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump
 -XX:StackShadowPages=32
 --enable-native-access=ALL-UNNAMED

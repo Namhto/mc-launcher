@@ -134,16 +134,16 @@ One Cargo workspace at the repository root, and one npm project beside it.
 - **The folder is the instance.** The core keeps no list of them: `Core::instances` reads `instances/` each time, so a folder that a player has added, renamed or taken away by hand is right at the next look. One whose `instance.json` cannot be used is listed with the name of its folder and the reason.
 - **Its ID** is the name of its folder, made from the name of the instance, or the one that the player typed for it. icu_normalizer takes the accents off the letters for that; the build has it anyway, through the addresses of the network.
 - **Commands** for the UI: `instances`, `create_instance`, `instance_folder`, `change_instance`, `duplicate_instance`, `delete_instance`, `verify_instance` and `play`. A change is one setting at a time, like one of the launcher. A copy is a task and can be cancelled: it is made in `cache/copies` and becomes an instance only when it is whole. Delete is a command, because the recycle bin of the system cannot be stopped half way.
-- **Play** (`Core::play`) fetches the game when it is not there. The start of the game comes with E6-3.
+- **Play** (`Core::play`) fetches the game when it is not there, and starts it.
 - **The screens** (`src/instances/`) look at the folders again when the player comes back to the window and when a task has ended.
 
 ### The launch command
 
-`crates/core/src/launch.rs` makes the command that starts a game (story E6-1): the program of its Java, the options, and the folder it runs in, which is always the `.minecraft` of the instance. `Launcher::command` gathers what it needs for an installed instance. Starting it comes with E6-3.
+`crates/core/src/launch.rs` makes the command that starts a game (story E6-1): the program of its Java, the options, and the folder it runs in, which is always the `.minecraft` of the instance. `Launcher::command` gathers what it needs for an installed instance.
 
 - **The order.** First the options that can be changed, then those of Java from the description with the class path (the libraries in their order, the game itself last), the option for the log, the main class, and the options of the game. Java takes the last of two options that say the same, so one of the first group does not replace one of the launcher. The order alone is no protection, because a word without a hyphen is the class to start and `@file` brings more options, so E6-6 looks at what a player writes. Until E6-6 the first group is what Mojang suggests for the version, which only versions from 26.1 on have.
 - **What stands in `${...}`** is filled in once: a value is never searched for another name. A name that is not known stays as it is, as in Mojang's launcher, and is in the log, so a new version of the game still starts. The account counts as one of Microsoft (`msa`). `clientid` and `auth_xuid` stay empty, which the game takes as none: they only name the player in what the game reports to Mojang about its use.
-- **The token** is in the options that Java gets and nowhere else. Each option is kept twice, as Java gets it (a `Secret`) and with `[secret]` in place of the token, and only the second can be printed. Without a session that is good the game gets `0`, with which single-player works and a server refuses. 1.8.9 writes the token into its own log, and other old versions may, so whoever shows the log takes it out (E6-4).
+- **The token** is in the options that Java gets and nowhere else. Each option is kept twice, as Java gets it (a `Secret`) and with `[secret]` in place of the token, and only the second can be printed. Without a session that is good the game gets `0`, with which single-player works and a server refuses. 1.8.9 writes the token into its own log, and other old versions may, so whoever shows the log takes it out (E6-4). Java writes it into the file of its own crash, see "The game that runs".
 - **The window** is the one of the instance, or else the one of the launcher: a size, for which the description has its own options, or `--fullscreen`.
 - **On Windows** the game is started with `javaw.exe`, which opens no window for its output.
 - **Known to work.** The files in `crates/core/tests/fixtures/launch` have the whole command for 26.4.1, 1.20.1 and 1.8.9, and a test compares them. These versions were started with their commands as a demo and reached their title screen (27 Dec 2026).
@@ -157,12 +157,23 @@ Play begins a task of its instance (`Core::play`, `crates/core/src/launch/launch
 2. **The session is good**, and is renewed when that is due (`Auth::for_a_game`). A session that could not be renewed is a note and no failure, because single-player works without it.
 3. **Every file of the game is there and right.** This is the install itself, so what is missing or damaged is fetched on the way, and the first Play gets the whole game. Without a network it goes on with what is there.
 4. **Java starts.** The launcher lets the Java of the version say its version. That finds what no look at its files can: a virus scanner that keeps it from running, and a folder that it cannot read.
-
-5. **The game is ready to start.** Its native code, its assets by their names and the command are made. A full disk or a file in the way shows here.
+5. **The game starts** ("The game that runs" below). Its native code, its assets by their names and the command are made for that, so a full disk or a file in the way shows here.
 
 How a launch got on is a `Launch` with its steps, which the core keeps for the last launch of each instance while the launcher runs (`launch/checks.rs`). It goes to the UI with each change as the event `launch`, and the command `launch_of` gives it to a screen that opens. The command that starts the game is in it as text without the token and without the class path. The UI opens the logs of an instance by itself when its launch fails and the player is still where the Play of that instance is: on the Instances screen or on the screen of the same instance, with no field in use and no question open, because what they typed would be lost or saved half done.
 
 In tests a program of the test server stands in for Java (`crates/test-server/src/bin/stand-in-java.rs`). The build script of that crate compiles it, so that a test can put its bytes on the server, and the end-to-end harness builds it for its stand-in for Mojang.
+
+### The game that runs
+
+`crates/core/src/launch/games.rs` starts the process and follows it (story E6-3).
+
+- **It is on its own.** The game goes on when the launcher ends. A launcher that starts finds the games that still run by their `running.json` (`Core::find_running_games`), and looks once a second whether they do.
+- **What the UI hears.** The event `games` has all games that run, with the time of their start, and the command `running_games` gives them to a screen that opens. The step of the game in the `Launch` goes on for as long as the game runs.
+- **How it ended.** The exit code is in the log of the launcher and in the `Launch`. Another code than 0 is a failed step with the error `gameFailed`, and the logs open as they do for a check that failed. The launcher does not hear the code of a game that an earlier launcher started.
+- **Stop** ends the process and everything that came from it, the parent first. The tree is made of the numbers of the parents, and a process that is older than its parent is not one of it, because the system gives numbers to new processes again. A process whose own parent has ended already cannot be traced back to the game, and goes on.
+- **The window** follows the setting "When a game starts" (`Core::window_for_a_game`): the core says that a game has started and what the window does, and the bridge has it stay, go down or close. While the task of another instance goes on it goes down in place of closing, because closing would end that task.
+- **Delete** is refused while the game of the instance runs.
+- **When Java itself crashes**, as with a broken graphics driver, it writes a file with its whole command line, so with the token, and players send that file to whoever helps them. So the launcher has Java write it to `instances/<id>/java-crash.raw` (`-XX:ErrorFile`). When the game has ended, or at the next start of the launcher, what the filter of the log leaves of it becomes `java-crash.log`, and the raw file is deleted (`launch/crash_file.rs`). When Java cannot write there, as below a folder whose name has letters outside the language of Windows, it writes `hs_err_pid<number>.log` into the folder of the game or the temporary folder, and the launcher sees to that one too. The value of `USERNAME`, which Java lists, does not stay either. Tried with Java 25. A copy of the instance has neither.
 
 ### Texts
 

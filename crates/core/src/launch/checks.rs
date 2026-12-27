@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::Serialize;
@@ -16,6 +17,7 @@ use crate::text::{Text, say};
 
 /// The last launch of an instance.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
 pub struct Launch {
     /// The ID of the instance.
     pub instance: String,
@@ -23,6 +25,14 @@ pub struct Launch {
     pub steps: Vec<LaunchStep>,
     /// The command that starts the game, without the token. There is one once the checks have passed.
     pub command: Option<String>,
+    /// What the game ended with, once it has ended and the launcher was told.
+    pub exit_code: Option<i32>,
+}
+
+impl Launch {
+    pub(super) fn step(&mut self, part: LaunchPart) -> Option<&mut LaunchStep> {
+        self.steps.iter_mut().find(|step| step.part == part)
+    }
 }
 
 /// One step of a launch.
@@ -47,7 +57,7 @@ pub enum LaunchPart {
     Files,
     /// The Java of the version starts.
     Java,
-    /// The game itself: its command, its native code and its assets.
+    /// The game itself. The step goes on for as long as the game runs.
     Game,
 }
 
@@ -119,25 +129,27 @@ impl Launches {
             instance: instance.to_owned(),
             steps: ahead_of_a_launch().map(ahead).into(),
             command: None,
+            exit_code: None,
         };
         self.keep(launch);
         Checks {
             launches: self,
             instance: instance.to_owned(),
             task,
+            is_handed_over: AtomicBool::new(false),
         }
     }
 
-    /// The event is sent while the launches are held, so that the events come in the order of the changes.
     fn keep(&self, launch: Launch) {
         let mut all = self.all.lock().unwrap_or_else(PoisonError::into_inner);
         self.out.send(Event::Launch(launch.clone()));
         all.insert(launch.instance.clone(), launch);
     }
 
-    fn change(&self, instance: &str, change: impl FnOnce(&mut Launch)) {
+    /// The event is sent while the launches are held, so that the events come in the order of the changes.
+    pub(super) fn change(&self, instance: &str, change: impl FnOnce(&mut Launch)) {
         let mut all = self.all.lock().unwrap_or_else(PoisonError::into_inner);
-        // The instance may be deleted meanwhile.
+        // The instance may be deleted meanwhile, and a game that an earlier launcher started has no launch.
         if let Some(launch) = all.get_mut(instance) {
             let before = launch.clone();
             change(launch);
@@ -163,6 +175,8 @@ pub(super) struct Checks<'a> {
     launches: &'a Launches,
     instance: String,
     task: &'a Step,
+    /// Whether the game has started, so that its step goes on without these.
+    is_handed_over: AtomicBool,
 }
 
 impl Checks<'_> {
@@ -172,26 +186,56 @@ impl Checks<'_> {
         part: LaunchPart,
         work: impl Future<Output = Result<Passed<T>>>,
     ) -> Result<T> {
+        self.begins(part);
+        let done = self.task.unless_stopped(work).await;
+        let done = done.inspect_err(|error| self.fails(part, error))?;
+        self.change(part, |step| {
+            step.text = self.launches.out.clean_text(&done.text);
+            step.state = match done.is_note {
+                true => LaunchStepState::Noted,
+                false => LaunchStepState::Done,
+            };
+        });
+        Ok(done.value)
+    }
+
+    /// Takes the last step, which goes on when the work is done: from then on it is the game that runs.
+    pub async fn hand_over(&self, work: impl Future<Output = Result<()>>) -> Result<()> {
+        self.begins(LaunchPart::Game);
+        let done = work.await;
+        done.inspect_err(|error| self.fails(LaunchPart::Game, error))?;
+        self.is_handed_over.store(true, Ordering::Release);
+        self.change(LaunchPart::Game, |step| {
+            // It may have ended already.
+            if step.state == LaunchStepState::Going {
+                step.text = say("launch.game.running");
+            }
+        });
+        Ok(())
+    }
+
+    fn begins(&self, part: LaunchPart) {
         self.change(part, |step| {
             step.state = LaunchStepState::Going;
             self.task.stage(step.text.clone());
         });
-        let done = self.task.unless_stopped(work).await;
-        let out = &self.launches.out;
-        self.change(part, |step| match &done {
-            Ok(passed) => {
-                step.text = out.clean_text(&passed.text);
-                step.state = match passed.is_note {
-                    true => LaunchStepState::Noted,
-                    false => LaunchStepState::Done,
-                };
-            }
-            Err(error) if error.code == ErrorCode::Cancelled => {
-                step.state = LaunchStepState::Stopped;
-            }
-            Err(error) => step.state = LaunchStepState::Failed(out.clean_error(error.clone())),
+    }
+
+    fn fails(&self, part: LaunchPart, error: &Error) {
+        self.change(part, |step| {
+            step.state = match error.code {
+                ErrorCode::Cancelled => LaunchStepState::Stopped,
+                _ => LaunchStepState::Failed(self.launches.out.clean_error(error.clone())),
+            };
         });
-        done.map(|passed| passed.value)
+    }
+
+    /// An error once the player has stopped the launch.
+    pub fn go_on(&self) -> Result<()> {
+        match self.task.stop().is_cancelled() {
+            true => Err(Error::cancelled()),
+            false => Ok(()),
+        }
     }
 
     /// Shows the command, which has to come without the token.
@@ -204,7 +248,7 @@ impl Checks<'_> {
 
     fn change(&self, part: LaunchPart, change: impl FnOnce(&mut LaunchStep)) {
         self.launches.change(&self.instance, |launch| {
-            if let Some(step) = launch.steps.iter_mut().find(|step| step.part == part) {
+            if let Some(step) = launch.step(part) {
                 change(step);
             }
         });
@@ -214,6 +258,9 @@ impl Checks<'_> {
 /// Work that breaks off leaves nothing on the screen that seems to go on.
 impl Drop for Checks<'_> {
     fn drop(&mut self) {
+        if self.is_handed_over.load(Ordering::Acquire) {
+            return;
+        }
         self.launches.change(&self.instance, |launch| {
             for step in &mut launch.steps {
                 if step.state == LaunchStepState::Going {

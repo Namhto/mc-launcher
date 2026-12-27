@@ -3,7 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { CoreError, Instance, Instances, SignIn, Task } from "../core/bindings";
+import type { CoreError, Instance, Instances, RunningGame, SignIn, Task } from "../core/bindings";
 import { OPEN_TRAY } from "../tasks/going";
 import { InstancesScreen } from "./InstancesScreen";
 
@@ -28,6 +28,18 @@ const performance = instance("performance", "Fabric Performance", "26.4.1", {
 const signedIn: SignIn = { type: "signedIn", player: { name: "PixelMarten", face: null }, problem: null };
 const signedOut: SignIn = { type: "signedOut", problem: null, failed: null };
 const none: Instances = { all: [], unusable: [] };
+const task: Task = {
+  id: 1,
+  title: "Survival: getting the game",
+  instance: { id: "survival", work: "install" },
+  state: { type: "running" },
+  stage: "",
+  percent: 5,
+  doneBytes: null,
+  totalBytes: null,
+  ended: null,
+  ending: null,
+};
 
 /** Who plays, which instances they pressed Play on, and what the core answers in place of playing. */
 let player: SignIn | undefined;
@@ -43,7 +55,7 @@ async function open(...answers: (Instances | Promise<Instances> | Error)[]) {
   let asked = 0;
   played.length = 0;
   mockIPC(async (command, args) => {
-    if (command === "tasks") return [];
+    if (command === "tasks" || command === "running_games") return [];
     if (command === "play") {
       played.push((args as { instance: string }).instance);
       // eslint-disable-next-line @typescript-eslint/only-throw-error
@@ -240,6 +252,27 @@ test("Play plays the instance of the card, and says there why it does not", asyn
   expect(played).toEqual(["survival", "pvp-1-8-9", "pvp-1-8-9"]);
 });
 
+test("a card says that its last game ended with an error", async () => {
+  await open({ all: [pvp, survival], unusable: [] });
+  const error = { code: "gameFailed", message: "The game ended with an error.", detail: "", cause: null };
+  const steps = [{ part: "game", text: "Running the game", state: { type: "failed", error } }];
+  const launch = { instance: "survival", steps, command: null, exitCode: 7 };
+  await act(() => emit("core-event", { type: "launch", data: launch }));
+
+  const [first, second] = cards();
+  within(first!).getByText("Ready to play");
+  expect(within(second!).getByText("The game ended with an error. The logs say why.").className).toBe("instance-needs-you");
+
+  // The check that the message advises goes on.
+  const check = { ...task, instance: { id: "survival", work: "verify" } };
+  await act(() => emit("core-event", { type: "task", data: check }));
+  expect(within(second!).getByText("Checking the game files").className).toBe("");
+
+  // The next try takes the place of the last one.
+  await act(() => emit("core-event", { type: "launch", data: { ...launch, steps: [] } }));
+  expect(within(second!).queryByText(/^The game ended with an error/)).toBeNull();
+});
+
 test("without a sign-in nobody can play, and the screen says why and where to sign in", async () => {
   for (const state of [
     signedOut,
@@ -304,18 +337,6 @@ test("the instances are filtered by what they are and by their names", async () 
 });
 
 test("a card follows the download of its game", async () => {
-  const task: Task = {
-    id: 1,
-    title: "Survival: getting the game",
-    instance: { id: "survival", work: "install" },
-    state: { type: "running" },
-    stage: "",
-    percent: 5,
-    doneBytes: null,
-    totalBytes: null,
-    ended: null,
-    ending: null,
-  };
   const without = { ...survival, installed: false };
   await open({ all: [without, { ...pvp, installed: false }], unusable: [] }, { all: [survival, pvp], unusable: [] });
   // The events are heard once the tasks were asked for.
@@ -363,4 +384,32 @@ test("a card follows the download of its game", async () => {
   expect(state()).toEqual(["Checking the game files", "Ready to play"]);
   await send({ ...task, id: 3, instance: check, state: { type: "finished" }, ended: 3, ending: 2 });
   await waitFor(() => expect(state()).toEqual(["Ready to play", "Ready to play"]));
+});
+
+test("the card of a game that runs says since when, and leads to its logs in place of Play", async () => {
+  await open({ all: [survival, pvp], unusable: [] });
+  await act(() => new Promise((done) => setTimeout(done)));
+  const since = Date.now() / 1000 - 12 * 60;
+  const game = { instance: survival.id, name: survival.name, since, stopping: false };
+  const tell = (games: RunningGame[]) => act(() => emit("core-event", { type: "games", data: games }));
+  const state = () => cards()[0]!.querySelector(".instance-about")!.lastChild!.textContent;
+  const before = state();
+  const button = within(cards()[0]!).getByRole("button");
+  button.focus();
+
+  await tell([game]);
+
+  expect(state()).toBe("Running for 12 min");
+  expect(button.textContent).toBe("Logs");
+  expect(document.activeElement).toBe(button);
+  expect(cards()[1]!.textContent).not.toContain("Running");
+  fireEvent.click(screen.getByRole("button", { name: "Logs: Survival" }));
+  expect(window.location.hash).toBe("#/instance/survival/logs");
+  expect(played).toEqual([]);
+  await tell([{ ...game, stopping: true }]);
+  expect(state()).toBe("Stopping");
+  await tell([]);
+  expect(state()).toBe(before);
+  expect(button.textContent).toBe("Play");
+  window.history.replaceState(null, "", "/");
 });

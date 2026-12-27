@@ -17,6 +17,8 @@ pub enum ErrorCode {
     GameRunning,
     /// The Java that a game needs is there and does not start.
     JavaDoesNotStart,
+    /// The game ended with an error.
+    GameFailed,
     /// The disk or the folder does not let the launcher read or write.
     Storage,
     /// A file is there, but its content makes no sense.

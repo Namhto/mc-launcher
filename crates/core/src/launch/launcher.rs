@@ -10,11 +10,12 @@ use tokio::process::Command as Program;
 use tokio::time::timeout;
 
 use super::checks::{Checks, LaunchPart, Launches, Passed};
+use super::games::Games;
 use super::running::Running;
-use super::{Command, Places, command, features, without_a_window};
+use super::{Command, Places, command, crash_file, features, without_a_window};
 use crate::auth::{Auth, ForAGame};
 use crate::error::{Error, ErrorCode, Result};
-use crate::event::LogLevel;
+use crate::event::{Event, LogLevel};
 use crate::install::{self, Installer};
 use crate::instance::{self, Instance};
 use crate::meta::{Computer, Resolved};
@@ -31,7 +32,7 @@ const MOST_OF_JAVA: usize = 1000;
 
 /// Java is a program of the console, and none may appear.
 #[cfg(windows)]
-const NO_WINDOW: u32 = 0x0800_0000;
+pub(super) const NO_WINDOW: u32 = 0x0800_0000;
 
 /// What a launch works with. It goes on in the background, so everything in it can be shared.
 pub(crate) struct Launcher {
@@ -39,6 +40,7 @@ pub(crate) struct Launcher {
     pub auth: Arc<Auth>,
     pub settings: Arc<SettingsFile>,
     pub launches: Arc<Launches>,
+    pub games: Arc<Games>,
 }
 
 impl Launcher {
@@ -51,9 +53,10 @@ impl Launcher {
         let files = self.files(id, task);
         checks.take(LaunchPart::Files, files).await?;
         checks.take(LaunchPart::Java, self.java(id)).await?;
-        let game = self.game(id, &player, &checks);
-        checks.take(LaunchPart::Game, game).await?;
-        Ok(say("play.later"))
+        checks.hand_over(self.start(id, &player, &checks)).await?;
+        let started = Event::GameStarted(id.to_owned());
+        self.installer.out.send(started);
+        Ok(say("launch.started"))
     }
 
     async fn is_not_running(&self, id: &str) -> Result<Passed<()>> {
@@ -125,14 +128,29 @@ impl Launcher {
                 format!("{}: {said}", answer.status)
             }
         };
-        Err(does_not_start(java, &said))
+        Err(does_not_start(java, &format!("-version: {said}")))
     }
 
-    /// Makes everything that the start needs. The start itself comes with story E6-3.
-    async fn game(&self, id: &str, player: &ForAGame, checks: &Checks<'_>) -> Result<Passed<()>> {
+    async fn start(&self, id: &str, player: &ForAGame, checks: &Checks<'_>) -> Result<()> {
+        // The files may have taken a while, and a launch that was cancelled too late can have started it meanwhile.
+        self.is_not_running(id).await?;
         let command = self.command(id, player).await?;
         checks.show(&command.to_string());
-        Ok(Passed::with((), say("play.later")))
+        // Stopped meanwhile: from here on the player stops the game and not the launch.
+        checks.go_on()?;
+        let instance = self.instance(id).await?;
+        let folder = instance::folder_of(&self.installer.root, id)?;
+        self.games.start(&command, &instance, folder)?;
+        let this = id.to_owned();
+        let noted = on_the_disk(&self.installer.root, move |root| {
+            instance::is_played(root, &this)
+        });
+        // The game runs, and that counts.
+        if let Err(error) = noted.await {
+            let line = format!("launch: {error}");
+            self.installer.out.log(LogLevel::Error, line);
+        }
+        Ok(())
     }
 
     /// The version of the game that an instance plays.
@@ -142,7 +160,14 @@ impl Launcher {
 
     async fn window_of(&self, id: &str) -> Result<GameWindow> {
         let own = self.instance(id).await?.window;
-        Ok(own.unwrap_or_else(|| self.settings.current().settings.game_window))
+        let window = own.unwrap_or_else(|| self.settings.current().settings.game_window);
+        Ok(match window {
+            // No player chooses that. It comes from a file somebody wrote, and no game opens with it.
+            GameWindow::Size { width: 0, .. } | GameWindow::Size { height: 0, .. } => {
+                GameWindow::default()
+            }
+            window => window,
+        })
     }
 
     async fn instance(&self, id: &str) -> Result<Instance> {
@@ -179,6 +204,7 @@ impl Launcher {
             game_assets: spelled(&game_assets),
             logging: store.logging.map(|file| spelled(&file)),
             natives: spelled(&natives),
+            crash: spelled(&crash_file::place(&instance::folder_of(root, id)?)),
             game: spelled(&game),
         };
         // What Mojang suggests for the memory and the garbage collector. The player gets to change it with
@@ -197,7 +223,7 @@ impl Launcher {
 }
 
 pub(super) fn does_not_start(java: &Path, said: &str) -> Error {
-    let detail = format!("{} -version: {said}", java.display());
+    let detail = format!("{} {said}", java.display());
     // The Java of the game reads the names of its folders in the letters of one language only.
     let message = match java.to_string_lossy().is_ascii() {
         true => say("launch.java.does-not-start"),

@@ -1,0 +1,260 @@
+//! The games that run: started from here, or by a launcher that was closed meanwhile. A game does not need
+//! the launcher, so it goes on when the launcher ends.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use serde::Serialize;
+use specta::Type;
+use tokio::process::{Child, Command as Program};
+use tokio::runtime::Runtime;
+use tokio::time::sleep;
+
+use super::checks::{LaunchPart, LaunchStepState, Launches};
+use super::running::{FILE, Running};
+use super::{Command, crash_file, launcher};
+use crate::Outlet;
+use crate::error::{Error, ErrorCode, Result};
+use crate::event::{Event, LogLevel};
+use crate::instance::Instance;
+use crate::text::{fill, say};
+
+/// How often a game that another launcher started is looked at. This launcher does not hear when it ends.
+const LOOK_AGAIN: Duration = Duration::from_secs(1);
+
+/// The game of an instance, while it runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct RunningGame {
+    /// The ID of the instance.
+    pub instance: String,
+    /// What the instance was called when its game started.
+    pub name: String,
+    /// When it started, in seconds since 1970.
+    pub since: u64,
+    /// Whether the player is stopping it.
+    pub stopping: bool,
+}
+
+struct Entry {
+    game: RunningGame,
+    running: Running,
+    /// The folder of the instance.
+    folder: PathBuf,
+}
+
+pub(crate) struct Games {
+    out: Arc<Outlet>,
+    launches: Arc<Launches>,
+    all: Mutex<BTreeMap<String, Entry>>,
+}
+
+impl Games {
+    pub fn new(out: Arc<Outlet>, launches: Arc<Launches>) -> Self {
+        Self {
+            out,
+            launches,
+            all: Mutex::default(),
+        }
+    }
+
+    pub fn list(&self) -> Vec<RunningGame> {
+        games_of(&self.all())
+    }
+
+    /// Starts the game of an instance and follows it until it ends. It runs inside a tokio runtime.
+    pub fn start(
+        self: &Arc<Self>,
+        command: &Command,
+        instance: &Instance,
+        folder: PathBuf,
+    ) -> Result<()> {
+        let mut program = Program::new(&command.program);
+        program
+            .args(command.arguments.iter().map(|one| one.expose()))
+            .current_dir(&command.folder)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        program.creation_flags(launcher::NO_WINDOW);
+        let child = program.spawn().map_err(|error| {
+            launcher::does_not_start(&command.program, &format!("the game: {error}"))
+        })?;
+        // It can have ended already.
+        let running = child.id().and_then(Running::look);
+        if let Some(running) = running {
+            // Without the record a launcher that is started later does not know of the game. That is no
+            // reason to end it.
+            if let Err(error) = running.keep(&folder) {
+                self.out.log(LogLevel::Error, format!("launch: {error}"));
+            }
+            self.enter(instance, running, folder.clone());
+        }
+        let (games, id) = (Arc::clone(self), instance.id.clone());
+        tokio::spawn(async move { games.follow(&id, &folder, running, child).await });
+        Ok(())
+    }
+
+    /// Takes in the games that an earlier launcher started and that still run.
+    pub fn find(self: &Arc<Self>, instances: &[(Instance, PathBuf)], runtime: &Runtime) {
+        for (instance, folder) in instances {
+            let Some(running) = Running::of(folder) else {
+                self.tidy_after(folder);
+                continue;
+            };
+            self.enter(instance, running, folder.clone());
+            let (games, id, folder) = (Arc::clone(self), instance.id.clone(), folder.clone());
+            runtime.spawn(async move {
+                while Running::look(running.process) == Some(running) {
+                    sleep(LOOK_AGAIN).await;
+                }
+                crash_file::see_to(&folder, Some(running.process), &games.out);
+                // Nobody told this launcher how it ended.
+                games.ended(&id, Some(running), None);
+            });
+        }
+    }
+
+    /// Sees to what a game left that ended while no launcher was there. It can have crashed.
+    pub fn tidy_after(&self, folder: &Path) {
+        if Running::of(folder).is_none() {
+            crash_file::see_to(folder, Running::last(folder), &self.out);
+        }
+    }
+
+    /// Ends the game of an instance with every process that it started. It blocks for a moment.
+    pub fn stop(&self, instance: &str) -> Result<()> {
+        let mut all = self.all();
+        let Some(entry) = all.get_mut(instance) else {
+            // It has ended by itself meanwhile.
+            return Ok(());
+        };
+        entry.game.stopping = true;
+        let running = entry.running;
+        self.tell(&all);
+        drop(all);
+        if running.end() {
+            return Ok(());
+        }
+        let mut all = self.all();
+        if let Some(entry) = all.get_mut(instance) {
+            entry.game.stopping = false;
+            self.tell(&all);
+        }
+        Err(Error::new(
+            ErrorCode::Unavailable,
+            say("game.not-stopped"),
+            format!("the system did not end {running:?}"),
+        ))
+    }
+
+    fn all(&self) -> MutexGuard<'_, BTreeMap<String, Entry>> {
+        self.all.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn enter(&self, instance: &Instance, running: Running, folder: PathBuf) {
+        let game = RunningGame {
+            instance: instance.id.clone(),
+            name: self.out.clean(&instance.name),
+            since: running.started,
+            stopping: false,
+        };
+        let entry = Entry {
+            game,
+            running,
+            folder,
+        };
+        let mut all = self.all();
+        all.insert(instance.id.clone(), entry);
+        self.tell(&all);
+    }
+
+    /// The event is sent while the games are held, so that the events come in the order of the changes.
+    fn tell(&self, all: &BTreeMap<String, Entry>) {
+        self.out.send(Event::Games(games_of(all)));
+    }
+
+    async fn follow(
+        &self,
+        instance: &str,
+        folder: &Path,
+        running: Option<Running>,
+        mut child: Child,
+    ) {
+        let process = child.id();
+        let code = match child.wait().await {
+            Ok(status) => status.code(),
+            Err(error) => {
+                let line = format!("the game of {instance:?} cannot be followed: {error}");
+                self.out.log(LogLevel::Error, line);
+                None
+            }
+        };
+        crash_file::see_to(folder, process, &self.out);
+        self.ended(instance, running, code);
+    }
+
+    fn ended(&self, instance: &str, running: Option<Running>, code: Option<i32>) {
+        let mut all = self.all();
+        // One that ended at once was never entered, and another may have begun since. The launch is about that
+        // one then.
+        if all
+            .get(instance)
+            .is_some_and(|entry| Some(entry.running) != running)
+        {
+            return;
+        }
+        let entry = all.remove(instance);
+        let was_stopped = entry.as_ref().is_some_and(|entry| entry.game.stopping);
+        if let Some(entry) = &entry {
+            // Left behind it does no harm: no process has its number and its time.
+            let _ = std::fs::remove_file(entry.folder.join(FILE));
+            self.tell(&all);
+        }
+        drop(all);
+
+        let said = match code {
+            Some(code) => format!("exit code {code}"),
+            None => "its exit code is not known".to_owned(),
+        };
+        let stopped = if was_stopped {
+            ", stopped by the player"
+        } else {
+            ""
+        };
+        let line = format!("the game of {instance:?} has ended: {said}{stopped}");
+        let state = match code {
+            _ if was_stopped => LaunchStepState::Stopped,
+            None | Some(0) => LaunchStepState::Done,
+            Some(code) => LaunchStepState::Failed(Error::new(
+                ErrorCode::GameFailed,
+                fill("game.failed", &[("code", &code.to_string())]),
+                line.clone(),
+            )),
+        };
+        let level = match state {
+            LaunchStepState::Failed(_) => LogLevel::Warning,
+            _ => LogLevel::Info,
+        };
+        self.out.log(level, line);
+        self.launches.change(instance, |launch| {
+            let step = launch.step(LaunchPart::Game);
+            // A launch that was refused because the game runs is not the one of this game.
+            if let Some(step) = step.filter(|step| step.state == LaunchStepState::Going) {
+                step.state = state;
+                step.text = match step.state {
+                    LaunchStepState::Failed(_) => say("launch.game.failed"),
+                    _ => say("launch.game.ended"),
+                };
+                launch.exit_code = code;
+            }
+        });
+    }
+}
+
+fn games_of(all: &BTreeMap<String, Entry>) -> Vec<RunningGame> {
+    all.values().map(|entry| entry.game.clone()).collect()
+}

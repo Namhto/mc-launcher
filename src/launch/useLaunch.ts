@@ -28,13 +28,17 @@ export function useLaunch(instance: string): Launch | null | undefined {
   return launch;
 }
 
+/** Whether the game of the last launch ran and ended with an error. */
+export const hasBroken = (launch: Launch | null | undefined) =>
+  launch?.steps.some(({ state }) => state.type === "failed" && state.error.code === "gameFailed") ?? false;
+
 const hasFailed = (launch: Launch) => launch.steps.some((step) => step.state.type === "failed");
 
 /** Whether the player is in the middle of something: what they typed is lost, or saved half done, when they are taken away. */
 const isBusy = () => Boolean(document.activeElement?.matches("input, textarea, select") || document.querySelector("dialog[open]"));
 
-/** Opens the logs of an instance when its launch fails, where `isWanted` says so for its ID. The tray
- * and the card say it as well. */
+/** Opens the logs of an instance when its launch fails, where `isWanted` says so for its ID. The card
+ * says it as well. */
 export function useFailedLaunch(isWanted: (instance: string) => boolean) {
   const onChange = useEffectEvent((launch: Launch) => {
     if (hasFailed(launch) && isWanted(launch.instance) && !isBusy()) goToLogs(launch.instance);

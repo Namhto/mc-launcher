@@ -1,0 +1,118 @@
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { expect, inject, test } from "vitest";
+import { type App, startApp } from "./app";
+import { signInWithCode, standIn } from "./microsoft";
+import { mojang } from "./mojang";
+import { filledActions } from "./screen-rules";
+
+/** Whether a process with this number runs. */
+function runs(process_: number) {
+  try {
+    process.kill(process_, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Reads a file that a program writes sooner or later. */
+async function eventually(file: string) {
+  for (const end = Date.now() + 10_000; Date.now() < end; await sleep(50)) {
+    const text = await readFile(file, "utf8").catch(() => "");
+    if (text) return text;
+  }
+  throw new Error(`${file} did not appear`);
+}
+
+test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launcher shows and stops it", async () => {
+  const microsoft = await standIn();
+  const server = await mojang(microsoft.listener);
+  const more = { MC_LAUNCHER_TEST_SERVICES: server.address };
+  const app = await startApp(inject("executable"), undefined, more);
+  const { page, dataFolder } = app;
+  const instance = path.join(dataFolder, "instances", "pvp");
+  const game = path.join(instance, ".minecraft");
+  await mkdir(game, { recursive: true });
+  const content = { schema: 1, name: "PvP", game: { version: "1.1", type: "release" } };
+  await writeFile(path.join(instance, "instance.json"), JSON.stringify(content));
+  // What the stand-in for the game does: it starts another process, and both wait.
+  await writeFile(path.join(game, "stand-in-java.txt"), "child\nwait\n");
+  await page.getByRole("link", { name: /^Account/ }).click();
+  await signInWithCode(page, microsoft);
+  await page.getByRole("button", { name: "Go to your instances" }).click();
+  const whenGameStarts = async ({ page }: App, choice: string) => {
+    await page.getByRole("link", { name: "Settings" }).first().click();
+    await page.getByRole("combobox", { name: "When a game starts" }).selectOption(choice);
+    await page.getByRole("link", { name: "Instances" }).first().click();
+  };
+  const card = ({ page }: App) => page.getByRole("main").getByRole("listitem").filter({ hasText: "PvP" });
+
+  // The window stays, and shows the game on the card, in the sidebar and at the top of the instance.
+  await card(app).getByRole("button", { name: "Play PvP" }).click();
+  await card(app).getByRole("button", { name: "Logs: PvP" }).waitFor({ timeout: 20_000 });
+  await card(app).getByText("Running", { exact: true }).waitFor();
+  expect(await filledActions(page)).toEqual([]);
+  expect(await app.isMinimized()).toBe(false);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Running PvP" }).click();
+  await page.getByText("The game is running").waitFor();
+  const running = JSON.parse(await eventually(path.join(instance, "running.json"))) as { process: number };
+  const child = Number(await eventually(path.join(game, "child.txt")));
+  expect([running.process, child].map(runs)).toEqual([true, true]);
+  await page.setViewportSize({ width: 960, height: 600 });
+  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(await sideways()).toBe(0);
+
+  // Stop asks first, and then nothing is left of it.
+  await page.getByRole("button", { name: "Stop game" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Keep playing" }).click();
+  expect(runs(running.process)).toBe(true);
+  await page.getByRole("button", { name: "Stop game" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Stop game" }).click();
+  await page.getByText("The game has ended (stopped by you)").waitFor();
+  await expect.poll(() => [running.process, child].map(runs)).toEqual([false, false]);
+  await page.getByRole("button", { name: "Play PvP" }).waitFor();
+  expect(await page.getByRole("link", { name: /Running/ }).count()).toBe(0);
+
+  // The window goes down when the player wants that.
+  await whenGameStarts(app, "Minimise MC Launcher");
+  await writeFile(path.join(game, "stand-in-java.txt"), "exit 7\n");
+  await card(app).getByText("Played today").waitFor();
+  await card(app).getByRole("button", { name: "Play PvP" }).click();
+  await expect.poll(() => app.isMinimized(), { timeout: 20_000 }).toBe(true);
+  // This game broke at once: the logs open and say so.
+  await page.getByText("The game ended with an error (number 7). Try again.").waitFor();
+  await page.getByRole("link", { name: "Instances" }).first().click();
+  await card(app).getByText("The game ended with an error. The logs say why.").waitFor();
+
+  // Java itself crashes: what it wrote is kept, and the token is in no file.
+  await writeFile(path.join(game, "stand-in-java.txt"), "crash\n");
+  await card(app).getByRole("button", { name: "Play PvP" }).click();
+  expect(await eventually(path.join(instance, "java-crash.log"))).toContain("[removed]");
+  await page.getByText("The game ended with an error (number 1). Try again.").waitFor();
+  expect(await readdir(instance)).not.toContain("java-crash.raw");
+  const files = await readdir(dataFolder, { recursive: true, withFileTypes: true });
+  // Nobody else can read the lock while the launcher runs. It is empty.
+  const ours = files.filter((file) => file.isFile() && file.name !== "launcher.lock");
+  const texts = await Promise.all(ours.map((file) => readFile(path.join(file.parentPath, file.name), "latin1")));
+  expect(texts.length).toBeGreaterThan(5);
+  expect(texts.filter((text) => text.includes("marked-minecraft"))).toEqual([]);
+
+  // It closes, and the game goes on.
+  await whenGameStarts(app, "Close MC Launcher");
+  await writeFile(path.join(game, "stand-in-java.txt"), "wait\n");
+  await card(app).getByRole("button", { name: "Play PvP" }).click();
+  await app.ended();
+  const alone = JSON.parse(await readFile(path.join(instance, "running.json"), "utf8")) as { process: number };
+  expect(runs(alone.process)).toBe(true);
+
+  // The next start of the launcher finds it, and can stop it as well.
+  const again = await startApp(inject("executable"), dataFolder, more);
+  await card(again).getByRole("button", { name: "Logs: PvP" }).click();
+  await again.page.getByRole("button", { name: "Stop game" }).click();
+  await again.page.getByRole("dialog").getByRole("button", { name: "Stop game" }).click();
+  await expect.poll(() => runs(alone.process)).toBe(false);
+  await again.page.getByRole("button", { name: "Play PvP" }).waitFor();
+  await again.finish();
+});

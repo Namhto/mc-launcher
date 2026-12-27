@@ -1,4 +1,5 @@
 C:\data\shared\java\javaw.exe
+-XX:ErrorFile=C:\data\instances\survival\java-crash.raw
 -XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump
 -Djava.library.path=C:\data\instances\survival\natives
 -Djna.tmpdir=C:\data\instances\survival\natives

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { commands, type Instance } from "../core/bindings";
 import { Dialog } from "../parts/Dialog";
+import { useOnce } from "../parts/useOnce";
 import { say } from "../text/say";
 
 interface Props<Of> {
@@ -9,38 +10,6 @@ interface Props<Of> {
   onClose: () => void;
   /** It is done, or has begun. */
   onDone: () => void;
-}
-
-type Answer = Awaited<ReturnType<typeof commands.duplicateInstance | typeof commands.deleteInstance>>;
-
-/** Asks the core once, however often the button is pressed, and keeps why it refused. An answer that comes
-    when the question is gone changes nothing. */
-function useOnce(ask: () => Promise<Answer>, onDone: () => void) {
-  const [problem, setProblem] = useState("");
-  /** Not a state, because a second press can come before the next drawing. */
-  const isAsking = useRef(false);
-  const [isBusy, setBusy] = useState(false);
-  const isHere = useRef(false);
-  useEffect(() => {
-    isHere.current = true;
-    return () => {
-      isHere.current = false;
-    };
-  }, []);
-  const run = async () => {
-    if (isAsking.current) return;
-    isAsking.current = true;
-    setBusy(true);
-    setProblem("");
-    const answer = await ask();
-    if (!isHere.current) return;
-    // When it is done, the question goes, and until then it cannot be done again.
-    if (answer.status === "ok") return onDone();
-    isAsking.current = false;
-    setBusy(false);
-    setProblem(answer.error.message);
-  };
-  return { problem, isBusy, run };
 }
 
 /** The most signs in a name, as in `instance.rs` of the core. */

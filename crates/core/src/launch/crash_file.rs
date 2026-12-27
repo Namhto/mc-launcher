@@ -1,0 +1,75 @@
+//! What Java writes when it crashes itself, as with a broken graphics driver. The file has the whole command
+//! line in it, so the token too, and players send it to whoever helps them. So Java writes it to a place of
+//! the launcher, and only what the filter leaves of it stays.
+
+use std::path::{Path, PathBuf};
+use std::{fs, io};
+
+use crate::Outlet;
+use crate::event::LogLevel;
+use crate::instance::GAME;
+
+/// As Java writes it, in the folder of the instance. It is there until the launcher has seen to it.
+pub(crate) const RAW: &str = "java-crash.raw";
+
+/// The same without secrets, from the last crash.
+pub(crate) const FILE: &str = "java-crash.log";
+
+/// The option that tells Java the place. In it `%p` would be the number of the process.
+pub(super) fn option(raw: &Path) -> String {
+    format!("-XX:ErrorFile={}", raw.display()).replace('%', "%%")
+}
+
+pub(super) fn place(instance: &Path) -> PathBuf {
+    instance.join(RAW)
+}
+
+/// Takes the secrets out of what a game of the instance in this folder has left, if it crashed. `process` is
+/// the number that its process had.
+pub(super) fn see_to(folder: &Path, process: Option<u32>, out: &Outlet) {
+    // Java goes on to these when it cannot write to the place it was given, as below a folder whose name has
+    // letters that it does not know.
+    let elsewhere = process.map(|number| self::elsewhere(folder, number));
+    see_to_one(folder, &place(folder), out);
+    for file in elsewhere.into_iter().flatten() {
+        // Another program can have had the number.
+        if fs::read(&file).is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains(RAW)) {
+            see_to_one(folder, &file, out);
+        }
+    }
+}
+
+pub(super) fn elsewhere(folder: &Path, process: u32) -> [PathBuf; 2] {
+    [folder.join(GAME), std::env::temp_dir()]
+        .map(|place| place.join(format!("hs_err_pid{process}.log")))
+}
+
+fn see_to_one(folder: &Path, raw: &Path, out: &Outlet) {
+    let kept = match fs::read(raw) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return,
+        read => read.and_then(|bytes| {
+            let text = out.clean(&String::from_utf8_lossy(&bytes));
+            fs::write(folder.join(FILE), without_the_user(&text))
+        }),
+    };
+    let line = match kept {
+        Ok(()) => format!("launch: Java has crashed, see {FILE} of the instance"),
+        Err(error) => format!("launch: what Java wrote as it crashed is lost: {error}"),
+    };
+    out.log(LogLevel::Warning, line);
+    // With the token in it, it does not stay, whatever became of the rest.
+    if let Err(error) = fs::remove_file(raw) {
+        let line = format!("launch: {} is still there: {error}", raw.display());
+        out.log(LogLevel::Error, line);
+    }
+}
+
+/// Java lists the variables of the system, one on each line. The filter knows the name of the user in a path
+/// only.
+fn without_the_user(text: &str) -> String {
+    let line = |line: &str| match line.split_once('=') {
+        Some((name @ ("USERNAME" | "USER" | "LOGNAME"), _)) => format!("{name}=<user>"),
+        _ => line.trim_end_matches('\r').to_owned(),
+    };
+    text.split('\n').map(line).collect::<Vec<_>>().join("\n")
+}

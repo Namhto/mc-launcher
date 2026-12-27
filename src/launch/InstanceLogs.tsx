@@ -7,6 +7,7 @@ import { openHere } from "../shell/openHere";
 import { addressOf, SIGN_IN } from "../shell/route";
 import { say } from "../text/say";
 import "./launch.css";
+import { useGames } from "./useGames";
 import { useLaunch } from "./useLaunch";
 
 interface Props {
@@ -18,6 +19,7 @@ interface Props {
 /** What the last launch of an instance did. The log of the game comes beside it with its story. */
 export function InstanceLogs({ id, signIn, play }: Props) {
   const launch = useLaunch(id);
+  const isRunning = useGames().some((game) => game.instance === id);
   const heading = useRef<HTMLHeadingElement>(null);
   const tryAgain = () => {
     // The button goes away with the step that failed, and the keyboard waits at the top of the steps.
@@ -39,7 +41,7 @@ export function InstanceLogs({ id, signIn, play }: Props) {
             ))}
           </ol>
         ) : (
-          <p>{say("launch.none")}</p>
+          <p>{say(isRunning ? "launch.none-running" : "launch.none")}</p>
         )}
       </section>
       {launch?.command && (

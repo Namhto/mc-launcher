@@ -4,11 +4,13 @@
 //! answer. `src/core/bindings.ts` is generated from this file and the core's types; after a change
 //! run `npm run bindings` and look at the difference.
 
+use std::thread;
+
 use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
 use mc_launcher_core::instance::{Instance, InstanceChange, InstanceCopy, Instances, NewInstance};
-use mc_launcher_core::launch::Launch;
+use mc_launcher_core::launch::{Launch, RunningGame, WindowForAGame};
 use mc_launcher_core::meta::{GameVersions, JavaRuntime};
 use mc_launcher_core::settings::{CurrentSettings, SettingChange};
 use mc_launcher_core::store::DataFolder;
@@ -16,7 +18,7 @@ use mc_launcher_core::task::Task;
 use mc_launcher_core::{AppInfo, Core, Outside};
 use serde::Serialize;
 use specta::Type;
-use tauri::{Manager, Runtime, State, Window, WindowEvent};
+use tauri::{AppHandle, Manager, Runtime, State, Window, WindowEvent};
 use tauri_specta::{ErrorHandlingMode, Event as _, collect_commands, collect_events};
 
 /// Gives the UI an answer of the core as a value it has to look at, error or not. Anything else that
@@ -152,6 +154,18 @@ fn launch_of(core: State<'_, Core>, instance: String) -> Option<Launch> {
     core.launch_of(&instance)
 }
 
+/// The games that run now.
+#[tauri::command]
+fn running_games(core: State<'_, Core>) -> Vec<RunningGame> {
+    core.running_games()
+}
+
+/// Ends the game of an instance, whatever it has not saved.
+#[tauri::command(async)]
+fn stop_game(core: State<'_, Core>, instance: String) -> Result<()> {
+    core.answer("stop_game", core.stop_game(&instance))
+}
+
 /// Changes one setting of an instance.
 #[tauri::command(async)]
 fn change_instance(
@@ -238,6 +252,26 @@ fn end_and_close(core: &Core, closer: &Closer) {
     (closer.0)();
 }
 
+/// The window goes out of the way of a game that has started, as the core says.
+fn make_way<R: Runtime>(app: &AppHandle<R>, instance: &str) {
+    let Some(core) = app.try_state::<Core>() else {
+        return;
+    };
+    match core.window_for_a_game(instance) {
+        WindowForAGame::Stays => {}
+        WindowForAGame::GoesDown => {
+            for window in app.webview_windows().values() {
+                let _ = window.minimize();
+            }
+        }
+        WindowForAGame::Closes => {
+            let app = app.clone();
+            // The task that started the game is not quite done, and the closing waits for it.
+            thread::spawn(move || close_launcher(app.state(), app.state()));
+        }
+    }
+}
+
 /// While a task runs, the launcher does not close at once: the UI asks the player first.
 fn ask_before_closing<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     let WindowEvent::CloseRequested { api, .. } = event else {
@@ -274,6 +308,8 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             create_instance,
             play,
             launch_of,
+            running_games,
+            stop_game,
             change_instance,
             verify_instance,
             duplicate_instance,
@@ -309,9 +345,14 @@ pub fn connect<R: Runtime>(
             definition.mount_events(app)?;
             let handle = app.handle().clone();
             let core = Core::with_outside(data, outside, move |event| {
+                if let Event::GameStarted(instance) = &event {
+                    make_way(&handle, instance);
+                }
                 // This fails only while the app ends, when nobody listens any more.
                 let _ = CoreEvent(event).emit(&handle);
             });
+            // It is logged, and an instance whose game is not found says so at the next Play.
+            let _ = core.answer("find_running_games", core.find_running_games());
             // Without a new session the player is told so, and the app starts all the same.
             let _ = core.answer("renew_sign_in", core.renew_sign_in());
             app.manage(core);
@@ -796,6 +837,15 @@ mod tests {
 
         assert!(!core.asks_before_the_end(), "it is over");
         assert_eq!(call(&window, "close_launcher", json!({})), Ok(Value::Null));
+    }
+
+    #[test]
+    fn no_game_runs_at_first_and_there_is_nothing_to_stop() {
+        let (window, _events, _folder) = window();
+
+        assert_eq!(call(&window, "running_games", json!({})), Ok(json!([])));
+        let answer = call(&window, "stop_game", json!({ "instance": "survival" }));
+        assert_eq!(answer, Ok(Value::Null));
     }
 
     #[test]

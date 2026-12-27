@@ -1,4 +1,4 @@
-import { type Ref, useState } from "react";
+import { type RefObject, useEffect, useState } from "react";
 import type { SignIn } from "../core/bindings";
 import { MoreMenu } from "../parts/MoreMenu";
 import { Problem } from "../parts/Problem";
@@ -13,6 +13,8 @@ import { Block } from "./Block";
 import "./instanceScreen.css";
 import { DeleteDialog, DuplicateDialog } from "./InstanceDialogs";
 import { InstanceLogs } from "../launch/InstanceLogs";
+import { RunsSince, StopDialog } from "../launch/Running";
+import { useGames } from "../launch/useGames";
 import { InstanceSettings } from "./InstanceSettings";
 import "./instances.css";
 import { canPlay, PlayButton, SignInNotice, Tags, usePlay } from "./play";
@@ -21,7 +23,7 @@ import { useInstance } from "./useInstance";
 interface Props {
   id: string;
   signIn: SignIn | undefined;
-  heading: Ref<HTMLHeadingElement>;
+  heading: RefObject<HTMLHeadingElement | null>;
 }
 
 /** One instance. Its tabs come with their stories. So far there are Settings, and the logs in the More menu. */
@@ -29,11 +31,22 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
   const tasks = useTasks();
   const part = useInstancePart();
   const { instance, problem, change } = useInstance(id, lastEnding(tasks));
+  const game = useGames().find((one) => one.instance === id);
   const isAllowed = canPlay(signIn);
   const { refused, play } = usePlay(id, isAllowed);
 
   /** Which question is open. */
-  const [asked, setAsked] = useState<"duplicate" | "delete">();
+  const [asked, setAsked] = useState<"duplicate" | "delete" | "stop">();
+  // The game has ended by itself. The question must not come back with the next one, and an Enter that was
+  // meant for it must not start the game: the button behind it has become Play.
+  const [unanswered, setUnanswered] = useState(0);
+  if (asked === "stop" && !game) {
+    setAsked(undefined);
+    setUnanswered(unanswered + 1);
+  }
+  useEffect(() => {
+    if (unanswered) heading.current?.focus();
+  }, [unanswered, heading]);
   const answers = instance && {
     instance,
     onClose: () => setAsked(undefined),
@@ -50,9 +63,21 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
         tags={instance && <Tags {...instance} />}
         heading={heading}
       >
-        {instance && <PlayButton name={instance.name} task={goingFor(tasks, id)} isAllowed={isAllowed} play={play} />}
+        {instance && game && <RunsSince game={game} />}
+        {instance && (
+          <PlayButton
+            key="play"
+            name={instance.name}
+            game={game}
+            onStop={() => setAsked("stop")}
+            task={goingFor(tasks, id)}
+            isAllowed={isAllowed}
+            play={play}
+          />
+        )}
       </ScreenHead>
       <Problem>{problem || refused}</Problem>
+      {asked === "stop" && game && <StopDialog game={game} onClose={() => setAsked(undefined)} />}
       {instance && answers && (
         <>
           <SignInNotice signIn={signIn} />

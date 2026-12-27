@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 use super::{FILE, FOLDER, GAME, Kept, WORLDS, checked, folder_of, gone, ids};
 use crate::error::{Error, ErrorCode, Result};
 use crate::install::NATIVES;
-use crate::launch::RUNNING;
+use crate::launch::{JAVA_CRASH, RAW_JAVA_CRASH, RUNNING};
 use crate::store::{self, patiently};
 use crate::text::{Text, say};
 
@@ -109,8 +109,13 @@ pub(crate) fn duplicate(
     let name = checked(&wanted.name)?;
     let from = folder_of(root, id)?;
     let kept: Kept = store::read(&from.join(FILE))?.ok_or_else(|| gone(id))?;
-    // The next launch makes them, and they belong to the game that runs now.
-    let mut left_out = vec![NATIVES.into(), RUNNING.into()];
+    // The next launch makes them, and they belong to the game that runs now or to the one that crashed.
+    let mut left_out = vec![
+        NATIVES.into(),
+        RUNNING.into(),
+        RAW_JAVA_CRASH.into(),
+        JAVA_CRASH.into(),
+    ];
     if !wanted.worlds {
         left_out.extend([Path::new(GAME).join(WORLDS), BACKUPS.into()]);
     }
@@ -254,6 +259,9 @@ mod tests {
             (".minecraft/mods/sodium.jar", "a mod"),
             ("backups/Oakridge.zip", "a backup"),
             ("natives/lwjgl.dll", "native code of the last launch"),
+            (RUNNING, "{}"),
+            (RAW_JAVA_CRASH, "with a token"),
+            (JAVA_CRASH, "of the other game"),
         ] {
             let path = root.path().join("instances/survival").join(path);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -305,7 +313,9 @@ mod tests {
         assert_eq!(read(".minecraft/mods/sodium.jar"), "a mod");
         assert_eq!(read("backups/Oakridge.zip"), "a backup");
         assert!(read("instance.json").contains("mine"));
-        assert!(!folder.join("natives").exists());
+        for own in ["natives", RUNNING, RAW_JAVA_CRASH, JAVA_CRASH] {
+            assert!(!folder.join(own).exists(), "{own}");
+        }
         assert!(nothing_aside(&root));
 
         // What happens to one does not happen to the other.

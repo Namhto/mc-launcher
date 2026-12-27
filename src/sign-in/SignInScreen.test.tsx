@@ -28,7 +28,7 @@ beforeEach(() => {
         await hold;
         return answer;
       }
-      if (command === "tasks") return [];
+      if (command === "tasks" || command === "running_games") return [];
       asked.push(command);
       // The core refuses with a plain object, which is what the bridge gives the UI.
       // eslint-disable-next-line @typescript-eslint/only-throw-error

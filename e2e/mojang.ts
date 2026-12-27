@@ -58,7 +58,7 @@ export async function mojang(others: RequestListener = (_, response) => void res
     assetIndex: { ...index, id: "5" },
     downloads: { client: { url: `${stand.address}/client.jar`, sha1: sha1(CLIENT), size: CLIENT.length } },
     libraries: [],
-    minecraftArguments: "--username ${auth_player_name}",
+    minecraftArguments: "--username ${auth_player_name} --accessToken ${auth_access_token}",
   });
   put("/versions", {
     latest: { release: "1.1" },
