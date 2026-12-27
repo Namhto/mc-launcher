@@ -32,6 +32,7 @@ pub struct Answer {
     ranges: bool,
     length: bool,
     wait: Duration,
+    signal: Option<Arc<AtomicBool>>,
     cut_after: Option<usize>,
     stall_after: Option<usize>,
 }
@@ -54,6 +55,7 @@ impl Answer {
             ranges: false,
             length: true,
             wait: Duration::ZERO,
+            signal: None,
             cut_after: None,
             stall_after: None,
         }
@@ -89,6 +91,13 @@ impl Answer {
     /// Waits this long before it sends anything.
     pub fn after(mut self, wait: Duration) -> Self {
         self.wait = wait;
+        self
+    }
+
+    /// Sends nothing before the test sets this signal. Use it when something else has to happen first:
+    /// how long that takes depends on the computer.
+    pub fn once(mut self, signal: &Arc<AtomicBool>) -> Self {
+        self.signal = Some(Arc::clone(signal));
         self
     }
 
@@ -287,7 +296,11 @@ fn answer(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     };
 
     let waited = Instant::now();
-    while waited.elapsed() < answer.wait {
+    let signalled = || {
+        let signal = answer.signal.as_ref();
+        signal.is_none_or(|signal| signal.load(Ordering::SeqCst))
+    };
+    while waited.elapsed() < answer.wait || !signalled() {
         if shared.closing.load(Ordering::SeqCst) {
             return Ok(());
         }
@@ -672,18 +685,43 @@ mod tests {
     }
 
     #[test]
-    fn a_waiting_answer_does_not_keep_the_server_from_ending() {
+    fn an_answer_waits_for_its_signal() {
         let server = Server::start();
-        server.serve("/slow", [Answer::file("x").after(Duration::from_secs(60))]);
+        let signal = Arc::new(AtomicBool::new(false));
+        server.serve("/file", [Answer::file("x").once(&signal)]);
         let mut stream = TcpStream::connect(server.address).unwrap();
-        stream.write_all(b"GET /slow HTTP/1.1\r\n\r\n").unwrap();
-        while server.requests().is_empty() {
-            sleep(TICK);
+        stream.write_all(b"GET /file HTTP/1.1\r\n\r\n").unwrap();
+
+        let soon = Some(Duration::from_millis(200));
+        stream.set_read_timeout(soon).unwrap();
+        assert!(stream.read(&mut [0]).is_err());
+
+        signal.store(true, Ordering::SeqCst);
+        stream.set_read_timeout(Some(PATIENCE)).unwrap();
+        let mut got = String::new();
+        stream.read_to_string(&mut got).unwrap();
+        assert!(got.ends_with("\r\n\r\nx"), "{got}");
+    }
+
+    #[test]
+    fn a_waiting_answer_does_not_keep_the_server_from_ending() {
+        let never = Arc::new(AtomicBool::new(false));
+        for slow in [
+            Answer::file("x").after(Duration::from_secs(60)),
+            Answer::file("x").once(&never),
+        ] {
+            let server = Server::start();
+            server.serve("/slow", [slow]);
+            let mut stream = TcpStream::connect(server.address).unwrap();
+            stream.write_all(b"GET /slow HTTP/1.1\r\n\r\n").unwrap();
+            while server.requests().is_empty() {
+                sleep(TICK);
+            }
+
+            let closing = Instant::now();
+            drop(server);
+
+            assert!(closing.elapsed() < Duration::from_secs(5));
         }
-
-        let closing = Instant::now();
-        drop(server);
-
-        assert!(closing.elapsed() < Duration::from_secs(5));
     }
 }

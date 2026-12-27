@@ -21,6 +21,8 @@ pub struct Services {
     /// The servers that the files of a game version may come from: Mojang's, and Fabric's for its
     /// loader. A description that names another one is not used.
     pub hosts: Vec<String>,
+    /// Where the assets are, each under its hash.
+    pub assets: String,
 }
 
 /// Mojang has moved its files more than once, and old descriptions name the earlier servers.
@@ -41,6 +43,7 @@ impl Default for Services {
             patience: Duration::from_secs(5),
             patience_without_a_list: Duration::from_secs(30),
             hosts: HOSTS.map(str::to_owned).to_vec(),
+            assets: "https://resources.download.minecraft.net".into(),
         }
     }
 }

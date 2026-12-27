@@ -3,8 +3,10 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{self, Receiver};
-use std::time::Duration;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 use mc_launcher_test_server::{Answer, Server};
 use serde_json::{Value, json};
@@ -30,6 +32,9 @@ const ASM: &[u8] = b"a library";
 const BRIGADIER: &[u8] = b"another library";
 const LWJGL: &[u8] = b"an archive with native code";
 
+pub(super) const SOUND: &[u8] = b"a sound";
+pub(super) const LANGUAGE: &[u8] = b"a language";
+
 const ASM_PATH: &str = "org/ow2/asm/asm/9.6/asm-9.6.jar";
 const BRIGADIER_PATH: &str = "com/mojang/brigadier/1.1.8/brigadier-1.1.8.jar";
 const LWJGL_PATH: &str = "org/lwjgl/lwjgl/3.2.2/lwjgl-3.2.2-natives.jar";
@@ -39,21 +44,37 @@ fn at(path: &str) -> String {
     format!("/libraries/{path}")
 }
 
-fn sha1_of(content: &[u8]) -> String {
+pub(super) fn sha1_of(content: &[u8]) -> String {
     let digits = Sha1::digest(content);
     digits.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-struct Bench {
-    server: Server,
-    folder: TempDir,
-    core: Core,
+/// The assets of the small version: a sound under two names, and a language.
+pub(super) fn index() -> Value {
+    let object = |content: &[u8]| json!({ "hash": sha1_of(content), "size": content.len() });
+    json!({ "objects": {
+        "sounds/wood click.ogg": object(SOUND),
+        "sounds/step/wood.ogg": object(SOUND),
+        "lang/de_DE.lang": object(LANGUAGE),
+    } })
+}
+
+/// Where the store and the server have an asset, below their folders.
+pub(super) fn object(content: &[u8]) -> String {
+    let hash = sha1_of(content);
+    format!("{}/{hash}", &hash[..2])
+}
+
+pub(super) struct Bench {
+    pub server: Server,
+    pub folder: TempDir,
+    pub core: Core,
     tasks: Mutex<Receiver<Task>>,
     logged: Mutex<Receiver<LogLine>>,
 }
 
 impl Bench {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let server = Server::start();
         let folder = tempfile::tempdir().unwrap();
         let mut outside = Outside::default();
@@ -61,6 +82,7 @@ impl Bench {
         outside.net.tries = 2;
         outside.net.http_to_this_computer = true;
         outside.meta.versions = server.url("/versions");
+        outside.meta.assets = server.url("/assets");
         outside.meta.hosts.push("127.0.0.1".to_owned());
         let (told, tasks) = mpsc::channel();
         let (said, logged) = mpsc::channel();
@@ -82,7 +104,7 @@ impl Bench {
     }
 
     /// A file as a description names it.
-    fn file(&self, at: &str, content: &[u8]) -> Value {
+    pub fn file(&self, at: &str, content: &[u8]) -> Value {
         json!({ "url": self.server.url(at), "sha1": sha1_of(content), "size": content.len() })
     }
 
@@ -93,14 +115,16 @@ impl Bench {
     }
 
     /// A small version of the game: two libraries, one that only another system needs, and native code.
-    fn game(&self, id: &str) -> Value {
+    pub fn game(&self, id: &str) -> Value {
+        let index = index().to_string();
+        let mut asset_index = self.file("/index.json", index.as_bytes());
+        asset_index["id"] = json!("5");
         let other = if cfg!(windows) { "linux" } else { "windows" };
         json!({
             "id": id,
             "type": "release",
             "mainClass": "net.minecraft.client.main.Main",
-            "assetIndex": { "id": "5", "sha1": "ef481936bccc3dc35f79e95357c2e5d8ea968935",
-                "size": 2, "totalSize": 3, "url": "https://piston-meta.mojang.com/5.json" },
+            "assetIndex": asset_index,
             "downloads": { "client": self.file("/client.jar", CLIENT) },
             "libraries": [
                 { "name": "org.ow2.asm:asm:9.6",
@@ -119,7 +143,7 @@ impl Bench {
     }
 
     /// The server lists these versions and has their descriptions.
-    fn mojang_describes(&self, versions: &[Value]) {
+    pub fn mojang_describes(&self, versions: &[Value]) {
         let listed: Vec<Value> = versions
             .iter()
             .map(|version| {
@@ -138,7 +162,13 @@ impl Bench {
         self.server.serve("/versions", [list]);
     }
 
-    fn mojang_has_the_files(&self) {
+    pub fn mojang_has_the_files(&self) {
+        let index = index().to_string();
+        self.server.serve("/index.json", [Answer::file(index)]);
+        for content in [SOUND, LANGUAGE] {
+            let path = format!("/assets/{}", object(content));
+            self.server.serve(&path, [Answer::file(content)]);
+        }
         self.server.serve("/client.jar", [Answer::file(CLIENT)]);
         for (path, content) in [
             (ASM_PATH, ASM),
@@ -174,12 +204,12 @@ impl Bench {
         })
     }
 
-    fn install(&self, id: &str) -> Task {
+    pub fn install(&self, id: &str) -> Task {
         let id = self.core.install_version(id, NAME).unwrap();
         self.ended(id)
     }
 
-    fn in_the_store(&self, path: &str) -> PathBuf {
+    pub fn in_the_store(&self, path: &str) -> PathBuf {
         self.folder.path().join("data/shared").join(path)
     }
 
@@ -191,8 +221,23 @@ impl Bench {
         files
     }
 
+    /// Waits until the store has this many files, not counting descriptions and indexes.
+    /// It looks at their names only: a file that is just coming into its place cannot always be read.
+    fn until_the_store_has(&self, files: usize) {
+        let began = Instant::now();
+        loop {
+            let mut names = names_below(&self.in_the_store(""));
+            names.retain(|name| !name.ends_with(".json"));
+            if names.len() == files {
+                return;
+            }
+            assert!(began.elapsed() < TOO_LONG, "{files} files: {names:?}");
+            sleep(Duration::from_millis(5));
+        }
+    }
+
     /// How often the server was asked for something that is no list and no description.
-    fn files_asked_for(&self) -> Vec<String> {
+    pub fn files_asked_for(&self) -> Vec<String> {
         let requests = self.server.requests().into_iter();
         let mut paths: Vec<String> = requests
             .map(|request| request.path)
@@ -208,8 +253,19 @@ impl Bench {
     }
 }
 
+/// The files in a folder and in the folders below it, by their paths from there.
 pub(super) fn files_below(folder: &Path) -> BTreeMap<String, Vec<u8>> {
-    let mut found = BTreeMap::new();
+    let names = names_below(folder).into_iter();
+    names
+        .map(|name| {
+            let content = fs::read(folder.join(&name)).unwrap();
+            (name, content)
+        })
+        .collect()
+}
+
+fn names_below(folder: &Path) -> Vec<String> {
+    let mut found = Vec::new();
     let mut folders = vec![folder.to_owned()];
     while let Some(next) = folders.pop() {
         for entry in fs::read_dir(next).unwrap() {
@@ -218,7 +274,7 @@ pub(super) fn files_below(folder: &Path) -> BTreeMap<String, Vec<u8>> {
                 folders.push(path);
             } else {
                 let name = path.strip_prefix(folder).unwrap().to_string_lossy();
-                found.insert(name.replace('\\', "/"), fs::read(&path).unwrap());
+                found.push(name.replace('\\', "/"));
             }
         }
     }
@@ -232,10 +288,18 @@ fn whole_store(client: &str) -> BTreeMap<String, Vec<u8>> {
         (library(ASM_PATH), ASM.to_owned()),
         (library(BRIGADIER_PATH), BRIGADIER.to_owned()),
         (library(LWJGL_PATH), LWJGL.to_owned()),
+        (
+            format!("assets/objects/{}", object(SOUND)),
+            SOUND.to_owned(),
+        ),
+        (
+            format!("assets/objects/{}", object(LANGUAGE)),
+            LANGUAGE.to_owned(),
+        ),
     ])
 }
 
-fn failure(task: &Task) -> &Error {
+pub(super) fn failure(task: &Task) -> &Error {
     match &task.state {
         TaskState::Failed(error) => error,
         other => panic!("it should have failed: {other:?}"),
@@ -251,7 +315,8 @@ fn a_version_is_fetched_into_the_store_as_a_task() {
     assert_eq!(ended.state, TaskState::Finished);
     assert_eq!(ended.title, "Snapshot testing: getting the game");
     assert_eq!(ended.stage, "Downloaded and checked");
-    let bytes = (CLIENT.len() + ASM.len() + BRIGADIER.len() + LWJGL.len()) as u64;
+    let libraries = ASM.len() + BRIGADIER.len() + LWJGL.len();
+    let bytes = (CLIENT.len() + libraries + SOUND.len() + LANGUAGE.len()) as u64;
     assert_eq!(
         (ended.done_bytes, ended.total_bytes),
         (Some(bytes), Some(bytes))
@@ -351,7 +416,8 @@ fn two_installs_at_the_same_time_fetch_each_file_once() {
     let mut ids: Vec<u32> = ended.iter().map(|task| task.id).collect();
     ids.sort();
     assert_eq!(ids, [first, second]);
-    assert_eq!(bench.files_asked_for().len(), 4);
+    // The game, three libraries, the index and two assets.
+    assert_eq!(bench.files_asked_for().len(), 7);
 }
 
 #[test]
@@ -381,12 +447,16 @@ fn the_profile_of_a_mod_loader_uses_the_game_of_the_version_it_builds_on() {
 #[test]
 fn after_a_failure_what_arrived_is_kept_and_a_retry_fetches_the_rest() {
     let bench = Bench::with_a_version();
-    let gone = Answer::status(404).after(Duration::from_millis(200));
+    let others_arrived = Arc::new(AtomicBool::new(false));
+    let gone = Answer::status(404).once(&others_arrived);
     bench
         .server
         .serve("/client.jar", [gone, Answer::file(CLIENT)]);
 
-    let failed = bench.install("1.18.2");
+    let id = bench.core.install_version("1.18.2", NAME).unwrap();
+    bench.until_the_store_has(5);
+    others_arrived.store(true, Ordering::SeqCst);
+    let failed = bench.ended(id);
 
     let error = failure(&failed);
     assert_eq!(error.code, ErrorCode::Unavailable);
@@ -395,7 +465,7 @@ fn after_a_failure_what_arrived_is_kept_and_a_retry_fetches_the_rest() {
         "A file that MC Launcher needs is not available from the download server. \
          The other files that arrived are kept for the next try."
     );
-    assert_eq!(bench.store().len(), 3);
+    assert_eq!(bench.store().len(), 5);
 
     bench.core.tasks().retry(failed.id).unwrap();
     let again = bench.ended(failed.id);
@@ -428,16 +498,19 @@ fn cancel_ends_the_install_and_leaves_no_unfinished_file() {
     let bench = Bench::with_a_version();
     let stalls = Answer::file(CLIENT).stall_after(5);
     bench.server.serve("/client.jar", [stalls]);
-    let rest = (5 + ASM.len() + BRIGADIER.len() + LWJGL.len()) as u64;
+    let libraries = ASM.len() + BRIGADIER.len() + LWJGL.len();
+    let rest = (5 + libraries + SOUND.len() + LANGUAGE.len()) as u64;
 
     let id = bench.core.install_version("1.18.2", NAME).unwrap();
     bench.until("all but a part of the game is there", |task| {
         task.done_bytes == Some(rest)
     });
+    // Its bytes are counted a moment before a file is in its place.
+    bench.until_the_store_has(5);
     bench.core.tasks().cancel(id);
 
     assert_eq!(bench.ended(id).state, TaskState::Cancelled);
-    assert_eq!(bench.store().len(), 3);
+    assert_eq!(bench.store().len(), 5);
     let unfinished = bench.folder.path().join("data/cache/downloads");
     assert_eq!(files_below(&unfinished), BTreeMap::new());
 }
@@ -490,7 +563,8 @@ fn planned(description: &Value) -> std::result::Result<Vec<Download>, String> {
     description["assetIndex"]["url"] = json!("https://libraries.minecraft.net/5.json");
     let (description, _) = description::read(description.to_string().as_bytes(), &hosts).unwrap();
     let resolved = description.resolve(&Computer::this(), &[]).unwrap();
-    files_of(&resolved, Path::new("data")).map_err(|error| {
+    let files = files_of(&resolved, Path::new("data"));
+    files.map(|files| files.all).map_err(|error| {
         assert_eq!(error.code, ErrorCode::WrongContent);
         error.detail
     })
@@ -556,6 +630,35 @@ fn checking_the_files_ends_when_the_task_is_stopped() {
     let stopped = missing(files, &stop).unwrap_err();
 
     assert_eq!(stopped.code, ErrorCode::Cancelled);
+}
+
+#[test]
+fn among_many_files_each_that_is_wrong_is_found_once() {
+    let folder = tempfile::tempdir().unwrap();
+    let files: Vec<Download> = (0..500)
+        .map(|at| Download {
+            url: "https://libraries.minecraft.net/file".to_owned(),
+            target: folder.path().join(at.to_string()),
+            expected: Expected::sha1(ASM.len() as u64, &sha1_of(ASM)).unwrap(),
+        })
+        .collect();
+    for (at, file) in files.iter().enumerate() {
+        match at % 7 {
+            3 => {}
+            5 => fs::write(&file.target, b"A library").unwrap(),
+            _ => fs::write(&file.target, ASM).unwrap(),
+        }
+    }
+
+    let missing = missing(files.clone(), &CancellationToken::new()).unwrap();
+
+    let mut found: Vec<PathBuf> = missing.into_iter().map(|file| file.target).collect();
+    found.sort();
+    let wrong = files.into_iter().enumerate();
+    let wrong = wrong.filter(|(at, _)| matches!(at % 7, 3 | 5));
+    let mut wrong: Vec<PathBuf> = wrong.map(|(_, file)| file.target).collect();
+    wrong.sort();
+    assert_eq!(found, wrong);
 }
 
 #[test]

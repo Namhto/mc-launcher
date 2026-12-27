@@ -6,32 +6,40 @@
 
 mod common;
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::{Asked, Mojang, computers};
 use mc_launcher_core::error::ErrorCode;
 use mc_launcher_core::meta::{Computer, Kind, Remote, Resolved};
 use mc_launcher_core::net::Expected;
 use mc_launcher_core::task::{Task, TaskState};
+use serde_json::Value;
 
-/// G1-2, as far as it goes: the game and its libraries. The assets come with E4-4, the Java with E4-5 and
-/// the instance with E5-2.
+/// G1-2, as far as it goes: the game, its libraries and its assets. The Java comes with E4-5 and the
+/// instance with E5-2.
 #[test]
 #[ignore = "asks Mojang: bash tools/check.sh --live"]
 fn g1_2_any_release_installs() {
     let mojang = Mojang::new();
-    for (id, has_natives) in [
-        ("26.4.1", false),
-        ("1.21.11", false),
-        ("1.20.1", false),
-        ("1.16.5", true),
-        ("1.8.9", true),
-        // The one with the largest native code.
-        ("1.7.10", true),
+    if let Err(error) = stop_a_large_install(&mojang, "26.4.1") {
+        return println!("NOT RUN: G1-2: {error}");
+    }
+    for (id, has_natives, assets) in [
+        ("26.4.1", false, "shared/assets"),
+        ("1.21.11", false, "shared/assets"),
+        ("1.20.1", false, "shared/assets"),
+        ("1.16.5", true, "shared/assets"),
+        ("1.8.9", true, "shared/assets"),
+        ("1.7.10", true, "shared/assets"),
+        // The two old ways to find the assets.
+        ("1.7.2", true, "shared/assets/virtual/legacy"),
+        ("1.5.2", true, "game/resources"),
     ] {
+        let began = Instant::now();
         let first = install(&mojang, id);
         if let TaskState::Failed(error) = &first.state
             && matches!(error.code, ErrorCode::Network | ErrorCode::Unavailable)
@@ -39,19 +47,30 @@ fn g1_2_any_release_installs() {
             return println!("NOT RUN: G1-2: {error}");
         }
         assert_eq!(first.state, TaskState::Finished, "{id}");
-        assert_ne!(first.total_bytes, None, "{id}");
 
         let resolved = match mojang.describe(id) {
             Asked::Answered(described) => described.description.resolve(&Computer::this(), &[]),
             Asked::NotReached(error) => return println!("NOT RUN: G1-2: {error}"),
         };
         let resolved = resolved.unwrap_or_else(|error| panic!("{id}: {error}"));
-        let files = every_file_is_right(&resolved, mojang.core.data().root());
+        let data = mojang.core.data().root();
+        let files = every_file_is_right(&resolved, data);
+        let objects = every_asset_is_right(&resolved, data);
 
         // Nothing is fetched the second time.
         let second = install(&mojang, id);
         assert_eq!(second.state, TaskState::Finished, "{id}");
         assert_eq!(second.total_bytes, None, "{id}");
+
+        let game = data.join("game");
+        let laid_out = mojang.core.lay_out_assets(&resolved, &game);
+        let laid_out = mojang.runtime.block_on(laid_out);
+        let laid_out = laid_out.unwrap_or_else(|error| panic!("{id}: {error}"));
+        assert_eq!(laid_out, data.join(assets), "{id}");
+        if assets != "shared/assets" {
+            // As the index of each names it.
+            assert!(laid_out.join("icons/icon_16x16.png").is_file(), "{id}");
+        }
 
         let natives = mojang.core.unpack_natives(&resolved);
         let natives = mojang.runtime.block_on(natives);
@@ -70,21 +89,91 @@ fn g1_2_any_release_installs() {
             }
         }
         println!(
-            "G1-2: {id}: {files} files of {} MB, {} files of native code",
+            "G1-2: {id}: {files} files and {objects} assets, {} MB fetched, {} files of native code, {} s",
             first.total_bytes.unwrap_or(0) / 1_000_000,
-            unpacked.len()
+            unpacked.len(),
+            began.elapsed().as_secs()
         );
     }
 }
 
+/// Cancels an install of hundreds of megabytes when a part of it is there. The install after it goes on
+/// from what arrived.
+fn stop_a_large_install(mojang: &Mojang, id: &str) -> Result<(), String> {
+    let number = begin(mojang, id);
+    let mut percents = BTreeSet::new();
+    let whole = loop {
+        let task = task(mojang, number);
+        if let TaskState::Failed(error) = &task.state {
+            return Err(error.to_string());
+        }
+        assert_eq!(
+            task.state,
+            TaskState::Running,
+            "it is stopped long before its end"
+        );
+        percents.extend(task.percent);
+        if task.done_bytes > Some(200_000_000) {
+            break task.total_bytes.expect("the size of all files");
+        }
+        sleep(Duration::from_millis(50));
+    };
+    assert!(whole > 485_000_000, "{whole}");
+    assert!(percents.len() > 5, "it shows how far it is: {percents:?}");
+
+    mojang.core.tasks().cancel(number);
+    let stopped = Instant::now();
+    assert_eq!(ended(mojang, number).state, TaskState::Cancelled);
+    assert!(stopped.elapsed() < Duration::from_secs(10));
+    let unfinished = mojang.core.data().root().join("cache/downloads");
+    let unfinished = fs::read_dir(unfinished).expect("the folder of the unfinished files");
+    assert_eq!(unfinished.count(), 0);
+
+    // What is left to fetch is known as soon as the files that are there were checked.
+    let number = begin(mojang, id);
+    let left = loop {
+        let task = task(mojang, number);
+        if let TaskState::Failed(error) = &task.state {
+            return Err(error.to_string());
+        }
+        if let Some(left) = task.total_bytes {
+            break left;
+        }
+        sleep(Duration::from_millis(50));
+    };
+    // The files that were on their way are gone, eight at most, and the game alone has 40 MB.
+    assert!(
+        left + 100_000_000 < whole,
+        "{left} of {whole} bytes are left"
+    );
+    if let TaskState::Failed(error) = ended(mojang, number).state {
+        return Err(error.to_string());
+    }
+    println!(
+        "G1-2: {id}: stopped at 200 MB, then {} of {} MB were left",
+        left / 1_000_000,
+        whole / 1_000_000
+    );
+    Ok(())
+}
+
 fn install(mojang: &Mojang, id: &str) -> Task {
-    let number = mojang
-        .core
-        .install_version(id, id)
-        .expect("the task starts");
+    ended(mojang, begin(mojang, id))
+}
+
+fn begin(mojang: &Mojang, id: &str) -> u32 {
+    let started = mojang.core.install_version(id, id);
+    started.expect("the task starts")
+}
+
+fn task(mojang: &Mojang, number: u32) -> Task {
+    let mut tasks = mojang.core.tasks().list().into_iter();
+    tasks.find(|task| task.id == number).expect("the task")
+}
+
+fn ended(mojang: &Mojang, number: u32) -> Task {
     loop {
-        let mut tasks = mojang.core.tasks().list().into_iter();
-        let task = tasks.find(|task| task.id == number).expect("the task");
+        let task = task(mojang, number);
         if task.ended.is_some() {
             return task;
         }
@@ -97,9 +186,11 @@ fn install(mojang: &Mojang, id: &str) -> Task {
 fn every_file_is_right(resolved: &Resolved, data: &Path) -> usize {
     let is_right = |path: String, file: &Remote| {
         let sha1 = file.sha1.as_deref().expect("Mojang gives a hash");
-        let expected = Expected::sha1(file.size.expect("Mojang gives a size"), sha1);
-        let fits = expected.expect("a hash").fits(&data.join(&path));
-        assert!(fits.expect("the file can be read"), "{path}");
+        is_right(
+            &data.join(path),
+            file.size.expect("Mojang gives a size"),
+            sha1,
+        );
     };
     let id = &resolved.id;
     is_right(
@@ -116,6 +207,33 @@ fn every_file_is_right(resolved: &Resolved, data: &Path) -> usize {
         files += 1;
     }
     files
+}
+
+fn is_right(file: &Path, size: u64, sha1: &str) {
+    let expected = Expected::sha1(size, sha1).expect("a hash");
+    let fits = expected.fits(file).expect("the file can be read");
+    assert!(fits, "{}", file.display());
+}
+
+/// The same for the assets that the index names, and says how many names it has.
+fn every_asset_is_right(resolved: &Resolved, data: &Path) -> usize {
+    let index = &resolved.asset_index;
+    let file = data.join(format!("shared/assets/indexes/{}.json", index.id));
+    let index = fs::read(file).expect("the index");
+    let index: Value = serde_json::from_slice(&index).expect("the index is JSON");
+    let objects = index["objects"]
+        .as_object()
+        .expect("the list of the assets");
+    for object in objects.values() {
+        let hash = object["hash"].as_str().expect("a hash");
+        let place = format!("shared/assets/objects/{}/{hash}", &hash[..2]);
+        is_right(
+            &data.join(place),
+            object["size"].as_u64().expect("a size"),
+            hash,
+        );
+    }
+    objects.len()
 }
 
 /// G1-8. Mojang changed the format of the descriptions in 26.1 and may do so again. A snapshot shows
