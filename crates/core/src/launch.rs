@@ -3,6 +3,7 @@
 
 mod checks;
 mod crash_file;
+mod game_log;
 mod games;
 mod launcher;
 mod running;
@@ -22,6 +23,8 @@ use crate::settings::{GameWindow, WhenGameStarts};
 pub(crate) use checks::Launches;
 pub use checks::{Launch, LaunchPart, LaunchStep, LaunchStepState};
 pub(crate) use crash_file::{FILE as JAVA_CRASH, RAW as RAW_JAVA_CRASH};
+pub(crate) use game_log::folder_of_the_logs;
+pub use game_log::{GameLog, GameLogLine};
 pub(crate) use games::Games;
 pub use games::RunningGame;
 pub(crate) use launcher::Launcher;
@@ -31,7 +34,7 @@ pub(crate) use running::FILE as RUNNING;
 const BRAND: &str = "mc-launcher";
 
 /// What stands in the place of the token wherever somebody reads the command.
-const HIDDEN: &str = "[secret]";
+const HIDDEN: &str = "[removed]";
 
 /// A game gets this in the place of a token when the session could not be renewed. Single-player works
 /// with it, and a server refuses it.
@@ -446,8 +449,8 @@ mod command_tests {
         assert!(!format!("{one:?}").contains(TOKEN));
         let shown = shown(&one);
         let at = shown.iter().position(|text| *text == "--accessToken");
-        assert_eq!(shown[at.unwrap() + 1], "[secret]");
-        let session = "token:[secret]:069a79f444e94726a5befca90e38aaf5";
+        assert_eq!(shown[at.unwrap() + 1], "[removed]");
+        let session = "token:[removed]:069a79f444e94726a5befca90e38aaf5";
         assert_eq!(*shown.last().unwrap(), session);
 
         // Without a session there is nothing to hide, and the log can say so.

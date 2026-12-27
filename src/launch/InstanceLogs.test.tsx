@@ -25,7 +25,14 @@ beforeEach(() => {
   kept = launch;
   running = [];
   play = vi.fn(async () => {});
-  mockIPC((command) => (command === "launch_of" ? kept : command === "running_games" ? running : null), { shouldMockEvents: true });
+  mockIPC(
+    (command) => {
+      if (command === "launch_of") return kept;
+      if (command === "running_games") return running;
+      return command === "game_log" ? { lines: [], first: 0, next: 0 } : null;
+    },
+    { shouldMockEvents: true },
+  );
 });
 
 const wait = () => act(() => new Promise((done) => setTimeout(done, 5)));
@@ -35,6 +42,7 @@ async function open() {
   return (signIn: SignIn) => rerender(<InstanceLogs id="survival" signIn={signIn} play={play} />);
 }
 const tell = (told: Launch) => act(() => emit("core-event", { type: "launch", data: told }));
+const launchSteps = () => within(screen.getByRole("region", { name: "Launch steps" }));
 const lines = () => screen.getAllByRole("listitem").map((line) => line.textContent);
 const withStep = (at: number, changed: Partial<LaunchStep>, command: string | null = null): Launch => ({
   ...launch,
@@ -55,16 +63,16 @@ test("the steps say how each stands, and follow the launch", async () => {
   expect(screen.getAllByRole("listitem").findIndex((line) => line.getAttribute("aria-current") === "step")).toBe(2);
   expect(screen.queryByRole("heading", { name: "Launch command" })).toBeNull();
 
-  await tell(withStep(2, { text: "Game files checked", state: { type: "done" } }, "javaw -cp ... Main [secret]"));
+  await tell(withStep(2, { text: "Game files checked", state: { type: "done" } }, "javaw -cp ... Main [removed]"));
   expect(lines()[2]).toBe("Game files checked (done)");
-  within(screen.getByRole("region", { name: "Launch command" })).getByText("javaw -cp ... Main [secret]");
+  within(screen.getByRole("region", { name: "Launch command" })).getByText("javaw -cp ... Main [removed]");
 
   // Another instance is none of this one's business.
   await tell({ ...launch, instance: "pvp", steps: [] });
   expect(lines()).toHaveLength(4);
   await tell(withStep(2, { state: { type: "stopped" } }));
   expect(lines()[2]).toBe("Checking the game files (stopped by you)");
-  expect(screen.queryByRole("button")).toBeNull();
+  expect(launchSteps().queryByRole("button")).toBeNull();
 });
 
 test("a check that failed says why, and offers what helps", async () => {
@@ -72,20 +80,20 @@ test("a check that failed says why, and offers what helps", async () => {
 
   await tell(withStep(2, { state: { type: "failed", error: { code: "network", message: "No answer from Mojang." } } }));
   expect(lines()[2]).toMatch(/^Checking the game files \(did not work\)No answer from Mojang\./);
-  expect(screen.getByRole("alert").textContent).toBe("No answer from Mojang.");
+  expect(launchSteps().getByRole("alert").textContent).toBe("No answer from Mojang.");
   expect(screen.queryByRole("link")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  fireEvent.click(launchSteps().getByRole("button", { name: "Try again" }));
   expect(play).toHaveBeenCalledOnce();
   expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Launch steps" }));
 
   await tell(withStep(1, { state: { type: "failed", error: { code: "signInOver", message: "Sign in again." } } }));
   nowIs({ type: "signedOut" });
   expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("#/sign-in");
-  expect(screen.queryByRole("button")).toBeNull();
+  expect(launchSteps().queryByRole("button")).toBeNull();
   // Back from the sign-in.
   nowIs(signedIn);
   expect(screen.queryByRole("link")).toBeNull();
-  screen.getByRole("button", { name: "Try again" });
+  launchSteps().getByRole("button", { name: "Try again" });
 });
 
 test("without a launch the screen says when there is one", async () => {
@@ -108,7 +116,10 @@ test("of a game that an earlier launcher started there are no steps", async () =
 test("what the core told meanwhile is newer than its answer", async () => {
   let answer = () => {};
   mockIPC(
-    (command) => (command === "launch_of" ? new Promise((done) => (answer = () => done(null))) : []),
+    (command) => {
+      if (command === "launch_of") return new Promise((done) => (answer = () => done(null)));
+      return command === "running_games" ? [] : { lines: [], first: 0, next: 0 };
+    },
     { shouldMockEvents: true },
   );
   await open();

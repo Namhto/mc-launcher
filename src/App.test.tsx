@@ -32,6 +32,7 @@ async function openWindow(tasks: Task[] = []) {
       if (command === "game_versions") return { latest: "26.4.1", versions: [], updated: 0, problem: null };
       if (command === "sign_in_state") return { type: "signedOut", problem: null, failed: null };
       if (command === "running_games") return [];
+      if (command === "game_log") return { lines: [], first: 0, next: 0 };
       return command === "tasks" ? tasks : null;
     },
     { shouldMockEvents: true },

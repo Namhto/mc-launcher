@@ -46,7 +46,9 @@ use install::Installer;
 use instance::{
     Instance, InstanceChange, InstanceCopy, Instances, NewInstance, Recycler, UnusableInstance,
 };
-use launch::{Games, Launch, Launcher, Launches, RunningGame, WindowForAGame};
+use launch::{
+    GameLog, Games, Launch, Launcher, Launches, RunningGame, WindowForAGame, folder_of_the_logs,
+};
 use log::LogFile;
 use meta::{Computer, Described, GameVersions, JavaRuntime, Resolved, versions};
 use net::Net;
@@ -138,7 +140,11 @@ impl Outlet {
                 Event::Log(line)
             }
             // The texts of a launch are filtered when it is kept.
-            Event::CloseAsked | Event::Launch(_) | Event::Games(_) | Event::GameStarted(_) => event,
+            Event::CloseAsked
+            | Event::Launch(_)
+            | Event::Games(_)
+            | Event::GameStarted(_)
+            | Event::GameLog(_) => event,
             Event::Task(task) => Event::Task(Task {
                 title: self.clean_text(&task.title),
                 stage: self.clean_text(&task.stage),
@@ -190,6 +196,9 @@ impl Outlet {
     }
 }
 
+/// Shows a folder of the data folder to the player.
+pub type FolderShower = Box<dyn Fn(&Path) -> std::io::Result<()> + Send + Sync>;
+
 /// What the core reaches outside of itself. The app has the real services, the browser of the player, and
 /// the credential store and the recycle bin of the system; a test has its own.
 pub struct Outside {
@@ -200,6 +209,8 @@ pub struct Outside {
     /// Where the sign-in is kept when the launcher ends.
     pub credentials: Arc<dyn CredentialStore>,
     pub recycle: Recycler,
+    /// Shows a folder to the player, in the Explorer of Windows.
+    pub show_folder: FolderShower,
 }
 
 impl Default for Outside {
@@ -212,6 +223,7 @@ impl Default for Outside {
             browser: Box::new(|_| Err(std::io::Error::other("this core has no browser"))),
             credentials: Arc::new(InMemory::default()),
             recycle: Box::new(|_| Err(std::io::Error::other("this core has no recycle bin"))),
+            show_folder: Box::new(|_| Err(std::io::Error::other("this core shows no folders"))),
         }
     }
 }
@@ -227,6 +239,7 @@ pub struct Core {
     unusable: Mutex<HashSet<String>>,
     recycle: Recycler,
     busy: Busy,
+    show_folder: FolderShower,
     settings: Arc<SettingsFile>,
     net_settings: net::Settings,
     net: OnceLock<Result<Net>>,
@@ -268,6 +281,7 @@ impl Core {
             browser,
             credentials,
             recycle,
+            show_folder,
         } = outside;
         instance::tidy_up(data.root());
         let browser = Browser::new(browser, net_settings.http_to_this_computer);
@@ -305,6 +319,7 @@ impl Core {
             unusable: Mutex::default(),
             recycle,
             busy,
+            show_folder,
             reports: Mutex::new(Throttle::new(REPORTS_PER_MINUTE, Duration::from_secs(60))),
             net_settings,
             net: OnceLock::new(),
@@ -429,6 +444,7 @@ impl Core {
         }
         instance::delete(&folder, &self.recycle)?;
         self.launches.forget(id);
+        self.games.logs.forget(id);
         self.log(
             LogLevel::Info,
             format!("the instance {id:?} is in the recycle bin"),
@@ -473,6 +489,22 @@ impl Core {
     /// The games that run now.
     pub fn running_games(&self) -> Vec<RunningGame> {
         self.games.list()
+    }
+
+    /// What the game of an instance has written, from the line with the number `after` on. It is cleaned of
+    /// the token. Without a game that this launcher has started it is the file of the last one.
+    pub fn game_log(&self, id: &str, after: u32) -> Result<GameLog> {
+        let folder = instance::folder_of(self.data.root(), id)?;
+        Ok(self.games.logs.read(id, &folder, after))
+    }
+
+    /// Shows the player the folder where the game of an instance keeps its logs.
+    pub fn show_log_folder(&self, id: &str) -> Result<()> {
+        let game = instance::game_of(self.data.root(), id)?;
+        (self.show_folder)(&folder_of_the_logs(&game)).map_err(|error| {
+            let detail = format!("the folder of the logs of {id:?}: {error}");
+            Error::new(ErrorCode::Unavailable, say("log.folder-not-shown"), detail)
+        })
     }
 
     /// Looks for games that an earlier launcher started and that still run. The app calls it once, as it
@@ -1290,6 +1322,20 @@ mod tests {
             "This instance is being copied. Delete it when the copy is ready, or cancel the copy first."
         );
         assert!(survival.exists());
+        drop(held);
+
+        // Nor does a copy begin while it is deleted.
+        let held = core.busy.begin("survival", InstanceWork::Delete);
+        let wanted = InstanceCopy {
+            name: "Copy".to_owned(),
+            worlds: true,
+        };
+        core.duplicate_instance("survival", wanted).unwrap();
+        wait_until("the copy goes on", || !core.tasks().are_going());
+        let copy = core.tasks().list().pop().unwrap();
+        assert!(
+            matches!(copy.state, TaskState::Failed(error) if error.code == ErrorCode::InstanceBusy)
+        );
         drop(held);
         core.delete_instance("survival", "").unwrap();
         assert!(!survival.exists());

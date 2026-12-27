@@ -2,7 +2,7 @@
 //! Windows only so far; macOS and Linux come with story E25-3.
 
 #[cfg(windows)]
-pub use self::windows::{bring_to_front, open_in_browser, show_error};
+pub use self::windows::{bring_to_front, open_in_browser, show_error, show_folder};
 
 #[cfg(not(windows))]
 pub fn bring_to_front(_process: u32) -> bool {
@@ -11,6 +11,11 @@ pub fn bring_to_front(_process: u32) -> bool {
 
 #[cfg(not(windows))]
 pub fn open_in_browser(_address: &str) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
+#[cfg(not(windows))]
+pub fn show_folder(_folder: &std::path::Path) -> std::io::Result<()> {
     Err(std::io::ErrorKind::Unsupported.into())
 }
 
@@ -28,8 +33,8 @@ pub fn put_into_the_recycle_bin(path: &std::path::Path) -> std::io::Result<()> {
 mod windows {
     use std::ffi::OsString;
     use std::io;
-    use std::os::windows::ffi::OsStringExt;
-    use std::path::PathBuf;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use std::path::{Path, PathBuf};
     use std::ptr::{null, null_mut};
 
     use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
@@ -143,8 +148,23 @@ mod windows {
         {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let text = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
-        let (open, address) = (text("open"), text(address));
+        shell("open", address.encode_utf16().collect())
+    }
+
+    /// Opens a folder in the Explorer. Windows would start a program or open a document for whatever else
+    /// it is given, so only a folder gets there.
+    pub fn show_folder(folder: &Path) -> io::Result<()> {
+        if !folder.is_dir() {
+            return Err(io::ErrorKind::NotADirectory.into());
+        }
+        shell("explore", folder.as_os_str().encode_wide().collect())
+    }
+
+    /// Has Windows do something with an address or a path.
+    fn shell(what: &str, mut with: Vec<u16>) -> io::Result<()> {
+        let mut what: Vec<u16> = what.encode_utf16().collect();
+        what.push(0);
+        with.push(0);
         // SAFETY: both texts end with a zero and live until the call returns, and the thread lets go of
         // COM as often as it took it.
         let answer = unsafe {
@@ -154,8 +174,8 @@ mod windows {
             );
             let answer = ShellExecuteW(
                 null_mut(),
-                open.as_ptr(),
-                address.as_ptr(),
+                what.as_ptr(),
+                with.as_ptr(),
                 null(),
                 null(),
                 SW_SHOWNORMAL,
@@ -226,6 +246,16 @@ mod windows {
                     io::ErrorKind::InvalidInput,
                     "{other:?}"
                 );
+            }
+        }
+
+        /// A folder is not tried here, because it would open a window in front of whoever runs this.
+        #[test]
+        fn only_a_folder_reaches_the_explorer() {
+            let program = std::env::current_exe().unwrap();
+            for other in [program.as_path(), Path::new("nowhere"), Path::new("")] {
+                let error = show_folder(other).unwrap_err();
+                assert_eq!(error.kind(), io::ErrorKind::NotADirectory, "{other:?}");
             }
         }
 

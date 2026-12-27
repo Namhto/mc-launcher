@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::pin::pin;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -11,9 +12,11 @@ use serde::Serialize;
 use specta::Type;
 use tokio::process::{Child, Command as Program};
 use tokio::runtime::Runtime;
-use tokio::time::sleep;
+use tokio::task::spawn_blocking;
+use tokio::time::{sleep, timeout};
 
 use super::checks::{LaunchPart, LaunchStepState, Launches};
+use super::game_log::GameLogs;
 use super::running::{FILE, Running};
 use super::{Command, crash_file, launcher};
 use crate::Outlet;
@@ -21,10 +24,14 @@ use crate::busy::{Busy, Held, InstanceWork};
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
 use crate::instance::Instance;
+use crate::secret::Secret;
 use crate::text::{fill, say};
 
 /// How often a game that another launcher started is looked at. This launcher does not hear when it ends.
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
+
+/// How long the log of a game is read after its end.
+const LAST_WORDS: Duration = Duration::from_secs(2);
 
 /// The game of an instance, while it runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -44,19 +51,21 @@ struct Entry {
     running: Running,
     /// The folder of the instance.
     folder: PathBuf,
-    held: Held,
+    held: Option<Held>,
 }
 
 pub(crate) struct Games {
     out: Arc<Outlet>,
     launches: Arc<Launches>,
     busy: Busy,
+    pub logs: Arc<GameLogs>,
     all: Mutex<BTreeMap<String, Entry>>,
 }
 
 impl Games {
     pub fn new(out: Arc<Outlet>, launches: Arc<Launches>, busy: Busy) -> Self {
         Self {
+            logs: Arc::new(GameLogs::new(Arc::clone(&out))),
             out,
             launches,
             busy,
@@ -81,19 +90,22 @@ impl Games {
         instance: &Instance,
         folder: PathBuf,
         held: Held,
+        token: Option<Secret>,
     ) -> Result<()> {
         let mut program = Program::new(&command.program);
         program
             .args(command.arguments.iter().map(|one| one.expose()))
             .current_dir(&command.folder)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         #[cfg(windows)]
         program.creation_flags(launcher::NO_WINDOW);
         let child = program.spawn().map_err(|error| {
             launcher::does_not_start(&command.program, &format!("the game: {error}"))
         })?;
+        self.logs.begin(&instance.id, token);
+        let mut held = Some(held);
         // It can have ended already.
         let running = child.id().and_then(Running::look);
         if let Some(running) = running {
@@ -102,10 +114,14 @@ impl Games {
             if let Err(error) = running.keep(&folder) {
                 self.out.log(LogLevel::Error, format!("launch: {error}"));
             }
-            self.enter(instance, running, folder.clone(), held);
+            self.enter(instance, running, folder.clone(), held.take());
         }
         let (games, id) = (Arc::clone(self), instance.id.clone());
-        tokio::spawn(async move { games.follow(&id, &folder, running, child).await });
+        tokio::spawn(async move {
+            games.follow(&id, &folder, running, child).await;
+            // Only of a game that was not entered.
+            drop(held);
+        });
         Ok(())
     }
 
@@ -119,11 +135,12 @@ impl Games {
             let Ok(held) = self.hold(&instance.id) else {
                 continue;
             };
-            self.enter(instance, running, folder.clone(), held);
+            self.enter(instance, running, folder.clone(), Some(held));
             let (games, id, folder) = (Arc::clone(self), instance.id.clone(), folder.clone());
             runtime.spawn(async move {
                 while Running::look(running.process) == Some(running) {
                     sleep(LOOK_AGAIN).await;
+                    games.look_into_the_file(&id, &folder).await;
                 }
                 crash_file::see_to(&folder, Some(running.process), &games.out);
                 // Nobody told this launcher how it ended.
@@ -169,7 +186,7 @@ impl Games {
         self.all.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn enter(&self, instance: &Instance, running: Running, folder: PathBuf, held: Held) {
+    fn enter(&self, instance: &Instance, running: Running, folder: PathBuf, held: Option<Held>) {
         let game = RunningGame {
             instance: instance.id.clone(),
             name: self.out.clean(&instance.name),
@@ -192,6 +209,14 @@ impl Games {
         self.out.send(Event::Games(games_of(all)));
     }
 
+    /// The log of a game that writes into the pipes of another launcher is in its file.
+    async fn look_into_the_file(&self, instance: &str, folder: &Path) {
+        let (logs, folder) = (Arc::clone(&self.logs), folder.to_owned());
+        let instance = instance.to_owned();
+        // It fails only when the runtime ends.
+        let _ = spawn_blocking(move || logs.look_into_the_file(&instance, &folder)).await;
+    }
+
     async fn follow(
         &self,
         instance: &str,
@@ -200,7 +225,22 @@ impl Games {
         mut child: Child,
     ) {
         let process = child.id();
-        let code = match child.wait().await {
+        let said = child.stdout.take().expect("it is piped");
+        let complained = child.stderr.take().expect("it is piped");
+        let mut read = pin!(self.logs.follow(instance, said, complained));
+        let ended = {
+            let mut ended = pin!(child.wait());
+            tokio::select! {
+                ended = &mut ended => {
+                    // The rest of it. A process that the game has started can hold the pipes for longer.
+                    let _ = timeout(LAST_WORDS, &mut read).await;
+                    ended
+                }
+                () = &mut read => ended.await,
+            }
+        };
+        self.logs.tell_of(instance);
+        let code = match ended {
             Ok(status) => status.code(),
             Err(error) => {
                 let line = format!("the game of {instance:?} cannot be followed: {error}");

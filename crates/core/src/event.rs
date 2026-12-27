@@ -23,6 +23,8 @@ pub enum Event {
     GameStarted(String),
     /// A game started, ended or is being stopped. These are all that run now.
     Games(Vec<RunningGame>),
+    /// The game of the instance with this ID has written more into its log.
+    GameLog(String),
     /// A line was added to the launcher log.
     Log(LogLine),
     /// The player wants to close the launcher while tasks run, so the UI asks what they want.

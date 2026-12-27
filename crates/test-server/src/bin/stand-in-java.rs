@@ -2,8 +2,10 @@
 //! and takes every other command line for that of a game. What the game does is in the file
 //! `stand-in-java.txt` of the folder it runs in, one thing on each line:
 //!
-//! - `say <text>` writes a line, and `args` writes the command line.
+//! - `say <text>` writes a line, `complain <text>` writes it where errors go, and `args` writes the command
+//!   line.
 //! - `keep <file>` writes the command line into a file, where a test sees the token that everything else hides.
+//! - `log <level> <text>` writes an entry of a log, as the game does, and `many <count>` that many of them.
 //! - `child` starts another process that waits, and writes its number into `child.txt`.
 //! - `wait` waits until there is a file `go-on.txt`, two minutes at most.
 //! - `crash` ends it as a crash of Java itself does, with the command line in the file of `-XX:ErrorFile`.
@@ -12,10 +14,11 @@
 //! Without the file it ends at once. In a folder whose name ends in `-lost` it starts and gives up, as a real
 //! Java does that cannot read the name of its folder.
 
+use std::io::{Write, stdout};
 use std::path::Path;
 use std::process::{Command, exit};
 use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{env, fs};
 
 fn main() {
@@ -36,11 +39,21 @@ fn play() {
     let todo = fs::read_to_string("stand-in-java.txt").unwrap_or_default();
     for line in todo.lines() {
         match line.split_once(' ').unwrap_or((line, "")) {
-            ("say", text) => println!("{text}"),
-            ("args", _) => println!("{}", env::args().collect::<Vec<_>>().join(" ")),
+            ("say", text) => say(text),
+            ("complain", text) => eprintln!("{text}"),
+            ("args", _) => say(&env::args().collect::<Vec<_>>().join(" ")),
             ("keep", file) => {
                 let line = env::args().collect::<Vec<_>>().join(" ");
                 fs::write(file, line).expect("the folder can be written to");
+            }
+            ("log", entry) => {
+                let (level, text) = entry.split_once(' ').expect("a level and a text");
+                log(level, text);
+            }
+            ("many", count) => {
+                for number in 1..=count.parse().expect("it is a number") {
+                    log("INFO", &format!("Line {number} of many"));
+                }
             }
             ("child", _) => {
                 let this = env::current_exe().expect("it knows its program");
@@ -65,6 +78,20 @@ fn crash() -> ! {
     let report = format!("# A fatal error has been detected\njava_command: {line}\nEND.\n");
     fs::write(place.expect("the place is named"), report).expect("the place can be written to");
     exit(1);
+}
+
+/// The launcher that reads this may be gone, and a game goes on without it.
+fn say(text: &str) {
+    let _ = writeln!(stdout(), "{text}");
+}
+
+fn log(level: &str, text: &str) {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    let now = now.expect("the clock is right").as_millis();
+    say(&format!(
+        "<log4j:Event logger=\"a.B\" timestamp=\"{now}\" level=\"{level}\" thread=\"main\">\r\n  \
+         <log4j:Message><![CDATA[{text}]]></log4j:Message>\r\n</log4j:Event>\r"
+    ));
 }
 
 fn wait() {

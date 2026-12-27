@@ -13,6 +13,7 @@ use super::running::Running;
 use super::*;
 use crate::busy::{Begun, Busy, InstanceWork};
 use crate::error::ErrorCode;
+use crate::event::LogLevel;
 use crate::install::tests::{BROKEN_BUILD, Bench, CLIENT, LOST_BUILD, OLD_JAVA, failure};
 use crate::instance::{InstanceChange, InstanceCopy};
 use crate::task::{Task, TaskState};
@@ -152,7 +153,7 @@ fn play_checks_everything_and_fetches_the_game_first() {
     assert!(!format!("{on_the_way:?}{:?}", bench.log()).contains(TOKEN));
     let command = launch.command.unwrap();
     assert!(command.starts_with("java "), "{command}");
-    assert!(command.contains(" -cp ... net.minecraft.client.main.Main Notch token:[secret]:"));
+    assert!(command.contains(" -cp ... net.minecraft.client.main.Main Notch token:[removed]:"));
 
     // The next time everything is there.
     bench.until_the_game_has_ended();
@@ -591,11 +592,15 @@ fn a_launcher_that_starts_again_finds_the_game() {
         let _ = told.send(event);
     }));
     let launches = Arc::new(Launches::new(Arc::clone(&out)));
-    let next = Arc::new(Games::new(out, launches, Busy::default()));
+    let busy = Busy::default();
+    let next = Arc::new(Games::new(out, launches, busy.clone()));
     let instance = crate::instance::one(root, "first").unwrap();
     let runtime = bench.core.tasks().runtime().unwrap();
     next.find(&[(instance, bench.first())], runtime);
     assert_eq!(next.list(), bench.core.running_games());
+    // Nobody deletes the instance under it.
+    let delete = || busy.begin("first", InstanceWork::Delete).err();
+    assert_eq!(delete(), Some(InstanceWork::Game));
 
     next.stop("first").unwrap();
 
@@ -612,6 +617,7 @@ fn a_launcher_that_starts_again_finds_the_game() {
         })
         .collect();
     assert_eq!(counts, [1, 1, 0]);
+    assert_eq!(delete(), None);
 }
 
 #[test]
@@ -811,4 +817,70 @@ fn a_crash_in_an_instance_that_cannot_be_used_is_seen_to() {
 fn a_percent_sign_in_the_place_of_the_crash_file_is_one_for_java_too() {
     let option = super::crash_file::option(Path::new("50%pvp/java-crash.raw"));
     assert_eq!(option, "-XX:ErrorFile=50%%pvp/java-crash.raw");
+}
+
+#[test]
+fn what_a_game_writes_can_be_read_while_it_runs_and_has_no_token() {
+    let bench = Bench::with_an_instance().signed_in();
+    bench.game_does("args\ncomplain It is old\nlog WARN a <strange> pack\nwait\nsay Bye");
+    bench.play();
+    let read = |after: u32, count: usize| {
+        let began = Instant::now();
+        loop {
+            let log = bench.core.game_log("first", after).unwrap();
+            if log.lines.len() >= count {
+                return log;
+            }
+            assert!(began.elapsed() < Duration::from_secs(20), "{log:?}");
+            sleep(Duration::from_millis(5));
+        }
+    };
+
+    let log = read(0, 3);
+
+    let has = |wanted: &str, level: LogLevel| {
+        let is_it = |line: &GameLogLine| line.text.contains(wanted) && line.level == level;
+        assert!(log.lines.iter().any(is_it), "{wanted}: {log:?}");
+    };
+    has(" Notch token:[removed]:", LogLevel::Info);
+    has("It is old", LogLevel::Warning);
+    has("a <strange> pack", LogLevel::Warning);
+    assert!(!format!("{log:?}").contains(TOKEN));
+
+    fs::write(bench.first().join(".minecraft/go-on.txt"), "").unwrap();
+    bench.until_the_game_has_ended();
+    assert_eq!(read(log.next, 1).lines[0].text, "Bye");
+    // The next game has a log of its own.
+    bench.game_does("say Again");
+    bench.play();
+    bench.until_the_game_has_ended();
+    let next = read(log.next + 1, 1);
+    assert_eq!(
+        (next.lines[0].text.as_str(), next.first),
+        ("Again", log.next + 1)
+    );
+    assert!(bench.core.game_log("../first", 0).is_err());
+}
+
+#[test]
+fn the_folder_of_the_logs_is_shown() {
+    let mut bench = Bench::with_an_instance();
+    let refused = bench.core.show_log_folder("first").unwrap_err();
+    assert_eq!(
+        refused.message,
+        "The folder could not be opened. Try again."
+    );
+
+    let shown = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = Arc::clone(&shown);
+    bench.core.show_folder = Box::new(move |folder| {
+        seen.lock().unwrap().push(folder.to_owned());
+        Ok(())
+    });
+    bench.core.show_log_folder("first").unwrap();
+    fs::create_dir_all(bench.first().join(".minecraft/logs")).unwrap();
+    bench.core.show_log_folder("first").unwrap();
+
+    let game = bench.first().join(".minecraft");
+    assert_eq!(*shown.lock().unwrap(), [game.clone(), game.join("logs")]);
 }

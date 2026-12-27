@@ -141,7 +141,8 @@ impl Launcher {
         checks.go_on()?;
         let instance = self.instance(id).await?;
         let folder = instance::folder_of(&self.installer.root, id)?;
-        self.games.start(&command, &instance, folder, held)?;
+        let token = player.token.clone();
+        self.games.start(&command, &instance, folder, held, token)?;
         let this = id.to_owned();
         let noted = on_the_disk(&self.installer.root, move |root| {
             instance::is_played(root, &this)

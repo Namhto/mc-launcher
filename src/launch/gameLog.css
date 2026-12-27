@@ -1,0 +1,142 @@
+/* The log on the mockup "Logs", the file Console. */
+.game-log {
+  display: flex;
+  flex: 999 1 480px;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--log);
+}
+
+.game-log-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-6);
+  border-bottom: 1px solid var(--line);
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  background: var(--surface);
+}
+
+.game-log-tools > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.game-log-level {
+  height: var(--target);
+  padding: 0 var(--space-7);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--size-secondary);
+  cursor: pointer;
+}
+
+.game-log-level[aria-pressed="true"] {
+  border-color: var(--line-strong);
+  background: var(--hover);
+  color: var(--text);
+  font-weight: var(--weight-strong);
+}
+
+.game-log-warning[aria-pressed="true"] {
+  border-color: var(--attention-line);
+  color: var(--attention);
+}
+
+.game-log-error[aria-pressed="true"] {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.game-log-search {
+  display: flex;
+  flex: 1 1 140px;
+  align-items: center;
+  gap: var(--space-4);
+  height: var(--target);
+  padding: 0 var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--window);
+  color: var(--muted);
+}
+
+.game-log-search:has(:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: var(--space-1);
+}
+
+.game-log-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--size-secondary);
+}
+
+.game-log-search input::placeholder {
+  color: var(--muted);
+}
+
+.game-log-said {
+  margin: 0;
+  padding: var(--space-4) var(--space-8) 0;
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+.game-log-said:empty {
+  padding: 0;
+}
+
+/* It scrolls by itself, so that the end stays in view while lines come. */
+.game-log-lines {
+  height: 60vh;
+  min-height: 280px;
+  overflow-y: auto;
+  padding: var(--space-7) var(--space-8);
+  font-family: var(--font-mono);
+  font-size: var(--size-label);
+  line-height: var(--leading-log);
+  overflow-wrap: anywhere;
+}
+
+.game-log-lines > p {
+  margin: 0;
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: var(--size-secondary);
+}
+
+/* A log has thousands of lines, and only the blocks in view cost anything. */
+.game-log-block {
+  content-visibility: auto;
+}
+
+.game-log-line {
+  white-space: pre-wrap;
+}
+
+.game-log-line > span {
+  color: var(--muted);
+}
+
+.game-log-line-warning,
+.game-log-line-warning > span {
+  color: var(--attention);
+}
+
+.game-log-line-error,
+.game-log-line-error > span {
+  color: var(--danger);
+}

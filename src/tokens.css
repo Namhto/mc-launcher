@@ -8,6 +8,8 @@
   --window: #1f2128;
   --sidebar: #191b21;
   --surface: #272a33;
+  /* Under the lines of a log. */
+  --log: #15171c;
   /* Over the window, below a question. */
   --behind: #000000a6;
   --section: #23262e;
@@ -71,6 +73,7 @@
   --weight-strong: 600;
   --leading: 1.45;
   --leading-title: 1;
+  --leading-log: 1.75;
   --tracking-brand: 0.02em;
 
   /* Spacing, from the smallest step to the largest. */

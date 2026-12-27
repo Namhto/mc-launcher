@@ -10,7 +10,8 @@ use crate::system;
 #[cfg(debug_assertions)]
 pub const SERVICES_VARIABLE: &str = "MC_LAUNCHER_TEST_SERVICES";
 
-/// Names the file that gets each address in place of the browser, one per line. No page is opened then.
+/// Names the file that gets each address in place of the browser, and each folder in place of the Explorer,
+/// one per line. No page and no folder is opened then.
 #[cfg(debug_assertions)]
 pub const BROWSER_VARIABLE: &str = "MC_LAUNCHER_TEST_BROWSER";
 
@@ -30,6 +31,7 @@ pub fn outside() -> Outside {
         browser: Box::new(system::open_in_browser),
         credentials: credentials::of_the_system(CREDENTIALS),
         recycle: Box::new(system::put_into_the_recycle_bin),
+        show_folder: Box::new(system::show_folder),
         ..Outside::default()
     };
     #[cfg(debug_assertions)]
@@ -57,15 +59,10 @@ fn with_stand_ins(mut outside: Outside, given: impl Fn(&str) -> Option<String>) 
         outside.sign_in.textures = format!("{server}/texture");
     }
     if let Some(file) = given(BROWSER_VARIABLE) {
-        outside.browser = Box::new(move |address| {
-            use std::io::Write;
-
-            let mut file = std::fs::File::options()
-                .append(true)
-                .create(true)
-                .open(&file)?;
-            writeln!(file, "{address}")
-        });
+        let of_folders = file.clone();
+        outside.show_folder =
+            Box::new(move |folder| add(&of_folders, &folder.display().to_string()));
+        outside.browser = Box::new(move |address| add(&file, address));
     }
     if let Some(name) = given(CREDENTIALS_VARIABLE) {
         outside.credentials = credentials::of_the_system(&name);
@@ -78,6 +75,17 @@ fn with_stand_ins(mut outside: Outside, given: impl Fn(&str) -> Option<String>) 
         });
     }
     outside
+}
+
+#[cfg(debug_assertions)]
+fn add(file: &str, line: &str) -> std::io::Result<()> {
+    use std::io::Write;
+
+    let mut file = std::fs::File::options()
+        .append(true)
+        .create(true)
+        .open(file)?;
+    writeln!(file, "{line}")
 }
 
 #[cfg(all(test, debug_assertions))]
@@ -116,6 +124,8 @@ mod tests {
         (outside.browser)("http://127.0.0.1:5000/a").unwrap();
         (outside.browser)("http://127.0.0.1:5000/b").unwrap();
 
+        (outside.show_folder)(folder.path()).unwrap();
+
         assert_eq!(outside.meta.versions, "http://127.0.0.1:5000/versions");
         assert_eq!(outside.meta.java, "http://127.0.0.1:5000/java");
         assert_eq!(outside.meta.assets, "http://127.0.0.1:5000/assets");
@@ -131,7 +141,10 @@ mod tests {
         assert_eq!(outside.sign_in.textures, "http://127.0.0.1:5000/texture");
         assert_eq!(
             std::fs::read_to_string(file).unwrap(),
-            "http://127.0.0.1:5000/a\nhttp://127.0.0.1:5000/b\n"
+            format!(
+                "http://127.0.0.1:5000/a\nhttp://127.0.0.1:5000/b\n{}\n",
+                folder.path().display()
+            )
         );
     }
 
