@@ -39,26 +39,26 @@ Before starting a story: review the remaining ones ("Review the backlog before e
 | On the board | What it means |
 |---|---|
 | List | The status of a story: Backlog, Ready, In progress, In review or Done. The first list, Milestones, holds one card per milestone with the state that ends it and the epics it contains. |
-| Order in a list | Backlog by epic and number, so that the stories of an epic stay together. Ready, In progress and In review in the order the stories will be taken, which is by epic and number as well. Done from the story completed last to the one completed first (user decision, 25 Dec 2026). The commands place a card as they move it; `sort` puts a list right after a move by hand. |
-| Card name | The story number, then its title, as in `E2-3 Settings screen, first version`. The number before the dash is the epic. |
+| Order in a list | Backlog in the order of work, so that the stories of an epic stay together: by milestone, then epic, then number. Ready, In progress and In review in the order the stories will be taken, which is the same. Done from the story completed last to the one completed first (user decision, 25 Dec 2026). The commands place a card as they move it; `sort` puts a list right after a move by hand. |
+| Card name | The story number, then its title, as in `E2-3 Settings screen, first version`. The number before the dash is the epic. An epic that is added later takes the next free number and not a place between the others, so E26 is worked in M1, before E7 (user decision, 27 Dec 2026). |
 | Labels | Two per story: its milestone and its epic. A ticket for tech debt also has the red label "Tech debt" (user decision, 26 Dec 2026): `debt` puts it there, and `label` puts it on tickets that lack it. |
-| Description | The goal in one sentence, then `**Size:**` S, M or L, `**Depends on:**` with links to the cards it needs, and `**Mockup:**` with a link to its artboard when it has one. |
+| Description | The goal in one sentence, then `**Size:**` S, M or L, `**Depends on:**` with links to the cards it needs, and `**Mockup:**` with a link to its artboard when it has one. A story that was moved to another epic has `**Was:**` with its old number, which is not used again; `show` finds it by that number too. |
 | Checklist | The acceptance criteria. |
 
-Rules the backlog keeps, tested by `check`: each epic sits in one milestone; epics are numbered in working order; story numbers have no gaps inside an epic; a story never depends on a later one; every story has a size and at least one acceptance criterion; every list is in its order. A new story takes the next free number in its epic and both labels.
+Rules the backlog keeps, tested by `check`: each epic sits in one milestone; epic numbers have no gap; story numbers have no gaps inside an epic, but for a story that was moved; a story never depends on one that comes later in the order of work; every story has a size and at least one acceptance criterion; every list is in its order. A new story takes the next free number in its epic and both labels.
 
 Sizes are for one developer: S is one to two days, M three to five days, L one to two weeks.
 
 ## Snapshot
 
-The outline below was read from the board on 24 Dec 2026: 7 milestones, 25 epics, 148 stories, 326 to 585 days for one developer with no slack. Where it disagrees with the board, the board is right; `summary` gives the current counts and progress.
+The outline below was read from the board on 24 Dec 2026: 7 milestones, 25 epics, 148 stories, 326 to 585 days for one developer with no slack. On 27 Dec 2026 E26 was added with ten new stories, and one that moved there from E15. Where the outline disagrees with the board, the board is right; `summary` gives the current counts and progress.
 
 ## Milestones
 
 | Milestone | Done when |
 |---|---|
 | `M0` Foundations | A window opens, the core library is callable without the UI, downloads are verified by hash in tests, the local check is green and the Microsoft app ID has been requested. |
-| `M1` Play vanilla | A player signs in with Microsoft, creates a vanilla instance of any release from 1.8.9 to the latest, and presses Play. The launcher fetches the game and the right Java by itself. Right after the first sign-in, the latest release is ready and Play is the only button to press. Two instances share no mutable file. Memory is set per instance with a slider. |
+| `M1` Play vanilla | A player signs in with Microsoft, creates a vanilla instance of any release from 1.8.9 to the latest, and presses Play. The launcher fetches the game and the right Java by itself. Right after the first sign-in, the latest release is ready and Play is the only button to press. Two instances share no mutable file. Memory is set per instance with a slider. Every screen has one clear order in every window, from 960 x 600 to a 4K display. |
 | `M2` Fabric, mods and presets | A Fabric instance runs with mods installed from Modrinth, dependencies included. One preset applied to two game versions gives the right build of each mod, and the lockfile rebuilds the same instance. A preset can carry memory and Java options that an instance may override. |
 | `M3` Packs, modpacks and worlds | Resource packs are ordered per instance, a shader pack runs through Iris, a Modrinth modpack installs as its own instance, worlds are listed per instance, backed up, and upgraded by copy into a newer instance. Moving up to a new game version is one flow that creates a new instance and leaves the old one untouched. |
 | `M4` Profile, servers and polish | Skin and cape change from the launcher, several accounts, one server list that shows each server in the instances it fits, modpack updates, presets shared as files, settings, crash help, keyboard and screen-reader access, sensible offline behaviour. |
@@ -67,7 +67,7 @@ The outline below was read from the board on 24 Dec 2026: 7 milestones, 25 epics
 
 ## Order of work
 
-A story never depends on a later one, so the stories can be worked in the order of their numbers. Two exceptions are made. In M0, E1-8 follows E1-1 directly, because the local check and the end-to-end harness it builds serve every later story. In M1, E2-4 comes before E2-1: it moves all text into resource files, so that no screen is built with its words inside and then opened again (user decision, 25 Dec 2026). E1 comes first, and its last story requests the Microsoft approval on the first day. In M1, E2 sets the patterns every screen uses and the first Settings screen, E3 to E5 build sign-in, game installs and instances, and E6 joins them into Play. In M2, mods (E8) need Fabric (E7), presets (E9) build on mods, and E10 adds the Java options set by hand. In M3, packs (E11), worlds (E12) and modpacks (E13) come before E14, which joins them into the move to a new version. M4 adds what stands on a working launcher: accounts and skins (E15), servers (E16), sharing and updates (E17), upkeep (E18), then settings and the first-use test (E19). The four epics of M5 (E20 to E23) do not depend on each other and can be taken in any order. M6 ends with the release (E25), after the export and the groundwork for later (E24). The day ranges add up the story sizes and include no slack.
+A story never depends on a later one, so the stories can be worked by milestone, then epic, then number. Two exceptions are made. In M0, E1-8 follows E1-1 directly, because the local check and the end-to-end harness it builds serve every later story. In M1, E2-4 comes before E2-1: it moves all text into resource files, so that no screen is built with its words inside and then opened again (user decision, 25 Dec 2026). E1 comes first, and its last story requests the Microsoft approval on the first day. In M1, E2 sets the patterns every screen uses and the first Settings screen, E3 to E5 build sign-in, game installs and instances, and E6 joins them into Play. E26 closes M1: it gives the screens that exist by then the shape of "Window sizes and hierarchy" in `ui-conventions.md`, before M2 adds more of them (user decision, 27 Dec 2026). In M2, mods (E8) need Fabric (E7), presets (E9) build on mods, and E10 adds the Java options set by hand. In M3, packs (E11), worlds (E12) and modpacks (E13) come before E14, which joins them into the move to a new version. M4 adds what stands on a working launcher: skins and several accounts (E15, whose first story, the Account screen, is E26-5 now), servers (E16), sharing and updates (E17), upkeep (E18), then settings and the first-use test (E19). The four epics of M5 (E20 to E23) do not depend on each other and can be taken in any order. M6 ends with the release (E25), after the export and the groundwork for later (E24). The day ranges add up the story sizes and include no slack.
 
 ## Epics
 
@@ -79,6 +79,7 @@ A story never depends on a later one, so the stories can be worked in the order 
 | `E4` Game versions and Java | Any game version installs itself, with the Java runtime it needs. | M1 |
 | `E5` Instances | Each configured version lives in its own folder and never affects another. | M1 |
 | `E6` Launch and first start | Play starts the right game with the right files and shows what it is doing. Memory is set in plain words, and a new player only has to press Play. | M1 |
+| `E26` Window sizes and hierarchy | Every screen has one clear order in every window, from the smallest to a 4K display, and is built from the same few parts. The account has a screen of its own. | M1 |
 | `E7` Fabric loader | Fabric is one choice on the New instance screen, installed and updated by the launcher. | M2 |
 | `E8` Mods from Modrinth | Mods are found, installed with their dependencies, updated and tracked per instance, and they look the same in every list. | M2 |
 | `E9` Presets | A list of mods chosen once, resolved to the right files for whatever game version it is applied to. | M2 |

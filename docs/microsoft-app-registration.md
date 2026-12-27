@@ -70,7 +70,7 @@ I could not read the form's questions from here, because the page only loads in 
 - a link to the project: the GitHub repository, which is public since 24 Dec 2026;
 - a description. You can use this one:
 
-> MC Launcher is a desktop launcher for Minecraft: Java Edition, for Windows first and later macOS and Linux. Players sign in with their own Microsoft account in the system browser (authorization code flow with PKCE, public client, no client secret). The launcher only starts the game for accounts that own it, downloads all game files from Mojang's servers and redistributes none, and keeps tokens in the operating system's credential store. It is not affiliated with Mojang or Microsoft and says so in the app. It uses the Minecraft API to obtain the game session, read the player's profile, and let the player change their own skin and cape.
+> MC Launcher is a desktop launcher for Minecraft: Java Edition, for Windows first and later macOS and Linux. Players sign in with their own Microsoft account in the system browser (authorization code flow with PKCE, public client, no client secret). The launcher only starts the game for accounts that own it, downloads all game files from Mojang's servers and redistributes none, and keeps tokens in the operating system's credential store. It says on every screen: "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft." It uses the Minecraft API to obtain the game session, read the player's profile, and let the player change their own skin and cape.
 
 If the form asks something you are unsure how to answer, send me the question and I will draft the answer.
 

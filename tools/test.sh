@@ -213,8 +213,9 @@ case "$out" in *ORDER*) ok 1 "status says nothing of the order of a board that i
 cat > "$tmp/bin/curl" <<'S'
 #!/usr/bin/env bash
 in=$(cat)
-needs() { [ "$1" != 1-2 ] || printf '%s' '\n\n**Depends on:**\n- [E1-1 Story](u)'; }
-mark() { [ -z "${MILESTONES:-}" ] && return; case "$1" in 1-1) echo '"m0","e1"';; *) echo "\"m1\",\"e${1%-*}\"${MARKED:+,\"red\"}";; esac; }   # the only story of M0 is E1-1
+# With LATE, the story E1-2 was moved to the epic E4, which was added later and belongs to M0, and E2-1 needs it there.
+needs() { local on; case "$1" in 1-2) on=1-1;; 4-1) on=1-1; [ "$LATE" != moved ] || printf '%s' '\n\n**Was:** E1-2';; 2-1) on=${LATE:+4-1};; esac; [ -z "$on" ] || printf '%s' "\n\n**Depends on:**\n- [E$on Story](u)"; }
+mark() { [ -z "${MILESTONES:-}" ] && return; case "$1" in 1-1|4-1) echo "\"m0\",\"e${1%-*}\"";; *) echo "\"m1\",\"e${1%-*}\"${MARKED:+,\"red\"}";; esac; }   # the only story of M0 is E1-1, but for LATE
 card() { printf '{"id":"c%s","name":"E%s %s","desc":"Goal\\n\\n**Size:** %s%s","idList":"%s","idLabels":[%s],"pos":%s,"shortUrl":"u"}' "${1/-/}" "$1" "${TITLE:-Story}" "${SIZE:-S}" "$(needs "$1")" "$2" "$(mark "$1")" "$3"; }
 came() { printf '{"id":"a%s","date":"2026-01-0%sT10:00:00.000Z","data":{"card":{"id":"%s"}}}' "${3:-0}" "$1" "$2"; }
 field() { printf '%s\n' "$in" | sed -n "s/^data-urlencode = \"$1=\(.*\)\"\$/ $1=\1/p" | tr -d '\n'; }
@@ -228,8 +229,8 @@ case "$in" in
   */actions*before=a7*) echo "[{\"id\":\"a8\",\"date\":\"2026-01-02T12:00:00.000Z\",\"data\":{}},$(came 2 c34),$(came 1 c32)]";;
   */actions*) echo "[$(printf "$(came 5 c32),%.0s" $(seq 999))$(came 3 c31 ${ENDLESS:-7})]";;
   */checklists*) echo '[{"idCard":"c12","name":"Acceptance criteria","pos":1,"checkItems":[{"id":"i","name":"A criterion","pos":1,"state":"incomplete"}]}]';;
-  */cards*) echo "[$(card 2-1 b 1),$(card 1-3 "${EPIC1:-b}" 2),$(card 1-1 r 1),$(card 1-2 "${EPIC1:-r}" 2),$(card 3-1 d 6),$(card 3-2 d 4),$(card 3-3 d 8),$(card 3-4 d 9),{\"id\":\"cM0\",\"name\":\"M0 One\",\"desc\":\"\",\"idList\":\"m\",\"idLabels\":[],\"pos\":1,\"shortUrl\":\"u\"}]";;
-  */labels*) echo '[{"id":"m0","name":"M0 One"},{"id":"m1","name":"M1 Two"},{"id":"e1","name":"E1 A"},{"id":"e2","name":"E2 B"},{"id":"e3","name":"E3 C"}'"$([ -z "${RED:-}" ] || echo ',{"id":"red","name":"Tech debt"}')]";;
+  */cards*) echo "[$(card 2-1 b 1),$(card 1-3 "${EPIC1:-b}" 2),$(card 1-1 r 1),$([ -n "${LATE:-}" ] && card 4-1 b 9 || card 1-2 "${EPIC1:-r}" 2),$(card 3-1 d 6),$(card 3-2 d 4),$(card 3-3 d 8),$(card 3-4 d 9),{\"id\":\"cM0\",\"name\":\"M0 One\",\"desc\":\"\",\"idList\":\"m\",\"idLabels\":[],\"pos\":1,\"shortUrl\":\"u\"}]";;
+  */labels*) echo '[{"id":"m0","name":"M0 One"},{"id":"m1","name":"M1 Two"},{"id":"e1","name":"E1 A"},{"id":"e2","name":"E2 B"},{"id":"e3","name":"E3 C"},{"id":"e4","name":"E4 D"}'"$([ -z "${RED:-}" ] || echo ',{"id":"red","name":"Tech debt"}')]";;
   */lists*) echo '[{"id":"b","name":"Backlog","pos":1},{"id":"r","name":"Ready","pos":2},{"id":"d","name":"Done","pos":3},{"id":"p","name":"In progress","pos":4},{"id":"m","name":"Milestones","pos":5}]';;
   *) echo '{"id":"b","name":"trial","shortUrl":"u"}';;
 esac
@@ -265,7 +266,7 @@ case "$out" in *"the list Ready"*) ok 1 "check does not name Ready, which is in 
 [ -z "$calls" ];                              ok $? "check changes nothing"
 
 board status;                                 ok $rc "status answers with lists out of order: $out"
-has "status names the list it can judge without asking more, and not Done, whose cards are not in story order by intent" "ORDER: the cards of Backlog are not in story order."
+has "status names the list it can judge without asking more, and not Done, whose cards are not in that order by intent" "ORDER: the cards of Backlog are not in the order of work."
 
 board done E1-1;                              ok $rc "done answers: $out"
 expected="PUT /cards/c11 idList=d pos=top
@@ -278,6 +279,26 @@ case "$out" in *"Epic E"*) ok 1 "an epic with open stories is not called complet
 TITLE=Story EPIC1=d board done E1-1 --force;  has "the last story of an epic asks for the architecture review" "Epic E1 is complete: every story is Done. Run the architecture review"
 TITLE="Tech debt: x" EPIC1=d board done E1-1 --force
 case "$out" in *"Epic E"*) ok 1 "a ticket of that review does not ask for the next one: $out";; *) ok 0 "no second review";; esac
+
+# ---------------------------------------------------------------- an epic that was added later, and a story that was moved into it
+MILESTONES=1 LATE=moved board remaining;      ok $rc "remaining answers: $out"
+[ "$(printf '%s\n' "$out" | grep -o '^E[0-9-]*' | tr '\n' ' ')" = "E1-1 E4-1 E1-3 E2-1 " ]; ok $? "the order of work goes by milestone first, so an epic with a high number comes with its milestone: $out"
+MILESTONES=1 LATE=moved board sort;           ok $rc "sort answers: $out"
+[ "$(printf '%s\n' "$calls" | head -3)" = "PUT /cards/c41 pos=65536
+PUT /cards/c13 pos=131072
+PUT /cards/c21 pos=196608" ];                 ok $? "and Backlog is sorted that way. Changed: $calls"
+MILESTONES=1 LATE=moved board done E1-1 --force
+[ "$calls" = "PUT /cards/c11 idList=d pos=top
+PUT /cards/c41 idList=r pos=65536" ];         ok $? "what comes next is the rest of the milestone. Changed: $calls"
+MILESTONES=1 RED=1 LATE=moved EPIC1=r board debt E4 S t g c; ok $rc "debt answers: $out"
+case "$calls" in *"PUT /cards/cnew idList=r pos=1.5
+"*) ok 0 "in its place";; *) ok 1 "a ticket of that epic goes between its milestone and the next one. Changed: $calls";; esac
+MILESTONES=1 LATE=moved board check
+case "$out" in *gap*|*later*|*"before the milestone"*) ok 1 "check has nothing against it: $out";; *) ok 0 "nothing against it";; esac
+MILESTONES=1 LATE=1 board check;              has "a number that is missing without a word is a gap" "E1: story numbers have a gap (1 3)"
+MILESTONES=1 LATE=moved board show E1-2;      ok $rc "show answers to the old number: $out"
+has "and says the new one" "E1-2 is E4-1 now
+E4-1 Story"
 
 # ---------------------------------------------------------------- a ticket for tech debt
 MILESTONES=1 board debt E2 M "One way to save" "As the team, we save in one place." "The core saves." "The é is kept."; ok $rc "debt answers: $out"

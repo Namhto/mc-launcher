@@ -41,14 +41,15 @@
 #   list            the status of a story: Backlog, Ready, In progress, In review, Done. The list Milestones holds one card per milestone.
 #   card name       "E2-3 Settings screen, first version": story id, then title
 #   labels          one "M1 Play vanilla" (milestone) and one "E2 Simple by default" (epic) per story, and "Tech debt" in red on a ticket for tech debt
-#   description     the goal first, then lines "**Size:** S", "**Depends on:**" with one "- [E1-6 ...](link)" per story, "**Mockup:** ...#artboard-Name"
+#   description     the goal first, then lines "**Size:** S", "**Depends on:**" with one "- [E1-6 ...](link)" per story, "**Mockup:** ...#artboard-Name",
+#                   and "**Was:** E15-1" on a story that was moved to another epic and got a new number there
 #   checklist       the acceptance criteria
-# The order of the cards in a list (user decision, 25 Dec 2026): Backlog by epic and number, so that the stories of an epic stay together;
-# Ready, In progress and In review in the order the stories will be taken, which is by epic and number as well; Done from the story that
-# was completed last to the one completed first. status says when a list other than Done is out of order, check looks at Done as well.
-# Rules checked: ids are unique and numbered 1..n without gaps inside an epic; a story has exactly one milestone and one epic label;
+# The order of the cards in a list (user decision, 25 Dec 2026): Backlog in the order of work, which is by milestone, then epic, then number, so
+# that the stories of an epic stay together; Ready, In progress and In review the same; Done from the story that was completed last to the one
+# completed first. An epic that was added later has a higher number than the epics of the milestones after its own, as E26 in M1 has. status says when a list other than Done is out of order, check looks at Done as well.
+# Rules checked: ids are unique and numbered 1..n inside an epic, without gaps but for a story that was moved; a story has exactly one milestone and one epic label;
 # a ticket for tech debt has its label;
-# an epic sits in one milestone and epics follow the milestone order; a story depends only on earlier stories that exist;
+# an epic sits in one milestone and epic numbers have no gap; a story depends only on stories that exist and come earlier in the order of work;
 # every story has a size and at least one acceptance criterion; every list is in its order.
 use strict; use warnings;
 use JSON::PP; use IPC::Open2; use Encode qw(encode);
@@ -124,7 +125,7 @@ for my $cl (@{ get("/boards/$board->{id}/checklists", fields => 'name,idCard,pos
   push @{ $items{$cl->{idCard}} }, map { { iid => $_->{id}, text => $_->{name}, done => ($_->{state} eq 'complete' ? JSON::PP::true : JSON::PP::false) } } sort { $a->{pos} <=> $b->{pos} } @{$cl->{checkItems}};
 }
 my %STATUS = ('Backlog' => 'backlog', 'Ready' => 'ready', 'In progress' => 'doing', 'In review' => 'review', 'Done' => 'done');
-my (@S, @MS, @OTHER, %EPGOAL, @problems);
+my (@S, @MS, @OTHER, %EPGOAL, %NOW, @problems);   # %NOW: the old id of a story that was moved => its id now
 for my $c (@$cards) {
   my $list = $listname{$c->{idList}} // '?';
   my @lb = map { $labelname{$_} // '' } @{$c->{idLabels}};
@@ -136,6 +137,7 @@ for my $c (@$cards) {
     my ($size) = $d =~ /\*\*Size:\*\*\s*([SML])\b/;
     my ($depblock) = $d =~ /\*\*Depends on:\*\*\n((?:- .*\n?)*)/; my @deps = defined $depblock ? $depblock =~ /^- \[?(E\d+-\d+)\b/mg : ();
     my ($screen) = $d =~ /\*\*Mockup:\*\*.*#artboard-(\w+)/;
+    $NOW{$1} = $id if $d =~ /\*\*Was:\*\*\s*(E\d+-\d+)\b/;
     push @S, { id => $id, e => $e + 0, n => $n + 0, t => $t, g => $goal, size => $size, deps => \@deps, screen => $screen, status => $STATUS{$list}, list => $list,
                debt => scalar($t =~ /^$DEBT: /), marked => scalar(grep { $_ eq $DEBT } @lb), ms_labels => \@m, epic_labels => \@ep, ms => (@m == 1 ? ($m[0] =~ /^(M\d+)/)[0] : undef), epic => (@ep == 1 ? ($ep[0] =~ /^(E\d+)/)[0] : undef),
                ac => $items{$c->{id}} // [], url => $c->{shortUrl}, pos => $c->{pos}, cid => $c->{id} };
@@ -146,7 +148,9 @@ for my $c (@$cards) {
     push @MS, { id => $id, name => $name, exit => $exit // '', url => $c->{shortUrl}, cid => $c->{id} };
   } else { push @OTHER, { name => $c->{name}, list => $list }; }
 }
-@S = sort { $a->{e} <=> $b->{e} || $a->{n} <=> $b->{n} } @S;
+# The order of work: by milestone, then epic, then number.
+sub before { my ($x, $y) = @_; return ($x->{ms} // '') cmp ($y->{ms} // '') || $x->{e} <=> $y->{e} || $x->{n} <=> $y->{n}; }
+@S = sort { before($a, $b) } @S;
 @MS = sort { $a->{id} cmp $b->{id} } @MS;
 my %st = map { $_->{id} => $_ } @S;
 my %epname; for my $s (@S) { for (@{$s->{epic_labels}}) { /^(E\d+) (.*)$/ and $epname{$1} = $2; } }
@@ -177,22 +181,21 @@ sub done_dates { my (%when, $before);
     last if @$acts < 1000; $before = $acts->[-1]{id} // last; }
   return \%when; }
 # The stories of a list in the order that list keeps. Done needs the moments from done_dates; a card whose move was not recorded comes last.
-sub wanted { my ($list, $when) = @_; my @in = grep { $_->{list} eq $list } @S;   # @S is in story order
+sub wanted { my ($list, $when) = @_; my @in = grep { $_->{list} eq $list } @S;   # @S is in the order of work
   return @in unless $list eq 'Done';
-  return sort { (($when->{$b->{cid}} // '') cmp ($when->{$a->{cid}} // '')) || $a->{e} <=> $b->{e} || $a->{n} <=> $b->{n} } @in; }
+  return sort { (($when->{$b->{cid}} // '') cmp ($when->{$a->{cid}} // '')) || before($a, $b) } @in; }
 sub in_order { for my $i (1 .. $#_) { return 0 if $_[$i]{pos} <= $_[$i - 1]{pos}; } return 1; }
 # The id of the label that makes a ticket for tech debt easy to see (user decision, 26 Dec 2026). It is made when the board has none.
 sub debt_label { my ($id) = grep { $labelname{$_} eq $DEBT } sort keys %labelname; return $id if $id;
   $id = call('POST', '/labels', idBoard => $board->{id}, name => $DEBT, color => 'red')->{id}; $labelname{$id} = $DEBT; return $id; }
 
-# Moves a card to another list: to the top of Done, since it is the story completed last, and to its place in story order anywhere else.
+# Moves a card to another list: to the top of Done, since it is the story completed last, and to its place in the order of work anywhere else.
 sub move_card { my ($s, $target) = @_;
   if ($target eq 'Done') { my ($first) = sort { $a <=> $b } map { $_->{pos} } grep { $_->{list} eq 'Done' } @S;
     call('PUT', "/cards/$s->{cid}", idList => $listid{$target}, pos => 'top');
     $s->{list} = $target; $s->{status} = $STATUS{$target}; $s->{pos} = defined $first ? $first / 2 : 65536; return; }
-  my @in = sort { $a->{e} <=> $b->{e} || $a->{n} <=> $b->{n} } grep { $_->{list} eq $target } @S;
-  my ($prev) = reverse grep { $_->{e} < $s->{e} || ($_->{e} == $s->{e} && $_->{n} < $s->{n}) } @in;
-  my ($next) = grep { $_->{e} > $s->{e} || ($_->{e} == $s->{e} && $_->{n} > $s->{n}) } @in;
+  my @in = grep { $_->{list} eq $target } @S;
+  my ($prev) = reverse grep { before($_, $s) < 0 } @in; my ($next) = grep { before($_, $s) > 0 } @in;
   my $pos = $prev && $next ? ($prev->{pos} + $next->{pos}) / 2 : $prev ? $prev->{pos} + 65536 : $next ? $next->{pos} / 2 : 65536;
   call('PUT', "/cards/$s->{cid}", idList => $listid{$target}, pos => $pos);
   $s->{list} = $target; $s->{status} = $STATUS{$target}; $s->{pos} = $pos; }
@@ -234,17 +237,17 @@ elsif ($cmd eq 'check') {
     $epms{"E$s->{e}"}{$s->{ms}}++ if $s->{ms};
     for my $d (@{$s->{deps}}) {
       my $o = $st{$d}; if (!$o) { push @bad, "$s->{id}: depends on $d, which is not on the board"; next; }
-      push @bad, "$s->{id}: depends on $d, which comes later" unless $o->{e} < $s->{e} || ($o->{e} == $s->{e} && $o->{n} < $s->{n});
+      push @bad, "$s->{id}: depends on $d, which comes later" unless before($o, $s) < 0;
     }
   }
   my %byep; push @{ $byep{$_->{e}} }, $_->{n} for @S;
+  for my $old (sort keys %NOW) { my ($e, $n) = $old =~ /(\d+)-(\d+)/;   # the number a moved story left behind is not used again
+    if ($st{$old}) { push @bad, "$old: is on the board, and $NOW{$old} says that it was $old"; } else { push @{ $byep{$e + 0} }, $n + 0; } }
   for my $e (sort { $a <=> $b } keys %byep) { my @n = sort { $a <=> $b } @{$byep{$e}}; my %u = map { $_ => 1 } @n;
     push @bad, "E$e: story numbers have a gap (" . join(' ', @n) . ")" unless keys(%u) == $n[-1] && $n[0] == 1; }
   my @eps = sort { $a <=> $b } keys %byep; push @bad, "epic numbers have a gap" unless !@eps || ($eps[0] == 1 && $eps[-1] == @eps);
-  my $last = '';
   for my $e (@eps) { my @m = sort keys %{ $epms{"E$e"} || {} };
-    push @bad, "E$e: stories in " . scalar(@m) . " milestones (@m)" unless @m == 1;
-    if (@m == 1) { push @bad, "E$e: is in $m[0], before the milestone of the epic ahead of it ($last)" if $m[0] lt $last; $last = $m[0]; } }
+    push @bad, "E$e: stories in " . scalar(@m) . " milestones (@m)" unless @m == 1; }
   my %mcard = map { $_->{id} => 1 } @MS;
   for my $m (sort keys %{{ map { ($_->{ms} // '') => 1 } @S }}) { push @bad, "$m: no card in the Milestones list" if $m && !$mcard{$m}; }
   print scalar(@S), " stories, ", scalar(@EP), " epics, ", scalar(@MS), " milestones read from $board->{name}\n";
@@ -256,6 +259,7 @@ elsif ($cmd eq 'check') {
 elsif ($cmd eq 'show') {
   die "show needs story ids, for example: show E2-3\n" unless @rest;
   for my $id (@rest) {
+    if (!$st{$id} && $NOW{$id}) { print "$id is $NOW{$id} now\n"; $id = $NOW{$id}; }
     my $s = $st{$id} or do { print "$id: not on the board\n\n"; next; };
     print "$s->{id} $s->{t}\n  $s->{list} | ", join(', ', @{$s->{ms_labels}}, @{$s->{epic_labels}}), " | size ", ($s->{size} // '?'), ($s->{screen} ? " | mockup $s->{screen}" : ''), "\n  $s->{url}\n", (map { "  goal: $_\n" } split(/\n/, $s->{g}));
     print "  depends on: ", join(', ', @{$s->{deps}}), "\n" if @{$s->{deps}};
@@ -289,7 +293,7 @@ elsif ($cmd eq 'status') {
   for my $l ('In progress', 'In review', 'Ready') { my @l = grep { $_->{list} eq $l } @S; print "$l (", scalar(@l), ")", (@l ? ":" : ""), "\n";
     for my $s (@l) { my $t = grep { $_->{done} } @{$s->{ac}}; print "  $s->{id} $s->{t}  [$t of ", scalar(@{$s->{ac}}), " criteria ticked]\n"; } }
   my @off = map { $_->{name} } grep { $STATUS{$_->{name}} && $_->{name} ne 'Done' && !in_order(wanted($_->{name})) } @lists;
-  print "ORDER: the cards of ", join(' and ', @off), " are not in story order. Put them right with: perl tools/trello-backlog.pl sort\n" if @off;
+  print "ORDER: the cards of ", join(' and ', @off), " are not in the order of work. Put them right with: perl tools/trello-backlog.pl sort\n" if @off;
 }
 elsif ($MOVE{$cmd}) {
   my $target = $MOVE{$cmd}; my $force = grep { $_ eq '--force' } @rest; my $reviewed = grep { $_ eq '--backlog-reviewed' } @rest;
@@ -360,7 +364,7 @@ elsif ($cmd eq 'debt') {
   die "$in[-1]{id} has not one milestone and one epic label, so the ticket would have none either\n" unless @labels == 2;
   my $n = $in[-1]{n} + 1; my $id = "$epic-$n"; my $name = "$id $DEBT: $title";
   my $card = call('POST', '/cards', idList => $listid{Ready}, idLabels => join(',', @labels, debt_label()), name => $name, desc => "$goal\n\n**Size:** $size\n");
-  eval { move_card({ id => $id, e => $in[-1]{e}, n => $n, cid => $card->{id} }, 'Ready');
+  eval { move_card({ id => $id, ms => $in[-1]{ms}, e => $in[-1]{e}, n => $n, cid => $card->{id} }, 'Ready');
     my $list = call('POST', '/checklists', idCard => $card->{id}, name => 'Acceptance criteria');
     call('POST', "/checklists/$list->{id}/checkItems", name => $_, pos => 'bottom') for @ac; 1 } or die $@ . "The card $id is on the board, but not complete. Finish it by hand: $card->{shortUrl}\n";
   print "$name -> Ready\n";

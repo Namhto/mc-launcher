@@ -42,7 +42,7 @@ These show the intended design. The instances, versions and numbers on them are 
 | **Presets** | **Moving up to a new game version** |
 | ![Mockup of the Presets screen: a table that shows for which game versions each mod is available](docs/images/presets.png) | ![Mockup of the Move up screen: what comes along to the new version, and what will happen](docs/images/move-up.png) |
 | **Instance settings** | **Sign in** |
-| ![Mockup of the settings of an instance: a memory slider, the window size, and rarer options one step deeper](docs/images/instance-settings.png) | ![Mockup of the sign-in screen: one button that opens Microsoft's page in the browser](docs/images/sign-in.png) |
+| ![Mockup of the settings of an instance: a memory slider, the name, the game window, and rarer options one step deeper](docs/images/instance-settings.png) | ![Mockup of the sign-in screen: one button that opens Microsoft's page in the browser, and a link for a code on another device](docs/images/sign-in.png) |
 
 ## Sign-in, game files and privacy
 
