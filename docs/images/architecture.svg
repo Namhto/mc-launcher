@@ -61,7 +61,7 @@ text { font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Aria
 <text class="ms" x="934" y="188" text-anchor="end">M1</text>
 <text class="s" x="812" y="207">start, watch, logs</text>
 <rect class="box" x="36" y="228" width="143" height="50" rx="5"/>
-<text class="b" x="47" y="249">jvm</text>
+<text class="b" x="47" y="249">java</text>
 <text class="ms" x="169" y="248" text-anchor="end">M1</text>
 <text class="s" x="47" y="267">memory, options</text>
 <rect class="box" x="189" y="228" width="143" height="50" rx="5"/>

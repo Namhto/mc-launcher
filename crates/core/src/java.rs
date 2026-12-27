@@ -79,6 +79,8 @@ pub enum Fate {
     SetAsMemory,
     /// The garbage collector was chosen in the setting for it.
     SetAsCollector,
+    /// It names a garbage collector, and so does one of a more specific place.
+    Replaced,
     /// The launcher or the description of the game says it, and nobody else.
     Owned,
     /// Java would take it for something else, or the option after it for a part of it.
@@ -138,7 +140,7 @@ pub(crate) fn resolve(layers: &Layers, owned: &[String]) -> ResolvedJava {
     let of_presets = presets
         .iter()
         .map(|(id, preset)| (Origin::Preset((*id).to_owned()), *preset));
-    let extra = std::iter::once((Origin::Launcher, *launcher))
+    let mut extra: Vec<ExtraOption> = std::iter::once((Origin::Launcher, *launcher))
         .chain(of_presets)
         .chain([(Origin::Instance, *instance)])
         .flat_map(|(origin, layer)| {
@@ -155,6 +157,16 @@ pub(crate) fn resolve(layers: &Layers, owned: &[String]) -> ResolvedJava {
             ExtraOption { text, origin, fate }
         })
         .collect();
+    // Of two collectors Java does not take the last one, it refuses to start.
+    let names_one = |one: &ExtraOption| one.fate == Fate::Used && chooses_a_collector(&one.text);
+    if let Some(last) = extra.iter().rposition(names_one) {
+        let place = extra[last].origin.clone();
+        for one in &mut extra[..last] {
+            if names_one(one) && one.origin != place {
+                one.fate = Fate::Replaced;
+            }
+        }
+    }
     ResolvedJava {
         memory_mb,
         gc,
@@ -192,8 +204,12 @@ fn fate_of(option: &str, gc: Collector, owned: &[String]) -> Fate {
     // Java takes a word without a hyphen for the class to start, and `@file` for more options.
     if !option.starts_with('-') || (TAKES_THE_NEXT.contains(&option)) {
         Fate::NotAnOption
-    } else if OWNED.contains(&key) || owned.iter().any(|one| key_of(one) == key) {
+    } else if OWNED.contains(&key)
+        || !ADDS_UP.contains(&key) && owned.iter().any(|one| key_of(one) == key)
+    {
         Fate::Owned
+    } else if has_a_space_in_its_name(option) {
+        Fate::NotAnOption
     } else if sets_the_memory(option) {
         Fate::SetAsMemory
     } else if sets_the_collector(option) && gc != Collector::Automatic {
@@ -206,12 +222,14 @@ fn fate_of(option: &str, gc: Collector, owned: &[String]) -> Fate {
 
 /// What the launcher decides, whether a description names it or not: where the classes and the native code
 /// are, what is started, in which folder the game runs, and where a crash of Java is written down.
-const OWNED: [&str; 11] = [
+const OWNED: [&str; 12] = [
     "-cp",
     "-classpath",
     "--class-path",
     "java.class.path",
     "java.library.path",
+    // Where the library of the game for windows and sound looks before it looks there.
+    "org.lwjgl.librarypath",
     "user.dir",
     "-jar",
     "-m",
@@ -221,8 +239,17 @@ const OWNED: [&str; 11] = [
     "ErrorFile",
 ];
 
+/// Java takes every one of these and not the last, so a player adds to what a description says.
+const ADDS_UP: [&str; 5] = [
+    "--add-modules",
+    "--enable-native-access",
+    "--add-exports",
+    "--add-opens",
+    "--add-reads",
+];
+
 /// Written without a value, each of these takes the option after it for its value.
-const TAKES_THE_NEXT: [&str; 10] = [
+const TAKES_THE_NEXT: [&str; 13] = [
     "-p",
     "--module-path",
     "--upgrade-module-path",
@@ -233,6 +260,9 @@ const TAKES_THE_NEXT: [&str; 10] = [
     "--add-opens",
     "--add-reads",
     "--patch-module",
+    "-d",
+    "--describe-module",
+    "--source",
 ];
 
 /// The options of one letter group with their value right behind them.
@@ -265,11 +295,22 @@ fn sets_the_memory(option: &str) -> bool {
         )
 }
 
-/// Java refuses to start when two collectors are asked for.
+/// Java gets each option as one word and knows none with a space in its name, such as `--add-opens a=b`.
+fn has_a_space_in_its_name(option: &str) -> bool {
+    let name = option.split(['=', ':']).next().unwrap_or_default();
+    name.contains(char::is_whitespace)
+}
+
+/// Whether it switches a collector on or off.
 fn sets_the_collector(option: &str) -> bool {
     let is_flag = option.starts_with("-XX:");
     let key = key_of(option);
-    is_flag && key.starts_with("Use") && key.ends_with("GC")
+    // Two options say what a collector does when the game asks for it, and have `SystemGC` at the end.
+    is_flag && key.starts_with("Use") && key.ends_with("GC") && !key.ends_with("SystemGC")
+}
+
+fn chooses_a_collector(option: &str) -> bool {
+    option.starts_with("-XX:+") && sets_the_collector(option)
 }
 
 impl ResolvedJava {
@@ -445,12 +486,14 @@ mod tests {
             "-cp C:/mine",
             "-Djava.class.path=C:/mine",
             "-Djava.library.path=C:/mine",
+            "-Dorg.lwjgl.librarypath=C:/mine",
             "-XX:ErrorFile=C:/mine.log",
             "-Duser.dir=C:/mine",
             "--gameDir C:/mine",
             "-jar",
             "-jar mine.jar",
             "--module=mine",
+            "-m",
             // As the description of the game says them.
             "-Djna.tmpdir=C:/mine",
             "-Xss512k",
@@ -463,6 +506,9 @@ mod tests {
             "@C:/mine.txt",
             "--add-opens",
             "-p",
+            "--source",
+            "--add-opens java.base/java.lang=ALL-UNNAMED",
+            "-p C:/mine",
         ] {
             assert_eq!(fate(option), Fate::NotAnOption, "{option}");
         }
@@ -472,7 +518,9 @@ mod tests {
             "-Xms1G",
             "-XX:+UseStringDeduplication",
             "--add-opens=java.base/java.lang=ALL-UNNAMED",
-            "-javaagent:C:/mine.jar",
+            "-javaagent:C:/my folder/mine.jar",
+            "-XX:OnError=echo it broke",
+            "-XX:+UseMaximumCompactionOnSystemGC",
         ] {
             assert_eq!(fate(option), Fate::Used, "{option}");
         }
@@ -511,6 +559,41 @@ mod tests {
                 ["-XX:+AlwaysPreTouch", "-XX:+UseShenandoahGC"]
             );
         }
+    }
+
+    #[test]
+    fn of_two_collectors_the_one_of_the_most_specific_place_holds() {
+        let one = |option: &str| settings(json!({ "extraArgs": [option, "-Da=1"] }));
+        let (launcher, preset) = (one("-XX:+UseShenandoahGC"), one("-XX:+UseParallelGC"));
+        let fates = |now: &ResolvedJava| -> Vec<Fate> {
+            let named = now.extra.iter().filter(|one| one.text != "-Da=1");
+            named.map(|one| one.fate).collect()
+        };
+
+        let own = one("-XX:+UseZGC");
+        let now = resolved(&own, &[("p", &preset)], &launcher);
+        assert_eq!(fates(&now), [Fate::Replaced, Fate::Replaced, Fate::Used]);
+        assert_eq!(
+            now.options(&texts(&SUGGESTED))[2..],
+            [
+                "-XX:+AlwaysPreTouch",
+                "-Da=1",
+                "-Da=1",
+                "-XX:+UseZGC",
+                "-Da=1"
+            ]
+        );
+        // Nothing takes the place of the one before it here.
+        for other in ["-XX:-UseZGC", "-XX:+UseMaximumCompactionOnSystemGC"] {
+            let now = resolved(&one(other), &[], &launcher);
+            assert_eq!(fates(&now), [Fate::Used, Fate::Used], "{other}");
+        }
+        // Java 8 has two that belong together, and a place that names both means both.
+        let both = settings(json!({
+            "extraArgs": ["-XX:+UseConcMarkSweepGC", "-XX:+UseParNewGC"],
+        }));
+        let now = resolved(&both, &[], &launcher);
+        assert_eq!(fates(&now), [Fate::Replaced, Fate::Used, Fate::Used]);
     }
 
     #[test]

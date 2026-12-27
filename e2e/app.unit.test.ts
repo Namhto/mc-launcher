@@ -11,6 +11,7 @@ test("nothing but the entries of a scenario is taken out of the credential store
   // A name that no entry has, so that nothing is lost should the harness ever take it.
   await expect(removeCredentials("not-ours")).rejects.toThrow('not in "not-ours"');
   // Such an app does not even start.
+  await expect(startApp("nowhere.exe", "data")).rejects.toThrow("has to be in a folder");
   await expect(startApp("nowhere.exe", path.join(tmpdir(), "not-ours", "data"))).rejects.toThrow('not in "not-ours"');
 });
 
