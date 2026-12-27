@@ -43,7 +43,7 @@ export function App() {
         {open === NEW_INSTANCE ? (
           <NewInstance heading={heading} />
         ) : open === INSTANCE ? (
-          <InstanceScreen key={instance} id={instance} heading={heading} />
+          <InstanceScreen key={instance} id={instance} signIn={signIn} heading={heading} />
         ) : open === "instances" ? (
           <InstancesScreen signIn={signIn} heading={heading} />
         ) : (

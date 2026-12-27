@@ -93,8 +93,7 @@ impl Installer {
         files?;
         match needed.in_doubt {
             None => Ok(repair::report(&fetched, &self.root)),
-            Some(error) if fetched.is_empty() => Err(with_state(error, say("install.nothing-new"))),
-            Some(error) => Err(with_state(error, say("install.kept"))),
+            Some(error) => Err(with_state(error, say("verify.others"))),
         }
     }
 

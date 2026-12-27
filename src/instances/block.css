@@ -1,6 +1,6 @@
 /* The pictures of the mockup "Main". Each has a top, a side and dots in it. */
 .block {
-  flex: 0 0 44px;
+  flex: none;
 }
 
 .block-1 .block-top {

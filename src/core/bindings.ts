@@ -70,6 +70,10 @@ export const commands = {
 	createInstance: (wanted: NewInstance, options?: InvokeOptions) => typedError<Instance, CoreError>(__TAURI_INVOKE("create_instance", { wanted }, options)),
 	/** Plays an instance: gets its game first when it is not there. It reads the folders. */
 	play: (instance: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("play", { instance }, options)),
+	/** Changes one setting of an instance. */
+	changeInstance: (instance: string, change: InstanceChange, options?: InvokeOptions) => typedError<Instance, CoreError>(__TAURI_INVOKE("change_instance", { instance, change }, options)),
+	/** Checks the game files of an instance, as a task whose number is the answer. */
+	verifyInstance: (instance: string, options?: InvokeOptions) => typedError<number, CoreError>(__TAURI_INVOKE("verify_instance", { instance }, options)),
 	/** The name of the folder that a new instance of this name would get now. It looks at the folders. */
 	instanceFolder: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("instance_folder", { name }, options),
 	/** The long work of the launcher as it is now: what runs, what failed and what has finished. */
@@ -231,6 +235,12 @@ export type GameVersions = {
 	problem?: CoreError | null,
 };
 
+/**  How large the window of the game is when it starts. */
+export type GameWindow = "fullScreen" | { size: {
+	width: number,
+	height: number,
+} };
+
 export type Instance = {
 	/**  The name of its folder. */
 	id: string,
@@ -244,9 +254,17 @@ export type Instance = {
 	mods: number,
 	/**  When it was played last, in seconds since 1970. */
 	lastPlayed?: number | null,
+	/**  The window of the game. Without one it is the usual one of the launcher. */
+	window?: GameWindow | null,
 	/**  Whether everything that the game needs is there. */
 	installed: boolean,
 };
+
+/**
+ *  One setting of an instance and its new value. The name of each kind is the name of its field in
+ *  [`Instance`].
+ */
+export type InstanceChange = { type: "name"; data: string } | { type: "window"; data?: GameWindow | null };
 
 /**
  *  What a look at the folders found. The one played last comes first, and those that were never played come
@@ -329,6 +347,11 @@ export type SettingChange = { type: "whenGameStarts"; data: WhenGameStarts };
  */
 export type Settings = {
 	whenGameStarts?: WhenGameStarts,
+	/**
+	 *  The window of a game whose instance sets none of its own. The Settings screen changes it from
+	 *  E19-1 on.
+	 */
+	gameWindow?: GameWindow,
 };
 
 /**  How far the sign-in is, for the screen. */

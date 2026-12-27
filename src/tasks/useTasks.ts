@@ -48,3 +48,6 @@ export function useTasks(): Task[] {
 
   return tasks;
 }
+
+/** The number of the ending that came last. The core counts them, so another number says that a task ended. */
+export const lastEnding = (tasks: Task[]) => Math.max(0, ...tasks.map((task) => task.ending ?? 0));

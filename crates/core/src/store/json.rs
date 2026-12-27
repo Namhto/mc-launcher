@@ -121,7 +121,13 @@ pub(crate) fn replace(path: &Path, bytes: &[u8]) -> Result<()> {
 
 fn replace_alone(path: &Path, bytes: &[u8]) -> Result<()> {
     let temporary = temporary(path);
-    let written = patiently(|| File::create(&temporary))
+    // A player can get a folder from somebody else. A link that lies there under this name would lead the
+    // content into another file, so what is there goes first.
+    let made = patiently(|| match fs::remove_file(&temporary) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => File::create_new(&temporary),
+    });
+    let written = made
         .and_then(|mut file| {
             file.write_all(bytes)?;
             // Without this, a power cut after the rename could leave an empty file.
@@ -390,6 +396,20 @@ pub(crate) mod tests {
 
         assert_eq!(read(&path).unwrap(), Some(settings("one")));
         assert_eq!(files_in(temp.path()), ["launcher.json"]);
+    }
+
+    #[test]
+    fn a_link_in_the_place_of_the_temporary_file_leads_nowhere() {
+        let (folder, path) = file("{}");
+        let other = folder.path().join("other.txt");
+        fs::write(&other, "of the player").unwrap();
+        fs::hard_link(&other, temporary(&path)).unwrap();
+
+        write(&path, &settings("new")).unwrap();
+
+        assert_eq!(fs::read_to_string(&other).unwrap(), "of the player");
+        assert_eq!(read::<Settings>(&path).unwrap(), Some(settings("new")));
+        assert!(!temporary(&path).exists());
     }
 
     #[test]

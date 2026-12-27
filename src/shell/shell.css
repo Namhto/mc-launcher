@@ -148,10 +148,19 @@ main {
 
 .screen-head h1 {
   margin: 0;
+  /* The name of an instance can be one long word. */
+  overflow-wrap: anywhere;
   font-family: var(--font-title);
   font-size: var(--size-title);
   font-weight: var(--weight-normal);
   line-height: var(--leading-title);
+}
+
+/* The path to this screen belongs to the title below it. */
+.screen-from {
+  margin: 0 0 calc(var(--space-2) - var(--space-10));
+  color: var(--muted);
+  font-size: var(--size-secondary);
 }
 
 .screen-head p {

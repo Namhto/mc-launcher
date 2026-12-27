@@ -72,6 +72,7 @@
   "verify.title": "{name}: checking the game files",
   "verify.downloading": "Downloading what was missing or damaged",
   "verify.fine": "Every file is as it should be",
+  "verify.others": "Every other file is as it should be now.",
   "verify.repaired": "Downloaded again: {parts}",
   "verify.game": "game files ({count})",
   "verify.libraries": "libraries ({count})",

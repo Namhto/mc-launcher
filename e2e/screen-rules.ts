@@ -1,11 +1,11 @@
 import type { Page } from "playwright-core";
 
 /**
- * The actions whose filled button can be seen on the screen, each once. A screen has one at most: it
- * may repeat on each card or row, such as Play on Instances.
+ * The actions whose filled button can be seen on the screen and pressed, each once. A screen has one at
+ * most: it may repeat on each card or row, such as Play on Instances.
  */
 export async function filledActions(page: Page) {
-  const buttons = page.locator("main .button-primary").filter({ visible: true });
+  const buttons = page.locator("main .button-primary:not([aria-disabled=true])").filter({ visible: true });
   return [...new Set(await buttons.allInnerTexts())];
 }
 

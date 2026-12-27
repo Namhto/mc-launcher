@@ -11,12 +11,12 @@ function colourOf(id: string): number {
 }
 
 /** The picture of an instance: a block of earth with something growing on it. It is decoration. */
-export function Block({ id }: { id: string }) {
+export function Block({ id, size = 44 }: { id: string; size?: number }) {
   return (
     <svg
       className={`block block-${colourOf(id)}`}
-      width="44"
-      height="44"
+      width={size}
+      height={size}
       viewBox="0 0 8 8"
       shapeRendering="crispEdges"
       aria-hidden="true"

@@ -40,7 +40,7 @@ use error::{Error, ErrorCode, Result};
 use event::{Event, LogLevel, LogLine};
 use filter::Filter;
 use install::Installer;
-use instance::{Instance, Instances, NewInstance, UnusableInstance};
+use instance::{Instance, InstanceChange, Instances, NewInstance, UnusableInstance};
 use log::LogFile;
 use meta::description::kept::{self, Sources};
 use meta::{Computer, Described, GameVersions, JavaRuntime, Resolved, versions};
@@ -323,6 +323,24 @@ impl Core {
         Ok(made)
     }
 
+    /// Changes one setting of an instance.
+    pub fn change_instance(&self, id: &str, change: InstanceChange) -> Result<Instance> {
+        instance::change(self.data.root(), id, change)
+    }
+
+    /// Checks the files of the game of an instance, as `verify_files` does. The answer is the number of the
+    /// task, or of the one that the instance has already.
+    pub fn verify_instance(&self, id: &str) -> Result<u32> {
+        let instance = instance::one(self.data.root(), id)?;
+        let installer = self.installer()?;
+        let version = instance.game.version;
+        let title = fill("verify.title", &[("name", &instance.name)]);
+        self.tasks.start_for(id, title, move |step| {
+            let (installer, version) = (Arc::clone(&installer), version.clone());
+            async move { installer.verify(&version, &step).await }
+        })
+    }
+
     /// The name of the folder that a new instance of this name would get now.
     pub fn instance_folder(&self, name: &str) -> String {
         instance::free_id(self.data.root(), name)
@@ -343,16 +361,7 @@ impl Core {
     }
 
     fn play_signed_in(&self, id: &str) -> Result<()> {
-        // The ID comes from outside, so it is looked for and never put into a path.
-        let found = instance::find(self.data.root())?.all;
-        let Some(instance) = found.into_iter().find(|one| one.id == id) else {
-            let detail = format!("no instance {id:?}");
-            return Err(Error::new(
-                ErrorCode::InvalidInput,
-                say("instance.gone"),
-                detail,
-            ));
-        };
+        let instance = instance::one(self.data.root(), id)?;
         if instance.installed {
             let detail = "the start of the game is not built yet";
             return Err(Error::new(

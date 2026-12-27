@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { commands, type Instances } from "../core/bindings";
+import { instancesAreSaved } from "./useInstance";
 
 /**
  * The instances that have a folder now. The folders are looked at when the screen opens and whenever the
@@ -15,6 +16,8 @@ export function useInstances(change = 0) {
     let last = 0;
     const look = async () => {
       const number = ++last;
+      // A new name may still be on its way into its file.
+      await instancesAreSaved();
       const answer = await commands.instances();
       // The screen was left, or a later look has begun.
       if (number !== last) return;

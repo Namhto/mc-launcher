@@ -8,6 +8,10 @@ interface Props {
   line?: string;
   /** The screen that this one opened from, and its address. */
   from?: { name: string; address: string };
+  /** Stands before the title. */
+  picture?: ReactNode;
+  /** Stands below the title. */
+  tags?: ReactNode;
   /** The title, which takes the keyboard when the screen opens. */
   heading: Ref<HTMLHeadingElement>;
   /** What the player can do on the screen as a whole, on the other side of the title. */
@@ -15,24 +19,28 @@ interface Props {
 }
 
 /** The top of every screen beside the sidebar. */
-export function ScreenHead({ name, line, from, heading, children }: Props) {
+export function ScreenHead({ name, line, from, picture, tags, heading, children }: Props) {
   return (
-    <div className="screen-head">
-      <div>
-        {from && (
-          <p>
-            <a className="screen-back" href={from.address} onClick={openHere}>
-              {from.name}
-            </a>{" "}
-            / {name}
-          </p>
-        )}
-        <h1 ref={heading} tabIndex={-1}>
-          {name}
-        </h1>
-        {line && <p>{line}</p>}
+    <>
+      {from && (
+        <p className="screen-from">
+          <a className="screen-back" href={from.address} onClick={openHere}>
+            {from.name}
+          </a>{" "}
+          / {name}
+        </p>
+      )}
+      <div className="screen-head">
+        {picture}
+        <div>
+          <h1 ref={heading} tabIndex={-1}>
+            {name}
+          </h1>
+          {line && <p>{line}</p>}
+          {tags}
+        </div>
+        {children}
       </div>
-      {children}
-    </div>
+    </>
   );
 }

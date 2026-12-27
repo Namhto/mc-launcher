@@ -98,19 +98,20 @@ test.skipIf(!inject("testBuild"))("G1-19 The cards of the instances say how each
   expect(await card("PvP").innerText()).toMatch(/Vanilla\s+No worlds\s+Ready to play/);
   await play.click();
   await card("PvP").getByText("The game is ready.").waitFor();
+  const kept = JSON.parse(await readFile(path.join(folder, "pvp", "instance.json"), "utf8")) as { name: string };
+  expect(kept.name).toBe("PvP");
+
+  // One that is gone meanwhile says so on its card. The screen has looked at the folders after the task, and
+  // looks again only when it is opened anew.
+  await rm(path.join(folder, "pvp"), { recursive: true });
+  await play.click();
+  await card("PvP").getByText("This instance is not there any more.").waitFor();
 
   // Manage opens the instance, whatever its folder is called, and the way back is there.
   await main.getByRole("link", { name: "Manage Summer" }).click();
   await main.getByRole("heading", { name: "Summer" }).waitFor();
   expect(await main.innerText()).not.toMatch(TECHNICAL);
   await main.getByRole("link", { name: "Instances" }).click();
-  await expect.poll(names).toHaveLength(3);
-  const kept = JSON.parse(await readFile(path.join(folder, "pvp", "instance.json"), "utf8")) as { name: string };
-  expect(kept.name).toBe("PvP");
-
-  // One that is gone meanwhile says so on its card.
-  await rm(path.join(folder, "pvp"), { recursive: true });
-  await play.click();
-  await card("PvP").getByText("This instance is not there any more.").waitFor();
+  await expect.poll(names).toEqual(["Fabric Performance", "Summer"]);
   await app.finish();
 });

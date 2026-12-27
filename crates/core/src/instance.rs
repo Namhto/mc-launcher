@@ -6,7 +6,8 @@
 use std::cmp::Reverse;
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use icu_normalizer::DecomposingNormalizer;
 use serde::{Deserialize, Serialize};
@@ -16,6 +17,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::install;
 use crate::meta::Kind;
 use crate::meta::description::is_device;
+use crate::settings::GameWindow;
 use crate::store::{self, Document, patiently};
 use crate::text::{fill, say};
 
@@ -60,6 +62,12 @@ struct Kept {
     /// When the game was started last from here, in seconds since 1970.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_played: Option<i64>,
+    /// Without one the game has the window that the settings of the launcher say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    window: Option<GameWindow>,
+    /// What this launcher does not know, such as the settings of a later one. A change leaves it alone.
+    #[serde(flatten)]
+    rest: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Document for Kept {
@@ -103,6 +111,8 @@ pub struct Instance {
     pub mods: u32,
     /// When it was played last, in seconds since 1970.
     pub last_played: Option<i64>,
+    /// The window of the game. Without one it is the usual one of the launcher.
+    pub window: Option<GameWindow>,
     /// Whether everything that the game needs is there.
     pub installed: bool,
 }
@@ -114,6 +124,15 @@ pub struct NewInstance {
     pub game: Game,
     /// The name of its folder, when the player wants a certain one.
     pub folder: Option<String>,
+}
+
+/// One setting of an instance and its new value. The name of each kind is the name of its field in
+/// [`Instance`].
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Type)]
+#[serde(tag = "type", content = "data", rename_all = "camelCase")]
+pub enum InstanceChange {
+    Name(String),
+    Window(Option<GameWindow>),
 }
 
 /// A folder with an `instance.json` that cannot be used.
@@ -180,7 +199,7 @@ fn seen(root: &Path, id: String, kept: Kept) -> Instance {
     };
     // Only a file that was changed by hand has no name, or a longer one than a player can give.
     let is_named = !kept.name.trim().is_empty();
-    let name = kept.name.chars().take(LONGEST_NAME).collect();
+    let name = kept.name.trim().chars().take(LONGEST_NAME).collect();
     Instance {
         name: if is_named { name } else { id.clone() },
         id,
@@ -190,6 +209,7 @@ fn seen(root: &Path, id: String, kept: Kept) -> Instance {
         game: kept.game,
         loader: kept.loader,
         last_played: kept.last_played.filter(|at| (0..=LAST_SECOND).contains(at)),
+        window: kept.window,
     }
 }
 
@@ -198,6 +218,43 @@ fn seen(root: &Path, id: String, kept: Kept) -> Instance {
 fn count(folder: &Path, is_one: impl Fn(&fs::DirEntry) -> bool) -> u32 {
     let entries = fs::read_dir(folder).into_iter().flatten().flatten();
     u32::try_from(entries.filter(is_one).count()).unwrap_or(u32::MAX)
+}
+
+/// Saves one setting of an instance and leaves the others. The folder keeps its name.
+pub(crate) fn change(root: &Path, id: &str, change: InstanceChange) -> Result<Instance> {
+    // A change reads the file and writes it again, and nothing may come in between.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    let file = folder_of(root, id)?.join(FILE);
+    let mut kept: Kept = store::read(&file)?.ok_or_else(|| gone(id))?;
+    match change {
+        InstanceChange::Name(name) => kept.name = checked(&name)?,
+        InstanceChange::Window(window) => kept.window = window,
+    }
+    store::write(&file, &kept)?;
+    Ok(seen(root, id.to_owned(), kept))
+}
+
+/// One instance, by its ID.
+pub(crate) fn one(root: &Path, id: &str) -> Result<Instance> {
+    let kept = store::read(&folder_of(root, id)?.join(FILE))?;
+    Ok(seen(root, id.to_owned(), kept.ok_or_else(|| gone(id))?))
+}
+
+/// The folder of an instance. The ID comes from outside, so it has to be the name of one folder and never
+/// a way to another place. A player can give a folder any name that the system allows.
+fn folder_of(root: &Path, id: &str) -> Result<PathBuf> {
+    let mut parts = Path::new(id).components();
+    match (parts.next(), parts.next()) {
+        (Some(Component::Normal(name)), None) if name == id => Ok(root.join(FOLDER).join(id)),
+        _ => Err(gone(id)),
+    }
+}
+
+fn gone(id: &str) -> Error {
+    let detail = format!("no instance {id:?}");
+    Error::new(ErrorCode::InvalidInput, say("instance.gone"), detail)
 }
 
 /// Makes the folder of a new instance. A folder that is there already is never used, whatever is in it.
@@ -217,6 +274,8 @@ pub(crate) fn create(root: &Path, wanted: NewInstance) -> Result<Instance> {
         game,
         loader: None,
         last_played: None,
+        window: None,
+        rest: serde_json::Map::new(),
     };
     // The file comes last: with it the folder is an instance, and all of it is there.
     let made = fs::create_dir(path.join(GAME))
@@ -386,6 +445,7 @@ fn not_created(path: &Path, error: &io::Error) -> Error {
 mod tests {
     use std::collections::BTreeSet;
 
+    use serde_json::json;
     use tempfile::TempDir;
 
     use super::*;
@@ -679,6 +739,110 @@ mod tests {
     }
 
     #[test]
+    fn a_change_is_in_the_file_and_leaves_everything_else() {
+        let (temp, folder) = folder();
+        let file = folder.join("été 1").join(FILE);
+        fs::create_dir(file.parent().unwrap()).unwrap();
+        let before = json!({
+            "schema": 1, "name": "Summer", "game": { "version": "26.4.1", "type": "release" },
+            "loader": { "kind": "fabric", "version": "0.20.1" }, "lastPlayed": 1_798_200_000,
+            "java": { "memoryMb": 6144 }, "pack": null,
+        });
+        fs::write(&file, before.to_string()).unwrap();
+        let kept =
+            || serde_json::from_slice::<serde_json::Value>(&fs::read(&file).unwrap()).unwrap();
+        let change = |change| super::change(temp.path(), "été 1", change).unwrap();
+
+        let renamed = change(InstanceChange::Name(" Winter ".to_owned()));
+
+        assert_eq!(
+            (renamed.name.as_str(), renamed.id.as_str()),
+            ("Winter", "été 1")
+        );
+        let mut after = before.clone();
+        after["name"] = json!("Winter");
+        assert_eq!(kept(), after);
+
+        let size = GameWindow::Size {
+            width: 1920,
+            height: 1080,
+        };
+        assert_eq!(
+            change(InstanceChange::Window(Some(size))).window,
+            Some(size)
+        );
+        after["window"] = json!({ "size": { "width": 1920, "height": 1080 } });
+        assert_eq!(kept(), after);
+        change(InstanceChange::Window(Some(GameWindow::FullScreen)));
+        after["window"] = json!("fullScreen");
+        assert_eq!(kept(), after);
+        assert_eq!(
+            one(temp.path(), "été 1").unwrap().window,
+            Some(GameWindow::FullScreen)
+        );
+
+        // Left empty, the settings of the launcher say it.
+        assert_eq!(change(InstanceChange::Window(None)).window, None);
+        after.as_object_mut().unwrap().remove("window");
+        assert_eq!(kept(), after);
+    }
+
+    #[test]
+    fn a_change_that_cannot_be_saved_changes_nothing() {
+        let (temp, folder) = folder();
+        create(&folder, "Survival", game("26.4.1")).unwrap();
+        let file = folder.join("survival").join(FILE);
+        let before = fs::read(&file).unwrap();
+        let rename = |id: &str, name: &str| {
+            super::change(temp.path(), id, InstanceChange::Name(name.to_owned())).unwrap_err()
+        };
+
+        assert_eq!(rename("survival", "  ").code, ErrorCode::InvalidInput);
+        assert_eq!(fs::read(&file).unwrap(), before);
+        // Not the folder of an instance, or no way to one.
+        for id in [
+            "",
+            ".",
+            "..",
+            "pvp",
+            "../instances/survival",
+            "survival/",
+            "survival/.",
+        ] {
+            assert_eq!(
+                rename(id, "Mine").message,
+                "This instance is not there any more.",
+                "{id}"
+            );
+        }
+        assert_eq!(fs::read(&file).unwrap(), before);
+
+        fs::write(&file, "{").unwrap();
+        assert_eq!(rename("survival", "Mine").code, ErrorCode::DamagedFile);
+        assert_eq!(fs::read(&file).unwrap(), b"{");
+    }
+
+    #[test]
+    fn two_changes_at_the_same_time_are_both_kept() {
+        let (temp, folder) = folder();
+        create(&folder, "Survival", game("26.4.1")).unwrap();
+        let change = |change| super::change(temp.path(), "survival", change).unwrap();
+        for number in 0..20 {
+            let size = GameWindow::Size {
+                width: number + 1,
+                height: 1,
+            };
+            std::thread::scope(|scope| {
+                scope.spawn(|| change(InstanceChange::Name(number.to_string())));
+                scope.spawn(|| change(InstanceChange::Window(Some(size))));
+            });
+
+            let now = one(temp.path(), "survival").unwrap();
+            assert_eq!((now.name, now.window), (number.to_string(), Some(size)));
+        }
+    }
+
+    #[test]
     fn an_instance_says_what_is_in_its_folder() {
         let (_temp, folder) = folder();
         let make = |id: &str, rest: &str| {
@@ -750,7 +914,7 @@ mod tests {
             (i64::MAX, None),
             (-1, None),
         ] {
-            let name = "é".repeat(LONGEST_NAME + 1);
+            let name = " ".repeat(LONGEST_NAME) + &"é".repeat(LONGEST_NAME + 1);
             let content = format!(
                 r#"{{ "schema": 1, "name": "{name}", "lastPlayed": {played}, "game": {{ "version": "26.4.1", "type": "release" }} }}"#
             );
