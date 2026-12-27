@@ -362,7 +362,7 @@ elsif ($cmd eq 'debt') {
   # The labels, milestone first, are the ones of the epic's other stories.
   my %label = reverse %labelname; my @labels = map { $label{$_} // () } @{$in[-1]{ms_labels}}, @{$in[-1]{epic_labels}};
   die "$in[-1]{id} has not one milestone and one epic label, so the ticket would have none either\n" unless @labels == 2;
-  my $n = $in[-1]{n} + 1; my $id = "$epic-$n"; my $name = "$id $DEBT: $title";
+  my ($n) = sort { $b <=> $a } map { $_ + 1 } $in[-1]{n}, map { /^\Q$epic\E-(\d+)\z/ ? $1 : () } keys %NOW; my $id = "$epic-$n"; my $name = "$id $DEBT: $title";
   my $card = call('POST', '/cards', idList => $listid{Ready}, idLabels => join(',', @labels, debt_label()), name => $name, desc => "$goal\n\n**Size:** $size\n");
   eval { move_card({ id => $id, ms => $in[-1]{ms}, e => $in[-1]{e}, n => $n, cid => $card->{id} }, 'Ready');
     my $list = call('POST', '/checklists', idCard => $card->{id}, name => 'Acceptance criteria');

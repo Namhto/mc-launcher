@@ -12,7 +12,7 @@ Epic numbers (E4) and story numbers (E6-3) point at the Trello board, see `roadm
 - **Tagline.** Fixed: "The last and only launcher you will ever need for Minecraft: Java Edition". It names the game only in a secondary line, which those rules allow.
 - **Platforms.** Windows first. macOS and Linux follow in the last milestone.
 - **Stack.** Tauri 2 with a Rust core and a React and TypeScript UI. Electron with TypeScript and Kotlin with Compose Multiplatform were considered and not chosen.
-- **Notice.** Every screen shows "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft." at the lower edge of the window, and it has the same words everywhere (user decision, 27 Dec 2026).
+- **Notice.** "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft." stands at the lower edge of the window on every screen, with the same words everywhere (user decision, 27 Dec 2026). Until E26-1 it is on the sign-in only.
 - **Data folder.** Decided by the user on 25 Dec 2026: it sits outside the folder that the uninstaller can remove, so worlds survive an uninstall. `data-model.md` says where. The message that it cannot be used may show its path.
 - **Licence and contact.** All rights reserved, decided by the user on 24 Dec 2026. The repository is public to read. The README names the user's email address as the contact.
 
