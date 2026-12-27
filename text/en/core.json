@@ -22,6 +22,7 @@
   "instance.folder-of-windows": "Windows keeps this folder name for itself. Choose another one.",
   "instance.folder-taken": "There is a folder with this name already. Choose another name for it.",
   "instance.not-created": "MC Launcher could not create the folder of the instance. Check that the disk is not full.",
+  "instance.gone": "This instance is not there any more.",
   "instance.left-alone": "MC Launcher leaves this folder as it is.",
   "instances.unreadable": "MC Launcher cannot read the folder of your instances. Restart the computer, then try again.",
 
@@ -53,6 +54,8 @@
   "version.unreadable": "MC Launcher does not understand the files of this game version. Update MC Launcher, or choose another game version.",
   "version.unknown": "MC Launcher does not know this game version. Choose another one.",
 
+  "play.signed-out": "Sign in to play.",
+  "play.later": "The game is ready. Starting it comes with a later version of MC Launcher.",
   "install.title": "{name}: getting the game",
   "install.reading": "Looking up what this version needs",
   "install.checking": "Checking the files that are there",

@@ -12,3 +12,11 @@ const HERE = dayFormat();
 export function day(seconds: number, format: Intl.DateTimeFormat = HERE): string {
   return format.format(new Date(seconds * 1000));
 }
+
+const WITHOUT_YEAR = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+
+/** The same, without the year when it is the one of now: "17 Dec". */
+export function shortDay(seconds: number, now: Date): string {
+  const isThisYear = new Date(seconds * 1000).getFullYear() === now.getFullYear();
+  return day(seconds, isThisYear ? WITHOUT_YEAR : HERE);
+}

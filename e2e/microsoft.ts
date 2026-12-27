@@ -1,5 +1,5 @@
 import { readdir } from "node:fs/promises";
-import { createServer, type IncomingHttpHeaders } from "node:http";
+import { createServer, type IncomingHttpHeaders, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
@@ -12,13 +12,13 @@ afterEach(() => cleanups.splice(0).forEach((clean) => clean()));
 /** A status with an object to send as JSON, or with a picture, and headers of its own. */
 export type Reply = [number, object, Record<string, string>?];
 
-/** Stands in for Microsoft and for Mojang: gives the answers in their order, and keeps what was sent and where to. */
+/** Stands in for Microsoft and for Mojang: gives the answers in their order, and keeps what was sent and where to. Another server passes on to `listener`. */
 export async function standIn() {
   const forms: URLSearchParams[] = [];
   const paths: string[] = [];
   const headers: IncomingHttpHeaders[] = [];
   const answers: Reply[] = [];
-  const server = createServer((request, response) => {
+  const listener: RequestListener = (request, response) => {
     let body = "";
     request.on("data", (part) => (body += String(part)));
     request.on("end", () => {
@@ -29,11 +29,12 @@ export async function standIn() {
       if (Buffer.isBuffer(answer)) response.writeHead(status, { "Content-Type": "image/png" }).end(answer);
       else response.writeHead(status, { "Content-Type": "application/json", ...more }).end(JSON.stringify(answer));
     });
-  });
+  };
+  const server = createServer(listener);
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   cleanups.push(() => server.close());
   const { port } = server.address() as AddressInfo;
-  return { address: `http://127.0.0.1:${port}`, forms, paths, headers, answers };
+  return { address: `http://127.0.0.1:${port}`, forms, paths, headers, answers, listener };
 }
 
 /** The picture of a skin with one value all over: a grey, or a place in the palette when it has one. */

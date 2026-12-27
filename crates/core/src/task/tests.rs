@@ -355,6 +355,63 @@ fn a_task_that_is_being_cancelled_hears_no_stage_and_no_percent() {
 }
 
 #[test]
+fn an_instance_has_one_task_at_a_time_and_a_new_try_replaces_a_failed_one() {
+    let bench = Bench::new();
+    let (go_on, asked) = mpsc::channel::<bool>();
+    let asked = Arc::new(Mutex::new(asked));
+    let begin = |instance: &str| {
+        let asked = Arc::clone(&asked);
+        let work = move |_| {
+            let asked = Arc::clone(&asked);
+            async move {
+                let works =
+                    tokio::task::spawn_blocking(move || asked.lock().unwrap().recv().unwrap());
+                if works.await.unwrap() {
+                    return Ok(Text::default());
+                }
+                Err(Error::new(ErrorCode::Network, "no answer", ""))
+            }
+        };
+        bench.tasks.start_for(instance, "Download", work).unwrap()
+    };
+
+    let first = begin("survival");
+    assert_eq!(begin("survival"), first);
+    assert_eq!(bench.tasks.list()[0].instance.as_deref(), Some("survival"));
+    let other = begin("pvp");
+    assert_ne!(other, first);
+    go_on.send(false).unwrap();
+    go_on.send(false).unwrap();
+    bench.ended(first);
+    let left = || {
+        bench
+            .tasks
+            .list()
+            .iter()
+            .map(|task| task.id)
+            .collect::<Vec<_>>()
+    };
+    let began = Instant::now();
+    while bench.tasks.list().iter().any(|task| task.ended.is_none()) {
+        assert!(began.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(2));
+    }
+
+    let second = begin("survival");
+    assert_eq!(left(), [other, second]);
+    go_on.send(true).unwrap();
+    bench.ended(second);
+    // One that finished stays in the list, and a retry keeps the instance.
+    let third = begin("survival");
+    assert_eq!(left(), [other, second, third]);
+    go_on.send(true).unwrap();
+    bench.ended(third);
+    bench.tasks.retry(other).unwrap();
+    assert_eq!(bench.tasks.list()[0].instance.as_deref(), Some("pvp"));
+    go_on.send(true).unwrap();
+}
+
+#[test]
 fn cancel_is_shown_at_once_and_the_task_ends_when_its_work_has() {
     let bench = Bench::new();
     let (may_end, asked) = mpsc::channel::<()>();
@@ -1080,4 +1137,36 @@ fn no_text_of_a_task_holds_a_secret_in_the_list_or_in_an_event() {
     };
     assert!(text.contains("ended by itself"), "{text}");
     assert!(text.contains(clean), "{text}");
+}
+
+#[test]
+fn work_that_is_being_cancelled_is_not_in_the_way_of_the_next() {
+    let bench = Bench::new();
+    let (may_end, asked) = mpsc::channel::<()>();
+    let asked = Arc::new(Mutex::new(asked));
+    let begin = || {
+        let asked = Arc::clone(&asked);
+        let work = move |step: Step| {
+            let asked = Arc::clone(&asked);
+            async move {
+                step.stop().cancelled().await;
+                let wait = move || asked.lock().unwrap().recv();
+                tokio::task::spawn_blocking(wait).await.unwrap().unwrap();
+                Ok(Text::default())
+            }
+        };
+        bench.tasks.start_for("survival", "Download", work).unwrap()
+    };
+
+    let first = begin();
+    bench.tasks.cancel(first);
+    assert_eq!(bench.tasks.list()[0].state, TaskState::Cancelling);
+    let second = begin();
+
+    assert_ne!(second, first);
+    bench.tasks.cancel(second);
+    for id in [first, second] {
+        may_end.send(()).unwrap();
+        bench.ended(id);
+    }
 }

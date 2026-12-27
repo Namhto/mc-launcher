@@ -1,14 +1,13 @@
 import type { ReactNode, Ref } from "react";
-import { say, type TextKey } from "../text/say";
 import { openHere } from "./openHere";
 
 interface Props {
-  /** Its title. */
-  name: TextKey;
+  /** Its title. The name of an instance is one too. */
+  name: string;
   /** What the screen is for, in one line. */
-  line?: TextKey;
+  line?: string;
   /** The screen that this one opened from, and its address. */
-  from?: { name: TextKey; address: string };
+  from?: { name: string; address: string };
   /** The title, which takes the keyboard when the screen opens. */
   heading: Ref<HTMLHeadingElement>;
   /** What the player can do on the screen as a whole, on the other side of the title. */
@@ -23,15 +22,15 @@ export function ScreenHead({ name, line, from, heading, children }: Props) {
         {from && (
           <p>
             <a className="screen-back" href={from.address} onClick={openHere}>
-              {say(from.name)}
+              {from.name}
             </a>{" "}
-            / {say(name)}
+            / {name}
           </p>
         )}
         <h1 ref={heading} tabIndex={-1}>
-          {say(name)}
+          {name}
         </h1>
-        {line && <p>{say(line)}</p>}
+        {line && <p>{line}</p>}
       </div>
       {children}
     </div>

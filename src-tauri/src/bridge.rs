@@ -139,6 +139,12 @@ fn instance_folder(core: State<'_, Core>, name: String) -> String {
     core.instance_folder(&name)
 }
 
+/// Plays an instance: gets its game first when it is not there. It reads the folders.
+#[tauri::command(async)]
+fn play(core: State<'_, Core>, instance: String) -> Result<()> {
+    core.answer("play", core.play(&instance))
+}
+
 /// Every Java that a version of the game can need, and which of them are installed.
 #[tauri::command(async)]
 fn java_runtimes(core: State<'_, Core>) -> Vec<JavaRuntime> {
@@ -194,6 +200,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             java_runtimes,
             instances,
             create_instance,
+            play,
             instance_folder,
             tasks,
             cancel_task,
@@ -373,6 +380,7 @@ mod tests {
         let task = Task {
             id: 7,
             title: Text::unlisted("Getting the game"),
+            instance: Some("survival".into()),
             state: TaskState::Running,
             stage: Text::unlisted("Downloading"),
             percent: Some(50),
@@ -396,7 +404,7 @@ mod tests {
         core.log(LogLevel::Info, "hello");
 
         let running = json!({
-            "id": 7, "title": "Getting the game", "state": { "type": "running" },
+            "id": 7, "title": "Getting the game", "instance": "survival", "state": { "type": "running" },
             "stage": "Downloading", "percent": 50, "doneBytes": 5_000_000_000_u64,
             "totalBytes": null, "ended": null, "ending": null });
         let mut failed = running.clone();
@@ -466,8 +474,11 @@ mod tests {
         assert_eq!(
             instances,
             json!({ "all": [{ "id": "survival", "name": "Survival",
-                "game": { "version": "26.4.1", "type": "release" } }], "unusable": [] })
+                "game": { "version": "26.4.1", "type": "release" }, "loader": null, "worlds": 0,
+                "mods": 0, "lastPlayed": null, "installed": false }], "unusable": [] })
         );
+        let refused = call(&window, "play", json!({ "instance": "survival" })).unwrap_err();
+        assert_eq!(refused["code"], "signIn");
     }
 
     #[test]
@@ -487,8 +498,11 @@ mod tests {
         let refused = call(&window, "create_instance", json!({ "wanted": wanted }));
 
         assert_eq!(shown, Ok(json!("survival")));
-        let instance = json!({ "id": "survival", "name": "Survival", "game": game });
-        assert_eq!(made, Ok(instance));
+        let made = made.expect("the instance is made");
+        assert_eq!(
+            (&made["id"], &made["name"], &made["game"]),
+            (&json!("survival"), &json!("Survival"), &game)
+        );
         assert!(
             folder
                 .path()

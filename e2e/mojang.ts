@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createServer, type ServerResponse } from "node:http";
+import { createServer, type RequestListener, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach } from "vitest";
 
@@ -13,17 +13,17 @@ const CLIENT = Buffer.alloc(6 * 2 ** 20, "the game itself");
 
 /**
  * Stands in for Mojang with one version of the game, "1.1", and everything it needs. `client` answers
- * whoever asks for the game itself, the only large file.
+ * whoever asks for the game itself, the only large file, and `others` whatever else is asked for.
  */
-export async function mojang() {
+export async function mojang(others: RequestListener = (_, response) => void response.writeHead(404).end()) {
   const files = new Map<string, Buffer>();
   const send = (response: ServerResponse) => void response.writeHead(200, { "Content-Length": CLIENT.length }).end(CLIENT);
-  const stand = { address: "", client: send, send, size: CLIENT.length };
+  const stand = { address: "", client: send, send, size: CLIENT.length, content: CLIENT };
   const server = createServer((request, response) => {
     if (request.url === "/client.jar") return stand.client(response);
     const file = files.get(request.url!);
     if (file) response.writeHead(200, { "Content-Length": file.length }).end(file);
-    else response.writeHead(404).end();
+    else others(request, response);
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   cleanups.push(() => {

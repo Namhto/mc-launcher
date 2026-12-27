@@ -1,27 +1,69 @@
+import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
-import { expect, test } from "vitest";
-import type { Instances } from "../core/bindings";
+import { beforeEach, expect, test } from "vitest";
+import type { CoreError, Instance, Instances, SignIn, Task } from "../core/bindings";
 import { InstancesScreen } from "./InstancesScreen";
 
-const survival = { id: "survival", name: "Survival", game: { version: "26.4.1", type: "release" as const } };
-const pvp = { id: "pvp-1-8-9", name: "PvP 1.8.9", game: { version: "1.8.9", type: "release" as const } };
+const instance = (id: string, name: string, version: string, more: Partial<Instance> = {}): Instance => ({
+  id,
+  name,
+  game: { version, type: "release" },
+  loader: null,
+  worlds: 0,
+  mods: 0,
+  lastPlayed: null,
+  installed: true,
+  ...more,
+});
+const survival = instance("survival", "Survival", "26.4.1");
+const pvp = instance("pvp-1-8-9", "PvP 1.8.9", "1.8.9");
+const performance = instance("performance", "Fabric Performance", "26.4.1", {
+  loader: { kind: "fabric", version: "0.20.1" },
+  mods: 14,
+  worlds: 3,
+});
+const signedIn: SignIn = { type: "signedIn", player: { name: "PixelMarten", face: null }, problem: null };
+const signedOut: SignIn = { type: "signedOut", problem: null, failed: null };
 const none: Instances = { all: [], unusable: [] };
+
+/** Who plays, which instances they pressed Play on, and what the core answers in place of playing. */
+let player: SignIn | undefined;
+const played: string[] = [];
+let refusal: CoreError | undefined;
+beforeEach(() => {
+  player = signedIn;
+  refusal = undefined;
+});
 
 /** Draws the screen of a core that finds these instances, one answer after the other. */
 async function open(...answers: (Instances | Promise<Instances> | Error)[]) {
   let asked = 0;
-  mockIPC(async (command) => {
+  played.length = 0;
+  mockIPC(async (command, args) => {
+    if (command === "tasks") return [];
+    if (command === "play") {
+      played.push((args as { instance: string }).instance);
+      // eslint-disable-next-line @typescript-eslint/only-throw-error
+      if (refusal) throw refusal;
+    }
     if (command !== "instances") return null;
     const answer = await answers[Math.min(asked++, answers.length - 1)];
     if (!(answer instanceof Error)) return answer;
     return Promise.reject(Object.assign(answer, { code: "storage" }));
-  });
-  render(<InstancesScreen heading={createRef()} />);
+  }, { shouldMockEvents: true });
+  render(<InstancesScreen signIn={player} heading={createRef()} />);
   await act(() => Promise.resolve());
 }
 
+const cards = () => screen.getAllByRole("listitem");
+const play = (name: string) => screen.getByRole("button", { name: `Play ${name}` });
+const press = (button: HTMLElement) =>
+  act(async () => {
+    fireEvent.click(button);
+    await Promise.resolve();
+  });
 const names = () => screen.queryAllByRole("heading", { level: 2 }).map((name) => name.textContent);
 const newInstance = () => screen.getByRole("link", { name: "New instance" });
 const comeBack = () =>
@@ -30,11 +72,39 @@ const comeBack = () =>
     await Promise.resolve();
   });
 
-test("each instance has a card with its name, its version and what it is", async () => {
-  await open({ all: [pvp, survival], unusable: [] });
+test("each instance has a card with what it is, what is in it and how it stands", async () => {
+  const today = Date.now() / 1000;
+  const snapshot = { version: "26.4.1-rc-4", type: "snapshot" as const };
+  await open({
+    all: [
+      { ...performance, lastPlayed: today },
+      { ...pvp, worlds: 1 },
+      { ...survival, installed: false },
+      instance("testing", "Testing", "", { game: snapshot, installed: false, worlds: 2 }),
+      { ...performance, id: "old", name: "Old", mods: 1, worlds: 0, game: { version: "b1.8.1", type: "old" } },
+      { ...performance, id: "none", name: "No mods yet", mods: 0 },
+    ],
+    unusable: [],
+  });
 
-  const cards = screen.getAllByRole("listitem").map((card) => card.textContent);
-  expect(cards).toEqual(["PvP 1.8.91.8.9Vanilla", "Survival26.4.1Vanilla"]);
+  const lines = (card: HTMLElement) => [...card.querySelectorAll("p")].map((line) => line.textContent);
+  expect(cards().map((card) => card.querySelector(".instance-tags")!.textContent)).toEqual([
+    "26.4.1 Fabric",
+    "1.8.9 Vanilla",
+    "26.4.1 Vanilla",
+    "26.4.1-rc-4 Vanilla",
+    "b1.8.1 Fabric",
+    "26.4.1 Fabric",
+  ]);
+  expect(cards().map(lines)).toEqual([
+    ["14 mods · 3 worlds", "Played today"],
+    ["1 world", "Ready to play"],
+    ["Not installed yet", "Play downloads it first"],
+    ["Snapshot · Not installed yet · 2 worlds", "Play downloads it first"],
+    ["Old version · 1 mod · No worlds", "Ready to play"],
+    ["No mods · 3 worlds", "Ready to play"],
+  ]);
+  screen.getByText("6 instances. Each one keeps its own game version, mods, packs and worlds in its own folder.");
   // Play is the filled button of this screen, so this one is not.
   expect(newInstance().className).toBe("button");
 });
@@ -63,6 +133,8 @@ test("a late answer does not take the place of a newer one", async () => {
   let answer: (found: Instances) => void = () => undefined;
   const late = new Promise<Instances>((done) => (answer = done));
   await open(late, { all: [survival], unusable: [] });
+  // Nobody waits for the list to begin a new one.
+  screen.getByRole("link", { name: "New instance" });
   await comeBack();
 
   await act(async () => {
@@ -86,9 +158,138 @@ test("when the folders cannot be read the screen says why and keeps what it had"
   await open({ all: [survival], unusable: [] }, new Error("MC Launcher cannot read the folder."), none);
 
   await comeBack();
-  expect(screen.getByRole("alert").textContent).toBe("MC Launcher cannot read the folder.");
+  expect(screen.getAllByRole("alert")[0]!.textContent).toBe("MC Launcher cannot read the folder.");
   expect(names()).toEqual(["Survival"]);
 
   await comeBack();
   expect(screen.getByRole("alert").textContent).toBe("");
+});
+
+test("while nobody knows the instances, the screen counts none", async () => {
+  const isUncounted = () => {
+    expect(document.body.textContent).not.toMatch(/\d/);
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByRole("group")).toBeNull();
+    newInstance();
+  };
+  let resolve: (found: Instances) => void = () => undefined;
+  await open(new Promise<Instances>((done) => (resolve = done)));
+  isUncounted();
+  resolve({ all: [survival], unusable: [] });
+  await screen.findByRole("button", { name: "All 1" });
+  cleanup();
+
+  await open(new Error("MC Launcher cannot read the folder."));
+  expect(screen.getByRole("alert").textContent).toBe("MC Launcher cannot read the folder.");
+  isUncounted();
+});
+
+test("Play plays the instance of the card, and says there why it does not", async () => {
+  await open({ all: [pvp, survival], unusable: [] });
+
+  await press(play("Survival"));
+  expect(played).toEqual(["survival"]);
+
+  refusal = { code: "unavailable", message: "The game is ready." };
+  await press(play("PvP 1.8.9"));
+  expect(cards().map((card) => within(card).getByRole("alert").textContent)).toEqual(["The game is ready.", ""]);
+
+  refusal = undefined;
+  await press(play("PvP 1.8.9"));
+  expect(within(cards()[0]!).getByRole("alert").textContent).toBe("");
+  expect(played).toEqual(["survival", "pvp-1-8-9", "pvp-1-8-9"]);
+});
+
+test("without a sign-in nobody can play, and the screen says why and where to sign in", async () => {
+  for (const state of [
+    signedOut,
+    { type: "signedOut", problem: { code: "account", message: "No licence." }, failed: "licence" } as const,
+    { type: "askingXbox" } as const,
+  ]) {
+    player = state;
+    await open({ all: [survival], unusable: [] });
+
+    expect(play("Survival").getAttribute("aria-disabled")).toBe("true");
+    const why = document.getElementById(play("Survival").getAttribute("aria-describedby")!)!;
+    expect(why.textContent).toBe("Sign in with your Microsoft account to play.");
+    expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("#/sign-in");
+    await press(play("Survival"));
+    expect(played).toEqual([]);
+    cleanup();
+  }
+
+  // Before the core has said who is signed in, nothing is claimed.
+  player = undefined;
+  await open({ all: [survival], unusable: [] });
+  expect(screen.queryByText(/^Sign in/)).toBeNull();
+  expect(play("Survival").getAttribute("aria-disabled")).toBe("true");
+});
+
+test("Manage and the name lead to the instance, whatever its folder is called", async () => {
+  await open({ all: [instance("été - Copy/1", "Summer", "1.8.9")], unusable: [] });
+
+  const address = "#/instance/%C3%A9t%C3%A9%20-%20Copy%2F1";
+  expect(screen.getByRole("link", { name: "Manage Summer" }).getAttribute("href")).toBe(address);
+  expect(screen.getByRole("link", { name: "Summer" }).getAttribute("href")).toBe(address);
+});
+
+test("the instances are filtered by what they are and by their names", async () => {
+  const problem = { code: "damagedFile" as const, message: "Damaged." };
+  await open({ all: [performance, pvp, survival], unusable: [{ id: "old-worlds", problem }] });
+  const show = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  const search = () => screen.getByRole<HTMLInputElement>("searchbox", { name: "Search instances" });
+  const type = (value: string) => fireEvent.change(search(), { target: { value } });
+  const pressed = () => screen.getAllByRole("button", { pressed: true }).map((button) => button.textContent);
+
+  expect(names()).toEqual(["Fabric Performance", "PvP 1.8.9", "Survival", "old-worlds"]);
+  expect(pressed()).toEqual(["All 4"]);
+  screen.getByText("Sorted by last played");
+  show("Fabric 1");
+  expect(names()).toEqual(["Fabric Performance"]);
+  expect(pressed()).toEqual(["Fabric 1"]);
+  show("Vanilla 2");
+  expect(names()).toEqual(["PvP 1.8.9", "Survival"]);
+
+  type(" pvp ");
+  expect(names()).toEqual(["PvP 1.8.9"]);
+  type("worlds");
+  expect(names()).toEqual([]);
+  screen.getByText("No instance fits what you are looking for.");
+  show("Show all instances");
+  expect(names()).toHaveLength(4);
+  expect(search().value).toBe("");
+  expect(document.activeElement).toBe(search());
+  type("worlds");
+  expect(names()).toEqual(["old-worlds"]);
+});
+
+test("a card follows the download of its game", async () => {
+  const task: Task = {
+    id: 1,
+    title: "Survival: getting the game",
+    instance: "survival",
+    state: { type: "running" },
+    stage: "",
+    percent: 5,
+    doneBytes: null,
+    totalBytes: null,
+    ended: null,
+    ending: null,
+  };
+  const without = { ...survival, installed: false };
+  await open({ all: [without, { ...pvp, installed: false }], unusable: [] }, { all: [survival, pvp], unusable: [] });
+  // The events are heard once the tasks were asked for.
+  await act(() => new Promise((done) => setTimeout(done)));
+  const state = () => cards().map((card) => card.querySelector(".instance-about")!.lastChild!.textContent);
+  const send = (task: Task) => act(() => emit("core-event", { type: "task", data: task }));
+
+  await send(task);
+  expect(state()).toEqual(["Getting the game", "Play downloads it first"]);
+  const error = { code: "network" as const, message: "No answer." };
+  await send({ ...task, state: { type: "failed", error }, ended: 1, ending: 0 });
+  expect(state()).toEqual(["The download did not finish. Play tries again.", "Play downloads it first"]);
+  await send({ ...task, id: 2 });
+  expect(state()).toEqual(["Getting the game", "Play downloads it first"]);
+  await send({ ...task, id: 2, state: { type: "finished" }, ended: 2, ending: 1 });
+  await waitFor(() => expect(state()).toEqual(["Ready to play", "Ready to play"]));
 });

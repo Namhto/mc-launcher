@@ -34,9 +34,9 @@ export function NewInstance({ heading }: { heading: Ref<HTMLHeadingElement> }) {
   return (
     <>
       <ScreenHead
-        name="new-instance.title"
-        line={isKnown ? "new-instance.line" : undefined}
-        from={{ name: ABOUT.instances.name, address: INSTANCES }}
+        name={say("new-instance.title")}
+        line={isKnown ? say("new-instance.line") : undefined}
+        from={{ name: say(ABOUT.instances.name), address: INSTANCES }}
         heading={heading}
       />
       <Problem>{!isKnown && problem?.message}</Problem>
