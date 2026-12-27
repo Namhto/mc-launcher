@@ -51,7 +51,8 @@ impl Launcher {
         let files = self.files(id, task);
         checks.take(LaunchPart::Files, files).await?;
         checks.take(LaunchPart::Java, self.java(id)).await?;
-        self.start(id, &player, &checks).await?;
+        let game = self.game(id, &player, &checks);
+        checks.take(LaunchPart::Game, game).await?;
         Ok(say("play.later"))
     }
 
@@ -127,10 +128,11 @@ impl Launcher {
         Err(does_not_start(java, &said))
     }
 
-    async fn start(&self, id: &str, player: &ForAGame, checks: &Checks<'_>) -> Result<()> {
+    /// Makes everything that the start needs. The start itself comes with story E6-3.
+    async fn game(&self, id: &str, player: &ForAGame, checks: &Checks<'_>) -> Result<Passed<()>> {
         let command = self.command(id, player).await?;
         checks.show(&command.to_string());
-        Ok(())
+        Ok(Passed::with((), say("play.later")))
     }
 
     /// The version of the game that an instance plays.

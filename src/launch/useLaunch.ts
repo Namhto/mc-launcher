@@ -30,10 +30,14 @@ export function useLaunch(instance: string): Launch | null | undefined {
 
 const hasFailed = (launch: Launch) => launch.steps.some((step) => step.state.type === "failed");
 
-/** Opens the logs of an instance when its launch fails, while `isWanted`. */
-export function useFailedLaunch(isWanted: boolean) {
+/** Whether the player is in the middle of something: what they typed is lost, or saved half done, when they are taken away. */
+const isBusy = () => Boolean(document.activeElement?.matches("input, textarea, select") || document.querySelector("dialog[open]"));
+
+/** Opens the logs of an instance when its launch fails, where `isWanted` says so for its ID. The tray
+ * and the card say it as well. */
+export function useFailedLaunch(isWanted: (instance: string) => boolean) {
   const onChange = useEffectEvent((launch: Launch) => {
-    if (isWanted && hasFailed(launch)) goToLogs(launch.instance);
+    if (hasFailed(launch) && isWanted(launch.instance) && !isBusy()) goToLogs(launch.instance);
   });
   useEffect(() => onCoreEvent("launch", (launch) => onChange(launch)).stop, []);
 }

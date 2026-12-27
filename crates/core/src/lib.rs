@@ -416,8 +416,8 @@ impl Core {
         instance::free_id(self.data.root(), name)
     }
 
-    /// Plays an instance. So far this fetches the game when it is not there yet, as a task: the start of
-    /// the game comes with E6-3. Only a player who is signed in owns the game for certain.
+    /// Plays an instance, as a task: checks what a launch needs, fetches what is missing and gets the game
+    /// ready. Its start comes with E6-3. Only a player who is signed in owns the game for certain.
     pub fn play(&self, id: &str) -> Result<()> {
         if !matches!(self.sign_in_state(), SignIn::SignedIn { .. }) {
             let detail = "Play without a sign-in";

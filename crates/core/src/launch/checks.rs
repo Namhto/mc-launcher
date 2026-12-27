@@ -47,6 +47,8 @@ pub enum LaunchPart {
     Files,
     /// The Java of the version starts.
     Java,
+    /// The game itself: its command, its native code and its assets.
+    Game,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -134,20 +136,25 @@ impl Launches {
     }
 
     fn change(&self, instance: &str, change: impl FnOnce(&mut Launch)) {
+        let mut all = self.all.lock().unwrap_or_else(PoisonError::into_inner);
         // The instance may be deleted meanwhile.
-        if let Some(mut launch) = self.of(instance) {
-            change(&mut launch);
-            self.keep(launch);
+        if let Some(launch) = all.get_mut(instance) {
+            let before = launch.clone();
+            change(launch);
+            if *launch != before {
+                self.out.send(Event::Launch(launch.clone()));
+            }
         }
     }
 }
 
-fn ahead_of_a_launch() -> [(LaunchPart, Text); 4] {
+fn ahead_of_a_launch() -> [(LaunchPart, Text); 5] {
     [
         (LaunchPart::NotRunning, say("launch.running")),
         (LaunchPart::Session, say("launch.session")),
         (LaunchPart::Files, say("launch.files")),
         (LaunchPart::Java, say("launch.java")),
+        (LaunchPart::Game, say("launch.game")),
     ]
 }
 
@@ -207,23 +214,12 @@ impl Checks<'_> {
 /// Work that breaks off leaves nothing on the screen that seems to go on.
 impl Drop for Checks<'_> {
     fn drop(&mut self) {
-        let is_going = |launch: &Launch| {
-            let mut steps = launch.steps.iter();
-            steps.any(|step| step.state == LaunchStepState::Going)
-        };
-        if self
-            .launches
-            .of(&self.instance)
-            .as_ref()
-            .is_some_and(is_going)
-        {
-            self.launches.change(&self.instance, |launch| {
-                for step in &mut launch.steps {
-                    if step.state == LaunchStepState::Going {
-                        step.state = LaunchStepState::Stopped;
-                    }
+        self.launches.change(&self.instance, |launch| {
+            for step in &mut launch.steps {
+                if step.state == LaunchStepState::Going {
+                    step.state = LaunchStepState::Stopped;
                 }
-            });
-        }
+            }
+        });
     }
 }

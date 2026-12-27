@@ -207,7 +207,18 @@ test("a launch that fails opens its logs, unless the player has gone elsewhere",
   expect(window.location.hash).toBe("#/instance/%C3%A9t%C3%A9%20100%25/logs");
   expect(document.activeElement).toBe(title());
 
-  await go("#/new-instance");
-  await tell("survival", { type: "failed", error });
-  expect(window.location.hash).toBe("#/new-instance");
+  // Another instance is elsewhere too.
+  for (const elsewhere of ["#/new-instance", "#/instance/pvp"]) {
+    await go(elsewhere);
+    await tell("survival", { type: "failed", error });
+    expect(window.location.hash).toBe(elsewhere);
+  }
+  // Whoever types something is left alone, also there.
+  const field = document.body.appendChild(document.createElement("input"));
+  field.focus();
+  await tell("pvp", { type: "failed", error });
+  expect(window.location.hash).toBe("#/instance/pvp");
+  field.remove();
+  await tell("pvp", { type: "failed", error });
+  expect(window.location.hash).toBe("#/instance/pvp/logs");
 });

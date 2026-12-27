@@ -1,4 +1,6 @@
-import type { LaunchStep } from "../core/bindings";
+import { useRef } from "react";
+import type { LaunchStep, SignIn } from "../core/bindings";
+import { canPlay } from "../instances/play";
 import { Button, ButtonLink } from "../parts/Button";
 import { Icon } from "../parts/Icon";
 import { openHere } from "../shell/openHere";
@@ -7,19 +9,33 @@ import { say } from "../text/say";
 import "./launch.css";
 import { useLaunch } from "./useLaunch";
 
+interface Props {
+  id: string;
+  signIn: SignIn | undefined;
+  play: () => Promise<void>;
+}
+
 /** What the last launch of an instance did. The log of the game comes beside it with its story. */
-export function InstanceLogs({ id, play }: { id: string; play: () => Promise<void> }) {
+export function InstanceLogs({ id, signIn, play }: Props) {
   const launch = useLaunch(id);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const tryAgain = () => {
+    // The button goes away with the step that failed, and the keyboard waits at the top of the steps.
+    heading.current?.focus();
+    void play();
+  };
   // Before the core has answered, nothing is claimed.
   if (launch === undefined) return null;
   return (
     <div className="logs">
       <section className="logs-card" aria-labelledby="launch-steps">
-        <h2 id="launch-steps">{say("launch.steps")}</h2>
+        <h2 id="launch-steps" ref={heading} tabIndex={-1}>
+          {say("launch.steps")}
+        </h2>
         {launch ? (
           <ol className="launch-steps">
             {launch.steps.map((step) => (
-              <Step key={step.part} step={step} play={play} />
+              <Step key={step.part} step={step} signIn={signIn} tryAgain={tryAgain} />
             ))}
           </ol>
         ) : (
@@ -54,7 +70,13 @@ const SIGNS = {
   failed: <path d="M6 6l12 12M18 6 6 18" />,
 };
 
-function Step({ step: { part, state, text }, play }: { step: LaunchStep; play: () => Promise<void> }) {
+interface StepProps {
+  step: LaunchStep;
+  signIn: SignIn | undefined;
+  tryAgain: () => void;
+}
+
+function Step({ step: { state, text }, signIn, tryAgain }: StepProps) {
   const word = WORDS[state.type];
   const failed = state.type === "failed" ? state.error : undefined;
   return (
@@ -72,13 +94,16 @@ function Step({ step: { part, state, text }, play }: { step: LaunchStep; play: (
         </p>
         {failed && (
           <>
-            <p className="launch-why">{failed.message}</p>
-            {part === "session" ? (
+            <p className="launch-why" role="alert">
+              {failed.message}
+            </p>
+            {/* Nobody who is signed out can try again, and whoever has signed in since then can. */}
+            {signIn && !canPlay(signIn) ? (
               <ButtonLink href={addressOf(SIGN_IN)} onClick={openHere}>
                 {say("launch.sign-in")}
               </ButtonLink>
             ) : (
-              <Button onClick={() => void play()}>{say("launch.try-again")}</Button>
+              <Button onClick={tryAgain}>{say("launch.try-again")}</Button>
             )}
           </>
         )}

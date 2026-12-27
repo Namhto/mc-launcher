@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { Launch, LaunchStep } from "../core/bindings";
+import type { Launch, LaunchStep, SignIn } from "../core/bindings";
 import { InstanceLogs } from "./InstanceLogs";
 
 const step = (part: LaunchStep["part"], text: string, state: LaunchStep["state"]): LaunchStep => ({ part, text, state });
@@ -13,6 +13,8 @@ const steps = [
   step("java", "Checking Java", { type: "waiting" }),
 ];
 const launch: Launch = { instance: "survival", steps, command: null };
+
+const signedIn: SignIn = { type: "signedIn", player: { name: "PixelMarten", face: null }, problem: null };
 
 /** What the core answers when it is asked for the launch. */
 let kept: Launch | null;
@@ -26,8 +28,9 @@ beforeEach(() => {
 
 const wait = () => act(() => new Promise((done) => setTimeout(done, 5)));
 async function open() {
-  render(<InstanceLogs id="survival" play={play} />);
+  const { rerender } = render(<InstanceLogs id="survival" signIn={signedIn} play={play} />);
   await wait();
+  return (signIn: SignIn) => rerender(<InstanceLogs id="survival" signIn={signIn} play={play} />);
 }
 const tell = (told: Launch) => act(() => emit("core-event", { type: "launch", data: told }));
 const lines = () => screen.getAllByRole("listitem").map((line) => line.textContent);
@@ -63,17 +66,24 @@ test("the steps say how each stands, and follow the launch", async () => {
 });
 
 test("a check that failed says why, and offers what helps", async () => {
-  await open();
+  const nowIs = await open();
 
   await tell(withStep(2, { state: { type: "failed", error: { code: "network", message: "No answer from Mojang." } } }));
   expect(lines()[2]).toMatch(/^Checking the game files \(did not work\)No answer from Mojang\./);
+  expect(screen.getByRole("alert").textContent).toBe("No answer from Mojang.");
   expect(screen.queryByRole("link")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(play).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Launch steps" }));
 
   await tell(withStep(1, { state: { type: "failed", error: { code: "signInOver", message: "Sign in again." } } }));
+  nowIs({ type: "signedOut" });
   expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("#/sign-in");
   expect(screen.queryByRole("button")).toBeNull();
+  // Back from the sign-in.
+  nowIs(signedIn);
+  expect(screen.queryByRole("link")).toBeNull();
+  screen.getByRole("button", { name: "Try again" });
 });
 
 test("without a launch the screen says when there is one", async () => {

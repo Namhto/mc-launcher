@@ -1,0 +1,78 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { expect, inject, test } from "vitest";
+import { startApp } from "./app";
+import { renewed, restOfTheWay, signInWithCode, standIn } from "./microsoft";
+import { mojang } from "./mojang";
+
+test.skipIf(!inject("testBuild"))("G1-16 Play works days later, and without a network", async () => {
+  const microsoft = await standIn();
+  const server = await mojang(microsoft.listener);
+  const services = { MC_LAUNCHER_TEST_SERVICES: server.address };
+  const first = await startApp(inject("executable"), undefined, services);
+  const { dataFolder } = first;
+  const folder = path.join(dataFolder, "instances", "pvp");
+  await mkdir(folder, { recursive: true });
+  const content = { schema: 1, name: "PvP", game: { version: "1.1", type: "release" } };
+  await writeFile(path.join(folder, "instance.json"), JSON.stringify(content));
+  /** Presses Play on the card, and gives the steps on the Logs screen. */
+  const play = async ({ page }: typeof first) => {
+    await page.getByRole("button", { name: "Play PvP" }).click();
+    await page.evaluate(() => (location.hash = "#/instance/pvp/logs"));
+    const steps = page.getByRole("region", { name: "Launch steps" });
+    const lines = async () => (await steps.getByRole("listitem").allInnerTexts()).map((line) => line.replace(/\s+/g, " ").trim());
+    return { steps, lines };
+  };
+  const ready: unknown[] = [
+    "Game files checked, nothing was missing (done)",
+    "Java 8 is ready (done)",
+    expect.stringMatching(/^The game is ready\. .+ \(done\)$/),
+  ];
+  await first.page.getByRole("link", { name: "Account Not signed in" }).click();
+  await signInWithCode(first.page, microsoft);
+  await first.page.getByRole("button", { name: "Go to your instances" }).click();
+  const fetched = await play(first);
+  await expect.poll(async () => (await fetched.lines()).at(-1), { timeout: 20_000 }).toMatch(/^The game is ready/);
+  await first.finish();
+
+  // Without a network the game that is there is enough for single-player.
+  const second = await startApp(inject("executable"), dataFolder, { MC_LAUNCHER_TEST_SERVICES: "http://127.0.0.1:9" });
+  const alone = await play(second);
+  await expect.poll(alone.lines, { timeout: 60_000 }).toEqual([
+    "The game is not running yet (done)",
+    "Your session was not renewed. You can still play in single-player. (done, with a note)",
+    ...ready,
+  ]);
+  expect(await second.page.locator("main").innerText()).not.toMatch(/sign (in again|out)/i);
+  await second.finish();
+
+  // With one the session is renewed, and nobody is asked.
+  microsoft.answers.push(renewed, ...restOfTheWay);
+  const third = await startApp(inject("executable"), dataFolder, services);
+  const later = await play(third);
+  await expect.poll(later.lines, { timeout: 20_000 }).toEqual(["The game is not running yet (done)", "Signed in as PixelMarten (done)", ...ready]);
+  expect(microsoft.answers).toEqual([]);
+  await third.finish();
+
+  // Microsoft wants to see the player again: nothing goes on before that.
+  microsoft.answers.push([404, {}]);
+  const fourth = await startApp(inject("executable"), dataFolder, services);
+  const { page } = fourth;
+  await expect.poll(() => microsoft.answers.length).toBe(0);
+  microsoft.answers.push([400, { error: "invalid_grant", error_description: "marked" }]);
+  const refused = await play(fourth);
+  await expect.poll(refused.lines, { timeout: 20_000 }).toEqual([
+    "The game is not running yet (done)",
+    expect.stringMatching(/^Checking your sign-in \(did not work\) Microsoft wants to see you again .+ Sign in$/),
+    "Checking the game files",
+    "Checking Java",
+    "Getting the game ready to start",
+  ]);
+  await refused.steps.getByRole("link", { name: "Sign in" }).click();
+  await signInWithCode(page, microsoft);
+  await page.getByRole("button", { name: "Go to your instances" }).click();
+  await page.evaluate(() => (location.hash = "#/instance/pvp/logs"));
+  await refused.steps.getByRole("button", { name: "Try again" }).click();
+  await expect.poll(refused.lines, { timeout: 20_000 }).toEqual(["The game is not running yet (done)", "Signed in as PixelMarten (done)", ...ready]);
+  await fourth.finish();
+});

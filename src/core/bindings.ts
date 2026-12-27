@@ -350,7 +350,9 @@ export type LaunchPart =
 /**  Every file of the game is there and right. */
 "files" | 
 /**  The Java of the version starts. */
-"java";
+"java" | 
+/**  The game itself: its command, its native code and its assets. */
+"game";
 
 /**  One step of a launch. */
 export type LaunchStep = {

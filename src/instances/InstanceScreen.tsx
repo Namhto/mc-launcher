@@ -73,7 +73,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
           {asked === "duplicate" && <DuplicateDialog {...answers} />}
           {asked === "delete" && <DeleteDialog {...answers} />}
           {part === "logs" ? (
-            <InstanceLogs id={id} play={play} />
+            <InstanceLogs id={id} signIn={signIn} play={play} />
           ) : (
             <InstanceSettings instance={instance} tasks={tasks} change={change} />
           )}

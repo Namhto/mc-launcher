@@ -352,6 +352,12 @@ test("a card follows the download of its game", async () => {
   expect(state()).toEqual(["Getting the game", "Play downloads it first"]);
   await send({ ...task, id: 2, state: { type: "finished" }, ended: 2, ending: 1 });
   await waitFor(() => expect(state()).toEqual(["Ready to play", "Ready to play"]));
+  // Everything is there, and the start did not work.
+  const needsYou = () => document.querySelectorAll(".instance-needs-you").length;
+  expect(needsYou()).toBe(0);
+  await send({ ...task, id: 2, instance: launch, state: { type: "failed", error }, ended: 2, ending: 1 });
+  expect(state()).toEqual(["The game did not start. The logs say why.", "Ready to play"]);
+  expect(needsYou()).toBe(1);
   const check = { id: task.instance!.id, work: "verify" as const };
   await send({ ...task, id: 3, instance: check, percent: 40 });
   expect(state()).toEqual(["Checking the game files", "Ready to play"]);

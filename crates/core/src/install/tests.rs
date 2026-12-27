@@ -48,6 +48,9 @@ pub(crate) const OLD_BUILD: &str = "8u51-cacert462b08";
 /// A build whose program does not start.
 pub(crate) const BROKEN_BUILD: &str = "8u51-broken";
 
+/// A Java that starts and gives up.
+pub(crate) const LOST_BUILD: &str = "8u51-lost";
+
 /// Where the server has the file that belongs at a path of the libraries.
 fn at(path: &str) -> String {
     format!("/libraries/{path}")
@@ -112,7 +115,6 @@ impl Bench {
         outside.net.http_to_this_computer = true;
         // Nobody outside is asked, whatever a test does.
         outside.sign_in.token = server.url("/token");
-        outside.recycle = Box::new(|folder| fs::remove_dir_all(folder));
         outside.meta.versions = server.url("/versions");
         outside.meta.assets = server.url("/assets");
         outside.meta.java = server.url("/v/java");

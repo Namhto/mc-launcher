@@ -30,8 +30,9 @@ function Screens() {
   const open = useScreen();
   const instance = useInstanceId();
   const signIn = useSignIn();
-  // Where Play is. A player who has gone elsewhere is not taken away from there: the tray has it as well.
-  useFailedLaunch(open === "instances" || open === INSTANCE);
+  // Where the Play of that instance is. A player who has gone elsewhere is not taken away from there: the tray
+  // has it as well.
+  useFailedLaunch((failed) => open === "instances" || (open === INSTANCE && instance === failed));
   const current = useRef<HTMLAnchorElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
