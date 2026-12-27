@@ -7,6 +7,7 @@
 use std::thread;
 
 use mc_launcher_core::auth::SignIn;
+use mc_launcher_core::busy::Begun;
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
 use mc_launcher_core::instance::{Instance, InstanceChange, InstanceCopy, Instances, NewInstance};
@@ -144,7 +145,7 @@ fn instance_folder(core: State<'_, Core>, name: String) -> String {
 
 /// Plays an instance, as a task: checks what the game needs, and gets what is not there.
 #[tauri::command(async)]
-fn play(core: State<'_, Core>, instance: String) -> Result<()> {
+fn play(core: State<'_, Core>, instance: String) -> Result<Begun> {
     core.answer("play", core.play(&instance))
 }
 
@@ -176,9 +177,9 @@ fn change_instance(
     core.answer("change_instance", core.change_instance(&instance, change))
 }
 
-/// Checks the game files of an instance, as a task whose number is the answer.
+/// Checks the game files of an instance, as a task.
 #[tauri::command(async)]
-fn verify_instance(core: State<'_, Core>, instance: String) -> Result<u32> {
+fn verify_instance(core: State<'_, Core>, instance: String) -> Result<Begun> {
     core.answer("verify_instance", core.verify_instance(&instance))
 }
 
@@ -372,9 +373,10 @@ mod tests {
     use std::path::Path;
     use std::sync::mpsc;
 
+    use mc_launcher_core::busy::{ForInstance, InstanceWork};
     use mc_launcher_core::error::{Error, ErrorCode};
     use mc_launcher_core::event::LogLevel;
-    use mc_launcher_core::task::{ForInstance, InstanceWork, TaskState};
+    use mc_launcher_core::task::TaskState;
     use mc_launcher_core::text::Text;
     use serde_json::{Value, json};
     use tauri::ipc::{CallbackFn, InvokeBody};

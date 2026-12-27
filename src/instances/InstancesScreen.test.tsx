@@ -60,6 +60,7 @@ async function open(...answers: (Instances | Promise<Instances> | Error)[]) {
       played.push((args as { instance: string }).instance);
       // eslint-disable-next-line @typescript-eslint/only-throw-error
       if (refusal) throw refusal;
+      return { type: "task", data: 1 };
     }
     if (command !== "instances") return null;
     const answer = await answers[Math.min(asked++, answers.length - 1)];

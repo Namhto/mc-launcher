@@ -4,7 +4,7 @@ import { Button, ButtonLink } from "../parts/Button";
 import { Icon } from "../parts/Icon";
 import { openHere } from "../shell/openHere";
 import { addressOf, goToLogs, SIGN_IN } from "../shell/route";
-import { inShort, openTray } from "../tasks/going";
+import { inShort, openTray, whyNotBegun } from "../tasks/going";
 import { say } from "../text/say";
 
 /** The sentence that says why nobody can play now. Every Play button names it. */
@@ -33,7 +33,7 @@ export function usePlay(id: string, isAllowed: boolean) {
   const play = async () => {
     if (!isAllowed) return;
     const answer = await commands.play(id);
-    setRefused(answer.status === "ok" ? "" : answer.error.message);
+    setRefused(whyNotBegun(answer));
   };
   return { refused, play };
 }

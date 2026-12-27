@@ -3,7 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CoreError, GameWindow, Instance, InstanceChange, RunningGame, SignIn, Task } from "../core/bindings";
+import type { Begun, CoreError, GameWindow, Instance, InstanceChange, RunningGame, SignIn, Task } from "../core/bindings";
 import { addressOfInstance } from "../shell/route";
 import { clock } from "../tasks/format";
 import { OPEN_TRAY } from "../tasks/going";
@@ -20,6 +20,7 @@ let asked: unknown[];
 let usual: GameWindow;
 /** Why the core does not check the files. */
 let noCheck: CoreError | undefined;
+let begun: Begun;
 /** How many milliseconds the core needs to read the instances. */
 let readingTakes = 0;
 /** Why the core does not stop a game. */
@@ -50,6 +51,7 @@ beforeEach(() => {
   asked = [];
   usual = { size: { width: 1280, height: 720 } };
   noCheck = undefined;
+  begun = { type: "task", data: 7 };
   readingTakes = 0;
   mockIPC(async (command, args) => {
     if (command === "tasks" || command === "running_games") return [];
@@ -60,7 +62,7 @@ beforeEach(() => {
     if (command === "instances" && readingTakes) await new Promise((done) => setTimeout(done, readingTakes));
     if (command === "instances") return { all: saved, unusable: [{ id: "broken", worlds: 0, problem: { ...refusal, message: "Damaged." } }] };
     asked.push([command, args]);
-    if (command === "verify_instance") return noCheck ? fail(noCheck) : 7;
+    if (command === "verify_instance") return noCheck ? fail(noCheck) : begun;
     if (command === "play") fail(refusal);
     if (command === "stop_game" && stopRefusal) fail({ code: "unavailable", message: stopRefusal });
     if (command !== "change_instance") return null;
@@ -321,6 +323,12 @@ test("a check of the game files that cannot begin says why", async () => {
   const news = () => screen.getByRole("status", { hidden: true });
   await waitFor(() => expect(news().textContent).toBe("This instance is not there any more."));
   expect(news().className).toContain("failed");
+
+  // The core knows of more than the tasks on the screen.
+  noCheck = undefined;
+  begun = { type: "inTheWay", data: "delete" };
+  fireEvent.click(screen.getByRole("button", { name: /^Check game files/, hidden: true }));
+  await waitFor(() => expect(news().textContent).toBe("Something else is going on for this instance. Try again when it is done."));
 });
 
 test("Play is there as on the card, with the reason when nobody is signed in", async () => {

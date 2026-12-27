@@ -1,4 +1,4 @@
-import type { InstanceWork, Task } from "../core/bindings";
+import type { Begun, CoreError, InstanceWork, Task } from "../core/bindings";
 import { say } from "../text/say";
 
 export const isGoing = (task: Task) => task.state.type === "running" || task.state.type === "cancelling";
@@ -7,17 +7,21 @@ export const isGoing = (task: Task) => task.state.type === "running" || task.sta
 export const goingFor = (tasks: Task[], instance: string) =>
   tasks.findLast((task) => task.instance?.id === instance && isGoing(task));
 
+/** Why the work that somebody asked for did not begin, or nothing when it did. */
+export const whyNotBegun = (answer: { status: "ok"; data: Begun } | { status: "error"; error: CoreError }) =>
+  answer.status === "error" ? answer.error.message : answer.data.type === "inTheWay" ? say("task.in-the-way") : "";
+
 /** What a button says in place of its name while the work that it started goes on: "Downloading 62%". */
 export function inShort({ state, instance, percent, totalBytes }: Task): string {
   if (state.type === "cancelling") return say("task.cancelling");
   // A launch fetches what is missing first. After that nobody knows how long the start takes.
   const isFetching = totalBytes != null && percent !== 100;
-  const words: Record<InstanceWork, string> = {
+  const words: Partial<Record<InstanceWork, string>> = {
     install: say("task.downloading"),
     verify: say("task.checking"),
     launch: isFetching ? say("task.downloading") : say("task.starting"),
   };
-  const word = instance ? words[instance.work] : say("task.running");
+  const word = (instance && words[instance.work]) ?? say("task.running");
   const isCounted = percent != null && (instance?.work !== "launch" || isFetching);
   return isCounted ? say("task.so-far", { task: word, percent }) : word;
 }

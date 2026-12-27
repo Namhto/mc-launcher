@@ -4,7 +4,6 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 
 use serde::Deserialize;
@@ -56,44 +55,6 @@ impl Drop for Aside {
     fn drop(&mut self) {
         if self.0.exists() {
             let _ = patiently(|| fs::remove_dir_all(&self.0));
-        }
-    }
-}
-
-/// The IDs of the instances that are being copied now. None of them is deleted meanwhile.
-#[derive(Clone, Default)]
-pub(crate) struct Copying(Arc<Mutex<Vec<String>>>);
-
-/// Says until it is dropped that an instance is being copied.
-pub(crate) struct Held {
-    copying: Copying,
-    id: String,
-}
-
-impl Copying {
-    pub fn hold(&self, id: &str) -> Held {
-        self.ids().push(id.to_owned());
-        Held {
-            copying: self.clone(),
-            id: id.to_owned(),
-        }
-    }
-
-    pub fn has(&self, id: &str) -> bool {
-        self.ids().iter().any(|held| held == id)
-    }
-
-    fn ids(&self) -> MutexGuard<'_, Vec<String>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-impl Drop for Held {
-    fn drop(&mut self) {
-        let mut ids = self.copying.ids();
-        // The same instance can be copied twice at a time.
-        if let Some(at) = ids.iter().position(|id| *id == self.id) {
-            ids.swap_remove(at);
         }
     }
 }

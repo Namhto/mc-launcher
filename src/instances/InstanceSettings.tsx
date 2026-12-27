@@ -4,7 +4,7 @@ import { Choice } from "../parts/Choice";
 import { MoreOptions } from "../parts/MoreOptions";
 import "../parts/sections.css";
 import { useSettings } from "../settings/useSettings";
-import { goingFor, inShort, openTray } from "../tasks/going";
+import { goingFor, inShort, openTray, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
 import { say } from "../text/say";
 import { kindOf } from "./kindOf";
@@ -120,8 +120,8 @@ function FileCheck({ id, tasks }: { id: string; tasks: Task[] }) {
   const line = isBusy ? "instance.check.busy" : checking ? "instance.check.open" : "instance.check.line";
   const check = async () => {
     const answer = await commands.verifyInstance(id);
-    setRefused(answer.status === "ok" ? "" : answer.error.message);
-    if (answer.status === "ok") setStarted(answer.data);
+    setRefused(whyNotBegun(answer));
+    if (answer.status === "ok" && answer.data.type === "task") setStarted(answer.data.data);
   };
   return (
     <>

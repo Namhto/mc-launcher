@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { InstanceWork, Task } from "../core/bindings";
-import { goingFor, inShort } from "./going";
+import { goingFor, inShort, whyNotBegun } from "./going";
 
 const task = (work: InstanceWork | null, more: Partial<Task> = {}): Task => ({
   id: 1,
@@ -22,6 +22,13 @@ test("a button says in short what goes on, and how far it is", () => {
   expect(inShort(task("verify", { percent: 5 }))).toBe("Checking 5%");
   expect(inShort(task(null))).toBe("Working");
   expect(inShort(task("launch", { state: { type: "cancelling" } }))).toBe("Cancelling");
+});
+
+test("work that did not begin has a reason", () => {
+  expect(whyNotBegun({ status: "ok", data: { type: "task", data: 7 } })).toBe("");
+  expect(whyNotBegun({ status: "error", error: { code: "signIn", message: "Sign in." } })).toBe("Sign in.");
+  const inTheWay = "Something else is going on for this instance. Try again when it is done.";
+  expect(whyNotBegun({ status: "ok", data: { type: "inTheWay", data: "game" } })).toBe(inTheWay);
 });
 
 test("a launch counts only what it fetches", () => {

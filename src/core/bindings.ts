@@ -69,7 +69,7 @@ export const commands = {
 	 */
 	createInstance: (wanted: NewInstance, options?: InvokeOptions) => typedError<Instance, CoreError>(__TAURI_INVOKE("create_instance", { wanted }, options)),
 	/** Plays an instance, as a task: checks what the game needs, and gets what is not there. */
-	play: (instance: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("play", { instance }, options)),
+	play: (instance: string, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("play", { instance }, options)),
 	/** How the last launch of an instance got on, when there was one since the launcher was started. */
 	launchOf: (instance: string, options?: InvokeOptions) => __TAURI_INVOKE<Launch | null>("launch_of", { instance }, options),
 	/** The games that run now. */
@@ -78,8 +78,8 @@ export const commands = {
 	stopGame: (instance: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("stop_game", { instance }, options)),
 	/** Changes one setting of an instance. */
 	changeInstance: (instance: string, change: InstanceChange, options?: InvokeOptions) => typedError<Instance, CoreError>(__TAURI_INVOKE("change_instance", { instance, change }, options)),
-	/** Checks the game files of an instance, as a task whose number is the answer. */
-	verifyInstance: (instance: string, options?: InvokeOptions) => typedError<number, CoreError>(__TAURI_INVOKE("verify_instance", { instance }, options)),
+	/** Checks the game files of an instance, as a task. */
+	verifyInstance: (instance: string, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("verify_instance", { instance }, options)),
 	/** Copies an instance under another name, as a task whose number is the answer. */
 	duplicateInstance: (instance: string, wanted: InstanceCopy, options?: InvokeOptions) => typedError<number, CoreError>(__TAURI_INVOKE("duplicate_instance", { instance, wanted }, options)),
 	/**
@@ -151,6 +151,13 @@ export type AppInfo = {
 	version: string,
 };
 
+/**  What came of asking for some work. */
+export type Begun = 
+/**  It began, as the task with this number. */
+{ type: "task"; data: number } | 
+/**  Nothing began, because this goes on for the instance. */
+{ type: "inTheWay"; data: InstanceWork };
+
 /**  Why something did not work. */
 export type CoreError = {
 	code: ErrorCode,
@@ -176,6 +183,8 @@ export type ErrorCode =
 "alreadyRunning" | 
 /**  The game of this instance runs already. */
 "gameRunning" | 
+/**  Something else goes on for this instance. It works once that is over. */
+"instanceBusy" | 
 /**  The Java that a game needs is there and does not start. */
 "javaDoesNotStart" | 
 /**  The game ended with an error. */
@@ -238,7 +247,7 @@ export type Event =
 /**  The player wants to close the launcher while tasks run, so the UI asks what they want. */
 { type: "closeAsked" };
 
-/**  The work on the files of one instance. */
+/**  Something that goes on for one instance. */
 export type ForInstance = {
 	/**  The ID of the instance. */
 	id: string,
@@ -315,7 +324,13 @@ export type InstanceWork =
 /**  The files of its game are checked. */
 "verify" | 
 /**  Its game is started, and fetched first when it is not there. */
-"launch";
+"launch" | 
+/**  Its game runs. */
+"game" | 
+/**  It is copied. This is the original. */
+"copy" | 
+/**  It goes into the recycle bin. */
+"delete";
 
 /**
  *  What a look at the folders found. The one played last comes first, and those that were never played come

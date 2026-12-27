@@ -8,6 +8,7 @@
 
 pub mod auth;
 pub mod browser;
+pub mod busy;
 pub mod credentials;
 pub mod error;
 pub mod event;
@@ -36,14 +37,14 @@ use specta::Type;
 
 use auth::{Auth, Kept, SignIn, Way};
 use browser::{Browser, Opener};
+use busy::{Begun, Busy, ForInstance, InstanceWork};
 use credentials::{CredentialStore, InMemory};
 use error::{Error, ErrorCode, Result};
 use event::{Event, LogLevel, LogLine};
 use filter::Filter;
 use install::Installer;
 use instance::{
-    Copying, Instance, InstanceChange, InstanceCopy, Instances, NewInstance, Recycler,
-    UnusableInstance,
+    Instance, InstanceChange, InstanceCopy, Instances, NewInstance, Recycler, UnusableInstance,
 };
 use launch::{Games, Launch, Launcher, Launches, RunningGame, WindowForAGame};
 use log::LogFile;
@@ -51,7 +52,7 @@ use meta::{Computer, Described, GameVersions, JavaRuntime, Resolved, versions};
 use net::Net;
 use settings::{CurrentSettings, SettingChange, SettingsFile};
 use store::DataFolder;
-use task::{ForInstance, InstanceWork, Task, TaskState, Tasks};
+use task::{Task, TaskState, Tasks};
 use text::{Text, fill, say};
 use throttle::{Pass, Throttle};
 
@@ -225,7 +226,7 @@ pub struct Core {
     /// What the log says of the instances that the last look could not use.
     unusable: Mutex<HashSet<String>>,
     recycle: Recycler,
-    copying: Copying,
+    busy: Busy,
     settings: Arc<SettingsFile>,
     net_settings: net::Settings,
     net: OnceLock<Result<Net>>,
@@ -279,26 +280,31 @@ impl Core {
         });
         let out = Arc::new(Outlet::to(events).with_file(file));
         let launches = Arc::new(Launches::new(Arc::clone(&out)));
+        let busy = Busy::default();
         let accounts = data.root().join(auth::ACCOUNTS);
         let kept = Kept::new(accounts, credentials);
         Self {
             settings: Arc::new(SettingsFile::at(data.root().join(settings::FILE))),
             data,
             system,
-            tasks: Tasks::new(Arc::clone(&out), task::TICK),
+            tasks: Tasks::new(Arc::clone(&out), task::TICK, busy.clone()),
             auth: Arc::new(Auth::new(
                 sign_in,
                 Arc::new(browser),
                 kept,
                 Arc::clone(&out),
             )),
-            games: Arc::new(Games::new(Arc::clone(&out), Arc::clone(&launches))),
+            games: Arc::new(Games::new(
+                Arc::clone(&out),
+                Arc::clone(&launches),
+                busy.clone(),
+            )),
             launches,
             meta,
             out,
             unusable: Mutex::default(),
             recycle,
-            copying: Copying::default(),
+            busy,
             reports: Mutex::new(Throttle::new(REPORTS_PER_MINUTE, Duration::from_secs(60))),
             net_settings,
             net: OnceLock::new(),
@@ -355,9 +361,8 @@ impl Core {
         instance::change(self.data.root(), id, change)
     }
 
-    /// Checks the files of the game of an instance, as `verify_files` does. The answer is the number of the
-    /// task, or of the one that the instance has already.
-    pub fn verify_instance(&self, id: &str) -> Result<u32> {
+    /// Checks the files of the game of an instance, as `verify_files` does.
+    pub fn verify_instance(&self, id: &str) -> Result<Begun> {
         let instance = instance::one(self.data.root(), id)?;
         let installer = Arc::new(self.installer()?);
         let version = instance.game.version;
@@ -377,11 +382,12 @@ impl Core {
         instance::one(self.data.root(), id)?;
         let (root, id) = (self.data.root().to_owned(), id.to_owned());
         let title = fill("duplicate.title", &[("name", &name)]);
-        let copying = self.copying.clone();
+        let busy = self.busy.clone();
         self.tasks.start(title, move |step| {
             let (root, id, wanted) = (root.clone(), id.clone(), wanted.clone());
-            let held = copying.hold(&id);
+            let held = busy.begin(&id, InstanceWork::Copy);
             async move {
+                let held = held.map_err(|in_the_way| in_the_way.is_in_the_way(&id))?;
                 step.stage(say("duplicate.copying"));
                 store::on_the_disk(&root, move |root| {
                     let _held = held;
@@ -396,24 +402,32 @@ impl Core {
     /// Puts an instance into the recycle bin of the system and ends what still runs for it. `typed` is the
     /// name of the instance as the player typed it, which has to be right when there are worlds in it.
     pub fn delete_instance(&self, id: &str, typed: &str) -> Result<()> {
-        if self.copying.has(id) {
-            let detail = format!("{id:?} is being copied");
-            return Err(Error::new(
-                ErrorCode::InvalidInput,
-                say("delete.being-copied"),
-                detail,
-            ));
-        }
-        if self.games.list().iter().any(|game| game.instance == id) {
-            let detail = format!("the game of {id:?} runs");
-            return Err(Error::new(
-                ErrorCode::GameRunning,
-                say("delete.running"),
-                detail,
-            ));
-        }
-        instance::delete(self.data.root(), id, typed, &self.recycle)?;
+        self.delete_within(LAST_PATIENCE, id, typed)
+    }
+
+    fn delete_within(&self, patience: Duration, id: &str, typed: &str) -> Result<()> {
+        // From here on nothing begins for it.
+        let held = self.busy.begin(id, InstanceWork::Delete).map_err(|work| {
+            let mut error = work.is_in_the_way(id);
+            match work {
+                InstanceWork::Copy => error.message = say("delete.being-copied"),
+                InstanceWork::Game => error.message = say("delete.running"),
+                _ => {}
+            }
+            error
+        })?;
+        let folder = instance::to_delete(self.data.root(), id, typed)?;
+        // What is cancelled may still write into the folder, which would come back with it.
         self.tasks.end_for(id);
+        if !self.busy.is_at_rest(id, &held, patience) {
+            let detail = format!("the work for {id:?} did not end in time");
+            return Err(Error::new(
+                ErrorCode::InstanceBusy,
+                say("delete.not-at-rest"),
+                detail,
+            ));
+        }
+        instance::delete(&folder, &self.recycle)?;
         self.launches.forget(id);
         self.log(
             LogLevel::Info,
@@ -429,7 +443,7 @@ impl Core {
 
     /// Plays an instance, as a task: checks what a launch needs, fetches what is missing and starts
     /// the game. Only a player who is signed in owns the game for certain.
-    pub fn play(&self, id: &str) -> Result<()> {
+    pub fn play(&self, id: &str) -> Result<Begun> {
         if !matches!(self.sign_in_state(), SignIn::SignedIn { .. }) {
             let detail = "Play without a sign-in";
             return Err(Error::new(
@@ -441,7 +455,7 @@ impl Core {
         self.play_signed_in(id)
     }
 
-    fn play_signed_in(&self, id: &str) -> Result<()> {
+    fn play_signed_in(&self, id: &str) -> Result<Begun> {
         let instance = instance::one(self.data.root(), id)?;
         let launcher = Arc::new(self.launcher()?);
         let title = fill("launch.title", &[("name", &instance.name)]);
@@ -450,11 +464,10 @@ impl Core {
             id: id.clone(),
             work,
         };
-        let begun = self.tasks.start_for(this, title, move |step| {
+        self.tasks.start_for(this, title, move |step| {
             let (launcher, id) = (Arc::clone(&launcher), id.clone());
             async move { launcher.launch(&id, &step).await }
-        });
-        begun.map(|_| ())
+        })
     }
 
     /// The games that run now.
@@ -1245,11 +1258,15 @@ mod tests {
         };
 
         let id = core.duplicate_instance("survival", wanted).unwrap();
-        wait_until("no copy began", || core.copying.has("survival"));
+        wait_until("no copy began", || {
+            core.busy.goes_on("survival", InstanceWork::Copy)
+        });
         core.tasks().cancel(id);
         drop(in_use);
 
-        wait_until("the copy did not end", || !core.copying.has("survival"));
+        wait_until("the copy did not end", || {
+            !core.busy.goes_on("survival", InstanceWork::Copy)
+        });
         assert!(!folder.path().join("instances/test").exists());
     }
 
@@ -1264,7 +1281,7 @@ mod tests {
         let data = DataFolder::open(folder.path()).unwrap();
         let core = Core::with_outside(data, outside, |_| {});
         // As its copy holds it, for as long as this test wants.
-        let held = core.copying.hold("survival");
+        let held = core.busy.begin("survival", InstanceWork::Copy);
 
         let refused = core.delete_instance("survival", "").unwrap_err();
 
@@ -1276,6 +1293,66 @@ mod tests {
         drop(held);
         core.delete_instance("survival", "").unwrap();
         assert!(!survival.exists());
+    }
+
+    /// Work that writes into the folder, and goes on doing so for a while after it was told to stop.
+    #[test]
+    fn an_instance_is_deleted_only_when_its_work_has_come_to_rest() {
+        let folder = with_survival();
+        let survival = folder.path().join("instances/survival");
+        let outside = Outside {
+            recycle: Box::new(|folder| std::fs::remove_dir_all(folder)),
+            ..Outside::default()
+        };
+        let data = DataFolder::open(folder.path()).unwrap();
+        let core = Core::with_outside(data, outside, |_| {});
+        let mods = survival.join(".minecraft/mods");
+        let writes = move |step: task::Step| {
+            let mods = mods.clone();
+            async move {
+                let write = |number: u32| {
+                    std::fs::create_dir_all(&mods).unwrap();
+                    std::fs::write(mods.join(format!("{number}.jar")), "a mod").unwrap();
+                };
+                write(0);
+                step.stop().cancelled().await;
+                for number in 1..20 {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                    write(number);
+                }
+                Err(Error::cancelled())
+            }
+        };
+        let this = ForInstance {
+            id: "survival".to_owned(),
+            work: InstanceWork::Install,
+        };
+        let begun = core.tasks().start_for(this, "Mods", writes).unwrap();
+        wait_until("nothing was written", || {
+            survival.join(".minecraft/mods/0.jar").exists()
+        });
+
+        // A refused delete ends nothing.
+        std::fs::create_dir_all(survival.join(".minecraft/saves/World")).unwrap();
+        std::fs::write(survival.join(".minecraft/saves/World/level.dat"), "").unwrap();
+        core.delete_instance("survival", "Another").unwrap_err();
+        assert!(core.tasks().are_going());
+
+        // And neither does one whose work takes too long to end lose anything.
+        let error = core
+            .delete_within(Duration::ZERO, "survival", "Survival")
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::InstanceBusy);
+        assert!(survival.join(".minecraft/mods/0.jar").exists());
+        assert!(!core.busy.goes_on("survival", InstanceWork::Delete));
+
+        core.delete_instance("survival", "Survival").unwrap();
+
+        assert!(!survival.exists());
+        let task = core.tasks().list().pop().unwrap();
+        assert_eq!(Some(task.id), begun.task());
+        assert_eq!(task.state, TaskState::Cancelled);
+        assert!(!core.busy.goes_on("survival", InstanceWork::Delete));
     }
 
     #[test]

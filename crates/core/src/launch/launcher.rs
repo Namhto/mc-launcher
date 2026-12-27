@@ -132,15 +132,16 @@ impl Launcher {
     }
 
     async fn start(&self, id: &str, player: &ForAGame, checks: &Checks<'_>) -> Result<()> {
-        // The files may have taken a while, and a launch that was cancelled too late can have started it meanwhile.
-        self.is_not_running(id).await?;
+        // A launch that was cancelled too late can have started it meanwhile. The native code is made anew
+        // for each launch, and a game that runs has it open.
+        let held = self.games.hold(id)?;
         let command = self.command(id, player).await?;
         checks.show(&command.to_string());
         // Stopped meanwhile: from here on the player stops the game and not the launch.
         checks.go_on()?;
         let instance = self.instance(id).await?;
         let folder = instance::folder_of(&self.installer.root, id)?;
-        self.games.start(&command, &instance, folder)?;
+        self.games.start(&command, &instance, folder, held)?;
         let this = id.to_owned();
         let noted = on_the_disk(&self.installer.root, move |root| {
             instance::is_played(root, &this)

@@ -17,6 +17,7 @@ use super::checks::{LaunchPart, LaunchStepState, Launches};
 use super::running::{FILE, Running};
 use super::{Command, crash_file, launcher};
 use crate::Outlet;
+use crate::busy::{Busy, Held, InstanceWork};
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
 use crate::instance::Instance;
@@ -43,19 +44,22 @@ struct Entry {
     running: Running,
     /// The folder of the instance.
     folder: PathBuf,
+    held: Held,
 }
 
 pub(crate) struct Games {
     out: Arc<Outlet>,
     launches: Arc<Launches>,
+    busy: Busy,
     all: Mutex<BTreeMap<String, Entry>>,
 }
 
 impl Games {
-    pub fn new(out: Arc<Outlet>, launches: Arc<Launches>) -> Self {
+    pub fn new(out: Arc<Outlet>, launches: Arc<Launches>, busy: Busy) -> Self {
         Self {
             out,
             launches,
+            busy,
             all: Mutex::default(),
         }
     }
@@ -64,12 +68,19 @@ impl Games {
         games_of(&self.all())
     }
 
+    /// Whoever gets an answer may start the game of the instance. Nobody else can meanwhile.
+    pub fn hold(&self, instance: &str) -> Result<Held> {
+        let held = self.busy.begin(instance, InstanceWork::Game);
+        held.map_err(|in_the_way| in_the_way.is_in_the_way(instance))
+    }
+
     /// Starts the game of an instance and follows it until it ends. It runs inside a tokio runtime.
     pub fn start(
         self: &Arc<Self>,
         command: &Command,
         instance: &Instance,
         folder: PathBuf,
+        held: Held,
     ) -> Result<()> {
         let mut program = Program::new(&command.program);
         program
@@ -91,7 +102,7 @@ impl Games {
             if let Err(error) = running.keep(&folder) {
                 self.out.log(LogLevel::Error, format!("launch: {error}"));
             }
-            self.enter(instance, running, folder.clone());
+            self.enter(instance, running, folder.clone(), held);
         }
         let (games, id) = (Arc::clone(self), instance.id.clone());
         tokio::spawn(async move { games.follow(&id, &folder, running, child).await });
@@ -105,7 +116,10 @@ impl Games {
                 self.tidy_after(folder);
                 continue;
             };
-            self.enter(instance, running, folder.clone());
+            let Ok(held) = self.hold(&instance.id) else {
+                continue;
+            };
+            self.enter(instance, running, folder.clone(), held);
             let (games, id, folder) = (Arc::clone(self), instance.id.clone(), folder.clone());
             runtime.spawn(async move {
                 while Running::look(running.process) == Some(running) {
@@ -155,7 +169,7 @@ impl Games {
         self.all.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn enter(&self, instance: &Instance, running: Running, folder: PathBuf) {
+    fn enter(&self, instance: &Instance, running: Running, folder: PathBuf, held: Held) {
         let game = RunningGame {
             instance: instance.id.clone(),
             name: self.out.clean(&instance.name),
@@ -166,6 +180,7 @@ impl Games {
             game,
             running,
             folder,
+            held,
         };
         let mut all = self.all();
         all.insert(instance.id.clone(), entry);
@@ -207,11 +222,13 @@ impl Games {
         {
             return;
         }
-        let entry = all.remove(instance);
-        let was_stopped = entry.as_ref().is_some_and(|entry| entry.game.stopping);
-        if let Some(entry) = &entry {
+        let mut was_stopped = false;
+        if let Some(entry) = all.remove(instance) {
+            was_stopped = entry.game.stopping;
             // Left behind it does no harm: no process has its number and its time.
             let _ = std::fs::remove_file(entry.folder.join(FILE));
+            // Before anyone hears of the end, because they may begin the next launch at once.
+            drop(entry.held);
             self.tell(&all);
         }
         drop(all);
