@@ -70,6 +70,7 @@ export async function startApp(
   givenDataFolder?: string,
   more: Record<string, string> = {},
 ): Promise<App> {
+  if (givenDataFolder) onlyOurs(path.basename(path.dirname(givenDataFolder)));
   const deadline = Date.now() + START_TIMEOUT;
   const folder = await mkdtemp(path.join(tmpdir(), FOLDER_PREFIX));
   // The web view's own processes let go of the folder a moment after the app has ended.
@@ -139,8 +140,17 @@ export async function hasCredential(app: App, account: string) {
   return stdout.split(target).length > 2;
 }
 
+/**
+ * Whoever runs the tests has entries of their own in the credential store, for example for "git.example.live".
+ * So the entries of a scenario have a name that nothing else ends with.
+ */
+function onlyOurs(name: string) {
+  if (!name.startsWith(FOLDER_PREFIX)) throw new Error(`The data folder has to be in a folder "${FOLDER_PREFIX}...", not in "${name}"`);
+}
+
 /** Takes the entries away that a scenario has left. */
-async function removeCredentials(name: string) {
+export async function removeCredentials(name: string) {
+  onlyOurs(name);
   const { stdout } = await promisify(execFile)("cmdkey", ["/list"]);
   const accounts = new Set(stdout.split("target=").map((entry) => entry.split(/\s/)[0]!));
   for (const target of accounts) {

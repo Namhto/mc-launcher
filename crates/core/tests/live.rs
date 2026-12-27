@@ -108,7 +108,7 @@ fn g1_2_any_release_installs() {
     }
 }
 
-/// G1-6, as far as it goes: Verify files in the place of Play, because no test starts the game itself.
+/// G1-6 with Verify files in the place of Play. `e2e/live/g1-6-repair.test.ts` has the part with Play.
 #[test]
 #[ignore = "asks Mojang: bash tools/check.sh --live"]
 fn g1_6_a_damaged_file_is_repaired() {

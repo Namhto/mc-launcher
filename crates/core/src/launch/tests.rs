@@ -922,3 +922,34 @@ fn the_folder_of_the_logs_is_shown() {
     let game = bench.first().join(".minecraft");
     assert_eq!(*shown.lock().unwrap(), [game.clone(), game.join("logs")]);
 }
+
+#[cfg(debug_assertions)]
+#[test]
+fn the_demo_starts_without_an_account_and_asks_nobody() {
+    let folder = tempfile::tempdir().unwrap();
+    let data = crate::store::DataFolder::open(folder.path()).unwrap();
+    let outside = crate::Outside {
+        demo: true,
+        ..Default::default()
+    };
+    let core = crate::Core::with_outside(data, outside, |_| {});
+    let crate::auth::SignIn::SignedIn { player, .. } = core.sign_in_state() else {
+        panic!("{:?}", core.sign_in_state());
+    };
+    assert_eq!(player.name, "Player");
+    assert!(core.auth.has_a_player());
+
+    let mut bench = Bench::with_an_instance();
+    bench.core.is_demo = true;
+    bench.core.auth.plays_a_demo();
+    let (task, launch) = bench.play();
+
+    assert_eq!(task.state, TaskState::Finished);
+    assert!(launch.command.unwrap().contains(" --demo"));
+    let asked = bench.server.requests();
+    assert!(asked.iter().all(|request| request.path != "/token"));
+    // An ordinary game is no demo.
+    let bench = Bench::with_an_instance().signed_in();
+    let (_, launch) = bench.play();
+    assert!(!launch.command.unwrap().contains("--demo"));
+}

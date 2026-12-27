@@ -211,6 +211,9 @@ pub struct Outside {
     pub recycle: Recycler,
     /// Shows a folder to the player, in the Explorer of Windows.
     pub show_folder: FolderShower,
+    /// Starts the demo of the game, without an account. A release build has no such thing.
+    #[cfg(debug_assertions)]
+    pub demo: bool,
 }
 
 impl Default for Outside {
@@ -224,6 +227,8 @@ impl Default for Outside {
             credentials: Arc::new(InMemory::default()),
             recycle: Box::new(|_| Err(std::io::Error::other("this core has no recycle bin"))),
             show_folder: Box::new(|_| Err(std::io::Error::other("this core shows no folders"))),
+            #[cfg(debug_assertions)]
+            demo: false,
         }
     }
 }
@@ -240,6 +245,7 @@ pub struct Core {
     recycle: Recycler,
     busy: Busy,
     show_folder: FolderShower,
+    is_demo: bool,
     settings: Arc<SettingsFile>,
     net_settings: net::Settings,
     net: OnceLock<Result<Net>>,
@@ -282,7 +288,11 @@ impl Core {
             credentials,
             recycle,
             show_folder,
+            #[cfg(debug_assertions)]
+                demo: is_demo,
         } = outside;
+        #[cfg(not(debug_assertions))]
+        let is_demo = false;
         instance::tidy_up(data.root());
         let browser = Browser::new(browser, net_settings.http_to_this_computer);
         let system = os_info::get().to_string();
@@ -297,17 +307,17 @@ impl Core {
         let busy = Busy::default();
         let accounts = data.root().join(auth::ACCOUNTS);
         let kept = Kept::new(accounts, credentials);
+        let auth = Auth::new(sign_in, Arc::new(browser), kept, Arc::clone(&out));
+        #[cfg(debug_assertions)]
+        if is_demo {
+            auth.plays_a_demo();
+        }
         Self {
             settings: Arc::new(SettingsFile::at(data.root().join(settings::FILE))),
             data,
             system,
             tasks: Tasks::new(Arc::clone(&out), task::TICK, busy.clone()),
-            auth: Arc::new(Auth::new(
-                sign_in,
-                Arc::new(browser),
-                kept,
-                Arc::clone(&out),
-            )),
+            auth: Arc::new(auth),
             games: Arc::new(Games::new(
                 Arc::clone(&out),
                 Arc::clone(&launches),
@@ -320,6 +330,7 @@ impl Core {
             recycle,
             busy,
             show_folder,
+            is_demo,
             reports: Mutex::new(Throttle::new(REPORTS_PER_MINUTE, Duration::from_secs(60))),
             net_settings,
             net: OnceLock::new(),
@@ -715,6 +726,7 @@ impl Core {
             settings: Arc::clone(&self.settings),
             launches: Arc::clone(&self.launches),
             games: Arc::clone(&self.games),
+            is_demo: self.is_demo,
         })
     }
 
