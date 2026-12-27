@@ -82,6 +82,8 @@ export const commands = {
 	showLogFolder: (instance: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("show_log_folder", { instance }, options)),
 	/** Changes one setting of an instance. */
 	changeInstance: (instance: string, change: InstanceChange, options?: InvokeOptions) => typedError<Instance, CoreError>(__TAURI_INVOKE("change_instance", { instance, change }, options)),
+	/** What a slider for the memory goes by. */
+	memory: (of: MemoryOf, options?: InvokeOptions) => typedError<Memory, CoreError>(__TAURI_INVOKE("memory", { of }, options)),
 	/** Checks the game files of an instance, as a task. */
 	verifyInstance: (instance: string, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("verify_instance", { instance }, options)),
 	/** Copies an instance under another name, as a task whose number is the answer. */
@@ -342,10 +344,12 @@ export type Instance = {
 };
 
 /**
- *  One setting of an instance and its new value. The name of each kind is the name of its field in
- *  [`Instance`].
+ *  One setting of an instance and its new value. Unless it says something else, the name of each kind is
+ *  the name of its field in [`Instance`].
  */
-export type InstanceChange = { type: "name"; data: string } | { type: "window"; data?: GameWindow | null };
+export type InstanceChange = { type: "name"; data: string } | { type: "window"; data?: GameWindow | null } | 
+/**  The memory for the game, in megabytes, which is a part of [`Instance::java`]. */
+{ type: "memory"; data?: number | null };
 
 /**  What the player chose for a copy. */
 export type InstanceCopy = {
@@ -461,13 +465,51 @@ export type LogLine = {
 	text: string,
 };
 
+/**  What the slider for the memory goes by, in megabytes. */
+export type Memory = {
+	/**  What the computer has. */
+	totalMb: number,
+	/**  With more than this for the game, too little is left for everything else. */
+	spareMb: number,
+	/**  With less than this the game may not start. */
+	neededMb: number,
+	/**  The ends of the slider. */
+	leastMb: number,
+	mostMb: number,
+	/**
+	 *  What holds where nothing else is set: for an instance what its presets and the launcher say, and for
+	 *  the launcher what is usual on this computer.
+	 */
+	inherited: Sourced<number>,
+};
+
+/**  Whose memory a slider sets. */
+export type MemoryOf = 
+/**  The default for all instances. */
+{ type: "launcher" } | 
+/**  One that the player is about to create. */
+{ type: "newInstance" } | 
+/**  The one with this ID. */
+{ type: "instance"; data: string };
+
 /**  What the player chose for a new instance. */
 export type NewInstance = {
 	name: string,
 	game: Game,
 	/**  The name of its folder, when the player wants a certain one. */
 	folder?: string | null,
+	/**  The memory for the game, in megabytes, when the player wants a certain one. */
+	memoryMb?: number | null,
 };
+
+/**  The place that a value comes from. */
+export type Origin = { type: "instance" } | 
+/**  The ID of the preset. */
+{ type: "preset"; data: string } | 
+/**  The default for all instances. */
+{ type: "launcher" } | 
+/**  Nobody has set it, so it is as the version of the game suggests. */
+{ type: "game" };
 
 /**  The player as the screens show them. */
 export type Player = {
@@ -506,8 +548,13 @@ export type Serves =
 /**  One that Mojang brought out after this launcher. */
 "others";
 
-/**  One setting and its new value. The name of each kind is the name of its field in [`Settings`]. */
-export type SettingChange = { type: "whenGameStarts"; data: WhenGameStarts };
+/**
+ *  One setting and its new value. Unless it says something else, the name of each kind is
+ *  the name of its field in [`Settings`].
+ */
+export type SettingChange = { type: "whenGameStarts"; data: WhenGameStarts } | 
+/**  The memory for the game, in megabytes, which is a part of [`Settings::java`]. */
+{ type: "memory"; data: number };
 
 /**
  *  What the player can set for the whole launcher. A field that a file does not have yet has its
@@ -551,6 +598,12 @@ export type SignIn =
  *  than the launcher runs.
  */
 { type: "signedIn"; player: Player; problem?: CoreError | null };
+
+/**  A value and where it comes from. */
+export type Sourced<T> = {
+	value: T,
+	origin: Origin,
+};
 
 /**  The steps of a sign-in as the screen lists them. */
 export type Step = "microsoft" | "xbox" | "licence" | "profile";

@@ -13,7 +13,10 @@ const { useKept } = makeKept<undefined, AllSettings, SettingChange>({
     const answer = await commands.changeSetting(change);
     return answer.status === "ok" ? "" : answer.error.message;
   },
-  changed: (settings, change) => ({ ...settings, [change.type]: change.data }),
+  changed: (settings, change) =>
+    change.type === "memory"
+      ? { ...settings, java: { ...settings.java, memoryMb: change.data } }
+      : { ...settings, [change.type]: change.data },
 });
 
 /** The settings of the launcher, once the core has given them, and a way to change one. */

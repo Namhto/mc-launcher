@@ -16,7 +16,10 @@ const { useKept, whenSaved } = makeKept<string, Instance, InstanceChange>({
     const answer = await commands.changeInstance(id, change);
     return answer.status === "ok" ? "" : answer.error.message;
   },
-  changed: (instance, change) => ({ ...instance, [change.type]: change.data }),
+  changed: (instance, change) =>
+    change.type === "memory"
+      ? { ...instance, java: { ...instance.java, memoryMb: change.data } }
+      : { ...instance, [change.type]: change.data },
 });
 
 /** Done when no change of an instance waits any more. */

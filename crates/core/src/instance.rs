@@ -142,20 +142,25 @@ pub struct Instance {
 
 /// What the player chose for a new instance.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
 pub struct NewInstance {
     pub name: String,
     pub game: Game,
     /// The name of its folder, when the player wants a certain one.
     pub folder: Option<String>,
+    /// The memory for the game, in megabytes, when the player wants a certain one.
+    pub memory_mb: Option<u32>,
 }
 
-/// One setting of an instance and its new value. The name of each kind is the name of its field in
-/// [`Instance`].
+/// One setting of an instance and its new value. Unless it says something else, the name of each kind is
+/// the name of its field in [`Instance`].
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Type)]
 #[serde(tag = "type", content = "data", rename_all = "camelCase")]
 pub enum InstanceChange {
     Name(String),
     Window(Option<GameWindow>),
+    /// The memory for the game, in megabytes, which is a part of [`Instance::java`].
+    Memory(Option<u32>),
 }
 
 /// A folder with an `instance.json` that cannot be used.
@@ -258,6 +263,9 @@ pub(crate) fn change(root: &Path, id: &str, change: InstanceChange) -> Result<In
         match change {
             InstanceChange::Name(name) => kept.name = checked(&name)?,
             InstanceChange::Window(window) => kept.window = window,
+            InstanceChange::Memory(memory) => {
+                kept.java = with_memory(kept.java.take(), memory);
+            }
         }
         Ok(())
     })
@@ -270,6 +278,13 @@ pub(crate) fn is_played(root: &Path, id: &str) -> Result<Instance> {
         kept.last_played = now.ok().and_then(|now| i64::try_from(now.as_secs()).ok());
         Ok(())
     })
+}
+
+/// The same settings with this memory. Without any setting there is nothing to keep.
+fn with_memory(java: Option<KeptJava>, memory_mb: Option<u32>) -> Option<KeptJava> {
+    let mut java = java.unwrap_or_default();
+    java.settings.memory_mb = memory_mb;
+    (java != KeptJava::default()).then_some(java)
 }
 
 fn edit(root: &Path, id: &str, change: impl FnOnce(&mut Kept) -> Result<()>) -> Result<Instance> {
@@ -366,7 +381,7 @@ pub(crate) fn create(root: &Path, wanted: NewInstance) -> Result<Instance> {
         loader: None,
         last_played: None,
         window: None,
-        java: None,
+        java: with_memory(None, wanted.memory_mb),
         rest: serde_json::Map::new(),
     };
     // The file comes last: with it the folder is an instance, and all of it is there.
@@ -588,6 +603,7 @@ mod tests {
                 name,
                 game,
                 folder: None,
+                memory_mb: None,
             },
         )
     }
@@ -682,6 +698,7 @@ mod tests {
                 name: "Survival".to_owned(),
                 game: game("26.4.1"),
                 folder: Some(id.to_owned()),
+                memory_mb: None,
             };
             super::create(folder.parent().unwrap(), wanted)
         };
@@ -893,6 +910,16 @@ mod tests {
             one(temp.path(), "été 1").unwrap().window,
             Some(GameWindow::FullScreen)
         );
+
+        assert_eq!(
+            change(InstanceChange::Memory(Some(4096))).java.memory_mb,
+            Some(4096)
+        );
+        after["java"]["memoryMb"] = json!(4096);
+        assert_eq!(kept(), after);
+        change(InstanceChange::Memory(None));
+        after["java"] = json!({ "mode": "managed" });
+        assert_eq!(kept(), after);
 
         // Left empty, the settings of the launcher say it.
         assert_eq!(change(InstanceChange::Window(None)).window, None);

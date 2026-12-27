@@ -239,6 +239,7 @@ fn install_for_an_instance(mojang: &Mojang, id: &str) -> (PathBuf, Task) {
             kind: Kind::Release,
         },
         folder: None,
+        memory_mb: None,
     };
     let made = mojang.core.create_instance(wanted);
     let made = made.expect("the instance is made");

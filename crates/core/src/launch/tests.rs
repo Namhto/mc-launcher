@@ -16,6 +16,7 @@ use crate::error::ErrorCode;
 use crate::event::LogLevel;
 use crate::install::tests::{BROKEN_BUILD, Bench, CLIENT, LOST_BUILD, OLD_JAVA, failure};
 use crate::instance::{InstanceChange, InstanceCopy};
+use crate::java::MemoryOf;
 use crate::task::{Task, TaskState};
 
 const ID: &str = "069a79f444e94726a5befca90e38aaf5";
@@ -387,6 +388,10 @@ fn an_instance_starts_with_its_own_folder_and_its_own_window() {
     let natives = bench.first().join("natives");
     let path = format!("-Djava.library.path={}", natives.display());
     assert!(java.contains(&path.as_str()), "{java:?}");
+    // Nobody has set any memory, so it is what the slider says.
+    let memory = bench.core.memory(&MemoryOf::Launcher).unwrap();
+    assert_eq!(memory.inherited.value, 3072);
+    assert!(java.contains(&"-Xmx3072M"), "{java:?}");
     assert!(natives.join("lwjgl.dll").is_file());
     let class_path = java[java.len() - 2];
     let entries: Vec<_> = std::env::split_paths(class_path).collect();

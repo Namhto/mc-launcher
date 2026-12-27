@@ -4,6 +4,8 @@
   border-radius: var(--radius-card);
   background: var(--attention-soft);
   color: var(--attention);
+  /* Not right at the edge of the window when it scrolls there. */
+  scroll-margin: var(--space-7);
 }
 
 .problem:empty {

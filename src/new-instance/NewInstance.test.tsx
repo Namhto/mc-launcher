@@ -1,7 +1,7 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CoreError, GameVersion, GameVersions, Kind, NewInstance as Wanted } from "../core/bindings";
+import type { CoreError, GameVersion, GameVersions, Kind, Memory, NewInstance as Wanted } from "../core/bindings";
 import { NewInstance } from "./NewInstance";
 
 const version = (id: string, kind: Kind, released: string): GameVersion => ({
@@ -26,6 +26,15 @@ let answers: (GameVersions | CoreError | Promise<GameVersions>)[];
 let wanted: Wanted[];
 let refusal: CoreError | undefined;
 
+const memory: Memory = {
+  totalMb: 16384,
+  spareMb: 12288,
+  neededMb: 1024,
+  leastMb: 512,
+  mostMb: 16384,
+  inherited: { value: 4096, origin: { type: "launcher" } },
+};
+
 beforeEach(() => {
   answers = [list];
   wanted = [];
@@ -44,6 +53,7 @@ beforeEach(() => {
       if (refusal) throw refusal;
       return { id: "made", ...wanted.at(-1) };
     }
+    if (command === "memory") return memory;
     if (command !== "game_versions") return null;
     const answer = answers.length > 1 ? answers.shift()! : answers[0]!;
     // Tauri fails with the plain answer, not with an `Error`.
@@ -219,7 +229,7 @@ test("everything is filled in, and the instance is made with one press", async (
 
   await waitFor(() => expect(window.location.hash).toBe("#/instances"));
   expect(wanted).toEqual([
-    { name: "Vanilla 26.4.1", game: { version: "26.4.1", type: "release" }, folder: null },
+    { name: "Vanilla 26.4.1", game: { version: "26.4.1", type: "release" }, folder: null, memoryMb: null },
   ]);
 });
 
@@ -244,7 +254,7 @@ test("the name and the folder follow the version until the player types their ow
   fireEvent.submit(field("Name").form!);
 
   await waitFor(() => expect(window.location.hash).toBe("#/instances"));
-  expect(wanted).toEqual([{ name: "PvP", game: { version: "26.4.1-rc-4", type: "snapshot" }, folder: "my-pvp" }]);
+  expect(wanted).toEqual([{ name: "PvP", game: { version: "26.4.1-rc-4", type: "snapshot" }, folder: "my-pvp", memoryMb: null }]);
 });
 
 test("a folder name that is left empty is the usual one again", async () => {
@@ -328,4 +338,29 @@ test("whoever leaves while the instance is made stays where they went", async ()
   await waitFor(() => expect(wanted).toHaveLength(1));
   await new Promise((done) => setTimeout(done, 20));
   expect(window.location.hash).toBe("#/settings");
+});
+
+test("the memory is under More options, and only a value of its own goes with the instance", async () => {
+  open();
+  await latest();
+  const options = () => document.querySelector("details")!;
+  const slider = await screen.findByRole<HTMLInputElement>("slider", { name: "Memory for the game", hidden: true });
+  expect(options().contains(slider)).toBe(true);
+  expect(slider.getAttribute("aria-valuetext")).toBe("4 GB");
+  const move = (to: number) => {
+    fireEvent.input(slider, { target: { value: String(to) } });
+    fireEvent.change(slider);
+  };
+
+  const untouched = /^The usual amount, until you move it\. This computer has/;
+  screen.getByText(untouched);
+  move(6144);
+  expect(screen.queryByText(untouched)).toBeNull();
+  expect(options().textContent).toContain("Changed");
+  move(4096);
+  expect(options().textContent).not.toContain("Changed");
+  move(6144);
+  press();
+
+  await waitFor(() => expect(wanted).toMatchObject([{ name: "Vanilla 26.4.1", memoryMb: 6144 }]));
 });

@@ -3,7 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Begun, CoreError, GameWindow, Instance, InstanceChange, RunningGame, SignIn, Task } from "../core/bindings";
+import type { Begun, CoreError, GameWindow, Instance, InstanceChange, Memory, RunningGame, SignIn, Task } from "../core/bindings";
 import { addressOfInstance } from "../shell/route";
 import { clock } from "../tasks/format";
 import { OPEN_TRAY } from "../tasks/going";
@@ -32,6 +32,16 @@ function fail(answer: unknown): never {
   throw answer;
 }
 
+/** What the slider for the memory goes by, on a computer with so many gigabytes. */
+const memory = (total: number): Memory => ({
+  totalMb: total * 1024,
+  spareMb: (total - 4) * 1024,
+  neededMb: 1024,
+  leastMb: 512,
+  mostMb: 16384,
+  inherited: { value: 4096, origin: { type: "launcher" } },
+});
+
 afterEach(() => window.history.replaceState(null, "", "/"));
 
 beforeEach(() => {
@@ -57,6 +67,7 @@ beforeEach(() => {
   mockIPC(async (command, args) => {
     if (command === "tasks" || command === "running_games") return [];
     if (command === "game_log") return { lines: [], first: 0, next: 0 };
+    if (command === "memory") return memory(16);
     if (command === "settings") {
       return { settings: { whenGameStarts: "keepOpen", gameWindow: usual }, problem: null };
     }
@@ -72,7 +83,11 @@ beforeEach(() => {
     // The first change takes longer than those after it.
     if (asked.length === 1) await new Promise((done) => setTimeout(done, 20));
     if (change.data === REFUSED) fail(refusal);
-    saved = saved.map((instance) => ({ ...instance, [change.type]: change.data }));
+    saved = saved.map((instance) =>
+      change.type === "memory"
+        ? { ...instance, java: { memoryMb: change.data } }
+        : { ...instance, [change.type]: change.data },
+    );
     return saved[0];
   }, { shouldMockEvents: true });
 });
@@ -99,6 +114,7 @@ test("the screen of an instance says what it is and begins with its settings", a
   expect(screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
   expect(document.querySelector(".screen-head .instance-tags")!.textContent).toBe("26.4.1 Vanilla");
   expect(screen.getAllByRole("heading", { level: 2 }).map((title) => title.textContent)).toEqual([
+    "Memory for the game",
     "Game window",
     "This instance",
   ]);
@@ -259,7 +275,7 @@ test("the check of the game files says what it is doing and what came of it", as
     ending: null,
   };
   const send = (task: Task) => act(() => emit("core-event", { type: "task", data: task }));
-  const news = () => screen.getByRole("status", { hidden: true });
+  const news = () => document.querySelector(".option-news")!;
   expect(news().textContent).toBe("");
 
   await act(async () => {
@@ -322,7 +338,7 @@ test("a check of the game files that cannot begin says why", async () => {
   await open();
   fireEvent.click(screen.getByRole("button", { name: /^Check game files/, hidden: true }));
 
-  const news = () => screen.getByRole("status", { hidden: true });
+  const news = () => document.querySelector(".option-news")!;
   await waitFor(() => expect(news().textContent).toBe("This instance is not there any more."));
   expect(news().className).toContain("failed");
 
@@ -476,4 +492,45 @@ test("the question goes when the game ends by itself", async () => {
   // And it does not come back with the next game.
   await act(() => emit("core-event", { type: "games", data: [game] }));
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("the memory comes from the settings until the slider sets it, and can go back to them", async () => {
+  await open();
+  const part = within(screen.getByRole("region", { name: "Memory for the game" }));
+  const slider = part.getByRole<HTMLInputElement>("slider");
+  const move = (to: number) => {
+    fireEvent.input(slider, { target: { value: String(to) } });
+    fireEvent.change(slider);
+  };
+  expect(slider.getAttribute("aria-valuetext")).toBe("4 GB");
+  part.getByText("As usual");
+  expect(part.queryByRole("button")).toBeNull();
+  expect(part.getByRole("status").textContent).toBe("");
+
+  move(6144);
+  part.getByText("This computer has 16 GB, so 10 GB are left for Windows and other programs. With mods, 4 to 8 GB is usual.");
+  part.getByText("Set for this instance");
+  await waitFor(() => expect(saved[0]!.java).toEqual({ memoryMb: 6144 }));
+
+  // More than the computer can spare, and less than the game needs.
+  move(12288);
+  expect(part.getByRole("status").textContent).toBe("");
+  move(12800);
+  expect(part.getByRole("status").textContent).toMatch(/^This leaves little/);
+  move(1024);
+  expect(part.getByRole("status").textContent).toBe("");
+  move(512);
+  expect(part.getByRole("status").textContent).toMatch(/^The game needs about 1 GB\./);
+
+  // Moved away and back to where it was, which the page does not call a change.
+  await waitFor(() => expect(saved[0]!.java).toEqual({ memoryMb: 512 }));
+  fireEvent.input(slider, { target: { value: "9216" } });
+  fireEvent.input(slider, { target: { value: "512" } });
+
+  fireEvent.click(part.getByRole("button", { name: "Back to the usual 4 GB" }));
+  // The button is gone, and the keyboard is on the slider.
+  expect(document.activeElement).toBe(slider);
+  expect(slider.getAttribute("aria-valuetext")).toBe("4 GB");
+  await waitFor(() => expect(saved[0]!.java).toEqual({ memoryMb: null }));
+  expect(part.queryByRole("button")).toBeNull();
 });

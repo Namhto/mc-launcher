@@ -1,0 +1,80 @@
+/* The memory on the mockups "InstanceSettings" and "Settings". */
+.memory-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-height: var(--target);
+}
+
+.memory-head h2 {
+  flex: 1 1 auto;
+}
+
+.memory-origin {
+  padding: 0 var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-tag);
+  color: var(--muted);
+  font-size: var(--size-label);
+}
+
+.memory-own {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* As wide as its words. */
+.memory-value ~ .button {
+  align-self: flex-start;
+}
+
+.memory-value {
+  display: flex;
+  align-items: center;
+  gap: var(--space-7);
+}
+
+.memory-slider {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--target);
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* Wide enough for "10.5 GB", so that the slider keeps its length under the hand. */
+.memory-size {
+  min-width: 3.2em;
+  font-family: var(--font-title);
+  font-size: var(--size-title);
+  line-height: var(--leading-title);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.memory-left {
+  color: var(--muted);
+}
+
+.memory-warning {
+  color: var(--attention);
+}
+
+.memory-news:empty {
+  display: none;
+}
+
+.memory-line {
+  display: flex;
+  flex: 0 1 220px;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.memory-line > :last-child {
+  min-width: 4em;
+  font-family: var(--font-mono);
+  font-size: var(--size-label);
+  text-align: right;
+  white-space: nowrap;
+}

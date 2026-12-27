@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::error::{Error, ErrorCode, Result};
-use crate::java::JavaSettings;
+use crate::java::{JavaSettings, or_none};
 use crate::store::{self, Document};
 use crate::text::say;
 
@@ -25,6 +25,8 @@ pub struct Settings {
     /// E19-1 on.
     pub game_window: GameWindow,
     /// What holds for every game whose instance and presets do not say something else.
+    #[serde(deserialize_with = "or_none")]
+    #[specta(type = JavaSettings)]
     pub java: JavaSettings,
 }
 
@@ -59,11 +61,14 @@ pub enum WhenGameStarts {
     Close,
 }
 
-/// One setting and its new value. The name of each kind is the name of its field in [`Settings`].
+/// One setting and its new value. Unless it says something else, the name of each kind is
+/// the name of its field in [`Settings`].
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
 #[serde(tag = "type", content = "data", rename_all = "camelCase")]
 pub enum SettingChange {
     WhenGameStarts(WhenGameStarts),
+    /// The memory for the game, in megabytes, which is a part of [`Settings::java`].
+    Memory(u32),
 }
 
 /// The settings that hold now.
@@ -117,6 +122,7 @@ impl SettingsFile {
         };
         match change {
             SettingChange::WhenGameStarts(value) => settings.when_game_starts = value,
+            SettingChange::Memory(value) => settings.java.memory_mb = Some(value),
         }
         store::write(&self.path, &settings)
     }
@@ -169,12 +175,61 @@ mod tests {
     }
 
     #[test]
+    fn a_new_memory_leaves_the_other_settings_of_java() {
+        let content =
+            r#"{ "schema": 1, "java": { "memoryMb": 2048, "gc": "zgc", "extraArgs": ["-Da=1"] } }"#;
+        let (_folder, file) = file(Some(content));
+
+        file.change(SettingChange::Memory(4096)).unwrap();
+
+        let expected = JavaSettings {
+            memory_mb: Some(4096),
+            gc: Some(crate::java::Collector::Zgc),
+            extra_args: vec!["-Da=1".to_owned()],
+            ..JavaSettings::default()
+        };
+        assert_eq!(file.current().settings.java, expected);
+    }
+
+    #[test]
+    fn two_changes_at_the_same_time_are_both_kept() {
+        let (_folder, file) = file(None);
+        for memory in 1001..=1020 {
+            let when = if memory % 2 == 0 {
+                WhenGameStarts::Close
+            } else {
+                WhenGameStarts::Minimise
+            };
+            std::thread::scope(|scope| {
+                scope.spawn(|| file.change(SettingChange::WhenGameStarts(when)).unwrap());
+                scope.spawn(|| file.change(SettingChange::Memory(memory)).unwrap());
+            });
+
+            let now = file.current().settings;
+            assert_eq!(
+                (now.when_game_starts, now.java.memory_mb),
+                (when, Some(memory))
+            );
+        }
+    }
+
+    #[test]
     fn a_setting_that_the_file_does_not_have_yet_has_its_usual_value() {
         let (_folder, file) = file(Some(r#"{ "schema": 1 }"#));
 
         let now = file.current();
 
         assert_eq!((now.settings, now.problem), (Settings::default(), None));
+    }
+
+    #[test]
+    fn java_settings_that_are_null_are_none() {
+        let (_folder, file) = file(Some(r#"{ "schema": 1, "java": null }"#));
+
+        let now = file.current();
+
+        assert!(now.problem.is_none());
+        assert_eq!(now.settings.java, JavaSettings::default());
     }
 
     #[test]
