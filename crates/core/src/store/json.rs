@@ -1,7 +1,7 @@
 //! JSON files that are whole at any moment and know which version of their format they have.
 
 use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::thread::sleep;
@@ -28,10 +28,26 @@ pub trait Document: Serialize + DeserializeOwned {
     }
 }
 
+/// Far more than any of these files has. A player can get a folder from somebody else, and what is in it
+/// must not fill the memory.
+const LARGEST: u64 = 16 * 1024 * 1024;
+
+/// The content of a file, up to the first byte that is too much.
+fn content_of(path: &Path) -> io::Result<Vec<u8>> {
+    let mut content = Vec::new();
+    File::open(path)?
+        .take(LARGEST + 1)
+        .read_to_end(&mut content)?;
+    Ok(content)
+}
+
 /// Reads a file, in whatever older format it is. `None` when there is no such file. The file itself
 /// stays as it is until the next `write`.
 pub fn read<T: Document>(path: &Path) -> Result<Option<T>> {
-    let bytes = match patiently(|| fs::read(path)) {
+    let bytes = match patiently(|| content_of(path)) {
+        Ok(bytes) if bytes.len() as u64 > LARGEST => {
+            return Err(damaged(path, "it is too large"));
+        }
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(unreadable(path, error)),
@@ -260,6 +276,19 @@ pub(crate) mod tests {
     fn files_in(folder: &Path) -> Vec<String> {
         let files = fs::read_dir(folder).unwrap();
         files.map(|file| name(&file.unwrap().path())).collect()
+    }
+
+    #[test]
+    fn a_file_of_any_size_is_not_taken_into_the_memory() {
+        let (_temp, path) = file("");
+        let whole = r#"{ "schema": 3, "name": "a", "memory_mb": 4096 }"#;
+        let with_room = |size: u64| format!("{whole}{}", " ".repeat(size as usize - whole.len()));
+
+        fs::write(&path, with_room(LARGEST)).unwrap();
+        assert_eq!(read::<Settings>(&path).unwrap(), Some(settings("a")));
+        fs::write(&path, with_room(LARGEST + 1)).unwrap();
+        let refused = read::<Settings>(&path).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::DamagedFile);
     }
 
     #[test]

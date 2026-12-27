@@ -3,6 +3,7 @@
 //! One line per entry: the moment in UTC, the level, the text. When the file is full it becomes
 //! `launcher.1.log`, and the ones before it move up by one.
 
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
 use std::path::PathBuf;
@@ -93,10 +94,12 @@ impl LogFile {
         }
     }
 
-    /// The last lines with an error, the newest last, without the word for their level.
+    /// The last lines with an error, the newest last, without the word for their level. An error that came
+    /// again and again is there once, with the last time, or it would push out all others.
     pub fn errors(&self, most: usize) -> io::Result<Vec<String>> {
         let _turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
         let mut found: Vec<String> = Vec::new();
+        let mut known = HashSet::new();
         for number in 0..=KEPT {
             let content = match fs::read(self.path(number)) {
                 Ok(content) => content,
@@ -109,7 +112,9 @@ impl LogFile {
                 let text = rest
                     .strip_prefix(word(LogLevel::Error))?
                     .strip_prefix(' ')?;
-                Some(format!("{moment} {text}"))
+                known
+                    .insert(text.to_owned())
+                    .then(|| format!("{moment} {text}"))
             });
             found.extend(errors.take(most - found.len()));
             if found.len() == most {
@@ -369,5 +374,11 @@ mod tests {
         assert_eq!(last(3), ["n04", "n05", "n06"]);
         assert_eq!(last(50), ["n01", "n02", "n03", "n04", "n05", "n06"]);
         assert_eq!(last(0), [] as [&str; 0]);
+
+        // One that came again is there once, where it came last.
+        for text in ["n02", "again", "again"] {
+            log.write(&error(text));
+        }
+        assert_eq!(last(3), ["n06", "n02", "again"]);
     }
 }

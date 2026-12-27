@@ -769,8 +769,9 @@ fn g0_6_no_secret_reaches_the_log() {
         "{diagnostics}"
     );
     assert!(diagnostics.lines().nth(1).unwrap().starts_with("Windows ") || cfg!(not(windows)));
-    // The errors are there, each on its line, without what was marked.
-    assert_eq!(diagnostics.matches("Z UI: ").count(), 16, "{diagnostics}");
+    // The errors are there, each on its line, without what was marked. Of the 16, two pairs are the same text
+    // without it, and a text is there once. The log file has every one.
+    assert_eq!(diagnostics.matches("Z UI: ").count(), 14, "{diagnostics}");
     assert!(
         diagnostics.contains("access_token=[removed]"),
         "{diagnostics}"

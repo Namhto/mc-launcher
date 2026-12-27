@@ -138,9 +138,18 @@ pub(crate) fn create(folder: &Path, name: &str, game: Game) -> Result<Instance> 
     Ok(Instance { id, name, game })
 }
 
+/// Signs that only say how the others are joined or in which direction they go. A name of nothing else
+/// would look like none.
+fn is_invisible(sign: char) -> bool {
+    matches!(
+        sign,
+        '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
+    )
+}
+
 /// The name without spaces around it, when it can be one.
 fn checked(name: &str) -> Result<String> {
-    let name = name.trim();
+    let name = name.trim_matches(|sign: char| sign.is_whitespace() || is_invisible(sign));
     let refused = |message| {
         Err(Error::new(
             ErrorCode::InvalidInput,
@@ -185,26 +194,37 @@ fn new_folder(folder: &Path, name: &str) -> Result<(String, PathBuf)> {
 }
 
 /// The ID for a name: its letters and digits in small, with hyphens between the words. A letter loses its
-/// accent. What has no plain letter is left out.
+/// accent, and one that is a letter of its own gets the plain ones that it is written with elsewhere.
+/// Of a script without plain letters nothing is left but a hyphen between two words.
 fn id_of(name: &str) -> String {
     let mut id = String::new();
     let apart = DecomposingNormalizer::new_nfkd()
         .normalize(name)
         .to_lowercase();
     for sign in apart.chars() {
-        if id.len() == LONGEST_ID {
+        if id.len() >= LONGEST_ID {
             break;
         }
         match sign {
             'a'..='z' | '0'..='9' => id.push(sign),
             // The accents stand after their letters now.
             '\u{300}'..='\u{36f}' => {}
+            'ß' => id.push_str("ss"),
+            'æ' => id.push_str("ae"),
+            'œ' => id.push_str("oe"),
+            'þ' => id.push_str("th"),
+            'ø' => id.push('o'),
+            'ł' => id.push('l'),
+            'đ' | 'ð' => id.push('d'),
+            'ı' => id.push('i'),
             // Of an apostrophe nothing stays: "Tom's world" is `toms-world`.
             '\'' | '’' => {}
             _ if id.is_empty() || id.ends_with('-') => {}
             _ => id.push('-'),
         }
     }
+    // The last one may have been two letters.
+    id.truncate(LONGEST_ID);
     let id = id.trim_end_matches('-');
     if id.is_empty() { UNNAMED } else { id }.to_owned()
 }
@@ -275,6 +295,9 @@ mod tests {
             ("--- a ---", "a"),
             ("İstanbul", "istanbul"),
             ("①②", "12"),
+            ("Søren", "soren"),
+            ("Łódź Straße", "lodz-strasse"),
+            ("Æther", "aether"),
             ("世界", "instance"),
             ("...", "instance"),
         ] {
@@ -283,6 +306,7 @@ mod tests {
         let long = id_of(&"abc ".repeat(15));
         assert_eq!(long.len(), 39);
         assert!(long.ends_with("abc"), "{long}");
+        assert_eq!(id_of(&format!("a{}", "ß".repeat(30))).len(), LONGEST_ID);
     }
 
     #[test]
@@ -329,6 +353,7 @@ mod tests {
         let (_temp, folder) = folder();
         for (name, message) in [
             ("  ", "Give the instance a name."),
+            ("\u{200b} \u{202e}", "Give the instance a name."),
             (
                 &"a".repeat(61),
                 "This name is too long. A name has 60 letters at most.",
@@ -377,8 +402,8 @@ mod tests {
     #[test]
     fn the_list_follows_what_is_done_to_the_folders_by_hand() {
         let (_temp, folder) = folder();
-        create(&folder, "second", game("26.4.1")).unwrap();
-        create(&folder, "First", game("1.8.9")).unwrap();
+        create(&folder, "Second", game("26.4.1")).unwrap();
+        create(&folder, "first", game("1.8.9")).unwrap();
         assert_eq!(ids(&find(&folder).unwrap()), ["first", "second"]);
 
         // A copy, as Windows names one, is an instance of its own.
