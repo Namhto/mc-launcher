@@ -19,7 +19,7 @@ const uses = (text: string, word: string) => new RegExp(`\\b${word}\\b`, "i").te
 
 test("the word list names the terms of the launcher", () => {
   expect(rows.map(([, use]) => use)).toEqual(
-    expect.arrayContaining(["Instance", "Vanilla", "Preset", "Modpack", "Data pack", "Shelf", "Logs", "More options"]),
+    expect.arrayContaining(["Instance", "Vanilla", "Preset", "Modpack", "Data pack", "Data packs", "Logs", "More options"]),
   );
   expect(wrong).toEqual(expect.arrayContaining(["Advanced", "Console", "Roll back"]));
 });

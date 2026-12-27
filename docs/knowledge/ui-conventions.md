@@ -35,11 +35,11 @@ The one word list of the launcher. The user chose these words. Use them in the U
 | Preset | | A list of mods and data packs. It holds no files: they are chosen for the game version it is applied to. |
 | Modpack | | A finished set of mods and settings that someone published for one game version. It installs as its own instance. |
 | Data pack | | A pack that changes the rules or the content of a world, with or without a mod loader. |
-| Shelf | | Where an instance keeps its data packs until the player picks the worlds that use them. |
+| Data packs | Shelf | The tab where an instance keeps its data packs and the player picks the worlds that use them (user decision, 27 Dec 2026). |
 | Go back | Restore (of an instance), Roll back | Going to an earlier point in an instance's history. |
 | Restore | | Only for world backups. |
 | Too old | Incompatible, Blocked | The status of a resource pack far behind the game version. It is a hint and must never stop the player from turning the pack on or off. |
-| MC Launcher | The launcher | What the launcher calls itself in every text (user decision, 26 Dec 2026). Working title. Tagline: "The last and only launcher you will ever need for Minecraft: Java Edition". |
+| MC Launcher | The launcher | What the launcher calls itself in every text (user decision, 26 Dec 2026). Working title. No screen shows the tagline (user decision, 27 Dec 2026); the sign-in still does until E26-10. |
 
 Other wording rules:
 
@@ -78,16 +78,16 @@ Decided by the user on 27 Dec 2026. What stands here wins over a sentence elsewh
 11. **One thing lives in one place.** Each setting, action and piece of news has one home.
     - Another place may lead there, at the moment the player needs it (Sign in where Play is greyed), and does not show it a second time. The default and the value of one instance are two things. A thing may have the same menu on its row in a list and on its own screen.
     - A form that makes something may ask for what its settings can change later, like the name, and the memory of a new instance. It has the same control and the same name there. What the player does not touch is not stored as a value of its own.
-    - Settled homes: Find the broken mod is in the More menu of the instance and not in that of the Mods tab. The backups of worlds, with Restore, are on the Worlds tab, and World details leads there. Which worlds use a data pack is changed on the shelf of the instance, and World details leads there. Where the sign-in is kept is said on the sign-in only.
+    - Settled homes: Find the broken mod is in the More menu of the instance and not in that of the Mods tab. The backups of a world, with Restore, are in its World details, and the Worlds tab has only those of worlds that were deleted. Which worlds use a data pack is changed on the Data packs tab of the instance, and World details leads there. Where the sign-in is kept is said on the sign-in only.
     - A fact is said once on a screen. What the head of the screen says, no row says again: the settings of an instance have no "Game version". A row that starts an action says what the action does: "Change game version" says "Shows first what would be updated, kept and removed". It names a value only when the head does not, as "Fabric Loader" does with "0.20.1, the recommended one".
-    - A settings screen holds only what can be set or pressed, so it has no list of Java versions. A fact that only help needs goes with Copy diagnostics or into a last line at the foot.
+    - A settings screen holds only what can be set or pressed, so it has no list of Java versions. A fact that only help needs goes with Copy diagnostics or into About.
     - A way of looking at a screen is switched on that screen, like cards or a list. What is set once and then left alone is in Settings, like Search in world names.
 12. **Nothing of the system's own look.** A dropdown and a scrollbar are our own parts, described below, and never the native ones. What the browser draws in our colours stays native and keeps its keyboard: tick boxes, round choices, sliders and text fields. So do the windows of the system for choosing a file or a folder.
 13. **What goes on shows a scrollbar.** It is there as long as something is out of view, not only under the pointer, and gone when all fits. It stands at the right edge of what scrolls, which for a screen is the edge of the window and not of its column.
 14. **A control stays where it is.** It does not move when the thing it switches changes, nor when a scrollbar comes or goes, so a second press finds it under the pointer. This decides where it stands: the switch between cards and a list is on the left, because the two end at different places on the right.
 15. **A label says by itself what it is about**, because the eye may land on it first and no heading may explain it: "Account problem" on the account button, where "Needs you" left open who needs what, and "Search in world names" in a section without headings.
 16. **A result says why it is there.** When a search or a filter finds something by a thing that is not on the screen, the entry names it: "World: Old village".
-17. **A theme or a size may have a version of its own.** When a picture looks wrong with other colours, that theme gets a scene of its own. When an arrangement looks wrong in one window, that window gets another one, with the same things in the same order and within rules 3 and 4: the row of a list says how it stands at the right, and in its second line where the row is narrow. A table with a panel beside it has the panel below it, or the list that chooses above it, where the two do not fit next to each other.
+17. **A theme or a size may have a version of its own.** When a picture looks wrong with other colours, that theme gets a scene of its own. When an arrangement looks wrong in one window, that window gets another one, with the same things in the same order and within rules 3 and 4: the row of a list says how it stands at the right, and in its second line where the row is narrow. A table with a panel beside it has the panel below it, or the list that chooses above it, where the two do not fit next to each other. When the panel has the one button of the screen, such as Install on the details of a modpack, it stands above the table there.
 18. **The notice is on every screen.** "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft." stands at the lower edge of the window, beside the sidebar, on every screen and in every window, the sign-in among them. It is a strip of 36px in the colour of the window with a text of 12px in the muted colour that ends 12px above the edge of the window (user decision, 27 Dec 2026), it begins at the left edge of the screen, and it does not scroll. What the keyboard reaches is scrolled clear of it (`scroll-padding`). These are the only words for it, in the app and outside, and no screen says it a second time.
 
 ### The sidebar and the account
@@ -112,6 +112,22 @@ It stands beside the normal sidebar, with all of its entries, Account as the cur
 - Only plain rows with a line between each and the next: no headings, no box and no table. It may hold a single row while the stories that bring the others are not there yet.
 - The order says what headings would: rows that belong together stand next to each other.
 - Tick boxes that belong together are one row, with a name, a sentence and the boxes in three columns. In Settings "Game settings kept in step" is such a row, the second one.
+
+### Lists, filters and pages
+
+Decided by the user on 27 Dec 2026, with the mockups of the lists.
+
+- **What the player has is there as a whole.** The mods of an instance, its packs and worlds, the mods of a modpack and the screenshots stand in one list, and the screen scrolls. No line says "Showing 9 of 14", and no button shows more.
+- **What comes from Modrinth has pages of 10.** The line below the list says "1 to 10 of 4,420" and has Previous, the numbers and Next.
+- **Its filters stand in a card on the left of the list**, all in view and without More options, also in the smallest window. There are few of them, the ones that matter for this kind of thing and not all that Modrinth has. Which ones is settled by the story that builds the screen; the mockups propose them.
+- **Search and sorting** stand in one row above the filters and the list.
+- **One screen for each kind:** Add mods, Modpacks, and Browse packs for resource packs, shader packs and data packs. They are built from the same parts. What the instance has already says Installed in the place of its button. A resource or shader pack for an older version may be installed all the same, and its row says which version its newest build is for.
+- **A panel beside a table begins level with the table.** A filter or a heading that belongs to both stands above both.
+- **Rows that open.** Where a plan or a list has more to say, its row opens to a table of its own, as on Update a modpack. The row itself says the sum, "9 updated, 2 new, 1 gone".
+
+### About
+
+The last group of Settings, below More options, and no screen of its own in the sidebar, because it is seldom opened (user decision, 27 Dec 2026). Its rows are the version, the release date, the website (the repository on GitHub), "Found a problem?" with the link Report an issue, and "Privacy" with "Logs and crash reports stay on this computer." and a link to that part of the README. With E25-2 the row of the version says whether it is up to date and has What's new and Check for updates. With E25-4 comes "Open source licences", whose button opens a list on a screen of its own (`Licences`). A link that leaves the launcher has a small arrow out of a box behind it.
 
 ### The dropdown
 
@@ -234,7 +250,7 @@ Accessibility is part of every story, not a later pass: real buttons, links and 
 
 ## The mockups
 
-- Canvas: [Minecraft launcher mockups](https://claude.ai/artifact/W3kZBFa1xtfV9jHRxhYFLJ), drawn anew on 27 Dec 2026 in the language of "Window sizes and hierarchy". Its pages are Screens (34 artboards, the ones listed in `screens.md`), Rules (the list above, short), Parts (colours, type and measures, buttons and fields, rows and boxes, the frame of every screen, dropdown, scrollbar), Window sizes (how the main screens stand in the four windows) and Easter egg. When a rule here and the board on the page Rules differ, this file counts. A single screen opens at `…#artboard-<Key>`, with the keys listed in `screens.md`.
+- Canvas: [Minecraft launcher mockups](https://claude.ai/artifact/W3kZBFa1xtfV9jHRxhYFLJ), drawn anew on 27 Dec 2026 in the language of "Window sizes and hierarchy". Its pages are Screens (39 artboards, the ones listed in `screens.md`), Rules (the list above, short), Parts (colours, type and measures, buttons and fields, rows and boxes, the frame of every screen, dropdown, scrollbar), Window sizes (how the main screens stand in the four windows) and Easter egg. When a rule here and the board on the page Rules differ, this file counts. A single screen opens at `…#artboard-<Key>`, with the keys listed in `screens.md`.
 - The sources live in the canvas artifact, as `project/<Key>.dc.html` plus `project/canvas.json`. They are not in this repository. Read them from the artifact when a screen is built: the inline styles carry the exact sizes and spacing.
 - The mockups are static. Only menus, dropdowns, More options sections, switches and links between artboards react. Instances, mods, servers, versions and numbers on them are example data, partly invented.
 - The mod and pack icons on the mockups are the projects' real Modrinth icons, stored as images of the canvas. The server icons are drawn for the mockups.
