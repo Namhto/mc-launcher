@@ -16,7 +16,7 @@ On Windows it is `%LOCALAPPDATA%\io.github.namhto.mc-launcher-data`: on this com
 ├─ accounts.json          IDs and names, no tokens
 ├─ servers.json           server book with scopes
 ├─ shared/                read-only, verified by hash
-│  ├─ versions/26.4.1/    26.4.1.json, 26.4.1.jar
+│  ├─ versions/26.4.1/    26.4.1.json, 26.4.1.jar; installed.json once every file is there
 │  ├─ versions/fabric-loader-0.20.1-26.4.1/
 │  ├─ libraries/          Maven layout
 │  ├─ assets/             indexes/, objects/ by hash, log_configs/, virtual/ for old versions

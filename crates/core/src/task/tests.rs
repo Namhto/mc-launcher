@@ -1138,3 +1138,35 @@ fn no_text_of_a_task_holds_a_secret_in_the_list_or_in_an_event() {
     assert!(text.contains("ended by itself"), "{text}");
     assert!(text.contains(clean), "{text}");
 }
+
+#[test]
+fn work_that_is_being_cancelled_is_not_in_the_way_of_the_next() {
+    let bench = Bench::new();
+    let (may_end, asked) = mpsc::channel::<()>();
+    let asked = Arc::new(Mutex::new(asked));
+    let begin = || {
+        let asked = Arc::clone(&asked);
+        let work = move |step: Step| {
+            let asked = Arc::clone(&asked);
+            async move {
+                step.stop().cancelled().await;
+                let wait = move || asked.lock().unwrap().recv();
+                tokio::task::spawn_blocking(wait).await.unwrap().unwrap();
+                Ok(Text::default())
+            }
+        };
+        bench.tasks.start_for("survival", "Download", work).unwrap()
+    };
+
+    let first = begin();
+    bench.tasks.cancel(first);
+    assert_eq!(bench.tasks.list()[0].state, TaskState::Cancelling);
+    let second = begin();
+
+    assert_ne!(second, first);
+    bench.tasks.cancel(second);
+    for id in [first, second] {
+        may_end.send(()).unwrap();
+        bench.ended(id);
+    }
+}

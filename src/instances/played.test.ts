@@ -19,3 +19,7 @@ test("the day of the last game is told from today", () => {
     expect(played(at(moment), now), moment).toBe(words);
   }
 });
+
+test("a moment that no date can hold is not told", () => {
+  expect(played(1e13)).toBe("Ready to play");
+});

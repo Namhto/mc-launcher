@@ -119,6 +119,15 @@ test("a click opens the screen here, whatever key is held", async () => {
   }
 });
 
+test("each instance has a screen of its own, also when one leads to the other", async () => {
+  await openWindow();
+  for (const id of ["survival", "pvp"]) {
+    await go(`#/instance/${id}`);
+    expect(title().textContent).toBe(id);
+    expect(document.activeElement).toBe(title());
+  }
+});
+
 test("a new instance begins on Instances, and leads back there", async () => {
   await openWindow();
   const press = async (name: string, from: HTMLElement) => {

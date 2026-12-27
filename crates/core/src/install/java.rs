@@ -569,6 +569,10 @@ mod tests {
             assert_eq!(ended.stage, "Every file was there already", "{gone}");
             let program = java_of(&bench, EPSILON).unwrap();
             assert!(program.starts_with(bench.java_home(EPSILON, OLD)), "{gone}");
+            assert!(
+                crate::install::is_whole(&bench.folder.path().join("data"), "26.4.1"),
+                "{gone}"
+            );
             let logged = bench.log();
             let line = "the Java 25.0.5.1-1 of before is used: ";
             assert!(logged.iter().any(|one| one.starts_with(line)), "{logged:?}");
@@ -622,6 +626,10 @@ mod tests {
             assert_eq!(ended.state, TaskState::Finished, "{what}");
             let program = java_of(&bench, EPSILON).unwrap();
             assert!(program.starts_with(bench.java_home(EPSILON, OLD)), "{what}");
+            assert!(
+                crate::install::is_whole(&bench.folder.path().join("data"), "26.4.1"),
+                "{what}"
+            );
             let logged = bench.log();
             let line = "the Java 25.0.5.1-1 of before is used: ";
             assert!(logged.iter().any(|one| one.starts_with(line)), "{logged:?}");

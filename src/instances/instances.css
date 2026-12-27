@@ -64,6 +64,16 @@
   text-decoration: none;
 }
 
+/* The ring of the keyboard goes around the line, so that it does not cut through what stands below. */
+.instance h2 a:focus-visible {
+  outline: none;
+}
+
+.instance h2 a:focus-visible > span {
+  outline: var(--focus-ring);
+  outline-offset: var(--space-1);
+}
+
 .instance h2 a:hover {
   text-decoration: underline;
 }

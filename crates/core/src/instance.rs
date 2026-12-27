@@ -35,6 +35,9 @@ const GAME: &str = ".minecraft";
 /// How many letters a player can give a name.
 const LONGEST_NAME: usize = 60;
 
+/// The last second that a date with a year of four digits can hold. A file that names a later one is damaged.
+const LAST_SECOND: i64 = 253_402_300_799;
+
 /// How many signs of a name go into the ID. Windows has little room for a path, and the game makes long
 /// ones below this folder.
 const LONGEST_ID: usize = 40;
@@ -173,19 +176,20 @@ fn seen(root: &Path, id: String, kept: Kept) -> Instance {
     // A mod that is turned off has another ending, and is one of them all the same.
     let is_mod = |entry: &fs::DirEntry| {
         let name = entry.file_name().to_string_lossy().to_lowercase();
-        name.ends_with(".jar") || name.ends_with(".jar.disabled")
+        (name.ends_with(".jar") || name.ends_with(".jar.disabled")) && entry.path().is_file()
     };
-    // Only a file that was changed by hand has no name.
+    // Only a file that was changed by hand has no name, or a longer one than a player can give.
     let is_named = !kept.name.trim().is_empty();
+    let name = kept.name.chars().take(LONGEST_NAME).collect();
     Instance {
-        name: if is_named { kept.name } else { id.clone() },
+        name: if is_named { name } else { id.clone() },
         id,
         worlds: count(&game.join(WORLDS), is_world),
         mods: count(&game.join(MODS), is_mod),
         installed: install::is_whole(root, &kept.game.version),
         game: kept.game,
         loader: kept.loader,
-        last_played: kept.last_played,
+        last_played: kept.last_played.filter(|at| (0..=LAST_SECOND).contains(at)),
     }
 }
 
@@ -702,6 +706,8 @@ mod tests {
             "mods/Lithium.JAR",
             "mods/zoom.jar.disabled",
             "mods/readme.txt",
+            // A folder.
+            "mods/unpacked.jar/fabric.mod.json",
         ] {
             let path = game.join(file);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -731,6 +737,30 @@ mod tests {
         )
         .unwrap();
         assert_eq!(find(&folder).unwrap().all[2].name, "a-new");
+    }
+
+    #[test]
+    fn what_no_launcher_writes_is_not_taken_from_the_file() {
+        let (_temp, folder) = folder();
+        let file = folder.join("odd").join(FILE);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        for (played, seen) in [
+            (LAST_SECOND, Some(LAST_SECOND)),
+            (LAST_SECOND + 1, None),
+            (i64::MAX, None),
+            (-1, None),
+        ] {
+            let name = "é".repeat(LONGEST_NAME + 1);
+            let content = format!(
+                r#"{{ "schema": 1, "name": "{name}", "lastPlayed": {played}, "game": {{ "version": "26.4.1", "type": "release" }} }}"#
+            );
+            fs::write(&file, content).unwrap();
+
+            let found = find(&folder).unwrap().all;
+
+            assert_eq!(found[0].last_played, seen, "{played}");
+            assert_eq!(found[0].name, "é".repeat(LONGEST_NAME));
+        }
     }
 
     #[test]

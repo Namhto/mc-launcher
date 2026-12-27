@@ -10,6 +10,8 @@ function nightsBetween(before: Date, after: Date): number {
 /** When an instance was played last, given in seconds since 1970. The days of a week are counted. */
 export function played(seconds: number, now = new Date()): string {
   const nights = nightsBetween(new Date(seconds * 1000), now);
+  // No date can hold this moment.
+  if (Number.isNaN(nights)) return say("instances.ready");
   // The clock may have been ahead.
   if (nights <= 0) return say("instances.played.today");
   if (nights === 1) return say("instances.played.yesterday");

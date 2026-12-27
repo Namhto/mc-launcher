@@ -33,8 +33,10 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
   const all = instances?.all ?? [];
   const unusable = instances?.unusable ?? [];
   const count = all.length + unusable.length;
-  // While nobody knows, or the folders cannot be read, the player can still begin one.
+  // While nobody knows, or the folders cannot be read, the screen counts nothing. The player can still
+  // begin one.
   const isEmpty = instances !== undefined && count === 0;
+  const hasSome = count > 0;
   const fabric = all.filter(({ loader }) => loader);
   const vanilla = all.filter(({ loader }) => !loader);
 
@@ -61,33 +63,35 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
     <>
       <ScreenHead
         name={say(name)}
-        line={isEmpty ? line && say(line) : say("instances.line", { count })}
+        line={hasSome ? say("instances.line", { count }) : line && say(line)}
         heading={heading}
       >
         {!isEmpty && (
           <div className="instances-tools">
-            <label className="instances-search">
-              <Icon size={16}>
-                <circle cx="11" cy="11" r="7" />
-                <path d="m20 20-3.5-3.5" />
-              </Icon>
-              <input
-                type="search"
-                ref={search}
-                aria-label={say("instances.search")}
-                placeholder={say("instances.search")}
-                value={typed}
-                spellCheck={false}
-                autoComplete="off"
-                onChange={(event) => setTyped(event.target.value)}
-              />
-            </label>
+            {hasSome && (
+              <label className="instances-search">
+                <Icon size={16}>
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m20 20-3.5-3.5" />
+                </Icon>
+                <input
+                  type="search"
+                  ref={search}
+                  aria-label={say("instances.search")}
+                  placeholder={say("instances.search")}
+                  value={typed}
+                  spellCheck={false}
+                  autoComplete="off"
+                  onChange={(event) => setTyped(event.target.value)}
+                />
+              </label>
+            )}
             {newInstance}
           </div>
         )}
       </ScreenHead>
       <Problem>{problem}</Problem>
-      {!isEmpty && signIn && !isSignedIn && (
+      {hasSome && signIn && !isSignedIn && (
         <div className="instances-notice">
           <p id={WHY_NOT}>{say("instances.sign-in-to-play")}</p>
           <ButtonLink href={addressOf(SIGN_IN)} onClick={openHere}>
@@ -95,7 +99,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
           </ButtonLink>
         </div>
       )}
-      {!isEmpty && (
+      {hasSome && (
         <div className="instances-bar">
           <div role="group" aria-label={say("instances.show")}>
             {(["all", "fabric", "vanilla"] as const).map((each) => (
@@ -190,7 +194,7 @@ function Card({ instance, task, canPlay }: { instance: Instance; task: TaskKind;
         <div>
           <h2>
             <a href={addressOfInstance(id)} onClick={openHere}>
-              {name}
+              <span>{name}</span>
             </a>
           </h2>
           <div className="instance-tags">

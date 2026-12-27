@@ -4,7 +4,7 @@ import { InstancesScreen } from "./instances/InstancesScreen";
 import { NewInstance } from "./new-instance/NewInstance";
 import { Icon } from "./parts/Icon";
 import { Settings } from "./settings/Settings";
-import { INSTANCE, instanceAt, NEW_INSTANCE, sidebarOf, SIGN_IN, useScreen } from "./shell/route";
+import { INSTANCE, NEW_INSTANCE, sidebarOf, SIGN_IN, useInstanceId, useScreen } from "./shell/route";
 import { ScreenHead } from "./shell/ScreenHead";
 import { ABOUT } from "./shell/screens";
 import "./shell/shell.css";
@@ -16,19 +16,21 @@ import { say } from "./text/say";
 /** The whole window: the sidebar, and beside it the screen that is open. The sign-in has it alone. */
 export function App() {
   const open = useScreen();
+  const instance = useInstanceId();
   const signIn = useSignIn();
   const current = useRef<HTMLAnchorElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
   // A new screen begins at its top, and the keyboard and a screen reader go on from its title. The
   // first screen leaves both where the window puts them.
-  const shown = useRef(open);
+  const place = `${open}/${instance}`;
+  const shown = useRef(place);
   useEffect(() => {
-    if (shown.current === open) return;
-    shown.current = open;
+    if (shown.current === place) return;
+    shown.current = place;
     document.documentElement.scrollTop = 0;
     heading.current?.focus();
-  }, [open]);
+  }, [place]);
 
   if (open === SIGN_IN) return <SignInScreen signIn={signIn} heading={heading} />;
 
@@ -41,7 +43,7 @@ export function App() {
         {open === NEW_INSTANCE ? (
           <NewInstance heading={heading} />
         ) : open === INSTANCE ? (
-          <InstanceScreen id={instanceAt(window.location.hash)} heading={heading} />
+          <InstanceScreen key={instance} id={instance} heading={heading} />
         ) : open === "instances" ? (
           <InstancesScreen signIn={signIn} heading={heading} />
         ) : (

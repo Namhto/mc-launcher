@@ -66,6 +66,11 @@ function onMove(moved: () => void) {
   return () => window.removeEventListener("hashchange", moved);
 }
 
+/** The ID of the instance whose screen is open now, or nothing. */
+export function useInstanceId(): string {
+  return useSyncExternalStore(onMove, () => instanceAt(window.location.hash));
+}
+
 /** The screen that is open now. */
 export function useScreen(): Place {
   return useSyncExternalStore(onMove, () => screenAt(window.location.hash));

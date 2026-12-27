@@ -165,6 +165,25 @@ test("when the folders cannot be read the screen says why and keeps what it had"
   expect(screen.getByRole("alert").textContent).toBe("");
 });
 
+test("while nobody knows the instances, the screen counts none", async () => {
+  const isUncounted = () => {
+    expect(document.body.textContent).not.toMatch(/\d/);
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByRole("group")).toBeNull();
+    newInstance();
+  };
+  let resolve: (found: Instances) => void = () => undefined;
+  await open(new Promise<Instances>((done) => (resolve = done)));
+  isUncounted();
+  resolve({ all: [survival], unusable: [] });
+  await screen.findByRole("button", { name: "All 1" });
+  cleanup();
+
+  await open(new Error("MC Launcher cannot read the folder."));
+  expect(screen.getByRole("alert").textContent).toBe("MC Launcher cannot read the folder.");
+  isUncounted();
+});
+
 test("Play plays the instance of the card, and says there why it does not", async () => {
   await open({ all: [pvp, survival], unusable: [] });
 

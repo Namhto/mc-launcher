@@ -11,10 +11,11 @@ test.skipIf(!inject("testBuild"))("G1-19 The cards of the instances say how each
   const server = await mojang(microsoft.listener);
   // The game stops arriving after a third of it, until the test lets it go on.
   let goOn = () => {};
+  const mayGoOn = new Promise<void>((done) => (goOn = done));
   server.client = (response) => {
     response.writeHead(200, { "Content-Length": server.size });
     response.write(server.content.subarray(0, server.size / 3));
-    goOn = () => void response.end(server.content.subarray(server.size / 3));
+    void mayGoOn.then(() => response.end(server.content.subarray(server.size / 3)));
   };
   const app = await startApp(inject("executable"), undefined, { MC_LAUNCHER_TEST_SERVICES: server.address });
   const { page, dataFolder } = app;
@@ -33,7 +34,8 @@ test.skipIf(!inject("testBuild"))("G1-19 The cards of the instances say how each
   const yesterday = new Date();
   yesterday.setDate(yesterday.getDate() - 1);
 
-  await make("pvp", { name: "PvP", game: { version: "1.1", type: "release" } });
+  // No date can hold when this one was played.
+  await make("pvp", { name: "PvP", game: { version: "1.1", type: "release" }, lastPlayed: 1e13 });
   await make("été 100%", { name: "Summer", game: { version: "26.4.1-rc-4", type: "snapshot" } });
   await make("performance", {
     name: "Fabric Performance",

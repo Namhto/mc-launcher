@@ -358,8 +358,8 @@ impl Tasks {
     }
 
     /// The same for the work on the files of one instance, given by its ID. While such work runs no other
-    /// one begins, and the answer is the number of the one that runs. What failed before goes out of the
-    /// list, because this is the next try.
+    /// one begins, and the answer is the number of the one that runs. One that is being cancelled is not in
+    /// the way. What failed before goes out of the list, because this is the next try.
     pub fn start_for<W, F>(&self, instance: &str, title: impl Into<Text>, work: W) -> Result<u32>
     where
         W: Fn(Step) -> F + Send + Sync + 'static,

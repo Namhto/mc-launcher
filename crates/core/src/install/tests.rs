@@ -536,11 +536,23 @@ fn nobody_plays_without_a_sign_in() {
 #[test]
 fn the_version_of_an_instance_never_leads_out_of_the_store() {
     let folder = tempfile::tempdir().unwrap();
-    fs::create_dir_all(folder.path().join("shared/versions")).unwrap();
-    fs::write(folder.path().join(WHOLE), "{}").unwrap();
+    let root = folder.path().join("data");
+    let elsewhere = folder.path().join("elsewhere");
+    for id in [
+        "../..",
+        "../../../elsewhere",
+        "",
+        elsewhere.to_str().unwrap(),
+    ] {
+        // There is a mark where this ID would lead.
+        let mark = mark_of(&root, id);
+        fs::create_dir_all(root.join("shared/versions")).unwrap();
+        fs::create_dir_all(mark.parent().unwrap()).unwrap();
+        fs::write(&mark, "{}").unwrap();
+        assert!(mark.is_file(), "{id}");
 
-    assert!(!is_whole(folder.path(), "../.."));
-    assert!(!is_whole(folder.path(), ""));
+        assert!(!is_whole(&root, id), "{id}");
+    }
 }
 
 #[test]

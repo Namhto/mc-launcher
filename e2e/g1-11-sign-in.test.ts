@@ -30,6 +30,7 @@ test.skipIf(!inject("testBuild"))("G1-11 The sign-in goes to the browser and bac
   const alert = page.getByRole("alert");
 
   await page.getByRole("link", { name: "Account Not signed in" }).click();
+  await signIn.waitFor();
   expect(await filledActions(page)).toEqual(["Sign in with Microsoft"]);
   await page.setViewportSize({ width: 960, height: 600 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
