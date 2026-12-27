@@ -28,6 +28,7 @@ async function openWindow(tasks: Task[] = []) {
       if (command === "settings") return { settings: { whenGameStarts: "keepOpen" }, problem: null };
       if (command === "data_folder") return "";
       if (command === "java_runtimes") return [];
+      if (command === "instances") return { all: [], unusable: [] };
       if (command === "game_versions") return { latest: "26.4.1", versions: [], updated: 0, problem: null };
       if (command === "sign_in_state") return { type: "signedOut", problem: null, failed: null };
       return command === "tasks" ? tasks : null;

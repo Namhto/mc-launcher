@@ -52,7 +52,6 @@
 
   "screen.instances": "Instances",
   "screen.instances.line": "Each instance keeps its own game version, mods, packs and worlds in its own folder.",
-  "screen.instances.later": "The list of your instances comes with a later version of MC Launcher.",
   "screen.presets": "Presets",
   "screen.presets.line": "A preset lists the mods and data packs you want. Files are chosen later, for the game version you apply it to.",
   "screen.modpacks": "Modpacks",
@@ -65,6 +64,9 @@
   "screen.account": "Account",
   "screen.account.title": "Account and skin",
   "screen.later": "This screen comes with a later version of MC Launcher.",
+
+  "instances.none": "You have no instance yet. Creating one comes with a later version of MC Launcher.",
+  "instances.vanilla": "Vanilla",
 
   "new-instance.title": "New instance",
   "new-instance.line": "Choose a game version. Creating the instance comes with a later version of MC Launcher.",

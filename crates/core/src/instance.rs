@@ -1,0 +1,447 @@
+//! The instances: one folder for each version of the game that the player has set up. Everything that
+//! belongs to one is in `instances/<id>/`, so the player can find, copy and delete it by hand. The folder
+//! itself says that there is an instance, and its name is the ID: nothing is kept about it elsewhere, so
+//! the list is right whatever was done to the folders meanwhile.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use icu_normalizer::DecomposingNormalizer;
+use serde::{Deserialize, Serialize};
+use specta::Type;
+
+use crate::error::{Error, ErrorCode, Result};
+use crate::meta::Kind;
+use crate::meta::description::is_device;
+use crate::store::{self, Document, patiently};
+use crate::text::{fill, say};
+
+/// Where the instances are, inside the data folder.
+pub(crate) const FOLDER: &str = "instances";
+
+/// What makes a folder an instance.
+const FILE: &str = "instance.json";
+
+/// The folder that the game runs in. It has the name of the one that every guide for players speaks of.
+const GAME: &str = ".minecraft";
+
+/// How many letters a player can give a name.
+const LONGEST_NAME: usize = 60;
+
+/// How many signs of a name go into the ID. Windows has little room for a path, and the game makes long
+/// ones below this folder.
+const LONGEST_ID: usize = 40;
+
+/// The ID of an instance whose name has nothing that could go into one.
+const UNNAMED: &str = "instance";
+
+/// How many instances of one name there can be.
+const MOST_OF_ONE_NAME: usize = 1000;
+
+/// The content of `instance.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Kept {
+    name: String,
+    game: Game,
+}
+
+impl Document for Kept {
+    const SCHEMA: u32 = 1;
+}
+
+/// The version of the game that an instance plays.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct Game {
+    /// The ID of the version, such as "26.4.1".
+    pub version: String,
+    #[serde(rename = "type")]
+    pub kind: Kind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct Instance {
+    /// The name of its folder.
+    pub id: String,
+    /// What the player calls it.
+    pub name: String,
+    pub game: Game,
+}
+
+/// A folder with an `instance.json` that cannot be used.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct UnusableInstance {
+    /// The name of its folder, which is all that is known about it.
+    pub id: String,
+    pub problem: Error,
+}
+
+/// What a look at the folders found. Both lists are in the order of the names.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Type)]
+pub struct Instances {
+    pub all: Vec<Instance>,
+    pub unusable: Vec<UnusableInstance>,
+}
+
+/// Looks at every folder of the instances. It changes nothing. What is no instance is passed over: a file,
+/// or a folder without an `instance.json`. `folder` is the one that they are in.
+pub(crate) fn find(folder: &Path) -> Result<Instances> {
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Instances::default()),
+        Err(error) => return Err(unreadable(folder, &error)),
+    };
+    let mut found = Instances::default();
+    for entry in entries {
+        let entry = entry.map_err(|error| unreadable(folder, &error))?;
+        let path = entry.path();
+        // The ID goes to the UI and comes back, so it has to be a text.
+        let Ok(id) = entry.file_name().into_string() else {
+            continue;
+        };
+        if !path.is_dir() {
+            continue;
+        }
+        match store::read::<Kept>(&path.join(FILE)) {
+            Ok(Some(Kept { name, game })) => found.all.push(Instance { id, name, game }),
+            Ok(None) => {}
+            Err(error) => found.unusable.push(UnusableInstance {
+                id,
+                problem: error.with_state(say("instance.left-alone")),
+            }),
+        }
+    }
+    found
+        .all
+        .sort_by_cached_key(|one| (one.name.to_lowercase(), one.id.clone()));
+    found.unusable.sort_by(|one, other| one.id.cmp(&other.id));
+    Ok(found)
+}
+
+/// Makes the folder of a new instance. A folder that is there already is never used, whatever is in it.
+pub(crate) fn create(folder: &Path, name: &str, game: Game) -> Result<Instance> {
+    let name = checked(name)?;
+    fs::create_dir_all(folder).map_err(|error| not_created(folder, &error))?;
+    let (id, path) = new_folder(folder, &name)?;
+    let kept = Kept { name, game };
+    // The file comes last: with it the folder is an instance, and all of it is there.
+    let made = fs::create_dir(path.join(GAME))
+        .map_err(|error| not_created(&path, &error))
+        .and_then(|()| store::write(&path.join(FILE), &kept));
+    if let Err(error) = made {
+        // Only what was made here goes, so these remove a folder only while it is empty.
+        let _ = fs::remove_dir(path.join(GAME));
+        let _ = fs::remove_dir(&path);
+        return Err(error);
+    }
+    let Kept { name, game } = kept;
+    Ok(Instance { id, name, game })
+}
+
+/// The name without spaces around it, when it can be one.
+fn checked(name: &str) -> Result<String> {
+    let name = name.trim();
+    let refused = |message| {
+        Err(Error::new(
+            ErrorCode::InvalidInput,
+            message,
+            format!("{name:?}"),
+        ))
+    };
+    if name.is_empty() {
+        return refused(say("instance.no-name"));
+    }
+    if name.chars().count() > LONGEST_NAME {
+        let most = LONGEST_NAME.to_string();
+        return refused(fill("instance.long-name", &[("most", &most)]));
+    }
+    if name.chars().any(char::is_control) {
+        return refused(say("instance.odd-name"));
+    }
+    Ok(name.to_owned())
+}
+
+/// Makes a folder that was not there, with the ID as its name, and says both. The second instance of a
+/// name gets a number: `survival-2`.
+fn new_folder(folder: &Path, name: &str) -> Result<(String, PathBuf)> {
+    let plain = id_of(name);
+    for number in 1..=MOST_OF_ONE_NAME {
+        let id = match number {
+            // Windows keeps a few names for devices, such as `con`. With a number they are free.
+            1 if is_device(&plain) => continue,
+            1 => plain.clone(),
+            _ => format!("{plain}-{number}"),
+        };
+        let path = folder.join(&id);
+        // This fails when anything has the name, so nobody has to look before.
+        match patiently(|| fs::create_dir(&path)) {
+            Ok(()) => return Ok((id, path)),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(not_created(&path, &error)),
+        }
+    }
+    let error = io::Error::from(io::ErrorKind::AlreadyExists);
+    Err(not_created(&folder.join(plain), &error))
+}
+
+/// The ID for a name: its letters and digits in small, with hyphens between the words. A letter loses its
+/// accent. What has no plain letter is left out.
+fn id_of(name: &str) -> String {
+    let mut id = String::new();
+    let apart = DecomposingNormalizer::new_nfkd()
+        .normalize(name)
+        .to_lowercase();
+    for sign in apart.chars() {
+        if id.len() == LONGEST_ID {
+            break;
+        }
+        match sign {
+            'a'..='z' | '0'..='9' => id.push(sign),
+            // The accents stand after their letters now.
+            '\u{300}'..='\u{36f}' => {}
+            // Of an apostrophe nothing stays: "Tom's world" is `toms-world`.
+            '\'' | '’' => {}
+            _ if id.is_empty() || id.ends_with('-') => {}
+            _ => id.push('-'),
+        }
+    }
+    let id = id.trim_end_matches('-');
+    if id.is_empty() { UNNAMED } else { id }.to_owned()
+}
+
+fn unreadable(folder: &Path, error: &io::Error) -> Error {
+    let detail = format!("{}: {error}", folder.display());
+    Error::new(ErrorCode::Storage, say("instances.unreadable"), detail)
+}
+
+fn not_created(path: &Path, error: &io::Error) -> Error {
+    let detail = format!("{}: {error}", path.display());
+    Error::new(ErrorCode::Storage, say("instance.not-created"), detail)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use tempfile::TempDir;
+
+    use super::*;
+
+    fn game(version: &str) -> Game {
+        Game {
+            version: version.to_owned(),
+            kind: Kind::Release,
+        }
+    }
+
+    fn folder() -> (TempDir, PathBuf) {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path().join(FOLDER);
+        fs::create_dir(&folder).unwrap();
+        (temp, folder)
+    }
+
+    fn ids(found: &Instances) -> Vec<&str> {
+        found.all.iter().map(|one| one.id.as_str()).collect()
+    }
+
+    #[test]
+    fn an_instance_is_a_folder_with_its_file_and_the_folder_of_the_game() {
+        let (_temp, folder) = folder();
+
+        let made = create(&folder, " Fabric Performance ", game("26.4.1")).unwrap();
+
+        assert_eq!(made.id, "fabric-performance");
+        assert_eq!(made.name, "Fabric Performance");
+        let path = folder.join("fabric-performance");
+        assert_eq!(
+            fs::read_to_string(path.join("instance.json")).unwrap(),
+            "{\n  \"schema\": 1,\n  \"name\": \"Fabric Performance\",\n  \"game\": {\n    \
+             \"version\": \"26.4.1\",\n    \"type\": \"release\"\n  }\n}\n"
+        );
+        assert_eq!(fs::read_dir(path.join(".minecraft")).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(&path).unwrap().count(), 2);
+        assert_eq!(find(&folder).unwrap().all, [made]);
+    }
+
+    #[test]
+    fn the_id_is_made_of_the_plain_letters_and_digits_of_the_name() {
+        for (name, id) in [
+            ("Vanilla 26.4.1", "vanilla-26-4-1"),
+            ("Été à la forêt", "ete-a-la-foret"),
+            ("Tom's  world!!", "toms-world"),
+            ("../../evil", "evil"),
+            ("C:\\Windows", "c-windows"),
+            ("--- a ---", "a"),
+            ("İstanbul", "istanbul"),
+            ("①②", "12"),
+            ("世界", "instance"),
+            ("...", "instance"),
+        ] {
+            assert_eq!(id_of(name), id, "{name}");
+        }
+        let long = id_of(&"abc ".repeat(15));
+        assert_eq!(long.len(), 39);
+        assert!(long.ends_with("abc"), "{long}");
+    }
+
+    #[test]
+    fn two_instances_never_share_a_folder() {
+        let (_temp, folder) = folder();
+        // Not made by the launcher. On Windows the two spellings are one folder.
+        fs::create_dir(folder.join("Survival-2")).unwrap();
+        fs::write(folder.join("con-2"), "a file").unwrap();
+
+        let make = |name| create(&folder, name, game("26.4.1")).unwrap().id;
+
+        assert_eq!(make("Survival"), "survival");
+        let second = make("Survival");
+        assert_eq!(
+            second,
+            if cfg!(windows) {
+                "survival-3"
+            } else {
+                "survival-2"
+            }
+        );
+        // The name of a device on Windows, on every system.
+        assert_eq!(make("CON"), "con-3");
+        assert_eq!(fs::read(folder.join("con-2")).unwrap(), b"a file");
+        assert_eq!(fs::read_dir(folder.join("Survival-2")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn instances_made_at_the_same_time_get_folders_of_their_own() {
+        let (_temp, folder) = folder();
+
+        let made: BTreeSet<String> = std::thread::scope(|scope| {
+            let make = || create(&folder, "Survival", game("26.4.1")).unwrap().id;
+            let all: Vec<_> = (0..8).map(|_| scope.spawn(make)).collect();
+            all.into_iter().map(|one| one.join().unwrap()).collect()
+        });
+
+        assert_eq!(made.len(), 8);
+        assert_eq!(find(&folder).unwrap().all.len(), 8);
+    }
+
+    #[test]
+    fn a_name_that_is_none_is_refused_and_nothing_is_made() {
+        let (_temp, folder) = folder();
+        for (name, message) in [
+            ("  ", "Give the instance a name."),
+            (
+                &"a".repeat(61),
+                "This name is too long. A name has 60 letters at most.",
+            ),
+            (
+                "one\ntwo",
+                "This name has a sign in it that cannot be shown. Choose another one.",
+            ),
+        ] {
+            let refused = create(&folder, name, game("26.4.1")).unwrap_err();
+
+            assert_eq!(refused.code, ErrorCode::InvalidInput, "{name:?}");
+            assert_eq!(refused.message, message);
+        }
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+        assert!(create(&folder, &"é".repeat(60), game("26.4.1")).is_ok());
+    }
+
+    #[test]
+    fn what_the_launcher_does_not_know_is_left_alone() {
+        let (_temp, folder) = folder();
+        create(&folder, "Mine", game("26.4.1")).unwrap();
+        fs::write(folder.join("notes.txt"), "mine").unwrap();
+        fs::create_dir(folder.join("backup of my worlds")).unwrap();
+        fs::write(folder.join("backup of my worlds/world.zip"), "mine").unwrap();
+        fs::write(folder.join("mine/todo.txt"), "mine").unwrap();
+
+        let found = find(&folder).unwrap();
+        create(&folder, "Another", game("1.8.9")).unwrap();
+
+        assert_eq!(ids(&found), ["mine"]);
+        assert_eq!(found.unusable, []);
+        for file in [
+            "notes.txt",
+            "backup of my worlds/world.zip",
+            "mine/todo.txt",
+        ] {
+            assert_eq!(
+                fs::read_to_string(folder.join(file)).unwrap(),
+                "mine",
+                "{file}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_list_follows_what_is_done_to_the_folders_by_hand() {
+        let (_temp, folder) = folder();
+        create(&folder, "second", game("26.4.1")).unwrap();
+        create(&folder, "First", game("1.8.9")).unwrap();
+        assert_eq!(ids(&find(&folder).unwrap()), ["first", "second"]);
+
+        // A copy, as Windows names one, is an instance of its own.
+        let copy = folder.join("first - Copy");
+        fs::create_dir(&copy).unwrap();
+        fs::copy(folder.join("first").join(FILE), copy.join(FILE)).unwrap();
+        fs::remove_dir_all(folder.join("second")).unwrap();
+        assert_eq!(ids(&find(&folder).unwrap()), ["first", "first - Copy"]);
+
+        fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(find(&folder).unwrap(), Instances::default());
+        assert!(create(&folder, "again", game("26.4.1")).is_ok());
+    }
+
+    #[test]
+    fn an_instance_whose_file_cannot_be_used_is_named_and_not_touched() {
+        let (_temp, folder) = folder();
+        create(&folder, "Good", game("26.4.1")).unwrap();
+        for (id, content) in [
+            ("newer", r#"{ "schema": 2 }"#),
+            ("damaged", "{"),
+            ("empty", r#"{ "schema": 1 }"#),
+        ] {
+            fs::create_dir(folder.join(id)).unwrap();
+            fs::write(folder.join(id).join(FILE), content).unwrap();
+        }
+
+        let found = find(&folder).unwrap();
+
+        assert_eq!(ids(&found), ["good"]);
+        let unusable: Vec<_> = found
+            .unusable
+            .iter()
+            .map(|one| (one.id.as_str(), one.problem.code))
+            .collect();
+        let damaged = ErrorCode::DamagedFile;
+        assert_eq!(
+            unusable,
+            [
+                ("damaged", damaged),
+                ("empty", damaged),
+                ("newer", ErrorCode::NewerFile)
+            ]
+        );
+        assert_eq!(
+            found.unusable[0].problem.message,
+            "The file instance.json is damaged. MC Launcher leaves this folder as it is."
+        );
+        assert_eq!(
+            fs::read_to_string(folder.join("damaged").join(FILE)).unwrap(),
+            "{"
+        );
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_read_or_made_is_said() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path().join(FOLDER);
+        fs::write(&folder, "a file").unwrap();
+
+        assert_eq!(find(&folder).unwrap_err().code, ErrorCode::Storage);
+        let error = create(&folder, "Mine", game("26.4.1")).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Storage);
+        assert_eq!(fs::read_to_string(&folder).unwrap(), "a file");
+    }
+}

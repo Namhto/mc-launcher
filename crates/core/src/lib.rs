@@ -13,6 +13,7 @@ pub mod error;
 pub mod event;
 mod filter;
 mod install;
+pub mod instance;
 mod log;
 pub mod meta;
 pub mod net;
@@ -38,6 +39,7 @@ use error::{Error, ErrorCode, Result};
 use event::{Event, LogLevel, LogLine};
 use filter::Filter;
 use install::Installer;
+use instance::{Game, Instance, Instances, UnusableInstance};
 use log::LogFile;
 use meta::description::kept::{self, Sources};
 use meta::{Computer, Described, GameVersions, JavaRuntime, Resolved, versions};
@@ -289,6 +291,20 @@ impl Core {
     /// Saves one setting of the launcher.
     pub fn change_setting(&self, change: SettingChange) -> Result<()> {
         self.settings.change(change)
+    }
+
+    /// Every instance that has a folder now. It reads the folders each time it is asked.
+    pub fn instances(&self) -> Result<Instances> {
+        let found = instance::find(&self.data.root().join(instance::FOLDER))?;
+        for UnusableInstance { id, problem } in &found.unusable {
+            self.log(LogLevel::Error, format!("the instance {id:?}: {problem}"));
+        }
+        Ok(found)
+    }
+
+    /// Makes a new instance: a folder of its own, with nothing of the game in it yet.
+    pub fn create_instance(&self, name: &str, game: Game) -> Result<Instance> {
+        instance::create(&self.data.root().join(instance::FOLDER), name, game)
     }
 
     /// Tells the listener what happened. It must not take long: it runs in the caller's thread.
