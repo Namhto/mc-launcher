@@ -74,6 +74,13 @@ export const commands = {
 	changeInstance: (instance: string, change: InstanceChange, options?: InvokeOptions) => typedError<Instance, CoreError>(__TAURI_INVOKE("change_instance", { instance, change }, options)),
 	/** Checks the game files of an instance, as a task whose number is the answer. */
 	verifyInstance: (instance: string, options?: InvokeOptions) => typedError<number, CoreError>(__TAURI_INVOKE("verify_instance", { instance }, options)),
+	/** Copies an instance under another name, as a task whose number is the answer. */
+	duplicateInstance: (instance: string, wanted: InstanceCopy, options?: InvokeOptions) => typedError<number, CoreError>(__TAURI_INVOKE("duplicate_instance", { instance, wanted }, options)),
+	/**
+	 * Puts an instance into the recycle bin, which can take the system a while. `typed` is its name as the
+	 * player typed it, for one with worlds.
+	 */
+	deleteInstance: (instance: string, typed: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("delete_instance", { instance, typed }, options)),
 	/** The name of the folder that a new instance of this name would get now. It looks at the folders. */
 	instanceFolder: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("instance_folder", { name }, options),
 	/** The long work of the launcher as it is now: what runs, what failed and what has finished. */
@@ -266,6 +273,13 @@ export type Instance = {
  */
 export type InstanceChange = { type: "name"; data: string } | { type: "window"; data?: GameWindow | null };
 
+/**  What the player chose for a copy. */
+export type InstanceCopy = {
+	name: string,
+	/**  Whether the worlds and their backups come along. */
+	worlds: boolean,
+};
+
 /**
  *  What a look at the folders found. The one played last comes first, and those that were never played come
  *  last, in the order of their names.
@@ -416,6 +430,8 @@ export type TaskState = { type: "running" } |
 export type UnusableInstance = {
 	/**  The name of its folder, which is all that is known about it. */
 	id: string,
+	/**  How many worlds are in it, which nobody should lose with it. */
+	worlds: number,
 	problem: CoreError,
 };
 

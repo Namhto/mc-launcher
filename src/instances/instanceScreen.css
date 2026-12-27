@@ -6,6 +6,11 @@
   border-bottom: 1px solid var(--line);
 }
 
+/* At the other end of the row. */
+.tabs .more-menu {
+  margin-left: auto;
+}
+
 .tabs a {
   display: inline-flex;
   align-items: center;

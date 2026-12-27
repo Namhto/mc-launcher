@@ -509,14 +509,25 @@ impl Tasks {
 
     /// Takes a task that has ended out of the list.
     pub fn dismiss(&self, id: u32) {
-        let mut entries = self.list.entries();
-        let ended = entries
-            .all
-            .iter()
-            .any(|entry| entry.task.id == id && !entry.task.state.is_going());
-        if ended {
-            self.list.remove(&mut entries, &[id]);
+        self.leave(|task| task.id == id);
+    }
+
+    /// Ends everything for an instance that is gone. What runs is cancelled, and nobody has to look at what
+    /// failed.
+    pub fn end_for(&self, instance: &str) {
+        let of_it = |task: &Task| task.instance.as_deref() == Some(instance);
+        for task in self.list().iter().filter(|task| of_it(task)) {
+            self.cancel(task.id);
         }
+        self.leave(|task| of_it(task) && matches!(task.state, TaskState::Failed(_)));
+    }
+
+    fn leave(&self, is_meant: impl Fn(&Task) -> bool) {
+        let mut entries = self.list.entries();
+        let tasks = entries.all.iter().map(|entry| &entry.task);
+        let gone = tasks.filter(|task| is_meant(task) && !task.state.is_going());
+        let gone: Vec<u32> = gone.map(|task| task.id).collect();
+        self.list.remove(&mut entries, &gone);
     }
 
     /// Takes the finished and the cancelled tasks out of the list. Failed ones stay.

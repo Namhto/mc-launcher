@@ -19,6 +19,11 @@ pub fn show_error(message: &str) {
     eprintln!("{message}");
 }
 
+/// Puts a file or a folder into the recycle bin. It waits until that is done.
+pub fn put_into_the_recycle_bin(path: &std::path::Path) -> std::io::Result<()> {
+    trash::delete(path).map_err(std::io::Error::other)
+}
+
 #[cfg(windows)]
 mod windows {
     use std::ffi::OsString;
@@ -222,6 +227,26 @@ mod windows {
                     "{other:?}"
                 );
             }
+        }
+
+        /// The recycle bin is the one of whoever runs this, so what the test put there is taken out again.
+        #[test]
+        fn a_folder_goes_into_the_recycle_bin_with_everything_in_it() {
+            let temp = tempfile::tempdir().unwrap();
+            let folder = temp.path().join("survival");
+            std::fs::create_dir(&folder).unwrap();
+            std::fs::write(folder.join("level.dat"), "a world").unwrap();
+
+            // The one that the app gives to the core.
+            let recycle = crate::outside::outside().recycle;
+            recycle(&folder).unwrap();
+
+            assert!(!folder.exists());
+            let mut there = trash::os_limited::list().unwrap();
+            there.retain(|item| item.original_path() == folder);
+            assert_eq!(there.len(), 1);
+            trash::os_limited::purge_all(there).unwrap();
+            assert!(recycle(&folder).is_err(), "nothing is there any more");
         }
 
         #[test]

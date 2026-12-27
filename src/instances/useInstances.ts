@@ -11,6 +11,7 @@ export function useInstances(change = 0) {
   const [instances, setInstances] = useState<Instances>();
   /** Why the folders could not be read. */
   const [problem, setProblem] = useState("");
+  const [again, setAgain] = useState(0);
 
   useEffect(() => {
     let last = 0;
@@ -31,7 +32,7 @@ export function useInstances(change = 0) {
       last = 0;
       window.removeEventListener("focus", onFocus);
     };
-  }, [change]);
+  }, [change, again]);
 
-  return { instances, problem };
+  return { instances, problem, lookAgain: () => setAgain((times) => times + 1) };
 }

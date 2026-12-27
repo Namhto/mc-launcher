@@ -35,6 +35,12 @@
   background: var(--accent-hover);
 }
 
+/* Takes something away. */
+.button-danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
 /* Not `disabled`, so that a button keeps the keyboard while it cannot be pressed. */
 .button[aria-disabled="true"] {
   border-color: var(--line);

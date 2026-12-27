@@ -412,6 +412,38 @@ fn an_instance_has_one_task_at_a_time_and_a_new_try_replaces_a_failed_one() {
 }
 
 #[test]
+fn nothing_goes_on_for_an_instance_that_is_gone() {
+    let bench = Bench::new();
+    let waits = |step: Step| async move {
+        step.stop().cancelled().await;
+        Err(net::cancelled())
+    };
+    let fails = |_| async { Err(Error::new(ErrorCode::Network, "no answer", "")) };
+    let begin = |instance: &str| bench.tasks.start_for(instance, "Download", waits).unwrap();
+    let failed = bench
+        .tasks
+        .start_for("creative", "Download", fails)
+        .unwrap();
+    bench.ended(failed);
+    let (gone, stays) = (begin("survival"), begin("pvp"));
+
+    bench.tasks.end_for("survival");
+    bench.tasks.end_for("creative");
+
+    bench.ended(gone);
+    let left: Vec<_> = bench
+        .tasks
+        .list()
+        .iter()
+        .map(|task| (task.id, task.state.clone()))
+        .collect();
+    assert_eq!(
+        left,
+        [(gone, TaskState::Cancelled), (stays, TaskState::Running)]
+    );
+}
+
+#[test]
 fn cancel_is_shown_at_once_and_the_task_ends_when_its_work_has() {
     let bench = Bench::new();
     let (may_end, asked) = mpsc::channel::<()>();

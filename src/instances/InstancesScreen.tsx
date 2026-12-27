@@ -1,4 +1,4 @@
-import { type Ref, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import type { Instance, SignIn, Task, UnusableInstance } from "../core/bindings";
 import { Button, ButtonLink } from "../parts/Button";
 import { Icon } from "../parts/Icon";
@@ -11,6 +11,7 @@ import { lastEnding, useTasks } from "../tasks/useTasks";
 import { say } from "../text/say";
 import { Block } from "./Block";
 import "./instances.css";
+import { DeleteDialog } from "./InstanceDialogs";
 import { kindOf } from "./kindOf";
 import { canPlay, PlayButton, SignInNotice, Tags, usePlay } from "./play";
 import { played } from "./played";
@@ -20,14 +21,22 @@ type Shown = "all" | "fabric" | "vanilla";
 type TaskKind = Task["state"]["type"] | undefined;
 
 /** The main screen: a card for each instance. */
-export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefined; heading: Ref<HTMLHeadingElement> }) {
+export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefined; heading: RefObject<HTMLHeadingElement | null> }) {
   const tasks = useTasks();
   // A task that ends may have brought the game of an instance.
-  const { instances, problem } = useInstances(lastEnding(tasks));
+  const { instances, problem, lookAgain } = useInstances(lastEnding(tasks));
   const [shown, setShown] = useState<Shown>("all");
   const [typed, setTyped] = useState("");
   const search = useRef<HTMLInputElement>(null);
   const { name, line, drawing } = ABOUT.instances;
+
+  /** The folder that was just deleted from its card. The card takes the keyboard with it. */
+  const deleted = useRef<string>(undefined);
+  useEffect(() => {
+    if (!deleted.current || instances?.unusable.some(({ id }) => id === deleted.current)) return;
+    deleted.current = undefined;
+    heading.current?.focus();
+  }, [instances, heading]);
 
   const all = instances?.all ?? [];
   const unusable = instances?.unusable ?? [];
@@ -118,7 +127,14 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
             <Card key={instance.id} instance={instance} task={taskOf(instance.id)} isAllowed={canPlay(signIn)} />
           ))}
           {foundUnusable.map((instance) => (
-            <UnusableCard key={instance.id} {...instance} />
+            <UnusableCard
+              key={instance.id}
+              instance={instance}
+              onGone={() => {
+                deleted.current = instance.id;
+                lookAgain();
+              }}
+            />
           ))}
         </ul>
       ) : (
@@ -201,11 +217,21 @@ function Card({ instance, task, isAllowed }: { instance: Instance; task: TaskKin
 }
 
 /** Of this one only the name of its folder is known. */
-function UnusableCard({ id, problem }: UnusableInstance) {
+function UnusableCard({ instance, onGone }: { instance: UnusableInstance; onGone: () => void }) {
+  const { id, problem } = instance;
+  const [isAsked, setAsked] = useState(false);
   return (
     <li className="instance instance-unusable">
       <h2>{id}</h2>
       <p>{problem.message}</p>
+      <div className="instance-actions">
+        <Button danger aria-label={say("instances.delete-which", { name: id })} onClick={() => setAsked(true)}>
+          {say("delete.menu")}
+        </Button>
+      </div>
+      {isAsked && (
+        <DeleteDialog instance={{ ...instance, name: id }} onClose={() => setAsked(false)} onDone={onGone} />
+      )}
     </li>
   );
 }

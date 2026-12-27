@@ -102,6 +102,7 @@ impl Bench {
         outside.meta.assets = server.url("/assets");
         outside.meta.java = server.url("/v/java");
         outside.meta.hosts.push("127.0.0.1".to_owned());
+        outside.recycle = Box::new(|folder| fs::remove_dir_all(folder));
         let (told, tasks) = mpsc::channel();
         let (said, logged) = mpsc::channel();
         let data = DataFolder::open(folder.path().join("data")).unwrap();
@@ -520,6 +521,25 @@ fn play_fetches_the_game_of_an_instance_once_and_first() {
         let error = bench.core.play_signed_in(gone).unwrap_err();
         assert_eq!(error.message, "This instance is not there any more.");
     }
+}
+
+#[test]
+fn what_is_fetched_for_an_instance_ends_when_the_instance_is_deleted() {
+    let bench = Bench::with_a_version();
+    let folder = bench.folder.path().join("data/instances/first");
+    fs::create_dir_all(&folder).unwrap();
+    let content =
+        r#"{ "schema": 1, "name": "First", "game": { "version": "1.18.2", "type": "release" } }"#;
+    fs::write(folder.join("instance.json"), content).unwrap();
+    bench.server.serve(
+        "/client.jar",
+        [Answer::file(CLIENT).after(Duration::from_secs(1))],
+    );
+    let id = bench.core.verify_instance("first").unwrap();
+
+    bench.core.delete_instance("first", "").unwrap();
+
+    assert_eq!(bench.ended(id).state, TaskState::Cancelled);
 }
 
 #[test]

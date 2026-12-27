@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -34,6 +34,8 @@ export interface App {
   dataFolder: string;
   /** The file with the addresses that a test build would have opened in the browser, one per line. */
   browserFile: string;
+  /** The folder that gets what this app deletes, in place of the recycle bin of whoever runs the tests. */
+  recycleBin: string;
   /** What the entries of this app are called in the credential store of Windows. */
   credentials: string;
   /** The title of the visible window, or an empty string when there is none. */
@@ -71,11 +73,14 @@ export async function startApp(
   // Of the folder, so that a restart on the same one finds what was kept.
   const credentials = path.basename(path.dirname(dataFolder));
   cleanups.push(() => removeCredentials(credentials));
+  const recycleBin = path.join(folder, "recycle-bin");
+  await mkdir(recycleBin);
   const program = startHidden(executable, {
     ...process.env,
     ...more,
     MC_LAUNCHER_TEST_BROWSER: browserFile,
     MC_LAUNCHER_TEST_CREDENTIALS: credentials,
+    MC_LAUNCHER_TEST_RECYCLE_BIN: recycleBin,
     MC_LAUNCHER_DATA: dataFolder,
     WEBVIEW2_USER_DATA_FOLDER: folder,
     // Port 0 lets the system pick a free one. The web view writes it to a file in its profile.
@@ -100,6 +105,7 @@ export async function startApp(
     debuggingAddress,
     dataFolder,
     browserFile,
+    recycleBin,
     credentials,
     windowTitle: () => program.title(),
     isMinimized: () => program.isMinimized(),

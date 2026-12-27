@@ -1,0 +1,76 @@
+/* No mockup draws one. It is a card of the usual look, over the window. */
+.dialog {
+  box-sizing: border-box;
+  width: min(460px, calc(100vw - 2 * var(--space-12)));
+  max-height: calc(100vh - 2 * var(--space-12));
+  padding: var(--space-10);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.dialog::backdrop {
+  background: var(--behind);
+}
+
+.dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-7);
+}
+
+.dialog h2,
+.dialog p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.dialog h2 {
+  font-size: var(--size-section);
+  font-weight: var(--weight-strong);
+}
+
+/* It takes no room, and a screen reader still knows it, so that it hears what begins. */
+.dialog [role="status"]:empty {
+  position: absolute;
+}
+
+.dialog-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.dialog-field input {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--target);
+  padding: 0 var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--window);
+  color: var(--text);
+  font: inherit;
+}
+
+.dialog-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--target);
+}
+
+.dialog-check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-4);
+}
