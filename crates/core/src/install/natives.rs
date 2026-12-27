@@ -27,7 +27,8 @@ const LARGEST: u64 = 256 * 1024 * 1024;
 
 /// Unpacks the native code of the version into the folder that the instance has for it. What an earlier
 /// launch left there goes first, so an update of the game or a half finished launch leaves nothing behind.
-/// The archives have to be in the store. After an error nothing is left of the folder. It blocks.
+/// The archives have to be in the store. After an error the folder is deleted, as far as that is possible.
+/// The game of the instance must not run: what it has open stays, but other files of it would go. It blocks.
 pub(crate) fn unpack(resolved: &Resolved, root: &Path, instance: &Path) -> Result<PathBuf> {
     let folder = instance.join(FOLDER);
     let unpacked = emptied(&folder)

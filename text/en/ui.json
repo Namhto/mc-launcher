@@ -115,6 +115,7 @@
   "instance.check": "Check game files",
   "instance.check.line": "Finds and repairs missing or damaged files",
   "instance.check.open": "Press to see it in the tasks",
+  "instance.check.busy": "Not while something else is going on. Press to see it in the tasks",
 
   "game-window.full-screen": "Full screen",
   "game-window.size": "{width} x {height}",

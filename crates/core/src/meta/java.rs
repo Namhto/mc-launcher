@@ -51,12 +51,25 @@ impl Published {
         names.into_iter().all(|name| is_part(name))
     }
 
-    /// Whether it is as `published` makes one. A file in the cache can have been changed since.
-    fn is_right(&self, hosts: &[String]) -> bool {
-        self.has_safe_names()
-            && comes_from(&self.url, hosts)
-            && sha1(&self.sha1).is_some()
-            && self.size <= LARGEST
+    /// The same when it can be used, or why it cannot. Mojang's list and the one in the cache, which can
+    /// have been changed since, go through this alike.
+    fn checked(self, hosts: &[String]) -> std::result::Result<Self, String> {
+        for name in [&self.component, &self.platform, &self.version] {
+            if !is_part(name) {
+                return Err(format!("{:?} is no name for a folder", cut(name)));
+            }
+        }
+        if !comes_from(&self.url, hosts) {
+            let url = cut(&self.url);
+            return Err(format!(
+                "{url:?} is not on a server that game files come from"
+            ));
+        }
+        if self.size > LARGEST {
+            return Err(format!("the list of its files has {} bytes", self.size));
+        }
+        let sha1 = sha1(&self.sha1).ok_or("the list of its files has no SHA-1")?;
+        Ok(Self { sha1, ..self })
     }
 }
 
@@ -217,28 +230,15 @@ fn published(
 ) -> std::result::Result<Published, String> {
     let Build { manifest, version } =
         serde_json::from_value(build).map_err(|error| error.to_string())?;
-    for name in [component, platform, &version.name] {
-        if !is_part(name) {
-            return Err(format!("{:?} is no name for a folder", cut(name)));
-        }
-    }
-    if !comes_from(&manifest.url, hosts) {
-        let url = cut(&manifest.url);
-        return Err(format!(
-            "{url:?} is not on a server that game files come from"
-        ));
-    }
-    if manifest.size > LARGEST {
-        return Err(format!("the list of its files has {} bytes", manifest.size));
-    }
-    Ok(Published {
+    let published = Published {
         component: component.to_owned(),
         platform: platform.to_owned(),
         version: version.name,
         url: manifest.url,
-        sha1: sha1(&manifest.sha1).ok_or("the list of its files has no SHA-1")?,
+        sha1: manifest.sha1,
         size: manifest.size,
-    })
+    };
+    published.checked(hosts)
 }
 
 /// What Mojang calls a kind of computer, the best fit first. Mojang has the older runtimes for few of
@@ -265,7 +265,7 @@ pub(crate) async fn find(
 ) -> Result<Published> {
     let file = from.root.join(FILE);
     let mut kept: Option<Kept> = list::in_the_cache(&file, from.out).await;
-    let is_right = |one: &Published| one.is_right(&from.services.hosts);
+    let is_right = |one: &Published| one.clone().checked(&from.services.hosts).is_ok();
     if kept
         .as_ref()
         .is_some_and(|kept| !kept.runtimes.iter().all(is_right))

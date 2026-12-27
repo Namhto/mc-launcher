@@ -173,7 +173,10 @@ test("a folder that cannot be used can be deleted, and is gone from the screen t
 
 test("the question goes when the folder is deleted, also when the others cannot be read then", async () => {
   const problem = { code: "damagedFile" as const, message: "The file instance.json is damaged." };
-  await open({ all: [], unusable: [{ id: "old-worlds", worlds: 0, problem }] }, new Error("MC Launcher cannot read the folder."));
+  await open({ all: [survival], unusable: [{ id: "old-worlds", worlds: 0, problem }] }, new Error("MC Launcher cannot read the folder."), {
+    all: [survival],
+    unusable: [],
+  });
 
   fireEvent.click(screen.getByRole("button", { name: "Delete old-worlds" }));
   await act(async () => {
@@ -183,6 +186,12 @@ test("the question goes when the folder is deleted, also when the others cannot 
 
   expect(screen.queryByRole("dialog")).toBeNull();
   screen.getByText("MC Launcher cannot read the folder.");
+
+  // The card goes later, and the player is elsewhere by then.
+  newInstance().focus();
+  fireEvent.focus(window);
+  await waitFor(() => expect(screen.queryByText("old-worlds")).toBeNull());
+  expect(document.activeElement).toBe(newInstance());
 });
 
 test("when the folders cannot be read the screen says why and keeps what it had", async () => {
