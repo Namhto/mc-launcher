@@ -59,6 +59,8 @@ test("G1-10 A setting is there after a restart, and the data folder is one step 
     expect(knob).not.toBe(track);
     grounds.push(track);
     await again.getByRole("switch").click();
+    // Below the file is damaged by hand, and a save that comes later would repair it.
+    await expect.poll(saved).toMatchObject({ searchWorldNames: !isOn });
   }
   expect(grounds[0]).not.toBe(grounds[1]);
   expect(await again.locator(".switch > span").evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("solid");
