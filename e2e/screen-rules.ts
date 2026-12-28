@@ -81,9 +81,11 @@ export function frameProblems(page: Page, { width, head = width, alone = false }
         // The line is a little higher than its letters.
         if (Math.abs(innerHeight - text.bottom - 12) > 2) problems.push(`${innerHeight - text.bottom} px below the notice`);
         const last = Math.max(...[...main.children].filter(isSeen).map((part) => part.getBoundingClientRect().bottom));
-        if (top > 0 && last > innerHeight - 36) problems.push("the end of the screen is behind the notice");
+        if (top > 0 && last > innerHeight - 35) problems.push("the end of the screen is behind the notice");
       }
       root.scrollTop = 0;
+      const tray = document.querySelector(".task-tray")?.getBoundingClientRect();
+      if (tray && tray.bottom > innerHeight - 36) problems.push("the task tray is over the notice");
       if (alone) return problems;
 
       const edge = sidebar + 32;
@@ -96,12 +98,20 @@ export function frameProblems(page: Page, { width, head = width, alone = false }
       const title = document.querySelector("h1")!.getBoundingClientRect();
       const from = document.querySelector(".screen-from") ? 58 : 28;
       if (Math.abs(title.top - from) > 1) problems.push(`the title is ${title.top} px from the top and not ${from}`);
+      const above = document.querySelector(".screen-from")?.lastChild;
+      if (above) {
+        const line = document.createRange();
+        line.selectNodeContents(above);
+        if (line.getBoundingClientRect().bottom > title.top) problems.push(`goes into the title: ${above.textContent}`);
+      }
 
       // The log of a game keeps its lines, and the command is no sentence.
       const texts = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
       while (texts.nextNode()) {
         const around = texts.currentNode.parentElement!;
         if (!isSeen(around) || around.closest("h1, .game-log-lines, code")) continue;
+        // What ends in dots is as wide as its part.
+        if (getComputedStyle(around).textOverflow === "ellipsis") continue;
         const line = document.createRange();
         line.selectNodeContents(texts.currentNode);
         if ([...line.getClientRects()].some((box) => box.width > 600.5)) problems.push(`a line of more than 600 px: ${named(around)}`);

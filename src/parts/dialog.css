@@ -3,7 +3,8 @@
   box-sizing: border-box;
   width: min(460px, calc(100vw - 2 * var(--space-12)));
   max-height: calc(100vh - 2 * var(--space-12));
-  padding: var(--space-10);
+  padding: 0;
+  overflow: hidden;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-card);
   background: var(--surface);
@@ -17,7 +18,35 @@
 .dialog form {
   display: flex;
   flex-direction: column;
+  max-height: inherit;
+  padding: var(--space-10) 0;
+}
+
+/* The question and its buttons stay, and what is between them scrolls. */
+.dialog h2,
+.dialog-actions {
+  flex: none;
+  padding: 0 var(--space-10);
+}
+
+.dialog-content {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
   gap: var(--space-7);
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: var(--space-7) calc(var(--space-10) - var(--bar-part)) var(--space-7) var(--space-10);
+}
+
+/* Inside, because the dialog cuts off what is beside it. */
+.dialog-content:focus-visible {
+  outline-offset: calc(0px - var(--space-1));
+}
+
+.dialog-content > * {
+  flex: none;
 }
 
 .dialog h2,

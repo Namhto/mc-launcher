@@ -44,11 +44,11 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await page.getByRole("button", { name: "Sign in with Microsoft" }).waitFor();
   await look("Sign-in", { width: WIDTHS.form, alone: true });
 
-  // Enough cards for a screen that scrolls, one of them with a name that is long.
+  // Enough cards for a screen that scrolls, one of them with a name as long and as wide as it can be.
   for (let at = 1; at <= 12; at++) {
     const folder = path.join(dataFolder, "instances", `world-${at}`);
     await mkdir(path.join(folder, ".minecraft"), { recursive: true });
-    const name = at === 1 ? "Vanilla+ long-term survival with friends from school" : `World ${at}`;
+    const name = at === 1 ? `Vanilla+ ${"W".repeat(51)}` : `World ${at}`;
     const loader = at % 2 ? { kind: "fabric", version: "0.20.1" } : undefined;
     await writeFile(path.join(folder, "instance.json"), JSON.stringify({ schema: 1, name, game: { version: "1.1", type: "release" }, loader }));
   }
@@ -76,17 +76,31 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await main.getByRole("link", { name: "New instance" }).click();
   await main.getByRole("radio").first().waitFor();
   await look("New instance", { width: WIDTHS.form });
+  await main.getByRole("textbox", { name: "Folder name" }).fill("world-1");
+  await main.getByRole("button", { name: "Create instance" }).click();
+  await main.getByText("There is a folder with this name already.").waitFor();
+  await look("New instance, refused", { width: WIDTHS.form });
   await main.getByRole("link", { name: "Instances" }).click();
   await main.getByRole("link", { name: /^Manage Vanilla\+/ }).click();
   await main.getByRole("slider").waitFor();
   await look("Settings of an instance", { width: WIDTHS.form, head: WIDTHS.list });
+  await main.getByRole("button", { name: /^Check game files/ }).click();
+  await page.getByRole("button", { name: /^(Tasks|1 failed|1 task running)/ }).click();
+  await page.locator(".task-tray .task-row").waitFor();
+  await look("Task tray", { width: WIDTHS.form, head: WIDTHS.list });
   await main.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menuitem", { name: "Logs" }).click();
   await main.getByRole("region", { name: "Game log" }).waitFor();
   await look("Logs", { width: WIDTHS.cards, head: WIDTHS.list });
 
+  await page.evaluate(() => (location.hash = "#/instance/gone"));
+  await main.getByText("This instance is not there any more.").waitFor();
+  await look("An instance that is gone", { width: WIDTHS.list });
+  await page.goBack();
+  await main.getByRole("region", { name: "Game log" }).waitFor();
+
   expect(Object.fromEntries(Object.entries(looked).filter(([, problems]) => problems.length > 0))).toEqual({});
-  expect(Object.keys(looked)).toHaveLength(13);
+  expect(Object.keys(looked)).toHaveLength(16);
 
   // What is wrong is noticed: each of these breaks one rule on the screen that is open.
   const wrong: Record<string, [string, string]> = {
@@ -97,6 +111,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
     "is too small": [".tabs a", "height: 30px"],
     "cut off at the side": [".tabs", "width: 40px"],
     "cut off below": [".logs-card", "height: 40px; overflow: hidden"],
+    "goes into the title": [".screen-from span", "white-space: normal; overflow-wrap: anywhere"],
     "from the top": ["main", "padding-top: 40px"],
     "more than 600 px": [".logs-card p", "white-space: nowrap; word-spacing: 300px"],
     "not at the lower edge": [".notice", "position: static"],

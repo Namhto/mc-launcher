@@ -31,6 +31,13 @@
   --attention-soft: #2e2a27;
   --danger: #f2a29c;
 
+  /* The window below a question, as --behind over --window looks. */
+  --window-behind: #0b0c0e;
+  /* The scrollbar: at rest, with the pointer on it and while it is dragged. No violet, because it is no action. */
+  --bar: #7a8090;
+  --bar-hover: #aeb2be;
+  --bar-dragged: #eceae4;
+
   /* The pictures of the instances. */
   --block-violet: #b197f7;
   --block-violet-side: #5b4a9e;
@@ -98,6 +105,7 @@
   --radius-tag: 3px;
   --radius-control: 4px;
   --radius-card: 6px;
+  --radius-bar: 8px;
   --shadow-menu: 0 10px 28px rgb(0 0 0 / 45%);
   --focus-ring: 2px solid var(--accent-hover);
 
@@ -105,6 +113,9 @@
   --target: 44px;
   --sidebar-width: 216px;
   --notice-height: 36px;
+  /* The room of a scrollbar: of a screen, and of a part of one. */
+  --bar-screen: 16px;
+  --bar-part: 12px;
 
   /* How wide the content of a screen gets: settings and forms, lists and tables, cards and pictures, and a
      line of text. */

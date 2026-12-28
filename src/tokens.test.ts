@@ -21,7 +21,7 @@ const tokens = new Map(
 const COLOUR = /#[0-9a-f]{3,8}\b|\b(rgb|hsl|hwb|lab|lch|oklab|oklch|color|color-mix)a?\(/i;
 /** The properties that take a colour, and the words they may have beside a token: no name of one. */
 const COLOURED = /^(color|background|border|outline|fill|stroke|box-shadow|(background|(border|outline)(-[a-z]+)?|text-decoration)-color|border-(top|right|bottom|left))$/;
-const WORDS = /^(px|deg|solid|dashed|none|inherit|transparent|currentcolor|repeating-linear-gradient)$/i;
+const WORDS = /^(px|deg|solid|dashed|none|inherit|transparent|currentcolor|canvastext|repeating-linear-gradient)$/i;
 /** The properties of type, spacing, place and shape. For these a number of its own is no better. */
 const MEASURED =
   /^(font(-size|-weight|-family)?|line-height|letter-spacing|(row-|column-)?gap|(padding|margin)(-[a-z]+)*|border(-[a-z]+)*-radius|box-shadow|top|right|bottom|left|inset|outline-offset)$/;
@@ -99,6 +99,16 @@ test("the window has its colour before the page is there", () => {
   expect(colour.toLowerCase()).toBe(tokens.get("--window"));
 });
 
+test("the window below a question has the colour that it looks like", () => {
+  const parts = (name: string) => tokens.get(name)!.match(/[0-9a-f]{2}/g)!.map((part) => parseInt(part, 16));
+  const window = parts("--window");
+  const above = parts("--behind");
+  const share = above[3]! / 255;
+  const mixed = window.map((part, at) => Math.round(above[at]! * share + part * (1 - share)));
+
+  expect(parts("--window-behind")).toEqual(mixed);
+});
+
 /** How bright a colour is, as WCAG 2 defines it. */
 function luminance(hex: string): number {
   const [red, green, blue] = [1, 3, 5].map((at) => {
@@ -142,5 +152,8 @@ test("text can be read on every background it stands on", () => {
   // The ring around what has the keyboard is no text, and needs 3 to 1.
   for (const background of ["--window", "--sidebar", "--surface", "--section", "--raised"]) {
     expect(contrast(tokens.get("--accent-hover")!, tokens.get(background)!)).toBeGreaterThan(3);
+    // Nor is the scrollbar.
+    expect(contrast(tokens.get("--bar")!, tokens.get(background)!)).toBeGreaterThan(3);
   }
+  expect(contrast(tokens.get("--bar")!, tokens.get("--log")!)).toBeGreaterThan(3);
 });
