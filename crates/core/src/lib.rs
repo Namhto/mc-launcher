@@ -10,6 +10,7 @@ mod about;
 pub mod auth;
 pub mod browser;
 pub mod busy;
+pub mod content;
 pub mod credentials;
 pub mod error;
 pub mod event;
@@ -42,6 +43,8 @@ pub use about::{AppInfo, Page, app_info};
 use auth::{Auth, Kept, SignIn, Way};
 use browser::{Browser, Opener};
 use busy::{Begun, Busy, ForInstance, InstanceWork};
+use content::modrinth::Modrinth;
+use content::{Source, SourceId};
 use credentials::{CredentialStore, InMemory};
 use error::{Error, ErrorCode, Result};
 use event::{Event, LogLevel, LogLine};
@@ -200,6 +203,7 @@ pub struct Outside {
     pub net: net::Settings,
     pub sign_in: auth::Services,
     pub meta: meta::Services,
+    pub content: content::Services,
     pub browser: Opener,
     /// Where the sign-in is kept when the launcher ends.
     pub credentials: Arc<dyn CredentialStore>,
@@ -220,6 +224,7 @@ impl Default for Outside {
             net: net::Settings::default(),
             sign_in: auth::Services::default(),
             meta: meta::Services::default(),
+            content: content::Services::default(),
             browser: Box::new(|_| Err(std::io::Error::other("this core has no browser"))),
             credentials: Arc::new(InMemory::default()),
             recycle: Box::new(|_| Err(std::io::Error::other("this core has no recycle bin"))),
@@ -265,6 +270,9 @@ pub struct Core {
     launches: Arc<Launches>,
     games: Arc<Games>,
     meta: meta::Services,
+    content: content::Services,
+    /// It is made when it is first asked for. There is one, because it counts its requests.
+    modrinth: OnceLock<Arc<Modrinth>>,
 }
 
 impl Core {
@@ -295,6 +303,7 @@ impl Core {
             net: net_settings,
             sign_in,
             meta,
+            content,
             browser,
             credentials,
             recycle,
@@ -339,6 +348,8 @@ impl Core {
             )),
             launches,
             meta,
+            content,
+            modrinth: OnceLock::new(),
             out,
             unusable: Mutex::default(),
             recycle,
@@ -786,6 +797,20 @@ impl Core {
         fabric::profile(game, loader, &self.sources()?).await
     }
 
+    /// Where mods, packs and shaders are found.
+    pub fn content(&self, source: SourceId) -> Result<Arc<dyn Source>> {
+        let net = self.net()?;
+        match source {
+            SourceId::Modrinth => {
+                let modrinth = self.modrinth.get_or_init(|| {
+                    let (services, out) = (self.content.clone(), Arc::clone(&self.out));
+                    Arc::new(Modrinth::new(services, net.clone(), out))
+                });
+                Ok(Arc::clone(modrinth) as Arc<dyn Source>)
+            }
+        }
+    }
+
     fn sources(&self) -> Result<Sources<'_>> {
         Ok(Sources {
             services: &self.meta,
@@ -960,6 +985,17 @@ mod tests {
 
     fn core() -> (Core, mpsc::Receiver<Event>) {
         core_with(net::Settings::default())
+    }
+
+    #[test]
+    fn everybody_asks_the_same_client_of_modrinth() {
+        let (core, _events) = core();
+        let first = core.content(SourceId::Modrinth).unwrap();
+        let second = core.content(SourceId::Modrinth).unwrap();
+
+        // It counts its requests, so two of them would ask twice as often.
+        assert!(Arc::ptr_eq(&first, &second));
+        assert_eq!(first.id(), SourceId::Modrinth);
     }
 
     /// A core that may ask the test server, which speaks plain http on this computer.

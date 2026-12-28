@@ -15,8 +15,10 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use common::{Asked, Mojang, asked, computers};
+use mc_launcher_core::content::{Fits, Kind as ContentKind, Order, Search, SourceId, Stage};
 use mc_launcher_core::error::ErrorCode;
 use mc_launcher_core::instance::{Game, NewInstance};
+use mc_launcher_core::loader::LoaderKind;
 use mc_launcher_core::loader::fabric::{FabricVersions, LoaderVersion, LoaderVersions, Support};
 use mc_launcher_core::meta::{Computer, Kind, Remote, Resolved};
 use mc_launcher_core::net::{Expected, Fetched};
@@ -473,4 +475,69 @@ fn g2_7_fabric_says_what_it_supports() {
         "G2-7: Fabric Loader {stable} is the stable one of {}",
         loaders.len()
     );
+}
+
+/// G2-12. Modrinth still answers in the form that the launcher reads, for every kind of project.
+#[test]
+#[ignore = "asks Modrinth: bash tools/check.sh --live"]
+fn g2_12_modrinth_says_what_it_has() {
+    const GAME: &str = "1.21.11";
+    let mojang = Mojang::new();
+    let modrinth = mojang.core.content(SourceId::Modrinth);
+    let modrinth = modrinth.expect("the network");
+    macro_rules! answer {
+        ($asked:expr) => {
+            match asked(mojang.runtime.block_on($asked)) {
+                Asked::Answered(answer) => answer,
+                Asked::NotReached(error) => return println!("NOT RUN: G2-12: {error}"),
+            }
+        };
+    }
+    let fits = |kind| Fits {
+        kind,
+        game: Some(GAME.to_owned()),
+        loader: Some(LoaderKind::Fabric),
+    };
+    let search = |kind, words: &str| Search {
+        words: words.to_owned(),
+        fits: fits(kind),
+        categories: Vec::new(),
+        order: Order::Downloads,
+        skip: 0,
+        take: 10,
+    };
+
+    for kind in [
+        ContentKind::Mod,
+        ContentKind::Modpack,
+        ContentKind::ResourcePack,
+        ContentKind::ShaderPack,
+        ContentKind::DataPack,
+    ] {
+        let found = answer!(modrinth.search(&search(kind, "")));
+        assert_eq!(found.projects.len(), 10, "a full page of {kind:?}");
+        assert!(found.total > 10, "{kind:?}: {}", found.total);
+        let first = &found.projects[0];
+        let builds = answer!(modrinth.builds(&first.id, &fits(kind))).expect("it is there");
+        assert!(!builds.is_empty(), "{kind:?}: {} has a build", first.name);
+        assert!(builds.iter().all(|build| build.project == first.id));
+    }
+
+    let found = answer!(modrinth.search(&search(ContentKind::Mod, "sodium")));
+    let sodium = found.projects.iter().find(|one| one.slug == "sodium");
+    let sodium = sodium.expect("Sodium is found");
+    let details = answer!(modrinth.project(&sodium.id)).expect("it is there");
+    assert_eq!(details.project.name, sodium.name);
+    assert!(details.games.iter().any(|game| game == GAME));
+
+    let mods = fits(ContentKind::Mod);
+    let builds = answer!(modrinth.builds(&sodium.id, &mods)).expect("it is there");
+    let oldest = builds.last().expect("it has a build");
+    let hashes = [oldest.file.sha512.clone(), "0".repeat(128)];
+    let known = answer!(modrinth.builds_of(&hashes));
+    assert_eq!(known.len(), 1);
+    assert_eq!(&known[&hashes[0]], oldest);
+    let newest = answer!(modrinth.newest_of(&hashes, &mods, Stage::Release));
+    let release = builds.iter().find(|build| build.stage == Stage::Release);
+    assert_eq!(newest.get(&hashes[0]), release);
 }

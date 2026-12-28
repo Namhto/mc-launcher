@@ -200,7 +200,7 @@ In `java`, a missing or null value means "follow the preset, then the launcher d
 }
 ```
 
-A preset names projects and holds no files or versions. An entry can be optional, or pinned to one version. An entry is a mod unless it says `"kind": "datapack"`. The `java` block is optional too.
+A preset names projects and holds no files or versions. An entry can be optional, or pinned to one version. An entry is a mod unless it says `"kind": "datapack"`. Files name the kinds `mod`, `modpack`, `resourcepack`, `shaderpack` and `datapack`. The `java` block is optional too.
 
 ## content.lock.json, one entry
 
