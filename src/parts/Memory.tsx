@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { commands, type JavaSettings, type Memory, type MemoryOf, type Origin } from "../core/bindings";
-import { Button } from "../parts/Button";
-import { Problem } from "../parts/Problem";
+import { Button } from "./Button";
+import { Problem } from "./Problem";
 import { say } from "../text/say";
 import "./memory.css";
 

@@ -9,7 +9,7 @@ import { say } from "../text/say";
 import { AccountSection, accountProblem } from "./AccountSection";
 import { Diagnostics } from "./Diagnostics";
 import { JavaRuntimes } from "./JavaRuntimes";
-import { MemoryLine } from "./Memory";
+import { MemoryLine } from "../parts/Memory";
 import "./settings.css";
 import { useSettings } from "./useSettings";
 

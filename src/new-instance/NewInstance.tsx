@@ -4,7 +4,7 @@ import { Button, ButtonLink } from "../parts/Button";
 import { MoreOptions } from "../parts/MoreOptions";
 import { Problem } from "../parts/Problem";
 import { Tile, Tiles } from "../parts/Tile";
-import { MemoryLine } from "../settings/Memory";
+import { MemoryLine } from "../parts/Memory";
 import { openHere } from "../shell/openHere";
 import { addressOf, goTo } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
