@@ -78,7 +78,7 @@ function Choices({ versions }: { versions: GameVersions }) {
   const version = chosen ?? versions.versions.find(({ id }) => id === versions.latest);
 
   const [wantsMods, setWantsMods] = useState(() => window.location.hash === MODDED);
-  const fabric = useFabric(version?.id);
+  const fabric = useFabric(version?.id, versions);
   // It stays chosen while nobody knows yet, and is the choice again with a version that has Fabric.
   const isModded = wantsMods && (fabric.asking || fabric.loader !== undefined);
 
@@ -155,7 +155,8 @@ function Choices({ versions }: { versions: GameVersions }) {
             <p role="status" ref={news} tabIndex={-1}>
               {fabric.problem}
             </p>
-            {fabric.problem && (
+            {/* When Mojang gave no answer either, the button at the top asks both. */}
+            {fabric.problem && !versions.problem && (
               <Button
                 onClick={() => {
                   // The button goes away, and the answer comes in the line.

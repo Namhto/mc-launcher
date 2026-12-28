@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
-import { signInWithCode, standIn } from "./microsoft";
+import { beginSignInWithCode, standIn } from "./microsoft";
 import { LOADER, mojang } from "./mojang";
 import { filledActions, frameProblems, TECHNICAL, WIDTHS } from "./screen-rules";
 
@@ -16,8 +16,7 @@ test.skipIf(!inject("testBuild"))("G2-8 An instance with Fabric is made with one
   const main = page.getByRole("main");
   await page.setViewportSize({ width: 960, height: 600 });
   await page.getByRole("link", { name: /^Account/ }).click();
-  await signInWithCode(page, microsoft);
-  await page.getByRole("button", { name: "Go to your instances" }).click();
+  await beginSignInWithCode(page, microsoft);
 
   // The first start leads there, and mods are chosen already.
   await main.getByRole("link", { name: /^Play with mods/ }).click();

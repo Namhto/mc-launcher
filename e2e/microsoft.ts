@@ -99,14 +99,19 @@ export const renewed: Reply = [
   { access_token: "marked-access-2", refresh_token: "marked-refresh-2", expires_in: 3600 },
 ];
 
-/** Signs the player in with a code, on the screen that is open. */
-export async function signInWithCode(page: Page, microsoft: { answers: Reply[] }) {
+/** Begins to sign the player in with a code, on the screen that is open. */
+export async function beginSignInWithCode(page: Page, microsoft: { answers: Reply[] }) {
   microsoft.answers.push(
     [200, { device_code: "marked-device", user_code: "ABCD2345", verification_uri: "https://a.example", expires_in: 900 }],
     [200, { access_token: "marked-access", refresh_token: "marked-refresh", expires_in: 3600 }],
     ...restOfTheWay,
   );
   await page.getByRole("button", { name: "Use a code on another device" }).click();
+}
+
+/** Signs the player in with a code. The first time there is a game to go on to, and then the window goes on by itself. */
+export async function signInWithCode(page: Page, microsoft: { answers: Reply[] }) {
+  await beginSignInWithCode(page, microsoft);
   await page.getByText("MC Launcher keeps you signed in").waitFor();
 }
 

@@ -48,6 +48,12 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
   await card(app).getByText("Running", { exact: true }).waitFor();
   expect(await filledActions(page)).toEqual([]);
   expect(await app.isMinimized()).toBe(false);
+  // The card can stop it too. All three buttons fit on it in the smallest window.
+  await page.setViewportSize({ width: 960, height: 600 });
+  const actions = card(app).locator(".instance-actions");
+  expect(await actions.evaluate((all) => all.scrollWidth - all.clientWidth)).toBe(0);
+  await card(app).getByRole("button", { name: "Stop game: PvP" }).click();
+  await page.getByRole("dialog", { name: "Stop the game of PvP?" }).getByRole("button", { name: "Keep playing" }).click();
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Running PvP" }).click();
   await page.getByText("The game is running").waitFor();
   const running = JSON.parse(await eventually(path.join(instance, "running.json"))) as { process: number };

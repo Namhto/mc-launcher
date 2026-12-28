@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
-import { files, restOfTheWay, standIn } from "./microsoft";
+import { files, standIn } from "./microsoft";
 import { mojang } from "./mojang";
 import { filledActions, frameProblems, TECHNICAL, WIDTHS, WINDOWS } from "./screen-rules";
 
@@ -28,12 +28,7 @@ test.skipIf(!inject("testBuild"))("G1-25 After the first sign-in, Play is the on
   await main.getByText("Sign in with your Microsoft account to play.").waitFor();
   expect(await filledActions(page)).toEqual(["Sign in"]);
   await main.getByRole("link", { name: "Sign in" }).click();
-  microsoft.answers.push(
-    [200, { device_code: "marked-device", user_code: "ABCD2345", verification_uri: "https://a.example", expires_in: 900 }],
-    [200, { access_token: "marked-access", refresh_token: "marked-refresh", expires_in: 3600 }],
-    ...restOfTheWay,
-  );
-  await page.getByRole("button", { name: "Use a code on another device" }).click();
+  await beginSignInWithCode(page, microsoft);
 
   // From here on nothing is pressed but Play.
   await main.getByText("Welcome, PixelMarten. The latest Minecraft is set up for you.").waitFor();
@@ -66,6 +61,11 @@ test.skipIf(!inject("testBuild"))("G1-25 After the first sign-in, Play is the on
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Running Minecraft 1.1" }).waitFor({ timeout: 20_000 });
   expect(asked).toBe(1);
   await expect.poll(keyboard).toBe("Logs: Minecraft 1.1");
+  const logs = (await main.getByRole("button", { name: "Logs: Minecraft 1.1" }).boundingBox())!;
+  expect(logs.x + logs.width).toBeCloseTo(place.x + place.width, 0);
+  // The Stop beside it fits in the smallest window as well.
+  await main.getByRole("button", { name: "Stop game: Minecraft 1.1" }).waitFor();
+  expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
 
   // It can be deleted like any other, and does not come again.
   await writeFile(path.join(instance, ".minecraft", "go-on.txt"), "");
