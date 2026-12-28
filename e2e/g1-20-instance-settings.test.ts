@@ -66,7 +66,7 @@ test.skipIf(!inject("testBuild"))("G1-20 The settings of one instance leave the 
 
   // The check brings what is missing, here all of it, and then finds nothing to do.
   await main.getByText("More options").click();
-  const news = main.getByRole("status");
+  const news = check.locator("xpath=following-sibling::p[1]");
   // A screen reader knows the line before there is something in it.
   expect(await news.count()).toBe(1);
   await check.click();

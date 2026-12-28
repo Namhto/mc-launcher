@@ -100,6 +100,12 @@
   max-width: var(--width-text);
 }
 
+/* What has nothing to say takes no room, and a screen reader still knows it. */
+.row-line:has(> [role="status"]:empty),
+.row-problem:empty {
+  position: absolute;
+}
+
 .row-control {
   flex: 0 0 auto;
   display: flex;

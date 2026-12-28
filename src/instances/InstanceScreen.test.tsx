@@ -301,7 +301,7 @@ test("the check of the game files says what it is doing and what came of it", as
     ending: null,
   };
   const send = (task: Task) => act(() => emit("core-event", { type: "task", data: task }));
-  const news = () => document.querySelector(".option-news")!;
+  const news = () => [...document.querySelectorAll(".option-news")].at(-1)!;
   expect(news().textContent).toBe("");
 
   await act(async () => {
@@ -364,7 +364,7 @@ test("a check of the game files that cannot begin says why", async () => {
   await open();
   fireEvent.click(screen.getByRole("button", { name: /^Check game files/, hidden: true }));
 
-  const news = () => document.querySelector(".option-news")!;
+  const news = () => [...document.querySelectorAll(".option-news")].at(-1)!;
   await waitFor(() => expect(news().textContent).toBe("This instance is not there any more."));
   expect(news().className).toContain("failed");
 
@@ -544,7 +544,94 @@ test("the version of Fabric is under More options, and another one can be chosen
 test("an instance without Fabric has no version of it", async () => {
   await open();
   expect(screen.queryByText("Fabric Loader")).toBeNull();
-  expect(screen.getByText("A check of the game files")).toBeTruthy();
+  expect(screen.getByText("Fabric for mods and a check of the game files")).toBeTruthy();
+});
+
+const option = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}`) });
+const newsBelow = (button: HTMLElement) => button.nextElementSibling!.textContent;
+
+test("Fabric is added with one press, and the keyboard stays where it was", async () => {
+  await open();
+  const button = option("Add Fabric");
+  expect(button.textContent).toBe("Add FabricLoads mods. Worlds, settings and packs stay as they are.");
+  button.focus();
+  fireEvent.click(button);
+  fireEvent.click(button);
+
+  await waitFor(() => expect(loader().textContent).toBe("0.20.1, recommended"));
+  expect(button.textContent).toMatch(/^Remove Fabric/);
+  expect(document.activeElement).toBe(button);
+  expect(newsBelow(button)).toBe("Fabric was added. Play downloads what is missing.");
+  const data = { kind: "fabric", version: "0.20.1" };
+  await waitFor(() => expect(asked).toEqual([["change_instance", { instance: "survival", change: { type: "loader", data } }]]));
+});
+
+test("Fabric is removed after a question that says what happens to the mods and the worlds", async () => {
+  withFabric("0.20.1");
+  saved = [{ ...saved[0]!, mods: 3, worlds: 1 }];
+  await open();
+  fireEvent.click(option("Remove Fabric"));
+  const question = () => within(screen.getByRole("dialog", { name: "Remove Fabric from Survival?" }));
+  question().getByText("Its 3 mods stay in the folder but do not load without Fabric. Add Fabric again and they are back.");
+  question().getByText("A world loses the blocks and items of mods when you play it without them.");
+  fireEvent.click(question().getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(asked).toEqual([]);
+
+  fireEvent.click(option("Remove Fabric"));
+  fireEvent.click(question().getByRole("button", { name: "Remove Fabric" }));
+  await waitFor(() => expect(asked).toEqual([["change_instance", { instance: "survival", change: { type: "loader", data: null } }]]));
+  // Afterwards it still says why they do not load.
+  const button = option("Add Fabric");
+  expect(button.textContent).toBe("Add Fabric3 mods in this instance do not load without it.");
+  expect(newsBelow(button)).toBe("Fabric was removed.");
+  expect(screen.queryByText("Fabric Loader")).toBeNull();
+  // It can be added again.
+  fireEvent.click(button);
+  await waitFor(() => expect(saved[0]!.loader).toEqual({ kind: "fabric", version: "0.20.1" }));
+});
+
+test("without mods Fabric goes without a question, and without worlds the question does not speak of them", async () => {
+  withFabric("0.20.1");
+  saved = [{ ...saved[0]!, mods: 0, worlds: 2 }];
+  await open();
+  fireEvent.click(option("Remove Fabric"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(saved[0]!.loader).toBeNull());
+  cleanup();
+
+  withFabric("0.20.1");
+  saved = [{ ...saved[0]!, mods: 1, worlds: 0 }];
+  await open();
+  fireEvent.click(option("Remove Fabric"));
+  screen.getByText("Its 1 mod stays in the folder but does not load without Fabric. Add Fabric again and it is back.");
+  expect(screen.queryByText(/^A world loses/)).toBeNull();
+});
+
+test("Add Fabric cannot be pressed where Fabric does not support the game", async () => {
+  fabric = { support: { type: "notSupported" }, problem: null };
+  await open();
+  const button = option("Add Fabric");
+  expect(button.textContent).toBe("Add FabricFabric does not support 26.4.1.");
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(button);
+  await open();
+  expect(asked).toEqual([]);
+});
+
+test("without an answer of Fabric nothing is added, until it answers", async () => {
+  const known = fabric;
+  fabric = { code: "network", message: "MC Launcher cannot reach Fabric." };
+  await open();
+  const button = option("Add Fabric");
+  fireEvent.click(button);
+  expect(button.textContent).toBe("Add FabricAsking Fabric about 26.4.1.");
+  await waitFor(() => expect(newsBelow(button)).toBe("MC Launcher cannot reach Fabric."));
+  expect(asked).toEqual([]);
+
+  fabric = known;
+  fireEvent.click(button);
+  await waitFor(() => expect(saved[0]!.loader).toEqual({ kind: "fabric", version: "0.20.1" }));
 });
 
 test("a loader that is too old for a mod says for which, until it is new enough", async () => {

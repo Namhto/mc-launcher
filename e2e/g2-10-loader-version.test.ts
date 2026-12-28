@@ -48,5 +48,18 @@ test.skipIf(!inject("testBuild"))("G2-10 Another version of Fabric keeps the mod
   await choose(versions, `${LOADER}, recommended`);
   await expect.poll(() => warning.count()).toBe(0);
   await expect.poll(async () => JSON.parse(await readFile(file, "utf8")) as unknown).toEqual(kept);
+
+  // A new instance can begin with another version.
+  await main.getByRole("link", { name: "Instances" }).click();
+  await main.getByRole("link", { name: "New instance" }).click();
+  await main.getByRole("radio", { name: /^Modded/ }).check();
+  await main.getByRole("textbox", { name: "Name", exact: true }).fill("Older");
+  await main.getByText("More options").click();
+  await choose(versions, OLDER_LOADER);
+  await main.getByText("Changed").waitFor();
+  await main.getByRole("button", { name: "Create instance" }).click();
+  await main.getByRole("heading", { name: "Older" }).waitFor();
+  const made = await readFile(path.join(dataFolder, "instances", "older", "instance.json"), "utf8");
+  expect(JSON.parse(made)).toMatchObject({ loader: loader(OLDER_LOADER) });
   await app.finish();
 });

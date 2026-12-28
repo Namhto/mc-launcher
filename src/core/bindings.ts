@@ -395,8 +395,11 @@ export type Instance = {
 export type InstanceChange = { type: "name"; data: string } | { type: "window"; data?: GameWindow | null } | 
 /**  The memory for the game, in megabytes, which is a part of [`Instance::java`]. */
 { type: "memory"; data?: number | null } | 
-/**  Another version of the loader. The next launch brings what it needs, and the mods stay. */
-{ type: "loader"; data: Loader };
+/**
+ *  Another version of the loader, or none, which makes it Vanilla. The next launch brings what it needs.
+ *  The mods stay as they are: without a loader nothing loads them, and with one they are back.
+ */
+{ type: "loader"; data?: Loader | null };
 
 /**  What the player chose for a copy. */
 export type InstanceCopy = {

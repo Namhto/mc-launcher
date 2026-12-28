@@ -59,8 +59,12 @@
   min-width: 0;
 }
 
-.row + .option {
+.option:not(:first-child) {
   border-top: 1px solid var(--line);
+}
+
+.option:last-of-type {
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
 }
 
 /* A row of More options that does something: all of it can be pressed. */
@@ -75,7 +79,6 @@
   min-height: 68px;
   padding: var(--space-5) var(--space-9);
   border: 0;
-  border-radius: 0 0 var(--radius-card) var(--radius-card);
   background: transparent;
   color: var(--muted);
   font: inherit;
@@ -86,6 +89,16 @@
 
 .option:hover {
   background: var(--hover);
+}
+
+/* It can still be reached, so that a screen reader reads why it cannot be pressed. */
+.option[aria-disabled="true"] {
+  background: transparent;
+  cursor: default;
+}
+
+.option[aria-disabled="true"] .option-name {
+  color: var(--muted);
 }
 
 .option-name {

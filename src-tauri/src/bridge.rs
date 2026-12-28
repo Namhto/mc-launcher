@@ -755,6 +755,10 @@ mod tests {
             call(&window, "change_instance", change).unwrap()["loader"],
             loader
         );
+        let change =
+            json!({ "instance": "survival", "change": { "type": "loader", "data": null } });
+        let changed = call(&window, "change_instance", change).unwrap();
+        assert_eq!(changed["loader"], json!(null));
         let asked = json!({ "instance": "survival", "loader": "0.19.3" });
         assert_eq!(call(&window, "loader_too_old", asked).unwrap(), json!(null));
         let gone = call(&window, "verify_instance", json!({ "instance": "pvp" })).unwrap_err();

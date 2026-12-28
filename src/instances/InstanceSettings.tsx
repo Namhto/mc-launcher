@@ -8,6 +8,7 @@ import { useSettings } from "../settings/useSettings";
 import { goingFor, inShort, openTray, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
 import { say } from "../text/say";
+import { FabricOption } from "./FabricOption";
 import { LoaderVersion } from "./LoaderVersion";
 
 interface Props {
@@ -30,6 +31,7 @@ export function InstanceSettings({ instance, tasks, change }: Props) {
         {loader && (
           <LoaderVersion instance={instance} loader={loader} onChange={(data) => change({ type: "loader", data })} />
         )}
+        <FabricOption instance={instance} onChange={(data) => change({ type: "loader", data })} />
         <FileCheck id={instance.id} tasks={tasks} />
       </MoreOptions>
     </div>
