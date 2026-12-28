@@ -17,6 +17,16 @@ Taken on 24 Dec 2026 from the original plan page, which no longer exists. Each f
 2. **Create.** The core makes `instances/<id>/` with `.minecraft` and writes `instance.json` last. A folder that is there already is never used.
 3. **Download.** The core starts the install of the version as a task, and the player is back on Instances. The instance stays when the download fails or is cancelled.
 
+## Import a world
+
+Decided on 28 Dec 2026, built in E12-4 and E12-9 to E12-11. "Importing a world" in `rules.md` says what is filled in.
+
+1. **Give it the file.** The player drops a zip file or a folder on the window (a screen that takes files of its own, such as a skin, keeps them), or presses Import a world and chooses one. A file dialog of Windows takes files or folders, never both, so the first screen has a button for each.
+2. **Look.** The core finds the worlds in it, however deep they lie, and reads the name, picture, mode, size, version and mods of each. Nothing is added yet. A file that cannot be imported is refused on the first screen, with what to do.
+3. **Place.** One screen shows the world and where it goes, already filled in. With several worlds it comes once for each, after a list with ticks, and the player can go back.
+4. **Copy.** After the last screen the core makes new instances where they are needed, unpacks each world to the side and gives it its place when it is complete. The game is downloaded meanwhile. A copy that fails or is cancelled leaves neither its world nor a new instance made for it behind, and the other worlds stay. When only the download of the game fails, world and instance stay, as in "Create an instance". The file is never changed.
+5. **Play.** For one world the Worlds tab of its instance opens at once and shows how far the copy is. For several, a list does. Play is there as soon as a world is ready.
+
 ## Install and launch
 
 1. **Resolve.** For an instance with Fabric, make its version in the shared store when it is missing or damaged. Read the version description, layer the one of Fabric over it when there is one, and evaluate its rules for this OS and architecture.
