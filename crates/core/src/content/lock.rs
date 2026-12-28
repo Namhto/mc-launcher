@@ -1,4 +1,5 @@
-//! `content.lock.json`: what the launcher has put into an instance, exactly, and why. With it the same files
+//! `content.lock.json`: what is in an instance, exactly, and why: what the launcher has put there, and what the
+//! player has put there and a source knows. With it the same files
 //! can be had again, and nothing that the player chose is taken for a library that nobody needs any more.
 
 use std::path::{Path, PathBuf};
@@ -185,6 +186,14 @@ impl Lock {
                 entry.file = format!("{MODS}{}", file.name);
             }
             entry.enabled = file.is_on;
+        }
+    }
+
+    /// The same for all files that are there. Of two copies the one counts that is on.
+    pub fn are_as(&mut self, files: &[ModFile]) {
+        let (on, off): (Vec<_>, Vec<_>) = files.iter().partition(|file| file.is_on);
+        for file in off.into_iter().chain(on) {
+            self.is_as(file);
         }
     }
 

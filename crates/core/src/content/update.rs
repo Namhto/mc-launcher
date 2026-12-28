@@ -11,7 +11,7 @@ use serde::Serialize;
 use specta::Type;
 
 use super::about::About;
-use super::add::{Adder, Places, by_hand, changes_of, name_of, record};
+use super::add::{Adder, Places, changes_of, name_of, record, what_they_say};
 use super::change::ModChange;
 use super::folder::{self, Change, ModFile};
 use super::lock::{Entry, KEPT, Lock, Reason, Update, Updated, is_mod_name};
@@ -40,22 +40,22 @@ pub struct InstanceMods {
 pub struct InstanceMod {
     /// The name of its file.
     pub file: String,
-    /// Without a project it is the name of the file.
+    /// Without a project it is what the file says, or the name of the file.
     pub name: String,
-    /// The ID of its project. The launcher knows it for the mods that it has put there.
+    /// The ID of its project. The launcher knows it for the mods that are in the lockfile.
     pub project: Option<String>,
     pub is_on: bool,
     /// The name of its file while it is on. It stays when the mod is turned off or on.
     pub base: String,
     /// What is done with it once the game has ended.
     pub waiting: Option<ModChange>,
-    /// For a file that the lockfile does not know. The player has put it there.
-    pub by_hand: Option<ByHand>,
+    /// What its file says it is.
+    pub says: ModSays,
 }
 
-/// What a file says about itself. Anybody can have written it, and either can be empty.
+/// What the file of a mod says about itself. Anybody can have written it, and either can be empty.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Type)]
-pub struct ByHand {
+pub struct ModSays {
     /// The ID by which other mods know it.
     pub id: String,
     pub version: String,
@@ -106,19 +106,19 @@ impl Adder {
     /// The mods of an instance, without asking anybody.
     pub async fn mods(&self, id: &str) -> Result<InstanceMods> {
         let (lock, places, files) = self.see(id).await?;
-        let by_hand = by_hand(&lock, &places, &files).await?;
+        let says = what_they_say(&places, &files).await?;
         let mut mods: Vec<InstanceMod> = files
             .iter()
             .map(|file| {
                 let entry = lock.mod_of(file);
-                let about = by_hand.get(&file.path);
+                let about = says.get(&file.path);
                 InstanceMod {
                     file: file.name_now(),
-                    name: name_of(file, &lock, &by_hand),
-                    by_hand: about.map(|about| ByHand {
-                        id: about.as_ref().map(About::id).unwrap_or_default(),
-                        version: about.as_ref().map(About::version).unwrap_or_default(),
-                    }),
+                    name: name_of(file, &lock, &says),
+                    says: ModSays {
+                        id: about.map(About::id).unwrap_or_default(),
+                        version: about.map(About::version).unwrap_or_default(),
+                    },
                     project: entry.map(|entry| entry.project.clone()),
                     is_on: file.is_on,
                     base: file.name.clone(),
@@ -311,7 +311,7 @@ impl Adder {
     }
 
     /// Writes the files into the lockfile that the player has put there and that the source knows, and gives what is
-    /// in it then. Nothing when it stays as it is.
+    /// in it then. Nothing when it has none of them.
     async fn join(
         &self,
         id: &str,

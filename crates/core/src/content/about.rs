@@ -8,7 +8,6 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 use zip::ZipArchive;
 
-use super::folder;
 use crate::signs::is_unseen;
 
 /// The file in the archive of a mod that describes it.
@@ -58,18 +57,15 @@ impl About {
         shown(self.version.as_str().unwrap_or_default())
     }
 
-    /// Its name, else its ID, else the name of its file while it is on.
-    pub fn name_or_file(&self, file: &Path) -> String {
+    /// Its name, else its ID, when it says one of them.
+    pub fn name(&self) -> Option<String> {
         let names = [shown(self.name.as_deref().unwrap_or_default()), self.id()];
-        let mut names = names.into_iter().filter(|name| !name.is_empty());
-        names
-            .next()
-            .unwrap_or_else(|| shown(&folder::name_when_on(file)))
+        names.into_iter().find(|name| !name.is_empty())
     }
 }
 
 /// A short text without the signs that nobody can see.
-fn shown(text: &str) -> String {
+pub(crate) fn shown(text: &str) -> String {
     let seen: String = text.chars().filter(|sign| !is_unseen(*sign)).collect();
     seen.trim().chars().take(LONGEST_NAME).collect()
 }
@@ -111,17 +107,16 @@ pub(crate) mod tests {
                 "",
                 "lamps",
             ),
-            (r#"{ "version": " 1.0\n" }"#, "", "1.0", "a.jar"),
-            (
-                &format!(r#"{{ "version": "{long}" }}"#),
-                "",
-                &long[1..],
-                "a.jar",
-            ),
+            (r#"{ "version": " 1.0\n" }"#, "", "1.0", ""),
+            (&format!(r#"{{ "version": "{long}" }}"#), "", &long[1..], ""),
         ] {
             fs::write(&file, a_mod(about)).unwrap();
             let about = About::read(&file).unwrap();
-            let found = (about.id(), about.version(), about.name_or_file(&file));
+            let found = (
+                about.id(),
+                about.version(),
+                about.name().unwrap_or_default(),
+            );
             assert_eq!(found, (id.into(), version.into(), name.into()));
         }
         fs::write(&file, "no archive").unwrap();

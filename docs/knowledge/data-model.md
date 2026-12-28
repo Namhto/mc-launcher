@@ -206,7 +206,7 @@ A preset names projects and holds no files or versions. An entry can be optional
 
 ## content.lock.json, one entry
 
-The file has a `schema` number, 1 at first, and the list `content` with an entry for each file that the launcher has put into the instance (`crates/core/src/content/lock.rs`). An instance to which it has added nothing has no such file.
+The file has a `schema` number, 1 at first, and the list `content` with an entry for each file that the launcher has put into the instance, or that the player has put there and Modrinth knows (`crates/core/src/content/lock.rs`). An instance with none of these has no such file.
 
 ```
 {

@@ -268,17 +268,18 @@ const NEXT: Record<ModChange, () => string> = {
 };
 
 function ModRow({ mod, isOn, isRunning, isBusy, onTurn, onRemove, onKeep, isNewer, isKnown, isLooking, task, isWaiting, onUpdate }: RowProps) {
-  const { name, base, project, waiting, byHand } = mod;
+  const { name, base, project, waiting, says } = mod;
   const later = waiting && (isRunning ? LATER : NEXT)[waiting]();
   const off = later ? [later] : mod.isOn ? [] : [say("instance-mods.off")];
-  const itself = [byHand?.id, byHand?.version].filter(Boolean).join(" ");
   const state = !project
-    ? [say("instance-mods.by-hand"), itself].filter(Boolean).join(" · ")
+    ? say("instance-mods.by-hand")
     : isKnown === undefined
       ? say(isLooking ? "instance-mods.looking" : "mods.installed")
       : isKnown
         ? say("instance-mods.up-to-date")
         : say("instance-mods.unknown", { name });
+  // Of a mod that Modrinth knows the player has better words.
+  const itself = !project || isKnown === false ? [says.id, says.version].filter(Boolean).join(" ") : "";
   const isLeaving = waiting === "remove";
   return (
     <Row
@@ -297,7 +298,15 @@ function ModRow({ mod, isOn, isRunning, isBusy, onTurn, onRemove, onKeep, isNewe
             <span className="instance-mods-newer">{say("instance-mods.newer")}</span>
           </>
         ) : (
-          [...off, state].join(" · ")
+          <>
+            {[...off, state].join(" · ")}
+            {itself && (
+              <>
+                {" · "}
+                <code>{itself}</code>
+              </>
+            )}
+          </>
         )
       }
     >

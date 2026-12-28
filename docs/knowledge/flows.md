@@ -57,7 +57,7 @@ Neither begins while the game of the instance starts or runs.
 
 1. The player puts a file into the folder. The Mods tab lists it when the player comes back to the window, as "Added by hand", with the ID and the version that it says it has.
 2. Modrinth is asked about all files at once. A file that it knows gets its name, joins the lockfile and is offered updates like any other mod.
-3. One that it does not know stays "Added by hand". It can be turned off, on and removed, and no update touches it.
+3. One that it does not know stays "Added by hand", and so does a second build of a mod that is there already. It can be turned off, on and removed, and no update touches it.
 
 ## Turn a mod off or on, or remove it
 

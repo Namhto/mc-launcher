@@ -16,6 +16,8 @@ let updates: string[] | CoreError | (() => Promise<string[]>);
 let unknown: string[];
 /** The mods after files of the player have joined the lockfile, once Modrinth has answered. */
 let joined: Mods | undefined;
+/** How long a look at the folder takes, in milliseconds. */
+let slow: number;
 let begins: Begun;
 let begun: unknown[];
 /** The game, while it runs, and how often the tab said that mods are gone. */
@@ -29,7 +31,7 @@ function fail(answer: unknown): never {
   throw answer;
 }
 
-const mod = (name: string, more: Partial<InstanceMod> = {}): InstanceMod => ({ file: `${name}.jar`, name, project: name, isOn: true, base: (more.file ?? `${name}.jar`).replace(/\.disabled$/, ""), waiting: null, byHand: null, ...more });
+const mod = (name: string, more: Partial<InstanceMod> = {}): InstanceMod => ({ file: `${name}.jar`, name, project: name, isOn: true, base: (more.file ?? `${name}.jar`).replace(/\.disabled$/, ""), waiting: null, says: { id: name.toLowerCase(), version: "1.0" }, ...more });
 const task = (more: Partial<Task> = {}, project: string | null = null): Task => ({
   id: 7,
   title: "Fabric Performance: updating mods",
@@ -50,6 +52,7 @@ beforeEach(() => {
   updates = ["Fabric API", "Jade"];
   unknown = [];
   joined = undefined;
+  slow = 0;
   begins = { type: "task", data: 7 };
   begun = [];
   game = undefined;
@@ -58,7 +61,10 @@ beforeEach(() => {
   changes = () => Promise.resolve(null);
   mockIPC(async (command, args) => {
     if (command === "tasks") return [];
-    if (command === "instance_mods") return "code" in mods ? fail(mods) : mods;
+    if (command === "instance_mods") {
+      if (slow > 0) await new Promise((done) => setTimeout(done, slow));
+      return "code" in mods ? fail(mods) : mods;
+    }
     if (command === "mod_updates") {
       const of = (newer: string[]): ModUpdates => {
         const isNew = joined !== undefined;
@@ -96,9 +102,9 @@ const said = () => screen.getAllByRole("status").map((news) => news.textContent)
 
 test("the tab says which mods have an update", async () => {
   unknown = ["Strange"];
-  mods = { mods: [mod("Fabric API"), mod("Jade", { isOn: false }), mod("mine.jar", { project: null, byHand: { id: "", version: "" } }), mod("Old", { isOn: false }), mod("Sodium"), mod("Strange")], lastUpdate: null };
+  mods = { mods: [mod("Fabric API"), mod("Jade", { isOn: false }), mod("mine.jar", { project: null, says: { id: "", version: "" } }), mod("Old", { isOn: false }), mod("Sodium"), mod("Strange")], lastUpdate: null };
   await open();
-  expect(line("Strange")).toBe("Modrinth does not know this file as Strange");
+  expect(line("Strange")).toBe("Modrinth does not know this file as Strange · strange 1.0");
   expect(screen.getByText("Jade", { selector: ".row-name *" }).title).toBe("Jade");
   expect(line("Fabric API")).toBe("Update available");
   expect(line("Jade")).toBe("Turned off · Update available");
@@ -111,8 +117,8 @@ test("the tab says which mods have an update", async () => {
 });
 
 test("a file added by hand says what it is, until Modrinth knows it", async () => {
-  const mine = mod("Mine", { project: null, byHand: { id: "mine", version: "1.4.0" }, isOn: false });
-  const lamps = mod("lamps.jar", { project: null, byHand: { id: "", version: "2" } });
+  const mine = mod("Mine", { project: null, says: { id: "mine", version: "1.4.0" }, isOn: false });
+  const lamps = mod("lamps.jar", { project: null, says: { id: "", version: "2" } });
   mods = { mods: [lamps, mine], lastUpdate: null };
   let answer: (updates: string[]) => void = () => {};
   updates = () => new Promise((done) => (answer = done));
@@ -126,6 +132,20 @@ test("a file added by hand says what it is, until Modrinth knows it", async () =
   });
   expect(line("Lamps")).toBe("Update available");
   expect(line("Mine")).toBe("Turned off · Added by hand · mine 1.4.0");
+});
+
+test("an update that is known before the files is not lost with the file from before", async () => {
+  await open();
+  expect(line("Sodium")).toBe("Up to date");
+  // The player has put another build in its place, and the folder takes longer than Modrinth.
+  mods = { mods: [mod("Sodium", { file: "older.jar" })], lastUpdate: null };
+  updates = ["Sodium"];
+  slow = 20;
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((done) => setTimeout(done, 40));
+  });
+  expect(line("Sodium")).toBe("Update available");
 });
 
 test("many names are cut short", async () => {

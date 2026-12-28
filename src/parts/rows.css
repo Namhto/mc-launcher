@@ -73,8 +73,9 @@
   min-width: 0;
 }
 
-/* A name comes from the player, from a mod or from a file, and can be one long word. */
+/* These come from the player, from a mod or from a file, and can be one long word. */
 .row-name,
+.row-line,
 .row-problem {
   overflow-wrap: anywhere;
 }
@@ -97,6 +98,11 @@
 .row-control [role="status"] {
   color: var(--muted);
   font-size: var(--size-secondary);
+}
+
+/* The ID, the version or the file of something. */
+.row-line code {
+  font-family: var(--font-mono);
 }
 
 .row-problem {

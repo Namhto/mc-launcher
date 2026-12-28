@@ -29,6 +29,8 @@ test.skipIf(!inject("testBuild"))("G2-18 Files that the player puts into the mod
   await put("glass.jar.disabled", "Glass");
   await writeFile(path.join(mods, "own.jar"), aMod("Own lights", ">=0.1.0"));
   await writeFile(path.join(mods, "mine.jar"), "no mod at all");
+  // Anybody can have written what a file says about itself.
+  await writeFile(path.join(mods, "wide.jar"), aMod("W".repeat(70), ">=0.1.0", { id: "W".repeat(70), version: "M".repeat(70) }));
   await page.setViewportSize({ width: 1280, height: 800 });
   const back = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await back();
@@ -55,7 +57,7 @@ test.skipIf(!inject("testBuild"))("G2-18 Files that the player puts into the mod
   // The update brings the new file in the place of the player's, and turns on what it needs.
   await main.getByRole("button", { name: "Update Lamps" }).click();
   await row("Lamps").getByText("Up to date").waitFor();
-  expect((await readdir(mods)).sort()).toEqual(["glass.jar", "lamps-2.jar", "mine.jar", "own.jar"]);
+  expect((await readdir(mods)).sort()).toEqual(["glass.jar", "lamps-2.jar", "mine.jar", "own.jar", "wide.jar"]);
 
   // One that comes while the tab is open is there when the player comes back, also as a build of a mod that was there.
   await put("candles.jar", "Candles");

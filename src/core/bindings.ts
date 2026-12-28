@@ -206,13 +206,6 @@ export type Begun =
 /**  Nothing began, because this goes on for the instance. */
 { type: "inTheWay"; data: InstanceWork };
 
-/**  What a file says about itself. Anybody can have written it, and either can be empty. */
-export type ByHand = {
-	/**  The ID by which other mods know it. */
-	id: string,
-	version: string,
-};
-
 /**  How Java frees the memory that the game no longer uses. */
 export type Collector = 
 /**  As Mojang suggests for the version, or else as Java decides. */
@@ -465,17 +458,17 @@ export type InstanceCopy = {
 export type InstanceMod = {
 	/**  The name of its file. */
 	file: string,
-	/**  Without a project it is the name of the file. */
+	/**  Without a project it is what the file says, or the name of the file. */
 	name: string,
-	/**  The ID of its project. The launcher knows it for the mods that it has put there. */
+	/**  The ID of its project. The launcher knows it for the mods that are in the lockfile. */
 	project?: string | null,
 	isOn: boolean,
 	/**  The name of its file while it is on. It stays when the mod is turned off or on. */
 	base: string,
 	/**  What is done with it once the game has ended. */
 	waiting?: ModChange | null,
-	/**  For a file that the lockfile does not know. The player has put it there. */
-	byHand?: ByHand | null,
+	/**  What its file says it is. */
+	says: ModSays,
 };
 
 /**  The mods in the folder of an instance. */
@@ -716,6 +709,13 @@ export type ModRemoval = {
 	libraries: Library[],
 	/**  The names of the other mods of which nobody can say all that they need. */
 	unknown: string[],
+};
+
+/**  What the file of a mod says about itself. Anybody can have written it, and either can be empty. */
+export type ModSays = {
+	/**  The ID by which other mods know it. */
+	id: string,
+	version: string,
 };
 
 /**  What the player wants to see. */

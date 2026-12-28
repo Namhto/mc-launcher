@@ -15,13 +15,13 @@ interface State {
 /** The file of each mod by its project. One that is turned off has the same. */
 const filesOf = (mods?: InstanceMods) => new Map(mods?.mods.flatMap(({ project, base }) => (project ? [[project, base]] : [])));
 
-/** What is known after a look at the mods. */
-function seen(now: State, answer: { status: "ok"; data: InstanceMods } | { status: "error"; error: CoreError }): State {
+/** What is known after a look at the mods. `isAfter` says that the updates are of these files already. */
+function seen(now: State, answer: { status: "ok"; data: InstanceMods } | { status: "error"; error: CoreError }, isAfter = false): State {
   const switched = Object.fromEntries(Object.entries(now.switched).filter(([, { isDone }]) => !isDone));
   if (answer.status === "error") return { ...now, switched, problem: answer.error.message };
   const [before, files] = [filesOf(now.mods), filesOf(answer.data)];
   // A mod that has another file now is not the one that had a newer build.
-  const isSame = (project: string) => !before.has(project) || files.get(project) === before.get(project);
+  const isSame = (project: string) => isAfter || !before.has(project) || files.get(project) === before.get(project);
   const { newer = [], unknown = [] } = now.updates ?? {};
   const updates = now.updates && { newer: newer.filter(isSame), unknown: unknown.filter(isSame) };
   return { mods: answer.data, updates, switched, problem: "", notChecked: now.notChecked };
@@ -54,15 +54,17 @@ export function useInstanceMods(id: string, ending: string) {
 
   useEffect(() => {
     let active = true;
+    let isKnown = false;
     const look = async () => {
       const mine = ++last.current;
       const answer = await commands.instanceMods(id);
-      if (active && mine === last.current) setState((now) => seen(now, answer));
+      if (active && mine === last.current) setState((now) => seen(now, answer, isKnown));
     };
     void look();
     void commands.modUpdates(id).then((answer) => {
       if (!active) return;
       if (answer.status === "error") return setState((now) => ({ ...now, updates: undefined, notChecked: answer.error.message }));
+      isKnown = true;
       setState((now) => ({ ...now, updates: answer.data, notChecked: "" }));
       // Modrinth knows files that nobody knew before. They have a name now, and updates.
       if (answer.data.joined) void look();

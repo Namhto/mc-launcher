@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use super::add::{Adder, by_hand, keeps_what_came, name_of};
+use super::add::{Adder, keeps_what_came, name_of, what_they_say};
 use super::folder::{self, Change, ModFile};
 use super::lock::{Entry, Lock, Reason, Waiting};
 use super::plan::projects_needed;
@@ -108,7 +108,8 @@ impl Changer {
     }
 
     /// Writes files into the lockfile that the player has put into the mods, by their names as they are now, and gives
-    /// what is in it then. Nothing when it stays as it is, as while somebody works with the mods. It blocks.
+    /// what is in it then, also when another look has just done it. Nothing when it has none of them, as while
+    /// somebody works with the mods. It blocks.
     pub fn join(
         &self,
         id: &str,
@@ -133,7 +134,7 @@ impl Changer {
             .collect();
         // Of two builds of the same mod, the game reads the one that is on.
         found.sort_by_key(|(file, _)| !file.is_on);
-        for (file, build) in found {
+        for (file, build) in &found {
             let Some(name) = names.get(&build.project) else {
                 continue;
             };
@@ -149,11 +150,10 @@ impl Changer {
             lock.put(entry);
         }
         if lock == before {
-            return Ok(None);
+            let is_in = found.iter().any(|(file, _)| lock.mod_of(file).is_some());
+            return Ok(is_in.then_some(lock));
         }
-        for file in &there {
-            lock.is_as(file);
-        }
+        lock.are_as(&there);
         lock.write(&instance)?;
         let line = format!("the lockfile of {id:?} has files now that the player has put there");
         self.out.log(LogLevel::Info, line);
@@ -292,7 +292,7 @@ impl Adder {
     /// What goes with a mod, for the player to decide. Only the source knows.
     pub async fn removal(&self, id: &str, file: &str) -> Result<ModRemoval> {
         let (lock, places, files) = self.see(id).await?;
-        let by_hand = by_hand(&lock, &places, &files).await?;
+        let says = what_they_say(&places, &files).await?;
         let stays = |one: &&ModFile| {
             let is_leaving = lock.waits_for(one) == Some(ModChange::Remove);
             one.name_now() != file && !is_leaving
@@ -321,7 +321,7 @@ impl Adder {
             .filter(is_free)
             .map(|one| Library {
                 file: one.name_now(),
-                name: name_of(one, &lock, &by_hand),
+                name: name_of(one, &lock, &says),
             })
             .collect();
         libraries.sort_by_cached_key(|one| one.name.to_lowercase());
@@ -334,7 +334,7 @@ impl Adder {
         let mut unknown: Vec<String> = others
             .iter()
             .filter(is_unknown)
-            .map(|one| name_of(one, &lock, &by_hand))
+            .map(|one| name_of(one, &lock, &says))
             .collect();
         unknown.sort_by_cached_key(|name| name.to_lowercase());
         Ok(ModRemoval { libraries, unknown })

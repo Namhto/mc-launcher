@@ -302,9 +302,7 @@ impl Adder {
                 Err(error) => return Err(error),
             };
             let (mods, unread) = folder::mods_in(&folder);
-            for file in &mods {
-                lock.is_as(file);
-            }
+            lock.are_as(&mods);
             Ok((lock, damage, mods, unread))
         })
         .await?;
@@ -319,19 +317,16 @@ impl Adder {
     }
 }
 
-/// What the files say about themselves that the lockfile does not know, by their paths. Nothing for one that says
-/// nothing that can be read.
-pub(super) async fn by_hand(
-    lock: &Lock,
+/// What the files say about themselves, by their paths. One that says nothing that can be read is left out.
+pub(super) async fn what_they_say(
     places: &Places,
     files: &[ModFile],
-) -> Result<HashMap<PathBuf, Option<About>>> {
-    let own = files.iter().filter(|file| lock.mod_of(file).is_none());
-    let own: Vec<PathBuf> = own.map(|file| file.path.clone()).collect();
+) -> Result<HashMap<PathBuf, About>> {
+    let files: Vec<PathBuf> = files.iter().map(|file| file.path.clone()).collect();
     on_the_disk(&places.mods, move |_| {
-        let read = own.into_iter().map(|file| {
-            let about = About::read(&file);
-            (file, about)
+        let read = files.into_iter().filter_map(|file| {
+            let about = About::read(&file)?;
+            Some((file, about))
         });
         Ok(read.collect())
     })
@@ -339,16 +334,13 @@ pub(super) async fn by_hand(
 }
 
 /// What the player reads for a mod.
-pub(super) fn name_of(
-    file: &ModFile,
-    lock: &Lock,
-    by_hand: &HashMap<PathBuf, Option<About>>,
-) -> String {
-    match (lock.mod_of(file), by_hand.get(&file.path)) {
-        (Some(entry), _) => entry.name.clone(),
-        (None, Some(Some(about))) => about.name_or_file(&file.path),
-        _ => file.name.clone(),
+pub(super) fn name_of(file: &ModFile, lock: &Lock, says: &HashMap<PathBuf, About>) -> String {
+    if let Some(entry) = lock.mod_of(file) {
+        return entry.name.clone();
     }
+    let name = says.get(&file.path).and_then(About::name);
+    // The name of a file is not cut, because its end says what it is.
+    name.unwrap_or_else(|| on_one_line(&file.name))
 }
 
 /// Writes down that the player wants a mod, which may have come as a library before. Says whether that is new.
