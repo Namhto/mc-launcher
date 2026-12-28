@@ -123,10 +123,16 @@ impl Modrinth {
         })
     }
 
-    fn build_of(&self, sent: Value) -> Option<Build> {
+    /// The build with its main file, or with the one that has this hash when it has such a one.
+    fn build_of(&self, sent: Value, wanted: Option<&str>) -> Option<Build> {
         let sent: SentBuild = serde_json::from_value(sent).ok()?;
         let mut files = sent.files;
-        let main = files.iter().position(|file| file.primary).unwrap_or(0);
+        let asked = wanted.and_then(|asked| {
+            let is_it = |file: &SentFile| file.hashes.sha512.eq_ignore_ascii_case(asked);
+            files.iter().position(is_it)
+        });
+        let main = || files.iter().position(|file| file.primary).unwrap_or(0);
+        let main = asked.unwrap_or_else(main);
         let file = (main < files.len()).then(|| files.swap_remove(main))?;
         let is_safe = is_id(&sent.id)
             && is_id(&sent.project_id)
@@ -163,7 +169,9 @@ impl Modrinth {
         let sent = self.asked(&address, Some(&question), read).await?;
         let sent = sent.into_iter().collect();
         let builds = self.usable("builds", sent, |(hash, build)| {
-            Some((sha512(&hash)?, self.build_of(build)?))
+            let hash = sha512(&hash)?;
+            let build = self.build_of(build, Some(&hash))?;
+            Some((hash, build))
         });
         Ok(builds.into_iter().collect())
     }
@@ -242,7 +250,7 @@ impl Source for Modrinth {
             let read = |body: Option<&[u8]>| body.map(understood::<Vec<Value>>).transpose();
             let sent = self.asked(address.as_str(), None, read).await?;
             Ok(sent.map(|sent| {
-                let mut builds = self.usable("builds", sent, |build| self.build_of(build));
+                let mut builds = self.usable("builds", sent, |build| self.build_of(build, None));
                 builds.sort_by_key(|build| std::cmp::Reverse(build.published));
                 builds
             }))
@@ -258,7 +266,7 @@ impl Source for Modrinth {
             let read = |body: Option<&[u8]>| body.map(understood::<Value>).transpose();
             let sent = self.asked(&address, None, read).await?;
             let builds = self.usable("builds", sent.into_iter().collect(), |one| {
-                self.build_of(one)
+                self.build_of(one, None)
             });
             Ok(builds.into_iter().next())
         })
@@ -270,7 +278,10 @@ impl Source for Modrinth {
                 return Ok(HashMap::new());
             }
             let question = json!({ "hashes": sha512, "algorithm": "sha512" });
-            self.by_hash("version_files", question).await
+            let mut builds = self.by_hash("version_files", question).await?;
+            // A build without the file that was asked about says nothing about it.
+            builds.retain(|hash, build| build.file.sha512 == *hash);
+            Ok(builds)
         })
     }
 

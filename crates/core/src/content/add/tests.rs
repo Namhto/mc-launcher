@@ -393,6 +393,7 @@ async fn a_mod_that_is_turned_on_again_is_on_in_the_lockfile() {
     // By hand, with another name.
     let off = trial.mods().join("mine.jar.disabled");
     fs::rename(trial.mods().join("sodium.jar"), off).unwrap();
+    trial.knows_sodium();
 
     trial.add("iris").await;
 
@@ -502,4 +503,115 @@ async fn the_mods_that_are_there_are_known_by_their_projects() {
     fs::write(root_of(&trial).join(super::super::lock::FILE), "{").unwrap();
     trial.knows_sodium();
     assert_eq!(there().await, ["sodium"]);
+}
+
+/// Turns a mod off by hand, or gives its file another name.
+fn renamed(trial: &Trial, from: &str, to: &str) {
+    fs::rename(trial.mods().join(from), trial.mods().join(to)).unwrap();
+}
+
+#[tokio::test]
+async fn a_library_that_the_player_adds_is_theirs() {
+    let base: Mod = ("base", "a base", json!([]));
+    let sodium: Mod = ("sodium", "a mod", needs("base"));
+    let trial = Trial::new(&[iris(), sodium.clone(), base], &[]);
+    trial.add("iris").await;
+    trial.knows(&[iris(), sodium]);
+    let reason_of = |project: &str| {
+        let lock = Lock::read(&root_of(&trial)).unwrap();
+        let mut content = lock.content.into_iter();
+        content.find(|one| one.project == project).unwrap().reason
+    };
+    assert_eq!(reason_of("sodium"), needed_by("iris"));
+
+    // It is there, and something that it needs is not.
+    fs::remove_file(trial.mods().join("base.jar")).unwrap();
+    trial.add("sodium").await;
+    assert_eq!(trial.names(), ["base.jar", "iris.jar", "sodium.jar"]);
+    assert_eq!(reason_of("sodium"), Reason::User);
+    assert_eq!(reason_of("base"), needed_by("sodium"));
+}
+
+#[tokio::test]
+async fn a_library_that_is_off_is_theirs_too_when_they_add_it() {
+    let trial = Trial::new(&[iris(), sodium()], &[]);
+    trial.add("iris").await;
+    renamed(&trial, "sodium.jar", "sodium.jar.disabled");
+    trial.knows_sodium();
+
+    trial.add("sodium").await;
+
+    let sodium = ("mods/sodium.jar".into(), Reason::User, true);
+    assert_eq!(locked(&trial)[0], sodium);
+}
+
+#[tokio::test]
+async fn a_mod_that_was_turned_off_by_hand_is_off_in_the_lockfile_after_the_next_change() {
+    let other: Mod = ("other", "one more", json!([]));
+    let trial = Trial::new(&[sodium(), other], &[]);
+    trial.add("sodium").await;
+    renamed(&trial, "sodium.jar", "sodium.jar.disabled");
+
+    trial.add("other").await;
+
+    let expected = [
+        ("mods/sodium.jar".into(), Reason::User, false),
+        ("mods/other.jar".into(), Reason::User, true),
+    ];
+    assert_eq!(locked(&trial), expected);
+}
+
+#[tokio::test]
+async fn a_file_that_took_the_place_of_a_mod_takes_its_entry_when_it_is_turned_on() {
+    let trial = Trial::new(&[iris(), sodium()], &[]);
+    trial.add("sodium").await;
+    fs::remove_file(trial.mods().join("sodium.jar")).unwrap();
+    fs::write(trial.mods().join("old.jar.disabled"), "an older one").unwrap();
+    trial.knows(&[("sodium", "an older one", json!([]))]);
+
+    trial.add("iris").await;
+
+    let lock = Lock::read(&root_of(&trial)).unwrap();
+    let entry = lock.content.iter().find(|one| one.project == "sodium");
+    let entry = entry.unwrap();
+    let hash = hash::<Sha512>("an older one");
+    assert_eq!((&*entry.file, &entry.sha512), ("mods/old.jar", &hash));
+    assert_eq!(entry.size, 12);
+}
+
+#[tokio::test]
+async fn a_name_that_the_lockfile_cannot_hold_does_not_damage_it() {
+    let trial = Trial::new(&[iris(), sodium()], &[]);
+    trial.add("sodium").await;
+    renamed(&trial, "sodium.jar", "so\u{200b}dium.jar");
+    trial.add("iris").await;
+    let expected = [
+        ("mods/sodium.jar".into(), Reason::User, true),
+        ("mods/iris.jar".into(), Reason::User, true),
+    ];
+    assert_eq!(locked(&trial), expected);
+
+    // One that the player has put there has no entry.
+    let there = [("so\u{200b}dium.jar.disabled", sodium())];
+    let trial = Trial::new(&[iris(), sodium()], &there);
+    trial.add("iris").await;
+    assert_eq!(trial.names(), ["iris.jar", "so\u{200b}dium.jar"]);
+    assert_eq!(locked(&trial).len(), 1);
+}
+
+#[tokio::test]
+async fn a_file_that_only_the_lockfile_knows_is_not_turned_on() {
+    let trial = Trial::new(&[iris(), sodium()], &[]);
+    trial.add("sodium").await;
+    fs::remove_file(trial.mods().join("sodium.jar")).unwrap();
+    fs::write(trial.mods().join("strange.jar.disabled"), "strange").unwrap();
+    let file = root_of(&trial).join(super::super::lock::FILE);
+    let mut kept: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    kept["content"][0]["sha512"] = json!(hash::<Sha512>("strange"));
+    fs::write(&file, kept.to_string()).unwrap();
+
+    trial.add("iris").await;
+
+    let names = ["iris.jar", "sodium.jar", "strange.jar.disabled"];
+    assert_eq!(trial.names(), names);
 }

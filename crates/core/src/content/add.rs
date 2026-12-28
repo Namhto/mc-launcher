@@ -74,10 +74,7 @@ impl Adder {
         let mut look = step.unless_stopped(self.look(id, project)).await?;
         let plan = &look.plan;
         if plan.is_nothing() {
-            // It may have come as a library, and now the player wants it.
-            let wanted = look.lock.of_mut(Kind::Mod, &plan.wanted);
-            if let Some(entry) = wanted.filter(|one| one.reason != Reason::User) {
-                entry.reason = Reason::User;
+            if is_wanted(&plan.wanted, &mut look.lock) {
                 let lock = look.lock;
                 on_the_disk(&look.places.instance, move |instance| lock.write(instance)).await?;
             }
@@ -170,11 +167,10 @@ impl Adder {
         let present = mods.into_iter().filter_map(|file| {
             let entry = lock.mod_of(&file);
             let build = builds.get(&file.sha512).cloned();
-            let mut build = build.or_else(|| Some(entry?.as_build()))?;
-            // A build can have several files, and this need not be the main one.
-            (build.file.size, build.file.sha512) = (file.size, file.sha512);
+            // The lockfile alone is not enough to turn a file on: the instance can come from somebody else.
+            let locked = entry.filter(|_| file.is_on).map(Entry::as_build);
             Some(Present {
-                build,
+                build: build.or(locked)?,
                 name: entry.map(|entry| entry.name.clone()),
                 file: file.path,
                 is_on: file.is_on,
@@ -229,8 +225,7 @@ impl Adder {
         }
         let brought = async {
             let hashes: Vec<String> = missing.iter().map(|entry| entry.sha512.clone()).collect();
-            let mut builds = step.unless_stopped(self.source.builds_of(&hashes)).await?;
-            builds.retain(|sha512, build| build.file.sha512 == *sha512);
+            let builds = step.unless_stopped(self.source.builds_of(&hashes)).await?;
             let gone = missing
                 .iter()
                 .filter(|one| !builds.contains_key(&one.sha512));
@@ -291,7 +286,19 @@ impl Adder {
     }
 }
 
-/// Writes down what a plan puts into the instance, and why.
+/// Writes down that the player wants a mod, which may have come as a library before. Says whether that is new.
+fn is_wanted(project: &str, lock: &mut Lock) -> bool {
+    match lock.of_mut(Kind::Mod, project) {
+        Some(entry) if entry.reason != Reason::User => {
+            entry.reason = Reason::User;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Writes down what a plan puts into the instance, and why. A mod that the player took away by hand and that
+/// comes back because another one needs it is a library from then on.
 fn record(plan: Plan, lock: &mut Lock) {
     for one in plan.steps {
         match one.what {
@@ -303,12 +310,7 @@ fn record(plan: Plan, lock: &mut Lock) {
             What::TurnOn(file, build) => {
                 let entry = lock.of_mut(Kind::Mod, &one.project);
                 match entry.filter(|entry| entry.sha512 == build.file.sha512) {
-                    Some(entry) => {
-                        entry.enabled = true;
-                        if one.by.is_none() {
-                            entry.reason = Reason::User;
-                        }
-                    }
+                    Some(entry) => entry.enabled = true,
                     // Whoever put it there by hand wanted it.
                     None => {
                         let name = folder::name_when_on(&file);
@@ -318,6 +320,7 @@ fn record(plan: Plan, lock: &mut Lock) {
             }
         }
     }
+    is_wanted(&plan.wanted, lock);
 }
 
 /// The files of a plan, for the log.

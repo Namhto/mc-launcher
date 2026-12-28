@@ -44,7 +44,10 @@ export function useInstalls(instance: string) {
       // Without an answer none is marked, and Install says what is wrong.
       if (active && mine === looks && answer.status === "ok") setThere(answer.data);
     };
+    const onFocus = () => void look();
     void look();
+    // The player can have changed the files by hand.
+    window.addEventListener("focus", onFocus);
     const modOf = (task: Task) => (task.instance?.id === instance ? task.instance.project : null);
     const { ready, stop } = onCoreEvent("task", (task) => {
       const mod = modOf(task);
@@ -68,6 +71,7 @@ export function useInstalls(instance: string) {
       });
     return () => {
       active = false;
+      window.removeEventListener("focus", onFocus);
       stop();
     };
   }, [instance]);
@@ -84,7 +88,7 @@ export function useInstalls(instance: string) {
     const answer = await commands.planMod(instance, mod);
     if (answer.status === "error") return put(mod, { state: "none", problem: answer.error.message });
     const plan = answer.data;
-    if (plan.isThere) return put(mod, { state: "done", plan, problem: "" });
+    // Also when it is there: it may have come as a library, and now the player wants it.
     if (plan.problems.length === 0) return begin(mod, plan, false);
     setAsked((before) => [...before, { mod, plan }]);
   };

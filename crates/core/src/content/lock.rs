@@ -10,6 +10,7 @@ use super::folder::{ENDING, ModFile};
 use super::{Build, BuildFile, Kind, SourceId, Stage};
 use crate::error::{ErrorCode, Result};
 use crate::meta::description::is_file_name;
+use crate::signs::on_one_line;
 use crate::store::{self, Document};
 
 /// The file, in the folder of the instance.
@@ -69,11 +70,14 @@ impl Lock {
     /// The file of an instance. One without it has nothing from the launcher yet. It blocks.
     pub fn read(instance: &Path) -> Result<Self> {
         let path = instance.join(FILE);
-        let lock: Self = store::read(&path)?.unwrap_or_default();
+        let mut lock: Self = store::read(&path)?.unwrap_or_default();
         // An instance can come from somebody else, and these names become files.
         if let Some(wrong) = lock.content.iter().find(|one| !one.is_safe()) {
             let reason = format!("{:?} is no place or hash of a file", wrong.file);
             return Err(store::damaged(&path, reason));
+        }
+        for entry in &mut lock.content {
+            entry.name = on_one_line(&entry.name);
         }
         Ok(lock)
     }
@@ -97,12 +101,15 @@ impl Lock {
         self.mods().find(|entry| entry.sha512 == file.sha512)
     }
 
-    /// Takes over the name of a file and whether it is on. A player can rename it by hand.
+    /// Takes over the name of a file and whether it is on. A player can rename it by hand. A name that would
+    /// make the lockfile a damaged one is not taken over.
     pub fn is_as(&mut self, file: &ModFile) {
         let mut content = self.content.iter_mut();
         let entry = content.find(|one| one.kind == Kind::Mod && one.sha512 == file.sha512);
         if let Some(entry) = entry {
-            entry.file = format!("{MODS}{}", file.name);
+            if is_mod_name(&file.name) {
+                entry.file = format!("{MODS}{}", file.name);
+            }
             entry.enabled = file.is_on;
         }
     }
@@ -112,8 +119,12 @@ impl Lock {
         content.find(|one| one.kind == kind && one.project == project)
     }
 
-    /// Takes the place of the entry of the same project, or comes last.
+    /// Takes the place of the entry of the same project, or comes last. A file with a name that would make the
+    /// lockfile a damaged one gets no entry, and is like one that the player has put there.
     pub fn put(&mut self, entry: Entry) {
+        if !entry.is_safe() {
+            return;
+        }
         match self.of_mut(entry.kind, &entry.project) {
             Some(before) => *before = entry,
             None => self.content.push(entry),
@@ -172,15 +183,17 @@ impl Entry {
                 .bytes()
                 .all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'));
         let is_place = match self.kind {
-            Kind::Mod => self
-                .file
-                .strip_prefix(MODS)
-                .is_some_and(|name| is_file_name(name) && name.to_lowercase().ends_with(ENDING)),
+            Kind::Mod => self.file.strip_prefix(MODS).is_some_and(is_mod_name),
             // Nothing does anything with those yet.
             _ => true,
         };
         is_hash && is_place
     }
+}
+
+/// Whether a text can be the name of the file of a mod that is on.
+fn is_mod_name(name: &str) -> bool {
+    is_file_name(name) && name.to_lowercase().ends_with(ENDING)
 }
 
 #[cfg(test)]
@@ -241,6 +254,12 @@ mod tests {
         let expected = json!([{ "type": "user" }, { "type": "dependency", "id": "a" },
             { "type": "preset", "id": "a" }]);
         assert_eq!(serde_json::to_value(reasons).unwrap(), expected);
+    }
+
+    #[test]
+    fn a_name_from_somebody_else_is_one_line_without_unseen_signs() {
+        let lock = read(&with("name", json!("So\u{202e}di\num"))).unwrap();
+        assert_eq!(lock.content[0].name, "Sodi um");
     }
 
     #[test]

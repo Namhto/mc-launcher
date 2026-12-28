@@ -121,6 +121,13 @@ test.skipIf(!inject("testBuild"))("G2-14 A mod comes with the mods it needs", as
   await install("Broken").waitFor();
   expect(await files()).toEqual(good);
 
+  // The word looks the same whether the mod was there or came just now.
+  const looksOf = async (name: string) =>
+    row(name)
+      .locator(".browse-installed")
+      .evaluate((mark) => [getComputedStyle(mark).color, getComputedStyle(mark).fontSize]);
+  expect(await looksOf("Torches")).toEqual(await looksOf("Lamps"));
+
   // They are marked when the screen opens anew.
   await main.getByRole("link", { name: "Modded" }).click();
   await main.getByRole("heading", { name: "Modded" }).waitFor();

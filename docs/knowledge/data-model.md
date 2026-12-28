@@ -227,6 +227,6 @@ The file has a `schema` number, 1 at first, and the list `content` with an entry
 - `project` and `version` are the IDs at the source, `name` and `versionName` are for the player.
 - `file` is the place in `.minecraft` while the mod is on. With `enabled` false the file has `.disabled` behind its name.
 - `reason` has a `type`, and an `id` where one is needed. Written so far: `user` for a mod that the player chose or put there, `dependency` with the project of the mod that needs it, the first one when several do, and `preset` with the ID of the preset (from E9-5 on). A pack and a local file follow with their stories.
-- What a file of a later launcher has in addition stays when the launcher writes it. A place outside `mods/` or a hash that is none makes the file damaged.
+- A field that the launcher does not know stays when it writes the file. A reason, a source or a kind that it does not know makes the file damaged for it, so the story that adds one to a released launcher raises `schema`. A place outside `mods/` or a hash that is none makes the file damaged.
 
 The reason is what lets the launcher remove a library when nothing needs it any more, and never remove a mod the player added.

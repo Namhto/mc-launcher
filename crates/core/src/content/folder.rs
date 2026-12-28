@@ -21,7 +21,6 @@ pub(crate) struct ModFile {
     /// The name of the file while it is on.
     pub name: String,
     pub is_on: bool,
-    pub size: u64,
     /// In small letters.
     pub sha512: String,
 }
@@ -35,15 +34,14 @@ pub(crate) fn mods_in(folder: &Path) -> (Vec<ModFile>, Vec<PathBuf>) {
         let Some((name, is_on)) = mod_name(&path) else {
             continue;
         };
-        let Some(about) = fs::metadata(&path).ok().filter(fs::Metadata::is_file) else {
+        if !path.is_file() {
             continue;
-        };
+        }
         match sha512_of(&path) {
             Ok(sha512) => mods.push(ModFile {
                 path,
                 name,
                 is_on,
-                size: about.len(),
                 sha512,
             }),
             Err(_) => unread.push(path),
