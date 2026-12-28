@@ -144,7 +144,7 @@ impl Outlet {
                 }
                 Event::Log(line)
             }
-            // The texts of a launch are filtered when it is kept.
+            // The texts of a launch and of a game are filtered where they are kept.
             Event::CloseAsked
             | Event::FirstInstance
             | Event::Launch(_)

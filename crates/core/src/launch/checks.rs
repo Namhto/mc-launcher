@@ -140,7 +140,28 @@ impl Launches {
         }
     }
 
+    /// A launch as the player may see it. Every change of one comes by here, for the event and for `of`.
+    fn cleaned(&self, launch: &Launch) -> Launch {
+        let step = |step: &LaunchStep| LaunchStep {
+            part: step.part,
+            state: match &step.state {
+                LaunchStepState::Failed(error) => {
+                    LaunchStepState::Failed(self.out.clean_error(error.clone()))
+                }
+                state => state.clone(),
+            },
+            text: self.out.clean_text(&step.text),
+        };
+        Launch {
+            instance: launch.instance.clone(),
+            steps: launch.steps.iter().map(step).collect(),
+            command: launch.command.as_deref().map(|text| self.out.clean(text)),
+            exit_code: launch.exit_code,
+        }
+    }
+
     fn keep(&self, launch: Launch) {
+        let launch = self.cleaned(&launch);
         let mut all = self.all.lock().unwrap_or_else(PoisonError::into_inner);
         self.out.send(Event::Launch(launch.clone()));
         all.insert(launch.instance.clone(), launch);
@@ -154,6 +175,7 @@ impl Launches {
             let before = launch.clone();
             change(launch);
             if *launch != before {
+                *launch = self.cleaned(launch);
                 self.out.send(Event::Launch(launch.clone()));
             }
         }
@@ -190,7 +212,7 @@ impl Checks<'_> {
         let done = self.task.unless_stopped(work).await;
         let done = done.inspect_err(|error| self.fails(part, error))?;
         self.change(part, |step| {
-            step.text = self.launches.out.clean_text(&done.text);
+            step.text = done.text;
             step.state = match done.is_note {
                 true => LaunchStepState::Noted,
                 false => LaunchStepState::Done,
@@ -225,7 +247,7 @@ impl Checks<'_> {
         self.change(part, |step| {
             step.state = match error.code {
                 ErrorCode::Cancelled => LaunchStepState::Stopped,
-                _ => LaunchStepState::Failed(self.launches.out.clean_error(error.clone())),
+                _ => LaunchStepState::Failed(error.clone()),
             };
         });
     }
@@ -240,9 +262,8 @@ impl Checks<'_> {
 
     /// Shows the command, which has to come without the token.
     pub fn show(&self, command: &str) {
-        let command = self.launches.out.clean(command);
         self.launches.change(&self.instance, |launch| {
-            launch.command = Some(command);
+            launch.command = Some(command.to_owned());
         });
     }
 

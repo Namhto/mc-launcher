@@ -706,6 +706,50 @@ fn a_game_has_ended_although_a_process_of_it_goes_on() {
     fs::write(folder.join("go-on.txt"), "").unwrap();
 }
 
+/// Whoever changes a launch may put an outside text into it: what Java answered, or the name of a mod.
+#[test]
+fn every_text_of_a_launch_is_filtered() {
+    let bench = Bench::with_an_instance();
+    let (told, events) = std::sync::mpsc::channel();
+    let out = Arc::new(crate::Outlet::to(move |event| {
+        let _ = told.send(event);
+    }));
+    let launches = Arc::new(Launches::new(out));
+    let of = crate::busy::ForInstance {
+        id: "first".to_owned(),
+        work: InstanceWork::Launch,
+    };
+    let (these, step_done) = (Arc::clone(&launches), std::sync::mpsc::channel());
+    let work = move |step: crate::task::Step| {
+        drop(these.begin("first", &step));
+        these.change("first", |launch| {
+            launch.command = Some("java token=abc".to_owned());
+            launch.steps[0].text = "text token=abc".into();
+            launch.steps[1].state = LaunchStepState::Failed(crate::error::Error::new(
+                ErrorCode::Internal,
+                "message token=abc",
+                "detail token=abc",
+            ));
+        });
+        let _ = step_done.0.send(());
+        async { Ok("done".into()) }
+    };
+
+    bench.core.tasks().start_for(of, "A launch", work).unwrap();
+
+    step_done.1.recv_timeout(Duration::from_secs(20)).unwrap();
+    let kept = launches.of("first").unwrap();
+    assert_eq!(kept.command.as_deref(), Some("java token=[removed]"));
+    assert_eq!(kept.steps[0].text.to_string(), "text token=[removed]");
+    let LaunchStepState::Failed(error) = &kept.steps[1].state else {
+        panic!("{kept:?}");
+    };
+    assert_eq!(error.message.to_string(), "message token=[removed]");
+    assert_eq!(error.detail, "detail token=[removed]");
+    let last = events.try_iter().last();
+    assert_eq!(last, Some(crate::event::Event::Launch(kept)));
+}
+
 #[test]
 fn a_launcher_that_starts_again_finds_the_game() {
     let bench = Bench::with_an_instance().signed_in();

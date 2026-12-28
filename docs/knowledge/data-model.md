@@ -2,7 +2,7 @@
 
 Taken on 24 Dec 2026 from the original plan page, which no longer exists. The examples show the intended shape; the schema is fixed by the stories that implement each file.
 
-Rules that hold for every file: JSON files sit beside the data they describe, carry a `schema` number, and are written atomically. Anything under `shared/` and `cache/` can be deleted and is downloaded again. Tokens never appear in any file.
+Rules that hold for every file: JSON files sit beside the data they describe, carry a `schema` number, and are written atomically. Anything under `shared/` and `cache/` can be deleted and is downloaded again. Tokens never appear in any file that the launcher writes. The one file that can hold one is `java-crash.raw`, which Java writes when it crashes itself.
 
 ## Data folder
 
@@ -39,6 +39,7 @@ On Windows it is `%LOCALAPPDATA%\io.github.namhto.mc-launcher-data`: on this com
       ├─ natives/         native code of the launch
       ├─ running.json     the process of the game that runs
       ├─ java-crash.log   what Java wrote when it crashed last, without secrets
+      ├─ java-crash.raw   the same with the token, until the launcher has filtered and deleted it
       └─ .minecraft/      the game directory
          ├─ mods/  resourcepacks/  shaderpacks/
          ├─ saves/  config/  options.txt

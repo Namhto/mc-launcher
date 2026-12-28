@@ -1,9 +1,9 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { commands, type GameWindow, type Instance, type InstanceChange, type Task } from "../core/bindings";
 import { Choice } from "../parts/Choice";
+import { InstanceMemory } from "../parts/Memory";
 import { MoreOptions } from "../parts/MoreOptions";
 import "../parts/sections.css";
-import { InstanceMemory } from "../settings/Memory";
 import { useSettings } from "../settings/useSettings";
 import { goingFor, inShort, openTray, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
