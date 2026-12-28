@@ -102,8 +102,8 @@ impl Launcher {
     }
 
     async fn files(&self, id: &str, task: &Step) -> Result<Passed<()>> {
-        let version = self.version_of(id).await?;
-        let was_missing = self.installer.bring(&version, task).await?;
+        let played = self.instance(id).await?.played();
+        let was_missing = self.installer.bring(&played, task).await?;
         let text = match was_missing {
             true => say("launch.files.fetched"),
             false => say("launch.files.done"),
@@ -178,11 +178,6 @@ impl Launcher {
         Ok(())
     }
 
-    /// The version of the game that an instance plays.
-    async fn version_of(&self, id: &str) -> Result<String> {
-        Ok(self.instance(id).await?.game.version)
-    }
-
     async fn window_of(&self, id: &str) -> Result<GameWindow> {
         let window = match self.instance(id).await?.window {
             Some(own) => own,
@@ -212,7 +207,8 @@ impl Launcher {
 
     /// The version of an instance with everything that this computer and the window of its game ask for.
     async fn resolved(&self, id: &str) -> Result<Resolved> {
-        let described = self.installer.describe(&self.version_of(id).await?).await?;
+        let version = self.instance(id).await?.played().id();
+        let described = self.installer.describe(&version).await?;
         let features = features(self.window_of(id).await?, self.is_demo);
         described.description.resolve(&Computer::this(), &features)
     }

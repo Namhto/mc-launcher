@@ -31,6 +31,9 @@ export type Place = Screen | keyof typeof OPENS_FROM;
 /** Where a link to a screen leads. The part after the # never leaves the page. */
 export const addressOf = (screen: Place) => `#/${screen}`;
 
+/** Where a link to the start of an instance leads that will have mods. */
+export const MODDED = `${addressOf(NEW_INSTANCE)}/modded`;
+
 /** What the screen of an instance shows below its head. The first is what a link to the instance opens. */
 const INSTANCE_PARTS = ["settings", "logs"] as const;
 

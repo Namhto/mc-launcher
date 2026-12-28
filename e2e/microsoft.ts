@@ -14,14 +14,14 @@ export type Reply = [number, object, Record<string, string>?];
 
 /** Stands in for Microsoft and for Mojang: gives the answers in their order, and keeps what was sent and where to. Another
  * server passes on to `listener`. The list of the versions counts only with `hasVersions`, because the launcher asks for
- * it by itself after a sign-in. */
+ * it by itself after a sign-in. Fabric is never there, and what it is asked for does not count. */
 export async function standIn(hasVersions = false) {
   const forms: URLSearchParams[] = [];
   const paths: string[] = [];
   const headers: IncomingHttpHeaders[] = [];
   const answers: Reply[] = [];
   const listener: RequestListener = (request, response) => {
-    if (!hasVersions && request.url === "/versions") return void response.writeHead(404).end();
+    if ((!hasVersions && request.url === "/versions") || request.url!.startsWith("/fabric/")) return void response.writeHead(404).end();
     let body = "";
     request.on("data", (part) => (body += String(part)));
     request.on("end", () => {
@@ -99,14 +99,19 @@ export const renewed: Reply = [
   { access_token: "marked-access-2", refresh_token: "marked-refresh-2", expires_in: 3600 },
 ];
 
-/** Signs the player in with a code, on the screen that is open. */
-export async function signInWithCode(page: Page, microsoft: { answers: Reply[] }) {
+/** Begins to sign the player in with a code, on the screen that is open. */
+export async function beginSignInWithCode(page: Page, microsoft: { answers: Reply[] }) {
   microsoft.answers.push(
     [200, { device_code: "marked-device", user_code: "ABCD2345", verification_uri: "https://a.example", expires_in: 900 }],
     [200, { access_token: "marked-access", refresh_token: "marked-refresh", expires_in: 3600 }],
     ...restOfTheWay,
   );
   await page.getByRole("button", { name: "Use a code on another device" }).click();
+}
+
+/** Signs the player in with a code. The first time there is a game to go on to, and then the window goes on by itself. */
+export async function signInWithCode(page: Page, microsoft: { answers: Reply[] }) {
+  await beginSignInWithCode(page, microsoft);
   await page.getByText("MC Launcher keeps you signed in").waitFor();
 }
 

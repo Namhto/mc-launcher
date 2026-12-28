@@ -15,6 +15,7 @@ use mc_launcher_core::instance::{
 };
 use mc_launcher_core::java::{Memory, MemoryOf};
 use mc_launcher_core::launch::{GameLog, Launch, RunningGame, WindowForAGame};
+use mc_launcher_core::loader::fabric::FabricVersions;
 use mc_launcher_core::meta::GameVersions;
 use mc_launcher_core::settings::{CurrentSettings, SettingChange};
 use mc_launcher_core::store::DataFolder;
@@ -145,6 +146,12 @@ fn player_id(core: State<'_, Core>) -> Option<String> {
 #[tauri::command]
 async fn game_versions(core: State<'_, Core>) -> Result<GameVersions> {
     core.answer("game_versions", core.game_versions().await)
+}
+
+/// What Fabric has for a version of the game. It can ask Fabric and wait for the answer.
+#[tauri::command]
+async fn fabric_versions(core: State<'_, Core>, game: String) -> Result<FabricVersions> {
+    core.answer("fabric_versions", core.fabric_versions(&game).await)
 }
 
 /// The instances that have a folder now. It reads the folders, so it does not run in the thread of the
@@ -346,6 +353,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             refresh_profile,
             player_id,
             game_versions,
+            fabric_versions,
             instances,
             world_names,
             create_instance,
@@ -417,6 +425,7 @@ mod tests {
     use std::fs;
     use std::path::Path;
     use std::sync::mpsc;
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     use mc_launcher_core::busy::{ForInstance, InstanceWork};
     use mc_launcher_core::error::{Error, ErrorCode};
@@ -631,6 +640,36 @@ mod tests {
             list,
             json!({ "latest": "26.4.1", "versions": versions, "updated": 1_798_200_000, "problem": null })
         );
+    }
+
+    #[test]
+    fn what_fabric_has_for_a_version_reaches_the_ui() {
+        let mut outside = Outside::default();
+        outside.net.first_pause = Duration::from_millis(1);
+        outside.net.http_to_this_computer = true;
+        // Nobody answers there.
+        outside.meta.fabric = "http://127.0.0.1:9/fabric".into();
+        let (window, _events, folder) = window_with(outside);
+        let ask = |game| call(&window, "fabric_versions", json!({ "game": game }));
+        assert_eq!(ask("26.4.1").expect_err("no list")["code"], "network");
+
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let kept = |list: &str, content: serde_json::Value| {
+            let mut file = json!({ "schema": 1, "updated": now.as_secs() });
+            file[list] = content;
+            let path = folder.path().join(format!("cache/fabric-{list}.json"));
+            fs::write(path, file.to_string()).unwrap();
+        };
+        let all = json!([{ "version": "0.20.1", "stable": true }]);
+        kept("games", json!(["26.4.1"]));
+        kept("loaders", all.clone());
+
+        let support = json!({ "type": "supported", "data": { "usual": "0.20.1", "all": all } });
+        let found = ask("26.4.1").expect("there are lists");
+        assert_eq!(found, json!({ "support": support, "problem": null }));
+        let found = ask("1.8.9").expect("there are lists");
+        let support = json!({ "type": "notSupported" });
+        assert_eq!(found, json!({ "support": support, "problem": null }));
     }
 
     #[test]

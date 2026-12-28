@@ -51,6 +51,16 @@
   justify-content: center;
 }
 
+.row-link {
+  border-radius: var(--radius-card);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.row-link:hover {
+  background: var(--hover);
+}
+
 .row + .row {
   border-top: 1px solid var(--line);
 }

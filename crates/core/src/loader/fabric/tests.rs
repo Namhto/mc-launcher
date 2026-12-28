@@ -143,11 +143,14 @@ fn loader(version: &str, stable: bool) -> LoaderVersion {
     }
 }
 
+fn supported(usual: &str, all: Vec<LoaderVersion>) -> Support {
+    let usual = usual.to_owned();
+    Support::Supported(LoaderVersions { usual, all })
+}
+
 fn both() -> Support {
-    Support::Supported(vec![
-        loader("0.20.1", true),
-        loader("0.4.8+build.155", false),
-    ])
+    let all = vec![loader("0.20.1", true), loader("0.4.8+build.155", false)];
+    supported("0.20.1", all)
 }
 
 #[tokio::test]
@@ -245,7 +248,7 @@ async fn an_entry_that_cannot_be_used_costs_only_itself() {
 
     let found = trial.versions("26.4.1").await.unwrap();
 
-    let only = Support::Supported(vec![loader("0.20.1", true)]);
+    let only = supported("0.20.1", vec![loader("0.20.1", true)]);
     assert_eq!(found.support, only);
     let line = "Fabric's list of loaders: 2 of 3 cannot be read";
     assert_eq!(trial.log(), [line]);
@@ -390,7 +393,160 @@ async fn the_first_loaders_of_all_are_not_offered() {
     let found = trial.versions("26.4.1").await.unwrap();
 
     let offered = ["1.0.0", "0.20.1", "0.4.0+build.112"].map(|version| loader(version, false));
-    assert_eq!(found.support, Support::Supported(offered.into()));
+    assert_eq!(found.support, supported("1.0.0", offered.into()));
     // That is as it should be, and nothing for the log.
     assert_eq!(trial.log(), [""; 0]);
+}
+
+#[tokio::test]
+async fn the_usual_loader_is_the_newest_that_fabric_recommends() {
+    let trial = Trial::new();
+    let all = [("0.21.0", false), ("0.20.1", true), ("0.19.4", true)];
+    let loaders = all.map(|(version, stable)| json!({ "version": version, "stable": stable }));
+    trial.fabric_says("/fabric/loader", &json!(loaders));
+
+    let found = trial.versions("26.4.1").await.unwrap();
+
+    let all = all.map(|(version, stable)| loader(version, stable));
+    assert_eq!(found.support, supported("0.20.1", all.into()));
+}
+
+#[tokio::test]
+async fn a_list_with_loaders_of_the_beginnings_only_is_of_no_use() {
+    let trial = Trial::new();
+    let loaders = json!([{ "version": "0.3.7.111", "stable": true }]);
+    trial.fabric_says("/fabric/loader", &loaders);
+
+    let error = trial.versions("26.4.1").await.unwrap_err();
+
+    assert_eq!(error.code, ErrorCode::WrongContent);
+}
+
+const LOADER: &str = "/maven/net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.jar";
+const SHA1: &str = "7c7f9831e9f27b303d5d08decb5f4258a9f03296";
+
+impl Trial {
+    /// Fabric has a profile with a library that it says how to check, and the loader itself, for which only
+    /// the Maven server does.
+    fn with_a_profile() -> Self {
+        let mut trial = Self::new();
+        trial.services.hosts = vec!["127.0.0.1".to_owned()];
+        let maven = trial.server.url("/maven/");
+        let profile = json!({ "id": ID, "inheritsFrom": "26.4.1", "mainClass": "Knot", "libraries": [
+            { "name": "org.ow2.asm:asm:9.10", "url": maven, "sha1": "0".repeat(40), "size": 5 },
+            { "name": "net.fabricmc:fabric-loader:0.20.1", "url": maven },
+        ] });
+        trial.fabric_says(PROFILE, &profile);
+        trial.server.serve(LOADER, [Answer::file(vec![0; 1234])]);
+        let hash = Answer::status(200).body(format!("{SHA1}\n"));
+        trial.server.serve(&format!("{LOADER}.sha1"), [hash]);
+        trial
+    }
+
+    async fn bring(&self) -> Result<bool> {
+        bring("26.4.1", "0.20.1", &self.from()).await
+    }
+
+    fn in_the_store(&self) -> PathBuf {
+        kept::file_of(self.folder.path(), ID)
+    }
+
+    fn libraries_in_the_store(&self) -> Value {
+        let file = fs::read(self.in_the_store()).unwrap();
+        serde_json::from_slice::<Value>(&file).unwrap()["libraries"].take()
+    }
+}
+
+#[tokio::test]
+async fn the_version_in_the_store_says_how_to_check_every_library() {
+    let trial = Trial::with_a_profile();
+
+    assert!(trial.bring().await.unwrap());
+
+    let maven = trial.server.url("/maven/");
+    let expected = json!([
+        { "name": "org.ow2.asm:asm:9.10", "url": maven, "sha1": "0".repeat(40), "size": 5 },
+        { "name": "net.fabricmc:fabric-loader:0.20.1", "url": maven, "sha1": SHA1, "size": 1234 },
+    ]);
+    assert_eq!(trial.libraries_in_the_store(), expected);
+    // The loader itself is not fetched yet.
+    let asked = trial.server.requests_for(LOADER);
+    let methods: Vec<&str> = asked.iter().map(|request| &*request.method).collect();
+    assert_eq!(methods, ["HEAD"]);
+}
+
+#[tokio::test]
+async fn a_version_that_is_whole_needs_nobody() {
+    let mut trial = Trial::with_a_profile();
+    trial.bring().await.unwrap();
+    let before = trial.asked();
+    trial.fabric_is_away();
+
+    assert!(!trial.bring().await.unwrap());
+
+    assert_eq!(trial.asked(), before);
+}
+
+#[tokio::test]
+async fn a_version_that_was_damaged_is_made_anew() {
+    let trial = Trial::with_a_profile();
+    trial.bring().await.unwrap();
+    let whole = fs::read(trial.in_the_store()).unwrap();
+    let text = String::from_utf8(whole.clone()).unwrap();
+    // The last one is as it was published, and nobody could check the loader with it.
+    for damaged in [
+        &text[..text.len() / 2],
+        "",
+        &text.replace(ID, "fabric-loader-0.19.0-26.4.1"),
+        &text.replace(SHA1, "x"),
+        &text.replace(&format!(r#","sha1":"{SHA1}""#), ""),
+    ] {
+        assert_ne!(damaged, text);
+        fs::write(trial.in_the_store(), damaged).unwrap();
+
+        assert!(trial.bring().await.unwrap(), "{damaged}");
+
+        assert_eq!(fs::read(trial.in_the_store()).unwrap(), whole);
+    }
+    // The profile itself is in the cache.
+    assert_eq!(trial.server.requests_for(PROFILE).len(), 1);
+    assert_eq!(trial.log().len(), 5, "{:?}", trial.log());
+}
+
+#[tokio::test]
+async fn without_a_hash_or_a_size_the_version_is_not_made() {
+    let hash = &format!("{LOADER}.sha1");
+    for (path, answer, code) in [
+        (hash.as_str(), Answer::status(404), ErrorCode::Unavailable),
+        (
+            hash,
+            Answer::status(200).body("<html>"),
+            ErrorCode::WrongContent,
+        ),
+        (LOADER, Answer::status(503), ErrorCode::Network),
+        (
+            LOADER,
+            Answer::status(200).without_length(),
+            ErrorCode::WrongContent,
+        ),
+    ] {
+        let trial = Trial::with_a_profile();
+        trial.server.serve(path, [answer]);
+
+        let error = trial.bring().await.unwrap_err();
+
+        assert_eq!(error.code, code, "{error}");
+        assert!(!trial.in_the_store().exists(), "{error}");
+    }
+}
+
+#[tokio::test]
+async fn names_that_lead_elsewhere_are_refused_before_anybody_is_asked() {
+    let trial = Trial::with_a_profile();
+    for (game, loader) in [("26.4.1", "../0.20.1"), ("../26.4.1", "0.20.1"), ("", "")] {
+        let error = bring(game, loader, &trial.from()).await.unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+    }
+    assert_eq!(trial.asked(), 0);
 }

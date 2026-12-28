@@ -188,6 +188,14 @@ impl Description {
         self.inherits_from.as_deref()
     }
 
+    /// The libraries of this layer that nothing says how to check, as a mod loader's: where each one is
+    /// in the list of the file, and where it comes from.
+    pub(crate) fn unchecked_libraries(&self) -> Vec<(usize, String)> {
+        let own = self.libraries.first().into_iter().flatten().enumerate();
+        own.filter_map(|(at, library)| Some((at, library.unchecked()?)))
+            .collect()
+    }
+
     fn read(file: Value, reading: &Reading) -> std::result::Result<Self, Fault> {
         let mut file = Fields::of(file, "", reading)?;
         let id = name(&mut file, "id")?.ok_or_else(|| "id is missing".to_owned())?;

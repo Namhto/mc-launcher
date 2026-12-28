@@ -69,6 +69,8 @@ export const commands = {
 	playerId: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("player_id", undefined, options),
 	/** Every version of the game, for the player to choose from. It asks Mojang and waits for the answer. */
 	gameVersions: (options?: InvokeOptions) => typedError<GameVersions, CoreError>(__TAURI_INVOKE("game_versions", undefined, options)),
+	/** What Fabric has for a version of the game. It can ask Fabric and wait for the answer. */
+	fabricVersions: (game: string, options?: InvokeOptions) => typedError<FabricVersions, CoreError>(__TAURI_INVOKE("fabric_versions", { game }, options)),
 	/**
 	 * The instances that have a folder now. It reads the folders, so it does not run in the thread of the
 	 * window.
@@ -283,6 +285,16 @@ export type Event =
 /**  The player wants to close the launcher while tasks run, so the UI asks what they want. */
 { type: "closeAsked" };
 
+/**  What Fabric has for one version of the game. */
+export type FabricVersions = {
+	support: Support,
+	/**
+	 *  Why Fabric could not be asked now. The answer is then the one from before, and a version of the
+	 *  game that is newer than that counts as not supported.
+	 */
+	problem?: CoreError | null,
+};
+
 /**  It is there once somebody has signed in, so that the launcher makes an instance once and not again. */
 export type FirstSignIn = {
 	/**  The ID of the instance that was made then. Whoever had one already got none. */
@@ -486,6 +498,23 @@ export type Loader = {
 
 export type LoaderKind = "fabric";
 
+export type LoaderVersion = {
+	/**  Such as "0.20.1". It is safe as a part of the name of a folder. */
+	version: string,
+	/**  Whether Fabric recommends it. */
+	stable: boolean,
+};
+
+export type LoaderVersions = {
+	/**  The one for a player who does not choose: the newest that Fabric recommends. */
+	usual: string,
+	/**
+	 *  The newest first. The first ones of all, before 0.4, are left out: their files are on servers that
+	 *  the launcher does not fetch from.
+	 */
+	all: LoaderVersion[],
+};
+
 export type LogLevel = "info" | "warning" | "error";
 
 export type LogLine = {
@@ -524,6 +553,8 @@ export type MemoryOf =
 export type NewInstance = {
 	name: string,
 	game: Game,
+	/**  Without one it is Vanilla. */
+	loader?: Loader | null,
 	/**  The name of its folder, when the player wants a certain one. */
 	folder?: string | null,
 	/**  The memory for the game, in megabytes, when the player wants a certain one. */
@@ -633,6 +664,10 @@ export type Sourced<T> = {
 
 /**  The steps of a sign-in as the screen lists them. */
 export type Step = "microsoft" | "xbox" | "licence" | "profile";
+
+export type Support = { type: "supported"; data: LoaderVersions } | 
+/**  Fabric does not run with this version of the game, as with every one before 1.14. */
+{ type: "notSupported" };
 
 /**  One piece of long work, as the UI shows it. */
 export type Task = {

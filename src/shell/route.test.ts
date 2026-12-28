@@ -1,10 +1,11 @@
 import { expect, test } from "vitest";
-import { addressOf, addressOfInstance, INSTANCE, instanceAt, NEW_INSTANCE, partAt, screenAt, SCREENS, sidebarOf, SIGN_IN } from "./route";
+import { addressOf, addressOfInstance, INSTANCE, instanceAt, MODDED, NEW_INSTANCE, partAt, screenAt, SCREENS, sidebarOf, SIGN_IN } from "./route";
 
 test("an address leads to its screen, and any other to the instances", () => {
   for (const screen of [...SCREENS, SIGN_IN, NEW_INSTANCE, INSTANCE] as const) expect(screenAt(addressOf(screen))).toBe(screen);
 
   expect(sidebarOf(NEW_INSTANCE)).toBe("instances");
+  expect(screenAt(MODDED)).toBe(NEW_INSTANCE);
   expect(sidebarOf(INSTANCE)).toBe("instances");
   expect(sidebarOf("settings")).toBe("settings");
   expect(screenAt("#/presets/42")).toBe("presets");

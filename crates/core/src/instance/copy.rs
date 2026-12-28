@@ -216,6 +216,7 @@ mod tests {
                 version: "26.4.1".to_owned(),
                 kind: Kind::Release,
             },
+            loader: None,
             folder: None,
             memory_mb: None,
         };

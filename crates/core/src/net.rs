@@ -241,6 +241,12 @@ impl Net {
         question::described(&self.inner, url, sha1, patience).await
     }
 
+    /// Asks for the size of a file that everybody may have, in bytes, without fetching it. A try that
+    /// fails is repeated until `patience` is over.
+    pub async fn size_of(&self, url: &str, patience: Duration) -> Result<u64> {
+        question::size(&self.inner, url, patience).await
+    }
+
     /// Fetches many files side by side, as many at a time as each server is allowed. The first
     /// error ends all of them and is the answer. The call returns when every download has come to
     /// rest, so after `cancel` no unfinished file is left.

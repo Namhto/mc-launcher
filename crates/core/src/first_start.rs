@@ -93,6 +93,7 @@ impl FirstStart {
                 version: latest,
                 kind: Kind::Release,
             },
+            loader: None,
             folder: None,
             memory_mb: None,
         };

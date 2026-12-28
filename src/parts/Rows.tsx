@@ -1,4 +1,5 @@
-import { type ReactNode, useId } from "react";
+import { type MouseEventHandler, type ReactNode, useId } from "react";
+import { Icon } from "./Icon";
 import "./rows.css";
 
 interface Props {
@@ -42,6 +43,25 @@ export function Group({ title, hint, children }: OfAGroup) {
     </section>
   );
 }
+
+interface OfALink {
+  href: string;
+  onClick: MouseEventHandler<HTMLAnchorElement>;
+  name: string;
+  line: string;
+}
+
+/** A row that leads elsewhere, all of it. */
+export const LinkRow = ({ name, line, ...link }: OfALink) => (
+  <a className="row row-link" {...link}>
+    <span className="row-words">
+      <span className="row-name">{name}</span> <span className="row-line">{line}</span>
+    </span>
+    <Icon size={14} strokeWidth={2.5}>
+      <path d="m9 6 6 6-6 6" />
+    </Icon>
+  </a>
+);
 
 /** What a row is about, and beside it what the player can do. */
 export function Row({ picture, name, line, children, isTall = false, isSteady = false, problem, said }: Props) {

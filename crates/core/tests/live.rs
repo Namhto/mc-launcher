@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use common::{Asked, Mojang, asked, computers};
 use mc_launcher_core::error::ErrorCode;
 use mc_launcher_core::instance::{Game, NewInstance};
-use mc_launcher_core::loader::fabric::{FabricVersions, Support};
+use mc_launcher_core::loader::fabric::{FabricVersions, LoaderVersion, LoaderVersions, Support};
 use mc_launcher_core::meta::{Computer, Kind, Remote, Resolved};
 use mc_launcher_core::net::{Expected, Fetched};
 use mc_launcher_core::task::{Task, TaskState};
@@ -243,6 +243,7 @@ fn install_for_an_instance(mojang: &Mojang, id: &str) -> (PathBuf, Task) {
             version: id.to_owned(),
             kind: Kind::Release,
         },
+        loader: None,
         folder: None,
         memory_mb: None,
     };
@@ -417,9 +418,12 @@ fn g2_7_fabric_says_what_it_supports() {
         other => panic!("{other:?}"),
     };
 
-    let loaders = loaders_of(answer!(core.fabric_versions(GAME)));
-    let stable = loaders.iter().find(|loader| loader.stable);
-    let stable = &stable.expect("Fabric recommends a loader").version;
+    let LoaderVersions {
+        usual: stable,
+        all: loaders,
+    } = &loaders_of(answer!(core.fabric_versions(GAME)));
+    let is_stable = |loader: &LoaderVersion| loader.stable && loader.version == *stable;
+    assert!(loaders.iter().any(is_stable), "Fabric recommends a loader");
 
     let address = format!("https://meta.fabricmc.net/v2/versions/loader/{GAME}");
     let net = core.net().expect("the network");

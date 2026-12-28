@@ -7,10 +7,11 @@ import { Button, ButtonLink } from "../parts/Button";
 import { Filter } from "../parts/Filter";
 import { Icon } from "../parts/Icon";
 import { Problem } from "../parts/Problem";
+import { Group, LinkRow } from "../parts/Rows";
 import { Search } from "../parts/Search";
 import { useSettings } from "../settings/useSettings";
 import { openHere } from "../shell/openHere";
-import { addressOf, addressOfInstance, NEW_INSTANCE } from "../shell/route";
+import { addressOf, addressOfInstance, MODDED, NEW_INSTANCE } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { isGoing } from "../tasks/going";
@@ -143,14 +144,20 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
         </div>
       )}
       {first ? (
-        <FirstCard
-          instance={first}
-          task={taskOf(first.id)}
-          game={games.find((game) => game.instance === first.id)}
-          onStop={stop.ask}
-          heading={heading}
-          isAllowed
-        />
+        <>
+          <FirstCard
+            instance={first}
+            task={taskOf(first.id)}
+            game={games.find((game) => game.instance === first.id)}
+            onStop={stop.ask}
+            heading={heading}
+            isAllowed
+          />
+          {/* A modpack and a server come beside it with their stories (E13-2, E16-3). */}
+          <Group title={say("instances.first.more")}>
+            <LinkRow name={say("instances.first.mods")} line={say("instances.first.mods.line")} href={MODDED} onClick={openHere} />
+          </Group>
+        </>
       ) : !isKnown ? null : found.length + foundUnusable.length > 0 ? (
         <ul className={isList ? "instance-list" : "instances"}>
           {found.map(({ instance, worlds }) => (

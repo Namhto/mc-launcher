@@ -19,7 +19,7 @@ Taken on 24 Dec 2026 from the original plan page, which no longer exists. Each f
 
 ## Install and launch
 
-1. **Resolve.** Read the version description, layer the Fabric profile over it when there is one, and evaluate its rules for this OS and architecture.
+1. **Resolve.** For an instance with Fabric, make its version in the shared store when it is missing or damaged. Read the version description, layer the one of Fabric over it when there is one, and evaluate its rules for this OS and architecture.
 2. **Plan.** List the client jar, libraries, assets, log configuration and Java runtime. Skip every file already present with the right hash.
 3. **Download and verify.** Fetch in parallel. A file enters the shared store only after its hash matches.
 4. **Check.** Instance not already running, session fresh, game files whole (steps 1 to 3 again, which fetch what is missing), Java starts. From M2 on also: mods folder matches the lockfile, dependencies present. The Logs screen shows each check as a step.

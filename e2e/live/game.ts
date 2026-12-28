@@ -16,16 +16,18 @@ const SILENCE = "soundCategory_master:0.0\nsoundCategory_music:0.0\nsound:0.0\nm
 /**
  * Starts the app in a data folder that stays between the runs, so that the game is fetched once. Its
  * instances are gone each time. It has a space and an accent in its path, as the folder of a user can have. It
- * starts the demo of the game, which needs no account.
+ * starts the demo of the game, which needs no account. An instance is a version of the game, or one with a version of
+ * Fabric's loader.
  */
-export async function startDemo(instances: Record<string, string>, more: Record<string, string> = {}): Promise<App> {
+export async function startDemo(instances: Record<string, string | { version: string; loader: string }>, more: Record<string, string> = {}): Promise<App> {
   const dataFolder = path.resolve(import.meta.dirname, "../../target/live/mc-launcher-e2e-live/données du jeu");
   await rm(path.join(dataFolder, "instances"), { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
-  for (const [name, version] of Object.entries(instances)) {
+  for (const [name, played] of Object.entries(instances)) {
+    const { version, loader } = typeof played === "string" ? { version: played } : played;
     const game = path.join(dataFolder, "instances", name.toLowerCase(), ".minecraft");
     await mkdir(game, { recursive: true });
     await writeFile(path.join(game, "options.txt"), SILENCE);
-    const content = { schema: 1, name, game: { version, type: "release" } };
+    const content = { schema: 1, name, game: { version, type: "release" }, loader: loader && { kind: "fabric", version: loader } };
     await writeFile(path.join(game, "..", "instance.json"), JSON.stringify(content));
   }
   return startAgain(dataFolder, more);
@@ -38,6 +40,13 @@ export const startAgain = (dataFolder: string, more: Record<string, string> = {}
 export async function latestRelease(): Promise<string> {
   const answer = await fetch("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json");
   return ((await answer.json()) as { latest: { release: string } }).latest.release;
+}
+
+/** The newest version of its loader that Fabric recommends. */
+export async function fabricsLoader(): Promise<string> {
+  const answer = await fetch("https://meta.fabricmc.net/v2/versions/loader");
+  const loaders = (await answer.json()) as { version: string; stable: boolean }[];
+  return loaders.find(({ stable }) => stable)!.version;
 }
 
 /** The part of the screen that has the log. */

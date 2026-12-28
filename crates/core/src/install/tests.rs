@@ -19,6 +19,7 @@ use crate::error::Error;
 use crate::event::{Event, LogLine};
 use crate::instance::{Game, NewInstance};
 use crate::launch::{Launch, WindowForAGame};
+use crate::loader::{Loader, LoaderKind};
 use crate::meta::{Kind, description};
 use crate::store::DataFolder;
 use crate::task::{Task, TaskState};
@@ -41,6 +42,13 @@ pub(crate) const LANGUAGE: &[u8] = b"a language";
 pub(crate) const ASM_PATH: &str = "org/ow2/asm/asm/9.6/asm-9.6.jar";
 const BRIGADIER_PATH: &str = "com/mojang/brigadier/1.1.8/brigadier-1.1.8.jar";
 const LWJGL_PATH: &str = "org/lwjgl/lwjgl/3.2.2/lwjgl-3.2.2-natives.jar";
+
+/// What Fabric adds to the game.
+pub(crate) const LOADER: &str = "0.20.1";
+pub(crate) const LOADER_PATH: &str = "net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.jar";
+pub(crate) const THE_LOADER: &[u8] = b"the loader";
+const FABRICS_LIBRARY_PATH: &str = "net/fabricmc/tiny-remapper/1/tiny-remapper-1.jar";
+const FABRICS_LIBRARY: &[u8] = b"a library of the loader";
 
 /// The Java that a version names when its description names none.
 pub(crate) const OLD_JAVA: &str = "jre-legacy";
@@ -124,6 +132,7 @@ impl Bench {
         outside.meta.versions = server.url("/versions");
         outside.meta.assets = server.url("/assets");
         outside.meta.java = server.url("/v/java");
+        outside.meta.fabric = server.url("/v/fabric");
         outside.meta.hosts.push("127.0.0.1".to_owned());
         outside.recycle = Box::new(|folder| fs::remove_dir_all(folder));
         let (told, tasks) = mpsc::channel();
@@ -303,6 +312,36 @@ impl Bench {
     pub fn first(&self) -> PathBuf {
         let folder = self.folder.path().join("data/instances/first");
         folder.components().collect()
+    }
+
+    /// Fabric has a loader for a version of the game, with a library of its own, and says how to check that
+    /// library alone.
+    pub fn fabric_supports(&self, game: &str) {
+        let maven = self.server.url("/maven/");
+        let mut library = self.file("", FABRICS_LIBRARY);
+        library["name"] = json!("net.fabricmc:tiny-remapper:1");
+        library["url"] = json!(maven);
+        let profile = json!({
+            "id": format!("fabric-loader-{LOADER}-{game}"),
+            "inheritsFrom": game,
+            "type": "release",
+            "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient",
+            "libraries": [library,
+                { "name": format!("net.fabricmc:fabric-loader:{LOADER}"), "url": maven }],
+        });
+        let answer = Answer::status(200).body(profile.to_string());
+        let path = format!("/v/fabric/loader/{game}/{LOADER}/profile/json");
+        self.server.serve(&path, [answer]);
+        for (path, content) in [
+            (FABRICS_LIBRARY_PATH, FABRICS_LIBRARY),
+            (LOADER_PATH, THE_LOADER),
+        ] {
+            let path = format!("/maven/{path}");
+            self.server.serve(&path, [Answer::file(content)]);
+        }
+        let hash = Answer::status(200).body(sha1_of(THE_LOADER));
+        let path = format!("/maven/{LOADER_PATH}.sha1");
+        self.server.serve(&path, [hash]);
     }
 
     /// Mojang has one version with all its files.
@@ -487,6 +526,7 @@ fn a_new_instance_gets_its_game_and_nothing_else_is_written() {
         let wanted = NewInstance {
             name: name.to_owned(),
             game,
+            loader: None,
             folder: None,
             memory_mb: None,
         };
@@ -544,6 +584,7 @@ fn an_instance_is_installed_while_every_file_is_there() {
     let wanted = NewInstance {
         name: "First".to_owned(),
         game,
+        loader: None,
         folder: None,
         memory_mb: None,
     };
@@ -602,6 +643,7 @@ fn the_files_of_an_instance_are_checked_as_its_task() {
     let wanted = NewInstance {
         name: "First".to_owned(),
         game,
+        loader: None,
         folder: None,
         memory_mb: None,
     };
@@ -622,6 +664,110 @@ fn the_files_of_an_instance_are_checked_as_its_task() {
     );
     let gone = bench.core.verify_instance("second").unwrap_err();
     assert_eq!(gone.code, ErrorCode::InvalidInput);
+}
+
+/// An instance `first` of 1.18.2 with Fabric, whose game is here.
+fn with_fabric() -> Bench {
+    let bench = Bench::with_a_version();
+    bench.fabric_supports("1.18.2");
+    let wanted = NewInstance {
+        name: "First".to_owned(),
+        game: Game {
+            version: "1.18.2".to_owned(),
+            kind: Kind::Release,
+        },
+        loader: Some(Loader {
+            kind: LoaderKind::Fabric,
+            version: LOADER.to_owned(),
+        }),
+        folder: None,
+        memory_mb: None,
+    };
+    let made = bench.core.create_instance(wanted).unwrap();
+    assert!(!made.installed);
+    let download = bench.core.tasks().list()[0].id;
+    assert_eq!(bench.ended(download).state, TaskState::Finished);
+    bench
+}
+
+fn check_the_files(bench: &Bench) -> Task {
+    let begun = bench.core.verify_instance("first").unwrap();
+    bench.ended(begun.task().unwrap())
+}
+
+#[test]
+fn an_instance_with_fabric_gets_the_loader_and_its_libraries_as_well() {
+    let bench = with_fabric();
+
+    let mut expected = whole_store("versions/1.18.2/1.18.2.jar");
+    let mut add = |path: &str, content: &[u8]| {
+        expected.insert(format!("libraries/{path}"), content.to_vec());
+    };
+    add(LOADER_PATH, THE_LOADER);
+    add(FABRICS_LIBRARY_PATH, FABRICS_LIBRARY);
+    assert_eq!(bench.store(), expected);
+    assert!(is_installed(&bench));
+    // It is a version of its own, which builds on Mojang's.
+    let id = "fabric-loader-0.20.1-1.18.2";
+    let file = bench.in_the_store(&format!("versions/{id}/{id}.json"));
+    let version: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    assert_eq!(
+        (&version["id"], &version["inheritsFrom"]),
+        (&json!(id), &json!("1.18.2"))
+    );
+    let mojangs = bench.in_the_store("versions/1.18.2/1.18.2.json");
+    let mojangs = fs::read_to_string(mojangs).unwrap();
+    assert_eq!(mojangs, bench.game("1.18.2").to_string());
+}
+
+#[test]
+fn what_is_damaged_of_fabric_is_repaired() {
+    let bench = with_fabric();
+    assert_eq!(
+        check_the_files(&bench).stage,
+        "Every file is as it should be"
+    );
+    let id = "fabric-loader-0.20.1-1.18.2";
+    let version = bench.in_the_store(&format!("versions/{id}/{id}.json"));
+    let loader = bench.in_the_store("libraries").join(LOADER_PATH);
+    let whole = fs::read(&version).unwrap();
+    fs::write(&version, &whole[..whole.len() / 2]).unwrap();
+    // As long as the right one, so that only the hash tells.
+    fs::write(&loader, b"THE LOADER").unwrap();
+
+    let done = check_the_files(&bench);
+
+    let report = "Downloaded again: game files (1), libraries (1)";
+    assert_eq!(
+        (done.state, &*done.stage.to_string()),
+        (TaskState::Finished, report)
+    );
+    assert_eq!(fs::read(version).unwrap(), whole);
+    assert_eq!(fs::read(loader).unwrap(), THE_LOADER);
+}
+
+#[test]
+fn a_wrong_hash_from_fabrics_server_does_not_stay() {
+    let bench = with_fabric();
+    let id = "fabric-loader-0.20.1-1.18.2";
+    let version = bench.in_the_store(&format!("versions/{id}/{id}.json"));
+    let whole = fs::read(&version).unwrap();
+    fs::remove_file(&version).unwrap();
+    let hash = |content: &[u8]| Answer::status(200).body(sha1_of(content));
+    let path = format!("/maven/{LOADER_PATH}.sha1");
+    bench
+        .server
+        .serve(&path, [hash(b"another file"), hash(THE_LOADER)]);
+
+    let failed = check_the_files(&bench);
+    let TaskState::Failed(error) = failed.state else {
+        panic!("{failed:?}")
+    };
+    assert_eq!(error.code, ErrorCode::WrongContent);
+    assert!(!version.exists());
+
+    assert_eq!(check_the_files(&bench).state, TaskState::Finished);
+    assert_eq!(fs::read(version).unwrap(), whole);
 }
 
 #[test]
