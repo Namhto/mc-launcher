@@ -77,21 +77,27 @@ Minecraft reads data packs from `saves/<world>/datapacks` and has no folder shar
 
 ## Importing a world
 
-User decision, 28 Dec 2026. Built in E12-9, unless a row says otherwise.
+User decision, 28 Dec 2026. Built in E12-9, unless a row names another story.
 
 | Situation | What is filled in | What else the player can choose |
 |---|---|---|
 | There is a vanilla instance with the version of the world | That one. The one played last, when there are several. | A new one, or under More options another instance. |
 | There is none, or only one with mods | A new instance with that version. | The one with mods, whose mods then act on the world. |
-| The import began on the Worlds tab of an instance | That instance, when it has the same version and no mods. When it is newer, a new instance. | The newer instance: its choice says that Minecraft converts the world for good. |
+| The import began on the Worlds tab of an instance | That instance, when it has the same version and no mods. Otherwise the rows above. | The newer instance: its choice says that Minecraft converts the world for good. |
 | The world has blocks or items of Fabric mods (E12-10) | A new instance with Fabric, and these mods from Modrinth. | Without the mods, or an instance with that version. |
 | The world needs Forge or NeoForge (E12-10) | A new instance without mods, and a warning that what the mods added is lost. | An instance with that version. With M7 this is the same as for Fabric. |
 | The player imported an older version of the world before (E12-11) | Beside the old one, with (1) after its name. In its place, when the old one was never played: the old one is then a backup. | The other of the two. |
+| The new version of that world needs a newer game (E12-11) | Another instance, by the rows above. The old world stays where it is. | |
+| It is the same file again (E12-11) | As for an older version, and the launcher says that it is the same file. | |
 | The world is from before 1.9 and does not name its version | 1.8.9, then the rows above. | Another version, under More options. |
-| The name of the new instance is taken | The name with (1), and a problem below it that says so. | Replace it instead. The old instance goes to the recycle bin when the new one is complete. |
-| The instance has a world of that name | Both stay, and the new one gets (1). | |
+| The name of the new instance is taken | The name with (1), and a problem below it that says so. | Replace it instead. That asks first, with the name to type when the old instance has a world in it. The old instance goes to the recycle bin when the new one is complete. When the recycle bin cannot take it, both stay and the new one keeps (1). |
+| The instance has a world of that name (E12-4) | Both stay, and the new one gets (1). | |
 
-A newer game version is under More options, with the sentence that Minecraft converts the world for good, and the table then counts for that version. An older version is never offered. When a world was opened with Fabric and has nothing of a mod in it, nothing is said about mods.
+A newer game version is under More options, with the sentence that Minecraft converts the world for good, and the table then counts for that version. An older version is never offered.
+
+Two worlds are versions of one another when they share the seed and at least one map file, or the seed and the name. The same seed alone is not enough.
+
+When a world was opened with Fabric and has nothing of a mod in it, nothing is said about mods.
 
 A world is refused, with what to do, when it is packed as `.rar`, damaged, too large for the disk, or for Bedrock Edition, when the file has no world in it, and when a path in the file leads out of its folder. Bedrock worlds come later, after a trial with the converter Chunker (E22-5). Until then the refusal points to it.
 

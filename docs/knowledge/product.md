@@ -66,7 +66,7 @@ Four rules shape every feature below.
 |---|---|---|
 | Worlds belong to an instance | Saves live inside the instance. No screen lists or opens a world from another instance. The launcher reads each world's saved-in version from `level.dat`. | E12 |
 | Upgrading a world | The brief's "upgraded to another world" means taking a world to a newer game version. It always happens on a copy: the launcher backs the world up, copies it into an instance on the newer version, and lets Minecraft convert the copy on first load. The original stays untouched, a world is never converted in place, and a move to an older version is refused. | E12 |
-| Importing a world | A downloaded world, a zip file or a folder, is given to the launcher with a button or by a drop on any screen. It finds the version of the world and fills in where the world goes: a vanilla instance with that version, or a new one. Several worlds at once, the mods that a world needs and a newer version of a world imported before are part of it (user decision, 28 Dec 2026). "Importing a world" in `rules.md` has every case. | E12 |
+| Importing a world | A downloaded world, a zip file or a folder, is given to the launcher with a button or by a drop on any screen but those that take files of their own, such as a skin. It finds the version of the world and fills in where the world goes: a vanilla instance with that version, or a new one. Several worlds at once, the mods that a world needs and a newer version of a world imported before are part of it (user decision, 28 Dec 2026). "Importing a world" in `rules.md` has every case. | E12 |
 
 ### Across instances and over time
 
@@ -126,6 +126,7 @@ Other stories also wait on the user or on something from outside. Raise each one
 | E26-5, E15-2 to E15-7, E15-9, E15-10 | Profile, skin, cape and a second account: a real account again. |
 | E19-7 | Five people who have never used the launcher, found by the user. |
 | E22-3 | A sample instance of Prism Launcher, MultiMC and the Modrinth App, recorded as test fixtures before the work starts. |
+| E22-5 | Two or three real Bedrock worlds for the trial, and the user's decision after it. |
 | E25-1 | A code signing certificate, which costs money. |
 | E25-3 | A Mac and a Linux machine. Its last criterion still names CI; the user left that for M6. |
 | E25-4 | The final name. "MC Launcher" is a working name. |
