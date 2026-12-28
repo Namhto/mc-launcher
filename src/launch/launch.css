@@ -112,8 +112,21 @@
   overflow-wrap: anywhere;
 }
 
-/* Beside the log the command does not count for the height. It has what the log leaves, and scrolls. */
+/* Beside the log nothing here counts for the height. The command has what the steps leave of it, and scrolls. */
 @media (min-width: 1181px) {
+  /* Steps with a long reason scroll as well. Their bar is in the gap before the log. */
+  .logs-about {
+    contain: size;
+    flex-basis: calc(250px + var(--bar-part));
+    margin-right: calc(0px - var(--bar-part));
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+
+  .logs-about > .logs-card {
+    flex-shrink: 0;
+  }
+
   .logs-card ~ .logs-card {
     flex: 1 0 auto;
   }

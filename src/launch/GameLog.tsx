@@ -1,4 +1,4 @@
-import { memo, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { commands, type GameLogLine, type LogLevel } from "../core/bindings";
 import { Button } from "../parts/Button";
 import { Filter } from "../parts/Filter";
@@ -69,10 +69,20 @@ export function GameLog({ id }: { id: string }) {
   const pane = useRef<HTMLDivElement>(null);
   /** Whether the player is at the end, where the new lines come. */
   const isAtEnd = useRef(true);
-  useLayoutEffect(() => {
+  const height = useRef(0);
+  const goToEnd = () => {
     if (isAtEnd.current) pane.current!.scrollTop = pane.current!.scrollHeight;
-    // The line below the log takes some of its room.
-  }, [found, said]);
+  };
+  useLayoutEffect(goToEnd, [found]);
+  // A lower window takes some of its room, and so does the line below the log.
+  useEffect(() => {
+    const watch = new ResizeObserver(() => {
+      height.current = pane.current!.clientHeight;
+      goToEnd();
+    });
+    watch.observe(pane.current!);
+    return () => watch.disconnect();
+  }, []);
 
   const names = {
     info: say("log.info"),
@@ -114,7 +124,8 @@ export function GameLog({ id }: { id: string }) {
           role="group"
           aria-label={say("log.lines")}
           onScroll={({ currentTarget: { scrollTop, scrollHeight, clientHeight } }) => {
-            isAtEnd.current = scrollHeight - scrollTop - clientHeight < 24;
+            // While its height changes, it is not the player who scrolls.
+            if (clientHeight === height.current) isAtEnd.current = scrollHeight - scrollTop - clientHeight < 24;
           }}
         >
           {inBlocks(found).map((block, place, all) => (
