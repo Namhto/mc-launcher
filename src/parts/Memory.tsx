@@ -73,12 +73,8 @@ function useSlider(memory: Memory | undefined, value: number, onChange: (value: 
   return { shown, slider, focus: () => input.current?.focus() };
 }
 
-/** What the computer has, and what is left of it. */
-function whatIsLeft(memory: Memory, value: number) {
-  // The number and its unit stay on one line.
-  const size = (mb: number) => inWords(mb).replace(" ", "\u00a0");
-  return say("memory.left", { total: size(memory.totalMb), left: size(Math.max(memory.totalMb - value, 0)) });
-}
+/** What the computer has. The number and its unit stay on one line. */
+const ofTheComputer = (memory: Memory) => say("memory.computer", { total: inWords(memory.totalMb).replace(" ", "\u00a0") });
 
 /** What is wrong with the value. It stays without a reason to warn, so that a screen reader hears what appears in it. */
 function Warning({ memory, value }: { memory: Memory; value: number }) {
@@ -90,16 +86,6 @@ function Warning({ memory, value }: { memory: Memory; value: number }) {
     <span className="memory-news" role="status">
       {warning && <span className="memory-warning">{warning}</span>}
     </span>
-  );
-}
-
-/** Both of them, as lines of a text. */
-function InPlainWords({ memory, value, after }: { memory: Memory; value: number; after: string }) {
-  return (
-    <>
-      <p className="memory-left">{`${whatIsLeft(memory, value)} ${after}`}</p>
-      <Warning memory={memory} value={value} />
-    </>
   );
 }
 
@@ -156,7 +142,8 @@ export function InstanceMemory({ id, java, onChange }: OfAnInstance) {
               {inWords(shown)}
             </span>
           </div>
-          <InPlainWords memory={memory} value={shown} after={say("memory.range")} />
+          <p>{`${ofTheComputer(memory)} ${say("memory.range")}`}</p>
+          <Warning memory={memory} value={shown} />
         </>
       )}
     </section>
@@ -183,7 +170,7 @@ export function MemoryRow({ of, value, onChange }: OfARow) {
       line={
         <>
           {of === "newInstance" && shown === usual && `${say("memory.untouched")} `}
-          {whatIsLeft(memory, shown)} <Warning memory={memory} value={shown} />
+          {ofTheComputer(memory)} <Warning memory={memory} value={shown} />
         </>
       }
     >

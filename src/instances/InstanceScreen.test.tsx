@@ -521,7 +521,7 @@ test("the memory comes from the settings until the slider sets it, and can go ba
   expect(part.getByRole("status").textContent).toBe("");
 
   move(6144);
-  part.getByText("This computer has 16 GB, so 10 GB are left for Windows and other programs. With mods, 4 to 8 GB is usual.");
+  part.getByText("This computer has 16 GB. With mods, 4 to 8 GB is usual.");
   part.getByText("Set for this instance");
   await waitFor(() => expect(saved[0]!.java).toEqual({ memoryMb: 6144 }));
 
