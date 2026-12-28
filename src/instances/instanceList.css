@@ -120,6 +120,7 @@
 /* Why Play did nothing, below all of it. */
 .instance-row > .problem {
   flex: 1 0 100%;
+  margin-top: var(--space-3);
 }
 
 /* How it stands is said at the right, and in a narrow row at the end of the line below the name. */

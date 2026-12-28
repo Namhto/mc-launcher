@@ -225,6 +225,16 @@ mod tests {
     }
 
     #[test]
+    fn the_layout_of_the_instances_is_kept() {
+        let (_folder, file) = file(None);
+
+        file.change(SettingChange::Layout(Layout::List)).unwrap();
+
+        let after = SettingsFile::at(file.path.clone()).current();
+        assert_eq!(after.settings.layout, Layout::List);
+    }
+
+    #[test]
     fn two_changes_at_the_same_time_are_both_kept() {
         let (_folder, file) = file(None);
         for memory in 1001..=1020 {

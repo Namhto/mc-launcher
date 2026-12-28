@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 pub use colour::Colour;
+use colour::KeptColour;
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::install;
@@ -81,12 +82,8 @@ struct Kept {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     java: Option<KeptJava>,
     /// An instance from before has none.
-    #[serde(
-        default,
-        deserialize_with = "colour::or_none",
-        skip_serializing_if = "Option::is_none"
-    )]
-    colour: Option<Colour>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    colour: Option<KeptColour>,
     /// What this launcher does not know, such as the settings of a later one. A change leaves it alone.
     #[serde(flatten)]
     rest: serde_json::Map<String, serde_json::Value>,
@@ -246,7 +243,10 @@ fn seen(root: &Path, id: String, kept: Kept) -> Instance {
     let is_named = !kept.name.trim().is_empty();
     let name = kept.name.trim().chars().take(LONGEST_NAME).collect();
     Instance {
-        colour: kept.colour.unwrap_or_else(|| Colour::of_folder(&id)),
+        colour: kept
+            .colour
+            .and_then(|colour| colour.known())
+            .unwrap_or_else(|| Colour::of_folder(&id)),
         name: if is_named { name } else { id.clone() },
         id,
         worlds: worlds_in(&folder),
@@ -405,7 +405,7 @@ pub(crate) fn create(root: &Path, wanted: NewInstance) -> Result<Instance> {
         last_played: None,
         window: None,
         java: with_memory(None, wanted.memory_mb),
-        colour: Some(next_colour(root)),
+        colour: Some(KeptColour::Known(next_colour(root))),
         rest: serde_json::Map::new(),
     };
     // The file comes last: with it the folder is an instance, and all of it is there.
@@ -679,6 +679,11 @@ mod tests {
             (colour("survival"), colour("pvp")),
             (Colour::Green, Colour::Yellow)
         );
+        // The later launcher finds its colour again.
+        let named = InstanceChange::Name("B".into());
+        change(folder.parent().unwrap(), "pvp", named).unwrap();
+        let file = fs::read_to_string(folder.join("pvp").join(FILE)).unwrap();
+        assert!(file.contains(r#""colour": "pink""#), "{file}");
 
         let made = ["One", "Two", "Three"].map(|name| create(&folder, name, game("1.1")).unwrap());
         assert_eq!(

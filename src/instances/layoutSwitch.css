@@ -39,7 +39,7 @@
   background: var(--hover);
 }
 
-.layout-switch > [aria-pressed="true"] {
+.layout-switch > button[aria-pressed="true"] {
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--text);

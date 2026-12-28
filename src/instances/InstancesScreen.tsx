@@ -162,24 +162,24 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
           ))}
         </ul>
       ) : (
-          <div className="not-here-yet">
-            <Icon size={26}>{drawing}</Icon>
-            <p>{say(isEmpty ? "instances.none" : "instances.no-match")}</p>
-            {isEmpty ? (
-              newInstance
-            ) : (
-              <Button
-                onClick={() => {
-                  setShown("all");
-                  setTyped("");
-                  // The button goes away.
-                  search.current?.focus();
-                }}
-              >
-                {say("instances.show-all")}
-              </Button>
-            )}
-          </div>
+        <div className="not-here-yet">
+          <Icon size={26}>{drawing}</Icon>
+          <p>{say(isEmpty ? "instances.none" : "instances.no-match")}</p>
+          {isEmpty ? (
+            newInstance
+          ) : (
+            <Button
+              onClick={() => {
+                setShown("all");
+                setTyped("");
+                // The button goes away.
+                search.current?.focus();
+              }}
+            >
+              {say("instances.show-all")}
+            </Button>
+          )}
+        </div>
       )}
     </>
   );
@@ -237,7 +237,7 @@ function Card({ instance, task, game, isAllowed, isMain }: CardProps) {
         <Block colour={instance.colour} />
         <div>
           <h2>
-            <a href={addressOfInstance(id)} onClick={openHere}>
+            <a href={addressOfInstance(id)} title={name} onClick={openHere}>
               <span>{name}</span>
             </a>
           </h2>
@@ -380,7 +380,7 @@ function Unusable({ instance, isRow, onGone }: UnusableProps) {
         </>
       ) : (
         <>
-          <h2>{id}</h2>
+          <h2 title={id}>{id}</h2>
           <p>{problem.message}</p>
           <div className="instance-actions">{button}</div>
         </>

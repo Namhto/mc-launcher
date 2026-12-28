@@ -27,6 +27,15 @@
   overflow-wrap: anywhere;
 }
 
+/* A long name ends in dots after two lines, and the tooltip has all of it. */
+.instance-head h2 span,
+.instance-unusable h2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
 .instance p {
   margin: 0;
   color: var(--muted);

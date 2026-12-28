@@ -57,6 +57,9 @@ beforeEach(() => {
   refusal = undefined;
 });
 
+/** For what holds in both layouts. */
+const inBoth = test.for(["cards", "list"] as const);
+
 /** Draws the screen of a core that finds these instances, one answer after the other. */
 async function open(...answers: (Instances | Promise<Instances> | Error)[]) {
   let asked = 0;
@@ -325,7 +328,8 @@ test("while nobody knows the instances, the screen counts none", async () => {
   isUncounted();
 });
 
-test("Play plays the instance of the card, and says there why it does not", async () => {
+inBoth("Play plays the instance beside it, and says there why it does not: %s", async (way) => {
+  layout = way;
   await open({ all: [pvp, survival], unusable: [] });
 
   await press(play("Survival"));
@@ -421,7 +425,8 @@ test("only the instance played last has a filled Play, and nothing takes its pla
   expect(filled()).toEqual(["Play PvP 1.8.9"]);
 });
 
-test("a card says that its last game ended with an error", async () => {
+inBoth("an instance says that its last game ended with an error: %s", async (way) => {
+  layout = way;
   await open({ all: [pvp, survival], unusable: [] });
   const error = { code: "gameFailed", message: "The game ended with an error.", detail: "", cause: null };
   const steps = [{ part: "game", text: "Running the game", state: { type: "failed", error } }];
@@ -429,20 +434,23 @@ test("a card says that its last game ended with an error", async () => {
   await act(() => emit("core-event", { type: "launch", data: launch }));
 
   const [first, second] = cards();
-  within(first!).getByText("Ready to play");
-  expect(within(second!).getByText("The game ended with an error. The logs say why.").className).toBe("instance-needs-you");
+  /** A row has it twice, and a style shows one of the two. */
+  const looks = (text: string) => new Set(within(second!).getAllByText(text).map((words) => words.className));
+  expect(first!.textContent).toContain("Ready to play");
+  expect(looks("The game ended with an error. The logs say why.")).toEqual(new Set(["instance-needs-you"]));
 
   // The check that the message advises goes on.
   const check = { ...task, instance: { id: "survival", work: "verify" } };
   await act(() => emit("core-event", { type: "task", data: check }));
-  expect(within(second!).getByText("Checking the game files").className).toBe("");
+  expect(looks("Checking the game files")).toEqual(new Set([""]));
 
   // The next try takes the place of the last one.
   await act(() => emit("core-event", { type: "launch", data: { ...launch, steps: [] } }));
   expect(within(second!).queryByText(/^The game ended with an error/)).toBeNull();
 });
 
-test("without a sign-in nobody can play, and the screen says why and where to sign in", async () => {
+inBoth("without a sign-in nobody can play, and the screen says why and where to sign in: %s", async (way) => {
+  layout = way;
   for (const state of [
     signedOut,
     { type: "signedOut", problem: { code: "account", message: "No licence." }, failed: "licence" } as const,
@@ -452,6 +460,8 @@ test("without a sign-in nobody can play, and the screen says why and where to si
     await open({ all: [survival], unusable: [] });
 
     expect(play("Survival").getAttribute("aria-disabled")).toBe("true");
+    const filled = [...document.querySelectorAll(".button-primary:not([aria-disabled=true])")];
+    expect(filled.map((button) => button.textContent)).toEqual(["Sign in"]);
     const why = document.getElementById(play("Survival").getAttribute("aria-describedby")!)!;
     expect(why.textContent).toBe("Sign in with your Microsoft account to play.");
     expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("#/sign-in");

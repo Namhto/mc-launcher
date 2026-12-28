@@ -10,7 +10,9 @@ use serde::Deserialize;
 use specta::Type;
 use tokio_util::sync::CancellationToken;
 
-use super::{FILE, FOLDER, GAME, Kept, WORLDS, checked, folder_of, gone, ids, next_colour};
+use super::{
+    FILE, FOLDER, GAME, Kept, KeptColour, WORLDS, checked, folder_of, gone, ids, next_colour,
+};
 use crate::error::{Error, ErrorCode, Result};
 use crate::install::NATIVES;
 use crate::launch::{JAVA_CRASH, RAW_JAVA_CRASH, RUNNING};
@@ -107,7 +109,7 @@ pub(crate) fn duplicate(
         name,
         last_played: None,
         // So that nobody takes one for the other.
-        colour: Some(next_colour(root)),
+        colour: Some(KeptColour::Known(next_colour(root))),
         ..kept
     };
     store::write(&copy.0.join(FILE), &kept)?;

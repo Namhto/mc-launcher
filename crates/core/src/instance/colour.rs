@@ -1,6 +1,6 @@
 //! The colour of the picture of an instance. It means nothing, and helps to tell instances apart.
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use specta::Type;
 
 /// In the order in which new instances get them.
@@ -38,10 +38,22 @@ impl Colour {
     }
 }
 
-/// One that this launcher does not know is none. A picture is no reason to refuse an instance.
-pub(super) fn or_none<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Colour>, D::Error> {
-    let kept = serde_json::Value::deserialize(from)?;
-    Ok(Colour::deserialize(kept).ok())
+/// What the file of an instance says. A picture is no reason to refuse an instance, so one that this launcher
+/// does not know, such as one of a later launcher, counts as none and stays in the file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub(super) enum KeptColour {
+    Known(Colour),
+    Other(serde_json::Value),
+}
+
+impl KeptColour {
+    pub(super) fn known(&self) -> Option<Colour> {
+        match self {
+            Self::Known(colour) => Some(*colour),
+            Self::Other(_) => None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -51,7 +63,16 @@ mod tests {
     #[test]
     fn an_instance_from_before_keeps_its_colour() {
         // As the last launcher without kept colours showed them.
-        for (id, colour) in [("survival", Green), ("pvp", Yellow), ("été", Yellow)] {
+        for (id, colour) in [
+            ("hardcore", Violet),
+            ("city", Grey),
+            ("old", Copper),
+            ("test", Blue),
+            ("pvp", Yellow),
+            ("été", Yellow),
+            ("survival", Green),
+            ("farm", Red),
+        ] {
             assert_eq!(Colour::of_folder(id), colour, "{id}");
         }
     }
