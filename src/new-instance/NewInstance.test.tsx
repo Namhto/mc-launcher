@@ -487,6 +487,20 @@ test("a version that Fabric does not support can be Vanilla only, until another 
   expect(modded().checked).toBe(true);
 });
 
+test("who presses Modded where there is none has not chosen it for another version", async () => {
+  open();
+  await latest();
+  fireEvent.click(another());
+  pick("1.8.9");
+  await screen.findByText("Fabric does not support 1.8.9.");
+  fireEvent.click(modded());
+  pick("1.21.8");
+
+  await waitFor(() => expect(modded().getAttribute("aria-disabled")).toBe("false"));
+  expect(vanilla().checked).toBe(true);
+  expect(field("Name").value).toBe("Vanilla 1.21.8");
+});
+
 test("without an answer of Fabric the screen says why, and asks again", async () => {
   const away: CoreError = { code: "network", message: "MC Launcher got no answer from Fabric." };
   const old: FabricVersions = { support: { type: "notSupported" }, problem: away };

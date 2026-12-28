@@ -16,7 +16,8 @@ use crate::busy::{Begun, Busy, InstanceWork};
 use crate::error::ErrorCode;
 use crate::event::LogLevel;
 use crate::install::tests::{
-    BROKEN_BUILD, Bench, CLIENT, LOADER, LOST_BUILD, OLD_JAVA, failure, files_below,
+    BROKEN_BUILD, Bench, CLIENT, LOADER, LOADER_PATH, LOST_BUILD, OLD_JAVA, THE_LOADER, failure,
+    files_below, java_files, sha1_of,
 };
 use crate::instance::{InstanceChange, InstanceCopy};
 use crate::java::MemoryOf;
@@ -1319,6 +1320,42 @@ fn play_fetches_fabric_when_it_is_not_there() {
     assert_eq!(task.state, TaskState::Finished, "{launch:?}");
     let command = launch.command.unwrap();
     assert!(command.contains("KnotClient"), "{command}");
+}
+
+#[test]
+fn after_a_wrong_hash_from_fabrics_server_play_works_the_next_time() {
+    let bench = Bench::with_an_instance().signed_in();
+    gets_fabric(&bench);
+    let hash = |content: &[u8]| Answer::status(200).body(sha1_of(content));
+    let path = format!("/maven/{LOADER_PATH}.sha1");
+    let hashes = [hash(b"another file"), hash(THE_LOADER)];
+    bench.server.serve(&path, hashes);
+
+    assert_eq!(failure(&bench.play().0).code, ErrorCode::WrongContent);
+
+    let (task, launch) = bench.play();
+    assert_eq!(task.state, TaskState::Finished, "{launch:?}");
+}
+
+#[test]
+fn a_newer_java_that_is_of_no_use_does_not_keep_the_player_from_a_game_with_fabric() {
+    const NEWER: &str = "8u60-newer";
+    for answer in [Answer::status(503), Answer::file("something else")] {
+        let bench = Bench::with_an_instance().signed_in();
+        gets_fabric(&bench);
+        assert_eq!(bench.play().0.state, TaskState::Finished);
+        fs::remove_file(bench.folder.path().join("data/cache/java-runtimes.json")).unwrap();
+        bench.mojang_has_java(&[(OLD_JAVA, NEWER)]);
+        let program = format!("/java/{NEWER}/{}", java_files(NEWER)[0].0);
+        bench.server.serve(&program, [answer]);
+
+        for _ in 0..2 {
+            bench.until_the_game_has_ended();
+            let (task, launch) = bench.play();
+            assert_eq!(task.state, TaskState::Finished, "{launch:?}");
+        }
+        assert!(!bench.server.requests_for(&program).is_empty());
+    }
 }
 
 #[test]

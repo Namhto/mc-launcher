@@ -45,8 +45,8 @@ const LWJGL_PATH: &str = "org/lwjgl/lwjgl/3.2.2/lwjgl-3.2.2-natives.jar";
 
 /// What Fabric adds to the game.
 pub(crate) const LOADER: &str = "0.20.1";
-const LOADER_PATH: &str = "net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.jar";
-const THE_LOADER: &[u8] = b"the loader";
+pub(crate) const LOADER_PATH: &str = "net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.jar";
+pub(crate) const THE_LOADER: &[u8] = b"the loader";
 const FABRICS_LIBRARY_PATH: &str = "net/fabricmc/tiny-remapper/1/tiny-remapper-1.jar";
 const FABRICS_LIBRARY: &[u8] = b"a library of the loader";
 

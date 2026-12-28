@@ -69,14 +69,13 @@ impl Installer {
         let needed = self.look_up(played, Wanted::Newest, step).await?;
         let (resolved, java) = (&needed.resolved, &needed.java);
         let downloading = say("install.downloading");
-        let fetched = self.fetch(resolved, &java.runtime, downloading, step).await;
-        let error = match self.in_doubt_after(fetched, played).await {
+        let error = match self.fetch(resolved, &java.runtime, downloading, step).await {
             Ok(fetched) => return Ok(!fetched.is_empty()),
-            Err(error) if did_not_come(&error) => error,
-            Err(error) => return Err(error),
+            Err(error) => error,
         };
         // Mojang has a newer Java, which did not arrive. The game still starts with the one of before.
-        if let Some(before) = &java.before
+        if did_not_come(&error)
+            && let Some(before) = &java.before
             && let Ok(missing) = self.missing(resolved, before, step).await
             && missing.is_empty()
         {
@@ -84,6 +83,7 @@ impl Installer {
             self.is_now_whole(&resolved.id).await?;
             return Ok(false);
         }
+        self.doubt(played, &error).await;
         Err(error)
     }
 
@@ -94,7 +94,10 @@ impl Installer {
         let downloading = say("verify.downloading");
         let java = &needed.java.runtime;
         let files = self.fetch(&needed.resolved, java, downloading, step);
-        let files = self.in_doubt_after(files.await, played).await;
+        let files = files.await;
+        if let Err(error) = &files {
+            self.doubt(played, error).await;
+        }
         let mut fetched = needed.lists;
         fetched.extend(files.iter().flatten().cloned());
         if !fetched.is_empty() {
@@ -268,18 +271,18 @@ impl Installer {
     }
 
     /// A file that is not as the version says can mean that the version is wrong. What a loader made is then
-    /// thrown away, so that the next try asks its servers anew. Mojang's own is checked by its hash.
-    async fn in_doubt_after<T>(&self, fetched: Result<T>, played: &Played) -> Result<T> {
-        if let (Err(error), Some(_)) = (&fetched, &played.loader)
-            && error.code == ErrorCode::WrongContent
-        {
-            let id = played.id();
-            let line = format!("the version {id} is made anew the next time: {error}");
-            self.out.log(LogLevel::Warning, line);
-            let file = kept::file_of(&self.root, &id);
-            let _ = on_the_disk(&self.root, move |_| Ok(std::fs::remove_file(file))).await;
+    /// thrown away, so that the next try asks its servers anew. Mojang's own is checked by its hash. Only for
+    /// an install that has failed: whoever goes on needs the version.
+    async fn doubt(&self, played: &Played, error: &Error) {
+        if played.loader.is_none() || error.code != ErrorCode::WrongContent {
+            return;
         }
-        fetched
+        let id = played.id();
+        let line = format!("the version {id} is made anew the next time: {error}");
+        self.out.log(LogLevel::Warning, line);
+        let file = kept::file_of(&self.root, &id);
+        // It may be gone already, and otherwise the next try fails as this one did.
+        let _ = on_the_disk(&self.root, move |_| Ok(std::fs::remove_file(file))).await;
     }
 
     async fn is_now_whole(&self, id: &str) -> Result<()> {
