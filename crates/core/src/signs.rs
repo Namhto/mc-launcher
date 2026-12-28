@@ -8,9 +8,27 @@ pub(crate) fn is_unseen(sign: char) -> bool {
             | '\u{2060}'..='\u{206f}' | '\u{feff}')
 }
 
+/// The words of somebody else on one line, without the signs that nobody can see. A line break and any other
+/// white space is one space.
+pub(crate) fn on_one_line(text: &str) -> String {
+    let words = text.split_whitespace().map(|word| {
+        let seen = word.chars().filter(|sign| !is_unseen(*sign));
+        seen.collect::<String>()
+    });
+    let words: Vec<String> = words.filter(|word| !word.is_empty()).collect();
+    words.join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_words_of_somebody_else_stay_apart_on_one_line() {
+        let text = " in-game!\n\nWith\tsel\u{200b}ections, \u{202e} and\u{7}\r\nmore ";
+        assert_eq!(on_one_line(text), "in-game! With selections, and more");
+        assert_eq!(on_one_line("\u{200b}\n"), "");
+    }
 
     #[test]
     fn a_sign_that_nobody_can_see_is_known() {

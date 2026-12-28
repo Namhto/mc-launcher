@@ -22,8 +22,11 @@ export const NEW_INSTANCE = "new-instance";
 /** One instance. Its address goes on with the ID. */
 export const INSTANCE = "instance";
 
+/** The mods that an instance can have. Its address goes on with the ID of the instance. */
+export const ADD_MODS = "add-mods";
+
 /** What opens from a screen of the sidebar, whose item stays the current one, and which screen that is. */
-const OPENS_FROM = { [NEW_INSTANCE]: "instances", [INSTANCE]: "instances", [SIGN_IN]: "account" } as const;
+const OPENS_FROM = { [NEW_INSTANCE]: "instances", [INSTANCE]: "instances", [ADD_MODS]: "instances", [SIGN_IN]: "account" } as const;
 
 /** What the window can show. */
 export type Place = Screen | keyof typeof OPENS_FROM;
@@ -46,7 +49,12 @@ export type InstancePart = (typeof INSTANCE_PARTS)[number];
 export const addressOfInstance = (id: string, part: InstancePart = INSTANCE_PARTS[0]) =>
   `${addressOf(INSTANCE)}/${encodeURIComponent(id)}${part === INSTANCE_PARTS[0] ? "" : `/${part}`}`;
 
-/** The ID in the address of an instance, or nothing. */
+/** Opens the mods that an instance can have. */
+export function goToAddMods(id: string) {
+  window.location.hash = `${addressOf(ADD_MODS)}/${encodeURIComponent(id)}`;
+}
+
+/** The ID in the address of an instance or of what opens from it, or nothing. */
 export function instanceAt(hash: string): string {
   try {
     return decodeURIComponent(hash.split("/")[2] ?? "");

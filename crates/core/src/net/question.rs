@@ -253,6 +253,14 @@ fn refused(reply: &Reply) -> Error {
     })
 }
 
+/// The same for a question that is about no file.
+fn not_answered(reply: &Reply) -> Error {
+    reply.trouble().unwrap_or_else(|| Error {
+        message: words::not_answered(reply.service),
+        ..refused(reply)
+    })
+}
+
 /// Asks what a service that everybody may ask knows, with `question` as JSON when it does not fit into the
 /// address. It is nothing when the service answers that there is no such thing. Asking twice does no harm,
 /// so a try that fails is repeated, also after a 429, once the service takes questions again. `patience`
@@ -313,7 +321,7 @@ pub(super) async fn look_up(
             Ok(reply) if reply.status == 404 => return Ok(None),
             Ok(reply) => {
                 let again = reply.status >= 500 || reply.asks_to_wait();
-                (refused(&reply), again, reply.wait)
+                (not_answered(&reply), again, reply.wait)
             }
             Err(error) => {
                 let again = error.code == ErrorCode::Network;
@@ -600,7 +608,9 @@ mod tests {
 
         let [refused, broken] = ["/refused", "/broken"].map(|path| server.url(path));
         let refused = net.look_up(&refused, None, &budget, patience);
-        assert_eq!(refused.await.unwrap_err().code, ErrorCode::Unavailable);
+        let refused = refused.await.unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Unavailable);
+        assert_eq!(refused.message, words::not_answered(None));
         let broken = net.look_up(&broken, None, &budget, patience);
         assert_eq!(broken.await.unwrap_err().code, ErrorCode::Network);
 

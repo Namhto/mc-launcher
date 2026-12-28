@@ -176,6 +176,7 @@ impl Source for Modrinth {
 
     fn search<'a>(&'a self, search: &'a Search) -> Answer<'a, Found> {
         Box::pin(async move {
+            let take = search.take.min(LONGEST_PAGE);
             let address = with_query(
                 &format!("{}/search", self.services.modrinth),
                 &[
@@ -183,13 +184,15 @@ impl Source for Modrinth {
                     ("facets", &facets(search)),
                     ("index", index(search.order)),
                     ("offset", &search.skip.to_string()),
-                    ("limit", &search.take.min(LONGEST_PAGE).to_string()),
+                    ("limit", &take.to_string()),
                 ],
             );
             let read = |body: Option<&[u8]>| {
                 understood::<SentPage>(body.ok_or_else(|| no_answer_at("search"))?)
             };
-            let sent = self.asked(address.as_str(), None, read).await?;
+            let mut sent = self.asked(address.as_str(), None, read).await?;
+            // Whoever asked may have questions about each of them.
+            sent.hits.truncate(take as usize);
             let projects = self.usable("projects", sent.hits, |hit| self.project_of(hit));
             Ok(Found {
                 projects,
@@ -391,17 +394,22 @@ fn facets(search: &Search) -> String {
         Kind::ShaderPack => "shader",
         Kind::DataPack => "datapack",
     };
-    let mut all = vec![format!("project_type:{of_kind}")];
+    let mut all = vec![vec![format!("project_type:{of_kind}")]];
     // The other two are found by their kind alone.
     if matches!(kind, Kind::Mod | Kind::Modpack | Kind::ShaderPack) {
         let loader = loader_for(*kind, *loader);
-        all.extend(loader.map(|loader| format!("categories:{loader}")));
+        all.extend(loader.map(|loader| vec![format!("categories:{loader}")]));
     }
-    all.extend(game.as_ref().map(|game| format!("versions:{game}")));
-    let categories = search.categories.iter();
-    all.extend(categories.map(|category| format!("categories:{category}")));
-    let groups: Vec<[String; 1]> = all.into_iter().map(|one| [one]).collect();
-    json!(groups).to_string()
+    all.extend(game.as_ref().map(|game| vec![format!("versions:{game}")]));
+    if !search.categories.is_empty() {
+        let categories = search.categories.iter();
+        all.push(
+            categories
+                .map(|category| format!("categories:{category}"))
+                .collect(),
+        );
+    }
+    json!(all).to_string()
 }
 
 fn index(order: Order) -> &'static str {

@@ -78,6 +78,14 @@ pub(super) fn unavailable(service: Option<&str>) -> Text {
     }
 }
 
+/// A service did not take a question that is no download.
+pub(super) fn not_answered(service: Option<&str>) -> Text {
+    match service {
+        Some(service) => fill("network.not-answered", &[("service", service)]),
+        None => say("network.not-answered.unnamed"),
+    }
+}
+
 pub(super) fn wrong_content(service: Option<&str>) -> Text {
     match service {
         Some(service) => fill("download.wrong-content", &[("service", service)]),

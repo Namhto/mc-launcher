@@ -530,6 +530,13 @@ fn g2_12_modrinth_says_what_it_has() {
     assert_eq!(details.project.name, sodium.name);
     assert!(details.games.iter().any(|game| game == GAME));
 
+    // A mod has to be in one of the categories, and not in all of them.
+    let mut some = search(ContentKind::Mod, "");
+    some.categories = vec!["optimization".into()];
+    let of_one = answer!(modrinth.search(&some)).total;
+    some.categories.push("library".into());
+    assert!(answer!(modrinth.search(&some)).total > of_one);
+
     let mods = fits(ContentKind::Mod);
     let builds = answer!(modrinth.builds(&sodium.id, &mods)).expect("it is there");
     let oldest = builds.last().expect("it has a build");

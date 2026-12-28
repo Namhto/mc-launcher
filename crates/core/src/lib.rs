@@ -45,6 +45,7 @@ use auth::{Auth, Kept, SignIn, Way};
 use browser::{Browser, Opener};
 use busy::{Begun, Busy, ForInstance, InstanceWork};
 use content::modrinth::Modrinth;
+use content::mods::{self, FoundMods, ModSearch};
 use content::{Source, SourceId};
 use credentials::{CredentialStore, InMemory};
 use error::{Error, ErrorCode, Result};
@@ -810,6 +811,17 @@ impl Core {
                 Ok(Arc::clone(modrinth) as Arc<dyn Source>)
             }
         }
+    }
+
+    /// A page of the mods that an instance can have. It runs inside a tokio runtime.
+    pub async fn find_mods(&self, id: &str, wanted: ModSearch) -> Result<FoundMods> {
+        let instance = instance::one(self.data.root(), id)?;
+        mods::find(
+            self.content(SourceId::Modrinth)?,
+            &instance.played(),
+            wanted,
+        )
+        .await
     }
 
     fn sources(&self) -> Result<Sources<'_>> {

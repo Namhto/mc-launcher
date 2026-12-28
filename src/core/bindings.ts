@@ -73,6 +73,8 @@ export const commands = {
 	fabricVersions: (game: string, options?: InvokeOptions) => typedError<FabricVersions, CoreError>(__TAURI_INVOKE("fabric_versions", { game }, options)),
 	/** The mods of an instance that would need a newer version of the loader than this one. It opens each mod. */
 	loaderTooOld: (instance: string, loader: string, options?: InvokeOptions) => typedError<LoaderTooOld | null, CoreError>(__TAURI_INVOKE("loader_too_old", { instance, loader }, options)),
+	/** A page of the mods that an instance can have. It asks Modrinth and waits for the answer. */
+	findMods: (instance: string, wanted: ModSearch, options?: InvokeOptions) => typedError<FoundMods, CoreError>(__TAURI_INVOKE("find_mods", { instance, wanted }, options)),
 	/**
 	 * The instances that have a folder now. It reads the folders, so it does not run in the thread of the
 	 * window.
@@ -308,6 +310,28 @@ export type ForInstance = {
 	/**  The ID of the instance. */
 	id: string,
 	work: InstanceWork,
+};
+
+export type FoundMod = {
+	/**  The ID of the project. */
+	id: string,
+	name: string,
+	/**  One line about it, in the words of its authors. */
+	summary: string,
+	downloads: number,
+	/**  Those that the launcher knows. */
+	categories: ModCategory[],
+	/**  How finished its best build for the instance is. */
+	stage: Stage,
+};
+
+/**  One page of mods. */
+export type FoundMods = {
+	mods: FoundMod[],
+	/**  How many Modrinth has on all pages. A few of them may turn out to have no build that fits. */
+	total: number,
+	/**  How many mods were left out of this page because they have only betas or alphas. */
+	leftOut: number,
 };
 
 /**  The version of the game that an instance plays. */
@@ -564,6 +588,21 @@ export type MemoryOf =
 /**  The one with this ID. */
 { type: "instance"; data: string };
 
+/**  What a mod is about, as Modrinth sorts them. Its names are those of Modrinth. */
+export type ModCategory = "adventure" | "cursed" | "decoration" | "economy" | "equipment" | "food" | "game-mechanics" | "library" | "magic" | "management" | "minigame" | "mobs" | "optimization" | "social" | "storage" | "technology" | "transportation" | "utility" | "worldgen";
+
+/**  What the player wants to see. */
+export type ModSearch = {
+	words: string,
+	/**  A mod has to be in one of these, when there are any. */
+	categories: ModCategory[],
+	order: Order,
+	/**  The first one is 0. */
+	page: number,
+	/**  Whether mods are wanted as well that have only betas and alphas for this version of the game. */
+	unfinished: boolean,
+};
+
 /**  What the player chose for a new instance. */
 export type NewInstance = {
 	name: string,
@@ -575,6 +614,9 @@ export type NewInstance = {
 	/**  The memory for the game, in megabytes, when the player wants a certain one. */
 	memoryMb?: number | null,
 };
+
+/**  What comes first in a search. Relevance is how well something fits the words. */
+export type Order = "relevance" | "downloads" | "follows" | "newest" | "updated";
 
 /**  The place that a value comes from. */
 export type Origin = { type: "instance" } | 
@@ -676,6 +718,9 @@ export type Sourced<T> = {
 	value: T,
 	origin: Origin,
 };
+
+/**  How finished a build is, the least first. */
+export type Stage = "alpha" | "beta" | "release";
 
 /**  The steps of a sign-in as the screen lists them. */
 export type Step = "microsoft" | "xbox" | "licence" | "profile";

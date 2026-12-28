@@ -794,3 +794,16 @@ test("the memory comes from the settings until the slider sets it, and can go ba
   await waitFor(() => expect(saved[0]!.java).toEqual({ memoryMb: null }));
   expect(part.queryByRole("button")).toBeNull();
 });
+
+test("More leads to the mods of an instance with Fabric, and a Vanilla one has no such way", async () => {
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  expect(screen.queryByRole("menuitem", { name: "Add mods" })).toBeNull();
+  cleanup();
+
+  saved = [{ ...saved[0]!, loader: { kind: "fabric", version: "0.20.1" } }];
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Add mods" }));
+  expect(window.location.hash).toBe("#/add-mods/survival");
+});

@@ -1,0 +1,43 @@
+/* The line below the list of the mockup "BrowseMods". */
+.pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-8);
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+.pages p {
+  margin: 0;
+}
+
+.pages nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.page {
+  min-width: var(--target);
+  padding: 0 var(--space-4);
+}
+
+/* As the chosen filter. */
+.page[aria-current] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: var(--weight-strong);
+}
+
+@media (forced-colors: active) {
+  .page[aria-current] {
+    forced-color-adjust: none;
+    border-color: SelectedItem;
+    outline-color: CanvasText;
+    background: SelectedItem;
+    color: SelectedItemText;
+  }
+}

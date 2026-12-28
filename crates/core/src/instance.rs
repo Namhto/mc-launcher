@@ -861,6 +861,8 @@ mod tests {
     #[test]
     fn a_name_that_is_none_is_refused_and_nothing_is_made() {
         let (_temp, folder) = folder();
+        // What nobody can see around a name does not belong to it.
+        assert_eq!(checked("\u{7} Survival\u{1b}\u{200b}").unwrap(), "Survival");
         for (name, message) in [
             ("  ", "Give the instance a name."),
             ("\u{200b} \u{202e}", "Give the instance a name."),

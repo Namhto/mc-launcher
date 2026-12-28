@@ -37,8 +37,12 @@ export function ScreenHead({ name, line, from, picture, tags, heading, children 
           <h1 ref={heading} tabIndex={-1}>
             {name}
           </h1>
-          {line && <p>{line}</p>}
-          {tags}
+          {(line || tags) && (
+            <div className="screen-about">
+              {line && <p>{line}</p>}
+              {tags}
+            </div>
+          )}
         </div>
         {children}
       </div>
