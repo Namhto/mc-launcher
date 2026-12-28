@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { commands, type JavaSettings, type Memory, type MemoryOf, type Origin } from "../core/bindings";
 import { Button } from "./Button";
 import { Problem } from "./Problem";
+import { Row } from "./Rows";
 import { say } from "../text/say";
 import "./memory.css";
 
@@ -72,22 +73,32 @@ function useSlider(memory: Memory | undefined, value: number, onChange: (value: 
   return { shown, slider, focus: () => input.current?.focus() };
 }
 
-/** What the computer has, what is left of it, and what is wrong with the value. */
-function InPlainWords({ memory, value, before, after }: { memory: Memory; value: number; before?: string; after?: string }) {
+/** What the computer has, and what is left of it. */
+function whatIsLeft(memory: Memory, value: number) {
+  // The number and its unit stay on one line.
+  const size = (mb: number) => inWords(mb).replace(" ", "\u00a0");
+  return say("memory.left", { total: size(memory.totalMb), left: size(Math.max(memory.totalMb - value, 0)) });
+}
+
+/** What is wrong with the value. It stays without a reason to warn, so that a screen reader hears what appears in it. */
+function Warning({ memory, value }: { memory: Memory; value: number }) {
   const warning =
     value < memory.neededMb
       ? say("memory.little", { size: inWords(memory.neededMb) })
       : value > memory.spareMb && say("memory.much");
-  // The number and its unit stay on one line.
-  const size = (mb: number) => inWords(mb).replace(" ", "\u00a0");
-  const left = say("memory.left", { total: size(memory.totalMb), left: size(Math.max(memory.totalMb - value, 0)) });
+  return (
+    <span className="memory-news" role="status">
+      {warning && <span className="memory-warning">{warning}</span>}
+    </span>
+  );
+}
+
+/** Both of them, as lines of a text. */
+function InPlainWords({ memory, value, before, after }: { memory: Memory; value: number; before?: string; after?: string }) {
   return (
     <>
-      <p className="memory-left">{[before, left, after].filter(Boolean).join(" ")}</p>
-      {/* It stays, so that a screen reader hears what appears in it. */}
-      <p className="memory-news" role="status">
-        {warning && <span className="memory-warning">{warning}</span>}
-      </p>
+      <p className="memory-left">{[before, whatIsLeft(memory, value), after].filter(Boolean).join(" ")}</p>
+      <Warning memory={memory} value={value} />
     </>
   );
 }
@@ -154,15 +165,37 @@ export function InstanceMemory({ id, java, onChange }: OfAnInstance) {
 }
 
 interface Line {
-  of: "launcher" | "newInstance";
   /** Nothing while nobody has set it. */
   value: number | null | undefined;
   onChange: (memory: number, isUsual: boolean) => void;
 }
 
-/** The memory as one line beside others: that for every game that sets none itself, or of a new instance. */
-export function MemoryLine({ of, value, onChange }: Line) {
-  const { memory, problem } = useMemory(of);
+/** The memory for every game that sets none itself, as a row of Settings. */
+export function MemoryRow({ value, onChange }: Line) {
+  const { memory, problem } = useMemory("launcher");
+  const usual = memory?.inherited.value ?? 0;
+  const { shown, slider } = useSlider(memory, value ?? usual, (to) => onChange(to, to === usual));
+  if (!memory) return problem ? <Problem>{problem}</Problem> : null;
+  return (
+    <Row
+      name={say("memory.title")}
+      line={
+        <>
+          {whatIsLeft(memory, shown)} <Warning memory={memory} value={shown} />
+        </>
+      }
+    >
+      <span className="memory-line">
+        {slider}
+        <span aria-hidden="true">{inWords(shown)}</span>
+      </span>
+    </Row>
+  );
+}
+
+/** The memory of a new instance, as one line beside others. */
+export function MemoryLine({ value, onChange }: Line) {
+  const { memory, problem } = useMemory("newInstance");
   const usual = memory?.inherited.value ?? 0;
   const { shown, slider } = useSlider(memory, value ?? usual, (to) => onChange(to, to === usual));
   if (!memory) return problem ? <Problem>{problem}</Problem> : null;
@@ -178,7 +211,7 @@ export function MemoryLine({ of, value, onChange }: Line) {
       <InPlainWords
         memory={memory}
         value={shown}
-        before={of === "newInstance" && shown === usual ? say("memory.untouched") : undefined}
+        before={shown === usual ? say("memory.untouched") : undefined}
       />
     </>
   );

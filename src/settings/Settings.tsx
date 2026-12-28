@@ -1,16 +1,18 @@
 import { useEffect, useState } from "react";
 import { commands } from "../core/bindings";
-import { Choice } from "../parts/Choice";
 import { Detail } from "../parts/Detail";
+import { Dropdown } from "../parts/Dropdown";
+import { MemoryRow } from "../parts/Memory";
 import { MoreOptions } from "../parts/MoreOptions";
 import { Problem } from "../parts/Problem";
-import "../parts/sections.css";
+import { Group, Row } from "../parts/Rows";
 import { say } from "../text/say";
+import { About } from "./About";
 import { Diagnostics } from "./Diagnostics";
-import { JavaRuntimes } from "./JavaRuntimes";
-import { MemoryLine } from "../parts/Memory";
 import "./settings.css";
 import { useSettings } from "./useSettings";
+
+const GAME_STARTS = "game-starts";
 
 /** What holds for the launcher as a whole. A story that brings such a setting adds it here. */
 export function Settings() {
@@ -24,47 +26,34 @@ export function Settings() {
   return (
     <>
       <Problem>{problem}</Problem>
-      <div className="settings-columns">
-        <div>
-          <section className="settings-section" aria-labelledby="general">
-            <h2 id="general">{say("settings.general")}</h2>
-            {settings && (
-              <Choice
-                name={say("settings.game-starts")}
-                options={{
-                  keepOpen: say("settings.game-starts.keep-open"),
-                  minimise: say("settings.game-starts.minimise"),
-                  close: say("settings.game-starts.close"),
-                }}
-                value={settings.whenGameStarts}
-                onChange={(data) => change({ type: "whenGameStarts", data })}
-              />
-            )}
-          </section>
-          <section className="settings-section" aria-labelledby="game-defaults">
-            <h2 id="game-defaults">{say("settings.game-defaults")}</h2>
-            <p>{say("settings.game-defaults.line")}</p>
-            {settings && (
-              <MemoryLine
-                of="launcher"
-                value={settings.java.memoryMb}
-                onChange={(data) => change({ type: "memory", data })}
-              />
-            )}
-          </section>
-        </div>
-        <div>
-          <Diagnostics />
-        </div>
-      </div>
-      <MoreOptions hint={say("settings.more-options")}>
-        <div className="settings-more">
-          <div>
-            <Detail name={say("settings.data-folder")} value={folder} />
-          </div>
-          <JavaRuntimes />
-        </div>
+      <Group title={say("settings.general")}>
+        {settings && (
+          <Row name={<span id={GAME_STARTS}>{say("settings.game-starts")}</span>}>
+            <Dropdown
+              labelledBy={GAME_STARTS}
+              options={{
+                keepOpen: say("settings.game-starts.keep-open"),
+                minimise: say("settings.game-starts.minimise"),
+                close: say("settings.game-starts.close"),
+              }}
+              value={settings.whenGameStarts}
+              onChange={(data) => change({ type: "whenGameStarts", data })}
+            />
+          </Row>
+        )}
+      </Group>
+      <Group title={say("settings.game-defaults")} hint={say("settings.game-defaults.line")}>
+        {settings && (
+          <MemoryRow value={settings.java.memoryMb} onChange={(data) => change({ type: "memory", data })} />
+        )}
+      </Group>
+      <Group title={say("settings.help")}>
+        <Diagnostics />
+      </Group>
+      <MoreOptions rows hint={say("settings.more-options")}>
+        <Detail name={say("settings.data-folder")} value={folder} />
       </MoreOptions>
+      <About />
     </>
   );
 }

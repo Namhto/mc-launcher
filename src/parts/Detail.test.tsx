@@ -18,7 +18,7 @@ test("a technical value has a plain name and can be copied", async () => {
   render(<Detail name="Folder" value="C:\Games\instances\fabric" />);
 
   screen.getByText("Folder");
-  screen.getByText("C:\\Games\\instances\\fabric");
+  expect(screen.getByTitle("C:\\Games\\instances\\fabric").textContent).toBe("C:\\Games\\instances\\fabric");
   fireEvent.click(screen.getByRole("button", { name: "Copy: Folder" }));
 
   await expect.poll(said).toEqual([COPIED]);
@@ -96,4 +96,17 @@ test("without a value there is no row", () => {
 
   expect(screen.queryByText("Folder")).toBeNull();
   expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("the end of a path is a part of its own, and a value that is none stays whole", () => {
+  render(
+    <>
+      <Detail name="Folder" value="C:\Games\instances\fabric" />
+      <Detail name="Build" value="fabric-loader" />
+    </>,
+  );
+
+  const parts = (title: string) => [...screen.getByTitle(title).children].map((part) => part.textContent);
+  expect(parts("C:\\Games\\instances\\fabric")).toEqual(["C:\\Games\\instances", "\\fabric"]);
+  expect(parts("fabric-loader")).toEqual(["", "fabric-loader"]);
 });

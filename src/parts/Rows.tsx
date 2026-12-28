@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import "./rows.css";
 
 interface Props {
@@ -15,6 +15,27 @@ interface Props {
 
 /** A card of rows with a line between each and the next. */
 export const Rows = ({ children }: { children: ReactNode }) => <div className="rows">{children}</div>;
+
+interface OfAGroup {
+  title: string;
+  /** One line beside the title that holds for all of its rows. */
+  hint?: string;
+  children: ReactNode;
+}
+
+/** Rows that belong together, below their title. */
+export function Group({ title, hint, children }: OfAGroup) {
+  const id = useId();
+  return (
+    <section className="group" aria-labelledby={id}>
+      <div className="group-head">
+        <h2 id={id}>{title}</h2>
+        {hint && <span>{hint}</span>}
+      </div>
+      <Rows>{children}</Rows>
+    </section>
+  );
+}
 
 /** What a row is about, and beside it what the player can do. */
 export function Row({ picture, name, line, children, isTall = false }: Props) {

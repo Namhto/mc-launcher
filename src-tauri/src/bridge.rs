@@ -13,11 +13,11 @@ use mc_launcher_core::event::Event;
 use mc_launcher_core::instance::{Instance, InstanceChange, InstanceCopy, Instances, NewInstance};
 use mc_launcher_core::java::{Memory, MemoryOf};
 use mc_launcher_core::launch::{GameLog, Launch, RunningGame, WindowForAGame};
-use mc_launcher_core::meta::{GameVersions, JavaRuntime};
+use mc_launcher_core::meta::GameVersions;
 use mc_launcher_core::settings::{CurrentSettings, SettingChange};
 use mc_launcher_core::store::DataFolder;
 use mc_launcher_core::task::Task;
-use mc_launcher_core::{AppInfo, Core, Outside};
+use mc_launcher_core::{AppInfo, Core, Outside, Page};
 use serde::Serialize;
 use specta::Type;
 use tauri::{AppHandle, Manager, Runtime, State, Window, WindowEvent};
@@ -42,6 +42,13 @@ pub struct CoreEvent(pub Event);
 #[tauri::command]
 fn app_info() -> AppInfo {
     mc_launcher_core::app_info()
+}
+
+/// Opens a page about the launcher in the player's browser. The system starts a program for it, so this does
+/// not run in the thread of the window.
+#[tauri::command(async)]
+fn open_page(core: State<'_, Core>, page: Page) -> Result<()> {
+    core.answer("open_page", core.open_page(page))
 }
 
 /// Takes a script error of the UI into the launcher log, which is a file.
@@ -235,12 +242,6 @@ fn delete_instance(core: State<'_, Core>, instance: String, typed: String) -> Re
     core.answer("delete_instance", core.delete_instance(&instance, &typed))
 }
 
-/// Every Java that a version of the game can need, and which of them are installed.
-#[tauri::command(async)]
-fn java_runtimes(core: State<'_, Core>) -> Vec<JavaRuntime> {
-    core.java_runtimes()
-}
-
 /// The long work of the launcher as it is now: what runs, what failed and what has finished.
 #[tauri::command]
 fn tasks(core: State<'_, Core>) -> Vec<Task> {
@@ -321,6 +322,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
     tauri_specta::Builder::new()
         .commands(collect_commands![
             app_info,
+            open_page,
             report_problem,
             diagnostics,
             settings,
@@ -335,7 +337,6 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             refresh_profile,
             player_id,
             game_versions,
-            java_runtimes,
             instances,
             create_instance,
             play,
@@ -479,7 +480,9 @@ mod tests {
 
         assert_eq!(
             call(&window, "app_info", json!({})),
-            Ok(json!({ "name": "MC Launcher", "version": env!("CARGO_PKG_VERSION") }))
+            Ok(
+                json!({ "name": "MC Launcher", "version": env!("CARGO_PKG_VERSION"), "released": null })
+            )
         );
     }
 
@@ -620,15 +623,32 @@ mod tests {
     }
 
     #[test]
-    fn the_ui_gets_the_java_runtimes_without_a_network() {
-        let (window, _events, _folder) = window();
+    fn a_page_about_the_launcher_opens_in_the_browser() {
+        let opened = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = std::sync::Arc::clone(&opened);
+        let outside = Outside {
+            browser: Box::new(move |address| {
+                seen.lock().unwrap().push(address.to_owned());
+                Ok(())
+            }),
+            ..Outside::default()
+        };
+        let (window, _events, _folder) = window_with(outside);
 
-        let runtimes = call(&window, "java_runtimes", json!({})).expect("there is a list");
+        for page in ["website", "issues", "privacy"] {
+            assert_eq!(
+                call(&window, "open_page", json!({ "page": page })),
+                Ok(Value::Null)
+            );
+        }
+        // The window cannot name an address of its own.
+        assert!(call(&window, "open_page", json!({ "page": "https://a.example" })).is_err());
 
-        assert_eq!(runtimes.as_array().unwrap().len(), 5);
+        let home = "https://github.com/Namhto/mc-launcher";
+        let privacy = format!("{home}#sign-in-game-files-and-privacy");
         assert_eq!(
-            runtimes[1],
-            json!({ "version": "21", "serves": "from1_20_5To1_21_11", "installed": false })
+            *opened.lock().unwrap(),
+            [home, &format!("{home}/issues"), &privacy]
         );
     }
 

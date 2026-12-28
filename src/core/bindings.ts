@@ -10,6 +10,11 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 export const commands = {
 	/** The launcher's name and version. */
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
+	/**
+	 * Opens a page about the launcher in the player's browser. The system starts a program for it, so this does
+	 * not run in the thread of the window.
+	 */
+	openPage: (page: Page, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("open_page", { page }, options)),
 	/** Takes a script error of the UI into the launcher log, which is a file. */
 	reportProblem: (text: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("report_problem", { text }, options)),
 	/**
@@ -63,8 +68,6 @@ export const commands = {
 	playerId: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("player_id", undefined, options),
 	/** Every version of the game, for the player to choose from. It asks Mojang and waits for the answer. */
 	gameVersions: (options?: InvokeOptions) => typedError<GameVersions, CoreError>(__TAURI_INVOKE("game_versions", undefined, options)),
-	/** Every Java that a version of the game can need, and which of them are installed. */
-	javaRuntimes: (options?: InvokeOptions) => __TAURI_INVOKE<JavaRuntime[]>("java_runtimes", undefined, options),
 	/**
 	 * The instances that have a folder now. It reads the folders, so it does not run in the thread of the
 	 * window.
@@ -162,6 +165,8 @@ export const tauriEvents = {
 export type AppInfo = {
 	name: string,
 	version: string,
+	/**  The day of the release, as "2026-12-20". Nothing for a build that is none. */
+	released?: string | null,
 };
 
 /**  What came of asking for some work. */
@@ -401,14 +406,6 @@ export type Instances = {
 	first?: string | null,
 };
 
-/**  A Java as the player sees it on the Settings screen. */
-export type JavaRuntime = {
-	/**  The version, such as "25.0.5". While it is not known, the number of the generation: "25". */
-	version: string,
-	serves: Serves,
-	installed: boolean,
-};
-
 /**  What one place says. Whatever it leaves open is taken from the next one. */
 export type JavaSettings = {
 	/**  The most memory that the game may take. */
@@ -531,6 +528,13 @@ export type Origin = { type: "instance" } |
 /**  Nobody has set it, so it is as the version of the game suggests. */
 { type: "game" };
 
+/**  A page about the launcher. The window names it, and the address is known here only. */
+export type Page = "website" | 
+/**  Where a problem is reported. */
+"issues" | 
+/**  What the launcher does with the data of the player. */
+"privacy";
+
 /**  The player as the screens show them. */
 export type Player = {
 	name: string,
@@ -552,21 +556,6 @@ export type RunningGame = {
 	/**  Whether the player is stopping it. */
 	stopping: boolean,
 };
-
-/**  The versions of the game that a Java serves. Each is a generation of Java that Mojang has moved to. */
-export type Serves = 
-/**  Java 25. */
-"since26_1" | 
-/**  Java 21. */
-"from1_20_5To1_21_11" | 
-/**  Java 17. */
-"from1_18To1_20_4" | 
-/**  Java 16. */
-"only1_17" | 
-/**  Java 8. */
-"upTo1_16_5" | 
-/**  One that Mojang brought out after this launcher. */
-"others";
 
 /**
  *  One setting and its new value. Unless it says something else, the name of each kind is

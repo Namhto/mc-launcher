@@ -2,11 +2,9 @@
 //! the files of each one is. A version of the game names the one it runs on.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use specta::Type;
 
 use super::description::kept::Sources;
 use super::description::{comes_from, cut, is_part, sha1};
@@ -15,7 +13,7 @@ use super::{Arch, Computer, Os, Services};
 use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
-use crate::store::{self, Document};
+use crate::store::Document;
 use crate::text::say;
 
 /// Where the list is kept, inside the data folder.
@@ -45,12 +43,6 @@ pub(crate) struct Published {
 }
 
 impl Published {
-    /// Whether the names can be those of folders.
-    fn has_safe_names(&self) -> bool {
-        let names = [&self.component, &self.platform, &self.version];
-        names.into_iter().all(|name| is_part(name))
-    }
-
     /// The same when it can be used, or why it cannot. Mojang's list and the one in the cache, which can
     /// have been changed since, go through this alike.
     fn checked(self, hosts: &[String]) -> std::result::Result<Self, String> {
@@ -72,52 +64,6 @@ impl Published {
         Ok(Self { sha1, ..self })
     }
 }
-
-/// The versions of the game that a Java serves. Each is a generation of Java that Mojang has moved to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub enum Serves {
-    /// Java 25.
-    Since26_1,
-    /// Java 21.
-    From1_20_5To1_21_11,
-    /// Java 17.
-    From1_18To1_20_4,
-    /// Java 16.
-    Only1_17,
-    /// Java 8.
-    UpTo1_16_5,
-    /// One that Mojang brought out after this launcher.
-    Others,
-}
-
-/// A Java as the player sees it on the Settings screen.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct JavaRuntime {
-    /// The version, such as "25.0.5". While it is not known, the number of the generation: "25".
-    pub version: String,
-    pub serves: Serves,
-    pub installed: bool,
-}
-
-/// The runtimes of each generation, the newest first, with the number of its Java. Mojang has several
-/// names for one generation: they were made for snapshots, or replaced later.
-pub(crate) const GENERATIONS: [(Serves, &str, &[&str]); 5] = [
-    (Serves::Since26_1, "25", &["java-runtime-epsilon"]),
-    (Serves::From1_20_5To1_21_11, "21", &["java-runtime-delta"]),
-    (
-        Serves::From1_18To1_20_4,
-        "17",
-        &[
-            "java-runtime-gamma",
-            "java-runtime-beta",
-            "java-runtime-gamma-snapshot",
-        ],
-    ),
-    (Serves::Only1_17, "16", &["java-runtime-alpha"]),
-    (Serves::UpTo1_16_5, "8", &["jre-legacy"]),
-];
 
 /// The version that a player knows, from the name of a build: "25.0.5" from "25.0.5.1-1", and "8u51"
 /// from "8u51-cacert462b08".
@@ -286,21 +232,6 @@ pub(crate) async fn find(
     found.ok_or_else(|| problem.unwrap_or_else(|| none(component, computer)))
 }
 
-/// The builds that the list in the cache has for this computer, by the names of the runtimes. Mojang is
-/// not asked. It blocks.
-pub(crate) fn known(root: &Path, computer: &Computer) -> BTreeMap<String, String> {
-    let Ok(Some(kept)) = store::read::<Kept>(&root.join(FILE)) else {
-        return BTreeMap::new();
-    };
-    if !kept.runtimes.iter().all(Published::has_safe_names) {
-        return BTreeMap::new();
-    }
-    let names = kept.runtimes.iter().map(|one| &one.component);
-    let found = names.filter_map(|name| kept.of(name, computer));
-    let found = found.map(|one| (one.component.clone(), one.version.clone()));
-    found.collect()
-}
-
 /// What Mojang sent about Java makes no sense.
 pub(crate) fn unreadable(what: &str, reason: impl std::fmt::Display) -> Error {
     Error::new(
@@ -330,6 +261,7 @@ mod tests {
     use super::*;
     use crate::event::Event;
     use crate::net::{Net, Settings};
+    use crate::store;
 
     const EPSILON: &str = "java-runtime-epsilon";
 
@@ -624,19 +556,15 @@ mod tests {
     #[tokio::test]
     async fn a_list_that_was_changed_in_the_cache_counts_as_missing() {
         type Change = fn(&mut Published);
-        let changes: [(Change, bool); 6] = [
-            (|one| one.component = "../evil".to_owned(), false),
-            (|one| one.platform = "a/b".to_owned(), false),
-            (|one| one.version = "..".to_owned(), false),
-            // The Settings screen shows the names alone.
-            (
-                |one| one.url = "https://example.org/a.json".to_owned(),
-                true,
-            ),
-            (|one| one.sha1 = "24da".to_owned(), true),
-            (|one| one.size = LARGEST + 1, true),
+        let changes: [Change; 6] = [
+            |one| one.component = "../evil".to_owned(),
+            |one| one.platform = "a/b".to_owned(),
+            |one| one.version = "..".to_owned(),
+            |one| one.url = "https://example.org/a.json".to_owned(),
+            |one| one.sha1 = "24da".to_owned(),
+            |one| one.size = LARGEST + 1,
         ];
-        for (at, (change, is_shown)) in changes.into_iter().enumerate() {
+        for (at, change) in changes.into_iter().enumerate() {
             let trial = Trial::new();
             trial.mojang_says(&mojangs_list());
             let good = trial.find(EPSILON, &windows()).await.unwrap();
@@ -644,8 +572,6 @@ mod tests {
             change(&mut kept.runtimes[0]);
             store::write(&trial.file(), &kept).unwrap();
 
-            let shown = known(trial.folder.path(), &windows());
-            assert_eq!(shown.contains_key(EPSILON), is_shown, "{at}");
             assert_eq!(trial.find(EPSILON, &windows()).await.unwrap(), good);
 
             // Mojang was asked for all of it.

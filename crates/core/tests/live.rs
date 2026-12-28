@@ -122,8 +122,12 @@ fn g1_6_a_damaged_file_is_repaired() {
     let shared = mojang.core.data().root().join("shared");
     let description = shared.join(format!("versions/{id}/{id}.json"));
     let game = shared.join(format!("versions/{id}/{id}.jar"));
-    let java = mojang.core.java_runtimes().into_iter();
-    assert_eq!(java.filter(|java| java.installed).count(), 1);
+    let report = mojang.core.diagnostics();
+    let java = report.lines().nth(2).expect("a line on Java");
+    assert!(
+        java.starts_with("Java: ") && !java.contains("none") && !java.contains(','),
+        "{java}"
+    );
     let index = shared.join("assets/indexes/pre-1.6.json");
     let was = [&description, &game, &index].map(|file| fs::read(file).expect("an installed file"));
 

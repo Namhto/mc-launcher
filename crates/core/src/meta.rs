@@ -10,7 +10,6 @@ use std::time::Duration;
 pub use description::kept::Described;
 pub(crate) use description::unreadable;
 pub use description::{Arch, Computer, Description, Feature, Native, Os, Remote, Resolved};
-pub use java::{JavaRuntime, Serves};
 pub use versions::{GameVersion, GameVersions, Kind};
 
 /// Where Mojang is asked, and how long the player waits for the answer.

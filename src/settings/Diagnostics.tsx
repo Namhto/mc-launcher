@@ -1,5 +1,6 @@
 import { commands } from "../core/bindings";
 import { Button } from "../parts/Button";
+import { Row } from "../parts/Rows";
 import { useCopy } from "../parts/useCopy";
 import { say } from "../text/say";
 
@@ -8,13 +9,9 @@ export function Diagnostics() {
   const { copy, said } = useCopy(() => commands.diagnostics());
 
   return (
-    <section className="settings-section" aria-labelledby="diagnostics">
-      <h2 id="diagnostics">{say("diagnostics.title")}</h2>
-      <p>{say("diagnostics.line")}</p>
-      <div className="diagnostics-copy">
-        <Button onClick={copy}>{say("diagnostics.copy")}</Button>
-        <span role="status">{said}</span>
-      </div>
-    </section>
+    <Row name={say("diagnostics.title")} line={say("diagnostics.line")}>
+      <span role="status">{said}</span>
+      <Button onClick={copy}>{say("diagnostics.copy")}</Button>
+    </Row>
   );
 }

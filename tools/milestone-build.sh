@@ -36,7 +36,8 @@ npm audit || { echo "Not built: an npm package has a known vulnerability, see ab
 # Installers of an earlier build must not be handed out as this one.
 rm -rf target/release/bundle src-tauri/target/release/bundle
 rm -f target/release/*.exe src-tauri/target/release/*.exe   # the build puts the current ones back
-npm run tauri build -- -- --locked || { echo "Not built: the release build failed."; exit 1; }
+# The day that the player reads under About.
+MC_LAUNCHER_RELEASED=$(date +%F) npm run tauri build -- -- --locked || { echo "Not built: the release build failed."; exit 1; }
 
 sha=$(git rev-parse --short HEAD)
 out="builds/$MS-$sha"; mkdir -p "$out"

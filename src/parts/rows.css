@@ -1,4 +1,26 @@
-/* The rows of the mockup "AccountDefault". */
+/* The groups and rows of the mockups "CompleteSmall" and "AccountDefault". */
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-6);
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+.group-head h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--size-section);
+  font-weight: var(--weight-strong);
+}
+
 .rows {
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
@@ -28,6 +50,11 @@
   flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
+}
+
+/* A message has room around it, and there is none without one. */
+.rows > .problem:not(:empty) {
+  margin: 0 var(--space-9) var(--space-7);
 }
 
 .row-name {

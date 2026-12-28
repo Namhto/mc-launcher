@@ -57,7 +57,7 @@ test("G0-10 The player moves between the screens", async () => {
   await page.getByRole("link", { name: "Not now" }).click();
   await expect.poll(() => title(page).innerText()).toBe("Instances");
 
-  // The smallest window: nothing is cut off, and every target is large enough.
+  // The smallest window: nothing is cut off at the side, and every target is large enough. A longer screen scrolls.
   await page.setViewportSize({ width: 960, height: 600 });
   for (const name of [...SCREENS.map(([name]) => name), ACCOUNT]) {
     await link(page, name).click();
@@ -65,7 +65,7 @@ test("G0-10 The player moves between the screens", async () => {
       sideways: document.documentElement.scrollWidth - document.body.offsetWidth,
       small: [...document.querySelectorAll("a, button, input, select")]
         .map((control) => control.getBoundingClientRect())
-        .filter(({ width, height, bottom }) => width < 44 || height < 44 || bottom > innerHeight)
+        .filter(({ width, height, right }) => width < 44 || height < 44 || right > innerWidth)
         .length,
     }));
     expect(layout).toEqual({ sideways: 0, small: 0 });

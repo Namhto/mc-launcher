@@ -23,6 +23,6 @@ test("G0-11 Copy diagnostics on the Settings screen gives the clipboard the text
   await app.page.getByText("Copied. You can paste it now.").waitFor();
 
   const copied = await app.page.evaluate(() => (window as unknown as { copied: string[] }).copied);
-  expect(copied).toEqual([expect.stringMatching(/^MC Launcher \d+\.\d+\.\d+\nWindows /)]);
+  expect(copied).toEqual([expect.stringMatching(/^MC Launcher \d+\.\d+\.\d+\nWindows .*\nJava: none is installed\n/)]);
   await app.finish();
 });

@@ -7,6 +7,8 @@ test("the window stays on the page of the launcher and behaves like an app", asy
   const app = await startApp(inject("executable"));
   const { page } = app;
   const address = page.url();
+  // For a moment after a page was refused, the web view does not hand the questions of the page to the core.
+  await page.waitForLoadState("networkidle");
 
   // A page of someone else, on this computer. The web view may ask for it, but may not show it.
   const other = createServer((_, answer) => {

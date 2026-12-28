@@ -1,19 +1,4 @@
-/* What is in More options stands side by side where a table has room for it. */
-.settings-more {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--space-6) var(--space-12);
-}
-
-.settings-more > * {
-  flex: 1 1 380px;
-  min-width: 0;
-}
-
-.diagnostics-copy {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-6);
+.about-version {
+  font-family: var(--font-mono);
+  font-size: var(--size-secondary);
 }

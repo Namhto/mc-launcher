@@ -38,13 +38,13 @@ test("the page gets answers, errors and events from the core, and nothing it may
   });
 
   expect(answers.info).toEqual({
-    data: { name: "MC Launcher", version: expect.stringMatching(/^\d+\.\d+\.\d+$/) as string },
+    data: { name: "MC Launcher", released: null, version: expect.stringMatching(/^\d+\.\d+\.\d+$/) as string },
   });
   expect(answers.empty).toEqual({
     error: { code: "invalidInput", message: "There is nothing to report." },
   });
   expect(answers.diagnostics).toEqual({
-    data: expect.stringMatching(/^MC Launcher .+\nWindows .+\n\n(.|\n)*There is nothing to report\./) as string,
+    data: expect.stringMatching(/^MC Launcher .+\nWindows .+\nJava: .+\n\n(.|\n)*There is nothing to report\./) as string,
   });
   // The launcher has no task yet, and the page may ask for each thing the task tray does.
   expect(answers.tasks).toEqual({ data: [] });

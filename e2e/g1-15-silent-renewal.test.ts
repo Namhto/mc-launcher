@@ -28,6 +28,12 @@ test.skipIf(!inject("testBuild"))("G1-15 The session is renewed without a questi
   await second.page.getByText("This account owns Minecraft: Java Edition. The session renews by itself.").waitFor();
 
   // The player can ask for it too, although the session is good for long. A new name is there at once.
+  // No button moves when a word appears beside one, in the smallest window either.
+  await second.page.setViewportSize({ width: 960, height: 600 });
+  const places = () =>
+    second.page.locator("main button").evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().toJSON() as object));
+  const before = await places();
+  expect(before).toHaveLength(3);
   const renamed = restOfTheWay.map(([status, body]) => [status, "name" in body ? { ...body, name: "Marten_2" } : body]);
   microsoft.answers.push(renewed, ...(renamed as typeof restOfTheWay));
   await second.page.getByRole("button", { name: "Refresh profile" }).click();
@@ -37,13 +43,9 @@ test.skipIf(!inject("testBuild"))("G1-15 The session is renewed without a questi
   await second.page.getByRole("button", { name: "Refresh profile" }).click();
   await second.page.getByRole("link", player).waitFor();
 
-  // One that gets no answer says so, and one more puts that right. No button moves, in the smallest window either.
-  await second.page.setViewportSize({ width: 960, height: 600 });
-  const places = () =>
-    second.page.locator("main button").evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().toJSON() as object));
+  // One that gets no answer says so, and one more puts that right. No button moves.
   await second.page.getByText("Up to date").waitFor();
-  const before = await places();
-  expect(before).toHaveLength(3);
+  expect(await places()).toEqual(before);
   microsoft.answers.push([503, {}]);
   await second.page.getByRole("button", { name: "Refresh profile" }).click();
   await second.page.getByText("Not refreshed").waitFor();
