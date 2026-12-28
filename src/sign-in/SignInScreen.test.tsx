@@ -1,7 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "../App";
 import type { SignIn } from "../core/bindings";
 
@@ -174,6 +174,27 @@ test("the keyboard stays on the screen when the sign-in goes on", async () => {
   button("Cancel").blur();
   await now(signedOut);
   expect(document.activeElement).toBe(document.body);
+});
+
+test("a second press right after the first does not press the button that came instead", async () => {
+  await open();
+  button("Sign in with Microsoft").focus();
+  await now({ type: "inBrowser" });
+  const clock = vi.spyOn(performance, "now");
+  /** Whether the browser goes on, and presses the button that has the keyboard. */
+  const presses = (key: string, later: number) => {
+    clock.mockReturnValue(at + later);
+    return fireEvent.keyDown(document.activeElement!, { key });
+  };
+  const at = performance.now();
+
+  expect(document.activeElement).toBe(button("Open the page again"));
+  expect([presses("Enter", 150), presses(" ", 400), presses("Tab", 150)]).toEqual([false, false, true]);
+  expect(presses("Enter", 600)).toBe(true);
+  // Whoever has gone on to another button means that one.
+  button("Cancel").focus();
+  expect(presses("Enter", 150)).toBe(true);
+  clock.mockRestore();
 });
 
 test("how a sign-in ended is said, and is gone with the next one", async () => {

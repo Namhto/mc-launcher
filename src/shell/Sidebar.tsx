@@ -7,12 +7,12 @@ import { say } from "../text/say";
 import { Face } from "./Face";
 import { Mark } from "./Mark";
 import { openHere } from "./openHere";
-import { addressOf, type Place, SCREENS, SIGN_IN, sidebarOf } from "./route";
+import { addressOf, type Place, type Screen, SCREENS, SIGN_IN, sidebarOf } from "./route";
 import { ABOUT } from "./screens";
 
 interface Props {
   /** The screen that is open. */
-  open: Place;
+  open: Screen;
   signIn: SignIn | undefined;
   /** The link of that screen. */
   current: Ref<HTMLAnchorElement>;

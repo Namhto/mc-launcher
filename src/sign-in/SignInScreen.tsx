@@ -1,4 +1,4 @@
-import { type FocusEvent, type Ref, useEffect, useRef, useState } from "react";
+import { type FocusEvent, type KeyboardEvent, type Ref, useEffect, useRef, useState } from "react";
 import { commands, type SignIn } from "../core/bindings";
 import { Button } from "../parts/Button";
 import { Icon } from "../parts/Icon";
@@ -46,6 +46,9 @@ function progress(signIn: SignIn | undefined): { title?: string; line?: string; 
   }
 }
 
+/** Within this time a second press of a key is taken for a part of the first one. */
+const SECOND_PRESS_MS = 500;
+
 /** The sign-in, beside the sidebar like every screen. The password is typed in the browser and never here. */
 export function SignInScreen({ signIn, heading }: Props) {
   /** The buttons that are there now: they change with how far the sign-in is. */
@@ -54,6 +57,8 @@ export function SignInScreen({ signIn, heading }: Props) {
   const [refusal, setRefusal] = useState<{ message: string; at: SignIn | undefined }>();
   // Whether the keyboard is on a button that goes away when the sign-in goes on.
   const onPassing = useRef(false);
+  // The button to which the keyboard went by itself, and when.
+  const moved = useRef<{ to?: Element | null; at: number }>({ at: 0 });
 
   const type = signIn?.type;
   const player = signIn?.type === "signedIn" ? signIn.player : undefined;
@@ -79,8 +84,17 @@ export function SignInScreen({ signIn, heading }: Props) {
   useEffect(() => {
     if (!onPassing.current || document.activeElement !== document.body) return;
     onPassing.current = false;
-    buttons.current?.querySelector("button")?.focus();
+    const to = buttons.current?.querySelector("button");
+    moved.current = { to, at: performance.now() };
+    to?.focus();
   }, [type]);
+
+  /** A second press that was meant for the button before does not press the one that came instead. */
+  const onKeyDownCapture = (event: KeyboardEvent) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const { to, at } = moved.current;
+    if (event.target === to && performance.now() - at < SECOND_PRESS_MS) event.preventDefault();
+  };
 
   const press = async (command: typeof commands.startSignIn) => {
     setRefusal(undefined);
@@ -109,7 +123,7 @@ export function SignInScreen({ signIn, heading }: Props) {
           {code && <span className="sign-in-code">{code}</span>}
         </div>
         {underWay && (
-          <div ref={buttons} className="sign-in-wait" {...passing}>
+          <div ref={buttons} className="sign-in-wait" onKeyDownCapture={onKeyDownCapture} {...passing}>
             {type === "inBrowser" && (
               <>
                 <Button onClick={() => void press(commands.openSignInPage)}>{say("sign-in.open-again")}</Button>
@@ -125,7 +139,7 @@ export function SignInScreen({ signIn, heading }: Props) {
         )}
       </div>
       {!underWay && (
-        <div ref={buttons} className="sign-in-actions" {...passing}>
+        <div ref={buttons} className="sign-in-actions" onKeyDownCapture={onKeyDownCapture} {...passing}>
           <Button
             primary
             onClick={() => {

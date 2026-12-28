@@ -105,7 +105,7 @@ Decided by the user on 27 Dec 2026. What stands here wins over a sentence elsewh
 
 ### The sign-in
 
-It stands beside the normal sidebar, with all of its entries, Account as the current one, and the title and the column where they are on every other screen. Any entry leaves it, so it has no "Not now", and a sign-in that is going on goes on. One filled button, a link for the code, and one line about the password. The card of what is going on and the section "What is MC Launcher doing?" come below the title as the sign-in needs them.
+It stands beside the normal sidebar, with all of its entries, Account as the current one, and the title and the column where they are on every other screen. Any entry leaves it, so it has no "Not now", and a sign-in that is going on goes on. One filled button, a link for the code, and one line about the password. While a sign-in goes on there is no filled button, and the way to the code is a button in the card. The card of what is going on and the section "What is MC Launcher doing?" come below the title as the sign-in needs them.
 
 ### More options on a settings screen
 
@@ -208,8 +208,8 @@ Text and its background keep a contrast of at least 4.5 to 1. A light theme is p
 
 ## Type and shape
 
-- **Inter** for the interface (weights 400, 500, 600). Most text is 14px, secondary lines 13px, table heads and small labels 12px, the title of a section on a screen 15px, the name on the card of the first start 20px, the title of the card on the sign-in 16px.
-- **JetBrains Mono** for versions, file names, paths, IDs and log lines.
+- **Inter** for the interface (weights 400, 500, 600). Most text is 14px, secondary lines 13px, table heads and small labels 12px, the title of a section on a screen and of the card on the sign-in 15px, the name on the card of the first start 20px.
+- **JetBrains Mono** for versions, file names, paths, IDs and log lines, and at 32px for the code of the sign-in.
 - **Jersey 20** for the app name and screen titles (25px for the app name in the sidebar, 36px for a screen title, larger on the first-run import).
 - Corners: 4px on buttons and fields, 6px on cards, sections and menus, 3px on small tags.
 - Every click target is at least 44px high and wide. Inline text links are the exception.

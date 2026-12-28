@@ -19,8 +19,11 @@ export function ButtonLink({ primary = false, ...rest }: Omit<ComponentProps<"a"
   return <a className={primary ? "button button-primary" : "button"} {...rest} />;
 }
 
+/** The button that was pressed last with a first click. */
+const pressed: { last?: EventTarget } = {};
+
 /** The button of every screen: outlined, or filled for the main action. */
-export function Button({ primary = false, danger = false, accent = false, large = false, type = "button", progress, children, onKeyDown, ...rest }: Props) {
+export function Button({ primary = false, danger = false, accent = false, large = false, type = "button", progress, children, onKeyDown, onClick, ...rest }: Props) {
   const isWorking = progress !== undefined;
   const looks = { "button-working": isWorking, "button-primary": primary, "button-danger": danger, "button-accent": accent };
   const [look] = Object.entries(looks).find(([, is]) => is) ?? [];
@@ -32,6 +35,12 @@ export function Button({ primary = false, danger = false, accent = false, large 
         // A key that is held down does not press what has just appeared under it, as Play after "Stop game".
         if (event.repeat && event.key === "Enter") event.preventDefault();
         onKeyDown?.(event);
+      }}
+      onClick={(event) => {
+        if (event.detail <= 1) pressed.last = event.currentTarget;
+        // Nor does the second click of a double click.
+        else if (pressed.last !== event.currentTarget) return event.preventDefault();
+        onClick?.(event);
       }}
       {...rest}
     >

@@ -57,6 +57,10 @@ test.skipIf(!inject("testBuild"))("G1-11 The sign-in goes to the browser and bac
   expect(await page.evaluate(() => (document.activeElement as HTMLElement).innerText)).toBe("Sign in with Microsoft");
 
   // The player says no on Microsoft's page, after opening it once more.
+  // A second press right after the first one opens no second page.
+  await new Promise((done) => setTimeout(done, 600));
+  await page.keyboard.press("Enter");
+  await page.getByText("Waiting for your browser").waitFor();
   await page.keyboard.press("Enter");
   const second = await pageOf(2);
   await page.getByRole("button", { name: "Open the page again" }).click();
