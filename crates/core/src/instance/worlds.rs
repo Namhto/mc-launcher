@@ -27,7 +27,7 @@ const LARGEST: u64 = 64 * 1024 * 1024;
 /// How deep lists and compounds can be inside each other. The game allows no more either.
 const DEEPEST: u32 = 512;
 
-/// No world of the game has a longer name.
+/// As much of a name as anybody needs to know a world by. The rest is cut.
 const LONGEST: usize = 100;
 
 /// The worlds of every instance that has some.
@@ -306,6 +306,19 @@ mod tests {
             let start = [&[COMPOUND, 0, 0][..], &damaged].concat();
             assert_eq!(name_of(&packed(&start)), None);
         }
+    }
+
+    #[test]
+    fn a_file_that_unpacks_to_more_than_a_world_needs_is_given_up() {
+        let name = tag(STRING, "LevelName", &string("Far behind"));
+        let behind = |bytes: u64| {
+            let zeros = vec![0; usize::try_from(bytes).unwrap()];
+            let length = i32::try_from(bytes).unwrap().to_be_bytes();
+            let much = tag(7, "bytes", &[&length[..], &zeros].concat());
+            name_of(&packed(&level(&[much, name.clone()])))
+        };
+        assert_eq!(behind(LARGEST / 2).as_deref(), Some("Far behind"));
+        assert_eq!(behind(LARGEST), None);
     }
 
     #[test]

@@ -555,6 +555,11 @@ test("the search finds an instance by its worlds, and says by which", async () =
     expect(names()).toEqual(["Fabric Performance", "Survival", "Old times"]);
     // Where the name of the instance fits, nothing changes.
     expect(says()).toEqual(["14 mods · World: Old castle and 2 more", "World: Old village", "1 world"]);
+    // The first world stands out, and a tooltip has what may not fit.
+    const world = screen.getByText("Old castle");
+    expect(world.className).toBe("instance-world");
+    const tips = [way === "cards" ? world.title : screen.getByRole("link", { name: "Fabric Performance" }).title];
+    expect(tips).toEqual([way === "cards" ? "Old castle" : "Fabric Performance\nOld castle\nOld village\nOld zoo"]);
     await type("VILLAGE");
     expect(says()).toEqual(["14 mods · World: Old village", "World: Old village", "World: Old village"]);
     fireEvent.click(screen.getByRole("button", { name: "Fabric 1" }));

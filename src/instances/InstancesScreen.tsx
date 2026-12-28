@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import type { Instance, RunningGame, SignIn, Task, UnusableInstance } from "../core/bindings";
 import { RunsFor } from "../launch/Running";
 import { useGames } from "../launch/useGames";
@@ -15,7 +15,7 @@ import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { isGoing } from "../tasks/going";
 import { lastEnding, useTasks } from "../tasks/useTasks";
-import { say } from "../text/say";
+import { say, sayAround } from "../text/say";
 import { Block } from "./Block";
 import "./instanceList.css";
 import "./instances.css";
@@ -198,7 +198,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
 
 interface About {
   /** What it is and what is in it. */
-  facts: string[];
+  facts: ReactNode[];
   /** How it stands. */
   state: string;
   /** Something went wrong, and the player can do something about it. */
@@ -209,16 +209,15 @@ interface About {
 function about(instance: Instance, task: Task | undefined, isBroken: boolean, found: string[] = []): About {
   const { game, loader, worlds, mods, installed, lastPlayed } = instance;
   const kind = kindOf(game) ? [kindOf(game)] : [];
-  const [world, ...others] = found;
-  const counted = [
+  const counted: ReactNode[] = [
     ...(loader ? [mods ? say("instances.mods", { count: mods }) : say("instances.no-mods")] : []),
-    world
-      ? others.length > 0
-        ? say("instances.found-worlds", { world, count: others.length })
-        : say("instances.found-world", { world })
-      : worlds
-        ? say("instances.worlds", { count: worlds })
-        : say("instances.no-worlds"),
+    found.length > 0 ? (
+      <FoundBy worlds={found} />
+    ) : worlds ? (
+      say("instances.worlds", { count: worlds })
+    ) : (
+      say("instances.no-worlds")
+    ),
   ];
   const notStarted = task?.instance?.work === "launch" && task.state.type === "failed";
   if (!installed) {
@@ -233,6 +232,32 @@ function about(instance: Instance, task: Task | undefined, isBroken: boolean, fo
   if (isBroken) return { facts, state: say("instances.broke"), needsYou: true };
   return { facts, state: lastPlayed == null ? say("instances.ready") : played(lastPlayed) };
 }
+
+/** The world that the search has found an instance by, and how many more there are. */
+function FoundBy({ worlds: [world, ...others] }: { worlds: string[] }) {
+  const [before, after] =
+    others.length > 0
+      ? sayAround("instances.found-worlds", "world", { count: others.length })
+      : sayAround("instances.found-world", "world");
+  return (
+    <>
+      {before}
+      <span className="instance-world" title={world}>
+        {world}
+      </span>
+      {after}
+    </>
+  );
+}
+
+/** Facts in one line. */
+const inLine = (facts: ReactNode[]) =>
+  facts.map((fact, place) => (
+    <Fragment key={place}>
+      {place > 0 && " · "}
+      {fact}
+    </Fragment>
+  ));
 
 interface CardProps {
   instance: Instance;
@@ -265,7 +290,7 @@ function Card({ instance, found, task, game, isAllowed, isMain }: CardProps) {
         </div>
       </div>
       <div className="instance-about">
-        <p>{facts.join(" · ")}</p>
+        <p>{inLine(facts)}</p>
         <p className={needsYou && !game ? "instance-needs-you" : undefined}>{game ? <RunsFor game={game} /> : state}</p>
       </div>
       <Problem>{refused}</Problem>
@@ -302,7 +327,8 @@ function Row({ instance, found, task, game, isAllowed, isMain }: CardProps) {
       <Block colour={instance.colour} size={40} />
       <div className="instance-row-words">
         <h2>
-          <a href={addressOfInstance(id)} title={name} onClick={openHere}>
+          {/* It lies over the whole row, so its tooltip has the names of the worlds too. */}
+          <a href={addressOfInstance(id)} title={[name, ...(found ?? [])].join("\n")} onClick={openHere}>
             {name}
           </a>
           <Icon size={14}>
@@ -310,8 +336,11 @@ function Row({ instance, found, task, game, isAllowed, isMain }: CardProps) {
           </Icon>
         </h2>
         <p>
-          <span className="instance-row-version">{instance.game.version}</span>
-          {[say(loader ? "instances.fabric" : "instances.vanilla"), ...facts].map((fact) => ` · ${fact}`)}
+          {inLine([
+            <span className="instance-row-version">{instance.game.version}</span>,
+            say(loader ? "instances.fabric" : "instances.vanilla"),
+            ...facts,
+          ])}
           <span className="instance-row-below"> · {stands}</span>
         </p>
       </div>

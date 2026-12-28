@@ -13,7 +13,7 @@ function levelDat(name: string) {
   );
 }
 
-test.skipIf(!inject("testBuild"))("G1-26 The search finds an instance by its worlds, until that is switched off", async () => {
+test("G1-27 The search finds an instance by its worlds, until that is switched off", async () => {
   const app = await startApp(inject("executable"));
   const { page, dataFolder } = app;
   const make = async (id: string, name: string, worlds: Record<string, Buffer | string>) => {
@@ -41,6 +41,10 @@ test.skipIf(!inject("testBuild"))("G1-26 The search finds an instance by its wor
   expect(await card("Village life").innerText()).toContain("1 world");
   await main.getByRole("searchbox").fill("new world");
   await main.getByText("No instance or world fits what you are looking for.").waitFor();
+  // One that is put there meanwhile is found when the player comes back to the window.
+  await make("pvp", "PvP", { arena: levelDat("New world of blocks") });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await card("PvP").getByText("World: New world of blocks").waitFor();
 
   await page.getByRole("link", { name: "Settings" }).click();
   await main.getByText("More options").click();

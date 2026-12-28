@@ -251,5 +251,7 @@ test("the search in world names is switched off and on under More options", asyn
     fireEvent.click(await search());
     expect((await search()).getAttribute("aria-checked")).toBe(String(isOn));
     await waitFor(() => expect(saved.settings.searchWorldNames).toBe(isOn));
+    // The closed section says that something in it is not as usual.
+    expect(screen.queryAllByText("Changed")).toHaveLength(isOn ? 0 : 1);
   }
 });

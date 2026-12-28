@@ -42,8 +42,10 @@ test("G1-10 A setting is there after a restart, and the data folder is one step 
   await start.evaluate((element) => (element.textContent = `${element.textContent}${"\\folder".repeat(30)}`));
   expect([await isCut(start), await isCut(end)]).toEqual([true, false]);
   expect((await folder.boundingBox())!.height).toBeLessThan(24);
-  await again.keyboard.press("Tab");
-  expect(await again.evaluate(() => document.activeElement!.getAttribute("aria-label"))).toBe("Copy: Data folder");
+  for (const name of ["Search in world names", "Copy: Data folder"]) {
+    await again.keyboard.press("Tab");
+    expect(await again.evaluate(() => document.activeElement!.getAttribute("aria-label"))).toBe(name);
+  }
   expect(await again.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth)).toBe(0);
 
   // A damaged file is said, and is put aside when a setting is changed.

@@ -40,3 +40,9 @@ export function putIn(text: string, values: Values): string {
 export function say(key: TextKey, values: Values = {}): string {
   return putIn(formOf(english[key], values) ?? key, values);
 }
+
+/** The same words in two parts, before and after the value with this name, which is drawn in a way of its own. */
+export function sayAround(key: TextKey, name: string, values: Values = {}): [string, string] {
+  const [before = "", after = ""] = say(key, { ...values, [name]: "\u0000" }).split("\u0000");
+  return [before, after];
+}

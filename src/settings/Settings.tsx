@@ -51,7 +51,7 @@ export function Settings() {
       <Group title={say("settings.help")}>
         <Diagnostics />
       </Group>
-      <MoreOptions rows hint={say("settings.more-options")}>
+      <MoreOptions rows hint={say("settings.more-options")} changed={settings?.searchWorldNames === false}>
         {settings && (
           <Row name={say("settings.search-worlds")} line={say("settings.search-worlds.line")}>
             <Switch

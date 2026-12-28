@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import english from "../../text/en/ui.json";
-import { putIn, say } from "./say";
+import { putIn, say, sayAround } from "./say";
 
 const code = Object.entries(
   import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}"], {
@@ -25,6 +25,11 @@ test("a number chooses the form of a text that counts", () => {
 
 test("a value is put in as it is", () => {
   expect(putIn("{a} and {b}", { a: "{b} $& $1", b: 2 })).toBe("{b} $& $1 and 2");
+});
+
+test("the words around a value that is drawn in its own way come in two parts", () => {
+  expect(sayAround("instances.found-worlds", "world", { count: 2 })).toEqual(["World: ", " and 2 more"]);
+  expect(sayAround("instances.found-world", "world")).toEqual(["World: ", ""]);
 });
 
 test("a value that is missing, and one that has no place, are reported", () => {
