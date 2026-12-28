@@ -29,13 +29,13 @@ function InSidebar({ game }: Props) {
   );
 }
 
-/** The line of a card. */
+/** What a card and a row of the list say. */
 export function RunsFor({ game }: Props) {
   const time = useRunTime(game.since);
   return (
-    <p className="running-word">
+    <span className="running-word">
       {game.stopping ? say("game.stopping") : time ? say("game.running-for", { time }) : say("game.running")}
-    </p>
+    </span>
   );
 }
 

@@ -8,6 +8,7 @@ import { Filter } from "../parts/Filter";
 import { Icon } from "../parts/Icon";
 import { Problem } from "../parts/Problem";
 import { Search } from "../parts/Search";
+import { useSettings } from "../settings/useSettings";
 import { openHere } from "../shell/openHere";
 import { addressOf, addressOfInstance, NEW_INSTANCE } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
@@ -16,21 +17,24 @@ import { isGoing } from "../tasks/going";
 import { lastEnding, useTasks } from "../tasks/useTasks";
 import { say } from "../text/say";
 import { Block } from "./Block";
+import "./instanceList.css";
 import "./instances.css";
 import { DeleteDialog } from "./InstanceDialogs";
 import { kindOf } from "./kindOf";
+import { LayoutSwitch } from "./LayoutSwitch";
 import { canPlay, PlayButton, SignInNotice, Tags, usePlay } from "./play";
 import { played } from "./played";
 import { useInstances } from "./useInstances";
 
 type Shown = "all" | "fabric" | "vanilla";
 
-/** The main screen: a card for each instance. */
+/** The main screen: a card or a row for each instance. */
 export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefined; heading: RefObject<HTMLHeadingElement | null> }) {
   const tasks = useTasks();
   const games = useGames();
   // A task that ends may have brought the game of an instance.
   const { instances, problem, lookAgain } = useInstances(lastEnding(tasks));
+  const { settings, refused, change } = useSettings();
   const [shown, setShown] = useState<Shown>("all");
   const [typed, setTyped] = useState("");
   const search = useRef<HTMLInputElement>(null);
@@ -45,6 +49,9 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
     if (document.activeElement === document.body) heading.current?.focus();
   }, [instances, heading]);
 
+  // Until the layout is known there would be cards for a moment.
+  const isKnown = instances !== undefined && settings !== undefined;
+  const isList = settings?.layout === "list";
   const all = instances?.all ?? [];
   const unusable = instances?.unusable ?? [];
   const count = all.length + unusable.length;
@@ -72,6 +79,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
   /** How the task of an instance stands, while there is one in the tray. */
   const taskOf = (id: string) => tasks.findLast(({ instance }) => instance?.id === id);
 
+  const One = isList ? Row : Card;
   const newInstance = (
     <ButtonLink primary={isEmpty && canPlay(signIn)} href={addressOf(NEW_INSTANCE)} onClick={openHere}>
       {!isEmpty && (
@@ -90,7 +98,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
           first && player
             ? say("instances.first.line", { name: player })
             : hasSome
-              ? say("instances.line", { count })
+              ? undefined
               : line && say(line)
         }
         heading={heading}
@@ -104,10 +112,10 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
           </div>
         )}
       </ScreenHead>
-      <Problem>{problem}</Problem>
+      <Problem>{problem || refused}</Problem>
       {instances && <SignInNotice signIn={signIn} />}
-      {hasSome && !first && (
-        <div className="instances-bar">
+      {hasSome && !first && settings && (
+        <div className={isList ? "instances-bar instances-as-list" : "instances-bar"}>
           <Filter
             label={say("instances.show")}
             choices={[
@@ -119,6 +127,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
             onPress={setShown}
           />
           <span>{say("instances.order")}</span>
+          <LayoutSwitch value={settings.layout} onChange={(data) => change({ type: "layout", data })} />
         </div>
       )}
       {first ? (
@@ -128,21 +137,23 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
           game={games.find((game) => game.instance === first.id)}
           isAllowed
         />
-      ) : found.length + foundUnusable.length > 0 ? (
-        <ul className="instances">
+      ) : !isKnown ? null : found.length + foundUnusable.length > 0 ? (
+        <ul className={isList ? "instance-list" : "instances"}>
           {found.map((instance) => (
-            <Card
+            <One
               key={instance.id}
               instance={instance}
               task={taskOf(instance.id)}
               game={games.find((game) => game.instance === instance.id)}
               isAllowed={canPlay(signIn)}
+              isMain={instance === all[0]}
             />
           ))}
           {foundUnusable.map((instance) => (
-            <UnusableCard
+            <Unusable
               key={instance.id}
               instance={instance}
+              isRow={isList}
               onGone={() => {
                 deleted.current = instance.id;
                 lookAgain();
@@ -151,26 +162,24 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
           ))}
         </ul>
       ) : (
-        instances && (
-          <div className="not-here-yet">
-            <Icon size={26}>{drawing}</Icon>
-            <p>{say(isEmpty ? "instances.none" : "instances.no-match")}</p>
-            {isEmpty ? (
-              newInstance
-            ) : (
-              <Button
-                onClick={() => {
-                  setShown("all");
-                  setTyped("");
-                  // The button goes away.
-                  search.current?.focus();
-                }}
-              >
-                {say("instances.show-all")}
-              </Button>
-            )}
-          </div>
-        )
+        <div className="not-here-yet">
+          <Icon size={26}>{drawing}</Icon>
+          <p>{say(isEmpty ? "instances.none" : "instances.no-match")}</p>
+          {isEmpty ? (
+            newInstance
+          ) : (
+            <Button
+              onClick={() => {
+                setShown("all");
+                setTyped("");
+                // The button goes away.
+                search.current?.focus();
+              }}
+            >
+              {say("instances.show-all")}
+            </Button>
+          )}
+        </div>
       )}
     </>
   );
@@ -213,9 +222,11 @@ interface CardProps {
   /** Its game, while it runs. */
   game: RunningGame | undefined;
   isAllowed: boolean;
+  /** The one played last, or the first one of all while none was played. Its Play is the filled one. */
+  isMain?: boolean;
 }
 
-function Card({ instance, task, game, isAllowed }: CardProps) {
+function Card({ instance, task, game, isAllowed, isMain }: CardProps) {
   const { id, name } = instance;
   const { facts, state, needsYou } = about(instance, task, hasBroken(useLaunch(id)));
   const { refused, play } = usePlay(id, isAllowed);
@@ -223,10 +234,10 @@ function Card({ instance, task, game, isAllowed }: CardProps) {
   return (
     <li className={game ? "instance instance-running" : "instance"}>
       <div className="instance-head">
-        <Block id={id} />
+        <Block colour={instance.colour} />
         <div>
           <h2>
-            <a href={addressOfInstance(id)} onClick={openHere}>
+            <a href={addressOfInstance(id)} title={name} onClick={openHere}>
               <span>{name}</span>
             </a>
           </h2>
@@ -235,7 +246,7 @@ function Card({ instance, task, game, isAllowed }: CardProps) {
       </div>
       <div className="instance-about">
         <p>{facts.join(" · ")}</p>
-        {game ? <RunsFor game={game} /> : <p className={needsYou ? "instance-needs-you" : undefined}>{state}</p>}
+        <p className={needsYou && !game ? "instance-needs-you" : undefined}>{game ? <RunsFor game={game} /> : state}</p>
       </div>
       <Problem>{refused}</Problem>
       <div className="instance-actions">
@@ -244,6 +255,7 @@ function Card({ instance, task, game, isAllowed }: CardProps) {
           game={game}
           task={task && isGoing(task) ? task : undefined}
           isAllowed={isAllowed}
+          isMain={isMain}
           play={play}
         />
         <ButtonLink
@@ -258,6 +270,46 @@ function Card({ instance, task, game, isAllowed }: CardProps) {
   );
 }
 
+/** One line of the list. It leads into the instance as a whole, so it has no Manage. */
+function Row({ instance, task, game, isAllowed, isMain }: CardProps) {
+  const { id, name, loader } = instance;
+  const { facts, state, needsYou } = about(instance, task, hasBroken(useLaunch(id)));
+  const { refused, play } = usePlay(id, isAllowed);
+  const stands = game ? <RunsFor game={game} /> : <span className={needsYou ? "instance-needs-you" : undefined}>{state}</span>;
+
+  return (
+    <li className="instance-row">
+      <Block colour={instance.colour} size={40} />
+      <div className="instance-row-words">
+        <h2>
+          <a href={addressOfInstance(id)} title={name} onClick={openHere}>
+            {name}
+          </a>
+          <Icon size={14}>
+            <path d="m9 6 6 6-6 6" />
+          </Icon>
+        </h2>
+        <p>
+          <span className="instance-row-version">{instance.game.version}</span>
+          {[say(loader ? "instances.fabric" : "instances.vanilla"), ...facts].map((fact) => ` · ${fact}`)}
+          <span className="instance-row-below"> · {stands}</span>
+        </p>
+      </div>
+      {/* The same words once more, and a style shows one of the two. */}
+      <div className="instance-row-state">{stands}</div>
+      <PlayButton
+        name={name}
+        game={game}
+        task={task && isGoing(task) ? task : undefined}
+        isAllowed={isAllowed}
+        isMain={isMain}
+        play={play}
+      />
+      <Problem>{refused}</Problem>
+    </li>
+  );
+}
+
 /** The instance of the first start, which is all there is on the screen. The mockup "FirstStart". */
 function FirstCard({ instance, task, game, isAllowed }: CardProps) {
   const { id, name, installed, lastPlayed } = instance;
@@ -265,7 +317,7 @@ function FirstCard({ instance, task, game, isAllowed }: CardProps) {
   const { state, needsYou } = about(instance, task, hasBroken(useLaunch(id)));
   return (
     <div className={game ? "instance instance-first instance-running" : "instance instance-first"}>
-      <Block id={id} size={88} />
+      <Block colour={instance.colour} size={88} />
       <div className="instance-first-about">
         <h2>
           <a href={addressOfInstance(id)} onClick={openHere}>
@@ -278,7 +330,9 @@ function FirstCard({ instance, task, game, isAllowed }: CardProps) {
         <Tags {...instance} />
         {!installed && <p>{say("instances.first.gets-it")}</p>}
         {game ? (
-          <RunsFor game={game} />
+          <p>
+            <RunsFor game={game} />
+          </p>
         ) : needsYou ? (
           <p className="instance-needs-you">{state}</p>
         ) : (
@@ -291,25 +345,52 @@ function FirstCard({ instance, task, game, isAllowed }: CardProps) {
   );
 }
 
+interface UnusableProps {
+  instance: UnusableInstance;
+  /** In the list, and not among the cards. */
+  isRow: boolean;
+  onGone: () => void;
+}
+
 /** Of this one only the name of its folder is known. */
-function UnusableCard({ instance, onGone }: { instance: UnusableInstance; onGone: () => void }) {
+function Unusable({ instance, isRow, onGone }: UnusableProps) {
   const { id, problem } = instance;
   const [isAsked, setAsked] = useState(false);
+  const button = (
+    <Button danger aria-label={say("instances.delete-which", { name: id })} onClick={() => setAsked(true)}>
+      {say("delete.menu")}
+    </Button>
+  );
   return (
-    <li className="instance instance-unusable">
-      <h2>{id}</h2>
-      <p>{problem.message}</p>
-      <div className="instance-actions">
-        <Button danger aria-label={say("instances.delete-which", { name: id })} onClick={() => setAsked(true)}>
-          {say("delete.menu")}
-        </Button>
-      </div>
+    <li className={isRow ? "instance-row" : "instance instance-unusable"}>
+      {isRow ? (
+        <>
+          <span className="instance-row-sign">
+            <Icon size={20}>
+              <path d="M12 4 2.8 20h18.4ZM12 10.5v4M12 17.2v.1" />
+            </Icon>
+          </span>
+          <div className="instance-row-words">
+            <h2>
+              <span title={id}>{id}</span>
+            </h2>
+            <p className="instance-needs-you">{problem.message}</p>
+          </div>
+          {button}
+        </>
+      ) : (
+        <>
+          <h2 title={id}>{id}</h2>
+          <p>{problem.message}</p>
+          <div className="instance-actions">{button}</div>
+        </>
+      )}
       {isAsked && (
         <DeleteDialog
           instance={{ ...instance, name: id }}
           onClose={() => setAsked(false)}
           onDone={() => {
-            // The folders may not be readable now, and then the card stays.
+            // The folders may not be readable now, and then it stays.
             setAsked(false);
             onGone();
           }}

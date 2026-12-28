@@ -57,6 +57,10 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await main.getByRole("heading", { name: "World 12" }).waitFor();
   await look("Nobody signed in", { width: WIDTHS.cards });
+  const long = main.getByRole("heading", { name: /^Vanilla\+/ }).locator("span");
+  expect(await long.evaluate((name) => name.clientHeight / parseFloat(getComputedStyle(name).lineHeight))).toBeCloseTo(2, 1);
+  await main.getByRole("button", { name: "List" }).click();
+  await look("Nobody signed in, as a list", { width: WIDTHS.list });
   await items.filter({ hasText: "Not signed in" }).click();
   await signInWithCode(page, microsoft);
   await look("Signed in", { width: WIDTHS.form, alone: true });
@@ -70,6 +74,12 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
     await expect.poll(() => page.getByRole("heading", { level: 1 }).innerText()).toBe(title);
     expect(Object.keys(SIDEBAR)).toContain(title);
     if (name === "Settings") await main.getByRole("combobox").first().waitFor();
+    // The list stays chosen, so the cards come after it.
+    if (title === "Instances") {
+      await main.getByRole("listitem").first().waitFor();
+      await look("Instances as a list", { width: WIDTHS.list });
+      await main.getByRole("button", { name: "Cards" }).click();
+    }
     await look(title, { width: SIDEBAR[title]! });
   }
 
@@ -101,7 +111,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await main.getByRole("region", { name: "Game log" }).waitFor();
 
   expect(Object.fromEntries(Object.entries(looked).filter(([, problems]) => problems.length > 0))).toEqual({});
-  expect(Object.keys(looked)).toHaveLength(17);
+  expect(Object.keys(looked)).toHaveLength(19);
 
   // What is wrong is noticed: each of these breaks one rule on the screen that is open.
   const wrong: Record<string, [string, string]> = {

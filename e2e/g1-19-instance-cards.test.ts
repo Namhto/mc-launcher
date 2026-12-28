@@ -49,7 +49,9 @@ test.skipIf(!inject("testBuild"))("G1-19 The cards of the instances say how each
 
   // The one played last is first, and each says what it is and what is in it.
   await expect.poll(names).toEqual(["Fabric Performance", "PvP", "Summer"]);
-  await main.getByText("3 instances. Each one keeps").waitFor();
+  // The filter counts them, and nothing else does.
+  await main.getByRole("button", { name: "All 3" }).waitFor();
+  expect(await main.innerText()).not.toMatch(/3 instances/i);
   expect(await card("Fabric Performance").innerText()).toMatch(
     /^Fabric Performance\s+26\.4\.1\s+Fabric\s+Not installed yet · 2 mods · 1 world\s+Play downloads it first/,
   );
@@ -85,6 +87,8 @@ test.skipIf(!inject("testBuild"))("G1-19 The cards of the instances say how each
   await expect.poll(() => play.getAttribute("aria-disabled"), { timeout: 10_000 }).toBe("false");
   await expect.poll(() => main.getByText("Sign in with your Microsoft account to play.").count()).toBe(0);
   expect(await filledActions(page)).toEqual(["Play"]);
+  const filled = main.locator(".button-primary");
+  expect(await filled.evaluateAll((all) => all.map((each) => each.getAttribute("aria-label")))).toEqual(["Play Fabric Performance"]);
 
   // Play gets the game first, once, and the card follows it.
   await play.click();
@@ -113,5 +117,27 @@ test.skipIf(!inject("testBuild"))("G1-19 The cards of the instances say how each
   expect(await main.innerText()).not.toMatch(TECHNICAL);
   await main.getByRole("link", { name: "Instances" }).click();
   await expect.poll(names).toEqual(["Fabric Performance", "Summer"]);
+
+  // The same as a list, also after a restart.
+  await main.getByRole("button", { name: "List" }).click();
+  const row = card("Summer");
+  await expect.poll(() => row.innerText()).toMatch(/^Summer\s+26\.4\.1-rc-4 · Vanilla · Snapshot · Not installed yet/);
   await app.finish();
+  const again = await startApp(inject("executable"), dataFolder, { MC_LAUNCHER_TEST_SERVICES: server.address });
+  const list = again.page.getByRole("main").getByRole("listitem");
+  await list.first().waitFor();
+  expect(await again.page.getByRole("button", { name: "List" }).getAttribute("aria-pressed")).toBe("true");
+  expect(await list.locator("h2").allInnerTexts()).toEqual(["Fabric Performance", "Summer"]);
+
+  // It says how each stands once: at the right, or in a narrow window below the name.
+  const state = list.last().getByText("Play downloads it first").filter({ visible: true });
+  for (const width of [960, 1280]) {
+    await again.page.setViewportSize({ width, height: 800 });
+    expect(await state.count()).toBe(1);
+  }
+  // The row leads into the instance wherever it is pressed.
+  const { width, height } = (await list.last().boundingBox())!;
+  await list.last().click({ position: { x: width / 2, y: height - 4 } });
+  await again.page.getByRole("heading", { name: "Summer", level: 1 }).waitFor();
+  await again.finish();
 });

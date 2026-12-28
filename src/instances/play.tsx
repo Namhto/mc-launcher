@@ -50,11 +50,13 @@ interface PlayProps {
   /** The logs of the instance are open, so the button of a launch leads to the tasks. */
   isInLogs?: boolean;
   isAllowed: boolean;
+  /** Whether it is the filled button of the screen. In a list only one Play is. */
+  isMain?: boolean;
   play: () => Promise<void>;
 }
 
 /** One button for all of it, so that it keeps the keyboard when the work or the game begins and when it ends. */
-export function PlayButton({ name, game, onStop, task, isInLogs = false, isAllowed, play }: PlayProps) {
+export function PlayButton({ name, game, onStop, task, isInLogs = false, isAllowed, isMain = true, play }: PlayProps) {
   if (game && onStop) {
     return (
       <Button danger large aria-disabled={game.stopping} onClick={game.stopping ? undefined : onStop}>
@@ -87,13 +89,15 @@ export function PlayButton({ name, game, onStop, task, isInLogs = false, isAllow
   }
   return (
     <Button
-      primary
+      // Greyed, all of them look alike.
+      primary={isMain || !isAllowed}
+      large
       aria-label={say("instances.play-which", { name })}
       aria-disabled={!isAllowed}
       aria-describedby={isAllowed ? undefined : WHY_NOT}
       onClick={() => void play()}
     >
-      <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+      <svg className="play-sign" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M6 3v18l15-9L6 3Z" fill="currentColor" />
       </svg>
       {say("instances.play")}

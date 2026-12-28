@@ -110,6 +110,7 @@ test.skipIf(!inject("testBuild"))("G1-9 An instance is created, and the task tra
     schema: 1,
     name: "PvP",
     game: { version: "1.1", type: "release" },
+    colour: "green",
   });
   expect(await readdir(path.join(instances, "vanilla-1-1"))).toEqual(["mine.txt"]);
   expect((await readFile(path.join(dataFolder, "shared", "versions", "1.1", "1.1.jar"))).length).toBe(server.size);

@@ -51,6 +51,7 @@ beforeEach(() => {
       saved = { ...saved, settings: { ...saved.settings, java: { memoryMb: change.data } } };
       return null;
     }
+    if (change.type !== "whenGameStarts") return null;
     const { data } = change;
     asked.push(data);
     const refusal = await refuse?.(data);

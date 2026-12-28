@@ -73,7 +73,7 @@ export function makeKept<Of, State, Change>({ read, save, changed }: Kept<Of, St
       saving = whenSaved().then(next);
     };
 
-    return { state, problem: refused || problem, change };
+    return { state, problem: refused || problem, refused, change };
   }
 
   return { useKept, whenSaved };

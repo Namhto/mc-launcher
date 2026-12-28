@@ -183,8 +183,8 @@ main > .as-cards {
   max-width: var(--width-cards);
 }
 
-/* The one instance of the first start is a row, as wide as a list. */
-main:has(> .instance-first) > * {
+/* The one instance of the first start is a row, as wide as a list, and so are the rows. */
+main:has(> .instance-first, > .instances-as-list) > * {
   max-width: var(--width-list);
 }
 
@@ -229,6 +229,11 @@ main p {
   align-items: flex-start;
   gap: var(--space-2);
   min-width: 0;
+}
+
+/* A title alone leaves the rest of its line to what stands beside it. */
+.screen-head > div:has(> h1:only-child) {
+  flex-basis: auto;
 }
 
 .screen-head h1 {

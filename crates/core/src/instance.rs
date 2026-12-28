@@ -3,6 +3,7 @@
 //! itself says that there is an instance, and its name is the ID: nothing is kept about it elsewhere, so
 //! the list is right whatever was done to the folders meanwhile.
 
+mod colour;
 mod copy;
 
 use std::cmp::Reverse;
@@ -15,6 +16,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use icu_normalizer::DecomposingNormalizer;
 use serde::{Deserialize, Serialize};
 use specta::Type;
+
+pub use colour::Colour;
+use colour::KeptColour;
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::install;
@@ -77,6 +81,9 @@ struct Kept {
     window: Option<GameWindow>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     java: Option<KeptJava>,
+    /// An instance from before has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    colour: Option<KeptColour>,
     /// What this launcher does not know, such as the settings of a later one. A change leaves it alone.
     #[serde(flatten)]
     rest: serde_json::Map<String, serde_json::Value>,
@@ -138,6 +145,8 @@ pub struct Instance {
     pub java: JavaSettings,
     /// Whether everything that the game needs is there.
     pub installed: bool,
+    /// The colour of its picture.
+    pub colour: Colour,
 }
 
 /// What the player chose for a new instance.
@@ -234,6 +243,10 @@ fn seen(root: &Path, id: String, kept: Kept) -> Instance {
     let is_named = !kept.name.trim().is_empty();
     let name = kept.name.trim().chars().take(LONGEST_NAME).collect();
     Instance {
+        colour: kept
+            .colour
+            .and_then(|colour| colour.known())
+            .unwrap_or_else(|| Colour::of_folder(&id)),
         name: if is_named { name } else { id.clone() },
         id,
         worlds: worlds_in(&folder),
@@ -245,6 +258,13 @@ fn seen(root: &Path, id: String, kept: Kept) -> Instance {
         window: kept.window,
         java: kept.java.unwrap_or_default().settings,
     }
+}
+
+/// The colour for one more instance. When nobody can see the others, any will do.
+fn next_colour(root: &Path) -> Colour {
+    let others = find(root).map(|found| found.all).unwrap_or_default();
+    let used: Vec<Colour> = others.iter().map(|one| one.colour).collect();
+    Colour::least_used(&used)
 }
 
 /// How many worlds are in the folder of an instance.
@@ -385,6 +405,7 @@ pub(crate) fn create(root: &Path, wanted: NewInstance) -> Result<Instance> {
         last_played: None,
         window: None,
         java: with_memory(None, wanted.memory_mb),
+        colour: Some(KeptColour::Known(next_colour(root))),
         rest: serde_json::Map::new(),
     };
     // The file comes last: with it the folder is an instance, and all of it is there.
@@ -634,11 +655,54 @@ mod tests {
         assert_eq!(
             fs::read_to_string(path.join("instance.json")).unwrap(),
             "{\n  \"schema\": 1,\n  \"name\": \"Fabric Performance\",\n  \"game\": {\n    \
-             \"version\": \"26.4.1\",\n    \"type\": \"release\"\n  }\n}\n"
+             \"version\": \"26.4.1\",\n    \"type\": \"release\"\n  },\n  \"colour\": \"violet\"\n}\n"
         );
         assert_eq!(fs::read_dir(path.join(".minecraft")).unwrap().count(), 0);
         assert_eq!(fs::read_dir(&path).unwrap().count(), 2);
         assert_eq!(find(&folder).unwrap().all, [made]);
+    }
+
+    #[test]
+    fn a_new_instance_keeps_the_colour_that_the_fewest_have() {
+        let (_temp, folder) = folder();
+        let before = |id: &str, more: &str| {
+            fs::create_dir(folder.join(id)).unwrap();
+            let content =
+                r#"{ "schema": 1, "name": "A", "game": { "version": "1.1", "type": "release" }"#;
+            fs::write(folder.join(id).join(FILE), format!("{content}{more} }}")).unwrap();
+        };
+        // From before a colour was kept, and with one of a later launcher.
+        before("survival", "");
+        before("pvp", r#", "colour": "pink""#);
+        let colour = |id: &str| one(folder.parent().unwrap(), id).unwrap().colour;
+        assert_eq!(
+            (colour("survival"), colour("pvp")),
+            (Colour::Green, Colour::Yellow)
+        );
+        // The later launcher finds its colour again.
+        let named = InstanceChange::Name("B".into());
+        change(folder.parent().unwrap(), "pvp", named).unwrap();
+        let file = fs::read_to_string(folder.join("pvp").join(FILE)).unwrap();
+        assert!(file.contains(r#""colour": "pink""#), "{file}");
+
+        let made = ["One", "Two", "Three"].map(|name| create(&folder, name, game("1.1")).unwrap());
+        assert_eq!(
+            made.each_ref().map(|one| one.colour),
+            [Colour::Violet, Colour::Blue, Colour::Copper]
+        );
+
+        // It stays when the others go and when the name changes.
+        fs::remove_dir_all(folder.join("one")).unwrap();
+        let named = change(
+            folder.parent().unwrap(),
+            "two",
+            InstanceChange::Name("One".into()),
+        );
+        assert_eq!(named.unwrap().colour, Colour::Blue);
+        assert_eq!(
+            create(&folder, "Four", game("1.1")).unwrap().colour,
+            Colour::Violet
+        );
     }
 
     #[test]

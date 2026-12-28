@@ -10,7 +10,9 @@ use serde::Deserialize;
 use specta::Type;
 use tokio_util::sync::CancellationToken;
 
-use super::{FILE, FOLDER, GAME, Kept, WORLDS, checked, folder_of, gone, ids};
+use super::{
+    FILE, FOLDER, GAME, Kept, KeptColour, WORLDS, checked, folder_of, gone, ids, next_colour,
+};
 use crate::error::{Error, ErrorCode, Result};
 use crate::install::NATIVES;
 use crate::launch::{JAVA_CRASH, RAW_JAVA_CRASH, RUNNING};
@@ -106,6 +108,8 @@ pub(crate) fn duplicate(
     let kept = Kept {
         name,
         last_played: None,
+        // So that nobody takes one for the other.
+        colour: Some(KeptColour::Known(next_colour(root))),
         ..kept
     };
     store::write(&copy.0.join(FILE), &kept)?;
@@ -199,7 +203,7 @@ mod tests {
 
     use tempfile::TempDir;
 
-    use super::super::{Game, InstanceChange, NewInstance, change, create, find};
+    use super::super::{Colour, Game, InstanceChange, NewInstance, change, create, find};
     use super::*;
     use crate::meta::Kind;
 
@@ -270,6 +274,10 @@ mod tests {
             ("Survival", 1, 1)
         );
         assert_eq!(new.last_played, None);
+        assert_eq!(
+            (found[0].colour, new.colour),
+            (Colour::Violet, Colour::Green)
+        );
         let folder = root.path().join("instances/survival-2");
         let read = |path: &str| fs::read_to_string(folder.join(path)).unwrap();
         assert_eq!(read(".minecraft/mods/sodium.jar"), "a mod");

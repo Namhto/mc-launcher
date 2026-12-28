@@ -59,7 +59,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
       <ScreenHead
         name={instance?.name ?? id}
         from={{ name: say(ABOUT.instances.name), address: addressOf("instances") }}
-        picture={<Block id={id} size={52} />}
+        picture={<Block colour={instance?.colour} size={52} />}
         tags={instance && <Tags {...instance} withKind />}
         heading={heading}
       >
