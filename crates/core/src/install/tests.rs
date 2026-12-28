@@ -747,6 +747,30 @@ fn what_is_damaged_of_fabric_is_repaired() {
 }
 
 #[test]
+fn a_wrong_hash_from_fabrics_server_does_not_stay() {
+    let bench = with_fabric();
+    let id = "fabric-loader-0.20.1-1.18.2";
+    let version = bench.in_the_store(&format!("versions/{id}/{id}.json"));
+    let whole = fs::read(&version).unwrap();
+    fs::remove_file(&version).unwrap();
+    let hash = |content: &[u8]| Answer::status(200).body(sha1_of(content));
+    let path = format!("/maven/{LOADER_PATH}.sha1");
+    bench
+        .server
+        .serve(&path, [hash(b"another file"), hash(THE_LOADER)]);
+
+    let failed = check_the_files(&bench);
+    let TaskState::Failed(error) = failed.state else {
+        panic!("{failed:?}")
+    };
+    assert_eq!(error.code, ErrorCode::WrongContent);
+    assert!(!version.exists());
+
+    assert_eq!(check_the_files(&bench).state, TaskState::Finished);
+    assert_eq!(fs::read(version).unwrap(), whole);
+}
+
+#[test]
 fn nobody_plays_without_a_sign_in() {
     let bench = Bench::with_a_version();
 

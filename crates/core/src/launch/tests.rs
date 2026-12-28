@@ -1300,6 +1300,27 @@ fn the_java_settings_of_the_instance_and_of_the_launcher_are_in_the_command() {
     assert!(command.contains("natives"), "{command}");
 }
 
+/// Makes the instance `first` one of 1.5.2 with Fabric. Nothing of Fabric is in the store.
+fn gets_fabric(bench: &Bench) {
+    bench.fabric_supports("1.5.2");
+    let instance = json!({ "schema": 1, "name": "First",
+        "game": { "version": "1.5.2", "type": "release" },
+        "loader": { "kind": "fabric", "version": LOADER } });
+    fs::write(bench.first().join("instance.json"), instance.to_string()).unwrap();
+}
+
+#[test]
+fn play_fetches_fabric_when_it_is_not_there() {
+    let bench = Bench::with_an_instance().signed_in();
+    gets_fabric(&bench);
+
+    let (task, launch) = bench.play();
+
+    assert_eq!(task.state, TaskState::Finished, "{launch:?}");
+    let command = launch.command.unwrap();
+    assert!(command.contains("KnotClient"), "{command}");
+}
+
 #[test]
 fn a_game_with_fabric_starts_with_fabrics_class_and_says_so_as_its_version() {
     let bench = Bench::with_an_instance();
@@ -1309,11 +1330,7 @@ fn a_game_with_fabric_starts_with_fabrics_class_and_says_so_as_its_version() {
     game["libraries"].as_array_mut().unwrap().truncate(3);
     bench.mojang_describes(&[game]);
     bench.mojang_has_the_files();
-    bench.fabric_supports("1.5.2");
-    let instance = json!({ "schema": 1, "name": "First",
-        "game": { "version": "1.5.2", "type": "release" },
-        "loader": { "kind": "fabric", "version": LOADER } });
-    fs::write(bench.first().join("instance.json"), instance.to_string()).unwrap();
+    gets_fabric(&bench);
     let begun = bench.core.verify_instance("first").unwrap();
     let ended = bench.ended(begun.task().unwrap());
     assert_eq!(ended.state, TaskState::Finished);

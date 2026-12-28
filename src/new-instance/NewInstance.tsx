@@ -31,6 +31,12 @@ function news({ versions, problem, asking, askedAgain }: ReturnType<typeof useVe
   return askedAgain && say("versions.up-to-date");
 }
 
+/** What there is to say about Fabric. Nothing while all is as it should be. */
+function newsOfFabric({ asking, isAgain, problem }: ReturnType<typeof useFabric>, version: string) {
+  if (asking) return isAgain && say("new-instance.modded.asking", { version });
+  return problem ? problem.message : isAgain && say("new-instance.modded.answered");
+}
+
 /** Where an instance begins. Every answer is there already, once the versions are known. */
 export function NewInstance({ heading }: { heading: Ref<HTMLHeadingElement> }) {
   const list = useVersions();
@@ -79,8 +85,10 @@ function Choices({ versions }: { versions: GameVersions }) {
 
   const [wantsMods, setWantsMods] = useState(() => window.location.hash === MODDED);
   const fabric = useFabric(version?.id, versions);
-  // It stays chosen while nobody knows yet, and is the choice again with a version that has Fabric.
-  const isModded = wantsMods && (fabric.asking || fabric.loader !== undefined);
+  // It can be chosen while nobody knows yet, but not after a question that got no answer.
+  const canBeModded = fabric.loader !== undefined || (fabric.asking && !fabric.isAgain);
+  // What the player wanted is the choice again with a version that has Fabric.
+  const isModded = wantsMods && canBeModded;
 
   /** Nothing until the player types: then the name goes with the version. */
   const [typedName, setTypedName] = useState<string>();
@@ -138,22 +146,22 @@ function Choices({ versions }: { versions: GameVersions }) {
               group="play"
               name={say("new-instance.modded")}
               checked={isModded}
-              isOut={!fabric.asking && fabric.loader === undefined}
+              isOut={!canBeModded}
               onChange={() => setWantsMods(true)}
             >
               {version &&
                 (isWaiting
                   ? say("new-instance.modded.asking", { version: version.id })
-                  : fabric.asking || fabric.loader !== undefined
+                  : canBeModded
                     ? say("new-instance.modded.line")
-                    : fabric.problem
+                    : fabric.asking || fabric.problem
                       ? say("new-instance.modded.not-known")
                       : say("new-instance.modded.not-for", { version: version.id }))}
             </Tile>
           </Tiles>
           <div className="versions-news">
             <p role="status" ref={news} tabIndex={-1}>
-              {fabric.problem}
+              {version && newsOfFabric(fabric, version.id)}
             </p>
             {/* When Mojang gave no answer either, the button at the top asks both. */}
             {fabric.problem && !versions.problem && (

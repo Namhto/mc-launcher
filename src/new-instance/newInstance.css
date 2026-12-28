@@ -6,6 +6,11 @@
   gap: var(--space-5) var(--space-6);
 }
 
+/* What is below stays where it is when the button goes. */
+.versions-news:has(p:not(:empty)) {
+  min-height: var(--target);
+}
+
 /* Without news and without a button it takes no place. */
 .versions-news:not(:has(button)):has(p:empty) {
   position: absolute;

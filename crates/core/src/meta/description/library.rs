@@ -522,6 +522,14 @@ mod tests {
         let without = understood(json!({ "name": "net.fabricmc:fabric-loader:0.20.1",
             "url": "https://maven.fabricmc.net" }));
 
+        assert_eq!(with_hash.unchecked(), None);
+        // A hash alone is not enough: the size is checked before anything is fetched.
+        for missing in ["size", "sha1"] {
+            let mut library = json!({ "name": "org.ow2.asm:asm:9.10.1",
+                "url": "https://maven.fabricmc.net/", "sha1": SHA1, "size": 126_151 });
+            library.as_object_mut().unwrap().remove(missing);
+            assert!(understood(library).unchecked().is_some(), "{missing}");
+        }
         let file = for_the_class_path(&with_hash, &windows()).unwrap();
         assert_eq!(file.path, "org/ow2/asm/asm/9.10.1/asm-9.10.1.jar");
         assert_eq!(

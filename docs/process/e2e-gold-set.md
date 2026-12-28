@@ -39,9 +39,9 @@ A switch exists in test builds only. A scenario that needs one runs against the 
 | Mark | Scenarios |
 |---|---|
 | Needs no switch, runs against the user's executable as well | G0-1, G0-7, G0-8, G0-10, G0-11, G0-12 (only there), G0-17, G1-10, G1-27 |
-| Needs the stand-ins for Microsoft, Mojang and the browser (`MC_LAUNCHER_TEST_SERVICES`, `MC_LAUNCHER_TEST_BROWSER`) | G0-13, G0-14, G0-15, G0-16, G1-11, G1-12, G1-13, G1-14, G1-15, G1-16, G1-17, G1-19, G1-20, G1-22, G1-23, G1-24, G1-25, G1-9 |
+| Needs the stand-ins for Microsoft, Mojang and the browser (`MC_LAUNCHER_TEST_SERVICES`, `MC_LAUNCHER_TEST_BROWSER`) | G0-13, G0-14, G0-15, G0-16, G1-11, G1-12, G1-13, G1-14, G1-15, G1-16, G1-17, G1-19, G1-20, G1-22, G1-23, G1-24, G1-25, G1-9, G2-8 |
 | Needs a folder in the place of the recycle bin (`MC_LAUNCHER_TEST_RECYCLE_BIN`) | G1-21 |
-| Needs the demo launch (`MC_LAUNCHER_TEST_DEMO`), because it starts the game without an account | G1-3, G1-4, G1-5 (with the stand-in for Mojang), G1-6, G2-1, G2-6, G3-6, G4-6, G4-7, G4-8, G5-2 |
+| Needs the demo launch (`MC_LAUNCHER_TEST_DEMO`), because it starts the game without an account | G1-3, G1-4, G1-5 (with the stand-in for Mojang), G1-6, G2-1, G2-6, G2-9, G3-6, G4-6, G4-7, G4-8, G5-2 |
 | Needs a way past the sign-in screen or to the local test server, to be settled by its story | G2-5, G4-3, G5-4, G5-5, G6-2 |
 | Drives the command-line binary, which is not part of the installed app | every scenario of the kind Core but G1-4, and G2-2, G2-3 |
 | Is a test of the core itself, with no executable | G1-2, G1-4 (beside the one with the real game), G1-8, G2-7 |

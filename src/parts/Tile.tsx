@@ -23,10 +23,17 @@ export function Tile({ group, name, checked, isOut = false, onChange, children }
   return (
     <label className={isOut ? "tile tile-out" : "tile"}>
       <span className="tile-name">
-        <input type="radio" name={group} checked={checked} disabled={isOut} onChange={onChange} />
+        <input type="radio" name={group} checked={checked} 
+          // Not `disabled`, which would take the keyboard away from it.
+          aria-disabled={isOut}
+          onChange={isOut ? () => undefined : onChange}
+        />
         {name}
       </span>{" "}
-      <span className="tile-line">{children}</span>
+      {/* It can change while the player looks elsewhere on the screen. */}
+      <span className="tile-line" aria-live="polite">
+        {children}
+      </span>
     </label>
   );
 }

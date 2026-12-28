@@ -69,7 +69,8 @@ impl Installer {
         let needed = self.look_up(played, Wanted::Newest, step).await?;
         let (resolved, java) = (&needed.resolved, &needed.java);
         let downloading = say("install.downloading");
-        let error = match self.fetch(resolved, &java.runtime, downloading, step).await {
+        let fetched = self.fetch(resolved, &java.runtime, downloading, step).await;
+        let error = match self.in_doubt_after(fetched, played).await {
             Ok(fetched) => return Ok(!fetched.is_empty()),
             Err(error) if did_not_come(&error) => error,
             Err(error) => return Err(error),
@@ -93,7 +94,7 @@ impl Installer {
         let downloading = say("verify.downloading");
         let java = &needed.java.runtime;
         let files = self.fetch(&needed.resolved, java, downloading, step);
-        let files = files.await;
+        let files = self.in_doubt_after(files.await, played).await;
         let mut fetched = needed.lists;
         fetched.extend(files.iter().flatten().cloned());
         if !fetched.is_empty() {
@@ -264,6 +265,21 @@ impl Installer {
         on_the_disk(&self.root, move |_| java.finish(&hosts)).await?;
         self.is_now_whole(&resolved.id).await?;
         Ok(fetched)
+    }
+
+    /// A file that is not as the version says can mean that the version is wrong. What a loader made is then
+    /// thrown away, so that the next try asks its servers anew. Mojang's own is checked by its hash.
+    async fn in_doubt_after<T>(&self, fetched: Result<T>, played: &Played) -> Result<T> {
+        if let (Err(error), Some(_)) = (&fetched, &played.loader)
+            && error.code == ErrorCode::WrongContent
+        {
+            let id = played.id();
+            let line = format!("the version {id} is made anew the next time: {error}");
+            self.out.log(LogLevel::Warning, line);
+            let file = kept::file_of(&self.root, &id);
+            let _ = on_the_disk(&self.root, move |_| Ok(std::fs::remove_file(file))).await;
+        }
+        fetched
     }
 
     async fn is_now_whole(&self, id: &str) -> Result<()> {

@@ -4,7 +4,8 @@
 //! more confusing way. The player tries again. What is sent and what comes back can hold secrets, so
 //! neither is ever part of an error or of the log.
 //!
-//! A list that everybody may have (`list`) is the exception: it is asked for again when a try fails.
+//! What everybody may have is the exception, a list (`list`) or the size of a file (`size`): it is asked for
+//! again when a try fails.
 
 use std::time::{Duration, SystemTime};
 

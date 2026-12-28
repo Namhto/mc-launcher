@@ -198,6 +198,7 @@
   "new-instance.modded": "Modded",
   "new-instance.modded.line": "Adds Fabric, which loads mods",
   "new-instance.modded.asking": "Asking Fabric about {version}.",
+  "new-instance.modded.answered": "Fabric has answered.",
   "new-instance.modded.not-for": "Fabric does not support {version}.",
   "new-instance.modded.not-known": "Without Fabric's answer only Vanilla can be chosen.",
   "new-instance.name": "Name",

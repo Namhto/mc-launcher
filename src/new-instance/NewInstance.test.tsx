@@ -1,5 +1,5 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CoreError, FabricVersions, GameVersion, GameVersions, Kind, Memory, NewInstance as Wanted } from "../core/bindings";
 import { choose } from "../parts/dropdown-in-tests";
@@ -417,6 +417,7 @@ test("the memory is under More options, and only a value of its own goes with th
 });
 
 const vanilla = () => screen.getByRole<HTMLInputElement>("radio", { name: /^Vanilla/ });
+const createButton = () => screen.getByRole("button", { name: "Create instance" });
 const modded = () => screen.getByRole<HTMLInputElement>("radio", { name: /^Modded/ });
 const aboutModded = () => modded().closest("label")!.textContent;
 const pick = (id: string) => fireEvent.click(rows()[ids().indexOf(id)]!);
@@ -431,6 +432,7 @@ test("with Modded the instance gets Fabric, and the name says so", async () => {
   // It can be chosen before Fabric has answered, and nothing is made until then.
   fireEvent.click(modded());
   expect(aboutModded()).toBe("Modded Asking Fabric about 26.4.1.");
+  expect(createButton().getAttribute("aria-disabled")).toBe("true");
   press();
   resolve!(ofFabric);
   await screen.findByText("Adds Fabric, which loads mods");
@@ -460,7 +462,12 @@ test("a version that Fabric does not support can be Vanilla only, until another 
   pick("1.8.9");
 
   await screen.findByText("Fabric does not support 1.8.9.");
-  expect(modded().disabled).toBe(true);
+  expect(modded().getAttribute("aria-disabled")).toBe("true");
+  // It keeps the keyboard, but cannot be chosen.
+  modded().focus();
+  fireEvent.click(modded());
+  expect(document.activeElement).toBe(modded());
+  expect(modded().checked).toBe(false);
   expect(vanilla().checked).toBe(true);
   expect(field("Name").value).toBe("Vanilla 1.8.9");
   expect(tryAgain()).toBeNull();
@@ -486,26 +493,45 @@ test("without an answer of Fabric the screen says why, and asks again", async ()
   for (const answer of [away, old]) {
     let resolve: (found: FabricVersions) => void;
     fabric["26.4.1"] = answer;
+    window.history.replaceState(null, "", MODDED);
     open();
-    await latest();
-    fireEvent.click(modded());
 
     const line = await screen.findByText(away.message);
     expect(aboutModded()).toBe("Modded Without Fabric's answer only Vanilla can be chosen.");
-    expect(modded().disabled).toBe(true);
+    expect(modded().getAttribute("aria-disabled")).toBe("true");
     expect(vanilla().checked).toBe(true);
 
     fabric["26.4.1"] = new Promise((done) => (resolve = done));
     fireEvent.click(tryAgain()!);
     expect(document.activeElement).toBe(line);
-    expect(line.textContent).toBe("");
+    expect(line.textContent).toBe("Asking Fabric about 26.4.1.");
+    // Nothing says meanwhile that it can be chosen.
+    expect(aboutModded()).toBe("Modded Without Fabric's answer only Vanilla can be chosen.");
     resolve!(ofFabric);
     // What the player wanted is the choice again.
     await waitFor(() => expect(field("Name").value).toBe("Fabric 26.4.1"));
     await screen.findByText("Adds Fabric, which loads mods");
+    expect(line.textContent).toBe("Fabric has answered.");
     expect(tryAgain()).toBeNull();
     cleanup();
   }
+});
+
+test("an answer that comes late does not count for the version chosen since", async () => {
+  let resolve: (found: FabricVersions) => void;
+  fabric["26.4.1"] = new Promise((done) => (resolve = done));
+  open();
+  await latest();
+  fireEvent.click(modded());
+  fireEvent.click(another());
+  pick("1.21.8");
+  await waitFor(() => expect(createButton().getAttribute("aria-disabled")).toBe("false"));
+
+  await act(async () => resolve!(await Promise.resolve({ support: { type: "notSupported" }, problem: null })));
+
+  expect(aboutModded()).toBe("Modded Adds Fabric, which loads mods");
+  expect(field("Name").value).toBe("Fabric 1.21.8");
+  expect(createButton().getAttribute("aria-disabled")).toBe("false");
 });
 
 test("without a network one button asks Mojang and Fabric again", async () => {
@@ -541,6 +567,6 @@ test("the way to play with mods has chosen them already", async () => {
   await latest();
 
   expect(modded().checked).toBe(true);
-  await waitFor(() => expect(screen.getByRole("button", { name: "Create instance" }).getAttribute("aria-disabled")).toBe("false"));
+  await waitFor(() => expect(createButton().getAttribute("aria-disabled")).toBe("false"));
   expect(field("Name").value).toBe("Fabric 26.4.1");
 });
