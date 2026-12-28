@@ -465,6 +465,8 @@ export type InstanceCopy = {
 export type InstanceMod = {
 	/**  The name of its file. */
 	file: string,
+	/**  The same for the player to read, without the signs that nobody can see. */
+	shownFile: string,
 	/**  Without a project it is what the file says, or the name of the file. */
 	name: string,
 	/**  The ID of its project. The launcher knows it for the mods that are in the lockfile. */
@@ -751,6 +753,8 @@ export type ModUpdates = {
 	newer: string[],
 	/**  Those of them whose newer build did not go together with the other mods when the player tried. */
 	left: string[],
+	/**  Those whose file the source knows as this project. */
+	known: string[],
 	/**  Those whose file the source does not know, not any more, or as another project. */
 	unknown: string[],
 	/**  Files that the player has put there are in the lockfile now, so the mods are worth another look. */

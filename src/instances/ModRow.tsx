@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import type { InstanceMod, ModChange, Task } from "../core/bindings";
 import { Button } from "../parts/Button";
 import { ModName, ModPicture } from "../parts/ModLooks";
@@ -15,8 +14,8 @@ interface Props {
   /** What its switch says. */
   isOn: boolean;
   isRunning: boolean;
-  /** Something goes on that the switch has to wait for, and whether that is other work with the mods. */
-  isBusy: boolean;
+  /** What the switch has to wait for, while something goes on. */
+  waitsFor: string | undefined;
   isSwitching: boolean;
   onTurn: (isOn: boolean) => void;
   onRemove: () => void;
@@ -64,36 +63,25 @@ function statusOf(mod: InstanceMod, known: Known): string {
   return known === "asking" ? say("instance-mods.looking") : say("mods.installed");
 }
 
-/** The line below the name: what the player has to know about it, else why it is there, else what it does. */
-function lineOf({ name, project, says, why, description }: InstanceMod, known: Known, isLeft: boolean): ReactNode {
-  if (project && known === "no") {
-    const itself = [says.id, says.version].filter(Boolean).join(" ");
-    return (
-      <>
-        {say("instance-mods.unknown", { name })}
-        {itself && (
-          <>
-            {" · "}
-            <code>{itself}</code>
-          </>
-        )}
-      </>
-    );
-  }
-  if (isLeft) return say("instance-mods.left");
-  return why?.type === "needed" ? say("instance-mods.needed", { name: why.data }) : description;
-}
+/** Its version. When its file is another one than the lockfile says, only the file can tell. */
+export const versionOf = ({ project, version, says }: InstanceMod, known: Known) => (project && known === "no" ? says.version : version);
+
+/** Why it is there, unless its file is another one than the lockfile says. */
+export const whyOf = ({ project, why }: InstanceMod, known: Known) => (project && known === "no" ? null : why);
 
 /** One mod in the table of the Mods tab. */
 export function ModRow(props: Props) {
-  const { mod, isOn, isRunning, isBusy, isSwitching, onTurn, onRemove, onKeep, isNewer, isLeft, known } = props;
+  const { mod, isOn, isRunning, waitsFor, isSwitching, onTurn, onRemove, onKeep, isNewer, isLeft, known } = props;
   const { task, isWaiting, onUpdate, onDetails, onPage, hasDetails } = props;
-  const { name, base, project, stage, waiting, version } = mod;
+  const { name, base, project, stage, waiting, description, shownFile } = mod;
+  const version = versionOf(mod, known);
+  const why = whyOf(mod, known);
   const isLeaving = waiting === "remove";
   const isOffered = isNewer && !isLeaving;
   const later = waiting && (isRunning ? LATER : NEXT)[waiting]();
   const off = later || (mod.isOn ? "" : say("instance-mods.off"));
-  const line = lineOf(mod, known, isLeft && !isLeaving);
+  // What the player has to know about it, else why it is there, else what it does.
+  const line = isLeft && !isLeaving ? say("instance-mods.left") : why?.type === "needed" ? say("instance-mods.needed", { name: why.data }) : "";
   const source = sourceOf(mod, known);
   const update: MenuAction[] = isOffered && !isWaiting ? [{ name: say("instance-mods.update-this"), onChoose: onUpdate }] : [];
   const page: MenuAction[] = project && known === "yes" ? [{ name: say("instance-mods.open-page"), onChoose: onPage }] : [];
@@ -105,11 +93,16 @@ export function ModRow(props: Props) {
           <div>
             <ModName name={name} stage={stage} />
             {line && <span className="mods-line">{line}</span>}
+            {!line && description && (
+              <span className="mods-line mods-does" title={description}>
+                {description}
+              </span>
+            )}
             {/* A narrow window has no room for two more columns. */}
             {hasDetails && (
               <span className="mods-line mods-narrow">
                 {version && <code>{version}</code>}
-                <code>{mod.file}</code>
+                <code>{shownFile}</code>
                 <span>{source}</span>
               </span>
             )}
@@ -121,7 +114,7 @@ export function ModRow(props: Props) {
           <td className="mods-wide">
             <span className="mods-version">
               {version && <code>{version}</code>}
-              <code>{mod.file}</code>
+              <code>{shownFile}</code>
             </span>
           </td>
           <td className="mods-wide mods-quiet">{source}</td>
@@ -146,7 +139,7 @@ export function ModRow(props: Props) {
       ) : (
         <>
           <td>
-            <Switch label={name} isOn={isOn} isWaiting={isBusy || isSwitching} why={isBusy ? say("instance-mods.wait") : undefined} onChange={onTurn} />
+            <Switch label={name} isOn={isOn} isWaiting={!!waitsFor || isSwitching} why={waitsFor} onChange={onTurn} />
           </td>
           <td>
             <MoreMenu

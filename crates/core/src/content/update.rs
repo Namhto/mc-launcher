@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use specta::Type;
 
-use super::about::{About, shown};
+use super::about::{About, seen, shown};
 use super::add::{Adder, Places, changes_of, name_of, record, what_they_say};
 use super::change::ModChange;
 use super::folder::{self, Change, ModFile};
@@ -40,6 +40,8 @@ pub struct InstanceMods {
 pub struct InstanceMod {
     /// The name of its file.
     pub file: String,
+    /// The same for the player to read, without the signs that nobody can see.
+    pub shown_file: String,
     /// Without a project it is what the file says, or the name of the file.
     pub name: String,
     /// The ID of its project. The launcher knows it for the mods that are in the lockfile.
@@ -95,6 +97,8 @@ pub struct ModUpdates {
     pub newer: Vec<String>,
     /// Those of them whose newer build did not go together with the other mods when the player tried.
     pub left: Vec<String>,
+    /// Those whose file the source knows as this project.
+    pub known: Vec<String>,
     /// Those whose file the source does not know, not any more, or as another project.
     pub unknown: Vec<String>,
     /// Files that the player has put there are in the lockfile now, so the mods are worth another look.
@@ -143,6 +147,7 @@ impl Adder {
                 let about = says.get(&file.path);
                 InstanceMod {
                     file: file.name_now(),
+                    shown_file: seen(&file.name_now()),
                     name: name_of(file, &lock, &says),
                     description: about.map(About::description).unwrap_or_default(),
                     version: match entry {
@@ -187,15 +192,20 @@ impl Adder {
             lock = with_them;
         }
         let newer = self.newer_of(fits, (lock, places, files), known).await?;
-        let mut unknown = Vec::new();
+        let (mut known, mut unknown) = (Vec::new(), Vec::new());
         for file in &newer.files {
-            let build = newer.known.get(&file.sha512);
+            let Some(entry) = newer.lock.mod_of(file) else {
+                continue;
+            };
             // The file of another project is not what the lockfile says either.
-            let entry = newer.lock.mod_of(file);
-            let entry = entry.filter(|one| build.is_none_or(|build| build.project != one.project));
-            unknown.extend(entry.map(|entry| entry.project.clone()));
+            let build = newer.known.get(&file.sha512);
+            match build.is_some_and(|build| build.project == entry.project) {
+                true => known.push(entry.project.clone()),
+                false => unknown.push(entry.project.clone()),
+            }
         }
         Ok(ModUpdates {
+            known,
             unknown,
             joined,
             left: self.left.among(id, &newer.files, &newer.builds),

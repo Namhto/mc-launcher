@@ -4,7 +4,7 @@ import { commands, type CoreError, type InstanceMod, type InstanceMods, type Mod
 interface State {
   mods?: InstanceMods;
   /** Which mods have a newer build. Nothing while nobody knows. */
-  updates?: Pick<ModUpdates, "newer" | "left" | "unknown">;
+  updates?: Pick<ModUpdates, "newer" | "left" | "known" | "unknown">;
   /** Modrinth was asked because the player wanted that, and has answered. */
   isChecked: boolean;
   /** Why the folder cannot be read, and why nobody knows about newer builds. */
@@ -24,8 +24,13 @@ function seen(now: State, answer: { status: "ok"; data: InstanceMods } | { statu
   const [before, files] = [filesOf(now.mods), filesOf(answer.data)];
   // A mod that has another file now is not the one that had a newer build.
   const isSame = (project: string) => isAfter || !before.has(project) || files.get(project) === before.get(project);
-  const { newer = [], left = [], unknown = [] } = now.updates ?? {};
-  const updates = now.updates && { newer: newer.filter(isSame), left: left.filter(isSame), unknown: unknown.filter(isSame) };
+  const only = ({ newer, left, known, unknown }: NonNullable<State["updates"]>) => ({
+    newer: newer.filter(isSame),
+    left: left.filter(isSame),
+    known: known.filter(isSame),
+    unknown: unknown.filter(isSame),
+  });
+  const updates = now.updates && only(now.updates);
   return { ...now, mods: answer.data, updates, switched, problem: "" };
 }
 

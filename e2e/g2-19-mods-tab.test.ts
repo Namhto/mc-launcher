@@ -107,6 +107,18 @@ test.skipIf(!inject("testBuild"))("G2-19 The Mods tab says what each mod is, and
   await choose("Mods", "Check for updates now");
   await main.getByText("No newer versions found.").waitFor();
 
+  // A newer version that does not fit the others is refused, and is not denied either.
+  Object.assign(MODS.find((mod) => mod.name === "Candles")!, { hasNewer: true, newerAgainst: ["Torches"] });
+  await choose("Mods", "Check for updates now");
+  await main.getByText("1 update available.").waitFor();
+  await choose("Candles", "Update this mod");
+  await main.getByText("The newer version does not fit the other mods of this instance: Candles.").waitFor();
+  await row("Candles").getByText("Its newer version does not fit the other mods here").waitFor();
+  await choose("Mods", "Check for updates now");
+  await main.getByText("No newer versions found that fit the other mods here.").waitFor();
+  expect(await main.getByText("The newer version does not fit the other mods of this instance: Candles.").count()).toBe(0);
+  expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
+
   // Of a library that nothing here needs any more, nobody says that.
   await rm(path.join(mods, "lamps.jar"));
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));

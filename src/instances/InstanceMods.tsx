@@ -68,9 +68,12 @@ export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
   useLayoutEffect(() => {
     if (document.activeElement !== document.body) return;
     const rows = [...(part.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])];
+    const isHeld = around.current.length > 0;
     const next = around.current.map((base) => rows.find((row) => row.dataset.row === base)).find(Boolean);
     around.current = [];
     if (next) return next.focus();
+    // The filter shows no other one.
+    if (isHeld && search.current) return search.current.focus();
     if (!wasPressed.current) return;
     wasPressed.current = false;
     part.current?.focus({ preventScroll: true });
@@ -88,12 +91,13 @@ export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
   // One that did not fit the others when the player tried is not offered with them again.
   const newer = all.filter((mod) => isNewer(mod) && !isLeft(mod));
   const knownOf = ({ project }: InstanceMod): Known =>
-    !updates ? (notChecked ? "notAsked" : "asking") : updates.unknown.includes(project ?? "") ? "no" : "yes";
+    notChecked ? "notAsked" : updates?.known.includes(project ?? "") ? "yes" : updates?.unknown.includes(project ?? "") ? "no" : "asking";
   const words = typed.trim().toLowerCase();
   const listed = all.filter(({ name }) => name.toLowerCase().includes(words));
 
   const isOfThis = (task: Task) => task.instance?.id === id && (isForMods(task) || task.instance.work === "launch");
-  const isBusy = tasks.some((task) => isGoing(task) && isOfThis(task));
+  const work = tasks.find((task) => isGoing(task) && isOfThis(task))?.instance?.work;
+  const waitsFor = work && say(work === "launch" ? "instance-mods.wait-start" : "instance-mods.wait");
   const holdTheKeyboard = ({ base }: InstanceMod) => {
     const bases = listed.map((mod) => mod.base);
     const at = bases.indexOf(base);
@@ -107,6 +111,14 @@ export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
     setRefused(whyNotBegun(answer));
     if (answer.status === "ok" && answer.data.type === "task") setStarted({ id: answer.data.data, isBack });
   };
+  const check = () => {
+    // What was said before is not the answer to this. A task that goes on will still say how it went.
+    setRemoved("");
+    setRefused("");
+    if (last && !isGoing(last)) setStarted(undefined);
+    checkNow();
+  };
+  const noneNewer = () => say(all.some(isNewer) ? "instance-mods.none-fits" : "instance-mods.none-newer");
   const lastUpdate = mods?.lastUpdate;
   /** The same mod can be there twice, once on and once off. */
   const isAlone = ({ base }: InstanceMod) => all.filter((mod) => mod.base === base).length === 1;
@@ -125,7 +137,7 @@ export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
         <MoreMenu
           list={say("instance-mods.title")}
           groups={[
-            all.length > 0 ? [{ name: say("instance-mods.check"), onChoose: checkNow }] : [],
+            all.length > 0 ? [{ name: say("instance-mods.check"), onChoose: check }] : [],
             [
               ...(all.length > 0 ? [{ name: say("instance-mods.show-details"), on: hasDetails, onChange: setHasDetails }] : []),
               { name: say("instance-mods.open-folder"), onChoose: () => void commands.showModsFolder(id).then(sayHow) },
@@ -171,7 +183,7 @@ export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
       )}
       {/* It stays, so that a screen reader hears what appears in it. */}
       <p role="status" className="instance-mods-news">
-        {removed || (!started?.isBack && news) || (isChecked && newer.length === 0 && say("instance-mods.none-newer"))}
+        {removed || (!started?.isBack && news) || (isChecked && newer.length === 0 && noneNewer())}
       </p>
       {mods && all.length === 0 && <p className="not-here-yet">{say("instance-mods.none")}</p>}
       {all.length > 0 && listed.length === 0 && (
@@ -196,7 +208,7 @@ export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
               mod={mod}
               isOn={switched[mod.file]?.isOn ?? willBeOn(mod)}
               isRunning={game !== undefined}
-              isBusy={isBusy}
+              waitsFor={waitsFor}
               isSwitching={mod.file in switched}
               // What stands above stays, so that the switch does not move away from the pointer.
               onTurn={(isOn) => void turn(mod, isOn).then(setRefused)}

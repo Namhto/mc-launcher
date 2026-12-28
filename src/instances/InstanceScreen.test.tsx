@@ -80,7 +80,7 @@ beforeEach(() => {
   mockIPC(async (command, args) => {
     if (command === "tasks" || command === "running_games") return [];
     if (command === "instance_mods") return { mods: [], lastUpdate: null };
-    if (command === "mod_updates") return { newer: [], unknown: [] };
+    if (command === "mod_updates") return { newer: [], left: [], known: [], unknown: [], joined: false };
     if (command === "game_log") return { lines: [], first: 0, next: 0 };
     if (command === "memory") return memory(16);
     if (command === "settings") {

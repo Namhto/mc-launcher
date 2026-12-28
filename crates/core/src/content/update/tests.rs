@@ -98,6 +98,10 @@ async fn one_question_finds_every_newer_build() {
 
     assert_eq!(updates.newer, ["iris", "sodium"]);
     assert_eq!(updates.unknown, Vec::<String>::new());
+    // Not that of the player.
+    let mut known = updates.known;
+    known.sort();
+    assert_eq!(known, ["iris", "sodium"]);
     let asked = trial.server.requests_for("/v2/version_files/update");
     assert_eq!(asked.len(), 1);
     let question: Value = serde_json::from_slice(&asked[0].body).unwrap();
@@ -259,7 +263,7 @@ async fn an_update_that_does_not_fit_the_others_is_left_out() {
 
     let task = update(&trial, None).await;
 
-    let said = "Updated: SODIUM. Left as they were, because their newer build does not fit the other mods: IRIS";
+    let said = "Updated: SODIUM. Left as they were, because their newer version does not fit the other mods: IRIS";
     assert_eq!(&*task.stage, said);
     assert_eq!(trial.names(), ["iris.jar", "sodium2.jar"]);
     // The tab knows it from then on.
@@ -291,7 +295,7 @@ async fn a_mod_that_has_to_stay_does_not_send_its_library_ahead() {
 
     let error = error_of(update(&trial, Some("iris")).await);
 
-    let said = "The newer build does not fit the other mods of this instance: IRIS.";
+    let said = "The newer version does not fit the other mods of this instance: IRIS.";
     assert_eq!(error.message, said);
     assert_eq!(trial.names(), ["iris.jar", "sodium.jar", "torches.jar"]);
     assert_eq!(mods(&trial).await.last_update, None);
@@ -669,7 +673,10 @@ async fn a_file_of_another_project_is_not_what_the_lockfile_says() {
         json!({ hash::<Sha512>("a mod"): newer }),
     );
     let updates = trial.core.mod_updates("modded", false).await.unwrap();
-    assert_eq!(updates.unknown, ["sodium"]);
+    assert_eq!(
+        (updates.unknown, updates.known),
+        (vec!["sodium".into()], vec!["iris".into()])
+    );
     assert_eq!(updates.newer, Vec::<String>::new());
     let task = update(&trial, None).await;
     assert_eq!(task.stage, say("mods.up-to-date"));
@@ -718,6 +725,40 @@ async fn an_update_that_was_left_out_is_offered_again_once_something_has_changed
     );
     let updates = trial.core.mod_updates("modded", true).await.unwrap();
     assert_eq!((updates.newer, updates.left), (vec!["iris".into()], vec![]));
+}
+
+#[tokio::test]
+async fn what_is_left_out_one_after_the_other_is_all_known() {
+    let trial = both().await;
+    let against = |other| json!([{ "project_id": other, "dependency_type": "incompatible" }]);
+    let next = [
+        ("iris", "new shaders", against("sodium")),
+        ("sodium", "a new mod", against("iris")),
+    ];
+    has_newer(&trial, &[iris(), sodium()], &next);
+    for project in ["iris", "sodium"] {
+        error_of(update(&trial, Some(project)).await);
+    }
+    let updates = trial.core.mod_updates("modded", false).await.unwrap();
+    assert_eq!(updates.left, ["iris", "sodium"]);
+}
+
+#[tokio::test]
+async fn a_beta_is_one_in_the_lockfile_too_and_a_strange_version_is_clean() {
+    let trial = Trial::new(&[sodium()], &[]);
+    fs::write(trial.mods().join("sodium.jar"), sodium().1).unwrap();
+    let mut beta = build(&trial.server, &sodium());
+    beta["version_type"] = json!("beta");
+    beta["version_number"] = json!("1\u{202e}.5");
+    let known = json!({ hash::<Sha512>("a mod"): beta });
+    says(&trial.server, "/v2/version_files", known);
+    says(&trial.server, "/v2/version_files/update", json!({}));
+    trial.core.mod_updates("modded", false).await.unwrap();
+    let mods = mods(&trial).await.mods;
+    assert_eq!(
+        (mods[0].stage, &*mods[0].version),
+        (Some(Stage::Beta), "1.5")
+    );
 }
 
 #[tokio::test]
@@ -1030,8 +1071,10 @@ async fn the_name_of_a_file_is_there_to_its_end_without_unseen_signs() {
     let trial = Trial::new(&[], &[]);
     let long = "w".repeat(90);
     let file = format!("{long}\u{202e}.jar");
-    fs::write(trial.mods().join(file), "no archive").unwrap();
+    fs::write(trial.mods().join(&file), "no archive").unwrap();
     assert_eq!(shown(&trial).await[0].0, format!("{long}.jar"));
+    let one = mods(&trial).await.mods.remove(0);
+    assert_eq!((one.shown_file, one.file), (format!("{long}.jar"), file));
 }
 
 #[tokio::test]

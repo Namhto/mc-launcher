@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 use zip::ZipArchive;
 
-use crate::signs::is_unseen;
+use crate::signs::{is_unseen, on_one_line};
 
 /// The file in the archive of a mod that describes it.
 const ABOUT: &str = "fabric.mod.json";
@@ -22,7 +22,8 @@ pub(crate) const LONGEST_NAME: usize = 60;
 /// How many letters of what it does.
 const LONGEST_LINE: usize = 120;
 
-/// The words of its authors, who can be anybody. What the player reads of it goes through [`shown`].
+/// The words of its authors, who can be anybody. What the player reads of it goes
+/// through [`shown`] or [`on_one_line`].
 #[derive(Deserialize)]
 pub(crate) struct About {
     #[serde(default)]
@@ -65,8 +66,7 @@ impl About {
     /// What it does, on one line. It can be empty.
     pub fn description(&self) -> String {
         let text = self.description.as_str().unwrap_or_default();
-        let words: Vec<&str> = text.split_whitespace().collect();
-        let text = seen(&words.join(" "));
+        let text = on_one_line(text);
         match text.char_indices().nth(LONGEST_LINE) {
             Some((end, _)) => format!("{}…", text[..end].trim_end()),
             None => text,
@@ -80,7 +80,8 @@ impl About {
     }
 }
 
-fn seen(text: &str) -> String {
+/// The whole text without the signs that nobody can see.
+pub(crate) fn seen(text: &str) -> String {
     let seen: String = text.chars().filter(|sign| !is_unseen(*sign)).collect();
     seen.trim().to_owned()
 }

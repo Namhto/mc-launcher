@@ -119,6 +119,18 @@
   font-size: var(--size-secondary);
 }
 
+/* All of it is in the details. */
+.mods-does {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.instance-mods .mod-picture {
+  flex-basis: 28px;
+  height: 28px;
+}
+
 .mods-state {
   display: block;
 }
