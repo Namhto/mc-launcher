@@ -10,6 +10,30 @@ export interface Subscription {
   stop: () => void;
 }
 
+type Subscriber = (event: CoreEvent) => void;
+
+/**
+ * The one listener of the page, and whom it tells. The parts of a screen come and go in the middle of a
+ * download. A listener for each would still get events from Tauri after it was taken away, and Tauri writes a
+ * warning for every one of them.
+ */
+const subscribers = new Set<Subscriber>();
+let listening: ReturnType<typeof events.coreEvent.listen> | undefined;
+
+function listen() {
+  listening ??= events.coreEvent.listen(({ payload }) => {
+    for (const subscriber of [...subscribers]) subscriber(payload);
+  });
+  return listening;
+}
+
+/** Stops listening with the last subscriber. In the app there is always one: the task tray. */
+function rest() {
+  if (subscribers.size > 0) return;
+  void listening?.then((unlisten) => unlisten());
+  listening = undefined;
+}
+
 /**
  * Calls the handler for every event of one type that the core sends, until `stop` is called. An
  * error in the handler is reported like any other script error and does not disturb the other
@@ -20,20 +44,23 @@ export function onCoreEvent<Type extends CoreEvent["type"]>(
   handler: (data: EventData<Type>) => void,
 ): Subscription {
   let active = true;
-  const listening = events.coreEvent.listen(({ payload }) => {
+  const subscriber: Subscriber = (payload) => {
     if (!active || payload.type !== type) return;
     try {
       handler(("data" in payload ? payload.data : undefined) as EventData<Type>);
     } catch (error) {
-      // Tauri would swallow it, and skip whoever comes after this subscriber.
+      // It would keep the event from whoever comes after this subscriber.
       reportError(error);
     }
-  });
+  };
+  subscribers.add(subscriber);
   return {
-    ready: listening.then(() => undefined),
+    ready: listen().then(() => undefined),
     stop: () => {
+      if (!active) return;
       active = false;
-      void listening.then((unlisten) => unlisten());
+      subscribers.delete(subscriber);
+      rest();
     },
   };
 }
