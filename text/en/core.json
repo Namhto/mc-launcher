@@ -54,6 +54,8 @@
   "versions.unreadable": "MC Launcher cannot read the list of game versions that Mojang sent. Try again later.",
   "version.unreadable": "MC Launcher does not understand the files of this game version. Update MC Launcher, or choose another game version.",
   "version.unknown": "MC Launcher does not know this game version. Choose another one.",
+  "fabric.unreadable": "MC Launcher cannot read what Fabric sent. Try again later.",
+  "fabric.unknown": "MC Launcher does not know this version of Fabric. Choose another one.",
 
   "play.signed-out": "Sign in to play.",
   "launch.title": "{name}: starting",

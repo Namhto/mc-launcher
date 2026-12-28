@@ -167,7 +167,7 @@ impl Library {
                 let path = self.coordinate.path(None);
                 Some(File {
                     remote: Remote {
-                        url: format!("{base}{path}"),
+                        url: address(base, &path),
                         sha1: sha1.clone(),
                         size: *size,
                     },
@@ -178,7 +178,7 @@ impl Library {
                 let path = self.coordinate.path(Some(classifier));
                 Some(File {
                     remote: Remote {
-                        url: format!("{base}{path}"),
+                        url: address(base, &path),
                         sha1: None,
                         size: None,
                     },
@@ -243,6 +243,11 @@ fn sha1_at(text: &str, at: &str) -> Result<String, Fault> {
     safe::sha1(text).ok_or_else(|| format!("{at} is no SHA-1 of 40 hexadecimal digits"))
 }
 
+/// Where a Maven server has a file. A path has nothing else in it that an address cannot hold.
+fn address(base: &str, path: &str) -> String {
+    format!("{base}{}", path.replace(' ', "%20"))
+}
+
 /// The name of a library the way Maven writes it: `group:artifact:version`, then perhaps `:classifier`,
 /// and perhaps `@extension` for a file that is no jar.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -264,9 +269,11 @@ impl Coordinate {
             [group, artifact, version, classifier] => (group, artifact, version, Some(classifier)),
             _ => return None,
         };
-        let of_the_file = [Some(artifact), Some(version), classifier, Some(extension)];
+        let of_the_file = [Some(artifact), classifier, Some(extension)];
         let safe = group.split('.').all(safe::is_part)
-            && of_the_file.into_iter().flatten().all(safe::is_part);
+            && of_the_file.into_iter().flatten().all(safe::is_part)
+            // Fabric has a library for each version of the game, and some of these have a space.
+            && safe::is_name(version);
         safe.then(|| Self {
             group: group.to_owned(),
             artifact: artifact.to_owned(),
@@ -590,6 +597,10 @@ mod tests {
             ("a:b:1.0@zip", "a/b/1.0/b-1.0.zip"),
             ("a:b:1.0:sources@zip", "a/b/1.0/b-1.0-sources.zip"),
             (
+                "net.fabricmc:intermediary:1.14 Pre-Release 5",
+                "net/fabricmc/intermediary/1.14 Pre-Release 5/intermediary-1.14 Pre-Release 5.jar",
+            ),
+            (
                 "net.fabricmc:sponge-mixin:0.17.5+mixin.0.8.7",
                 "net/fabricmc/sponge-mixin/0.17.5+mixin.0.8.7/sponge-mixin-0.17.5+mixin.0.8.7.jar",
             ),
@@ -649,7 +660,8 @@ mod tests {
             "a:nul:1",
             "a b:c:1",
             "a:b c:1",
-            "a:b:1 2",
+            "a:b:1 ",
+            "a:b:1:c d",
         ] {
             let (library, _) = library(json!({ "name": name }));
             assert_eq!(

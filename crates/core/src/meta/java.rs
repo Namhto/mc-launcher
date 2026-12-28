@@ -98,8 +98,8 @@ impl Kept {
 impl Listing for Kept {
     const NAME: &str = "the list of Java runtimes";
 
-    fn address(services: &Services) -> &str {
-        &services.java
+    fn address(services: &Services) -> String {
+        services.java.clone()
     }
 
     fn read(body: &[u8], etag: Option<String>, services: &Services, out: &Outlet) -> Result<Self> {
