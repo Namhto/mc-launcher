@@ -392,10 +392,12 @@ fn java_size() -> usize {
     files.iter().map(|(_, content)| content.len()).sum()
 }
 
-/// The files in a folder and in the folders below it, by their paths from there.
+/// The files in a folder and in the folders below it, by their paths from there. The mark that says that a data
+/// folder is in use is not among them, because nobody else can read it.
 pub(crate) fn files_below(folder: &Path) -> BTreeMap<String, Vec<u8>> {
     let names = names_below(folder).into_iter();
     names
+        .filter(|name| !name.ends_with("launcher.lock"))
         .map(|name| {
             let content = fs::read(folder.join(&name)).unwrap();
             (name, content)

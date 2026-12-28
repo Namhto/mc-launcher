@@ -15,7 +15,9 @@ use super::*;
 use crate::busy::{Begun, Busy, InstanceWork};
 use crate::error::ErrorCode;
 use crate::event::LogLevel;
-use crate::install::tests::{BROKEN_BUILD, Bench, CLIENT, LOST_BUILD, OLD_JAVA, failure};
+use crate::install::tests::{
+    BROKEN_BUILD, Bench, CLIENT, LOST_BUILD, OLD_JAVA, failure, files_below,
+};
 use crate::instance::{InstanceChange, InstanceCopy};
 use crate::java::MemoryOf;
 use crate::task::{Task, TaskState};
@@ -351,26 +353,6 @@ fn a_game_that_cannot_be_got_ready_is_a_failed_step_with_its_reason() {
     assert_eq!(seen(&bench.until_the_game_has_ended())[4].1, "done");
 }
 
-/// Every file below a folder, by its path in there, and what is in it.
-fn files_in(root: &Path) -> BTreeMap<String, Vec<u8>> {
-    let mut files = BTreeMap::new();
-    let mut folders = vec![root.to_owned()];
-    while let Some(folder) = folders.pop() {
-        for entry in fs::read_dir(&folder).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                folders.push(path);
-                continue;
-            }
-            let name = path.strip_prefix(root).unwrap().to_str().unwrap();
-            // The core holds the mark that says that the data folder is in use.
-            let content = fs::read(&path).unwrap_or_else(|_| b"in use".to_vec());
-            files.insert(name.replace('\\', "/"), content);
-        }
-    }
-    files
-}
-
 /// The files that are new, gone or changed.
 fn changed(before: &BTreeMap<String, Vec<u8>>, after: &BTreeMap<String, Vec<u8>>) -> Vec<String> {
     let names: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
@@ -409,7 +391,7 @@ fn g1_4_two_instances_share_nothing_a_player_can_change() {
     play("second");
     until("both have ended", &nothing_runs);
     let everything = bench.folder.path();
-    let before = files_in(everything);
+    let before = files_below(everything);
     assert!(
         before
             .keys()
@@ -436,7 +418,7 @@ fn g1_4_two_instances_share_nothing_a_player_can_change() {
     }
     until("both have ended", &nothing_runs);
 
-    let after = files_in(everything);
+    let after = files_below(everything);
     let of = |id: &str, file: &str| format!("data/instances/{id}/{file}");
     let mut expected = Vec::new();
     for (id, world) in [("first", "one"), ("second", "two")] {
@@ -458,7 +440,7 @@ fn g1_4_two_instances_share_nothing_a_player_can_change() {
 
     // While one is played, the other stays byte for byte as it is.
     bench.game_does("write options.txt lang:three\nwrite saves/three/level.dat three\n");
-    let rest = files_in(&second);
+    let rest = files_below(&second);
     play("first");
     until("it has ended", &nothing_runs);
     assert!(
@@ -467,7 +449,7 @@ fn g1_4_two_instances_share_nothing_a_player_can_change() {
             .join(".minecraft/saves/three/level.dat")
             .is_file()
     );
-    assert!(files_in(&second) == rest);
+    assert!(files_below(&second) == rest);
 }
 
 #[test]
