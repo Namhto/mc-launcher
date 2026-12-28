@@ -587,6 +587,47 @@ fn the_token_has_to_be_good_for_six_hours() {
     }
 }
 
+#[test]
+fn a_refresh_asks_although_the_session_is_good_for_long() {
+    let trial = a_player_from_before();
+    trial.starts_a_game().unwrap();
+    let before = trial.asked();
+    let renamed = format!(r#"{{"id":"{PLAYER_ID}","name":"Marten_2","skins":[],"capes":[]}}"#);
+    trial.server.serve("/profile", [given(&renamed)]);
+    let refreshes = || {
+        let runtime = trial.core.tasks().runtime().unwrap();
+        runtime.block_on(trial.core.refresh_profile())
+    };
+
+    refreshes().unwrap();
+    assert_eq!(trial.asked(), before + 1);
+    let SignIn::SignedIn { player, .. } = trial.core.sign_in_state() else {
+        panic!("still signed in");
+    };
+    assert_eq!(player.name, "Marten_2");
+
+    // Without an answer they stay signed in, and whoever pressed the button learns of it.
+    trial.server.serve("/token", [Answer::status(503)]);
+    assert_eq!(refreshes().unwrap_err().code, ErrorCode::NotRenewed);
+    assert_eq!(message(trial.core.sign_in_state()), NOT_RENEWED);
+
+    trial.server.serve("/token", [refused("invalid_grant")]);
+    assert_eq!(refreshes().unwrap_err().code, ErrorCode::SignInOver);
+    assert_eq!(refreshes().unwrap_err().code, ErrorCode::SignInOver);
+    assert_eq!(trial.core.player_id(), None);
+}
+
+#[test]
+fn the_player_id_has_the_dashes_that_servers_write() {
+    let trial = a_player_from_before();
+
+    let id = trial.core.player_id().unwrap();
+
+    assert_eq!(id.replace('-', ""), PLAYER_ID);
+    let lengths: Vec<_> = id.split('-').map(str::len).collect();
+    assert_eq!(lengths, [8, 4, 4, 4, 12]);
+}
+
 /// A player whose sign-in Windows did not keep, with a session that has to be renewed.
 fn a_player_who_was_not_kept(trial: &mut Trial) {
     trial.credentials.breaks();

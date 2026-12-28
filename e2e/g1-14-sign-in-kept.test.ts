@@ -31,8 +31,10 @@ test.skipIf(!inject("testBuild"))("G1-14 The sign-in survives a restart, until t
 
   // Sign out, with the keyboard, in the smallest window, where every control is inside.
   await again.setViewportSize({ width: 960, height: 600 });
-  await again.getByRole("link", { name: "Settings" }).click();
-  await again.getByText("Signed in as PixelMarten.").waitFor();
+  await account.click();
+  await again.getByText("The session renews by itself.").waitFor();
+  // The ID is copied and never shown.
+  expect(await again.locator("body").innerText()).not.toContain(PLAYER_ID.slice(0, 8));
   expect(await filledActions(again)).toEqual([]);
   expect(await again.locator("main").innerText()).not.toMatch(TECHNICAL);
   const layout = await again.evaluate(() => ({
@@ -43,9 +45,8 @@ test.skipIf(!inject("testBuild"))("G1-14 The sign-in survives a restart, until t
   }));
   expect(layout).toEqual({ sideways: 0, outside: 0 });
   await again.getByRole("button", { name: "Sign out" }).press("Enter");
-  await again.getByText("Nobody is signed in.").waitFor();
-  await again.getByRole("link", { name: "Account Not signed in" }).waitFor();
-  expect(await again.evaluate(() => (document.activeElement as HTMLElement).innerText)).toBe("Nobody is signed in.");
+  await again.getByRole("heading", { name: "Sign in to play" }).waitFor();
+  await expect.poll(() => again.evaluate(() => (document.activeElement as HTMLElement).innerText)).toBe("Sign in to play");
   expect(await hasCredential(second, PLAYER_ID)).toBe(false);
   expect(await inFiles()).not.toContain("PixelMarten");
   await second.finish();

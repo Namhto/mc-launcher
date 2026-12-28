@@ -118,6 +118,19 @@ fn sign_out(core: State<'_, Core>) -> Result<()> {
     core.answer("sign_out", core.sign_out())
 }
 
+/// Asks the services anew who the player is. A new name or skin comes with an event.
+#[tauri::command]
+async fn refresh_profile(core: State<'_, Core>) -> Result<()> {
+    core.answer("refresh_profile", core.refresh_profile().await)
+}
+
+/// The ID of the player, to be copied. It can wait for the state of the sign-in, so it does not run in the
+/// thread of the window.
+#[tauri::command(async)]
+fn player_id(core: State<'_, Core>) -> Option<String> {
+    core.player_id()
+}
+
 /// Every version of the game, for the player to choose from. It asks Mojang and waits for the answer.
 #[tauri::command]
 async fn game_versions(core: State<'_, Core>) -> Result<GameVersions> {
@@ -319,6 +332,8 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             open_sign_in_page,
             cancel_sign_in,
             sign_out,
+            refresh_profile,
+            player_id,
             game_versions,
             java_runtimes,
             instances,

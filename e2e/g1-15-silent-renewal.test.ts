@@ -24,8 +24,18 @@ test.skipIf(!inject("testBuild"))("G1-15 The session is renewed without a questi
   expect(microsoft.paths[asked]).toBe("/token");
   expect(microsoft.forms[asked]!.get("grant_type")).toBe("refresh_token");
   expect(microsoft.forms[asked]!.get("refresh_token")).toBe("marked-refresh");
-  await second.page.getByRole("link", { name: "Settings" }).click();
-  await second.page.getByText("Signed in as PixelMarten. When you sign out").waitFor();
+  await second.page.getByRole("link", player).click();
+  await second.page.getByText("This account owns Minecraft: Java Edition. The session renews by itself.").waitFor();
+
+  // The player can ask for it too, although the session is good for long. A new name is there at once.
+  const renamed = restOfTheWay.map(([status, body]) => [status, "name" in body ? { ...body, name: "Marten_2" } : body]);
+  microsoft.answers.push(renewed, ...(renamed as typeof restOfTheWay));
+  await second.page.getByRole("button", { name: "Refresh profile" }).click();
+  await second.page.getByText("Up to date").waitFor();
+  await second.page.getByRole("link", { name: "Marten_2 Microsoft account" }).waitFor();
+  microsoft.answers.push(renewed, ...restOfTheWay);
+  await second.page.getByRole("button", { name: "Refresh profile" }).click();
+  await second.page.getByRole("link", player).waitFor();
   await second.finish();
   const everything = await Promise.all((await files(dataFolder)).map((file) => readFile(file, "utf8").catch(() => "")));
   expect(everything.join("\n")).not.toContain("marked");
@@ -35,7 +45,7 @@ test.skipIf(!inject("testBuild"))("G1-15 The session is renewed without a questi
   const third = await startApp(inject("executable"), dataFolder, nobody);
   await third.page.setViewportSize({ width: 960, height: 600 });
   await third.page.getByRole("link", player).waitFor();
-  await third.page.getByRole("link", { name: "Settings" }).click();
+  await third.page.getByRole("link", player).click();
   await third.page.getByText("Your session was not renewed. You can still play in single-player").waitFor();
   expect(await third.page.locator("main").innerText()).not.toMatch(TECHNICAL);
   const layout = await third.page.evaluate(() => ({
@@ -50,8 +60,7 @@ test.skipIf(!inject("testBuild"))("G1-15 The session is renewed without a questi
   // Something about the account that only the player can put right. Nothing tells them to sign out.
   microsoft.answers.push(renewed, xboxLive, [401, { Identity: "0", XErr: 2148916238, Message: "marked" }]);
   const child = await startApp(inject("executable"), dataFolder, services);
-  await child.page.getByRole("link", { name: "PixelMarten Account problem" }).waitFor();
-  await child.page.getByRole("link", { name: "Settings" }).click();
+  await child.page.getByRole("link", { name: "PixelMarten Account problem" }).click();
   await child.page.getByRole("alert").getByText("This account belongs to a child").waitFor();
   expect(await child.page.locator("main").innerText()).not.toMatch(/sign in (here )?again/i);
   await child.page.getByText("You do not have to sign out").waitFor();

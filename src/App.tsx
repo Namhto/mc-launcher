@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { AccountScreen } from "./account/AccountScreen";
 import { onCoreEvent } from "./core/events";
 import { InstanceScreen } from "./instances/InstanceScreen";
 import { useFailedLaunch } from "./launch/useLaunch";
@@ -61,7 +62,7 @@ function Screens() {
   if (open === SIGN_IN) return <SignInScreen signIn={signIn} heading={heading} />;
 
   const screen = sidebarOf(open);
-  const { name, title = name, line, width, drawing } = ABOUT[screen];
+  const { name, line, width, drawing } = ABOUT[screen];
   return (
     <>
       <Sidebar open={screen} signIn={signIn} current={current} onTrayGone={() => current.current?.focus()} />
@@ -74,9 +75,11 @@ function Screens() {
           <InstancesScreen signIn={signIn} heading={heading} />
         ) : (
           <>
-            <ScreenHead name={say(title)} line={line && say(line)} heading={heading} />
+            <ScreenHead name={say(name)} line={line && say(line)} heading={heading} />
             {open === "settings" ? (
-              <Settings signIn={signIn} />
+              <Settings />
+            ) : open === "account" ? (
+              <AccountScreen signIn={signIn} />
             ) : (
               // Stands in for what the stories of each screen build.
               <div className="not-here-yet">
