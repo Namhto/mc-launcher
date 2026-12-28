@@ -72,9 +72,9 @@ export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
     const next = around.current.map((base) => rows.find((row) => row.dataset.row === base)).find(Boolean);
     around.current = [];
     if (next) return next.focus();
-    // The filter shows no other one.
+    // The filter shows no other one, or there is none left.
     if (isHeld && search.current) return search.current.focus();
-    if (!wasPressed.current) return;
+    if (!isHeld && !wasPressed.current) return;
     wasPressed.current = false;
     part.current?.focus({ preventScroll: true });
   });
@@ -86,12 +86,14 @@ export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
   const failed = last?.state.type === "failed" ? lineOf(last) : "";
   const news = last && !isGoing(last) && !failed ? lineOf(last) : "";
   const all = mods?.mods ?? [];
-  const isNewer = ({ project }: InstanceMod) => !!project && !!updates?.newer.includes(project);
-  const isLeft = ({ project }: InstanceMod) => !!project && !!updates?.left.includes(project);
+  /** By the file and not by the project, because a strange lockfile can call two files the same. */
+  const knownOf = ({ sha512 }: InstanceMod): Known =>
+    notChecked ? "notAsked" : updates?.known.includes(sha512) ? "yes" : updates?.unknown.includes(sha512) ? "no" : "asking";
+  const isAmong = (mod: InstanceMod, projects: string[] = []) => !!mod.project && projects.includes(mod.project) && knownOf(mod) !== "no";
+  const isNewer = (mod: InstanceMod) => isAmong(mod, updates?.newer);
+  const isLeft = (mod: InstanceMod) => isAmong(mod, updates?.left);
   // One that did not fit the others when the player tried is not offered with them again.
   const newer = all.filter((mod) => isNewer(mod) && !isLeft(mod));
-  const knownOf = ({ project }: InstanceMod): Known =>
-    notChecked ? "notAsked" : updates?.known.includes(project ?? "") ? "yes" : updates?.unknown.includes(project ?? "") ? "no" : "asking";
   const words = typed.trim().toLowerCase();
   const listed = all.filter(({ name }) => name.toLowerCase().includes(words));
 

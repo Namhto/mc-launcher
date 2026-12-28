@@ -24,13 +24,7 @@ function seen(now: State, answer: { status: "ok"; data: InstanceMods } | { statu
   const [before, files] = [filesOf(now.mods), filesOf(answer.data)];
   // A mod that has another file now is not the one that had a newer build.
   const isSame = (project: string) => isAfter || !before.has(project) || files.get(project) === before.get(project);
-  const only = ({ newer, left, known, unknown }: NonNullable<State["updates"]>) => ({
-    newer: newer.filter(isSame),
-    left: left.filter(isSame),
-    known: known.filter(isSame),
-    unknown: unknown.filter(isSame),
-  });
-  const updates = now.updates && only(now.updates);
+  const updates = now.updates && { ...now.updates, newer: now.updates.newer.filter(isSame), left: now.updates.left.filter(isSame) };
   return { ...now, mods: answer.data, updates, switched, problem: "" };
 }
 

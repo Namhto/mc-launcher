@@ -39,7 +39,7 @@ function fail(answer: unknown): never {
   throw answer;
 }
 
-const mod = (name: string, more: Partial<InstanceMod> = {}): InstanceMod => ({ file: `${name}.jar`, shownFile: more.file ?? `${name}.jar`, name, project: name, isOn: true, base: (more.file ?? `${name}.jar`).replace(/\.disabled$/, ""), waiting: null, description: `What ${name} does`, version: "1.0", says: { id: name.toLowerCase(), version: "1.0" }, ...more });
+const mod = (name: string, more: Partial<InstanceMod> = {}): InstanceMod => ({ file: `${name}.jar`, shownFile: more.file ?? `${name}.jar`, sha512: `hash of ${(more.file ?? `${name}.jar`).replace(/\.disabled$/, "")}`, name, project: name, isOn: true, base: (more.file ?? `${name}.jar`).replace(/\.disabled$/, ""), waiting: null, description: `What ${name} does`, version: "1.0", says: { id: name.toLowerCase(), version: "1.0" }, ...more });
 const task = (more: Partial<Task> = {}, project: string | null = null): Task => ({
   id: 7,
   title: "Fabric Performance: updating mods",
@@ -84,8 +84,9 @@ beforeEach(() => {
         joined = undefined;
         if ((args as { anew: boolean }).anew) anew++;
         const all = "code" in mods ? [] : mods.mods;
-        const known = all.flatMap(({ project }) => (project && ![...unknown, ...late].includes(project) ? [project] : []));
-        return { newer, left, known, unknown, joined: isNew };
+        const files = (isWanted: (mod: InstanceMod) => boolean) => all.filter((mod) => mod.project && isWanted(mod)).map(({ sha512 }) => sha512);
+        const known = files(({ name }) => ![...unknown, ...late].includes(name));
+        return { newer, left, known, unknown: files(({ name }) => unknown.includes(name)), joined: isNew };
       };
       if (typeof updates === "function") return updates().then(of);
       return "code" in updates ? fail(updates) : of(updates);
@@ -411,6 +412,17 @@ test("of a file that is not what the lockfile says, the details say what the fil
   for (const not of ["Modrinth", "9.9", "You added it"]) expect(details("Strange").queryByText(not)).toBeNull();
 });
 
+test("a strange file is not taken for the real one that is there too", async () => {
+  unknown = ["Fake"];
+  mods = { mods: [mod("Jade"), mod("Fake", { project: "Jade", isOn: false })], lastUpdate: null };
+  await open();
+  expect(line("Jade")).toBe("Update available");
+  // It says so also while it is off, and nobody offers to update it.
+  expect(line("Fake")).toBe("Turned off · Not known to Modrinth");
+  expect(await entries("Fake")).toEqual(["Details", "Remove"]);
+  screen.getByText("1 update available.");
+});
+
 test("a mod that came after the question is not said to be from Modrinth", async () => {
   late = ["Jade"];
   await open();
@@ -466,6 +478,25 @@ test("the answer to the question for updates is not hidden by what was said befo
   expect(said()).toEqual(["Removed: Jade"]);
   await choose("Mods", "Check for updates now");
   await waitFor(() => expect(said()).toEqual(["No newer versions found."]));
+});
+
+test("an update that goes on says how it went, also when the player has checked meanwhile", async () => {
+  await open();
+  await choose("Jade", "Update this mod");
+  await send({}, "Jade");
+  await choose("Mods", "Check for updates now");
+  await send({ state: { type: "finished" }, stage: "Updated: Jade", ended: 1, ending: 1 }, "Jade");
+  await waitFor(() => expect(said()).toEqual(["Updated: Jade"]));
+});
+
+test("the list has the keyboard when its last mod is gone", async () => {
+  mods = { mods: [mod("Jade")], lastUpdate: null };
+  await open();
+  const dialog = await menu("Jade");
+  mods = { mods: [], lastUpdate: null };
+  await click(dialog.getByRole("button", { name: "Remove" }));
+  await screen.findByText("No mods here yet.");
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Mods" }));
 });
 
 test("nothing newer is said only when there is nothing newer", async () => {

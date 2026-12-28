@@ -42,6 +42,7 @@ pub struct InstanceMod {
     pub file: String,
     /// The same for the player to read, without the signs that nobody can see.
     pub shown_file: String,
+    pub sha512: String,
     /// Without a project it is what the file says, or the name of the file.
     pub name: String,
     /// The ID of its project. The launcher knows it for the mods that are in the lockfile.
@@ -90,16 +91,17 @@ pub struct LastUpdate {
     pub at: i64,
 }
 
-/// What the source says about the mods of an instance that are in its lockfile, by their projects.
+/// What the source says about the mods of an instance that are in its lockfile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct ModUpdates {
-    /// Those with a newer build.
+    /// The projects with a newer build.
     pub newer: Vec<String>,
     /// Those of them whose newer build did not go together with the other mods when the player tried.
     pub left: Vec<String>,
-    /// Those whose file the source knows as this project.
+    /// The SHA-512 of the files that the source knows as the project of the lockfile. A strange lockfile can call
+    /// two files the same project, so the project alone does not say it.
     pub known: Vec<String>,
-    /// Those whose file the source does not know, not any more, or as another project.
+    /// The SHA-512 of those that the source does not know, not any more, or as another project.
     pub unknown: Vec<String>,
     /// Files that the player has put there are in the lockfile now, so the mods are worth another look.
     pub joined: bool,
@@ -148,6 +150,7 @@ impl Adder {
                 InstanceMod {
                     file: file.name_now(),
                     shown_file: seen(&file.name_now()),
+                    sha512: file.sha512.clone(),
                     name: name_of(file, &lock, &says),
                     description: about.map(About::description).unwrap_or_default(),
                     version: match entry {
@@ -200,8 +203,8 @@ impl Adder {
             // The file of another project is not what the lockfile says either.
             let build = newer.known.get(&file.sha512);
             match build.is_some_and(|build| build.project == entry.project) {
-                true => known.push(entry.project.clone()),
-                false => unknown.push(entry.project.clone()),
+                true => known.push(file.sha512.clone()),
+                false => unknown.push(file.sha512.clone()),
             }
         }
         Ok(ModUpdates {

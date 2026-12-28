@@ -127,7 +127,8 @@ export function ModRow(props: Props) {
         ) : isOffered ? (
           <span className={isLeft ? "mods-state" : "mods-state mods-newer"}>{say("instance-mods.newer")}</span>
         ) : (
-          !off && <span className="mods-state">{statusOf(mod, known)}</span>
+          // That nobody knows the file is said also while it is off.
+          (!off || (project && known === "no")) && <span className="mods-state">{statusOf(mod, known)}</span>
         )}
       </td>
       {isLeaving ? (

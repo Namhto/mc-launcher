@@ -1,4 +1,5 @@
 use std::fs;
+use std::slice;
 
 use mc_launcher_test_server::Answer;
 use serde_json::{Value, json};
@@ -101,7 +102,9 @@ async fn one_question_finds_every_newer_build() {
     // Not that of the player.
     let mut known = updates.known;
     known.sort();
-    assert_eq!(known, ["iris", "sodium"]);
+    let mut expected = [hash::<Sha512>("shaders"), hash::<Sha512>("a mod")];
+    expected.sort();
+    assert_eq!(known, expected);
     let asked = trial.server.requests_for("/v2/version_files/update");
     assert_eq!(asked.len(), 1);
     let question: Value = serde_json::from_slice(&asked[0].body).unwrap();
@@ -653,7 +656,8 @@ async fn a_file_that_nobody_knows_is_not_up_to_date() {
     says(&trial.server, "/v2/version_files", json!({}));
     let updates = trial.core.mod_updates("modded", false).await.unwrap();
     assert_eq!(updates.newer, Vec::<String>::new());
-    assert_eq!(updates.unknown, ["iris", "sodium"]);
+    assert_eq!(updates.unknown.len(), 2);
+    assert_eq!(updates.known, Vec::<String>::new());
 }
 
 #[tokio::test]
@@ -673,10 +677,8 @@ async fn a_file_of_another_project_is_not_what_the_lockfile_says() {
         json!({ hash::<Sha512>("a mod"): newer }),
     );
     let updates = trial.core.mod_updates("modded", false).await.unwrap();
-    assert_eq!(
-        (updates.unknown, updates.known),
-        (vec!["sodium".into()], vec!["iris".into()])
-    );
+    let (iris, sodium) = (hash::<Sha512>("shaders"), hash::<Sha512>("a mod"));
+    assert_eq!((updates.unknown, updates.known), (vec![sodium], vec![iris]));
     assert_eq!(updates.newer, Vec::<String>::new());
     let task = update(&trial, None).await;
     assert_eq!(task.stage, say("mods.up-to-date"));
@@ -1088,13 +1090,38 @@ async fn a_file_is_not_what_a_strange_lockfile_calls_it() {
     let content = fs::read(trial.mods().join("sodium.jar")).unwrap();
     let hash = <Sha512 as sha2::Digest>::digest(content);
     let hash: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
-    lock["content"][0]["sha512"] = json!(hash);
+    lock["content"][0]["sha512"] = json!(&hash);
     fs::write(&file, lock.to_string()).unwrap();
     let says = ("evil".to_owned(), "6.6".to_owned());
     let expected = [("SODIUM".to_owned(), Some("sodium".to_owned()), says)];
     assert_eq!(shown(&trial).await, expected);
     let updates = trial.core.mod_updates("modded", false).await.unwrap();
-    assert_eq!(updates.unknown, ["sodium"]);
+    assert_eq!(updates.unknown, [hash]);
+}
+
+#[tokio::test]
+async fn a_strange_file_is_not_known_because_the_real_one_is_there_too() {
+    let trial = Trial::new(&[sodium()], &[]);
+    trial.add("sodium").await;
+    has_newer(&trial, &[sodium()], &[]);
+    fs::write(trial.mods().join("evil.jar"), "something else").unwrap();
+    let file = root_of(&trial).join("content.lock.json");
+    let mut lock: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    let mut other = lock["content"][0].clone();
+    let evil = hash::<Sha512>("something else");
+    other["file"] = json!("mods/evil.jar");
+    other["sha512"] = json!(evil);
+    lock["content"].as_array_mut().unwrap().push(other);
+    fs::write(&file, lock.to_string()).unwrap();
+
+    let updates = trial.core.mod_updates("modded", true).await.unwrap();
+
+    assert_eq!(updates.known, [hash::<Sha512>("a mod")]);
+    assert_eq!(updates.unknown, slice::from_ref(&evil));
+    let mods = mods(&trial).await.mods;
+    let strange = mods.iter().find(|one| one.file == "evil.jar").unwrap();
+    assert_eq!(strange.sha512, evil);
+    assert_eq!(strange.project.as_deref(), Some("sodium"));
 }
 
 /// The file of Sodium as a look finds it, with what Modrinth says about it.

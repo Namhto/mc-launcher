@@ -467,6 +467,7 @@ export type InstanceMod = {
 	file: string,
 	/**  The same for the player to read, without the signs that nobody can see. */
 	shownFile: string,
+	sha512: string,
 	/**  Without a project it is what the file says, or the name of the file. */
 	name: string,
 	/**  The ID of its project. The launcher knows it for the mods that are in the lockfile. */
@@ -747,15 +748,18 @@ export type ModSearch = {
 	unfinished: boolean,
 };
 
-/**  What the source says about the mods of an instance that are in its lockfile, by their projects. */
+/**  What the source says about the mods of an instance that are in its lockfile. */
 export type ModUpdates = {
-	/**  Those with a newer build. */
+	/**  The projects with a newer build. */
 	newer: string[],
 	/**  Those of them whose newer build did not go together with the other mods when the player tried. */
 	left: string[],
-	/**  Those whose file the source knows as this project. */
+	/**
+	 *  The SHA-512 of the files that the source knows as the project of the lockfile. A strange lockfile can call
+	 *  two files the same project, so the project alone does not say it.
+	 */
 	known: string[],
-	/**  Those whose file the source does not know, not any more, or as another project. */
+	/**  The SHA-512 of those that the source does not know, not any more, or as another project. */
 	unknown: string[],
 	/**  Files that the player has put there are in the lockfile now, so the mods are worth another look. */
 	joined: boolean,
