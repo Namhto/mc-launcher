@@ -2,7 +2,7 @@
 
 Taken on 24 Dec 2026 from the original plan page, which no longer exists. The examples show the intended shape; the schema is fixed by the stories that implement each file.
 
-Rules that hold for every file: JSON files sit beside the data they describe, carry a `schema` number, and are written atomically. Anything under `shared/` and `cache/` can be deleted and is downloaded again. Tokens never appear in any file that the launcher writes. The one file that can hold one is `java-crash.raw`, which Java writes when it crashes itself.
+Rules that hold for every file: JSON files sit beside the data they describe, carry a `schema` number, and are written atomically. Anything under `shared/` and `cache/` can be deleted and is downloaded again. Tokens never appear in any file that the launcher writes. What Java writes when it crashes itself can hold one until the launcher has seen to it: `java-crash.raw`, or `hs_err_pid<number>.log` where Java cannot write that one ("When Java itself crashes" in `architecture.md`).
 
 ## Data folder
 

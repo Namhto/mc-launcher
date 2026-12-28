@@ -4,7 +4,7 @@ use serde::Serialize;
 use specta::Type;
 
 use crate::auth::SignIn;
-use crate::launch::{Launch, RunningGame};
+use crate::launch::{Launch, RunningGame, WindowForAGame};
 use crate::task::Task;
 
 /// One message from the core. On its way to the UI it is `{ "type": "task", "data": { ... } }`.
@@ -19,8 +19,11 @@ pub enum Event {
     SignIn(SignIn),
     /// A launch got a step further or ended. It carries all of it.
     Launch(Launch),
-    /// The game of the instance with this ID has started.
-    GameStarted(String),
+    /// The game of the instance with this ID has started. The app does with its window what this says.
+    GameStarted {
+        instance: String,
+        window: WindowForAGame,
+    },
     /// A game started, ended or is being stopped. These are all that run now.
     Games(Vec<RunningGame>),
     /// The game of the instance with this ID has written more into its log.

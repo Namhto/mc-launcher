@@ -14,6 +14,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use serde::Serialize;
+use specta::Type;
+
 use crate::app_info;
 use crate::auth::ForAGame;
 use crate::meta::{Feature, Resolved};
@@ -41,7 +44,8 @@ const HIDDEN: &str = "[removed]";
 const NO_TOKEN: &str = "0";
 
 /// What the window of the launcher does when a game has started.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
 pub enum WindowForAGame {
     Stays,
     GoesDown,

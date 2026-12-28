@@ -820,12 +820,10 @@ fn the_window_does_not_close_for_a_game_while_something_else_goes_on() {
     assert_eq!(window_for_a_game(KeepOpen, false), WindowForAGame::Stays);
 }
 
-/// Closing ends every task, so whose task goes on counts.
+/// Closing the launcher ends every task, so whose task goes on counts.
 #[test]
-fn the_window_closes_only_when_nobody_elses_work_would_end() {
+fn a_launch_knows_whether_somebody_elses_work_goes_on() {
     let bench = Bench::with_an_instance();
-    let settings = r#"{ "schema": 1, "whenGameStarts": "close" }"#;
-    fs::write(bench.core.data().root().join("launcher.json"), settings).unwrap();
     let waits = |step: crate::task::Step| async move {
         step.stop().cancelled().await;
         Err(crate::error::Error::cancelled())
@@ -835,25 +833,89 @@ fn the_window_closes_only_when_nobody_elses_work_would_end() {
         work: InstanceWork::Launch,
     };
     let tasks = bench.core.tasks();
-    let window = || bench.core.window_for_a_game("first");
-
+    let (give, given) = std::sync::mpsc::channel();
+    let launch = move |step: crate::task::Step| {
+        let stop = step.stop().clone();
+        let _ = give.send(step);
+        async move {
+            stop.cancelled().await;
+            Err(crate::error::Error::cancelled())
+        }
+    };
     tasks
-        .start_for(of("first"), "Its own launch", waits)
+        .start_for(of("first"), "Its own launch", launch)
         .unwrap();
-    assert_eq!(window(), super::WindowForAGame::Closes);
+    let launch = given.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert!(!launch.is_beside_others("first"));
 
     let other = tasks
         .start_for(of("second"), "A download", waits)
         .unwrap()
         .task();
-    assert_eq!(window(), super::WindowForAGame::GoesDown);
+    assert!(launch.is_beside_others("first"));
     tasks.cancel(other.unwrap());
     bench.ended(other.unwrap());
-    assert_eq!(window(), super::WindowForAGame::Closes);
+    assert!(!launch.is_beside_others("first"));
 
     // A copy belongs to no instance.
     tasks.start("A copy", waits).unwrap();
-    assert_eq!(window(), super::WindowForAGame::GoesDown);
+    assert!(launch.is_beside_others("first"));
+}
+
+/// A file that no other program can read or replace while the answer is there, as a virus scanner has it.
+fn held(path: &Path) -> fs::File {
+    let mut options = fs::File::options();
+    options.read(true).write(true).create(true);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 0);
+    options.open(path).unwrap()
+}
+
+/// `store` waits almost half a second for a file that another program holds. On a thread of the tasks that
+/// would hold up every other task.
+#[test]
+fn a_launch_that_waits_for_a_file_holds_up_no_other_task() {
+    let bench = Bench::with_an_instance().signed_in();
+    bench.game_does("wait");
+    bench.core.tasks().runtime_with(1).unwrap();
+    let longest = Arc::new(std::sync::Mutex::new(Duration::ZERO));
+    let measured = Arc::clone(&longest);
+    let reports = move |step: crate::task::Step| {
+        let longest = Arc::clone(&measured);
+        async move {
+            let mut last = Instant::now();
+            while !step.stop().is_cancelled() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+                let mut longest = longest.lock().unwrap();
+                *longest = longest.max(last.elapsed());
+                last = Instant::now();
+            }
+            Err(crate::error::Error::cancelled())
+        }
+    };
+    let beside = bench.core.tasks().start("Downloading", reports).unwrap();
+    let files = [
+        held(&bench.core.data().root().join("launcher.json")),
+        held(&bench.first().join(RUNNING)),
+    ];
+    let began = Instant::now();
+
+    let instance = bench.core.play("first").unwrap();
+    let launch = bench.ended(instance.task().unwrap());
+
+    assert_eq!(launch.state, TaskState::Finished);
+    // It did wait, at least once for each of the two files.
+    #[cfg(windows)]
+    assert!(began.elapsed() > Duration::from_millis(880));
+    drop(files);
+    fs::write(bench.first().join(".minecraft/go-on.txt"), "").unwrap();
+    bench.until_the_game_has_ended();
+    bench.core.tasks().cancel(beside);
+    let longest = *longest.lock().unwrap();
+    assert!(
+        longest < Duration::from_millis(400),
+        "{longest:?} without a report"
+    );
 }
 
 /// What Java leaves of a crash holds its command line.

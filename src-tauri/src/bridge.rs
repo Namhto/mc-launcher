@@ -273,11 +273,8 @@ fn end_and_close(core: &Core, closer: &Closer) {
 }
 
 /// The window goes out of the way of a game that has started, as the core says.
-fn make_way<R: Runtime>(app: &AppHandle<R>, instance: &str) {
-    let Some(core) = app.try_state::<Core>() else {
-        return;
-    };
-    match core.window_for_a_game(instance) {
+fn make_way<R: Runtime>(app: &AppHandle<R>, window: WindowForAGame) {
+    match window {
         WindowForAGame::Stays => {}
         WindowForAGame::GoesDown => {
             for window in app.webview_windows().values() {
@@ -368,8 +365,8 @@ pub fn connect<R: Runtime>(
             definition.mount_events(app)?;
             let handle = app.handle().clone();
             let core = Core::with_outside(data, outside, move |event| {
-                if let Event::GameStarted(instance) = &event {
-                    make_way(&handle, instance);
+                if let Event::GameStarted { window, .. } = &event {
+                    make_way(&handle, *window);
                 }
                 // This fails only while the app ends, when nobody listens any more.
                 let _ = CoreEvent(event).emit(&handle);
