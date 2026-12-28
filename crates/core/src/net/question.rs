@@ -736,6 +736,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_size_of_a_file_is_asked_for_again_after_a_try_that_failed() {
+        let server = Server::start();
+        let file = || Answer::status(200).body("hello\n");
+        server.serve("/file", [Answer::status(502), file()]);
+        server.serve("/silent", [file().without_length()]);
+        let (net, _notes) = quick_net();
+
+        let size = net.size_of(&server.url("/file"), LONG).await;
+        assert_eq!(size.unwrap(), 6);
+        let asked = server.requests();
+        assert!(asked.iter().all(|request| request.method == "HEAD"));
+        assert_eq!(asked.len(), 2);
+
+        let error = net.size_of(&server.url("/silent"), LONG).await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::WrongContent);
+    }
+
+    #[tokio::test]
     async fn a_file_that_is_described_by_its_hash_is_that_file_or_an_error() {
         const HELLO_SHA1: &str = "f572d396fae9206628714fb2ce00f72e94f2258f";
         let server = Server::start();

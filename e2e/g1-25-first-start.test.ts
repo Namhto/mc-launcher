@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
-import { files, standIn } from "./microsoft";
+import { beginSignInWithCode, files, standIn } from "./microsoft";
 import { mojang } from "./mojang";
 import { filledActions, frameProblems, TECHNICAL, WIDTHS, WINDOWS } from "./screen-rules";
 
