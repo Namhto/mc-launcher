@@ -147,12 +147,15 @@
   "mods.found": "Mods",
   "mods.asking": "Asking Modrinth for mods",
   "mods.no-match": "No mod fits what you are looking for.",
-  "mods.none-here": "No mod on this page has a finished build for this instance.",
+  "mods.none": "Modrinth has no mods for this game version yet.",
+  "mods.none-here": "No mod on this page has a build for this instance.",
+  "mods.to-instance": "Back to the instance",
   "mods.show-all": "Show all mods",
   "mods.left-out": {
-    "one": "{count} mod on this page has only a beta or an alpha. Tick Betas and alphas too to see it.",
-    "other": "{count} mods on this page have only a beta or an alpha. Tick Betas and alphas too to see them."
+    "one": "{count} mod on this page has only a beta or an alpha.",
+    "other": "{count} mods on this page have only a beta or an alpha."
   },
+  "mods.show-left-out": "Show betas and alphas",
   "browse.sort": "Sort by",
   "browse.sort.downloads": "Most downloaded",
   "browse.sort.updated": "Recently updated",

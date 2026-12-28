@@ -7,10 +7,16 @@ const PAUSE = 300;
 interface Answer {
   question: string;
   found?: FoundMods;
+  /** What `found` is the answer to. */
+  wanted?: ModSearch;
   problem?: CoreError;
   /** How many mods there are without words and filters, once that is known. */
   all?: number;
 }
+
+/** Whether both are pages of the same list. */
+const areOneList = (one: ModSearch, other: ModSearch) =>
+  JSON.stringify({ ...one, page: 0 }) === JSON.stringify({ ...other, page: 0 });
 
 /** A page of the mods for an instance. While another one is asked for, the one from before is still there. */
 export function useMods(instance: string, wanted: ModSearch) {
@@ -31,7 +37,7 @@ export function useMods(instance: string, wanted: ModSearch) {
       const isAll = wanted.words.trim() === "" && wanted.categories.length === 0;
       setAnswer((before) =>
         answer.status === "ok"
-          ? { question, found: answer.data, all: isAll ? answer.data.total : before?.all }
+          ? { question, found: answer.data, wanted, all: isAll ? answer.data.total : before?.all }
           : { question, problem: answer.error, all: before?.all },
       );
     };
@@ -46,6 +52,10 @@ export function useMods(instance: string, wanted: ModSearch) {
   return {
     asking,
     found: answer?.found,
+    /** Which page of the list that is. */
+    page: answer?.wanted?.page ?? 0,
+    /** Whether it is a page of the list that is wanted now, so that its pages can be turned. */
+    isOfThisList: answer?.wanted !== undefined && areOneList(answer.wanted, wanted),
     problem: asking ? undefined : answer.problem,
     all: answer?.all,
     askAgain: () => setTimes((times) => times + 1),

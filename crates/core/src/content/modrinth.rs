@@ -176,6 +176,7 @@ impl Source for Modrinth {
 
     fn search<'a>(&'a self, search: &'a Search) -> Answer<'a, Found> {
         Box::pin(async move {
+            let take = search.take.min(LONGEST_PAGE);
             let address = with_query(
                 &format!("{}/search", self.services.modrinth),
                 &[
@@ -183,13 +184,15 @@ impl Source for Modrinth {
                     ("facets", &facets(search)),
                     ("index", index(search.order)),
                     ("offset", &search.skip.to_string()),
-                    ("limit", &search.take.min(LONGEST_PAGE).to_string()),
+                    ("limit", &take.to_string()),
                 ],
             );
             let read = |body: Option<&[u8]>| {
                 understood::<SentPage>(body.ok_or_else(|| no_answer_at("search"))?)
             };
-            let sent = self.asked(address.as_str(), None, read).await?;
+            let mut sent = self.asked(address.as_str(), None, read).await?;
+            // Whoever asked may have questions about each of them.
+            sent.hits.truncate(take as usize);
             let projects = self.usable("projects", sent.hits, |hit| self.project_of(hit));
             Ok(Found {
                 projects,

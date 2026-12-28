@@ -6,11 +6,16 @@
   gap: var(--space-4) var(--space-8);
 }
 
+.browse-tools .choice {
+  min-height: 0;
+}
+
 .browse-tools .search {
   flex: 1 1 260px;
 }
 
 .browse-found {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -22,19 +27,68 @@
   outline: none;
 }
 
-.browse-found > :not(.button) {
+.browse-found > * {
   align-self: stretch;
 }
 
-/* What is shown is not yet what the player asked for. */
-.browse-found[aria-busy="true"] .rows {
-  opacity: 0.6;
+/* Lies above the list from before, in view also further down, and takes no room. A quick answer comes first. */
+.browse-asking {
+  position: sticky;
+  top: var(--space-6);
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  height: 0;
+  margin: 0 0 calc(0px - var(--space-6));
+  pointer-events: none;
+}
+
+.browse-asking > span {
+  align-self: flex-start;
+  flex: none;
+  margin-top: var(--space-6);
+  padding: var(--space-3) var(--space-6);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--tile);
+  box-shadow: var(--shadow-menu);
+  font-size: var(--size-secondary);
+  animation: browse-asking-later 0.4s step-end;
+}
+
+@keyframes browse-asking-later {
+  from {
+    visibility: hidden;
+  }
+}
+
+.browse-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.browse-problem > .problem:not(:empty) {
+  flex: 1 1 260px;
+}
+
+/* While there is nothing to say. */
+.browse-problem:not(:has(> .problem:not(:empty))) {
+  position: absolute;
 }
 
 .browse-note {
   margin: 0;
   color: var(--muted);
   font-size: var(--size-secondary);
+}
+
+.browse-left-out {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-5);
 }
 
 .browse-picture {
@@ -46,6 +100,21 @@
   border-radius: var(--radius-control);
   background: var(--tile);
   color: var(--muted);
+}
+
+/* A long name takes one line and ends in dots. The tag behind it stays. */
+.browse-found .row .row-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  max-width: var(--width-text);
+  font-size: var(--size-text);
+}
+
+.browse-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .browse-found .row-line {
@@ -61,7 +130,7 @@
 }
 
 .browse-stage {
-  display: inline-block;
+  flex: none;
   padding: 0 var(--space-3);
   border: 1px solid var(--attention-line);
   border-radius: var(--radius-tag);

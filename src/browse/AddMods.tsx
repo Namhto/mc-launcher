@@ -64,7 +64,8 @@ export function AddMods({ id, heading }: Props) {
   const [sorting, setSorting] = useState<Sorting>();
   const order = sorting ?? (typed.trim() ? "relevance" : "downloads");
   const wanted: ModSearch = { words: typed.trim(), categories, order, page, unfinished };
-  const { found, problem, asking, all, askAgain } = useMods(id, wanted);
+  const { found, page: shown, isOfThisList, problem, asking, all, askAgain } = useMods(id, wanted);
+  const isSearching = wanted.words !== "" || categories.length > 0;
   const search = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLElement>(null);
 
@@ -76,6 +77,13 @@ export function AddMods({ id, heading }: Props) {
       setPage(0);
     };
 
+  /** Ticks the box for the player. The page stays the same one, with more on it. */
+  const showLeftOut = () => {
+    setUnfinished(true);
+    // The button goes away.
+    results.current?.focus({ preventScroll: true });
+  };
+
   return (
     <>
       <ScreenHead
@@ -85,11 +93,10 @@ export function AddMods({ id, heading }: Props) {
         tags={instance && <Tags {...instance} />}
         heading={heading}
       />
-      <Problem>{gone || problem?.message}</Problem>
       <div className="browse-tools">
         <Search
           ref={search}
-          label={all === undefined ? say("mods.search") : say("mods.search-all", { count: number(all) })}
+          label={!all ? say("mods.search") : say("mods.search-all", { count: number(all) })}
           typed={typed}
           onType={fromTheStart(setTyped)}
         />
@@ -123,22 +130,24 @@ export function AddMods({ id, heading }: Props) {
         }
       >
         <section ref={results} tabIndex={-1} aria-label={say("mods.found")} aria-busy={asking} className="browse-found">
-          {!found && asking && (
-            <p role="status" className="browse-note">
-              {say("mods.asking")}
-            </p>
-          )}
-          {problem && problem.code !== "invalidInput" && (
-            <Button
-              onClick={() => {
-                // The button goes away.
-                results.current?.focus();
-                askAgain();
-              }}
-            >
-              {say("browse.try-again")}
-            </Button>
-          )}
+          {/* It stays, so that a screen reader hears what appears in it. */}
+          <p role="status" className="browse-asking">
+            {asking && !gone && <span>{say("mods.asking")}</span>}
+          </p>
+          <div className="browse-problem">
+            <Problem>{gone || problem?.message}</Problem>
+            {problem && problem.code !== "invalidInput" && (
+              <Button
+                onClick={() => {
+                  // The button goes away.
+                  results.current?.focus();
+                  askAgain();
+                }}
+              >
+                {say("browse.try-again")}
+              </Button>
+            )}
+          </div>
           {found && found.mods.length > 0 && (
             <Rows>
               {found.mods.map((mod) => (
@@ -148,8 +157,18 @@ export function AddMods({ id, heading }: Props) {
           )}
           {found && found.mods.length === 0 && (
             <div className="not-here-yet">
-              <p>{say(found.total > 0 ? "mods.none-here" : "mods.no-match")}</p>
-              {found.total === 0 && (typed !== "" || categories.length > 0) && (
+              {found.leftOut > 0 ? (
+                <>
+                  <p>{say("mods.left-out", { count: found.leftOut })}</p>
+                  <Button onClick={showLeftOut}>{say("mods.show-left-out")}</Button>
+                </>
+              ) : (
+                <p>{say(found.total > 0 ? "mods.none-here" : isSearching ? "mods.no-match" : "mods.none")}</p>
+              )}
+              {found.total === 0 && !isSearching && (
+                <Button onClick={() => (window.location.hash = addressOfInstance(id))}>{say("mods.to-instance")}</Button>
+              )}
+              {found.total === 0 && isSearching && (
                 <Button
                   onClick={() => {
                     setTyped("");
@@ -164,10 +183,19 @@ export function AddMods({ id, heading }: Props) {
               )}
             </div>
           )}
-          {found && found.leftOut > 0 && <p className="browse-note">{say("mods.left-out", { count: found.leftOut })}</p>}
+          {found && found.mods.length > 0 && found.leftOut > 0 && (
+            <p className="browse-note browse-left-out">
+              {say("mods.left-out", { count: found.leftOut })}
+              <Button link onClick={showLeftOut}>
+                {say("mods.show-left-out")}
+              </Button>
+            </p>
+          )}
           {found && (
             <Pages
-              page={page}
+              page={shown}
+              asked={page}
+              canTurn={isOfThisList}
               size={PAGE}
               total={found.total}
               onPage={(page) => {
@@ -200,7 +228,9 @@ function ModRow({ mod }: { mod: FoundMod }) {
       }
       name={
         <>
-          {mod.name}
+          <span className="browse-name" title={mod.name}>
+            {mod.name}
+          </span>
           {mod.stage !== "release" && (
             <>
               {" "}

@@ -4,8 +4,12 @@ import { Button } from "./Button";
 import "./pages.css";
 
 interface Props {
-  /** The page that is open. The first one is 0. */
+  /** The page that is shown. The first one is 0. */
   page: number;
+  /** The page that was asked for, while it is on its way. Previous and Next go on from it. */
+  asked?: number;
+  /** False while another list is on its way, of which nobody knows yet how many pages it has. */
+  canTurn?: boolean;
   /** How many entries a page has at most, and how many there are on all of them. */
   size: number;
   total: number;
@@ -27,10 +31,10 @@ export function pagesWithButtons(page: number, count: number): (number | undefin
 }
 
 /** The line below a list that comes in pages: which entries are shown, how many there are, and the way to the others. */
-export function Pages({ page, size, total, onPage }: Props) {
+export function Pages({ page, asked = page, canTurn = true, size, total, onPage }: Props) {
   const count = Math.ceil(total / size);
   const step = (to: number, name: string) => {
-    const isThere = to >= 0 && to < count;
+    const isThere = canTurn && to >= 0 && to < count;
     return (
       <Button aria-disabled={!isThere} onClick={() => isThere && onPage(to)}>
         {name}
@@ -50,7 +54,7 @@ export function Pages({ page, size, total, onPage }: Props) {
       </p>
       {count > 1 && (
         <nav aria-label={say("pages.name")}>
-          {step(page - 1, say("pages.previous"))}
+          {step(asked - 1, say("pages.previous"))}
           {pagesWithButtons(page, count).map((each, at) =>
             each === undefined ? (
               <span key={`gap-${at}`} aria-hidden="true">
@@ -63,13 +67,14 @@ export function Pages({ page, size, total, onPage }: Props) {
                 className="button page"
                 aria-label={say("pages.page", { count: number(each + 1) })}
                 aria-current={each === page ? "page" : undefined}
-                onClick={() => each !== page && onPage(each)}
+                aria-disabled={!canTurn}
+                onClick={() => canTurn && each !== asked && onPage(each)}
               >
                 {number(each + 1)}
               </button>
             ),
           )}
-          {step(page + 1, say("pages.next"))}
+          {step(asked + 1, say("pages.next"))}
         </nav>
       )}
     </div>

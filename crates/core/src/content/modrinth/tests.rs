@@ -394,6 +394,19 @@ fn only_an_address_of_modrinth_over_https_is_used() {
 }
 
 #[tokio::test]
+async fn no_more_is_given_than_was_asked_for() {
+    let trial = Trial::new();
+    let hits = vec![hit(); 200];
+    trial.says("/v2/search", &json!({ "hits": hits, "total_hits": 200 }));
+    let mut few = search(Kind::Mod);
+    few.take = 3;
+
+    let found = trial.modrinth.search(&few).await.unwrap();
+
+    assert_eq!((found.projects.len(), found.total), (3, 200));
+}
+
+#[tokio::test]
 async fn a_name_that_is_no_part_of_an_address_gives_way_to_the_id() {
     let trial = Trial::new();
     let mut odd = hit();

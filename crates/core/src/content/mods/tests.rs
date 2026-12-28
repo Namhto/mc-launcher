@@ -22,7 +22,7 @@ fn project(id: &str) -> Project {
         id: id.into(),
         slug: id.into(),
         name: format!("\u{202e}{}", id.to_uppercase()),
-        summary: format!("What {id} does."),
+        summary: format!("What {id}\n\ndoes.\u{200b}"),
         icon: None,
         downloads: 7,
         categories: ["fabric", "game-mechanics", "utility"]
@@ -159,6 +159,7 @@ async fn only_mods_with_a_release_for_the_instance_stay_and_the_rest_is_counted(
     let known = [ModCategory::GameMechanics, ModCategory::Utility];
     assert_eq!(first.categories, known);
     assert_eq!((first.name.as_str(), first.downloads), ("DONE", 7));
+    assert_eq!(first.summary, "What done does.");
 }
 
 #[tokio::test]

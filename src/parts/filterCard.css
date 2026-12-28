@@ -53,16 +53,24 @@
 
 /* The words belong to the box, so all of it shows the keyboard. */
 .ticks label:has(:focus-visible) {
+  border-radius: var(--radius-control);
   outline: var(--focus-ring);
-  outline-offset: calc(0px - var(--space-1));
+  outline-offset: var(--space-1);
 }
 
 .ticks input:focus-visible {
   outline-color: transparent;
 }
 
+/* In the smallest window all of the filters are above the notice. */
 @media (max-width: 1100px) {
   .filtered {
     gap: var(--space-8);
+  }
+
+  .filter-card {
+    flex-basis: 200px;
+    gap: var(--space-7);
+    padding: var(--space-7);
   }
 }

@@ -46,6 +46,23 @@ test("the line says which entries are shown, and its buttons turn the page", () 
   press("Previous");
   expect(onPage).toHaveBeenLastCalledWith(440);
 
+  // While a page is on its way, the line says what is shown, and Next goes on from there.
+  rerender(<Pages page={0} asked={1} size={10} total={50} onPage={onPage} />);
+  expect(line()).toBe("1 to 10 of 50");
+  expect(screen.getByRole("button", { name: "Page 1" }).getAttribute("aria-current")).toBe("page");
+  press("Next");
+  expect(onPage).toHaveBeenLastCalledWith(2);
+  press("Page 1");
+  expect(onPage).toHaveBeenLastCalledWith(0);
+
+  // While another list is on its way, there is nothing to turn.
+  onPage.mockClear();
+  rerender(<Pages page={0} canTurn={false} size={10} total={50} onPage={onPage} />);
+  press("Next");
+  press("Page 2");
+  expect(onPage).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Page 2" }).getAttribute("aria-disabled")).toBe("true");
+
   // A single page needs no buttons, and an empty list no line.
   rerender(pages(0, 7));
   expect(line()).toBe("1 to 7 of 7");

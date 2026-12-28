@@ -10,7 +10,7 @@ use tokio::task::JoinSet;
 use super::{Fits, Found, Kind, Order, Project, Search, Source, Stage};
 use crate::error::{Error, ErrorCode, Result};
 use crate::loader::Played;
-use crate::signs::without_unseen;
+use crate::signs::on_one_line;
 use crate::text::say;
 
 /// How many a page has at most.
@@ -159,8 +159,8 @@ fn found(project: Project, stage: Stage) -> FoundMod {
     FoundMod {
         categories: project.categories.iter().filter_map(known).collect(),
         id: project.id,
-        name: without_unseen(&project.name),
-        summary: without_unseen(&project.summary),
+        name: on_one_line(&project.name),
+        summary: on_one_line(&project.summary),
         downloads: project.downloads,
         stage,
     }

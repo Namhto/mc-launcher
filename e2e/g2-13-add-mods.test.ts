@@ -66,12 +66,20 @@ test.skipIf(!inject("testBuild"))("G2-13 Add mods shows the mods that have a bui
   }
   await page.setViewportSize({ width: 960, height: 600 });
   expect((await behindTheNotice(page)).hidden).toEqual([]);
+  // The last filter is above the notice without scrolling, in the smallest window too.
+  await page.evaluate(() => (document.documentElement.scrollTop = 0));
+  const [lastFilter, notice] = await Promise.all([
+    main.locator(".ticks label").last().boundingBox(),
+    page.getByText("Not an official Minecraft product").boundingBox(),
+  ]);
+  expect(lastFilter!.y + lastFilter!.height).toBeLessThanOrEqual(notice!.y);
 
   // The pages.
   await main.getByRole("button", { name: "Page 5" }).click();
   await expect.poll(() => line.innerText()).toBe("41 to 44 of 44");
   await expect.poll(() => shown.count()).toBe(4);
   expect(await shown.last().innerText()).toBe("W".repeat(90));
+  expect((await shown.last().boundingBox())!.height).toBeLessThan(30);
   expect(await page.evaluate(() => document.documentElement.scrollTop)).toBe(0);
   expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
 
@@ -85,15 +93,26 @@ test.skipIf(!inject("testBuild"))("G2-13 Add mods shows the mods that have a bui
   await main.getByRole("checkbox", { name: "Utility" }).check();
   await expect.poll(() => line.innerText()).toBe("1 to 3 of 3");
   const search = main.getByRole("searchbox");
+  const toALaterPage = async () => {
+    await main.getByRole("button", { name: "Page 3" }).click();
+    await expect.poll(() => line.innerText()).toBe("21 to 30 of 44");
+  };
   await search.fill("no such mod");
   await main.getByText("No mod fits what you are looking for.").waitFor();
   await main.getByRole("button", { name: "Show all mods" }).click();
   await expect.poll(() => line.innerText()).toBe("1 to 10 of 44");
+  await toALaterPage();
   await choose(main.getByRole("combobox", { name: "Sort by" }), "Recently updated");
+  await expect.poll(() => line.innerText()).toBe("1 to 10 of 44");
   await expect.poll(() => source.asked.some((url) => url.searchParams.get("index") === "updated")).toBe(true);
 
   // While Modrinth wants quiet, every search says so at once, and nothing goes out.
   await expect.poll(() => main.locator("[aria-busy=true]").count()).toBe(0);
+  await toALaterPage();
+  await search.fill("part 1");
+  await expect.poll(() => line.innerText()).toMatch(/^1 to /);
+  await expect.poll(() => main.locator("[aria-busy=true]").count()).toBe(0);
+  const place = await search.boundingBox();
   source.busy(25);
   const started = Date.now();
   // The stand-in has no name that the launcher knows.
@@ -101,6 +120,8 @@ test.skipIf(!inject("testBuild"))("G2-13 Add mods shows the mods that have a bui
   await search.fill("part 7");
   await busy.waitFor();
   const askedBefore = source.asked.length;
+  // Nothing moves away under the pointer.
+  expect(await search.boundingBox()).toEqual(place);
   await search.fill("part 8");
   await expect.poll(() => busy.count()).toBe(0);
   await busy.waitFor();

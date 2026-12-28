@@ -134,8 +134,7 @@ test("a search waits for the end of the typing and brings the best match first",
 test("a list without a match has the way back, and what was left out is said", async () => {
   answer = ({ words }) => (words ? { mods: [], total: 0, leftOut: 0 } : { mods: [], total: 30, leftOut: 2 });
   open();
-  await screen.findByText("No mod on this page has a finished build for this instance.");
-  expect(screen.getByText(/^2 mods on this page have only a beta or an alpha/)).toBeTruthy();
+  await screen.findByText("2 mods on this page have only a beta or an alpha.");
   expect(screen.queryByRole("button", { name: "Show all mods" })).toBeNull();
 
   fireEvent.change(field(), { target: { value: "xyz" } });
@@ -146,6 +145,61 @@ test("a list without a match has the way back, and what was left out is said", a
   await waitFor(() => expect(last()).toEqual(usual));
   expect((field() as HTMLInputElement).value).toBe("");
   expect(document.activeElement).toBe(field());
+});
+
+test("what was left out is shown with a button, on the same page", async () => {
+  answer = ({ page, unfinished }) => ({
+    mods: page === 0 || unfinished ? [mod(`Mod ${page + 1}`)] : [],
+    total: 30,
+    leftOut: unfinished ? 0 : 1,
+  });
+  open();
+  await screen.findByText("Mod 1");
+  // Below a list it is a line, and without one it is all there is to say.
+  expect(screen.getByText("1 mod on this page has only a beta or an alpha.")).toBeTruthy();
+  fireEvent.click(button("Next"));
+  await waitFor(() => expect(screen.queryByText("Mod 1")).toBeNull());
+  expect(screen.getAllByText("1 mod on this page has only a beta or an alpha.")).toHaveLength(1);
+
+  fireEvent.click(button("Show betas and alphas"));
+  await screen.findByText("Mod 2");
+  expect(last()).toEqual({ ...usual, page: 1, unfinished: true });
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Betas and alphas too" }).checked).toBe(true);
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Mods" }));
+
+  // With the betas too, nothing is said about finished builds.
+  answer = () => ({ mods: [], total: 30, leftOut: 0 });
+  fireEvent.click(button("Next"));
+  await screen.findByText("No mod on this page has a build for this instance.");
+});
+
+test("a game version without any mods says so, and leads back to the instance", async () => {
+  answer = () => ({ mods: [], total: 0, leftOut: 0 });
+  open();
+  await screen.findByText("Modrinth has no mods for this game version yet.");
+  expect(field().getAttribute("aria-label")).toBe("Search mods on Modrinth");
+  fireEvent.click(button("Back to the instance"));
+  expect(window.location.hash).toBe("#/instance/modded");
+});
+
+test("typing, sorting and each filter lead from a later page to the first one", async () => {
+  open();
+  await screen.findByText("Mod 1");
+  const changes = [
+    () => fireEvent.change(field(), { target: { value: "sodium" } }),
+    () => choose(sorting(), "Recently updated"),
+    () => fireEvent.click(screen.getByRole("checkbox", { name: "Library" })),
+    () => fireEvent.click(screen.getByRole("checkbox", { name: "Betas and alphas too" })),
+  ];
+  for (const change of changes) {
+    fireEvent.click(button("Next"));
+    await screen.findByText("Mod 2");
+    const before = asked.length;
+    change();
+    await waitFor(() => expect(asked).toHaveLength(before + 1));
+    expect(last()!.page).toBe(0);
+    await screen.findByText("Mod 1");
+  }
 });
 
 test("a problem takes the place of the list until Modrinth answers", async () => {
@@ -184,8 +238,10 @@ test("an answer that comes late does not take the place of a newer one", async (
   await screen.findByText("Mod 1");
   fireEvent.click(button("Page 2"));
   await waitFor(() => expect(waiting).toHaveLength(2));
-  // The page before stays meanwhile, and says that it is not the one.
+  // The page before stays meanwhile, the line below says so, and the player hears that another one comes.
   expect(screen.getByText("Mod 1")).toBeTruthy();
+  expect(screen.getByText("1 to 10 of 50")).toBeTruthy();
+  expect(screen.getByText("Asking Modrinth for mods")).toBeTruthy();
   expect(screen.getByRole("region", { name: "Mods" }).getAttribute("aria-busy")).toBe("true");
   fireEvent.click(button("Page 3"));
   await waitFor(() => expect(waiting).toHaveLength(3));
@@ -196,4 +252,13 @@ test("an answer that comes late does not take the place of a newer one", async (
   await act(() => new Promise((done) => setTimeout(done)));
   expect(screen.getByText("Mod 3")).toBeTruthy();
   expect(screen.queryByText("Mod 2")).toBeNull();
+  expect(screen.getByText("21 to 30 of 50")).toBeTruthy();
+
+  // Nobody knows yet how many pages another list has.
+  fireEvent.click(screen.getByRole("checkbox", { name: "Library" }));
+  expect(button("Next").getAttribute("aria-disabled")).toBe("true");
+  await waitFor(() => expect(waiting).toHaveLength(4));
+  waiting[3]!();
+  await screen.findByText("Mod 1");
+  expect(button("Next").getAttribute("aria-disabled")).toBe("false");
 });
