@@ -54,6 +54,7 @@
   position-anchor: --dropdown;
   position-area: bottom span-left;
   position-try-fallbacks: flip-block, --dropdown-low, --dropdown-low flip-block;
+  position-try-order: most-height;
   inset: auto;
   box-sizing: border-box;
   width: max-content;
@@ -108,7 +109,9 @@
   outline-offset: calc(0px - var(--space-1));
 }
 
+/* It ends under the drawn end of the arrow. */
 .dropdown-list svg {
   flex: none;
+  translate: 2px;
   color: var(--accent);
 }

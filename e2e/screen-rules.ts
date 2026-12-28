@@ -82,6 +82,8 @@ export function frameProblems(page: Page, { width, head = width, alone = false }
         if (Math.abs(innerHeight - text.bottom - 12) > 2) problems.push(`${innerHeight - text.bottom} px below the notice`);
         const last = Math.max(...[...main.children].filter(isSeen).map((part) => part.getBoundingClientRect().bottom));
         if (top > 0 && last > innerHeight - 35) problems.push("the end of the screen is behind the notice");
+        const foot = document.querySelector(".form-foot")?.getBoundingClientRect();
+        if (foot && Math.abs(innerHeight - 36 - foot.bottom) > 1) problems.push("the end of the form is not above the notice");
       }
       root.scrollTop = 0;
       const tray = document.querySelector(".task-tray")?.getBoundingClientRect();
@@ -91,14 +93,14 @@ export function frameProblems(page: Page, { width, head = width, alone = false }
       const edge = sidebar + 32;
       for (const part of [...main.children].filter(isSeen)) {
         const box = part.getBoundingClientRect();
-        const most = part.matches(".screen-from, .screen-head, .tabs") ? head : width;
+        const most = part.matches(".screen-back, .screen-head, .tabs") ? head : width;
         if (Math.abs(box.left - edge) > 1) problems.push(`${box.left - sidebar} px from the sidebar: ${named(part)}`);
         if (box.width > most + 0.5) problems.push(`${Math.round(box.width)} px wide: ${named(part)}`);
       }
       const title = document.querySelector("h1")!.getBoundingClientRect();
-      const from = document.querySelector(".screen-from") ? 58 : 28;
+      const from = document.querySelector(".screen-back") ? 58 : 28;
       if (Math.abs(title.top - from) > 1) problems.push(`the title is ${title.top} px from the top and not ${from}`);
-      const above = document.querySelector(".screen-from")?.lastChild;
+      const above = document.querySelector(".screen-back > span");
       if (above) {
         const line = document.createRange();
         line.selectNodeContents(above);
@@ -122,7 +124,7 @@ export function frameProblems(page: Page, { width, head = width, alone = false }
   );
 }
 
-/** What the keyboard reaches on the screen that is open and cannot be seen whole above the notice. */
+/** What the keyboard reaches on the screen that is open and cannot be seen whole above the notice, or above the end of a form. */
 export async function behindTheNotice(page: Page) {
   const hidden: string[] = [];
   await page.evaluate(() => {
@@ -135,7 +137,9 @@ export async function behindTheNotice(page: Page) {
       const element = document.activeElement;
       if (!element?.closest("main")) return undefined;
       const { top, bottom } = (element.closest("label") ?? element).getBoundingClientRect();
-      return { name: element.textContent || element.getAttribute("aria-label") || element.tagName, isClear: top >= 0 && bottom <= innerHeight - 36 };
+      const foot = document.querySelector(".form-foot");
+      const edge = foot && !foot.contains(element) ? foot.getBoundingClientRect().top : innerHeight - 36;
+      return { name: element.textContent || element.getAttribute("aria-label") || element.tagName, isClear: top >= 0 && bottom <= edge };
     });
     if (!at) return { reached, hidden };
     if (!at.isClear) hidden.push(at.name);

@@ -113,6 +113,8 @@
   --target: 44px;
   --sidebar-width: 216px;
   --notice-height: 36px;
+  /* The end of a form, with its line: a button, and 14px above and below it. */
+  --foot-height: 73px;
   /* The room of a scrollbar: of a screen, and of a part of one. */
   --bar-screen: 16px;
   --bar-part: 12px;

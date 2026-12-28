@@ -101,7 +101,7 @@ const open = async (id = "survival", signIn: SignIn | undefined = signedIn) => {
 const title = () => screen.getByRole("heading", { level: 1 }).textContent;
 const problem = () => screen.getByRole("alert").textContent;
 const name = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Name" });
-const size = () => screen.getByRole("combobox", { name: "Size" });
+const size = () => screen.getByRole("combobox", { name: "Game window" });
 const type = (value: string) => {
   fireEvent.change(name(), { target: { value } });
   fireEvent.blur(name());
@@ -114,13 +114,23 @@ test("the screen of an instance says what it is and begins with its settings", a
   expect(screen.getByRole("link", { name: "Instances" }).getAttribute("href")).toBe("#/instances");
   expect(screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
   expect(document.querySelector(".screen-head .instance-tags")!.textContent).toBe("26.4.1 Vanilla");
-  expect(screen.getAllByRole("heading", { level: 2 }).map((title) => title.textContent)).toEqual([
-    "Memory for the game",
-    "Game window",
-    "This instance",
-  ]);
+  // The memory comes first and is the only group with a heading.
+  expect(screen.getAllByRole("heading", { level: 2 }).map((title) => title.textContent)).toEqual(["Memory for the game"]);
+  const names = [...document.querySelectorAll(".instance-settings > .rows .row-name")].map((name) => name.textContent);
+  expect(names).toEqual(["Name", "Game window"]);
+  expect(screen.queryByText("Game version")).toBeNull();
   expect(document.querySelector("details")!.open).toBe(false);
   expect(problem()).toBe("");
+});
+
+test.each([
+  ["27.1-snapshot-3", "snapshot", "27.1-snapshot-3 Snapshot Vanilla"],
+  ["b1.7.3", "old", "b1.7.3 Old version Vanilla"],
+] as const)("the head says that %s is no release", async (version, type, tags) => {
+  saved = [{ ...saved[0]!, game: { version, type } }];
+  await open();
+
+  expect(document.querySelector(".screen-head .instance-tags")!.textContent).toBe(tags);
 });
 
 test("an instance that is gone or damaged says so, and has no settings", async () => {

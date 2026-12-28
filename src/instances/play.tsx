@@ -6,6 +6,7 @@ import { openHere } from "../shell/openHere";
 import { addressOf, goToLogs, SIGN_IN } from "../shell/route";
 import { inShort, openTray, whyNotBegun } from "../tasks/going";
 import { say } from "../text/say";
+import { kindOf } from "./kindOf";
 
 /** The sentence that says why nobody can play now. Every Play button names it. */
 const WHY_NOT = "why-no-play";
@@ -100,11 +101,22 @@ export function PlayButton({ name, game, onStop, task, isInLogs = false, isAllow
   );
 }
 
+interface TagsProps extends Pick<Instance, "game" | "loader"> {
+  /** Whether to say that the version is no release. A card and a row say it in their line. */
+  withKind?: boolean;
+}
+
 /** The version of an instance, and whether it is Vanilla. */
-export function Tags({ game, loader }: Pick<Instance, "game" | "loader">) {
+export function Tags({ game, loader, withKind = false }: TagsProps) {
+  const kind = withKind && kindOf(game);
   return (
     <div className="instance-tags">
       <span className="instance-version">{game.version}</span>{" "}
+      {kind && (
+        <>
+          <span className="instance-loader">{kind}</span>{" "}
+        </>
+      )}
       <span className={loader ? "instance-loader instance-fabric" : "instance-loader"}>
         {say(loader ? "instances.fabric" : "instances.vanilla")}
       </span>

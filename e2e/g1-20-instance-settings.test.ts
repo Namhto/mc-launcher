@@ -26,9 +26,9 @@ test.skipIf(!inject("testBuild"))("G1-20 The settings of one instance leave the 
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await main.getByRole("link", { name: "Manage Survival" }).click();
 
-  // Name and window come first, and the rest is closed.
+  // The memory, the name and the window come first, and the rest is closed.
   const name = main.getByRole("textbox", { name: "Name" });
-  const size = main.getByRole("combobox", { name: "Size" });
+  const size = main.getByRole("combobox", { name: "Game window" });
   await expect.poll(() => size.innerText(), { timeout: 10_000 }).toBe("As usual, 1280 x 720");
   const check = main.getByRole("button", { name: /^Check game files/ });
   expect(await check.isVisible()).toBe(false);

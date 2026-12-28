@@ -112,7 +112,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
     "is too small": [".tabs a", "height: 30px"],
     "cut off at the side": [".tabs", "width: 40px"],
     "cut off below": [".logs-card", "height: 40px; overflow: hidden"],
-    "goes into the title": [".screen-from span", "white-space: normal; overflow-wrap: anywhere"],
+    "goes into the title": [".screen-back", "margin-bottom: -60px"],
     "from the top": ["main", "padding-top: 40px"],
     "more than 600 px": [".logs-card p", "white-space: nowrap; word-spacing: 300px"],
     "not at the lower edge": [".notice", "position: static"],
@@ -131,6 +131,20 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
     await set(part, "");
   }
   expect(unnoticed).toEqual([]);
+
+  // The end of a form stays in view, and what the keyboard reaches scrolls clear of it.
+  await page.evaluate(() => (location.hash = "#/new-instance"));
+  await main.getByRole("radio").first().waitFor();
+  await page.setViewportSize(WINDOWS[0]!);
+  await set(".form-foot", "position: static");
+  expect(await frameProblems(page, { width: WIDTHS.form })).toContain("the end of the form is not above the notice");
+  await set(".form-foot", "");
+  await main.getByText("More options").click();
+  await set("html", "scroll-padding-bottom: 44px");
+  expect((await behindTheNotice(page)).hidden).not.toEqual([]);
+  await set("html", "");
+  await page.goBack();
+  await main.getByRole("region", { name: "Game log" }).waitFor();
 
   // Without the padding of the scrolling, the keyboard gets behind the notice.
   await page.setViewportSize(WINDOWS[0]!);

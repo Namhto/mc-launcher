@@ -241,42 +241,27 @@ main p {
   line-height: var(--leading-title);
 }
 
-/* The path to this screen belongs to the title below it, which stands 30px lower than without it. */
-.screen-from {
-  height: 20px;
-  margin: 0 0 calc(var(--space-5) - var(--space-10));
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--muted);
-  font-size: var(--size-secondary);
-}
-
-/* One line, because the title is right below it. Only the name is cut off, and not the ring around the link. */
-.screen-from span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .screen-head p {
   margin: 0;
   color: var(--muted);
   font-size: var(--size-secondary);
 }
 
-/* The way back to the screen that this one opened from. It can be pressed over the height of a button and
-   takes only the height of its line, as on the mockups, so it lies above the title that follows. */
+/* The way back to the screen that this one opened from. It belongs to the title below it, which stands 30px
+   lower than without it. It can be pressed over the height of a button and takes only the height of its line,
+   so it lies above the title that follows. */
 .screen-back {
   position: relative;
+  align-self: flex-start;
   display: inline-flex;
-  flex: none;
   align-items: center;
+  gap: var(--space-3);
   min-width: var(--target);
   height: var(--target);
-  margin: calc(0px - var(--space-6)) 0;
+  margin: calc(0px - var(--space-6)) 0 calc(var(--space-5) - var(--space-10) - var(--space-6));
   color: var(--muted);
   font-size: var(--size-secondary);
+  text-decoration: none;
 }
 
 /* The ring of the keyboard goes around the line, so that it does not cut through the title. */
@@ -294,6 +279,10 @@ main p {
 
 .screen-back:hover {
   color: var(--text);
+}
+
+.screen-back:hover > span {
+  text-decoration: underline;
 }
 
 .not-here-yet p {

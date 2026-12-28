@@ -1,7 +1,7 @@
 /* The mockup "Logs", the file Console: the steps and the command on the left, and the log beside them. */
 .logs {
+  flex: 1 1 auto;
   display: flex;
-  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--space-10);
 }
@@ -115,16 +115,17 @@
 
 /* Without room beside each other, the log comes before the command, which few players read. */
 @media (max-width: 1180px) {
+  .logs {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
   .logs-about {
     display: contents;
   }
 
-  .logs-card,
   .game-log {
-    flex: 1 1 100%;
-  }
-
-  .game-log {
+    flex: 1 0 auto;
     order: 1;
   }
 

@@ -1,0 +1,33 @@
+/* On the mockups of New instance. It stands above the notice, and at the end of a short form as well. */
+.form-foot {
+  position: sticky;
+  bottom: var(--notice-height);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  width: 100%;
+  min-height: var(--foot-height);
+  /* A screen keeps some room above the notice, and the foot has its own. */
+  margin: auto 0 calc(0px - var(--space-8));
+  padding: var(--space-7) 0;
+  border-top: 1px solid var(--line);
+  background: var(--window);
+}
+
+.form-foot p {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+.form-foot > :not(p) {
+  flex: none;
+}
+
+/* What the keyboard reaches scrolls clear of it as well. */
+html:has(.form-foot) {
+  scroll-padding-bottom: calc(var(--notice-height) + var(--foot-height) + var(--space-4));
+}

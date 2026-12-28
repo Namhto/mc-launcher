@@ -222,7 +222,7 @@ test("everything is filled in, and the instance is made with one press", async (
   const more = field("Folder name").closest("details")!;
   expect(more.open).toBe(false);
   expect(more.textContent).not.toContain("Changed");
-  screen.getByText("Will download Minecraft 26.4.1.");
+  screen.getByText("Will download Minecraft 26.4.1 and the Java it needs.");
 
   press();
   // The second press of a double click.
@@ -243,7 +243,7 @@ test("the name and the folder follow the version until the player types their ow
 
   expect(field("Name").value).toBe("Vanilla 1.8.9");
   await waitFor(() => expect(field("Folder name").value).toBe("vanilla-1-8-9-2"));
-  screen.getByText("Will download Minecraft 1.8.9.");
+  screen.getByText("Will download Minecraft 1.8.9 and the Java it needs.");
 
   type("Name", "PvP");
   await waitFor(() => expect(field("Folder name").value).toBe("pvp"));

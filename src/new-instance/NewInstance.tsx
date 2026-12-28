@@ -1,10 +1,12 @@
 import { type Ref, useEffect, useRef, useState } from "react";
 import { commands, type GameVersions } from "../core/bindings";
 import { Button, ButtonLink } from "../parts/Button";
+import { FormFoot } from "../parts/FormFoot";
+import { MemoryRow } from "../parts/Memory";
 import { MoreOptions } from "../parts/MoreOptions";
 import { Problem } from "../parts/Problem";
 import { Tile, Tiles } from "../parts/Tile";
-import { MemoryLine } from "../parts/Memory";
+import { Row } from "../parts/Rows";
 import { openHere } from "../shell/openHere";
 import { addressOf, goTo } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
@@ -16,6 +18,9 @@ import { useVersions } from "./useVersions";
 import { VersionChoice } from "./VersionChoice";
 
 const INSTANCES = addressOf("instances");
+
+const FOLDER = "folder-name";
+const ABOUT_THE_FOLDER = "about-the-folder-name";
 
 /** What there is to say about the list of versions. Nothing while all is as it should be. */
 function news({ versions, problem, asking, askedAgain }: ReturnType<typeof useVersions>) {
@@ -111,19 +116,17 @@ function Choices({ versions }: { versions: GameVersions }) {
     <>
       <Problem toView>{problem}</Problem>
       {/* What was refused is over with the next change. */}
-      <div className="new-instance-columns" onChange={() => setProblem("")}>
-        <div>
-          <VersionChoice versions={versions} value={chosen?.id} onChange={setWanted} />
-          <fieldset className="new-instance-part">
-            <legend>{say("new-instance.play")}</legend>
-            <Tiles>
-              {/* The way with mods comes beside it (E7-2). */}
-              <Tile group="play" name={say("instances.vanilla")} checked onChange={() => undefined}>
-                {say("new-instance.play.vanilla")}
-              </Tile>
-            </Tiles>
-          </fieldset>
-        </div>
+      <div className="new-instance" onChange={() => setProblem("")}>
+        <VersionChoice versions={versions} value={chosen?.id} onChange={setWanted} />
+        <fieldset className="new-instance-part">
+          <legend>{say("new-instance.play")}</legend>
+          <Tiles>
+            {/* The way with mods comes beside it (E7-2). */}
+            <Tile group="play" name={say("instances.vanilla")} checked onChange={() => undefined}>
+              {say("new-instance.play.vanilla")}
+            </Tile>
+          </Tiles>
+        </fieldset>
         {/* Enter in a field creates the instance, and Enter in the search for a version does not. */}
         <form
           id="new-instance"
@@ -142,37 +145,36 @@ function Choices({ versions }: { versions: GameVersions }) {
               onChange={(event) => setTypedName(event.target.value)}
             />
           </label>
-          <MoreOptions hint={say("new-instance.more")} changed={ownFolder !== null || memoryMb !== null}>
-            <MemoryLine
-              value={memoryMb}
-              onChange={(to, isUsual) => setMemoryMb(isUsual ? null : to)}
-            />
-            <label className="new-instance-folder">
-              {say("new-instance.folder")}
+          <MoreOptions rows hint={say("new-instance.more")} changed={ownFolder !== null || memoryMb !== null}>
+            <MemoryRow of="newInstance" value={memoryMb} onChange={(to, isUsual) => setMemoryMb(isUsual ? null : to)} />
+            <Row
+              name={<label htmlFor={FOLDER}>{say("new-instance.folder")}</label>}
+              line={<span id={ABOUT_THE_FOLDER}>{say("new-instance.folder.line")}</span>}
+            >
               <input
+                id={FOLDER}
+                className="new-instance-folder"
                 type="text"
                 value={typedFolder ?? usualFolder}
                 spellCheck={false}
                 autoComplete="off"
+                aria-describedby={ABOUT_THE_FOLDER}
                 onChange={(event) => setTypedFolder(event.target.value)}
                 // Left empty, it is the usual one again.
                 onBlur={() => setTypedFolder(typedFolder || undefined)}
               />
-            </label>
-            <p>{say("new-instance.folder.line")}</p>
+            </Row>
           </MoreOptions>
-          <p>{say("new-instance.gets")}</p>
         </form>
       </div>
-      <div className="new-instance-foot">
-        <p>{version && say("new-instance.download", { version: version.id })}</p>
+      <FormFoot line={version && say("new-instance.download", { version: version.id })}>
         <ButtonLink href={INSTANCES} onClick={openHere}>
           {say("new-instance.cancel")}
         </ButtonLink>
         <Button primary type="submit" form="new-instance" aria-disabled={isCreating}>
           {say("new-instance.create")}
         </Button>
-      </div>
+      </FormFoot>
     </>
   );
 }

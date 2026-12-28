@@ -109,3 +109,15 @@
   min-height: 1lh;
   white-space: nowrap;
 }
+
+.row-control input[type="text"] {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: var(--target);
+  padding: 0 var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--window);
+  color: var(--text);
+  font: inherit;
+}

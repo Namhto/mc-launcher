@@ -94,10 +94,10 @@ function Warning({ memory, value }: { memory: Memory; value: number }) {
 }
 
 /** Both of them, as lines of a text. */
-function InPlainWords({ memory, value, before, after }: { memory: Memory; value: number; before?: string; after?: string }) {
+function InPlainWords({ memory, value, after }: { memory: Memory; value: number; after: string }) {
   return (
     <>
-      <p className="memory-left">{[before, whatIsLeft(memory, value), after].filter(Boolean).join(" ")}</p>
+      <p className="memory-left">{`${whatIsLeft(memory, value)} ${after}`}</p>
       <Warning memory={memory} value={value} />
     </>
   );
@@ -132,10 +132,20 @@ export function InstanceMemory({ id, java, onChange }: OfAnInstance) {
     );
   }
   return (
-    <section className="settings-section" aria-labelledby="memory">
+    <section className="memory" aria-labelledby="memory">
       <div className="memory-head">
         <h2 id="memory">{say("memory.title")}</h2>
         {origin}
+        {memory && isOwn && (
+          <Button
+            onClick={() => {
+              onChange(null);
+              focus();
+            }}
+          >
+            {say("memory.back", { size: inWords(memory.inherited.value) })}
+          </Button>
+        )}
       </div>
       {problem && <Problem>{problem}</Problem>}
       {memory && (
@@ -147,32 +157,22 @@ export function InstanceMemory({ id, java, onChange }: OfAnInstance) {
             </span>
           </div>
           <InPlainWords memory={memory} value={shown} after={say("memory.range")} />
-          {/* Below the slider, which stays under the pointer when this comes and goes. */}
-          {isOwn && (
-            <Button
-              onClick={() => {
-                onChange(null);
-                focus();
-              }}
-            >
-              {say("memory.back", { size: inWords(memory.inherited.value) })}
-            </Button>
-          )}
         </>
       )}
     </section>
   );
 }
 
-interface Line {
+interface OfARow {
+  of: "launcher" | "newInstance";
   /** Nothing while nobody has set it. */
   value: number | null | undefined;
   onChange: (memory: number, isUsual: boolean) => void;
 }
 
-/** The memory for every game that sets none itself, as a row of Settings. */
-export function MemoryRow({ value, onChange }: Line) {
-  const { memory, problem } = useMemory("launcher");
+/** The memory as a row beside others: that for every game that sets none itself, or of a new instance. */
+export function MemoryRow({ of, value, onChange }: OfARow) {
+  const { memory, problem } = useMemory(of);
   const usual = memory?.inherited.value ?? 0;
   const { shown, slider } = useSlider(memory, value ?? usual, (to) => onChange(to, to === usual));
   if (!memory) return problem ? <Row name={say("memory.title")} problem={problem} /> : null;
@@ -182,6 +182,7 @@ export function MemoryRow({ value, onChange }: Line) {
       name={say("memory.title")}
       line={
         <>
+          {of === "newInstance" && shown === usual && `${say("memory.untouched")} `}
           {whatIsLeft(memory, shown)} <Warning memory={memory} value={shown} />
         </>
       }
@@ -191,29 +192,5 @@ export function MemoryRow({ value, onChange }: Line) {
         <span aria-hidden="true">{inWords(shown)}</span>
       </span>
     </Row>
-  );
-}
-
-/** The memory of a new instance, as one line beside others. */
-export function MemoryLine({ value, onChange }: Line) {
-  const { memory, problem } = useMemory("newInstance");
-  const usual = memory?.inherited.value ?? 0;
-  const { shown, slider } = useSlider(memory, value ?? usual, (to) => onChange(to, to === usual));
-  if (!memory) return problem ? <Problem>{problem}</Problem> : null;
-  return (
-    <>
-      <div className="choice">
-        <span>{say("memory.title")}</span>
-        <span className="memory-line">
-          {slider}
-          <span aria-hidden="true">{inWords(shown)}</span>
-        </span>
-      </div>
-      <InPlainWords
-        memory={memory}
-        value={shown}
-        before={shown === usual ? say("memory.untouched") : undefined}
-      />
-    </>
   );
 }

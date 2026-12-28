@@ -1,14 +1,13 @@
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { commands, type GameWindow, type Instance, type InstanceChange, type Task } from "../core/bindings";
-import { Choice } from "../parts/Choice";
+import { Dropdown } from "../parts/Dropdown";
 import { InstanceMemory } from "../parts/Memory";
 import { MoreOptions } from "../parts/MoreOptions";
-import "../parts/sections.css";
+import { Row, Rows } from "../parts/Rows";
 import { useSettings } from "../settings/useSettings";
 import { goingFor, inShort, openTray, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
 import { say } from "../text/say";
-import { kindOf } from "./kindOf";
 
 interface Props {
   instance: Instance;
@@ -19,33 +18,15 @@ interface Props {
 /** The settings of one instance. A story that brings another one adds it here. */
 export function InstanceSettings({ instance, tasks, change }: Props) {
   return (
-    <div className="settings-columns as-form">
-      <div>
-        <InstanceMemory
-          id={instance.id}
-          java={instance.java}
-          onChange={(data) => change({ type: "memory", data })}
-        />
-        <section className="settings-section" aria-labelledby="game-window">
-          <h2 id="game-window">{say("instance.window")}</h2>
-          <WindowSize value={instance.window ?? null} onChange={(data) => change({ type: "window", data })} />
-        </section>
-      </div>
-      <div>
-        <section className="settings-section" aria-labelledby="this-instance">
-          <h2 id="this-instance">{say("instance.this")}</h2>
-          <Name value={instance.name} onChange={(data) => change({ type: "name", data })} />
-          <div className="choice">
-            <span>{say("instance.version")}</span>
-            <span className="instance-game">
-              <span className="instance-version">{instance.game.version}</span> {kindOf(instance.game)}
-            </span>
-          </div>
-        </section>
-        <MoreOptions hint={say("instance.more")}>
-          <FileCheck id={instance.id} tasks={tasks} />
-        </MoreOptions>
-      </div>
+    <div className="instance-settings as-form">
+      <InstanceMemory id={instance.id} java={instance.java} onChange={(data) => change({ type: "memory", data })} />
+      <Rows>
+        <Name value={instance.name} onChange={(data) => change({ type: "name", data })} />
+        <WindowSize value={instance.window ?? null} onChange={(data) => change({ type: "window", data })} />
+      </Rows>
+      <MoreOptions rows hint={say("instance.more")}>
+        <FileCheck id={instance.id} tasks={tasks} />
+      </MoreOptions>
     </div>
   );
 }
@@ -65,19 +46,22 @@ const USUAL = "usual";
 
 function WindowSize({ value, onChange }: { value: GameWindow | null; onChange: (value: GameWindow | null) => void }) {
   const { settings } = useSettings();
+  const id = useId();
   if (!settings) return null;
   // The player can write another size into the file by hand.
   const sizes = new Map([...SIZES, ...(value ? [value] : [])].map((size) => [JSON.stringify(size), size]));
   return (
-    <Choice
-      name={say("instance.window.size")}
-      options={{
-        [USUAL]: say("instance.window.usual", { size: inWords(settings.gameWindow) }),
-        ...Object.fromEntries([...sizes].map(([key, size]) => [key, inWords(size)])),
-      }}
-      value={value ? JSON.stringify(value) : USUAL}
-      onChange={(key) => onChange(sizes.get(key) ?? null)}
-    />
+    <Row name={<span id={id}>{say("instance.window")}</span>}>
+      <Dropdown
+        labelledBy={id}
+        options={{
+          [USUAL]: say("instance.window.usual", { size: inWords(settings.gameWindow) }),
+          ...Object.fromEntries([...sizes].map(([key, size]) => [key, inWords(size)])),
+        }}
+        value={value ? JSON.stringify(value) : USUAL}
+        onChange={(key) => onChange(sizes.get(key) ?? null)}
+      />
+    </Row>
   );
 }
 
@@ -95,10 +79,12 @@ function Name({ value, onChange }: { value: string; onChange: (value: string) =>
     atTheEnd.current = save;
   });
   useEffect(() => () => atTheEnd.current(), []);
+  const id = useId();
   return (
-    <label className="choice">
-      {say("instance.name")}
+    <Row name={<label htmlFor={id}>{say("instance.name")}</label>}>
       <input
+        id={id}
+        className="instance-name"
         type="text"
         value={typed ?? value}
         spellCheck={false}
@@ -109,7 +95,7 @@ function Name({ value, onChange }: { value: string; onChange: (value: string) =>
           if (event.key === "Enter") save();
         }}
       />
-    </label>
+    </Row>
   );
 }
 

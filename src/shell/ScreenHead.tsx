@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from "react";
+import { Icon } from "../parts/Icon";
 import { openHere } from "./openHere";
 
 interface Props {
@@ -23,12 +24,12 @@ export function ScreenHead({ name, line, from, picture, tags, heading, children 
   return (
     <>
       {from && (
-        <p className="screen-from">
-          <a className="screen-back" href={from.address} onClick={openHere}>
-            {from.name}
-          </a>{" "}
-          <span>/ {name}</span>
-        </p>
+        <a className="screen-back" href={from.address} onClick={openHere}>
+          <Icon size={14}>
+            <path d="M19 12H5M11 18l-6-6 6-6" />
+          </Icon>
+          <span>{from.name}</span>
+        </a>
       )}
       <div className="screen-head">
         {picture}
