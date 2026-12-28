@@ -628,8 +628,8 @@ fn a_game_is_followed_from_its_start_to_its_end() {
     while !log.contains(&"the game of \"first\" has ended: exit code 0".to_owned()) {
         log.extend(bench.log());
     }
-    // The press on Play meanwhile began no launch of its own.
-    let launch = bench.core.launch_of("first").unwrap();
+    // The press on Play meanwhile began no launch of its own. The log says the end a moment before the steps do.
+    let launch = bench.until_the_game_has_ended();
     assert_eq!((seen(&launch)[4].1, launch.exit_code), ("done", Some(0)));
 }
 
