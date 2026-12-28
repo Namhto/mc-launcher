@@ -59,7 +59,8 @@
   min-width: 0;
 }
 
-.option:not(:first-child) {
+.option:not(:first-child),
+.option-news + .row {
   border-top: 1px solid var(--line);
 }
 

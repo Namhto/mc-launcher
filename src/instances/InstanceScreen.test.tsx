@@ -30,6 +30,9 @@ let fabric: FabricVersions | CoreError;
 let asking: [string, string][];
 /** Why the core does not stop a game. */
 let stopRefusal = "";
+/** Whether the file of an instance cannot be written. */
+let isReadOnly = false;
+const notSaved: CoreError = { code: "storage", message: "MC Launcher could not save the file." };
 /** Refuses a change with this name. */
 const REFUSED = "";
 
@@ -70,6 +73,7 @@ beforeEach(() => {
   noCheck = undefined;
   begun = { type: "task", data: 7 };
   readingTakes = 0;
+  isReadOnly = false;
   const all = ["0.21.0-beta.1", "0.20.1", "0.19.3"].map((version) => ({ version, stable: version === "0.20.1" }));
   fabric = { support: { type: "supported", data: { usual: "0.20.1", all } }, problem: null };
   asking = [];
@@ -98,6 +102,7 @@ beforeEach(() => {
     // The first change takes longer than those after it.
     if (asked.length === 1) await new Promise((done) => setTimeout(done, 20));
     if (change.data === REFUSED) fail(refusal);
+    if (isReadOnly) fail(notSaved);
     saved = saved.map((instance) =>
       change.type === "memory"
         ? { ...instance, java: { memoryMb: change.data } }
@@ -529,7 +534,7 @@ test("the version of Fabric is under More options, and another one can be chosen
   withFabric("0.20.1");
   await open();
 
-  expect(screen.getByText("The Fabric version and a check of the game files")).toBeTruthy();
+  expect(screen.getByText("Fabric, its version and a check of the game files")).toBeTruthy();
   expect(loader().closest("details")!.open).toBe(false);
   expect(loader().textContent).toBe("0.20.1, recommended");
   expect(entriesOf(loader())).toEqual(["0.21.0-beta.1", "0.20.1, recommended", "0.19.3"]);
@@ -561,15 +566,20 @@ test("Fabric is added with one press, and the keyboard stays where it was", asyn
   await waitFor(() => expect(loader().textContent).toBe("0.20.1, recommended"));
   expect(button.textContent).toMatch(/^Remove Fabric/);
   expect(document.activeElement).toBe(button);
-  expect(newsBelow(button)).toBe("Fabric was added. Play downloads what is missing.");
+  await waitFor(() => expect(newsBelow(button)).toBe("Fabric was added. Play downloads what is missing."));
+  // It stays where it was, and the row of the loader comes below it.
+  expect(button.previousElementSibling).toBeNull();
+  expect(button.compareDocumentPosition(loader())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  // The second press did nothing.
   const data = { kind: "fabric", version: "0.20.1" };
-  await waitFor(() => expect(asked).toEqual([["change_instance", { instance: "survival", change: { type: "loader", data } }]]));
+  expect(asked).toEqual([["change_instance", { instance: "survival", change: { type: "loader", data } }]]);
 });
 
 test("Fabric is removed after a question that says what happens to the mods and the worlds", async () => {
   withFabric("0.20.1");
   saved = [{ ...saved[0]!, mods: 3, worlds: 1 }];
   await open();
+  expect(option("Remove Fabric").textContent).toBe("Remove FabricMakes the instance Vanilla. Its mods do not load without Fabric.");
   fireEvent.click(option("Remove Fabric"));
   const question = () => within(screen.getByRole("dialog", { name: "Remove Fabric from Survival?" }));
   question().getByText("Its 3 mods stay in the folder but do not load without Fabric. Add Fabric again and they are back.");
@@ -580,6 +590,8 @@ test("Fabric is removed after a question that says what happens to the mods and 
 
   fireEvent.click(option("Remove Fabric"));
   fireEvent.click(question().getByRole("button", { name: "Remove Fabric" }));
+  expect(question().getByRole("status").textContent).toBe("Removing Fabric.");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await waitFor(() => expect(asked).toEqual([["change_instance", { instance: "survival", change: { type: "loader", data: null } }]]));
   // Afterwards it still says why they do not load.
   const button = option("Add Fabric");
@@ -595,6 +607,7 @@ test("without mods Fabric goes without a question, and without worlds the questi
   withFabric("0.20.1");
   saved = [{ ...saved[0]!, mods: 0, worlds: 2 }];
   await open();
+  expect(option("Remove Fabric").textContent).toBe("Remove FabricMakes the instance Vanilla. Worlds, settings and packs stay as they are.");
   fireEvent.click(option("Remove Fabric"));
   expect(screen.queryByRole("dialog")).toBeNull();
   await waitFor(() => expect(saved[0]!.loader).toBeNull());
@@ -632,6 +645,56 @@ test("without an answer of Fabric nothing is added, until it answers", async () 
   fabric = known;
   fireEvent.click(button);
   await waitFor(() => expect(saved[0]!.loader).toEqual({ kind: "fabric", version: "0.20.1" }));
+  // Nothing is left of the reason.
+  await waitFor(() => expect(newsBelow(button)).toBe("Fabric was added. Play downloads what is missing."));
+  expect(button.nextElementSibling!.className).toBe("option-news");
+});
+
+test("an old list of Fabric without the game is no reason to say that Fabric does not support it", async () => {
+  fabric = { support: { type: "notSupported" }, problem: { code: "network", message: "MC Launcher cannot reach Fabric." } };
+  await open();
+  const button = option("Add Fabric");
+  expect(button.getAttribute("aria-disabled")).toBe("false");
+  fireEvent.click(button);
+  await waitFor(() => expect(newsBelow(button)).toBe("MC Launcher cannot reach Fabric."));
+  expect(screen.queryByText("Fabric does not support 26.4.1.")).toBeNull();
+  expect(asked).toEqual([]);
+});
+
+test("Fabric that could not be added is not said to be there", async () => {
+  isReadOnly = true;
+  await open();
+  const button = option("Add Fabric");
+  fireEvent.click(button);
+  await waitFor(() => expect(newsBelow(button)).toBe(notSaved.message));
+  expect(button.nextElementSibling!.className).toBe("option-news option-failed");
+  expect(button.textContent).toMatch(/^Add Fabric/);
+  expect(screen.queryByText("Fabric Loader")).toBeNull();
+  // It is said once, where it was asked for.
+  expect(screen.getAllByText(notSaved.message)).toHaveLength(1);
+});
+
+test("Fabric that could not be removed is said in the question, and without one below the button", async () => {
+  withFabric("0.20.1");
+  saved = [{ ...saved[0]!, mods: 1 }];
+  isReadOnly = true;
+  await open();
+  const button = option("Remove Fabric");
+  fireEvent.click(button);
+  const question = within(screen.getByRole("dialog"));
+  fireEvent.click(question.getByRole("button", { name: "Remove Fabric" }));
+  await waitFor(() => expect(question.getByRole("alert").textContent).toBe(notSaved.message));
+  expect(newsBelow(button)).toBe("");
+  fireEvent.click(question.getByRole("button", { name: "Cancel" }));
+  expect(newsBelow(button)).toBe("");
+  expect(loader().textContent).toBe("0.20.1, recommended");
+  cleanup();
+
+  saved = [{ ...saved[0]!, mods: 0 }];
+  await open();
+  fireEvent.click(option("Remove Fabric"));
+  await waitFor(() => expect(newsBelow(option("Remove Fabric"))).toBe(notSaved.message));
+  expect(loader().textContent).toBe("0.20.1, recommended");
 });
 
 test("a loader that is too old for a mod says for which, until it is new enough", async () => {

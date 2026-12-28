@@ -30,7 +30,7 @@ interface Props {
 export function InstanceScreen({ id, signIn, heading }: Props) {
   const tasks = useTasks();
   const part = useInstancePart();
-  const { instance, problem, change } = useInstance(id, lastEnding(tasks));
+  const { instance, problem, change, ask } = useInstance(id, lastEnding(tasks));
   const games = useGames();
   const game = games.find((one) => one.instance === id);
   const stop = useStop(games, heading);
@@ -93,7 +93,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
           {part === "logs" ? (
             <InstanceLogs id={id} signIn={signIn} play={play} />
           ) : (
-            <InstanceSettings instance={instance} tasks={tasks} change={change} />
+            <InstanceSettings instance={instance} tasks={tasks} change={change} ask={ask} />
           )}
         </>
       )}

@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
@@ -42,9 +42,21 @@ test.skipIf(!inject("testBuild"))("G2-11 Fabric is added to an instance and remo
   // It says why the mods do not load, and one press is enough.
   const add = main.getByRole("button", { name: /^Add Fabric/ });
   await main.getByText("2 mods in this instance do not load without it.").waitFor();
+  // While the file cannot be written, the reason stands below, and nothing says that it was added.
+  const file = path.join(folder, "instance.json");
+  await chmod(file, 0o444);
+  await add.click();
+  await main.getByText(/^MC Launcher could not save the file instance\.json/).waitFor();
+  expect(await main.getByText(/^Fabric was added/).count()).toBe(0);
+  expect(await kept()).toEqual(vanilla);
+  await chmod(file, 0o666);
+
+  const place = (await add.boundingBox())!.y;
   await add.click();
   await main.getByText("Fabric was added. Play downloads what is missing.").waitFor();
   await expect.poll(kept).toEqual({ ...vanilla, loader: { kind: "fabric", version: LOADER } });
+  // The button is where it was, for a second press.
+  expect((await main.getByRole("button", { name: /^Remove Fabric/ }).boundingBox())!.y).toBe(place);
   const tags = main.locator(".instance-tags");
   await expect.poll(() => tags.innerText()).toMatch(/Fabric/);
   await nothingElseChanged();
