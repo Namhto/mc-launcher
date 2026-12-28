@@ -1,7 +1,8 @@
+import { spawn } from "node:child_process";
 import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { expect, inject, test } from "vitest";
+import { expect, inject, onTestFinished, test } from "vitest";
 import { type App, startApp } from "./app";
 import { choose } from "./dropdown";
 import { signInWithCode, standIn } from "./microsoft";
@@ -78,8 +79,14 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
   await page.getByRole("link", { name: "Instances" }).first().click();
   await card(app).getByText("The game ended with an error. The logs say why.").waitFor();
 
-  // Java itself crashes: what it wrote is kept, and the token is in no file.
-  await writeFile(path.join(game, "stand-in-java.txt"), "crash\n");
+  // Java itself crashes: what it wrote is kept, and the token is in no file, also when a virus scanner looks
+  // at that file in the same moment.
+  await writeFile(path.join(game, "stand-in-java.txt"), "scanned-crash\n");
+  const looks = `$file = '${path.join(instance, "java-crash.raw").replaceAll("'", "''")}'
+    while (-not $open) { try { $open = [IO.File]::Open($file, 'Open', 'Read', 'Read') } catch { Start-Sleep -Milliseconds 10 } }
+    Start-Sleep -Milliseconds 200`;
+  const scanner = spawn("powershell", ["-NoProfile", "-Command", looks], { stdio: "ignore", windowsHide: true });
+  onTestFinished(() => void scanner.kill());
   await card(app).getByRole("button", { name: "Play PvP" }).click();
   expect(await eventually(path.join(instance, "java-crash.log"))).toContain("[removed]");
   await page.getByText("The game ended with an error (number 1). Try again.").waitFor();

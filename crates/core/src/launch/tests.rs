@@ -1118,10 +1118,24 @@ fn what_java_wrote_goes_although_another_program_looks_at_it() {
             lines.lock().unwrap().push((line.level, line.text));
         }
     });
-    for file in [&raw, &ours] {
+    // Nobody else reads it meanwhile, or others may read it and not delete it.
+    let read_only = |file: &Path| {
+        let mut options = fs::File::options();
+        std::os::windows::fs::OpenOptionsExt::share_mode(options.read(true), 1);
+        options.open(file).unwrap()
+    };
+    let last = folder.join(JAVA_CRASH);
+    for (file, looked_at, open) in [
+        (&raw, &raw, held as fn(&Path) -> fs::File),
+        (&ours, &ours, held),
+        (&raw, &raw, read_only),
+        (&ours, &ours, read_only),
+        // What is left of the crash before.
+        (&raw, &last, held),
+    ] {
         // It lets go after a moment.
         fs::write(file, format!("{RAW_JAVA_CRASH} --accessToken {TOKEN}")).unwrap();
-        let open = held(file);
+        let open = open(looked_at);
         let scanner = std::thread::spawn(move || {
             sleep(Duration::from_millis(80));
             drop(open);

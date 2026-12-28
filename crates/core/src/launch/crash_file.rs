@@ -55,8 +55,8 @@ fn see_to_one(folder: &Path, raw: &Path, out: &Outlet) {
     let kept = match patiently(|| fs::read(raw)) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return,
         read => read.and_then(|bytes| {
-            let text = out.clean(&String::from_utf8_lossy(&bytes));
-            fs::write(folder.join(FILE), without_the_user(&text))
+            let text = without_the_user(&out.clean(&String::from_utf8_lossy(&bytes)));
+            patiently(|| fs::write(folder.join(FILE), &text))
         }),
     };
     let line = match kept {
