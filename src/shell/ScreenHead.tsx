@@ -27,7 +27,7 @@ export function ScreenHead({ name, line, from, picture, tags, heading, children 
           <a className="screen-back" href={from.address} onClick={openHere}>
             {from.name}
           </a>{" "}
-          / {name}
+          <span>/ {name}</span>
         </p>
       )}
       <div className="screen-head">

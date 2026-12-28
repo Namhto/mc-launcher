@@ -99,6 +99,16 @@ test("the window has its colour before the page is there", () => {
   expect(colour.toLowerCase()).toBe(tokens.get("--window"));
 });
 
+test("the window below a question has the colour that it looks like", () => {
+  const parts = (name: string) => tokens.get(name)!.match(/[0-9a-f]{2}/g)!.map((part) => parseInt(part, 16));
+  const window = parts("--window");
+  const above = parts("--behind");
+  const share = above[3]! / 255;
+  const mixed = window.map((part, at) => Math.round(above[at]! * share + part * (1 - share)));
+
+  expect(parts("--window-behind")).toEqual(mixed);
+});
+
 /** How bright a colour is, as WCAG 2 defines it. */
 function luminance(hex: string): number {
   const [red, green, blue] = [1, 3, 5].map((at) => {

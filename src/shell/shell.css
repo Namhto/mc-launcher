@@ -210,13 +210,18 @@ main p {
 .screen-from {
   height: 20px;
   margin: 0 0 calc(var(--space-5) - var(--space-10));
-  /* One line, because the title is right below it. The ring around the link is not cut off. */
-  overflow-x: clip;
-  overflow-clip-margin: 4px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   color: var(--muted);
   font-size: var(--size-secondary);
+}
+
+/* One line, because the title is right below it. Only the name is cut off, and not the ring around the link. */
+.screen-from span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .screen-head p {
@@ -230,6 +235,7 @@ main p {
 .screen-back {
   position: relative;
   display: inline-flex;
+  flex: none;
   align-items: center;
   min-width: var(--target);
   height: var(--target);

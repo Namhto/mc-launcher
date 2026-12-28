@@ -43,6 +43,8 @@ export function Dialog({
     const shown = dialog.current!;
     // Nothing behind it can be reached, and when it closes the keyboard is where it was.
     shown.showModal();
+    // The browser would begin at the content when that scrolls.
+    shown.querySelector<HTMLElement>("input, button")!.focus();
     return () => shown.close();
   }, []);
 
@@ -71,7 +73,8 @@ export function Dialog({
         }}
       >
         <h2 id={id}>{title}</h2>
-        <div className="dialog-content">
+        {/* The keyboard can be on it when it scrolls, so that the arrow keys move it. */}
+        <div className="dialog-content" role="group" aria-labelledby={id}>
           {children}
           <Problem>{problem}</Problem>
           <p role="status">{busy}</p>

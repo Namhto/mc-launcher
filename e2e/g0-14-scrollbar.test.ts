@@ -30,7 +30,9 @@ const inside = (page: Page, part: string) =>
   page.locator(part).evaluate((part) => {
     const { borderLeftWidth, borderRightWidth } = getComputedStyle(part);
     const first = part.firstElementChild!.getBoundingClientRect();
+    const { right, top } = part.getBoundingClientRect();
     return {
+      bar: [Math.round(right - parseFloat(borderRightWidth)), Math.round(top) + 9] as const,
       goesOn: part.scrollHeight > part.clientHeight,
       room: (part as HTMLElement).offsetWidth - part.clientWidth - parseFloat(borderLeftWidth) - parseFloat(borderRightWidth),
       edges: [first.left, first.right],
@@ -74,6 +76,19 @@ test.skipIf(!inject("testBuild"))("G0-14 What goes on has a scrollbar of our own
   expect(await top()).toBeGreaterThan(0);
   await page.mouse.move(958, 0);
   await page.mouse.up();
+  // In a high contrast mode it has the colour of text in each of its states.
+  await page.emulateMedia({ forcedColors: "active" });
+  const text = await page.evaluate(() => getComputedStyle(document.querySelector("h1")!).color);
+  const inHex = `#${text.match(/\d+/g)!.map((part) => Number(part).toString(16).padStart(2, "0")).join("")}`;
+  await page.mouse.move(500, 300);
+  expect(await colourAt(page, 952, 20)).toBe(inHex);
+  expect(await colourAt(page, 945, 20)).not.toBe(inHex);
+  await page.mouse.move(958, 20);
+  expect(await colourAt(page, 952, 20)).toBe(inHex);
+  await page.mouse.down();
+  expect(await colourAt(page, 952, 20)).toBe(inHex);
+  await page.mouse.up();
+  await page.emulateMedia({ forcedColors: "none" });
   await expect.poll(top).toBe(0);
   await page.mouse.move(500, 300);
   await page.mouse.wheel(0, 200);
@@ -90,9 +105,12 @@ test.skipIf(!inject("testBuild"))("G0-14 What goes on has a scrollbar of our own
     const fits = await inside(page, part);
     await page.setViewportSize({ width: 960, height });
     const low = await inside(page, part);
-    looked[part] = { goesOn: [fits.goesOn, low.goesOn], room: low.room, moves: low.edges.some((edge, at) => edge !== fits.edges[at]) };
+    const [end, y] = low.bar;
+    // Six of the twelve are drawn.
+    const drawn = [await colourAt(page, end - 6, y), await colourAt(page, end - 2, y) !== REST, await colourAt(page, end - 11, y) !== REST];
+    looked[part] = { drawn, goesOn: [fits.goesOn, low.goesOn], room: low.room, moves: low.edges.some((edge, at) => edge !== fits.edges[at]) };
   };
-  const good = { goesOn: [false, true], room: 12, moves: false };
+  const good = { drawn: [REST, true, true], goesOn: [false, true], room: 12, moves: false };
   await look(".sidebar");
   await page.setViewportSize({ width: 960, height: 1360 });
   await main.getByRole("link", { name: "Manage World 1" }).click();
@@ -105,13 +123,14 @@ test.skipIf(!inject("testBuild"))("G0-14 What goes on has a scrollbar of our own
   await page.setViewportSize({ width: 960, height: 1360 });
   await main.getByRole("button", { name: "More", exact: true }).click();
   await look(".more-menu-list", 120);
-  await page.setViewportSize({ width: 960, height: 1360 });
+  // Opened where its content has to scroll, the keyboard is in its field all the same.
   await page.getByRole("menuitem", { name: "Duplicate" }).click();
   await look(".dialog-content");
 
   // In a question only what is between the question and its buttons scrolls, and the page behind it does not.
   await page.setViewportSize({ width: 960, height: LOW });
   const dialog = page.getByRole("dialog");
+  expect(await page.evaluate(() => document.activeElement!.tagName)).toBe("INPUT");
   const isInView = (part: ReturnType<typeof page.locator>) =>
     part.evaluate((part) => part.getBoundingClientRect().top >= 0 && part.getBoundingClientRect().bottom <= innerHeight);
   await page.locator(".dialog-content").evaluate((part) => (part.scrollTop = part.scrollHeight));
@@ -142,5 +161,16 @@ test.skipIf(!inject("testBuild"))("G0-14 What goes on has a scrollbar of our own
     ".more-menu-list": { ...good, moves: true },
     ".dialog-content": good,
   });
+
+  // The list of versions: what stands at the right of a row is as far from the border as the choice at the left.
+  await page.getByRole("link", { name: "Instances", exact: true }).first().click();
+  await main.getByRole("link", { name: "New instance" }).first().click();
+  await main.getByRole("radio", { name: "Another version" }).check();
+  await page.locator(".version-day").first().waitFor();
+  const free = await page.locator(".versions-list").evaluate((list) => {
+    const { left, right } = list.getBoundingClientRect();
+    return [list.querySelector("input")!.getBoundingClientRect().left - left, right - list.querySelector(".version-day")!.getBoundingClientRect().right].map(Math.round);
+  });
+  expect(free[1]).toBe(free[0]);
   await app.finish();
 });

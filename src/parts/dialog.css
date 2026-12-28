@@ -40,6 +40,11 @@
   padding: var(--space-7) calc(var(--space-10) - var(--bar-part)) var(--space-7) var(--space-10);
 }
 
+/* Inside, because the dialog cuts off what is beside it. */
+.dialog-content:focus-visible {
+  outline-offset: calc(0px - var(--space-1));
+}
+
 .dialog-content > * {
   flex: none;
 }

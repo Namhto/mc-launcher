@@ -58,7 +58,11 @@ body::-webkit-scrollbar-thumb {
 }
 
 @media (forced-colors: active) {
-  ::-webkit-scrollbar-thumb {
+  ::-webkit-scrollbar-thumb,
+  ::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:active {
+    /* Otherwise the room around it is drawn as well. */
+    forced-color-adjust: none;
     background-color: CanvasText;
   }
 }

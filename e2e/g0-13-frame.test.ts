@@ -111,7 +111,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
     "is too small": [".tabs a", "height: 30px"],
     "cut off at the side": [".tabs", "width: 40px"],
     "cut off below": [".logs-card", "height: 40px; overflow: hidden"],
-    "goes into the title": [".screen-from", "white-space: normal; overflow-wrap: anywhere"],
+    "goes into the title": [".screen-from span", "white-space: normal; overflow-wrap: anywhere"],
     "from the top": ["main", "padding-top: 40px"],
     "more than 600 px": [".logs-card p", "white-space: nowrap; word-spacing: 300px"],
     "not at the lower edge": [".notice", "position: static"],
