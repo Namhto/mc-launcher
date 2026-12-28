@@ -194,6 +194,10 @@ test("a second press right after the first does not press the button that came i
   // Whoever has gone on to another button means that one.
   button("Cancel").focus();
   expect(presses("Enter", 150)).toBe(true);
+  // After Cancel the one that starts it again is there.
+  await now(signedOut);
+  expect(document.activeElement).toBe(button("Sign in with Microsoft"));
+  expect(presses("Enter", 300)).toBe(false);
   clock.mockRestore();
 });
 

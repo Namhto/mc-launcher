@@ -66,6 +66,23 @@
   font-weight: var(--weight-strong);
 }
 
+/* Looks like a link. */
+.button-link {
+  min-height: var(--target);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.button-link:hover {
+  color: var(--accent-hover);
+}
+
 /* Shows how far the work is that it started, in place of its name. */
 .button-working {
   position: relative;
@@ -95,4 +112,13 @@
   bottom: 0;
   left: 0;
   background: var(--accent-dim);
+}
+
+/* Under the words, which could not be read on it. */
+@media (forced-colors: active) {
+  .button-working > .button-progress {
+    top: auto;
+    height: 4px;
+    background: SelectedItem;
+  }
 }

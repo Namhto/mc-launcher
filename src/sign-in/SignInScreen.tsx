@@ -153,9 +153,9 @@ export function SignInScreen({ signIn, heading }: Props) {
             </Icon>
           </Button>
           {type === "signedOut" && (
-            <button type="button" className="sign-in-link" onClick={() => void press(commands.startSignInWithCode)}>
+            <Button link onClick={() => void press(commands.startSignInWithCode)}>
               {say("sign-in.use-code")}
-            </button>
+            </Button>
           )}
         </div>
       )}

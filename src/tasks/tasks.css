@@ -210,3 +210,13 @@
   gap: var(--space-6);
   padding-top: var(--space-5);
 }
+
+@media (forced-colors: active) {
+  .task-bar {
+    border: 1px solid CanvasText;
+  }
+
+  .task-bar > span {
+    background: SelectedItem;
+  }
+}

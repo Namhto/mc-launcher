@@ -36,3 +36,22 @@
 .switch[aria-checked="true"] > span > span {
   background: var(--on-accent);
 }
+
+/* A high contrast mode takes the colours of the grounds away. */
+@media (forced-colors: active) {
+  .switch > span {
+    outline: 1px solid ButtonText;
+  }
+
+  .switch > span > span {
+    background: ButtonText;
+  }
+
+  .switch[aria-checked="true"] > span {
+    background: SelectedItem;
+  }
+
+  .switch[aria-checked="true"] > span > span {
+    background: SelectedItemText;
+  }
+}

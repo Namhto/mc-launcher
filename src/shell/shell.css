@@ -311,3 +311,18 @@ main p {
   color: var(--muted);
   text-align: center;
 }
+
+/* A high contrast mode takes the ground away, and would put a dark one behind each word. */
+@media (forced-colors: active) {
+  .sidebar-screen[aria-current="page"] {
+    forced-color-adjust: none;
+    outline-color: SelectedItemText;
+    background: SelectedItem;
+    color: SelectedItemText;
+  }
+
+  .sidebar-account[aria-current="page"] {
+    padding: calc(var(--space-4) - var(--space-1));
+    border: 3px solid SelectedItem;
+  }
+}

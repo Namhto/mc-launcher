@@ -159,3 +159,13 @@
     order: 2;
   }
 }
+
+@media (forced-colors: active) {
+  .launch-dot {
+    border: 1px solid CanvasText;
+  }
+
+  .launch-step-going .launch-dot {
+    background: SelectedItem;
+  }
+}

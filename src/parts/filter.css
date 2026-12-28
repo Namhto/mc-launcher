@@ -26,3 +26,14 @@
   color: var(--text);
   font-weight: var(--weight-strong);
 }
+
+/* A high contrast mode takes the ground away, and would put a dark one behind each word. */
+@media (forced-colors: active) {
+  .filter > button[aria-pressed="true"] {
+    forced-color-adjust: none;
+    border-color: SelectedItem;
+    outline-color: CanvasText;
+    background: SelectedItem;
+    color: SelectedItemText;
+  }
+}

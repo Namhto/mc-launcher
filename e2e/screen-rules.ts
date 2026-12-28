@@ -78,8 +78,8 @@ export function frameProblems(page: Page, { width, head = width }: Frame) {
         if (notice) line.selectNodeContents(notice);
         const text = line.getBoundingClientRect();
         if (box?.bottom !== innerHeight || box.height !== 36 || Math.abs(box.left - sidebar) > 1) problems.push("the notice is not at the lower edge");
-        // The line is a little higher than its letters.
-        if (Math.abs(innerHeight - text.bottom - 12) > 2) problems.push(`${innerHeight - text.bottom} px below the notice`);
+        // The line is a little higher than its letters, and how much depends on the scale of the display.
+        if (Math.abs(innerHeight - text.bottom - 12) > 2.5) problems.push(`${innerHeight - text.bottom} px below the notice`);
         const last = Math.max(...[...main.children].filter(isSeen).map((part) => part.getBoundingClientRect().bottom));
         if (top > 0 && last > innerHeight - 35) problems.push("the end of the screen is behind the notice");
         const foot = document.querySelector(".form-foot")?.getBoundingClientRect();
