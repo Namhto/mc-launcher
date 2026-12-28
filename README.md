@@ -14,7 +14,7 @@ Measured by hand on 25 Dec 2026, for the code of commit `e2cae7f`. Lines of test
 <!-- end of pills -->
 
 > [!IMPORTANT]
-> **This project is under development.** There is no release to download, and most of what this page describes is not built yet. The screens below are design mockups, not screenshots of a working app.
+> **This project is under development.** There is no release to download. The launcher installs and starts vanilla Minecraft. Mods, presets, packs and the care for worlds are designed and not built yet. [Where the project stands](#where-the-project-stands) says what works.
 >
 > **"MC Launcher" is not the final name.** It is a working title and will be replaced before the first public release.
 
@@ -34,7 +34,7 @@ Windows comes first. macOS and Linux are planned for later.
 
 ## Mockups
 
-These show the intended design. The instances, versions and numbers on them are example data, and the app may look different when it is finished.
+These are pictures of the design, not of the app. Instances, New instance, the settings of an instance and the sign-in are built, without the parts that need mods. Presets and moving up are not. The instances, versions and numbers on the pictures are example data, and the app may look different when it is finished.
 
 | Instances | New instance |
 |---|---|
@@ -46,12 +46,12 @@ These show the intended design. The instances, versions and numbers on them are 
 
 ## Sign-in, game files and privacy
 
-This is how the launcher is designed to work with Microsoft's and Mojang's services. The sign-in, the licence check and the profile are built; installing and starting the game are not.
+This is how the launcher works with Microsoft's and Mojang's services. All of it is built except changing the skin and the cape, which comes with M4.
 
 - **Players sign in with their own Microsoft account, on Microsoft's own page in their browser.** The launcher uses the authorization code flow with PKCE as a public client. It never sees the password, and there is no client secret. Signing in with a code on another device is the fallback.
 - **It asks for as little as possible:** the `XboxLive.signin` scope, and `offline_access` so that a player stays signed in.
 - **Tokens stay on the player's computer,** in memory and in the credential store of the operating system. They are never written to a file or a log, and never sent anywhere except to the Microsoft, Xbox and Minecraft services they belong to. The game itself receives its access token when it starts.
-- **The game has to be owned.** The launcher checks the licence of the account, and a released launcher has no way to play without one. Development builds will be able to start the demo mode of the game for automated tests; released builds will not contain that switch.
+- **The game has to be owned.** The launcher checks the licence of the account, and a released launcher has no way to play without one. Development builds can start the demo mode of the game for automated tests; released builds do not contain that switch.
 - **No game files are redistributed.** Everything is downloaded from Mojang's servers to the player's computer and checked against Mojang's hashes.
 - **The Minecraft API is used for** the game session, the licence check, the player's profile, and changing the player's own skin and cape. Requests are throttled, and skin changes are never retried automatically.
 - **No telemetry by default.** Logs and crash reports stay on the player's computer.
@@ -62,7 +62,7 @@ The full rules are in [Security and compliance](docs/knowledge/architecture.md#s
 
 ![The parts of the launcher: a window that sends commands to a core library and gets events back, the modules of the core with the milestone each arrives in, and below them the internet services, the credential store, the data folder and the running game](docs/images/architecture.svg)
 
-The window talks only to the core. The core is the only part that reaches the internet, the credential store and the disk. A running game reads the shared files and writes only into the folder of its own instance, which is what keeps instances independent. M0 to M5 say in which milestone a part arrives; those of M0 are built, and some of M1.
+The window talks only to the core. The core is the only part that reaches the internet, the credential store and the disk. A running game reads the shared files and writes only into the folder of its own instance, which is what keeps instances independent. M0 to M5 say in which milestone a part arrives; those of M0 and M1 are built.
 
 The app is made with [Tauri 2](https://tauri.app), the core in Rust, the window in React and TypeScript. [Architecture](docs/knowledge/architecture.md) describes every part and the reasons for the choices.
 
