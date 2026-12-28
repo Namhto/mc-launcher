@@ -91,6 +91,7 @@ The settings of the launcher as a whole (`crates/core/src/settings.rs`).
   "gameWindow": { "size": { "width": 1280, "height": 720 } },
   "java": { "memoryMb": 4096 },
   "layout": "cards",
+  "searchWorldNames": true,
   "firstSignIn": { "instance": "minecraft-26-4-1" }
 }
 ```
@@ -99,6 +100,7 @@ The settings of the launcher as a whole (`crates/core/src/settings.rs`).
 - `gameWindow` is the window of every game whose instance sets none of its own: `fullScreen`, or a `size`. The Settings screen gets a control for it with E19-1.
 - `java` is what holds for every instance that sets nothing else, with the same values as `java` in `instance.json`. The Settings screen sets `memoryMb` (E6-7).
 - `layout` is `cards` or `list`: how the Instances screen shows the instances (E26-8).
+- `searchWorldNames` is whether the search of that screen looks at the names of the worlds too (E26-9). It is `true` without a value.
 - `firstSignIn` is there once somebody has signed in. `instance` is the ID of the instance that was made for them (E6-9), or `null` when there was one already. With it no other is made, also when that one is deleted.
 - A setting that the file does not have has its usual value, so a story that adds one does not change the schema. The price is accepted: when a player goes back to an older launcher and changes a setting there, the settings that launcher does not know are lost, and a value it does not know makes the file a damaged one for it.
 - The file appears with the first sign-in or the first change, whichever comes first. For whoever is signed in from before E6-9 that is the next start. It is read whenever the settings are asked for.
@@ -141,6 +143,7 @@ A folder below `instances/` with this file in it is an instance (`crates/core/sr
 - `lastPlayed` is when the game was started last, in seconds since 1970. E6-3 writes it.
 - `colour` is the colour of its picture (`instance/colour.rs`): `violet`, `green`, `blue`, `yellow`, `copper`, `red` or `grey` (E26-8). A new instance and a copy get the one that the fewest instances have, and of several the first in this order. An instance without it, from before E26-8, keeps the colour that goes with the name of its folder, and so does one whose value this launcher does not know, which stays in the file.
 - **Counted at each look**, and in no file: the worlds are the folders of `saves/` with a `level.dat` in them, and the mods are the files of `mods/` that end in `.jar` or, switched off, in `.jar.disabled`.
+- **The names of the worlds** (`instance/worlds.rs`) are read only when somebody searches, because that opens the `level.dat` of each world. It is the format NBT, packed with gzip, and the name is the text `LevelName` in the compound `Data`. A reader of our own passes over everything before it, unpacks 64 MB at most and goes 512 levels deep at most, and keeps nothing. Signs that colour the name are taken out. When the file cannot be read, as while the game saves it, or has no name, the name of the folder stands in.
 
 ```
 {

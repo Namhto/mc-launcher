@@ -57,7 +57,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await main.getByRole("heading", { name: "World 12" }).waitFor();
   await look("Nobody signed in", { width: WIDTHS.cards });
-  const long = main.getByRole("heading", { name: /^Vanilla\+/ }).locator("span");
+  const long = main.getByRole("heading", { name: /^Vanilla\+/ });
   expect(await long.evaluate((name) => name.clientHeight / parseFloat(getComputedStyle(name).lineHeight))).toBeCloseTo(2, 1);
   await main.getByRole("button", { name: "List" }).click();
   await look("Nobody signed in, as a list", { width: WIDTHS.list });

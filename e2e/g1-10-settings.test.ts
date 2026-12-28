@@ -30,7 +30,7 @@ test("G1-10 A setting is there after a restart, and the data folder is one step 
   const folder = again.getByTitle(dataFolder, { exact: true });
   await folder.waitFor({ state: "attached" });
   expect(await folder.isVisible()).toBe(false);
-  expect(await again.locator("summary").innerText()).toMatch(/^More options\s+Where MC Launcher keeps /);
+  expect(await again.locator("summary").innerText()).toMatch(/^More options\s+The search for worlds, and /);
   await again.locator("summary").focus();
   await again.keyboard.press("Enter");
   expect(await folder.isVisible()).toBe(true);

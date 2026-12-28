@@ -5,6 +5,7 @@
 
 mod colour;
 mod copy;
+mod worlds;
 
 use std::cmp::Reverse;
 use std::fs;
@@ -19,6 +20,8 @@ use specta::Type;
 
 pub use colour::Colour;
 use colour::KeptColour;
+pub use worlds::WorldNames;
+pub(crate) use worlds::world_names;
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::install;
@@ -269,8 +272,12 @@ fn next_colour(root: &Path) -> Colour {
 
 /// How many worlds are in the folder of an instance.
 fn worlds_in(folder: &Path) -> u32 {
-    let is_world = |entry: &fs::DirEntry| entry.path().join("level.dat").is_file();
-    count(&folder.join(GAME).join(WORLDS), is_world)
+    count(&folder.join(GAME).join(WORLDS), has_level)
+}
+
+/// Whether a folder is a world.
+fn has_level(entry: &fs::DirEntry) -> bool {
+    entry.path().join("level.dat").is_file()
 }
 
 /// How many entries of a folder are what is looked for. A folder that is not there or cannot be read has

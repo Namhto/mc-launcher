@@ -104,6 +104,8 @@
 /* The name can be pressed over the height of a button, and takes only the height of its line. */
 .instance h2 a {
   display: inline-block;
+  /* Otherwise the heading is higher than the lines of the name. */
+  vertical-align: top;
   min-width: var(--target);
   padding: var(--space-6) 0;
   margin: calc(0px - var(--space-6)) 0;

@@ -17,7 +17,7 @@ pub(crate) const FILE: &str = "launcher.json";
 
 /// What the player can set for the whole launcher. A field that a file does not have yet has its
 /// usual value, so a new one needs no new schema.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub when_game_starts: WhenGameStarts,
@@ -30,9 +30,24 @@ pub struct Settings {
     pub java: JavaSettings,
     /// How the Instances screen shows the instances. It is changed there.
     pub layout: Layout,
+    /// Whether the search of the Instances screen finds an instance by its worlds too.
+    pub search_world_names: bool,
     /// What came of the first sign-in. No screen changes it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub first_sign_in: Option<FirstSignIn>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            when_game_starts: WhenGameStarts::default(),
+            game_window: GameWindow::default(),
+            java: JavaSettings::default(),
+            layout: Layout::default(),
+            search_world_names: true,
+            first_sign_in: None,
+        }
+    }
 }
 
 /// It is there once somebody has signed in, so that the launcher makes an instance once and not again.
@@ -92,6 +107,7 @@ pub enum SettingChange {
     /// The memory for the game, in megabytes, which is a part of [`Settings::java`].
     Memory(u32),
     Layout(Layout),
+    SearchWorldNames(bool),
 }
 
 /// The settings that hold now.
@@ -138,6 +154,7 @@ impl SettingsFile {
             SettingChange::WhenGameStarts(value) => settings.when_game_starts = value,
             SettingChange::Memory(value) => settings.java.memory_mb = Some(value),
             SettingChange::Layout(value) => settings.layout = value,
+            SettingChange::SearchWorldNames(value) => settings.search_world_names = value,
         })
     }
 
@@ -200,7 +217,7 @@ mod tests {
         assert_eq!(
             fs::read_to_string(&file.path).unwrap(),
             "{\n  \"schema\": 1,\n  \"whenGameStarts\": \"close\",\n  \"gameWindow\": {\n    \"size\": {\n      \
-             \"width\": 1280,\n      \"height\": 720\n    }\n  },\n  \"java\": {},\n  \"layout\": \"cards\"\n}\n"
+             \"width\": 1280,\n      \"height\": 720\n    }\n  },\n  \"java\": {},\n  \"layout\": \"cards\",\n  \"searchWorldNames\": true\n}\n"
         );
         let after = SettingsFile::at(file.path.clone()).current();
         assert_eq!(after.settings.when_game_starts, WhenGameStarts::Close);
@@ -254,6 +271,16 @@ mod tests {
                 (when, Some(memory))
             );
         }
+    }
+
+    #[test]
+    fn the_search_finds_worlds_until_it_is_switched_off() {
+        let (_folder, file) = file(None);
+        assert!(file.current().settings.search_world_names);
+
+        file.change(SettingChange::SearchWorldNames(false)).unwrap();
+
+        assert!(!file.current().settings.search_world_names);
     }
 
     #[test]

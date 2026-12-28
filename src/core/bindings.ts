@@ -74,6 +74,8 @@ export const commands = {
 	 * window.
 	 */
 	instances: (options?: InvokeOptions) => typedError<Instances, CoreError>(__TAURI_INVOKE("instances", undefined, options)),
+	/** The names of the worlds of every instance. It reads a file of each world. */
+	worldNames: (options?: InvokeOptions) => typedError<WorldNames[], CoreError>(__TAURI_INVOKE("world_names", undefined, options)),
 	/**
 	 * Makes a new instance and begins to fetch the game for it, which is a task. The first request of the
 	 * launcher makes the network ready, so this does not run in the thread of the window.
@@ -572,7 +574,7 @@ export type RunningGame = {
  */
 export type SettingChange = { type: "whenGameStarts"; data: WhenGameStarts } | 
 /**  The memory for the game, in megabytes, which is a part of [`Settings::java`]. */
-{ type: "memory"; data: number } | { type: "layout"; data: Layout };
+{ type: "memory"; data: number } | { type: "layout"; data: Layout } | { type: "searchWorldNames"; data: boolean };
 
 /**
  *  What the player can set for the whole launcher. A field that a file does not have yet has its
@@ -589,6 +591,8 @@ export type Settings = {
 	java?: JavaSettings,
 	/**  How the Instances screen shows the instances. It is changed there. */
 	layout?: Layout,
+	/**  Whether the search of the Instances screen finds an instance by its worlds too. */
+	searchWorldNames?: boolean,
 	/**  What came of the first sign-in. No screen changes it. */
 	firstSignIn?: FirstSignIn | null,
 };
@@ -671,6 +675,14 @@ export type WhenGameStarts = "keepOpen" | "minimise" | "close";
 
 /**  What the window of the launcher does when a game has started. */
 export type WindowForAGame = "stays" | "goesDown" | "closes";
+
+/**  The worlds of one instance. */
+export type WorldNames = {
+	/**  The ID of the instance. */
+	instance: string,
+	/**  In the order of the alphabet. */
+	names: string[],
+};
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {

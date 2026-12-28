@@ -10,7 +10,9 @@ use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::busy::Begun;
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
-use mc_launcher_core::instance::{Instance, InstanceChange, InstanceCopy, Instances, NewInstance};
+use mc_launcher_core::instance::{
+    Instance, InstanceChange, InstanceCopy, Instances, NewInstance, WorldNames,
+};
 use mc_launcher_core::java::{Memory, MemoryOf};
 use mc_launcher_core::launch::{GameLog, Launch, RunningGame, WindowForAGame};
 use mc_launcher_core::meta::GameVersions;
@@ -150,6 +152,12 @@ async fn game_versions(core: State<'_, Core>) -> Result<GameVersions> {
 #[tauri::command(async)]
 fn instances(core: State<'_, Core>) -> Result<Instances> {
     core.answer("instances", core.instances())
+}
+
+/// The names of the worlds of every instance. It reads a file of each world.
+#[tauri::command(async)]
+fn world_names(core: State<'_, Core>) -> Result<Vec<WorldNames>> {
+    core.answer("world_names", core.world_names())
 }
 
 /// Makes a new instance and begins to fetch the game for it, which is a task. The first request of the
@@ -339,6 +347,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             player_id,
             game_versions,
             instances,
+            world_names,
             create_instance,
             play,
             launch_of,
@@ -522,7 +531,8 @@ mod tests {
         let (window, _events, folder) = window();
         let settings = |value: &str| {
             let window = json!({ "size": { "width": 1280, "height": 720 } });
-            let settings = json!({ "whenGameStarts": value, "gameWindow": window, "java": {}, "layout": "cards" });
+            let settings = json!({ "whenGameStarts": value, "gameWindow": window, "java": {},
+                "layout": "cards", "searchWorldNames": true });
             Ok(json!({ "settings": settings, "problem": null }))
         };
         assert_eq!(call(&window, "settings", json!({})), settings("keepOpen"));
@@ -675,6 +685,13 @@ mod tests {
             json!({ "all": [{ "id": "survival", "name": "Survival",
                 "game": { "version": "26.4.1", "type": "release" }, "loader": null, "worlds": 0,
                 "mods": 0, "lastPlayed": null, "window": null, "java": {}, "installed": false, "colour": "green" }], "unusable": [] })
+        );
+        let world = one.join(".minecraft/saves/Oakridge");
+        std::fs::create_dir_all(&world).unwrap();
+        std::fs::write(world.join("level.dat"), "").unwrap();
+        assert_eq!(
+            call(&window, "world_names", json!({})).unwrap(),
+            json!([{ "instance": "survival", "names": ["Oakridge"] }])
         );
         let change =
             json!({ "instance": "survival", "change": { "type": "window", "data": "fullScreen" } });

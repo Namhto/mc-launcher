@@ -49,6 +49,7 @@ use first_start::FirstStart;
 use install::Installer;
 use instance::{
     Instance, InstanceChange, InstanceCopy, Instances, NewInstance, Recycler, UnusableInstance,
+    WorldNames,
 };
 use java::{JavaSettings, Layers, Memory, MemoryOf};
 use launch::{GameLog, Games, Launch, Launcher, Launches, RunningGame, folder_of_the_logs};
@@ -412,6 +413,12 @@ impl Core {
         *known = problems;
         drop(known);
         Ok(found)
+    }
+
+    /// What the worlds of the instances are called. It opens a file of each world, so it is asked only when
+    /// somebody searches.
+    pub fn world_names(&self) -> Result<Vec<WorldNames>> {
+        instance::world_names(self.data.root())
     }
 
     /// Makes a new instance, which is a folder of its own, and begins to fetch the game for it as a task.

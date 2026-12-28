@@ -25,6 +25,7 @@ import { LayoutSwitch } from "./LayoutSwitch";
 import { canPlay, PlayButton, SignInNotice, Tags, usePlay } from "./play";
 import { played } from "./played";
 import { useInstances } from "./useInstances";
+import { useWorldNames } from "./useWorldNames";
 
 type Shown = "all" | "fabric" | "vanilla";
 
@@ -71,8 +72,17 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
   const fabric = all.filter(({ loader }) => loader);
   const vanilla = all.filter(({ loader }) => !loader);
 
-  const fits = (text: string) => text.toLowerCase().includes(typed.trim().toLowerCase());
-  const found = { all, fabric, vanilla }[shown].filter((instance) => fits(instance.name));
+  const wanted = typed.trim().toLowerCase();
+  const fits = (text: string) => text.toLowerCase().includes(wanted);
+  const areWorldsSearched = settings?.searchWorldNames ?? false;
+  const worlds = useWorldNames(areWorldsSearched && wanted !== "", instances);
+  /** Nobody knows yet whether a world fits. */
+  const isAsked = areWorldsSearched && wanted !== "" && !worlds;
+  /** The worlds that are the reason why an instance is found. */
+  const worldsOf = ({ id, name }: Instance) => (!areWorldsSearched || fits(name) ? [] : (worlds?.get(id) ?? []).filter(fits));
+  const found = { all, fabric, vanilla }[shown]
+    .map((instance) => ({ instance, worlds: worldsOf(instance) }))
+    .filter(({ instance, worlds }) => fits(instance.name) || worlds.length > 0);
   // Nobody knows what these are, so they are among all of them only.
   const foundUnusable = shown === "all" ? unusable.filter(({ id }) => fits(id)) : [];
 
@@ -106,7 +116,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
         {!isEmpty && (
           <div className="instances-tools">
             {hasSome && !first && (
-              <Search ref={search} label={say("instances.search")} typed={typed} onType={setTyped} />
+              <Search ref={search} label={say(areWorldsSearched ? "instances.search-worlds" : "instances.search")} typed={typed} onType={setTyped} />
             )}
             {newInstance}
           </div>
@@ -139,10 +149,11 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
         />
       ) : !isKnown ? null : found.length + foundUnusable.length > 0 ? (
         <ul className={isList ? "instance-list" : "instances"}>
-          {found.map((instance) => (
+          {found.map(({ instance, worlds }) => (
             <One
               key={instance.id}
               instance={instance}
+              found={worlds}
               task={taskOf(instance.id)}
               game={games.find((game) => game.instance === instance.id)}
               isAllowed={canPlay(signIn)}
@@ -161,10 +172,10 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
             />
           ))}
         </ul>
-      ) : (
+      ) : isAsked ? null : (
         <div className="not-here-yet">
           <Icon size={26}>{drawing}</Icon>
-          <p>{say(isEmpty ? "instances.none" : "instances.no-match")}</p>
+          <p>{say(isEmpty ? "instances.none" : areWorldsSearched ? "instances.no-match-worlds" : "instances.no-match")}</p>
           {isEmpty ? (
             newInstance
           ) : (
@@ -195,12 +206,19 @@ interface About {
 }
 
 /** What there is to say of an instance. */
-function about(instance: Instance, task: Task | undefined, isBroken: boolean): About {
+function about(instance: Instance, task: Task | undefined, isBroken: boolean, found: string[] = []): About {
   const { game, loader, worlds, mods, installed, lastPlayed } = instance;
   const kind = kindOf(game) ? [kindOf(game)] : [];
+  const [world, ...others] = found;
   const counted = [
     ...(loader ? [mods ? say("instances.mods", { count: mods }) : say("instances.no-mods")] : []),
-    worlds ? say("instances.worlds", { count: worlds }) : say("instances.no-worlds"),
+    world
+      ? others.length > 0
+        ? say("instances.found-worlds", { world, count: others.length })
+        : say("instances.found-world", { world })
+      : worlds
+        ? say("instances.worlds", { count: worlds })
+        : say("instances.no-worlds"),
   ];
   const notStarted = task?.instance?.work === "launch" && task.state.type === "failed";
   if (!installed) {
@@ -218,6 +236,8 @@ function about(instance: Instance, task: Task | undefined, isBroken: boolean): A
 
 interface CardProps {
   instance: Instance;
+  /** The worlds that the search has found it by. */
+  found?: string[];
   task: Task | undefined;
   /** Its game, while it runs. */
   game: RunningGame | undefined;
@@ -226,9 +246,9 @@ interface CardProps {
   isMain?: boolean;
 }
 
-function Card({ instance, task, game, isAllowed, isMain }: CardProps) {
+function Card({ instance, found, task, game, isAllowed, isMain }: CardProps) {
   const { id, name } = instance;
-  const { facts, state, needsYou } = about(instance, task, hasBroken(useLaunch(id)));
+  const { facts, state, needsYou } = about(instance, task, hasBroken(useLaunch(id)), found);
   const { refused, play } = usePlay(id, isAllowed);
 
   return (
@@ -271,9 +291,9 @@ function Card({ instance, task, game, isAllowed, isMain }: CardProps) {
 }
 
 /** One line of the list. It leads into the instance as a whole, so it has no Manage. */
-function Row({ instance, task, game, isAllowed, isMain }: CardProps) {
+function Row({ instance, found, task, game, isAllowed, isMain }: CardProps) {
   const { id, name, loader } = instance;
-  const { facts, state, needsYou } = about(instance, task, hasBroken(useLaunch(id)));
+  const { facts, state, needsYou } = about(instance, task, hasBroken(useLaunch(id)), found);
   const { refused, play } = usePlay(id, isAllowed);
   const stands = game ? <RunsFor game={game} /> : <span className={needsYou ? "instance-needs-you" : undefined}>{state}</span>;
 

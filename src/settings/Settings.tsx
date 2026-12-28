@@ -6,6 +6,7 @@ import { MemoryRow } from "../parts/Memory";
 import { MoreOptions } from "../parts/MoreOptions";
 import { Problem } from "../parts/Problem";
 import { Group, Row } from "../parts/Rows";
+import { Switch } from "../parts/Switch";
 import { say } from "../text/say";
 import { About } from "./About";
 import { Diagnostics } from "./Diagnostics";
@@ -51,6 +52,15 @@ export function Settings() {
         <Diagnostics />
       </Group>
       <MoreOptions rows hint={say("settings.more-options")}>
+        {settings && (
+          <Row name={say("settings.search-worlds")} line={say("settings.search-worlds.line")}>
+            <Switch
+              label={say("settings.search-worlds")}
+              isOn={settings.searchWorldNames}
+              onChange={(data) => change({ type: "searchWorldNames", data })}
+            />
+          </Row>
+        )}
         <Detail name={say("settings.data-folder")} value={folder} />
       </MoreOptions>
       <About />

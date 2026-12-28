@@ -130,11 +130,12 @@ One Cargo workspace at the repository root, and one npm project beside it.
 
 ### The instances
 
-`crates/core/src/instance.rs`, and `crates/core/src/instance/copy.rs` for the copy (stories E5-1 to E5-5). The format of the files is in `data-model.md`, the steps in `flows.md`.
+`crates/core/src/instance.rs`, and `crates/core/src/instance/copy.rs` for the copy (stories E5-1 to E5-5), `instance/colour.rs` for the colour of the picture (E26-8) and `instance/worlds.rs` for the names of the worlds (E26-9). The format of the files is in `data-model.md`, the steps in `flows.md`.
 
 - **The folder is the instance.** The core keeps no list of them: `Core::instances` reads `instances/` each time, so a folder that a player has added, renamed or taken away by hand is right at the next look. One whose `instance.json` cannot be used is listed with the name of its folder and the reason.
 - **Its ID** is the name of its folder, made from the name of the instance, or the one that the player typed for it. icu_normalizer takes the accents off the letters for that; the build has it anyway, through the addresses of the network.
-- **Commands** for the UI: `instances`, `create_instance`, `instance_folder`, `change_instance`, `duplicate_instance`, `delete_instance`, `verify_instance` and `play`. A change is one setting at a time, like one of the launcher. A copy is a task and can be cancelled: it is made in `cache/copies` and becomes an instance only when it is whole. Delete is a command, because the recycle bin of the system cannot be stopped half way.
+- **The names of the worlds** (`Core::world_names`) are read from the `level.dat` of each world, and only when somebody searches: it opens a file for each. The reader is our own, because a launcher needs one name out of a format that the libraries for it read as a whole. It passes over everything else, and stops at 64 MB and at 512 levels. flate2 unpacks the file; it is in the build anyway, through zip.
+- **Commands** for the UI: `instances`, `world_names`, `create_instance`, `instance_folder`, `change_instance`, `duplicate_instance`, `delete_instance`, `verify_instance` and `play`. A change is one setting at a time, like one of the launcher. A copy is a task and can be cancelled: it is made in `cache/copies` and becomes an instance only when it is whole. Delete is a command, because the recycle bin of the system cannot be stopped half way.
 - **Play** (`Core::play`) fetches the game when it is not there, and starts it.
 - **The screens** (`src/instances/`) look at the folders again when the player comes back to the window and when a task has ended.
 
