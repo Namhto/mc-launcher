@@ -231,20 +231,21 @@ async fn fetch(
     let patience = from.services.patience_without_a_list;
     let bytes = from.net.get_described(url, sha1, patience).await?;
     let written = bytes.clone();
-    let saved = on_the_disk(file, move |file| {
-        let folder = file
-            .parent()
-            .expect("the file is in the folder of its version");
-        std::fs::create_dir_all(folder).map_err(|error| store::not_saved(file, error))?;
-        store::allow_to_replace(file);
-        store::replace(file, &written)
-    });
-    Ok((bytes, saved.await))
+    let saved = on_the_disk(file, move |file| keep(file, &written)).await;
+    Ok((bytes, saved))
 }
 
-/// The file as it is in the store. `None` when there is none, or one that is no description for its
+/// Writes a description as it was published, in a folder that need not be there yet.
+pub(crate) fn keep(file: &Path, bytes: &[u8]) -> Result<()> {
+    let folder = file.parent().expect("the file is in a folder");
+    std::fs::create_dir_all(folder).map_err(|error| store::not_saved(file, error))?;
+    store::allow_to_replace(file);
+    store::replace(file, bytes)
+}
+
+/// A description as it was kept. `None` when there is none, or one that is no description for its
 /// size.
-fn kept(file: &Path) -> Result<Option<Vec<u8>>> {
+pub(crate) fn kept(file: &Path) -> Result<Option<Vec<u8>>> {
     use std::io::ErrorKind::{NotADirectory, NotFound};
 
     let bytes = std::fs::metadata(file).and_then(|found| {

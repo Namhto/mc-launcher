@@ -80,8 +80,8 @@ struct Entry {
 impl Listing for Kept {
     const NAME: &str = "the list of versions";
 
-    fn address(services: &Services) -> &str {
-        &services.versions
+    fn address(services: &Services) -> String {
+        services.versions.clone()
     }
 
     fn read(body: &[u8], etag: Option<String>, _: &Services, out: &Outlet) -> Result<Self> {

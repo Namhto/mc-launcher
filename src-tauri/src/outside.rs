@@ -49,6 +49,7 @@ fn with_stand_ins(mut outside: Outside, given: impl Fn(&str) -> Option<String>) 
         outside.net.http_to_this_computer = true;
         outside.meta.versions = format!("{server}/versions");
         outside.meta.java = format!("{server}/java");
+        outside.meta.fabric = format!("{server}/fabric");
         outside.meta.assets = format!("{server}/assets");
         // The descriptions of the stand-in name files that it has itself.
         outside.meta.hosts = vec!["127.0.0.1".to_owned()];
@@ -135,6 +136,7 @@ mod tests {
         assert!(outside.demo);
 
         assert_eq!(outside.meta.versions, "http://127.0.0.1:5000/versions");
+        assert_eq!(outside.meta.fabric, "http://127.0.0.1:5000/fabric");
         assert_eq!(outside.meta.java, "http://127.0.0.1:5000/java");
         assert_eq!(outside.meta.assets, "http://127.0.0.1:5000/assets");
         assert_eq!(outside.meta.hosts, ["127.0.0.1"]);

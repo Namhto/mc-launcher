@@ -46,7 +46,7 @@ impl Mojang {
     }
 }
 
-fn asked<T>(answer: Result<T>) -> Asked<T> {
+pub fn asked<T>(answer: Result<T>) -> Asked<T> {
     match answer {
         Ok(answer) => Asked::Answered(answer),
         Err(error) if matches!(error.code, ErrorCode::Network | ErrorCode::Unavailable) => {

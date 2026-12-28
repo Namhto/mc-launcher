@@ -2,7 +2,7 @@
 
 pub mod description;
 pub(crate) mod java;
-mod list;
+pub(crate) mod list;
 pub mod versions;
 
 use std::time::Duration;
@@ -19,6 +19,8 @@ pub struct Services {
     pub versions: String,
     /// The list of the Java runtimes.
     pub java: String,
+    /// What Fabric Meta knows: the versions of its loader, and the game versions it is for.
+    pub fabric: String,
     /// When there is a list from before to show in its place.
     pub patience: Duration,
     pub patience_without_a_list: Duration,
@@ -45,6 +47,7 @@ impl Default for Services {
         Self {
             versions: "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json".into(),
             java: "https://piston-meta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json".into(),
+            fabric: "https://meta.fabricmc.net/v2/versions".into(),
             patience: Duration::from_secs(5),
             patience_without_a_list: Duration::from_secs(30),
             hosts: HOSTS.map(str::to_owned).to_vec(),

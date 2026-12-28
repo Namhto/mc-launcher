@@ -25,6 +25,9 @@ On Windows it is `%LOCALAPPDATA%\io.github.namhto.mc-launcher-data`: on this com
 ├─ cache/                 HTTP answers, icons, downloads
 │  ├─ versions.json       Mojang's list of game versions
 │  ├─ java-runtimes.json  Mojang's list of Java runtimes, asked for again after a day
+│  ├─ fabric-games.json   the game versions that Fabric supports, asked for again after half an hour
+│  ├─ fabric-loaders.json the versions of Fabric's loader, likewise
+│  ├─ fabric/             launch profiles of Fabric, fabric-loader-0.20.1-26.4.1.json
 │  ├─ downloads/          unfinished downloads, <hash>.part
 │  └─ copies/             a copy of an instance while it is made
 ├─ logs/                  launcher.log, and the full ones launcher.1.log to launcher.3.log
@@ -73,6 +76,10 @@ The `store` module does this for every JSON file of the launcher.
 ## cache/versions.json
 
 Mojang's list of game versions as the launcher last got it (`crates/core/src/meta/versions.rs`): `etag`, `updated` (when Mojang last said that this is the list, in seconds since 1970), `latest` (the ID of the latest release) and `versions`, the newest first, each with `id`, `kind` (`release`, `snapshot` or `old`), `released` (seconds since 1970), and the `url` and `sha1` of its description. A damaged one is fetched again, and so is one from a newer launcher, because nothing in it is the player's.
+
+## cache/fabric-games.json, cache/fabric-loaders.json and cache/fabric/
+
+What Fabric Meta says (`crates/core/src/loader/fabric.rs`). The two lists have `updated`, the moment they were fetched, in seconds since 1970, and `games`, the IDs of the game versions that Fabric supports, or `loaders`, the newest first, each with `version` and `stable`. A profile in `cache/fabric/` is byte for byte as it was published, under its own ID and without a `schema` number. One that cannot be read is fetched again.
 
 ## shared/versions/<id>/<id>.json
 

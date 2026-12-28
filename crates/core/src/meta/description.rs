@@ -183,6 +183,11 @@ impl Description {
         &self.id
     }
 
+    /// The version it builds on, when it is a layer of its own. `None` with all layers together.
+    pub fn inherits_from(&self) -> Option<&str> {
+        self.inherits_from.as_deref()
+    }
+
     fn read(file: Value, reading: &Reading) -> std::result::Result<Self, Fault> {
         let mut file = Fields::of(file, "", reading)?;
         let id = name(&mut file, "id")?.ok_or_else(|| "id is missing".to_owned())?;
