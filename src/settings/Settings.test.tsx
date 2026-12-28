@@ -3,6 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 import type { CurrentSettings, JavaRuntime, Memory, SettingChange, SignIn, WhenGameStarts } from "../core/bindings";
+import { choose as chooseFrom, entriesOf } from "../parts/dropdown-in-tests";
 import { Settings } from "./Settings";
 
 const signedOut: SignIn = { type: "signedOut", problem: null, failed: null };
@@ -87,8 +88,13 @@ beforeEach(() => {
   }, { shouldMockEvents: true });
 });
 
-const gameStarts = () => screen.findByRole<HTMLSelectElement>("combobox", { name: "When a game starts" });
-const choose = async (value: WhenGameStarts) => fireEvent.change(await gameStarts(), { target: { value } });
+const gameStarts = () => screen.findByRole("combobox", { name: "When a game starts" });
+const NAMES: Record<WhenGameStarts, string> = {
+  keepOpen: "Keep MC Launcher open",
+  minimise: "Minimise MC Launcher",
+  close: "Close MC Launcher",
+};
+const choose = async (value: WhenGameStarts) => chooseFrom(await gameStarts(), NAMES[value]);
 const problem = () => screen.getByRole("alert").textContent;
 
 test("the screen begins with General and Game defaults, and More options is closed", async () => {
@@ -99,12 +105,8 @@ test("the screen begins with General and Game defaults, and More options is clos
     "General",
     "Game defaults",
   ]);
-  expect([...choice.options].map((option) => option.text)).toEqual([
-    "Keep MC Launcher open",
-    "Minimise MC Launcher",
-    "Close MC Launcher",
-  ]);
-  expect(choice.value).toBe("keepOpen");
+  expect(choice.textContent).toBe(NAMES.keepOpen);
+  expect(entriesOf(choice)).toEqual(Object.values(NAMES));
   expect(container.querySelector("details")!.open).toBe(false);
   await screen.findByText("D:\\Games\\data");
   expect(problem()).toBe("");
@@ -144,12 +146,12 @@ test("a change is seen at once, is saved, and is there when the screen opens aga
   const { unmount } = render(<Settings signIn={signedOut} />);
 
   await choose("close");
-  expect((await gameStarts()).value).toBe("close");
+  expect((await gameStarts()).textContent).toBe(NAMES.close);
   // Before it has been saved.
   unmount();
   render(<Settings signIn={signedOut} />);
 
-  expect((await gameStarts()).value).toBe("close");
+  expect((await gameStarts()).textContent).toBe(NAMES.close);
   expect(asked).toEqual(["close"]);
 });
 
@@ -162,7 +164,7 @@ test("changes in quick succession are saved in their order", async () => {
   await waitFor(() => expect(ended).toBe(2));
   expect(asked).toEqual(["minimise", "close"]);
   expect(saved.settings.whenGameStarts).toBe("close");
-  expect((await gameStarts()).value).toBe("close");
+  expect((await gameStarts()).textContent).toBe(NAMES.close);
 });
 
 test("an answer from before a change does not take the change back", async () => {
@@ -179,11 +181,11 @@ test("an answer from before a change does not take the change back", async () =>
   goOn();
   const seen = [];
   while (ended < 2) {
-    seen.push((await gameStarts()).value);
+    seen.push((await gameStarts()).textContent);
     await new Promise((done) => setTimeout(done, 0));
   }
 
-  expect(new Set(seen)).toEqual(new Set(["close"]));
+  expect(new Set(seen)).toEqual(new Set([NAMES.close]));
 });
 
 test("after a change that broke, the next one is still saved", async () => {
@@ -208,12 +210,12 @@ test("a change that cannot be saved is said and taken back, and the next one can
   await choose("close");
 
   await waitFor(() => expect(problem()).toBe("The disk is full."));
-  await waitFor(async () => expect((await gameStarts()).value).toBe("keepOpen"));
+  await waitFor(async () => expect((await gameStarts()).textContent).toBe(NAMES.keepOpen));
 
   refuse = undefined;
   await choose("minimise");
   await waitFor(() => expect(problem()).toBe(""));
-  expect((await gameStarts()).value).toBe("minimise");
+  expect((await gameStarts()).textContent).toBe(NAMES.minimise);
 });
 
 test("a later change stays when an earlier one could not be saved", async () => {
@@ -224,7 +226,7 @@ test("a later change stays when an earlier one could not be saved", async () => 
   await choose("minimise");
 
   await waitFor(() => expect(saved.settings.whenGameStarts).toBe("minimise"));
-  expect((await gameStarts()).value).toBe("minimise");
+  expect((await gameStarts()).textContent).toBe(NAMES.minimise);
 });
 
 test("settings that cannot be read are said, and the usual ones are there to change", async () => {
@@ -362,5 +364,5 @@ test("the memory for every game is set by a slider, which begins with what is us
   await waitFor(() => expect(saved.settings.java).toEqual({ memoryMb: 6656 }));
   expect(slider.getAttribute("aria-valuetext")).toBe("6.5 GB");
   // The other settings stay.
-  expect((await gameStarts()).value).toBe("keepOpen");
+  expect((await gameStarts()).textContent).toBe(NAMES.keepOpen);
 });

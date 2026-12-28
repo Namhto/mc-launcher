@@ -8,7 +8,11 @@
   min-height: 52px;
 }
 
-.choice select,
+/* The dropdown is beside its name in every window. A long name breaks instead. */
+.choice:has(> .dropdown) {
+  flex-wrap: nowrap;
+}
+
 .choice input {
   box-sizing: border-box;
   flex: 0 1 220px;

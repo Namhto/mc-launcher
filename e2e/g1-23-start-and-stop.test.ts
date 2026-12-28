@@ -3,6 +3,7 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { expect, inject, test } from "vitest";
 import { type App, startApp } from "./app";
+import { choose } from "./dropdown";
 import { signInWithCode, standIn } from "./microsoft";
 import { mojang } from "./mojang";
 import { runs } from "./processes";
@@ -35,7 +36,7 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
   await page.getByRole("button", { name: "Go to your instances" }).click();
   const whenGameStarts = async ({ page }: App, choice: string) => {
     await page.getByRole("link", { name: "Settings" }).first().click();
-    await page.getByRole("combobox", { name: "When a game starts" }).selectOption(choice);
+    await choose(page.getByRole("combobox", { name: "When a game starts" }), choice);
     await page.getByRole("link", { name: "Instances" }).first().click();
   };
   const card = ({ page }: App) => page.getByRole("main").getByRole("listitem").filter({ hasText: "PvP" });

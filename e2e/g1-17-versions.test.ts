@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Page } from "playwright-core";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
+import { choose } from "./dropdown";
 import { type Reply, standIn } from "./microsoft";
 import { filledActions, TECHNICAL } from "./screen-rules";
 
@@ -75,7 +76,7 @@ test.skipIf(!inject("testBuild"))("G1-17 The player picks a version, also withou
 
   // The whole list, in a window that is small.
   await page.getByRole("searchbox", { name: "Search" }).fill("");
-  await page.getByRole("combobox", { name: "Show" }).selectOption("All versions");
+  await choose(page.getByRole("combobox", { name: "Show" }), "All versions");
   expect(await rows(page).count()).toBe(902);
   const layout = await page.evaluate(() => ({
     sideways: document.documentElement.scrollWidth - document.body.offsetWidth,

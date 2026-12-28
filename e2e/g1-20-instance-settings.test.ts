@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
+import { choose } from "./dropdown";
 import { mojang } from "./mojang";
 import { filledActions, TECHNICAL } from "./screen-rules";
 
@@ -28,7 +29,7 @@ test.skipIf(!inject("testBuild"))("G1-20 The settings of one instance leave the 
   // Name and window come first, and the rest is closed.
   const name = main.getByRole("textbox", { name: "Name" });
   const size = main.getByRole("combobox", { name: "Size" });
-  await expect.poll(() => size.locator("option:checked").innerText(), { timeout: 10_000 }).toBe("As usual, 1280 x 720");
+  await expect.poll(() => size.innerText(), { timeout: 10_000 }).toBe("As usual, 1280 x 720");
   const check = main.getByRole("button", { name: /^Check game files/ });
   expect(await check.isVisible()).toBe(false);
   // Nobody is signed in, so Play cannot be pressed.
@@ -38,7 +39,7 @@ test.skipIf(!inject("testBuild"))("G1-20 The settings of one instance leave the 
   await name.fill("Long-term survival");
   await name.press("Enter");
   await main.getByRole("heading", { name: "Long-term survival" }).waitFor();
-  await size.selectOption("Full screen");
+  await choose(size, "Full screen");
   await expect.poll(() => kept("survival")).toEqual({ ...survival, name: "Long-term survival", window: "fullScreen" });
   expect(await kept("pvp")).toEqual({ ...survival, name: "PvP" });
   expect((await readdir(folder)).sort()).toEqual(["pvp", "survival"]);
@@ -47,7 +48,7 @@ test.skipIf(!inject("testBuild"))("G1-20 The settings of one instance leave the 
   await name.press("Tab");
   await main.getByText("Give the instance a name.").waitFor();
   expect(await name.inputValue()).toBe("Long-term survival");
-  await size.selectOption("As usual, 1280 x 720");
+  await choose(size, "As usual, 1280 x 720");
   await expect.poll(() => kept("survival")).toEqual({ ...survival, name: "Long-term survival" });
 
   // The check brings what is missing, here all of it, and then finds nothing to do.

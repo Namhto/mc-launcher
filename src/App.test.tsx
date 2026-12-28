@@ -233,12 +233,16 @@ test("a launch that fails opens its logs, unless the player has gone elsewhere",
     await tell("survival", { type: "failed", error });
     expect(window.location.hash).toBe(elsewhere);
   }
-  // Whoever types something is left alone, also there.
+  // Whoever types something is left alone, also there, and so is whoever is at a dropdown.
   const field = document.body.appendChild(document.createElement("input"));
-  field.focus();
-  await tell("pvp", { type: "failed", error });
-  expect(window.location.hash).toBe("#/instance/pvp");
-  field.remove();
+  const dropdown = document.body.appendChild(document.createElement("button"));
+  dropdown.setAttribute("role", "combobox");
+  for (const each of [field, dropdown]) {
+    each.focus();
+    await tell("pvp", { type: "failed", error });
+    expect(window.location.hash).toBe("#/instance/pvp");
+    each.remove();
+  }
   const question = document.body.appendChild(document.createElement("dialog"));
   question.setAttribute("open", "");
   await tell("pvp", { type: "failed", error });
