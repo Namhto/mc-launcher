@@ -39,7 +39,7 @@ test.skipIf(!inject("testBuild"))("G1-15 The session is renewed without a questi
   await third.page.getByText("Your session was not renewed. You can still play in single-player").waitFor();
   expect(await third.page.locator("main").innerText()).not.toMatch(TECHNICAL);
   const layout = await third.page.evaluate(() => ({
-    sideways: document.documentElement.scrollWidth - innerWidth,
+    sideways: document.documentElement.scrollWidth - document.body.offsetWidth,
     outside: [...document.querySelectorAll("a, button, select, summary")].filter(
       (control) => control.getBoundingClientRect().bottom > innerHeight,
     ).length,

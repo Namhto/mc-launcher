@@ -48,7 +48,7 @@ test.skipIf(!inject("testBuild"))("G1-13 A sign-in that fails says at which step
   expect(await steps.nth(0).innerText()).toContain("done");
   expect(await steps.nth(1).innerText()).toContain("did not work");
   expect(await page.locator("body").innerText()).not.toMatch(TECHNICAL);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth)).toBe(0);
 
   // The player closes the steps, and the next failure opens them again.
   await page.getByText("What is MC Launcher doing?").click();
@@ -71,7 +71,7 @@ test.skipIf(!inject("testBuild"))("G1-13 A sign-in that fails says at which step
   await useCode.click();
   await alert.getByText("Create it on minecraft.net").waitFor();
   await page.getByText("Step 4 of 4 did not work: Profile and skin").waitFor();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth)).toBe(0);
   // Neither is signed in.
   await page.getByRole("link", { name: "Not now" }).click();
   await page.getByRole("link", { name: "Account Not signed in" }).waitFor();

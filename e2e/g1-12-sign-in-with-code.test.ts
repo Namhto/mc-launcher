@@ -39,7 +39,7 @@ test.skipIf(!inject("testBuild"))("G1-12 The sign-in goes on with a code on anot
   await expect(fetch(new URL(opened.trim()).searchParams.get("redirect_uri")!)).rejects.toThrow();
   expect(await filledActions(page)).toEqual([]);
   expect(await page.locator("body").innerText()).not.toMatch(TECHNICAL);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth)).toBe(0);
 
   // The player says no there.
   await page.getByText("cancelled on Microsoft's page").waitFor();

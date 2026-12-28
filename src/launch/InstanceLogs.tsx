@@ -30,7 +30,7 @@ export function InstanceLogs({ id, signIn, play }: Props) {
   // Before the core has answered, nothing is claimed.
   if (launch === undefined) return null;
   return (
-    <div className="logs">
+    <div className="logs as-cards">
       <div className="logs-about">
         <section className="logs-card" aria-labelledby="launch-steps">
           <h2 id="launch-steps" ref={heading} tabIndex={-1}>

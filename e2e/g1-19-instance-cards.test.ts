@@ -59,7 +59,7 @@ test.skipIf(!inject("testBuild"))("G1-19 The cards of the instances say how each
   // In the smallest window every control is large enough and inside.
   await page.setViewportSize({ width: 960, height: 600 });
   const layout = await page.evaluate(() => ({
-    sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    sideways: document.documentElement.scrollWidth - document.body.offsetWidth,
     small: [...document.querySelectorAll("a, button, label")]
       .map((control) => control.getBoundingClientRect())
       .filter(({ width, height, right }) => width < 44 || height < 44 || right > innerWidth).length,

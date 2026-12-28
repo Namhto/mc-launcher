@@ -8,6 +8,11 @@
   scroll-margin: var(--space-7);
 }
 
+.problem > span {
+  display: block;
+  max-width: var(--width-text);
+}
+
 .problem:empty {
   position: absolute;
   padding: 0;

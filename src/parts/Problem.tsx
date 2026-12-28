@@ -13,7 +13,7 @@ export function Problem({ children, toView = false }: { children: ReactNode; toV
   }, [toView, children]);
   return (
     <div ref={place} role="alert" className="problem">
-      {children}
+      {children && <span>{children}</span>}
     </div>
   );
 }

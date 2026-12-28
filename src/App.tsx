@@ -21,6 +21,7 @@ export function App() {
   return (
     <>
       <Screens />
+      <p className="notice">{say("app.not-official")}</p>
       <ClosingQuestion />
     </>
   );
@@ -60,11 +61,11 @@ function Screens() {
   if (open === SIGN_IN) return <SignInScreen signIn={signIn} heading={heading} />;
 
   const screen = sidebarOf(open);
-  const { name, title = name, line, drawing } = ABOUT[screen];
+  const { name, title = name, line, width, drawing } = ABOUT[screen];
   return (
     <>
       <Sidebar open={screen} signIn={signIn} current={current} onTrayGone={() => current.current?.focus()} />
-      <main aria-label={say("app.name")}>
+      <main aria-label={say("app.name")} className={open === NEW_INSTANCE ? "as-form" : open === INSTANCE ? undefined : width}>
         {open === NEW_INSTANCE ? (
           <NewInstance heading={heading} />
         ) : open === INSTANCE ? (

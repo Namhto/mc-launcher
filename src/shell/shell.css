@@ -127,7 +127,48 @@ main {
   flex-direction: column;
   gap: var(--space-10);
   min-width: 0;
-  padding: var(--space-12) var(--space-13);
+  padding: var(--space-12) var(--space-13) calc(var(--notice-height) + var(--space-8));
+}
+
+/* Every screen begins at the left edge and is as wide as its content needs. */
+main > * {
+  max-width: var(--width-list);
+}
+
+.as-form > *,
+main > .as-form {
+  max-width: var(--width-form);
+}
+
+.as-cards > *,
+main > .as-cards {
+  max-width: var(--width-cards);
+}
+
+/* The one instance of the first start is a row, as wide as a list. */
+main:has(> .instance-first) > * {
+  max-width: var(--width-list);
+}
+
+main p {
+  max-width: var(--width-text);
+}
+
+/* What everybody has to be able to read stands at the lower edge of the window on every screen. The screen
+   scrolls below it, and the task tray opens above it. */
+.notice {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: var(--sidebar-width);
+  display: flex;
+  align-items: flex-end;
+  height: var(--notice-height);
+  margin: 0;
+  padding: 0 var(--space-13) var(--space-6);
+  background: var(--window);
+  color: var(--muted);
+  font-size: var(--size-label);
 }
 
 .screen-head {
@@ -135,6 +176,11 @@ main {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-8);
+}
+
+/* The title stays where it is beside something that is higher. */
+.screen-head:has(.search) {
+  align-items: flex-start;
 }
 
 .screen-head > div {
@@ -156,9 +202,10 @@ main {
   line-height: var(--leading-title);
 }
 
-/* The path to this screen belongs to the title below it. */
+/* The path to this screen belongs to the title below it, which stands 30px lower than without it. */
 .screen-from {
-  margin: 0 0 calc(var(--space-2) - var(--space-10));
+  height: 20px;
+  margin: 0 0 calc(var(--space-5) - var(--space-10));
   overflow-wrap: anywhere;
   color: var(--muted);
   font-size: var(--size-secondary);

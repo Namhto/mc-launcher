@@ -19,7 +19,7 @@ interface Props {
 /** The settings of one instance. A story that brings another one adds it here. */
 export function InstanceSettings({ instance, tasks, change }: Props) {
   return (
-    <div className="settings-columns">
+    <div className="settings-columns as-form">
       <div>
         <InstanceMemory
           id={instance.id}

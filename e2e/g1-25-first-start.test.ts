@@ -4,7 +4,7 @@ import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
 import { files, restOfTheWay, standIn } from "./microsoft";
 import { mojang } from "./mojang";
-import { filledActions, TECHNICAL } from "./screen-rules";
+import { filledActions, frameProblems, TECHNICAL, WIDTHS, WINDOWS } from "./screen-rules";
 
 test.skipIf(!inject("testBuild"))("G1-25 After the first sign-in, Play is the only thing to press", async () => {
   const microsoft = await standIn();
@@ -40,9 +40,10 @@ test.skipIf(!inject("testBuild"))("G1-25 After the first sign-in, Play is the on
   expect(await filledActions(page)).toEqual(["Play"]);
   expect(await main.getByRole("heading", { level: 2 }).allInnerTexts()).toEqual(["Minecraft 1.1"]);
   expect(await main.innerText()).not.toMatch(TECHNICAL);
-  await page.setViewportSize({ width: 960, height: 600 });
-  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(await sideways()).toBe(0);
+  for (const window of WINDOWS.toReversed()) {
+    await page.setViewportSize(window);
+    expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
+  }
   expect(asked).toBe(0);
   expect((await files(path.join(dataFolder, "shared"))).length).toBe(0);
   const instance = path.join(dataFolder, "instances", "minecraft-1-1");

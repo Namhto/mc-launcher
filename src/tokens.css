@@ -104,4 +104,12 @@
   /* Sizes that more than one part has to know. */
   --target: 44px;
   --sidebar-width: 216px;
+  --notice-height: 36px;
+
+  /* How wide the content of a screen gets: settings and forms, lists and tables, cards and pictures, and a
+     line of text. */
+  --width-form: 720px;
+  --width-list: 1080px;
+  --width-cards: 1600px;
+  --width-text: 600px;
 }

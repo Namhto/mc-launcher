@@ -63,7 +63,7 @@ test.skipIf(!inject("testBuild"))("G1-20 The settings of one instance leave the 
   await check.click();
   await expect.poll(() => news.innerText(), { timeout: 20_000 }).toBe("Every file is as it should be");
   const layout = await page.evaluate(() => ({
-    sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    sideways: document.documentElement.scrollWidth - document.body.offsetWidth,
     small: [...document.querySelectorAll("a, button, summary, input, select")]
       .map((control) => control.getBoundingClientRect())
       .filter(({ width, height, right }) => width < 44 || height < 44 || right > innerWidth).length,

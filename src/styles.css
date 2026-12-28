@@ -6,6 +6,13 @@
   box-sizing: border-box;
 }
 
+/* The room of the scrollbar stays free, so that no control gets narrower when it comes. What the keyboard
+   reaches scrolls clear of the notice at the lower edge. */
+html {
+  scrollbar-gutter: stable;
+  scroll-padding: var(--space-4) 0 calc(var(--notice-height) + var(--space-4));
+}
+
 body {
   margin: 0;
   background: var(--window);
