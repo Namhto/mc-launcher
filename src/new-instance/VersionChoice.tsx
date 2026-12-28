@@ -56,6 +56,8 @@ export function VersionChoice({ versions, value, onChange }: Props) {
 
 type Shown = Kind | "all";
 
+const isShown = (kind: Kind, shown: Shown) => shown === "all" || kind === shown;
+
 /** Every version, by its sort and by what the player types. */
 function VersionList({ versions, value, onChange }: Omit<Props, "versions"> & { versions: GameVersion[] }) {
   const [shown, setShown] = useState<Shown>("release");
@@ -63,7 +65,17 @@ function VersionList({ versions, value, onChange }: Omit<Props, "versions"> & { 
   const search = useRef<HTMLInputElement>(null);
 
   const found = useMemo(() => versions.filter(({ id }) => fits(id, typed)), [versions, typed]);
-  const list = shown === "all" ? found : found.filter(({ kind }) => kind === shown);
+  const list = found.filter(({ kind }) => isShown(kind, shown));
+
+  /** The only version that a search finds is the one the player means. */
+  const look = (nowTyped: string, nowShown: Shown) => {
+    setTyped(nowTyped);
+    setShown(nowShown);
+    if (nowTyped.trim() === "") return;
+    const [only, ...others] = versions.filter(({ id, kind }) => fits(id, nowTyped) && isShown(kind, nowShown));
+    if (only && others.length === 0) onChange(only.id);
+  };
+  const isOnlyOneChosen = typed.trim() !== "" && list.length === 1 && list[0]!.id === value;
 
   return (
     <>
@@ -76,7 +88,7 @@ function VersionList({ versions, value, onChange }: Omit<Props, "versions"> & { 
             value={typed}
             spellCheck={false}
             autoComplete="off"
-            onChange={(event) => setTyped(event.target.value)}
+            onChange={(event) => look(event.target.value, shown)}
           />
         </label>
         <Choice<Shown>
@@ -88,15 +100,15 @@ function VersionList({ versions, value, onChange }: Omit<Props, "versions"> & { 
             all: say("versions.show.all"),
           }}
           value={shown}
-          onChange={setShown}
+          onChange={(choice) => look(typed, choice)}
         />
       </div>
       <div className="versions-found">
-        <p role="status">{say("versions.found", { count: list.length })}</p>
+        <p role="status">{isOnlyOneChosen ? say("versions.found-chosen") : say("versions.found", { count: list.length })}</p>
         {list.length === 0 && found.length > 0 && (
           <Button
             onClick={() => {
-              setShown("all");
+              look(typed, "all");
               // The button goes away.
               search.current?.focus();
             }}
