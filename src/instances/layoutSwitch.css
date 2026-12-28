@@ -58,3 +58,14 @@
 .layout-switch > [aria-pressed="true"] svg {
   fill: currentColor;
 }
+
+/* A high contrast mode takes the ground away, and would put a dark one behind each word. */
+@media (forced-colors: active) {
+  .layout-switch > button[aria-pressed="true"] {
+    forced-color-adjust: none;
+    border-color: SelectedItem;
+    outline-color: CanvasText;
+    background: SelectedItem;
+    color: SelectedItemText;
+  }
+}

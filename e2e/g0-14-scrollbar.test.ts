@@ -34,7 +34,8 @@ const inside = (page: Page, part: string) =>
     return {
       bar: [Math.round(right - parseFloat(borderRightWidth)), Math.round(top) + 9] as const,
       goesOn: part.scrollHeight > part.clientHeight,
-      room: (part as HTMLElement).offsetWidth - part.clientWidth - parseFloat(borderLeftWidth) - parseFloat(borderRightWidth),
+      // Where the display has another scale, the page says widths in whole pixels and borders in parts of one.
+      room: Math.round((part as HTMLElement).offsetWidth - part.clientWidth - parseFloat(borderLeftWidth) - parseFloat(borderRightWidth)),
       edges: [first.left, first.right],
     };
   });

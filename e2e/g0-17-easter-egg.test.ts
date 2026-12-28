@@ -25,6 +25,8 @@ test("G0-17 A surprise in the empty part of Settings, in a wide window only", as
   ] as const) {
     await page.setViewportSize({ width, height: 900 });
     expect(await egg.isVisible()).toBe(true);
+    // Day and night are not drawn on top of each other.
+    expect(await egg.locator("g").evaluateAll((all) => all.filter((layer) => getComputedStyle(layer).display !== "none").map((layer) => layer.getAttribute("class")))).toEqual(["egg-always", "egg-dark"]);
     await egg.getByText("You don't need all this space").waitFor();
     const { free, ...place } = await page.evaluate((column) => {
       const box = document.querySelector(".egg svg")!.getBoundingClientRect();

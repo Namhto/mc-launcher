@@ -210,3 +210,21 @@
   gap: var(--space-6);
   padding-top: var(--space-5);
 }
+
+@media (forced-colors: active) {
+  .task-bar {
+    border: 1px solid CanvasText;
+  }
+
+  .task-bar > span {
+    background: SelectedItem;
+  }
+}
+
+/* The stripes are a picture, which such a mode takes away. Without them the bar reads as done. */
+@media (forced-colors: active) and (prefers-reduced-motion: reduce) {
+  .task-bar-unknown > span {
+    forced-color-adjust: none;
+    background: repeating-linear-gradient(90deg, SelectedItem 0 8px, transparent 8px 16px);
+  }
+}

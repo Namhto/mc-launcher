@@ -6,22 +6,6 @@
   gap: var(--space-4) var(--space-10);
 }
 
-.sign-in-link {
-  min-height: var(--target);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--accent);
-  font: inherit;
-  font-weight: var(--weight-medium);
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.sign-in-link:hover {
-  color: var(--accent-hover);
-}
-
 .sign-in-card {
   display: flex;
   flex-direction: column;

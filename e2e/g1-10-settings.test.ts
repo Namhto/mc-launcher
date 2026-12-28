@@ -48,6 +48,26 @@ test("G1-10 A setting is there after a restart, and the data folder is one step 
   }
   expect(await again.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth)).toBe(0);
 
+  // In a high contrast mode the switch has a knob on a ground of another colour in both its states, and
+  // the screen that is open stands out in the sidebar.
+  await again.emulateMedia({ forcedColors: "active" });
+  const ground = (selector: string) => again.locator(selector).evaluate((element) => getComputedStyle(element).backgroundColor);
+  const grounds = [];
+  for (const isOn of [true, false]) {
+    expect(await again.getByRole("switch").getAttribute("aria-checked")).toBe(String(isOn));
+    const [track, knob] = [await ground(".switch > span"), await ground(".switch > span > span")];
+    expect(knob).not.toBe(track);
+    grounds.push(track);
+    await again.getByRole("switch").click();
+  }
+  expect(grounds[0]).not.toBe(grounds[1]);
+  expect(await again.locator(".switch > span").evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("solid");
+  // Settings is open, and stands out from the ground that it is on.
+  const open = again.locator(".sidebar-screen[aria-current=page]");
+  expect(await open.innerText()).toBe("Settings");
+  expect(await open.evaluate((item) => getComputedStyle(item).backgroundColor)).not.toBe(await ground("body"));
+  await again.emulateMedia({ forcedColors: "none" });
+
   // A damaged file is said, and is put aside when a setting is changed.
   await writeFile(file, "{");
   await again.getByRole("link", { name: "Servers" }).click();

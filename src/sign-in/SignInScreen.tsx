@@ -3,7 +3,7 @@ import { commands, type SignIn } from "../core/bindings";
 import { Button } from "../parts/Button";
 import { Icon } from "../parts/Icon";
 import { Problem } from "../parts/Problem";
-import { addressOf } from "../shell/route";
+import { goTo } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { say } from "../text/say";
 import { CopyCode } from "./CopyCode";
@@ -143,7 +143,7 @@ export function SignInScreen({ signIn, heading }: Props) {
           <Button
             primary
             onClick={() => {
-              if (signedIn) window.location.hash = addressOf("instances");
+              if (signedIn) goTo("instances");
               else void press(commands.startSignIn);
             }}
           >
@@ -153,9 +153,9 @@ export function SignInScreen({ signIn, heading }: Props) {
             </Icon>
           </Button>
           {type === "signedOut" && (
-            <button type="button" className="sign-in-link" onClick={() => void press(commands.startSignInWithCode)}>
+            <Button link onClick={() => void press(commands.startSignInWithCode)}>
               {say("sign-in.use-code")}
-            </button>
+            </Button>
           )}
         </div>
       )}

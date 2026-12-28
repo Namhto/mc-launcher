@@ -92,6 +92,15 @@ mod tests {
     }
 
     #[test]
+    fn the_player_reads_the_address_that_opens() {
+        let texts = include_str!("../../../text/en/ui.json");
+        let address = Page::Website.address().strip_prefix("https://").unwrap();
+
+        let shown = format!("\"about.website.address\": \"{address}\"");
+        assert!(texts.contains(&shown), "{shown}");
+    }
+
+    #[test]
     fn a_day_of_a_release_is_written_as_one() {
         assert!(is_a_day("2026-12-20"));
         for other in [

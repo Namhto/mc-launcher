@@ -29,14 +29,32 @@ test.skipIf(!inject("testBuild"))("G1-12 The sign-in goes on with a code on anot
   await page.setViewportSize({ width: 960, height: 600 });
   await page.getByRole("button", { name: "Sign in with Microsoft" }).click();
   await page.getByText("Waiting for your browser").waitFor();
-  await expect.poll(() => readFile(app.browserFile, "utf8").catch(() => "")).toContain("/authorize");
+  const pages = async () => (await readFile(app.browserFile, "utf8").catch(() => "")).trim().split("\n");
+  await expect.poll(async () => (await pages())[0]).toContain("/authorize");
+  // A double click on Cancel does not press what comes in its place: the link to the code, below its left edge.
+  const cancel = (await page.getByRole("button", { name: "Cancel" }).boundingBox())!;
+  await page.mouse.click(cancel.x + 5, cancel.y + 12);
+  await page.getByText("The sign-in was cancelled.").waitFor();
+  const link = (await useCode.boundingBox())!;
+  expect(link.x).toBeLessThan(cancel.x + 5);
+  expect(link.x + link.width).toBeGreaterThan(cancel.x + 5);
+  expect(link.y).toBeLessThan(cancel.y + 12);
+  expect(link.y + link.height).toBeGreaterThan(cancel.y + 12);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  await new Promise((done) => setTimeout(done, 300));
+  expect(await page.getByText("The sign-in was cancelled.").isVisible()).toBe(true);
+
+  await page.getByRole("button", { name: "Sign in with Microsoft" }).click();
+  await page.getByText("Waiting for your browser").waitFor();
+  await expect.poll(async () => (await pages()).length).toBe(2);
   const opened = await readFile(app.browserFile, "utf8");
   microsoft.answers.push(givesCode("FIRST234"), says("authorization_pending"), says("authorization_declined"));
   await useCode.press("Enter");
   await page.getByText("FIRST234").waitFor();
   await page.getByText("www.microsoft.com/link", { exact: true }).waitFor();
   // Nobody waits for the browser any more, and a sign-in is under way already.
-  await expect(fetch(new URL(opened.trim()).searchParams.get("redirect_uri")!)).rejects.toThrow();
+  await expect(fetch(new URL((await pages())[1]!).searchParams.get("redirect_uri")!)).rejects.toThrow();
   expect(await filledActions(page)).toEqual([]);
   expect(await page.locator("body").innerText()).not.toMatch(TECHNICAL);
   expect(await frameProblems(page, { width: WIDTHS.form })).toEqual([]);

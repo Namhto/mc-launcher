@@ -178,6 +178,7 @@
   "memory.preset": "From the preset",
   "memory.usual": "As usual",
   "memory.back": "Back to the usual {size}",
+  "memory.computer": "This computer has {total}.",
   "memory.left": "This computer has {total}, so {left} are left for Windows and other programs.",
   "memory.much": "This leaves little for Windows and other programs. The computer can become slow while you play.",
   "memory.little": "The game needs about {size}. With less it may not start, or it may stop in a world.",
