@@ -318,6 +318,10 @@ async fn what_is_not_safe_or_makes_no_sense_is_left_out_and_the_rest_stays() {
         build_with("/files/0/filename", json!("../../evil.jar")),
         build_with("/files/0/filename", json!("evil.jar:stream")),
         build_with("/files/0/url", json!("https://example.org/sodium.jar")),
+        build_with(
+            "/files/0/url",
+            json!("https://name\u{40}127.0.0.1/sodium.jar"),
+        ),
         build_with("/files/0/hashes/sha512", json!("e4")),
         build_with("/files/0/hashes/sha1", json!("not a hash")),
         build_with("/files", json!([])),
@@ -455,8 +459,11 @@ async fn a_project_that_makes_no_sense_is_not_kept_and_a_question_about_files_ne
     }
     assert_eq!(trial.asked().len(), 2);
     // With a 404 nobody knows whether Modrinth has them.
-    let error = trial.modrinth.builds_of(&["00".repeat(64)]).await;
-    assert_eq!(error.unwrap_err().code, ErrorCode::WrongContent);
+    for _ in 0..2 {
+        let error = trial.modrinth.builds_of(&["00".repeat(64)]).await;
+        assert_eq!(error.unwrap_err().code, ErrorCode::WrongContent);
+    }
+    assert_eq!(trial.asked().len(), 4);
 }
 
 #[tokio::test]

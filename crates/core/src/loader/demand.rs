@@ -12,7 +12,7 @@ use serde_json::{Map, Value};
 use specta::Type;
 use zip::ZipArchive;
 
-use crate::instance::is_invisible;
+use crate::signs::is_unseen;
 
 /// The file in the archive of a mod that describes it.
 const ABOUT: &str = "fabric.mod.json";
@@ -92,7 +92,7 @@ fn name_of(about: &About, file: &Path) -> String {
     let names = [about.name.as_deref().unwrap_or_default(), &about.id, &file];
     let clean = |name: &str| -> String {
         let shown = name.chars();
-        let shown = shown.filter(|sign| !sign.is_control() && !is_invisible(*sign));
+        let shown = shown.filter(|sign| !is_unseen(*sign));
         let shown: String = shown.collect();
         shown.trim().chars().take(LONGEST_NAME).collect()
     };

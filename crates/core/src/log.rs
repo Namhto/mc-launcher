@@ -12,6 +12,7 @@ use std::sync::{Mutex, PoisonError};
 use time::OffsetDateTime;
 
 use crate::event::{LogLevel, LogLine};
+use crate::signs::is_unseen;
 
 /// The folder of the log inside the data folder.
 pub(crate) const FOLDER: &str = "logs";
@@ -165,12 +166,6 @@ fn on_one_line(text: &str) -> String {
         shown.push_str("...");
     }
     shown
-}
-
-pub(crate) fn is_unseen(sign: char) -> bool {
-    sign.is_control()
-        || matches!(sign, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
-            | '\u{2060}'..='\u{2069}' | '\u{feff}')
 }
 
 #[cfg(test)]

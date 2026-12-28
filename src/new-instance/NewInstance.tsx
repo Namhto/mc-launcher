@@ -9,7 +9,7 @@ import { Problem } from "../parts/Problem";
 import { Tile, Tiles } from "../parts/Tile";
 import { Row } from "../parts/Rows";
 import { openHere } from "../shell/openHere";
-import { addressOf, goTo, MODDED } from "../shell/route";
+import { addressOf, asksForMods, goTo } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { day } from "../text/day";
@@ -84,7 +84,7 @@ function Choices({ versions }: { versions: GameVersions }) {
   const chosen = versions.versions.find(({ id }) => id === wanted);
   const version = chosen ?? versions.versions.find(({ id }) => id === versions.latest);
 
-  const [wantsMods, setWantsMods] = useState(() => window.location.hash === MODDED);
+  const [wantsMods, setWantsMods] = useState(asksForMods);
   const fabric = useFabric(version?.id, versions);
   // It can be chosen while nobody knows yet, but not after a question that got no answer.
   const canBeModded = fabric.versions !== undefined || (fabric.asking && !fabric.isAgain);
