@@ -6,6 +6,7 @@
 //!   line.
 //! - `keep <file>` writes the command line into a file, where a test sees the token that everything else hides.
 //! - `log <level> <text>` writes an entry of a log, as the game does, and `many <count>` that many of them.
+//! - `write <file> <text>` writes a file, as the game does with its options and worlds.
 //! - `child` starts another process that waits, and writes its number into `child.txt`.
 //! - `wait` waits until there is a file `go-on.txt`, two minutes at most.
 //! - `crash` ends it as a crash of Java itself does, with the command line in the file of `-XX:ErrorFile`.
@@ -54,6 +55,13 @@ fn play() {
                 for number in 1..=count.parse().expect("it is a number") {
                     log("INFO", &format!("Line {number} of many"));
                 }
+            }
+            ("write", file) => {
+                let (file, text) = file.split_once(' ').expect("a file and a text");
+                if let Some(folder) = Path::new(file).parent() {
+                    fs::create_dir_all(folder).expect("the folder can be made");
+                }
+                fs::write(file, text).expect("the folder can be written to");
             }
             ("child", _) => {
                 let this = env::current_exe().expect("it knows its program");

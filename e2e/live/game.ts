@@ -18,7 +18,7 @@ const SILENCE = "soundCategory_master:0.0\nsoundCategory_music:0.0\nsound:0.0\nm
  * instances are gone each time. It has a space and an accent in its path, as the folder of a user can have. It
  * starts the demo of the game, which needs no account.
  */
-export async function startDemo(instances: Record<string, string>): Promise<App> {
+export async function startDemo(instances: Record<string, string>, more: Record<string, string> = {}): Promise<App> {
   const dataFolder = path.resolve(import.meta.dirname, "../../target/live/mc-launcher-e2e-live/données du jeu");
   await rm(path.join(dataFolder, "instances"), { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   for (const [name, version] of Object.entries(instances)) {
@@ -28,11 +28,11 @@ export async function startDemo(instances: Record<string, string>): Promise<App>
     const content = { schema: 1, name, game: { version, type: "release" } };
     await writeFile(path.join(game, "..", "instance.json"), JSON.stringify(content));
   }
-  return startAgain(dataFolder);
+  return startAgain(dataFolder, more);
 }
 
-export const startAgain = (dataFolder: string) =>
-  startApp(inject("executable"), dataFolder, { MC_LAUNCHER_TEST_DEMO: "1" });
+export const startAgain = (dataFolder: string, more: Record<string, string> = {}) =>
+  startApp(inject("executable"), dataFolder, { MC_LAUNCHER_TEST_DEMO: "1", ...more });
 
 /** The release that Mojang names as the latest. */
 export async function latestRelease(): Promise<string> {

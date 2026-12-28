@@ -1,3 +1,4 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 use std::process::id;
@@ -14,7 +15,9 @@ use super::*;
 use crate::busy::{Begun, Busy, InstanceWork};
 use crate::error::ErrorCode;
 use crate::event::LogLevel;
-use crate::install::tests::{BROKEN_BUILD, Bench, CLIENT, LOST_BUILD, OLD_JAVA, failure};
+use crate::install::tests::{
+    BROKEN_BUILD, Bench, CLIENT, LOST_BUILD, OLD_JAVA, failure, files_below,
+};
 use crate::instance::{InstanceChange, InstanceCopy};
 use crate::java::MemoryOf;
 use crate::task::{Task, TaskState};
@@ -348,6 +351,105 @@ fn a_game_that_cannot_be_got_ready_is_a_failed_step_with_its_reason() {
     fs::remove_file(in_the_way).unwrap();
     bench.play();
     assert_eq!(seen(&bench.until_the_game_has_ended())[4].1, "done");
+}
+
+/// The files that are new, gone or changed.
+fn changed(before: &BTreeMap<String, Vec<u8>>, after: &BTreeMap<String, Vec<u8>>) -> Vec<String> {
+    let names: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
+    let is_changed = |name: &&&String| before.get(**name) != after.get(**name);
+    names
+        .iter()
+        .filter(is_changed)
+        .map(|name| (*name).clone())
+        .collect()
+}
+
+/// G1-4: the games of two instances run at the same time, on two versions.
+#[test]
+fn g1_4_two_instances_share_nothing_a_player_can_change() {
+    let bench = Bench::with_an_instance().signed_in();
+    let second = bench.first().with_file_name("second");
+    fs::create_dir_all(second.join(".minecraft")).unwrap();
+    let content =
+        r#"{ "schema": 1, "name": "Second", "game": { "version": "1.5.1", "type": "release" } }"#;
+    fs::write(second.join("instance.json"), content).unwrap();
+    let play = |id: &str| {
+        bench.core.play(id).unwrap();
+        let task = bench.core.tasks().list().pop().unwrap().id;
+        assert_eq!(bench.ended(task).state, TaskState::Finished);
+    };
+    let until = |what: &str, is_so: &dyn Fn() -> bool| {
+        let began = Instant::now();
+        while !is_so() {
+            assert!(began.elapsed() < Duration::from_secs(20), "{what}");
+            sleep(Duration::from_millis(5));
+        }
+    };
+    let nothing_runs = || bench.core.running_games().is_empty();
+    // Whatever is fetched for the two is there, and each has run once.
+    play("first");
+    play("second");
+    until("both have ended", &nothing_runs);
+    let everything = bench.folder.path();
+    let before = files_below(everything);
+    assert!(
+        before
+            .keys()
+            .any(|name| name.starts_with("data/shared/versions/1.5.1/"))
+    );
+
+    let does = |world: &str| {
+        format!("write options.txt lang:{world}\nwrite saves/{world}/level.dat {world}\nwait\n")
+    };
+    bench.game_does(&does("one"));
+    fs::write(second.join(SCRIPT), does("two")).unwrap();
+    play("first");
+    play("second");
+    let worlds = [
+        bench.first().join(".minecraft/saves/one/level.dat"),
+        second.join(".minecraft/saves/two/level.dat"),
+    ];
+    until("both have written", &|| {
+        worlds.iter().all(|world| world.is_file())
+    });
+    assert_eq!(bench.core.running_games().len(), 2);
+    for folder in [&bench.first(), &second] {
+        fs::write(folder.join(".minecraft/go-on.txt"), "").unwrap();
+    }
+    until("both have ended", &nothing_runs);
+
+    let after = files_below(everything);
+    let of = |id: &str, file: &str| format!("data/instances/{id}/{file}");
+    let mut expected = Vec::new();
+    for (id, world) in [("first", "one"), ("second", "two")] {
+        for file in ["go-on.txt", "options.txt", "stand-in-java.txt"] {
+            expected.push(of(id, &format!(".minecraft/{file}")));
+        }
+        expected.push(of(id, &format!(".minecraft/saves/{world}/level.dat")));
+    }
+    let mut changes = changed(&before, &after);
+    // What the launcher itself writes: when each was played last, and its log.
+    let of_the_launcher = [
+        "data/logs/launcher.log".to_owned(),
+        of("first", "instance.json"),
+        of("second", "instance.json"),
+    ];
+    changes.retain(|name| !of_the_launcher.contains(name));
+    expected.sort();
+    assert_eq!(changes, expected);
+
+    // While one is played, the other stays byte for byte as it is.
+    bench.game_does("write options.txt lang:three\nwrite saves/three/level.dat three\n");
+    let rest = files_below(&second);
+    play("first");
+    until("it has ended", &nothing_runs);
+    assert!(
+        bench
+            .first()
+            .join(".minecraft/saves/three/level.dat")
+            .is_file()
+    );
+    assert!(files_below(&second) == rest);
 }
 
 #[test]
