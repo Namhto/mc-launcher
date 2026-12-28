@@ -429,7 +429,7 @@ fn g2_7_fabric_says_what_it_supports() {
     };
     let of_the_game: Value = serde_json::from_slice(&body).expect("it is JSON");
     let of_the_game = of_the_game.as_array().expect("it is a list").iter();
-    let of_the_game: Vec<_> = of_the_game
+    let mut of_the_game: Vec<_> = of_the_game
         .map(|one| {
             (
                 one["loader"]["version"].as_str(),
@@ -441,7 +441,17 @@ fn g2_7_fabric_says_what_it_supports() {
     let listed: Vec<_> = listed
         .map(|one| (Some(&*one.version), Some(one.stable)))
         .collect();
+    // The first loaders of all come last and are left out.
+    let left_out = of_the_game.split_off(listed.len());
     assert_eq!(listed, of_the_game);
+    let of_0_3_or_before =
+        |version: &str| (0..4).any(|minor| version.starts_with(&format!("0.{minor}.")));
+    assert!(
+        left_out
+            .iter()
+            .all(|(version, _)| version.is_some_and(of_0_3_or_before)),
+        "{left_out:?}"
+    );
 
     // Fabric begins with 1.14.
     let old = answer!(core.fabric_versions("1.8.9"));
@@ -451,6 +461,10 @@ fn g2_7_fabric_says_what_it_supports() {
     assert_eq!(profile.inherits_from(), Some(GAME));
     let kept = format!("cache/fabric/{}.json", profile.id());
     assert!(core.data().root().join(kept).is_file());
+    // A name with spaces, which is in the name of a library as well.
+    let spaces = "1.14 Pre-Release 5";
+    let profile = answer!(core.fabric_profile(spaces, stable));
+    assert_eq!(profile.inherits_from(), Some(spaces));
     println!(
         "G2-7: Fabric Loader {stable} is the stable one of {}",
         loaders.len()

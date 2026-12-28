@@ -2,9 +2,10 @@
 //! One per era of the format; the parser of story E4-2 is tested on them. Each came from
 //! `https://piston-meta.mojang.com/v1/packages/<sha1>/<id>.json` on 24 Dec 2026.
 //!
-//! The profiles in `fixtures/fabric/profiles` are what Fabric Meta answered on 26 Dec 2026 at
+//! The profiles in `fixtures/fabric/profiles` are what Fabric Meta answered on 26 and 28 Dec 2026 at
 //! `https://meta.fabricmc.net/v2/versions/loader/<game>/0.20.1/profile/json`: one for a version of the
-//! game whose classes Fabric has to map, and one for a version from 26.1 on, where it does not.
+//! game whose classes Fabric has to map, one for a version from 26.1 on, where it does not, and one for a
+//! version with a space in its name.
 
 use std::fs;
 use std::path::PathBuf;
@@ -21,7 +22,11 @@ const VERSIONS: [(&str, &str); 5] = [
 ];
 
 /// Fabric publishes no hash of a profile, so these are the hashes of the files as they were recorded.
-const PROFILES: [(&str, &str); 2] = [
+const PROFILES: [(&str, &str); 3] = [
+    (
+        "fabric-loader-0.20.1-1.14 Pre-Release 5",
+        "2399899edf190c14ce6109f2b06fd73a82d9cd4f",
+    ),
     (
         "fabric-loader-0.20.1-1.20.1",
         "4020fd5ecd1909569bd2e7dcce3ef16994f77c45",

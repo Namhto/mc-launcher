@@ -128,8 +128,12 @@ impl Trial {
 }
 
 fn recorded() -> Vec<u8> {
+    recorded_as(ID)
+}
+
+fn recorded_as(id: &str) -> Vec<u8> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fabric/profiles");
-    fs::read(folder.join(format!("{ID}.json"))).unwrap()
+    fs::read(folder.join(format!("{id}.json"))).unwrap()
 }
 
 fn loader(version: &str, stable: bool) -> LoaderVersion {
@@ -161,15 +165,14 @@ async fn a_supported_version_has_the_loaders_in_fabrics_order_and_which_is_stabl
 #[tokio::test]
 async fn a_version_that_fabric_does_not_support_is_an_answer_and_no_error() {
     let trial = Trial::new();
-    // Not even the lack of the other list matters then.
-    let away = Answer::status(404);
-    trial.server.serve("/fabric/loader", [away]);
 
     let found = trial.versions("1.8.9").await.unwrap();
 
     assert_eq!(found.support, Support::NotSupported);
     assert_eq!(found.problem, None);
     assert_eq!(trial.log(), [""; 0]);
+    // Nobody waits for the loaders then.
+    assert_eq!(trial.asked(), 1);
 }
 
 #[tokio::test]
@@ -345,6 +348,7 @@ async fn a_name_that_could_leave_the_folder_is_not_asked_for() {
     let long = "1".repeat(90);
     for (game, loader) in [
         ("../26.4.1", "0.20.1"),
+        (" 26.4.1", "0.20.1"),
         ("26.4.1", "0.20.1/.."),
         ("26.4.1", "0.20 1"),
         ("26.4.1", ""),
@@ -360,15 +364,33 @@ async fn a_name_that_could_leave_the_folder_is_not_asked_for() {
 #[tokio::test]
 async fn a_version_with_a_space_in_its_name_has_a_profile_too() {
     let trial = Trial::new();
-    let game = "1.14 Pre-Release 5";
-    let id = format!("fabric-loader-0.4.8+build.155-{game}");
-    let path = "/fabric/loader/1.14%20Pre-Release%205/0.4.8+build.155/profile/json";
-    let mut file: Value = serde_json::from_slice(&recorded()).unwrap();
-    file["id"] = json!(id);
-    file["inheritsFrom"] = json!(game);
-    trial.fabric_says(path, &file);
+    let id = "fabric-loader-0.20.1-1.14 Pre-Release 5";
+    let path = "/fabric/loader/1.14%20Pre-Release%205/0.20.1/profile/json";
+    let file = Answer::status(200).body(recorded_as(id));
+    trial.server.serve(path, [file]);
 
-    let profile = profile(game, "0.4.8+build.155", &trial.from()).await;
+    let profile = profile("1.14 Pre-Release 5", "0.20.1", &trial.from()).await;
 
     assert_eq!(profile.unwrap().id(), id);
+}
+
+#[tokio::test]
+async fn the_first_loaders_of_all_are_not_offered() {
+    let trial = Trial::new();
+    let loaders = [
+        "1.0.0",
+        "0.20.1",
+        "0.4.0+build.112",
+        "0.3.7.111",
+        "0.1.0.48",
+    ];
+    let loaders = loaders.map(|loader| json!({ "version": loader, "stable": false }));
+    trial.fabric_says("/fabric/loader", &json!(loaders));
+
+    let found = trial.versions("26.4.1").await.unwrap();
+
+    let offered = ["1.0.0", "0.20.1", "0.4.0+build.112"].map(|version| loader(version, false));
+    assert_eq!(found.support, Support::Supported(offered.into()));
+    // That is as it should be, and nothing for the log.
+    assert_eq!(trial.log(), [""; 0]);
 }

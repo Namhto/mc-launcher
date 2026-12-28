@@ -42,7 +42,8 @@ pub struct FabricVersions {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Support {
-    /// With the versions of the loader, the newest first.
+    /// With the versions of the loader, the newest first. The first ones of all, before 0.4, are left
+    /// out: their files are on servers that the launcher does not fetch from.
     Supported(Vec<LoaderVersion>),
     /// Fabric does not run with this version of the game, as with every one before 1.14.
     NotSupported,
@@ -124,9 +125,11 @@ impl Listing for Loaders {
 
     fn read(body: &[u8], _: Option<String>, _: &Services, out: &Outlet) -> Result<Self> {
         let safe = |loader: &LoaderVersion| is_part(&loader.version);
+        let mut loaders = entries::<Self, _>(body, safe, out)?;
+        loaders.retain(|loader| !is_from_the_beginnings(&loader.version));
         Ok(Self {
             updated: now(),
-            loaders: entries::<Self, _>(body, safe, out)?,
+            loaders,
         })
     }
 
@@ -144,6 +147,16 @@ impl Listing for Loaders {
             ..self
         }
     }
+}
+
+/// Whether a loader is older than 0.4. The profiles of the oldest name files on other servers than
+/// Fabric's, some of them over plain http.
+fn is_from_the_beginnings(loader: &str) -> bool {
+    let mut numbers = loader.split('.').map(str::parse::<u32>);
+    matches!(
+        (numbers.next(), numbers.next()),
+        (Some(Ok(0)), Some(Ok(0..4)))
+    )
 }
 
 /// The entries of an answer. One that cannot be used is left out, so that the player still has the
@@ -171,18 +184,15 @@ fn entries<L: Listing, T: DeserializeOwned>(
 
 /// The versions of the loader for a version of the game, or that there are none.
 pub(crate) async fn versions(game: &str, from: &Sources<'_>) -> Result<FabricVersions> {
-    let (games, loaders) = tokio::join!(
-        lately::<Games>(GAMES, |games| games.updated, from),
-        lately::<Loaders>(LOADERS, |loaders| loaders.updated, from),
-    );
-    let (games, problem) = games?;
+    let (games, problem) = lately::<Games>(GAMES, |games| games.updated, from).await?;
     if !games.games.iter().any(|supported| supported == game) {
         return Ok(FabricVersions {
             support: Support::NotSupported,
             problem,
         });
     }
-    let (loaders, no_loaders) = loaders?;
+    let loaders = lately::<Loaders>(LOADERS, |loaders| loaders.updated, from);
+    let (loaders, no_loaders) = loaders.await?;
     Ok(FabricVersions {
         support: Support::Supported(loaders.loaders),
         problem: problem.or(no_loaders),
@@ -204,8 +214,9 @@ async fn lately<L: Listing>(
     }
 }
 
-/// The launch profile for a version of the game and one of the loader. A profile does not change once it
-/// is published, so Fabric is asked only when the cache has none that can be read.
+/// The launch profile for a version of the game and one of the loader. What it says does not change once
+/// it is published, so Fabric is asked only when the cache has none that can be read. The file is not the
+/// same each time: Fabric writes the moment of the answer into it.
 pub(crate) async fn profile(game: &str, loader: &str, from: &Sources<'_>) -> Result<Description> {
     let id = format!("fabric-loader-{loader}-{game}");
     if !is_name(game) || !is_part(loader) || !is_name(&id) {

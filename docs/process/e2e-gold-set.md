@@ -113,7 +113,7 @@ State of a scenario: **planned** (written here, not automated), **in part** (aut
 | G2-4 | Preset settings and instance overrides | A preset's memory and Java options reach the launch of an instance, and a value set on the instance wins over the preset's. | Core | planned |
 | G2-5 | A mod that is too old | A mod with no build for the instance's game version is reported as "Too old" and can still be switched on and off. | App | planned |
 | G2-6 | A mod is switched off and on | A mod switched off is not loaded by the game, and comes back when switched on. | Live | planned |
-| G2-7 | Fabric says what it supports | Fabric Meta names the loaders for a supported version of the game with the stable one among them, the same ones as when it is asked for that version alone. 1.8.9 is not supported, which is no error. The launch profile of the stable loader builds on the version and is in the cache. | Live | automated |
+| G2-7 | Fabric says what it supports | Fabric Meta names the loaders for a supported version of the game with the stable one among them, the same ones as when it is asked for that version alone, without those before 0.4. 1.8.9 is not supported, which is no error. The launch profile of the stable loader builds on the version and is in the cache. The one for 1.14 Pre-Release 5, a name with spaces, can be read too. | Live | automated |
 
 ## M3 Packs, modpacks and worlds
 
