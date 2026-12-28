@@ -166,3 +166,4 @@ One line per run of the whole set at a milestone.
 | Date | Milestone | Commit | Passed | Failed | Not run | Notes |
 |---|---|---|---|---|---|---|
 | 25 Dec 2026 | M0 | `07863c2` | 11 | 0 | 0 | 10 automated. The user tried the build on the same day: G0-9, a real copy of the diagnostics, the second start, the keys, the title bar and a small screen are all right. |
+| 28 Dec 2026 | M1 | `8a51dd1` | 40 | 0 | 4 | All automated ones, on a test build and, as far as they need no switches for tests, on the executable of the milestone. Not run are those of the user: G0-9, G1-1, G1-7 and G1-26. |
