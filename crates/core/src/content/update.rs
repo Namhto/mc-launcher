@@ -114,11 +114,16 @@ impl Adder {
     /// Which mods have a newer build for the instance.
     pub async fn updates(&self, id: &str) -> Result<ModUpdates> {
         let newer = self.newer(id).await?;
-        let files = newer.files.iter();
-        let nobodys = files.filter(|file| !newer.known.contains_key(&file.sha512));
-        let unknown = nobodys.filter_map(|file| Some(newer.lock.mod_of(file)?.project.clone()));
+        let mut unknown = Vec::new();
+        for file in &newer.files {
+            let build = newer.known.get(&file.sha512);
+            // The file of another project is not what the lockfile says either.
+            let entry = newer.lock.mod_of(file);
+            let entry = entry.filter(|one| build.is_none_or(|build| build.project != one.project));
+            unknown.extend(entry.map(|entry| entry.project.clone()));
+        }
         Ok(ModUpdates {
-            unknown: unknown.collect(),
+            unknown,
             newer: newer.builds.into_keys().collect(),
         })
     }

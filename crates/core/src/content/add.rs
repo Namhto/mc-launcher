@@ -80,7 +80,8 @@ impl Adder {
         let mut look = step.unless_stopped(self.look(id, project)).await?;
         let plan = &look.plan;
         if plan.is_nothing() {
-            if is_wanted(&plan.wanted, &mut look.lock) {
+            let is_new = is_wanted(&plan.wanted, &mut look.lock);
+            if stays_on(&plan.wanted, &mut look.lock) || is_new {
                 let lock = look.lock;
                 on_the_disk(&look.places.instance, move |instance| lock.write(instance)).await?;
             }
@@ -341,6 +342,19 @@ pub(super) fn record(steps: Vec<plan::Step>, lock: &mut Lock) {
             }
         }
     }
+}
+
+/// Going back from the last update does not turn this mod off any more, because the player has asked for it. It
+/// says whether that is new.
+fn stays_on(wanted: &str, lock: &mut Lock) -> bool {
+    let mods = lock.mods().filter(|one| one.project == wanted);
+    let hashes: Vec<String> = mods.map(|one| one.sha512.clone()).collect();
+    let Some(last) = &mut lock.last_update else {
+        return false;
+    };
+    let before = last.turned_on.len();
+    last.turned_on.retain(|one| !hashes.contains(one));
+    last.turned_on.len() < before
 }
 
 /// The files of a plan, for the log.

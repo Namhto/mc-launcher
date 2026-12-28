@@ -444,18 +444,49 @@ async fn an_updated_library_that_the_player_wants_now_stays_theirs() {
     );
 }
 
-#[tokio::test]
-async fn what_an_update_has_turned_on_goes_off_again() {
+/// The base was off, and an update of Sodium has turned it on.
+async fn with_a_base_turned_on() -> Trial {
     let base: Mod = ("base", "a base", json!([]));
-    let trial = Trial::new(&[sodium(), base.clone()], &[]);
+    let more: Mod = ("more", "one more", needs("base"));
+    let trial = Trial::new(&[sodium(), base.clone(), more], &[]);
     trial.add("sodium").await;
     trial.add("base").await;
     renamed(&trial, "base.jar", "base.jar.disabled");
     let next = ("sodium", "a new mod", needs("base"));
     has_newer(&trial, &[sodium(), base], &[next]);
-
     update(&trial, None).await;
     assert_eq!(trial.names(), ["base.jar", "sodium2.jar"]);
+    trial
+}
+
+#[tokio::test]
+async fn what_an_update_has_turned_on_stays_on_for_a_mod_that_came_since() {
+    let trial = with_a_base_turned_on().await;
+    trial.add("more").await;
+    go_back(&trial).await;
+    assert_eq!(trial.names(), ["base.jar", "more.jar", "sodium.jar"]);
+}
+
+#[tokio::test]
+async fn what_an_update_has_turned_on_stays_on_once_the_player_asks_for_it() {
+    let trial = with_a_base_turned_on().await;
+    trial.add("base").await;
+    go_back(&trial).await;
+    assert_eq!(trial.names(), ["base.jar", "sodium.jar"]);
+}
+
+#[tokio::test]
+async fn what_the_player_has_turned_off_since_stays_off() {
+    let trial = with_a_base_turned_on().await;
+    renamed(&trial, "base.jar", "base.jar.disabled");
+    let task = go_back(&trial).await;
+    assert_eq!(task.state, TaskState::Finished);
+    assert_eq!(trial.names(), ["base.jar.disabled", "sodium.jar"]);
+}
+
+#[tokio::test]
+async fn what_an_update_has_turned_on_goes_off_again() {
+    let trial = with_a_base_turned_on().await;
     go_back(&trial).await;
 
     assert_eq!(trial.names(), ["base.jar.disabled", "sodium.jar"]);
@@ -503,6 +534,22 @@ async fn a_link_in_the_place_of_the_kept_files_is_left_alone() {
     let error = error_of(go_back(&trial).await);
     assert!(error.message.starts_with(&expected), "{}", error.message);
     assert!(photos.join("one.png").is_file());
+}
+
+#[tokio::test]
+async fn a_link_inside_the_place_of_the_kept_files_is_left_alone() {
+    let trial = both().await;
+    let elsewhere = tempfile::tempdir().unwrap();
+    fs::write(elsewhere.path().join("one.png"), "a picture").unwrap();
+    let history = root_of(&trial).join("history");
+    fs::create_dir(&history).unwrap();
+    crate::store::link_to(elsewhere.path(), &history.join("Photos"));
+    let last = json!({ "at": 1, "folder": "Photos", "mods": [], "brought": [] });
+    leads_to(&trial, last);
+    let error = error_of(go_back(&trial).await);
+    let expected = say("mods.kept-elsewhere").to_string();
+    assert!(error.message.starts_with(&expected), "{}", error.message);
+    assert!(elsewhere.path().join("one.png").is_file());
 }
 
 /// Writes this as the last update into the lockfile.
@@ -563,6 +610,18 @@ async fn a_file_that_nobody_knows_is_not_up_to_date() {
     let updates = trial.core.mod_updates("modded").await.unwrap();
     assert_eq!(updates.newer, Vec::<String>::new());
     assert_eq!(updates.unknown, ["iris", "sodium"]);
+}
+
+#[tokio::test]
+async fn a_file_of_another_project_is_not_what_the_lockfile_says() {
+    let trial = both().await;
+    let other = build(&trial.server, &iris());
+    let mut known = build(&trial.server, &sodium());
+    known["project_id"] = json!("other");
+    let known = json!({ hash::<Sha512>("a mod"): known, hash::<Sha512>("shaders"): other });
+    says(&trial.server, "/v2/version_files", known);
+    let updates = trial.core.mod_updates("modded").await.unwrap();
+    assert_eq!(updates.unknown, ["sodium"]);
 }
 
 #[tokio::test]
