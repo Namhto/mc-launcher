@@ -6,6 +6,7 @@ import { useFailedLaunch } from "./launch/useLaunch";
 import { InstancesScreen } from "./instances/InstancesScreen";
 import { NewInstance } from "./new-instance/NewInstance";
 import { Icon } from "./parts/Icon";
+import { EasterEgg } from "./settings/egg/EasterEgg";
 import { Settings } from "./settings/Settings";
 import { goTo, INSTANCE, NEW_INSTANCE, sidebarOf, SIGN_IN, useInstanceId, useScreen } from "./shell/route";
 import { ScreenHead } from "./shell/ScreenHead";
@@ -90,6 +91,7 @@ function Screens() {
           </>
         )}
       </main>
+      {open === "settings" && <EasterEgg />}
     </>
   );
 }

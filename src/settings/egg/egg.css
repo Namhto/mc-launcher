@@ -1,0 +1,75 @@
+/* "The easter egg" in docs/knowledge/ui-conventions.md, after the mockups "EggLarge" and "EggMax". */
+.egg {
+  display: none;
+  position: fixed;
+  /* The strip of the notice goes on to the right edge of the window. */
+  z-index: 1;
+  right: 0;
+  bottom: 0;
+  /* Where the column of Settings ends. */
+  left: calc(var(--sidebar-width) + var(--space-13) + var(--width-form));
+  justify-content: center;
+  pointer-events: none;
+  user-select: none;
+}
+
+.egg-picture {
+  position: relative;
+  width: 520px;
+  font-size: var(--size-egg);
+}
+
+.egg svg {
+  display: block;
+  opacity: 0.7;
+}
+
+.egg p {
+  position: absolute;
+  padding: var(--space-3) var(--space-7) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--section);
+  color: var(--muted);
+  font-family: var(--font-title);
+  line-height: var(--leading-title);
+}
+
+/* It points at who says it. */
+.egg p::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: var(--space-11);
+  width: 12px;
+  height: 12px;
+  border: solid var(--line);
+  border-width: 0 1px 1px 0;
+  background: inherit;
+  translate: 0 7px;
+  rotate: 45deg;
+}
+
+.egg-light,
+[data-theme="light"] .egg-dark {
+  display: none;
+}
+
+[data-theme="light"] .egg-light {
+  display: inline;
+}
+
+/* 720px are free beside the column. */
+@media (min-width: 1688px) {
+  .egg {
+    display: flex;
+  }
+}
+
+/* 1080px are free, for squares of 7px in place of 5. */
+@media (min-width: 2048px) {
+  .egg-picture {
+    width: 728px;
+    font-size: var(--size-egg-large);
+  }
+}
