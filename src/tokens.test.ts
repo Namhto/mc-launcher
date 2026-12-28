@@ -11,11 +11,13 @@ const code = read(
 
 const TOKENS = "./tokens.css";
 const withoutComments = (css: string) => css.replace(/\/\*.*?\*\//gs, "");
-const tokens = new Map(
-  [...withoutComments(styles.find(([file]) => file === TOKENS)![1]).matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(
-    ([, name, value]) => [name!, value!],
-  ),
-);
+/** The dark theme, which is all there is at first, and what the light one has in its place. */
+const [tokens, light] = withoutComments(styles.find(([file]) => file === TOKENS)![1])
+  .split(':root[data-theme="light"]')
+  .map((block) => new Map([...block.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(([, name, value]) => [name!, value!]))) as [
+  Map<string, string>,
+  Map<string, string>,
+];
 
 /** A colour written as a number or as a function. */
 const COLOUR = /#[0-9a-f]{3,8}\b|\b(rgb|hsl|hwb|lab|lch|oklab|oklch|color|color-mix)a?\(/i;
@@ -91,6 +93,13 @@ test("a value that is written out is noticed", () => {
   expect(problems(`a { ${[...wrong, ...right].join(" ")} }`)).toEqual(wrong);
   // The last one of a block may go without its semicolon.
   expect(problems("a { color: teal }")).toEqual(["color: teal;"]);
+});
+
+test("the light theme only has other values for what the dark one has", () => {
+  expect(light.size).toBeGreaterThan(0);
+  expect([...light.keys()].filter((name) => !tokens.has(name))).toEqual([]);
+  // The tests below measure the dark one.
+  expect(tokens.get("--egg-pale")).not.toBe(light.get("--egg-pale"));
 });
 
 test("no list of values is the native one", () => {

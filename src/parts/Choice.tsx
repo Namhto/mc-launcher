@@ -7,7 +7,7 @@ interface Props<Value extends string> extends Omit<ComponentProps<typeof Dropdow
   name: string;
 }
 
-/** A line of a settings screen with a few values to choose from, the usual one first. */
+/** The filter of a list, with a few values to choose from. A setting is a Row with the Dropdown in it. */
 export function Choice<Value extends string>({ name, ...dropdown }: Props<Value>) {
   const id = useId();
   return (

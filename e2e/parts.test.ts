@@ -196,9 +196,9 @@ test("the parts work with the mouse and with the keyboard alone", async () => {
   expect(await summary.innerText()).toMatch(/^More options\s+Fabric Loader .* 4 GB memory\s+Changed$/);
   expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   expect(await inside.isVisible()).toBe(false);
-  // The look that G0-10 takes at every screen: Play on two cards is one action. Once the section is
-  // open, it sees the second action and the technical value in there.
-  expect(await filledActions(page)).toEqual(["Play"]);
+  // The look that G0-10 takes at every screen: two that are filled are two, also with
+  // the same name. Once the section is open, it sees the third and the technical value in there.
+  expect(await filledActions(page)).toEqual(["Play", "Play"]);
   const shown = () => page.locator("body").innerText();
   expect(await shown()).not.toMatch(TECHNICAL);
   const expanded = async () => {
@@ -212,7 +212,7 @@ test("the parts work with the mouse and with the keyboard alone", async () => {
   await page.keyboard.press("Enter");
   expect(await inside.isVisible()).toBe(true);
   expect(await shown()).toMatch(TECHNICAL);
-  expect(await filledActions(page)).toEqual(["Loader version", "Play"]);
+  expect(await filledActions(page)).toEqual(["Loader version", "Play", "Play"]);
   expect(await expanded()).toBe(true);
   await page.keyboard.press("Tab");
   expect(await keyboard(page)).toBe("Loader version");
@@ -304,6 +304,11 @@ test("a dropdown opens over everything, moves nothing, and scrolls after seven e
   expect(button.width).toBe(220);
   expect(name.x + name.width).toBeLessThanOrEqual(button.x);
   expect(Math.abs(name.y + name.height / 2 - (button.y + button.height / 2))).toBeLessThan(1);
+  // The same in a row of the settings.
+  const setting = page.locator("#setting .row");
+  const [title, picked] = [await boxOf(setting.locator(".row-name")), await boxOf(setting.getByRole("combobox"))];
+  expect(title.x + title.width).toBeLessThanOrEqual(picked.x);
+  expect([picked.width, picked.height]).toEqual([220, 44]);
   await size.click();
   // Wider than its button, to the left.
   const wide = await boxOf(list);

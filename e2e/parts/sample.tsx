@@ -3,8 +3,10 @@ import { createRoot } from "react-dom/client";
 import { Button } from "../../src/parts/Button";
 import { Choice } from "../../src/parts/Choice";
 import { Detail } from "../../src/parts/Detail";
+import { Dropdown } from "../../src/parts/Dropdown";
 import { MoreMenu } from "../../src/parts/MoreMenu";
 import { MoreOptions } from "../../src/parts/MoreOptions";
+import { Row } from "../../src/parts/Rows";
 
 /** What was chosen, for the test to read. */
 const chosen: string[] = [];
@@ -77,6 +79,11 @@ function Sample() {
       <div id="rows" style={{ width: 340, overflow: "hidden" }}>
         <Choice name="Game version" options={VERSIONS} value={version} onChange={setVersion} />
         <Choice name="Size of the window of the game when it starts" options={SIZES} value={size} onChange={setSize} />
+      </div>
+      <div id="setting">
+        <Row name={<span id="picture">Size of the picture that the launcher shows of a world</span>}>
+          <Dropdown labelledBy="picture" options={SIZES} value={size} onChange={setSize} />
+        </Row>
       </div>
     </div>
   );
