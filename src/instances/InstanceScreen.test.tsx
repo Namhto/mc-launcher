@@ -520,6 +520,9 @@ test("the memory comes from the settings until the slider sets it, and can go ba
   expect(part.queryByRole("button")).toBeNull();
   expect(part.getByRole("status").textContent).toBe("");
 
+  // What is left follows the slider while it is dragged.
+  fireEvent.input(slider, { target: { value: "5120" } });
+  part.getByText(/^This computer has 16 GB, so 11 GB are left/);
   move(6144);
   part.getByText("This computer has 16 GB, so 10 GB are left for Windows and other programs. With mods, 4 to 8 GB is usual.");
   part.getByText("Set for this instance");

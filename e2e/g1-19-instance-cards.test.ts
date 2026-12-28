@@ -71,6 +71,12 @@ test.skipIf(!inject("testBuild"))("G1-19 The cards of the instances say how each
   // Filter and search.
   await main.getByRole("button", { name: "Vanilla 2" }).click();
   expect(await names()).toEqual(["PvP", "Summer"]);
+  // In a high contrast mode what is chosen has another ground than the page: a filter, and the cards.
+  await page.emulateMedia({ forcedColors: "active" });
+  const chosen = await main.locator("button[aria-pressed=true]").evaluateAll((all) => all.map((one) => getComputedStyle(one).backgroundColor));
+  expect(chosen).toHaveLength(2);
+  expect(chosen).not.toContain(await page.evaluate(() => getComputedStyle(document.body).backgroundColor));
+  await page.emulateMedia({ forcedColors: "none" });
   const search = main.getByRole("searchbox", { name: "Search instances and worlds" });
   await search.fill("fabric");
   await main.getByText("No instance or world fits what you are looking for.").waitFor();

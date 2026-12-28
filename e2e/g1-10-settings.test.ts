@@ -62,9 +62,10 @@ test("G1-10 A setting is there after a restart, and the data folder is one step 
   }
   expect(grounds[0]).not.toBe(grounds[1]);
   expect(await again.locator(".switch > span").evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("solid");
-  const items = await again.locator(".sidebar-screen").evaluateAll((all) => all.map((item) => getComputedStyle(item).backgroundColor));
-  expect(new Set(items.slice(0, -1)).size).toBe(1);
-  expect(items.at(-1)).not.toBe(items[0]);
+  // Settings is open, and stands out from the ground that it is on.
+  const open = again.locator(".sidebar-screen[aria-current=page]");
+  expect(await open.innerText()).toBe("Settings");
+  expect(await open.evaluate((item) => getComputedStyle(item).backgroundColor)).not.toBe(await ground("body"));
   await again.emulateMedia({ forcedColors: "none" });
 
   // A damaged file is said, and is put aside when a setting is changed.

@@ -274,7 +274,8 @@ test("a dropdown opens over everything, moves nothing, and scrolls after seven e
         small: [...list.children].filter((entry) => entry.getBoundingClientRect().height !== 44).length,
         text: textOf(list.children[0]!) - textOf(document.querySelector("#rows button")!),
         covered: !list.contains(document.elementFromPoint(box.left + 20, box.top + 20)),
-        room: (list as HTMLElement).offsetWidth - list.clientWidth - 2,
+        // Its border is less than two pixels where the display has another scale.
+        room: Math.round((list as HTMLElement).offsetWidth - list.clientWidth - 2 * parseFloat(getComputedStyle(list).borderLeftWidth)),
       };
     });
     expect(await places()).toEqual(closed);
@@ -374,5 +375,31 @@ test("a dropdown works with the mouse and with the keyboard alone", async () => 
   const node = nodes.find(({ role, name }) => role?.value === "combobox" && name?.value === "Game version")!;
   expect(node.value?.value).toBe("Version 9");
 
+  await app.finish();
+});
+
+test("the bar of a task can be told from its track, and without a number it does not look done", async () => {
+  const app = await startApp(inject("executable"));
+  const { page } = app;
+  const look = (kind: string) =>
+    page.evaluate((kind) => {
+      const bar = document.body.appendChild(document.createElement("div"));
+      bar.className = kind;
+      const done = getComputedStyle(bar.appendChild(document.createElement("span")));
+      const track = getComputedStyle(bar);
+      const [ground, page] = [track, getComputedStyle(document.body)].map((style) => style.backgroundColor);
+      const looks = {
+        done: done.backgroundColor !== ground && done.backgroundColor !== page,
+        track: ground !== page || track.borderTopStyle === "solid",
+        dashed: done.backgroundImage.includes("gradient"),
+      };
+      bar.remove();
+      return looks;
+    }, kind);
+  for (const forcedColors of ["none", "active"] as const) {
+    await page.emulateMedia({ forcedColors, reducedMotion: "reduce" });
+    expect(await look("task-bar")).toEqual({ done: true, track: true, dashed: false });
+    expect(await look("task-bar task-bar-unknown")).toMatchObject({ track: true, dashed: true });
+  }
   await app.finish();
 });

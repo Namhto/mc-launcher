@@ -28,6 +28,17 @@
   font-weight: var(--weight-strong);
 }
 
+/* Such a mode draws a border that cannot be seen otherwise. */
+@media (forced-colors: active) {
+  .tabs a {
+    border-color: Canvas;
+  }
+
+  .tabs a[aria-current] {
+    border-color: SelectedItem;
+  }
+}
+
 .screen-head .instance-tags {
   margin-top: var(--space-2);
 }

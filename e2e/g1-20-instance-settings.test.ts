@@ -35,6 +35,19 @@ test.skipIf(!inject("testBuild"))("G1-20 The settings of one instance leave the 
   // Nobody is signed in, so Play cannot be pressed.
   expect(await filledActions(page)).toEqual(["Sign in"]);
   expect(await main.innerText()).not.toMatch(TECHNICAL);
+  // In a high contrast mode the tab has a line below it that can be seen, while it is the open one alone.
+  await page.emulateMedia({ forcedColors: "active" });
+  const tab = main.getByRole("navigation").getByRole("link", { name: "Settings" });
+  const hasLine = () =>
+    tab.evaluate((tab) => getComputedStyle(tab).borderBottomColor !== getComputedStyle(document.body).backgroundColor);
+  expect(await hasLine()).toBe(true);
+  await main.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Logs" }).click();
+  await main.getByRole("button", { name: "More: Logs" }).waitFor();
+  expect(await hasLine()).toBe(false);
+  await tab.click();
+  await page.emulateMedia({ forcedColors: "none" });
+  await expect.poll(() => size.innerText()).toBe("As usual, 1280 x 720");
 
   await name.fill("Long-term survival");
   await name.press("Enter");
