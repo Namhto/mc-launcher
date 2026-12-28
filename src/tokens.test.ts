@@ -23,7 +23,7 @@ const [tokens, light] = withoutComments(styles.find(([file]) => file === TOKENS)
 const COLOUR = /#[0-9a-f]{3,8}\b|\b(rgb|hsl|hwb|lab|lch|oklab|oklch|color|color-mix)a?\(/i;
 /** The properties that take a colour, and the words they may have beside a token: no name of one. */
 const COLOURED = /^(color|background|border|outline|fill|stroke|box-shadow|(background|(border|outline)(-[a-z]+)?|text-decoration)-color|border-(top|right|bottom|left))$/;
-const WORDS = /^(px|deg|solid|dashed|none|inherit|transparent|currentcolor|canvastext|buttontext|selecteditem|selecteditemtext|repeating-linear-gradient)$/i;
+const WORDS = /^(px|deg|solid|dashed|none|inherit|transparent|currentcolor|canvas|canvastext|buttontext|selecteditem|selecteditemtext|repeating-linear-gradient)$/i;
 /** The properties of type, spacing, place and shape. For these a number of its own is no better. */
 const MEASURED =
   /^(font(-size|-weight|-family)?|line-height|letter-spacing|(row-|column-)?gap|(padding|margin)(-[a-z]+)*|border(-[a-z]+)*-radius|box-shadow|top|right|bottom|left|inset|outline-offset)$/;
