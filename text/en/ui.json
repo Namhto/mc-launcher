@@ -347,7 +347,7 @@
   "findings.not-found": "Not found on Modrinth",
   "findings.ask-again": "Ask Modrinth again",
   "findings.none": "The game can start with your mods now.",
-  "findings.none-twice": "No mod is there twice any more.",
+  "findings.none-left": "Your mods fit at the next start of the game.",
   "findings.start-anyway": "Start anyway",
   "launch.command": "Launch command",
   "launch.command.line": "Your sign-in is hidden here, in log files and when you copy.",

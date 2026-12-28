@@ -88,10 +88,14 @@ test.skipIf(!inject("testBuild"))("G2-20 Mods that do not fit are said before th
   expect(await lines()).toEqual(["Candles is there twice, in version 1.0.0 and in version 2.0.0. The game takes only one of them. Remove Candles 1.0.0"]);
 
   // What a mod says of itself can be wrong, so the player can start all the same.
-  await writeFile(path.join(mods, "more.jar"), aMod("More", ANY, { id: "more", depends: { minecraft: ">=1.21" } }));
+  await writeFile(path.join(mods, "more.jar"), aMod("More", ANY, { id: "more", depends: { minecraft: ">=1.21", none: "*" } }));
   await main.getByRole("button", { name: "Play Modded" }).click();
   await found.getByRole("button", { name: "Start anyway" }).click();
   await steps.getByText("Some mods do not fit, and you start the game anyway").waitFor();
+  // The findings fit into the narrow column that the steps have then.
+  await found.getByText("Not found on Modrinth").waitFor({ timeout: 20_000 });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  expect(await steps.evaluate((one) => [one, one.parentElement!].map((part) => part.scrollWidth - part.clientWidth))).toEqual([0, 0]);
   await steps.getByText("The game has ended").waitFor({ timeout: 20_000 });
   await app.finish();
 });

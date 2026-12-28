@@ -7,8 +7,8 @@ interface State {
   findings?: ModFinding[];
   /** Why the mods could not be looked at, or a change not made. */
   problem: string;
-  /** Modrinth is asked what can be installed, and nothing is known about it so far. */
-  isAsking: boolean;
+  /** What Modrinth is asked about, by what the mods need, as long as nothing is known about it. */
+  asking: string[];
   /** Why nobody knows what can be installed. It stays until there is another answer. */
   notAsked: string;
 }
@@ -22,29 +22,32 @@ export const canBeAsked = ({ problem, off, project }: ModFinding) => problem ===
  * what can be installed comes once Modrinth has answered.
  */
 export function useModFindings(instance: string, ending: string) {
-  const [state, setState] = useState<State>({ problem: "", isAsking: false, notAsked: "" });
+  const [state, setState] = useState<State>({ problem: "", asking: [], notAsked: "" });
   /** The number of the last look. An answer to one before it says nothing any more. */
   const last = useRef(0);
-  /** What the files said when Modrinth answered last. As long as they say the same, its answer stays on the screen. */
-  const answered = useRef("");
+  /** The last answer of Modrinth. What it said about a mod that is still missing stays on the screen. */
+  const answered = useRef<ModFinding[]>([]);
 
   const look = async (failed = "") => {
     const mine = ++last.current;
     const say = (more: Partial<State>) => setState((now) => ({ ...now, ...more }));
     const files = await commands.modFindings(instance, false);
     if (mine !== last.current) return;
-    if (files.status === "error") return say({ problem: failed || files.error.message });
-    const same = JSON.stringify(files.data);
-    const isAnswered = same === answered.current;
-    if (!isAnswered) answered.current = "";
-    const isOpen = files.data.some(canBeAsked);
-    say({ problem: failed, ...(isAnswered ? {} : { findings: files.data, isAsking: isOpen }), ...(isOpen ? {} : { notAsked: "" }) });
-    if (!isOpen) return;
+    if (files.status === "error") return say({ problem: failed || files.error.message, asking: [] });
+    const known = (one: ModFinding) => canBeAsked(one) && answered.current.find((other) => other.problem === "missing" && other.needs === one.needs);
+    const findings = files.data.map((one) => {
+      const { other, project } = known(one) || one;
+      return { ...one, other, project };
+    });
+    const open = files.data.filter(canBeAsked);
+    const asking = open.filter((one) => !known(one)).map(({ needs }) => needs);
+    say({ problem: failed, findings, asking, ...(open.length > 0 ? {} : { notAsked: "" }) });
+    if (open.length === 0) return;
     const all = await commands.modFindings(instance, true);
     if (mine !== last.current) return;
-    if (all.status === "error") return say({ isAsking: false, notAsked: all.error.message });
-    answered.current = same;
-    say({ findings: all.data, isAsking: false, notAsked: "" });
+    if (all.status === "error") return say({ asking: [], notAsked: all.error.message });
+    answered.current = all.data;
+    say({ findings: all.data, asking: [], notAsked: "" });
   };
 
   const onChange = useEffectEvent(() => void look());

@@ -2,42 +2,36 @@
 //! the others, the version of the game and the loader. A launch asks before the game starts, and so can anybody
 //! else. What a mod says in a way that nobody knows is no finding.
 
-use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use serde_json::Value;
 use specta::Type;
 
-use super::about::{About, Packed, Unreadable, shown};
+use super::about::{About, Unreadable, shown};
 use super::add::Adder;
 use super::change::ModChange;
 use super::folder;
 use super::lock::{Lock, Waiting};
 use super::plan::projects_needed;
-use super::version::{Version, allows};
+use super::version::Version;
 use crate::instance::{self, Instance};
 use crate::meta::versions::Kind;
 use crate::net::sha512_of;
 use crate::signs::on_one_line;
 use crate::store::on_the_disk;
 
-/// What is there without a file in the folder: the game, and what comes with the loader.
-const GAME: &str = "minecraft";
-const LOADER: &str = "fabricloader";
-/// The Java of a version is chosen by the launcher.
-const NOT_CHECKED: [&str; 2] = ["java", "mixinextras"];
+mod choice;
+
+use choice::{Among, Taken, Wrong};
 
 /// The library that nearly every mod needs. Mods name it, or one of the many parts that are packed into it.
 const FABRIC_API: &str = "fabric-api";
 const FABRIC_API_NAME: &str = "Fabric API";
 const FABRIC_API_PROJECT: &str = "P7dR8mSH";
 
-/// How many of the things that a mod asks for are looked at, and how many findings there are. The mods with the most
-/// ask for some 60.
-const MOST_ASKED: usize = 500;
+/// How many findings there are at most.
 const MOST_FOUND: usize = 100;
 
 /// Something about the mods of an instance that does not fit.
@@ -45,6 +39,8 @@ const MOST_FOUND: usize = 100;
 #[serde(rename_all = "camelCase")]
 pub struct ModFinding {
     pub problem: ModFault,
+    /// Whether the game stops at its start because of it. Of two files with the same ID it mostly takes one.
+    pub stops_the_game: bool,
     /// What the mod does not have or does not run with: the name of a mod, or a version of the game or the loader.
     pub other: String,
     /// The ID of what is missing, as the mods write it. Unlike `other` it stays when the source has answered.
@@ -72,23 +68,17 @@ pub enum ModFault {
     OtherGame,
     /// The mod is for another version of the loader than `other`.
     OtherLoader,
-    /// Two files of the same mod. The game takes one of them, and starts.
+    /// Two files of the same mod.
     Twice,
-    /// Two mods of which one stands for the other. The game takes one of them, and starts when that one fits.
+    /// Two mods of which one stands for the other.
     SameId,
-}
-
-impl ModFault {
-    /// Whether the game stops at its start because of it.
-    pub(crate) fn stops_the_game(self) -> bool {
-        !matches!(self, Self::Twice | Self::SameId)
-    }
 }
 
 impl ModFinding {
     fn of(problem: ModFault, other: &str, mods: Vec<FaultyMod>) -> Self {
         Self {
             problem,
+            stops_the_game: !matches!(problem, ModFault::Twice | ModFault::SameId),
             other: other.to_owned(),
             needs: String::new(),
             mods,
@@ -120,6 +110,8 @@ pub struct FaultyMod {
 struct There {
     path: PathBuf,
     about: About,
+    /// Its own ID, and those of the mods that it stands for.
+    ids: Vec<String>,
     version: Option<Version>,
     this: FaultyMod,
 }
@@ -138,6 +130,7 @@ impl There {
         };
         Some(Ok(Self {
             version: Version::read(&this.version),
+            ids: about.ids(),
             path,
             about,
             this,
@@ -145,15 +138,17 @@ impl There {
     }
 
     fn has(&self, id: &str) -> bool {
-        self.about.ids().any(|own| own == id)
+        self.ids.iter().any(|own| own == id)
+    }
+
+    /// Whether both say that they are the same mod.
+    fn is_the_same_as(&self, other: &Self) -> bool {
+        self.ids.first() == other.ids.first()
     }
 }
 
 /// Looks at the mods of an instance as they will be at the next start of its game: `waiting` is what happens to
 /// them when a game that runs has ended. Without a loader nothing reads them. It blocks.
-///
-/// Of all mods with the same ID the loader takes one, whichever fits, also one that is packed into another. So a
-/// mod lacks something only when none of them will do. The table in the tests has what the real one does.
 pub(crate) fn look(folder: &Path, instance: &Instance, waiting: &[Waiting]) -> Vec<ModFinding> {
     let Some(loader) = &instance.loader else {
         return Vec::new();
@@ -173,27 +168,16 @@ pub(crate) fn look(folder: &Path, instance: &Instance, waiting: &[Waiting]) -> V
     // The loader reads a mod for servers and does not load it: what it asks for does not matter.
     let (servers, on): (Vec<There>, Vec<There>) =
         on.into_iter().partition(|one| one.about.is_for_a_server());
-    let mut among = Among {
-        // The versions of a snapshot have an order that only the loader knows.
-        game: (instance.game.kind == Kind::Release)
-            .then(|| Version::read(&instance.game.version))
-            .flatten(),
-        loader: Version::read(&loader.version),
-        on: &on,
-        servers: &servers,
-        packed: Vec::new(),
-    };
+    // The versions of a snapshot have an order that only the loader knows.
+    let game = instance.game.kind == Kind::Release;
+    let game = game
+        .then(|| Version::read(&instance.game.version))
+        .flatten();
+    let mut among = Among::of(&on, &servers, [game, Version::read(&loader.version)]);
     let mut judged = among.judge();
     // To look into the mods takes longer, and is of use only when something is not there otherwise.
     if judged.iter().any(|taken| !taken.wrongs.is_empty()) {
-        for one in &on {
-            let inside = one.about.inside(&one.path, &|about| among.runs_here(about));
-            is_all &= inside.is_all;
-            if !is_all {
-                break;
-            }
-            among.packed.extend(inside.mods);
-        }
+        is_all &= among.look_inside();
         judged = among.judge();
         if !is_all {
             // What is not there can be in what cannot be read.
@@ -228,282 +212,6 @@ fn files_in(folder: &Path, waiting: &[Waiting]) -> Vec<(PathBuf, bool)> {
     files.collect()
 }
 
-/// What the loader can do with a mod, as far as the IDs say it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Fate {
-    /// It takes this one, or another with the same ID.
-    Open,
-    /// Nothing else has the ID of this mod, so it has to take it.
-    Needed,
-    /// It shares an ID with one that is needed, and another has its own ID.
-    Out,
-}
-
-/// The loader takes at most one mod for each ID, and wants one for the own ID of every file in the folder. An ID that
-/// a mod only stands for does not have to be there.
-fn fates_of(on: &[There], packed: &[Packed]) -> Vec<Fate> {
-    let packed: HashSet<&str> = packed
-        .iter()
-        .flat_map(|one| one.ids.iter().map(String::as_str))
-        .collect();
-    let mut by_id: HashMap<&str, Vec<usize>> = HashMap::new();
-    for (at, one) in on.iter().enumerate() {
-        for id in one.about.ids() {
-            by_id.entry(id).or_default().push(at);
-        }
-    }
-    let is_alone = |at: usize, fates: &[Fate]| {
-        let own = on[at].about.own_id();
-        let mut all = by_id.get(own).into_iter().flatten();
-        !packed.contains(own) && all.all(|other| *other == at || fates[*other] == Fate::Out)
-    };
-    let mut fates = vec![Fate::Open; on.len()];
-    // Each that is needed can leave another one alone.
-    while let Some(at) = (0..on.len()).find(|at| fates[*at] == Fate::Open && is_alone(*at, &fates))
-    {
-        fates[at] = Fate::Needed;
-        for other in on[at].about.ids().flat_map(|id| &by_id[id]) {
-            if fates[*other] == Fate::Open && !is_alone(*other, &fates) {
-                fates[*other] = Fate::Out;
-            }
-        }
-    }
-    fates
-}
-
-/// What is wrong with a mod.
-enum Wrong<'a> {
-    Game,
-    Loader,
-    /// None of the mods with this ID is there.
-    Lacks(&'a str),
-    /// None of them has a version that will do. This is one of them.
-    Build(String),
-    Together(&'a There),
-}
-
-impl Wrong<'_> {
-    /// Whether it can be different when more mods are known.
-    fn is_about_mods(&self) -> bool {
-        !matches!(self, Self::Game | Self::Loader)
-    }
-}
-
-/// A mod that the loader takes, as far as it can be told.
-struct Taken<'a> {
-    this: &'a There,
-    /// When it has nothing wrong, the game starts with it.
-    wrongs: Vec<Wrong<'a>>,
-    /// The files that it leaves out for this one.
-    others: Vec<Double<'a>>,
-}
-
-/// Two files of which the loader takes one.
-struct Double<'a> {
-    worse: &'a There,
-    better: &'a There,
-    /// Whether nobody can tell which of the two is the better one.
-    is_equal: bool,
-}
-
-/// What the mods are held against.
-struct Among<'a> {
-    game: Option<Version>,
-    loader: Option<Version>,
-    on: &'a [There],
-    servers: &'a [There],
-    packed: Vec<Packed>,
-}
-
-impl<'a> Among<'a> {
-    fn judge(&self) -> Vec<Taken<'a>> {
-        let fates = fates_of(self.on, &self.packed);
-        let mut all: Vec<_> = self.on.iter().zip(&fates).enumerate().collect();
-        let mut wrongs: Vec<_> = all
-            .iter()
-            .map(|(_, (one, _))| self.wrongs_of(one, &fates))
-            .collect();
-        // What is needed comes first, then one that fits before one that does not, and then the newer one.
-        all.sort_by_key(|(at, (one, fate))| {
-            (
-                **fate != Fate::Needed,
-                !wrongs[*at].is_empty(),
-                Reverse(&one.version),
-                &one.this.file,
-            )
-        });
-        let mut ids: HashSet<&str> = HashSet::new();
-        let mut taken: Vec<usize> = Vec::new();
-        for is_last in [false, true] {
-            for (at, (one, fate)) in &all {
-                let is_there = ids.contains(one.about.own_id());
-                let is_free = is_last || !one.about.ids().any(|id| ids.contains(id));
-                let is_new = !taken.contains(at);
-                if is_new && (**fate == Fate::Needed || (!is_there && is_free)) {
-                    taken.push(*at);
-                    ids.extend(one.about.ids());
-                }
-            }
-        }
-        taken.sort_unstable();
-        let mut doubles: HashMap<usize, Vec<Double>> = HashMap::new();
-        for (at, one) in self.on.iter().enumerate() {
-            let own = one.about.own_id();
-            let mut better = taken.iter().filter(|_| !taken.contains(&at));
-            if let Some(by) = better.find(|by| self.on[**by].has(own)) {
-                let fits = [at, *by].map(|at| wrongs[at].is_empty());
-                let double = double_of([one, &self.on[*by]], fits);
-                doubles.entry(*by).or_default().push(double);
-            }
-        }
-        let needed = taken.iter().filter(|at| fates[**at] == Fate::Needed);
-        let needed: Vec<usize> = needed.copied().collect();
-        let taken = taken.into_iter().map(|at| {
-            let this = &self.on[at];
-            let mut its = std::mem::take(&mut wrongs[at]);
-            if self.is_packed(this.about.own_id()) {
-                // The loader takes that one then.
-                its.clear();
-            }
-            if fates[at] == Fate::Needed {
-                let others = needed.iter().filter(|other| **other > at);
-                let others = others.map(|other| &self.on[*other]);
-                let clash = others.filter(|other| other.about.ids().any(|id| this.has(id)));
-                its.extend(clash.map(Wrong::Together));
-            }
-            Taken {
-                this,
-                wrongs: its,
-                others: doubles.remove(&at).unwrap_or_default(),
-            }
-        });
-        taken.collect()
-    }
-
-    fn is_packed(&self, id: &str) -> bool {
-        let mut ids = self.packed.iter().flat_map(|one| &one.ids);
-        ids.any(|own| own == id)
-    }
-
-    /// Whether a mod is made for this version of the game and the loader. The loader leaves out one that is packed
-    /// into another when it is not.
-    fn runs_here(&self, about: &About) -> bool {
-        [GAME, LOADER].iter().all(|here| {
-            let version = self.version_of(here);
-            let is_asked = about.depends.get(*here);
-            let mut broken = about.breaks().filter(|(id, _)| id == here);
-            !is_asked.is_some_and(|asked| is_wrong(asked, version))
-                && !broken.any(|(_, asked)| is_broken(asked, version))
-        })
-    }
-
-    /// The version of the game or of the loader.
-    fn version_of(&self, id: &str) -> Option<&Version> {
-        match id {
-            GAME => self.game.as_ref(),
-            _ => self.loader.as_ref(),
-        }
-    }
-
-    fn wrongs_of(&self, one: &'a There, fates: &[Fate]) -> Vec<Wrong<'a>> {
-        let depends = one.about.depends.iter().take(MOST_ASKED);
-        let depends = depends.filter_map(|(id, asked)| self.lacks(id, asked, fates));
-        let breaks = one.about.breaks().take(MOST_ASKED);
-        let breaks = breaks.filter_map(|(id, asked)| self.breaks(one, id, asked, fates));
-        depends.chain(breaks).collect()
-    }
-
-    /// The files with this ID that the loader can take.
-    fn files(&self, id: &str, fates: &[Fate]) -> Vec<&'a There> {
-        let files = self.on.iter().zip(fates);
-        let files = files.filter(|(one, fate)| **fate != Fate::Out && one.has(id));
-        files.map(|(one, _)| one).collect()
-    }
-
-    /// The versions of everything with this ID, and the name of one that the player has put there.
-    fn those(&self, id: &str, fates: &[Fate]) -> (Vec<Option<&Version>>, Option<String>) {
-        let mut files = self.files(id, fates);
-        files.extend(self.servers.iter().filter(|one| one.has(id)));
-        let packed = self
-            .packed
-            .iter()
-            .filter(|one| one.ids.iter().any(|own| own == id));
-        let packed: Vec<&Packed> = packed.collect();
-        let name = files.first().map(|one| one.this.name.clone());
-        let name = name.or_else(|| Some(packed.first()?.name.clone()));
-        let versions = files.iter().map(|one| one.version.as_ref());
-        let versions = versions.chain(packed.iter().map(|one| one.version.as_ref()));
-        (versions.collect(), name)
-    }
-
-    fn lacks(&self, id: &'a str, asked: &Value, fates: &[Fate]) -> Option<Wrong<'a>> {
-        if NOT_CHECKED.contains(&id) {
-            return None;
-        }
-        if id == GAME {
-            return is_wrong(asked, self.version_of(id)).then_some(Wrong::Game);
-        }
-        if id == LOADER {
-            return is_wrong(asked, self.version_of(id)).then_some(Wrong::Loader);
-        }
-        let (versions, name) = self.those(id, fates);
-        let Some(name) = name else {
-            return Some(Wrong::Lacks(id));
-        };
-        versions
-            .into_iter()
-            .all(|version| is_wrong(asked, version))
-            .then_some(Wrong::Build(name))
-    }
-
-    fn breaks(&self, one: &'a There, id: &str, asked: &Value, fates: &[Fate]) -> Option<Wrong<'a>> {
-        if id == GAME {
-            return is_broken(asked, self.version_of(id)).then_some(Wrong::Game);
-        }
-        if id == LOADER {
-            return is_broken(asked, self.version_of(id)).then_some(Wrong::Loader);
-        }
-        // The loader leaves out one that is only packed into another.
-        let other = *self.files(id, fates).first()?;
-        let is_itself = other.path == one.path;
-        let (versions, _) = self.those(id, fates);
-        let is_all = versions
-            .into_iter()
-            .all(|version| is_broken(asked, version));
-        (!is_itself && is_all).then_some(Wrong::Together(other))
-    }
-}
-
-/// Whether a version is another one than a mod asks for. Without one that can be read nobody can tell.
-fn is_wrong(asked: &Value, version: Option<&Version>) -> bool {
-    version.and_then(|version| allows(asked, version)) == Some(false)
-}
-
-/// Whether a version is one that a mod does not run with.
-fn is_broken(asked: &Value, version: Option<&Version>) -> bool {
-    asked.as_str() == Some("*") || version.and_then(|version| allows(asked, version)) == Some(true)
-}
-
-/// A file that is left out, and the one that the loader takes for it. `fits` says of each whether nothing is wrong
-/// with it.
-fn double_of<'a>([one, taken]: [&'a There; 2], fits: [bool; 2]) -> Double<'a> {
-    let is_as_good = fits[0] == fits[1];
-    let is_older = one.version.is_some() && one.version < taken.version;
-    let is_same = one.about.is_the_same_as(&taken.about);
-    let is_a_copy = is_same && one.this.version == taken.this.version;
-    let (worse, better) = match fits {
-        // It is taken because nothing else has its ID.
-        [true, false] => (taken, one),
-        _ => (one, taken),
-    };
-    Double {
-        worse,
-        better,
-        // The versions of two mods say nothing about each other.
-        is_equal: is_as_good && !(is_same && is_older) && !is_a_copy,
-    }
-}
-
 /// What the player gets to know.
 fn in_words(
     judged: &[Taken],
@@ -515,13 +223,7 @@ fn in_words(
     let mut pairs = HashSet::new();
     for taken in judged {
         for double in &taken.others {
-            let Double { worse, better, .. } = double;
-            let problem = match worse.about.is_the_same_as(&better.about) {
-                true => ModFault::Twice,
-                false => ModFault::SameId,
-            };
-            let mods = vec![worse.this.clone(), better.this.clone()];
-            let mut finding = ModFinding::of(problem, &better.this.name, mods);
+            let mut finding = same([double.worse, double.better]);
             finding.is_either = double.is_equal;
             put(&mut all, finding);
         }
@@ -539,15 +241,20 @@ fn in_words(
                 Wrong::Build(name) => {
                     put(&mut all, ModFinding::of(ModFault::OtherBuild, name, one()));
                 }
-                Wrong::Together(other) => {
+                Wrong::Together(other) | Wrong::SameId(other) => {
                     // Each can say it of the other.
                     let mut pair = [&best.path, &other.path];
                     pair.sort();
                     if pairs.insert(pair) {
-                        let mods = vec![best.this.clone(), other.this.clone()];
-                        let mut finding =
-                            ModFinding::of(ModFault::Together, &other.this.name, mods);
+                        let mut finding = match wrong {
+                            Wrong::SameId(_) if best.is_the_same_as(other) => same([best, other]),
+                            _ => {
+                                let mods = vec![best.this.clone(), other.this.clone()];
+                                ModFinding::of(ModFault::Together, &other.this.name, mods)
+                            }
+                        };
                         finding.is_either = true;
+                        finding.stops_the_game = true;
                         put(&mut all, finding);
                     }
                 }
@@ -558,6 +265,16 @@ fn in_words(
         }
     }
     all
+}
+
+/// Two files with the same ID, of which the first is the one to remove.
+fn same([worse, better]: [&There; 2]) -> ModFinding {
+    let problem = match worse.is_the_same_as(better) {
+        true => ModFault::Twice,
+        false => ModFault::SameId,
+    };
+    let mods = vec![worse.this.clone(), better.this.clone()];
+    ModFinding::of(problem, &better.this.name, mods)
 }
 
 /// Adds a finding, unless it is there. All mods that lack the same are one.

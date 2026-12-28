@@ -713,14 +713,16 @@ export type ModFault =
 "otherGame" | 
 /**  The mod is for another version of the loader than `other`. */
 "otherLoader" | 
-/**  Two files of the same mod. The game takes one of them, and starts. */
+/**  Two files of the same mod. */
 "twice" | 
-/**  Two mods of which one stands for the other. The game takes one of them, and starts when that one fits. */
+/**  Two mods of which one stands for the other. */
 "sameId";
 
 /**  Something about the mods of an instance that does not fit. */
 export type ModFinding = {
 	problem: ModFault,
+	/**  Whether the game stops at its start because of it. Of two files with the same ID it mostly takes one. */
+	stopsTheGame: boolean,
 	/**  What the mod does not have or does not run with: the name of a mod, or a version of the game or the loader. */
 	other: string,
 	/**  The ID of what is missing, as the mods write it. Unlike `other` it stays when the source has answered. */

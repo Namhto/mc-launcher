@@ -1,8 +1,9 @@
 use std::io::{Cursor, Write};
 
-use serde_json::json;
+use serde_json::{Value, json};
 use zip::write::{SimpleFileOptions, ZipWriter};
 
+use super::choice::MOST_ASKED;
 use super::*;
 use crate::content::about::tests::a_mod;
 use crate::content::add::tests::{Mod, Trial, build, needs, says};
@@ -193,6 +194,12 @@ fn the_game_is_stopped_where_the_loader_stops_it() {
         about["jars"] = json!([{ "file": "in.jar" }]);
         packed(&about, &[("in.jar", inside)])
     };
+    let host_of = |mut about: Value, inside: Vec<u8>| {
+        about["jars"] = json!([{ "file": "in.jar" }]);
+        packed(&about, &[("in.jar", inside)])
+    };
+    let stands_for =
+        |name: &str, ids: &[&str]| says_of_itself(name, "1.0.0", "provides", &json!(ids));
     let server = |more: Value| {
         let mut about = says_of_itself("Srv", "1.0.0", "environment", &json!("server"));
         about["depends"] = more;
@@ -214,6 +221,12 @@ fn the_game_is_stopped_where_the_loader_stops_it() {
     let stands = |name: &str, ids: &[&str], what: Value| {
         let mut about = asks(name, &what);
         about["provides"] = json!(ids);
+        jar(about)
+    };
+    let version = |version: &str, name: &str, ids: &[&str], what: Value| {
+        let mut about = asks(name, &what);
+        about["provides"] = json!(ids);
+        about["version"] = json!(version);
         jar(about)
     };
     let breaks = |what: Value| jar(says_of_itself("Fire", "1.0.0", "breaks", &what));
@@ -487,12 +500,96 @@ fn the_game_is_stopped_where_the_loader_stops_it() {
             false,
             vec![needs("Srv", old()), server(json!({}))],
         ),
+        (
+            "the newer stands for another as well, and is for another game",
+            false,
+            vec![
+                of("Lamps", "1.0.0"),
+                version("2.0.0", "Lamps", &["api"], old()),
+            ],
+        ),
+        (
+            "the older stands for another as well, and is for another game",
+            false,
+            vec![stands("Lamps", &["api"], old()), of("Lamps", "2.0.0")],
+        ),
+        (
+            "both stand for the same one, and one fits",
+            true,
+            vec![
+                stands("Lamps", &["api"], json!({})),
+                version("2.0.0", "Lamps", &["api"], old()),
+            ],
+        ),
+        (
+            "each stands for another one",
+            false,
+            vec![
+                stands("Lamps", &["one"], json!({})),
+                version("2.0.0", "Lamps", &["two"], json!({})),
+            ],
+        ),
+        (
+            "a packed one shares an ID with its host",
+            false,
+            vec![
+                host_of(
+                    stands_for("Suns", &["moss"]),
+                    stands("Fire", &["suns"], json!({})),
+                ),
+                stands("Fire", &["suns"], json!({})),
+            ],
+        ),
+        (
+            "the packed one goes with its host",
+            false,
+            vec![
+                stands("Lamps", &["moss"], json!({})),
+                version("2.0.0", "Lamps", &["suns"], json!({})),
+                host_of(is("Lamps", "0.9.0"), of("Moss", "3.0.0")),
+            ],
+        ),
+        (
+            "breaks the one that another stands for as well",
+            true,
+            vec![
+                version("3.0.0", "Lamps", &["fire"], json!({})),
+                of("Lamps", "3.0.0"),
+                needs("Lamps", json!({ "none": "*" })),
+                breaks(json!({ "lamps": "*" })),
+            ],
+        ),
+        (
+            "needs a packed one that breaks this game",
+            false,
+            vec![host(
+                "Iris",
+                "depends",
+                json!({ "cloth": "*" }),
+                jar(says_of_itself(
+                    "Cloth",
+                    "1",
+                    "breaks",
+                    &json!({ "minecraft": ">=26" }),
+                )),
+            )],
+        ),
+        (
+            "needs a packed one for another loader",
+            false,
+            vec![host(
+                "Iris",
+                "depends",
+                json!({ "cloth": "*" }),
+                needs("Cloth", json!({ "fabricloader": ">=0.21" })),
+            )],
+        ),
     ];
     for (what, starts, files) in cases {
         let names: Vec<String> = (0..files.len()).map(|at| format!("{at}.jar")).collect();
         let files: Vec<_> = names.iter().map(String::as_str).zip(files).collect();
         let found = of_files(&files);
-        let stops = found.iter().any(|one| one.problem.stops_the_game());
+        let stops = found.iter().any(|one| one.stops_the_game);
         let short: Vec<_> = found.iter().map(in_short).collect();
         assert_eq!(!stops, starts, "{what}: {short:?}");
     }
@@ -606,6 +703,25 @@ fn of_mods_with_a_common_id_the_one_that_stops_the_game_is_named() {
 }
 
 #[test]
+fn between_two_mods_with_the_same_id_the_player_chooses() {
+    let mut lights = is("Lights", "2.0");
+    lights["provides"] = json!(["lamps"]);
+    let jar = |about: &Value| a_mod(&about.to_string());
+    let found = of_files(&[("a.jar", jar(&is("Lamps", "1.0"))), ("b.jar", jar(&lights))]);
+    assert_eq!(found.len(), 1);
+    // The versions of two mods say nothing about each other.
+    assert!(found[0].is_either && !found[0].stops_the_game);
+
+    // Of two files of a mod each has an ID that the other does not have, and no choice has both.
+    let of =
+        |version: &str, id: &str| jar(&says_of_itself("Lamps", version, "provides", &json!([id])));
+    let found = of_files(&[("a.jar", of("1.0", "one")), ("b.jar", of("2.0", "two"))]);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].problem, ModFault::Twice);
+    assert!(found[0].is_either && found[0].stops_the_game);
+}
+
+#[test]
 fn two_mods_that_each_name_the_other_are_one_finding() {
     let breaks =
         |name: &str, other: &str| says_of_itself(name, "1", "breaks", &json!({ other: "*" }));
@@ -705,13 +821,22 @@ fn only_the_first_things_that_a_mod_asks_for_are_looked_at() {
     let ids: Vec<_> = (0..MOST_ASKED).map(|at| format!("a{at}")).collect();
     let mut asked: serde_json::Map<String, Value> =
         ids.iter().map(|id| (id.clone(), json!("*"))).collect();
-    let mut lamps = is("Lamps", "1");
-    lamps["provides"] = json!(ids);
+    let provided: Vec<_> = ids
+        .chunks(50)
+        .enumerate()
+        .map(|(at, ids)| {
+            let about = says_of_itself(&format!("Lamps{at}"), "1", "provides", &json!(ids));
+            (format!("lamps{at}.jar"), about)
+        })
+        .collect();
     let found = |asked: &serde_json::Map<String, Value>| {
-        among(&[
-            ("a.jar", asks("Iris", &Value::Object(asked.clone()))),
-            ("b.jar", lamps.clone()),
-        ])
+        let mut mods = vec![("a.jar", asks("Iris", &Value::Object(asked.clone())))];
+        mods.extend(
+            provided
+                .iter()
+                .map(|(file, about)| (&**file, about.clone())),
+        );
+        among(&mods)
     };
     asked.insert("z".to_owned(), json!("*"));
     assert_eq!(found(&asked), [""; 0]);
@@ -720,21 +845,31 @@ fn only_the_first_things_that_a_mod_asks_for_are_looked_at() {
 }
 
 #[test]
-fn a_packed_mod_with_no_end_of_ids_is_not_kept() {
-    let ids: Vec<_> = (0..100_000).map(|at| format!("a{at}")).collect();
-    let many = a_mod(&json!({ "id": "many", "provides": ids }).to_string());
-    let host = |times: usize| {
-        let jars = vec![json!({ "file": "in.jar" }); times];
-        let about = json!({ "id": "host", "jars": jars });
-        packed(&about, &[("in.jar", many.clone())])
+fn a_mod_has_so_many_ids_and_each_once() {
+    let mut ids = vec!["one".to_owned(); 60_000];
+    ids.extend((0..200).map(|at| format!("a{at}")));
+    ids.insert(0, "a".repeat(300));
+    let about = |id: &str| json!({ "id": id, "provides": ids });
+    let trial = Trial::new(&[], &[]);
+    let file = trial.mods().join("many.jar");
+    let ids_of = |about: &Value| {
+        fs::write(&file, a_mod(&about.to_string())).unwrap();
+        About::read(&file).unwrap().ids()
     };
-    for (times, is_all) in [(1, true), (1000, false)] {
-        let trial = Trial::new(&[], &[]);
-        let file = trial.mods().join("host.jar");
-        fs::write(&file, host(times)).unwrap();
-        let inside = About::read(&file).unwrap().inside(&file, &|_| true);
-        assert_eq!((inside.mods.len(), inside.is_all), (1, is_all));
-    }
+    let ids = ids_of(&about("many"));
+    assert_eq!(
+        (ids.len(), &*ids[0], &*ids[1], &*ids[2]),
+        (100, "many", "one", "a0")
+    );
+    assert_eq!(ids_of(&about("")), [""; 0]);
+
+    // What is packed into it is read once, however often it is named.
+    let jars = vec![json!({ "file": "in.jar" }); 5000];
+    let host = json!({ "id": "host", "jars": jars });
+    let inside = a_mod(&about("many").to_string());
+    fs::write(&file, packed(&host, &[("in.jar", inside)])).unwrap();
+    let inside = About::read(&file).unwrap().inside(&file, &|_| true);
+    assert_eq!((inside.mods.len(), inside.is_all), (1, true));
 }
 
 #[test]

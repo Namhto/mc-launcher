@@ -10,18 +10,28 @@ interface Props {
   name: string;
   install: Install;
   onInstall: () => void;
-  /** Why it cannot be installed, in the place of the word on the button. */
-  not?: string;
+  /** Nobody knows at the moment whether it can be installed. */
+  isOff?: boolean;
+  /** It cannot be installed, and this is why. It stands in the place of the button. */
+  note?: string;
 }
 
 /** The button of a mod. It is one button until the mod is there, so that it keeps the keyboard. */
-export function InstallButton({ name, install: { state, task }, onInstall, not }: Props) {
+export function InstallButton({ name, install: { state, task }, onInstall, isOff = false, note }: Props) {
   const mark = useRef<HTMLSpanElement>(null);
   const isDone = state === "done" || state === "there";
+  const isWord = isDone || note !== undefined;
   useLayoutEffect(() => {
     // The button had the keyboard and is gone.
-    if (isDone && document.activeElement === document.body) mark.current?.focus();
-  }, [isDone]);
+    if (isWord && document.activeElement === document.body) mark.current?.focus();
+  }, [isWord]);
+  if (note !== undefined) {
+    return (
+      <span ref={mark} tabIndex={-1} className="browse-installed">
+        {note}
+      </span>
+    );
+  }
   if (isDone) {
     return (
       // A screen reader says it for the one that the player pressed, and not for each that was there.
@@ -33,10 +43,9 @@ export function InstallButton({ name, install: { state, task }, onInstall, not }
       </span>
     );
   }
-  if (not) return <Button aria-disabled="true">{not}</Button>;
   if (state === "none") {
     return (
-      <Button aria-label={say("mods.install-which", { name })} onClick={onInstall}>
+      <Button aria-label={say("mods.install-which", { name })} aria-disabled={isOff || undefined} onClick={() => !isOff && onInstall()}>
         <Icon size={16}>
           <path d="M12 4v11M7 11l5 5 5-5M5 20h14" />
         </Icon>

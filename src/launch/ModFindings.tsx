@@ -25,12 +25,9 @@ interface Props {
 /** How many mods a button names. The sentence above it names all of them. */
 const NAMED = 2;
 
-/** The game takes one of them, and starts. */
-const isDouble = ({ problem }: ModFinding) => problem === "twice" || problem === "sameId";
-
 /** What does not fit about the mods of an instance, and for each finding what helps. */
 export function ModFindings({ id, hasStopped, isRunning, onRemoved, children }: Props) {
-  const { findings, problem, isAsking, notAsked, look, fix } = useModFindings(id, String(isRunning));
+  const { findings, problem: whyNot, asking, notAsked, look, fix } = useModFindings(id, String(isRunning));
   const installs = useInstalls(id);
   /** The mod that the question is about, how it is called there, and whether another copy of it stays. */
   const [asked, setAsked] = useState<{ mod: FaultyMod; name: string; isDouble: boolean }>();
@@ -62,7 +59,8 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, children }: 
 
   /** What helps, the best first. */
   const fixes = (finding: ModFinding) => {
-    const { problem, other, mods, isEither, off, project } = finding;
+    const { problem, other, needs, mods, isEither, off, project } = finding;
+    const isLooking = asking.includes(needs);
     const [first] = mods;
     switch (problem) {
       case "missing":
@@ -74,8 +72,9 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, children }: 
               <span className="findings-install">
                 <InstallButton
                   name={other}
-                  install={project ? installs.of(project) : { state: "looking", problem: "" }}
-                  not={project || isAsking ? undefined : say(notAsked ? "mods.install" : "findings.not-found")}
+                  install={project ? installs.of(project) : { state: isLooking ? "looking" : "none", problem: "" }}
+                  isOff={!project}
+                  note={project || isLooking || notAsked || whyNot ? undefined : say("findings.not-found")}
                   onInstall={() => project && installs.install(project)}
                 />
               </span>
@@ -105,8 +104,9 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, children }: 
     }
   };
 
-  const isLeft = !findings || findings.some((finding) => !isDouble(finding));
-  const done = hasStopped ? !isLeft && say("findings.none") : findings?.length === 0 && say("findings.none-twice");
+  const isLeft = !findings || findings.some((finding) => finding.stopsTheGame);
+  const isAsking = asking.length > 0;
+  const done = hasStopped ? !isLeft && say("findings.none") : findings?.length === 0 && say("findings.none-left");
   return (
     <div
       ref={part}
@@ -124,8 +124,8 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, children }: 
         </p>
       )}
       {/* It stays, so that a screen reader hears what appears in it. */}
-      <p role="status">{!findings && !problem ? say("findings.looking") : done || ""}</p>
-      <Problem toView>{problem}</Problem>
+      <p role="status">{!findings && !whyNot ? say("findings.looking") : done || ""}</p>
+      <Problem toView>{whyNot}</Problem>
       {findings && findings.length > 0 && (
         <ul>
           {findings.map((finding) => (

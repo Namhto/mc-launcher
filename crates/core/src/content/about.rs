@@ -1,5 +1,6 @@
 //! What a mod for Fabric says about itself, in the file `fabric.mod.json` of its archive.
 
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{Cursor, Read, Seek};
 use std::iter;
@@ -24,12 +25,14 @@ pub(crate) const LONGEST_NAME: usize = 60;
 /// How many letters of what it does.
 const LONGEST_LINE: usize = 120;
 
+/// How many IDs a mod has at most, and how many bytes one has. The IDs of Fabric have 64 letters at most.
+const MOST_IDS: usize = 100;
+pub(crate) const LONGEST_ID: usize = 256;
+
 /// How much of the mods that are packed into a mod is read, and how deep they are packed. Fabric API has some 50
 /// of them in one step, with 2 MB.
 const MOST_INSIDE: u64 = 256 * 1024 * 1024;
 const MOST_MODS_INSIDE: usize = 1000;
-/// How much of their IDs is kept. A small archive can have very many.
-const MOST_KEPT: usize = 4 * 1024 * 1024;
 const DEEPEST: usize = 5;
 
 /// The words of its authors, who can be anybody. What the player reads of it goes
@@ -56,6 +59,9 @@ pub(crate) struct About {
     /// The mods that are packed into it.
     #[serde(default)]
     jars: Value,
+    /// How many bytes the description has.
+    #[serde(skip)]
+    size: u64,
 }
 
 /// A mod has a description, and nobody can read it.
@@ -78,7 +84,6 @@ pub(crate) struct Inside {
     /// Whether all of them could be read. The first that could not be ends the look.
     pub is_all: bool,
     read: u64,
-    kept: usize,
     files: usize,
 }
 
@@ -107,24 +112,23 @@ impl About {
         }
         // So does it one that begins with a byte order mark.
         let content = content.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&content);
-        Some(serde_json::from_slice(content).map_err(|_| Unreadable))
+        let about = serde_json::from_slice(content).map(|about| Self {
+            size: content.len() as u64,
+            ..about
+        });
+        Some(about.map_err(|_| Unreadable))
     }
 
-    /// Its own ID, as it is written. It can be empty.
-    pub fn own_id(&self) -> &str {
-        &self.id
-    }
-
-    /// Whether both say that they are the same mod.
-    pub fn is_the_same_as(&self, other: &Self) -> bool {
-        self.id == other.id
-    }
-
-    /// The IDs by which others know it, as they are written, its own first.
-    pub fn ids(&self) -> impl Iterator<Item = &str> {
+    /// The IDs by which others know it, as they are written, its own first. Without one of its own it has none.
+    pub fn ids(&self) -> Vec<String> {
         let others = self.provides.as_array().into_iter().flatten();
         let ids = iter::once(self.id.as_str()).chain(others.filter_map(Value::as_str));
-        ids.filter(|id| !id.is_empty())
+        let mut seen = HashSet::new();
+        let ids = ids.filter(|id| id.len() <= LONGEST_ID && seen.insert(*id));
+        match self.id.is_empty() || self.id.len() > LONGEST_ID {
+            true => Vec::new(),
+            false => ids.take(MOST_IDS).map(str::to_owned).collect(),
+        }
     }
 
     /// What it does not run with, and in which versions.
@@ -160,7 +164,10 @@ impl About {
         inside: &mut Inside,
     ) {
         let jars = self.jars.as_array().into_iter().flatten();
-        for name in jars.filter_map(|jar| jar["file"].as_str()) {
+        // One that is named again is the same.
+        let mut seen = HashSet::new();
+        let jars = jars.filter_map(|jar| jar["file"].as_str());
+        for name in jars.filter(|name| seen.insert(*name)) {
             inside.files += 1;
             if inside.files > MOST_MODS_INSIDE || depth > DEEPEST {
                 inside.is_all = false;
@@ -183,21 +190,16 @@ impl About {
             };
             match Self::of(&mut archive) {
                 Some(Ok(about)) => {
-                    let ids: Vec<String> = about.ids().map(str::to_owned).collect();
-                    let kept = ids.iter().map(|id| size_of::<String>() + id.len());
-                    inside.kept += kept.sum::<usize>();
-                    if inside.kept > MOST_KEPT {
-                        inside.is_all = false;
-                        return;
-                    }
+                    inside.read += about.size;
+                    // Without it those that are packed into it are not there either.
                     if runs(&about) {
                         inside.mods.push(Packed {
-                            ids,
+                            ids: about.ids(),
                             name: about.name().unwrap_or_default(),
                             version: Version::read(&about.version()),
                         });
+                        about.look_inside(&mut archive, depth + 1, runs, inside);
                     }
-                    about.look_inside(&mut archive, depth + 1, runs, inside);
                 }
                 Some(Err(Unreadable)) => inside.is_all = false,
                 // A library that is no mod has none.

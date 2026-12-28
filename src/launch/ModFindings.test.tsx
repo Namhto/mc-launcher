@@ -9,6 +9,7 @@ const mod = (name: string, version = "1.0"): FaultyMod => ({ file: `${name.toLow
 const finding = (problem: ModFinding["problem"], other: string, mods: FaultyMod[], more: Partial<ModFinding> = {}): ModFinding => ({
   problem,
   other,
+  stopsTheGame: problem !== "twice" && problem !== "sameId",
   needs: problem === "missing" ? "glass-lib" : "",
   mods,
   isEither: false,
@@ -79,7 +80,7 @@ const line = () => screen.getByRole("listitem");
 const buttons = () => within(line()).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent);
 
 test.each<[ModFinding, string, string[]]>([
-  [finding("missing", "Glass", [mod("Lights")]), "Glass is missing. It is needed by Lights.", ["Not found on Modrinth", "Turn off Lights"]],
+  [finding("missing", "Glass", [mod("Lights")]), "Glass is missing. It is needed by Lights.", ["Turn off Lights"]],
   [
     finding("missing", "Glass", [mod("Lights"), mod("Lamps")], { project: "glass" }),
     "Glass is missing. It is needed by Lights, Lamps.",
@@ -109,7 +110,7 @@ test.each<[ModFinding, string, string[]]>([
   [
     finding("missing", "Glass", [mod("Lights"), mod("Lamps"), mod("Fires")]),
     "Glass is missing. It is needed by Lights, Lamps, Fires.",
-    ["Not found on Modrinth", "Turn off these 3 mods: Lights, Lamps, Fires"],
+    ["Turn off these 3 mods: Lights, Lamps, Fires"],
   ],
 ])("each finding says what is wrong and offers what helps: %#", async (found, words, offered) => {
   await open([found]);
@@ -210,8 +211,8 @@ test("without an answer of Modrinth the screen says why nothing can be installed
   known = { code: "network", message: "Modrinth does not answer." };
   await open([finding("missing", "glass-lib", [mod("Lights")])]);
   screen.getByText("MC Launcher could not find out what can be installed. Modrinth does not answer.");
-  expect(buttons()).toEqual(["Install", "Turn off Lights"]);
-  await press("Install");
+  expect(buttons()).toEqual(["Install glass-lib", "Turn off Lights"]);
+  await press("Install glass-lib");
   expect(done).toEqual([]);
 
   let answer: (all: ModFinding[]) => void = () => {};
@@ -253,7 +254,7 @@ test("beside a game that started, only what does not fit is said, and that it is
   findings = [];
   await act(() => window.dispatchEvent(new Event("focus")));
   await wait();
-  screen.getByText("No mod is there twice any more.");
+  screen.getByText("Your mods fit at the next start of the game.");
   expect(screen.queryByRole("listitem")).toBeNull();
 });
 
@@ -268,6 +269,41 @@ test("a copy without a version is known by its file, and the keyboard stays when
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
   await wait();
   expect(document.activeElement).toBe(screen.getByRole("group", { name: "Mods that do not fit" }));
+});
+
+test("two files of a mod that both have to be there stop the game", async () => {
+  await open([finding("twice", "Lights", [mod("Lights", "1.0"), mod("Lights", "2.0")], { isEither: true, stopsTheGame: true })]);
+  screen.getByRole("button", { name: "Start anyway" });
+  screen.getByText("The game would stop at its start because of its mods.");
+});
+
+test("what Modrinth said stays while something else is dealt with", async () => {
+  const glass = finding("missing", "Glass", [mod("Lights")], { project: "glass" });
+  const none = finding("missing", "none", [mod("Lights")], { needs: "none" });
+  const files = [finding("missing", "glass-lib", [mod("Lights")]), none];
+  const fires = finding("otherGame", "26.4.1", [mod("Fires")]);
+  known = [fires, glass, none];
+  await open([fires, ...files]);
+  screen.getByText("Not found on Modrinth");
+
+  findings = files;
+  known = new Promise(() => {});
+  await press("Turn off Fires");
+  screen.getByText("Glass is missing. It is needed by Lights.");
+  screen.getByRole("button", { name: "Install Glass" });
+  screen.getByText("Not found on Modrinth");
+  expect(screen.queryByRole("button", { name: /Looking/ })).toBeNull();
+});
+
+test("a look that does not work ends the question to Modrinth on the screen", async () => {
+  known = new Promise(() => {});
+  await open([finding("missing", "glass-lib", [mod("Lights")])]);
+  screen.getByRole("button", { name: "Looking: glass-lib" });
+  findings = { code: "storage", message: "The folder cannot be read." };
+  await act(() => window.dispatchEvent(new Event("focus")));
+  await wait();
+  expect(screen.queryByRole("button", { name: /Looking/ })).toBeNull();
+  expect(screen.queryByText("Not found on Modrinth")).toBeNull();
 });
 
 test("an answer of Modrinth that comes after a newer look says nothing any more", async () => {

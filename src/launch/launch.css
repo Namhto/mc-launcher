@@ -104,10 +104,11 @@
   border-top: 1px solid var(--line);
 }
 
-/* As wide as the longest word that can be on it, so that what is beside it stays where it is. */
+/* As wide as the longest word that can be there, so that what is beside it stays where it is. The narrow column of
+   the steps has room for it. */
 .findings-install {
   display: flex;
-  min-width: 13rem;
+  min-width: min(10.5rem, 100%);
 }
 
 .findings-install > .button {

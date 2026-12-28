@@ -132,7 +132,7 @@ impl Launcher {
         }
         let first: Vec<_> = found.iter().take(5).collect();
         let detail = format!("{} about the mods of {id:?}, first {first:?}", found.len());
-        let stops = found.iter().any(|one| one.problem.stops_the_game());
+        let stops = found.iter().any(|one| one.stops_the_game);
         if stops && !despite {
             let message = say("launch.mods.do-not-fit");
             return Err(Error::new(ErrorCode::ModsDoNotFit, message, detail));
