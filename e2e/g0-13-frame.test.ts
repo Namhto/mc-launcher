@@ -44,11 +44,11 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await page.getByRole("button", { name: "Sign in with Microsoft" }).waitFor();
   await look("Sign-in", { width: WIDTHS.form, alone: true });
 
-  // Enough cards for a screen that scrolls, one of them with a name that is long.
+  // Enough cards for a screen that scrolls, one of them with a name as long and as wide as it can be.
   for (let at = 1; at <= 12; at++) {
     const folder = path.join(dataFolder, "instances", `world-${at}`);
     await mkdir(path.join(folder, ".minecraft"), { recursive: true });
-    const name = at === 1 ? "Vanilla+ long-term survival with friends from school" : `World ${at}`;
+    const name = at === 1 ? `Vanilla+ ${"W".repeat(51)}` : `World ${at}`;
     const loader = at % 2 ? { kind: "fabric", version: "0.20.1" } : undefined;
     await writeFile(path.join(folder, "instance.json"), JSON.stringify({ schema: 1, name, game: { version: "1.1", type: "release" }, loader }));
   }
@@ -97,6 +97,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
     "is too small": [".tabs a", "height: 30px"],
     "cut off at the side": [".tabs", "width: 40px"],
     "cut off below": [".logs-card", "height: 40px; overflow: hidden"],
+    "goes into the title": [".screen-from", "white-space: normal; overflow-wrap: anywhere"],
     "from the top": ["main", "padding-top: 40px"],
     "more than 600 px": [".logs-card p", "white-space: nowrap; word-spacing: 300px"],
     "not at the lower edge": [".notice", "position: static"],

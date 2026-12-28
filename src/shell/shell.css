@@ -17,7 +17,9 @@
   gap: var(--space-10);
   height: 100vh;
   overflow-y: auto;
-  padding: var(--space-10) var(--space-6) var(--space-8);
+  scrollbar-gutter: stable;
+  /* The room of the scrollbar is the one at the right. */
+  padding: var(--space-10) 0 var(--space-8) var(--space-6);
   border-right: 1px solid var(--tile);
   background: var(--sidebar);
 }
@@ -127,7 +129,8 @@ main {
   flex-direction: column;
   gap: var(--space-10);
   min-width: 0;
-  padding: var(--space-12) var(--space-13) calc(var(--notice-height) + var(--space-8));
+  /* The room of the scrollbar is a part of the 32px at the right. */
+  padding: var(--space-12) calc(var(--space-13) - var(--bar-screen)) calc(var(--notice-height) + var(--space-8)) var(--space-13);
 }
 
 /* Every screen begins at the left edge and is as wide as its content needs. */
@@ -206,7 +209,11 @@ main p {
 .screen-from {
   height: 20px;
   margin: 0 0 calc(var(--space-5) - var(--space-10));
-  overflow-wrap: anywhere;
+  /* One line, because the title is right below it. The ring around the link is not cut off. */
+  overflow-x: clip;
+  overflow-clip-margin: 4px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--muted);
   font-size: var(--size-secondary);
 }

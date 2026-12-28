@@ -13,6 +13,62 @@ html {
   scroll-padding: var(--space-4) 0 calc(var(--notice-height) + var(--space-4));
 }
 
+/* The scrollbar ("The scrollbar" in docs/knowledge/ui-conventions.md). The browser scrolls, and only its bar
+   is ours. `scrollbar-color` and `scrollbar-width` must stay unset, or Chromium takes no notice of this. */
+::-webkit-scrollbar {
+  width: var(--bar-part);
+  height: var(--bar-part);
+}
+
+/* The browser takes the bar of the screen from the body. */
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  width: var(--bar-screen);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+}
+
+/* The border is the room around it, which takes the pointer as well. */
+::-webkit-scrollbar-thumb {
+  min-height: 48px;
+  border: 3px solid transparent;
+  border-radius: var(--radius-bar);
+  background-color: var(--bar);
+  background-clip: padding-box;
+}
+
+html::-webkit-scrollbar-thumb,
+body::-webkit-scrollbar-thumb {
+  border-width: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--bar-hover);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--bar-dragged);
+}
+
+@media (forced-colors: active) {
+  ::-webkit-scrollbar-thumb {
+    background-color: CanvasText;
+  }
+}
+
+/* While a question is asked, the page behind it stays as it is, and the room of its bar is as dark as the rest. */
+html:has(dialog:modal) {
+  overflow: hidden;
+  background: var(--window-behind);
+}
+
 body {
   margin: 0;
   background: var(--window);

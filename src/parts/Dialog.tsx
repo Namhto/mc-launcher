@@ -71,9 +71,11 @@ export function Dialog({
         }}
       >
         <h2 id={id}>{title}</h2>
-        {children}
-        <Problem>{problem}</Problem>
-        <p role="status">{busy}</p>
+        <div className="dialog-content">
+          {children}
+          <Problem>{problem}</Problem>
+          <p role="status">{busy}</p>
+        </div>
         <div className="dialog-actions">
           <Button aria-disabled={busy !== ""} onClick={leave}>
             {cancel}

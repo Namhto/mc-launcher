@@ -90,7 +90,8 @@
   width: min(640px, 100vw - var(--sidebar-width) - var(--space-11));
   max-height: calc(100vh - var(--notice-height) - 2 * var(--space-4));
   overflow-y: auto;
-  padding: var(--space-4) var(--space-9) var(--space-6);
+  scrollbar-gutter: stable;
+  padding: var(--space-4) calc(var(--space-9) - var(--bar-part)) var(--space-6) var(--space-9);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   background: var(--surface);

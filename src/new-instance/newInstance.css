@@ -198,6 +198,7 @@
 
 .versions-list {
   overflow-y: auto;
+  scrollbar-gutter: stable;
   max-height: 266px;
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
