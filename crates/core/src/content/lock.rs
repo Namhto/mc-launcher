@@ -61,6 +61,9 @@ pub(crate) struct Entry {
     /// The name of the project, for the player.
     pub name: String,
     pub version_name: String,
+    /// How finished the build is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<Stage>,
     /// Its place in the folder of the game while it is on: `mods/sodium.jar`.
     pub file: String,
     pub size: u64,
@@ -257,6 +260,7 @@ impl Entry {
             version: build.id.clone(),
             name: name.to_owned(),
             version_name: build.version.clone(),
+            stage: Some(build.stage),
             file: format!("{MODS}{file}"),
             size: build.file.size,
             sha512: build.file.sha512.clone(),

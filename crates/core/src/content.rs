@@ -5,6 +5,7 @@ pub(crate) mod about;
 pub(crate) mod add;
 pub mod change;
 pub(crate) mod folder;
+pub(crate) mod left;
 mod lock;
 pub mod modrinth;
 pub mod mods;
@@ -212,6 +213,9 @@ pub type Answer<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
 /// and leaves out what it cannot read, so that the player still has the rest.
 pub trait Source: Send + Sync {
     fn id(&self) -> SourceId;
+
+    /// The next questions are asked, also when their answers from a moment ago are still there.
+    fn forget(&self) {}
 
     fn search<'a>(&'a self, search: &'a Search) -> Answer<'a, Found>;
 

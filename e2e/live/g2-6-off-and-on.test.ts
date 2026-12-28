@@ -18,8 +18,8 @@ test.skipIf(!inject("testBuild"))("G2-6 The game loads a mod that is on, and not
   /** Presses the switch and gives what the row says then. */
   const turn = async (says: RegExp) => {
     await main.getByRole("link", { name: /^Mods/ }).click();
-    await main.getByRole("switch", { name: /^lamps\.jar/ }).click();
-    await main.getByRole("group", { name: /^lamps\.jar/ }).getByText(says).waitFor();
+    await main.getByRole("switch", { name: "Lamps" }).click();
+    await main.getByRole("row", { name: "Lamps" }).getByText(says).waitFor();
   };
   const log = path.join(mods, "..", "logs", "latest.log");
   const read = () => readFile(log, "utf8").catch(() => "");
@@ -44,7 +44,7 @@ test.skipIf(!inject("testBuild"))("G2-6 The game loads a mod that is on, and not
   await turn(/^Turned off once the game has ended/);
   expect(await readdir(mods)).toEqual(["lamps.jar"]);
   await stop(app);
-  await main.getByRole("group", { name: /^lamps\.jar/ }).getByText(/^Turned off · /).waitFor();
+  await main.getByRole("row", { name: "Lamps" }).getByText(/^Turned off$/).waitFor();
   expect(await readdir(mods)).toEqual(["lamps.jar.disabled"]);
 
   expect(await start()).toBeUndefined();

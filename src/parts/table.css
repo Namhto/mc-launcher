@@ -1,0 +1,30 @@
+/* The table of the mockup "InstanceMods". It stands in the card of the rows. */
+.table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.table th,
+.table td {
+  height: 56px;
+  padding: var(--space-3) var(--space-8);
+  border-bottom: 1px solid var(--line);
+  font-weight: var(--weight-normal);
+  text-align: left;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.table thead th {
+  height: 36px;
+  padding-block: 0;
+  color: var(--muted);
+  font-size: var(--size-label);
+  font-weight: var(--weight-strong);
+}
+
+.table tbody tr:last-child > * {
+  border-bottom: 0;
+}

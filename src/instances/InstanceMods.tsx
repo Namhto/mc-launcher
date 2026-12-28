@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { type Begun, commands, type CoreError, type InstanceMod, type ModChange, type RunningGame, type Task } from "../core/bindings";
+import { type Begun, commands, type CoreError, type InstanceMod, type RunningGame, type Task } from "../core/bindings";
 import { Button, ButtonLink } from "../parts/Button";
 import { Icon } from "../parts/Icon";
 import { MoreMenu } from "../parts/MoreMenu";
 import { Problem } from "../parts/Problem";
-import { Row, Rows } from "../parts/Rows";
-import { Switch } from "../parts/Switch";
+import { Search } from "../parts/Search";
+import { type Column, Table } from "../parts/Table";
 import { openHere } from "../shell/openHere";
 import { addressOfAddMods } from "../shell/route";
 import { inShort, isForMods, isGoing, openTray, whyNotBegun } from "../tasks/going";
@@ -14,6 +14,8 @@ import { lastEnding } from "../tasks/useTasks";
 import { day } from "../text/day";
 import { say } from "../text/say";
 import "./instanceMods.css";
+import { ModDetails } from "./ModDetails";
+import { type Known, ModRow } from "./ModRow";
 import { RemoveMod } from "./RemoveMod";
 import { someOf } from "./someOf";
 import { useInstanceMods, willBeOn } from "./useInstanceMods";
@@ -27,11 +29,29 @@ interface Props {
   onRemoved: () => void;
 }
 
-/** The mods of one instance, and their updates. The rest of the table comes with its stories. */
+const columns = (hasDetails: boolean): Column[] => [
+  { name: say("instance-mods.mod") },
+  ...(hasDetails
+    ? [
+        { name: say("instance-mods.version"), width: "mods-wide mods-of-version" },
+        { name: say("instance-mods.source"), width: "mods-wide mods-of-source" },
+      ]
+    : []),
+  { name: say("instance-mods.status"), width: "mods-of-status" },
+  { name: say("instance-mods.on"), width: "mods-of-switch" },
+  { name: say("more-menu.title"), width: "mods-of-menu", isQuiet: true },
+];
+
+/** The mods of one instance: what each does, whether it is current, and whether it is on. */
 export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
   // What the player has done while the game ran is done when it has ended.
   const looked = useInstanceMods(id, `${lastEnding(tasks)} ${game?.since}`);
-  const { mods, updates, problem, notChecked, switched, lookAgain, lookAtTheMods, turn } = looked;
+  const { mods, updates, isChecked, problem, notChecked, switched, lookAgain, checkNow, lookAtTheMods, turn } = looked;
+  const [typed, setTyped] = useState("");
+  const [hasDetails, setHasDetails] = useState(false);
+  /** The mod whose details are open. */
+  const [shown, setShown] = useState<InstanceMod>();
+  const search = useRef<HTMLInputElement>(null);
   /** The number of the task that the player began here last, and whether it goes back. */
   const [started, setStarted] = useState<{ id: number; isBack: boolean }>();
   const [refused, setRefused] = useState("");
@@ -48,10 +68,13 @@ export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
   useLayoutEffect(() => {
     if (document.activeElement !== document.body) return;
     const rows = [...(part.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])];
+    const isHeld = around.current.length > 0;
     const next = around.current.map((base) => rows.find((row) => row.dataset.row === base)).find(Boolean);
     around.current = [];
     if (next) return next.focus();
-    if (!wasPressed.current) return;
+    // The filter shows no other one, or there is none left.
+    if (isHeld && search.current) return search.current.focus();
+    if (!isHeld && !wasPressed.current) return;
     wasPressed.current = false;
     part.current?.focus({ preventScroll: true });
   });
@@ -62,14 +85,25 @@ export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
   const last = tasks.find((task) => task.id === started?.id);
   const failed = last?.state.type === "failed" ? lineOf(last) : "";
   const news = last && !isGoing(last) && !failed ? lineOf(last) : "";
-  const newer = mods?.mods.filter(({ project }) => project && updates?.newer.includes(project)) ?? [];
+  const all = mods?.mods ?? [];
+  /** By the file and not by the project, because a strange lockfile can call two files the same. */
+  const knownOf = ({ sha512 }: InstanceMod): Known =>
+    notChecked ? "notAsked" : updates?.known.includes(sha512) ? "yes" : updates?.unknown.includes(sha512) ? "no" : "asking";
+  const isAmong = (mod: InstanceMod, projects: string[] = []) => !!mod.project && projects.includes(mod.project) && knownOf(mod) !== "no";
+  const isNewer = (mod: InstanceMod) => isAmong(mod, updates?.newer);
+  const isLeft = (mod: InstanceMod) => isAmong(mod, updates?.left);
+  // One that did not fit the others when the player tried is not offered with them again.
+  const newer = all.filter((mod) => isNewer(mod) && !isLeft(mod));
+  const words = typed.trim().toLowerCase();
+  const listed = all.filter(({ name }) => name.toLowerCase().includes(words));
 
   const isOfThis = (task: Task) => task.instance?.id === id && (isForMods(task) || task.instance.work === "launch");
-  const isBusy = tasks.some((task) => isGoing(task) && isOfThis(task));
+  const work = tasks.find((task) => isGoing(task) && isOfThis(task))?.instance?.work;
+  const waitsFor = work && say(work === "launch" ? "instance-mods.wait-start" : "instance-mods.wait");
   const holdTheKeyboard = ({ base }: InstanceMod) => {
-    const all = mods?.mods.map((mod) => mod.base) ?? [];
-    const at = all.indexOf(base);
-    around.current = [...all.slice(at), ...all.slice(0, at).reverse()];
+    const bases = listed.map((mod) => mod.base);
+    const at = bases.indexOf(base);
+    around.current = [...bases.slice(at), ...bases.slice(0, at).reverse()];
   };
 
   const begin = async (ask: () => Promise<{ status: "ok"; data: Begun } | { status: "error"; error: CoreError }>, isBack = false) => {
@@ -79,9 +113,18 @@ export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
     setRefused(whyNotBegun(answer));
     if (answer.status === "ok" && answer.data.type === "task") setStarted({ id: answer.data.data, isBack });
   };
+  const check = () => {
+    // What was said before is not the answer to this. A task that goes on will still say how it went.
+    setRemoved("");
+    setRefused("");
+    if (last && !isGoing(last)) setStarted(undefined);
+    checkNow();
+  };
+  const noneNewer = () => say(all.some(isNewer) ? "instance-mods.none-fits" : "instance-mods.none-newer");
   const lastUpdate = mods?.lastUpdate;
   /** The same mod can be there twice, once on and once off. */
-  const isAlone = ({ base }: InstanceMod) => mods?.mods.filter((mod) => mod.base === base).length === 1;
+  const isAlone = ({ base }: InstanceMod) => all.filter((mod) => mod.base === base).length === 1;
+  const sayHow = (answer: { status: "ok" } | { status: "error"; error: CoreError }) => setRefused(answer.status === "ok" ? "" : answer.error.message);
   const saidBack = started?.isBack && !lastUpdate ? news : "";
   // The mods above it can move it out of the window, because they have updates again.
   const answer = useRef<HTMLParagraphElement>(null);
@@ -92,6 +135,17 @@ export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
   return (
     <section ref={part} tabIndex={-1} aria-label={say("instance-mods.title")} className="instance-mods">
       <div className="instance-mods-tools">
+        {all.length > 0 && <Search ref={search} label={say("instance-mods.filter")} typed={typed} onType={setTyped} />}
+        <MoreMenu
+          list={say("instance-mods.title")}
+          groups={[
+            all.length > 0 ? [{ name: say("instance-mods.check"), onChoose: check }] : [],
+            [
+              ...(all.length > 0 ? [{ name: say("instance-mods.show-details"), on: hasDetails, onChange: setHasDetails }] : []),
+              { name: say("instance-mods.open-folder"), onChoose: () => void commands.showModsFolder(id).then(sayHow) },
+            ],
+          ]}
+        />
         <ButtonLink href={addressOfAddMods(id)} onClick={openHere}>
           <Icon size={16} strokeWidth={2.5}>
             <path d="M12 5v14M5 12h14" />
@@ -131,37 +185,57 @@ export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
       )}
       {/* It stays, so that a screen reader hears what appears in it. */}
       <p role="status" className="instance-mods-news">
-        {removed || (!started?.isBack && news)}
+        {removed || (!started?.isBack && news) || (isChecked && newer.length === 0 && noneNewer())}
       </p>
-      {mods && mods.mods.length === 0 && <p className="not-here-yet">{say("instance-mods.none")}</p>}
-      {mods && mods.mods.length > 0 && (
-        <Rows>
-          {mods.mods.map((mod) => (
+      {mods && all.length === 0 && <p className="not-here-yet">{say("instance-mods.none")}</p>}
+      {all.length > 0 && listed.length === 0 && (
+        <div className="not-here-yet">
+          <p>{say("instance-mods.no-match")}</p>
+          <Button
+            onClick={() => {
+              setTyped("");
+              // The button goes away.
+              search.current?.focus();
+            }}
+          >
+            {say("mods.show-all")}
+          </Button>
+        </div>
+      )}
+      {listed.length > 0 && (
+        <Table label={say("instance-mods.title")} columns={columns(hasDetails)}>
+          {listed.map((mod) => (
             <ModRow
               key={isAlone(mod) ? mod.base : mod.file}
               mod={mod}
               isOn={switched[mod.file]?.isOn ?? willBeOn(mod)}
               isRunning={game !== undefined}
-              isBusy={isBusy || mod.file in switched}
+              waitsFor={waitsFor}
+              isSwitching={mod.file in switched}
               // What stands above stays, so that the switch does not move away from the pointer.
               onTurn={(isOn) => void turn(mod, isOn).then(setRefused)}
               onRemove={() => setAsked(mod)}
               onKeep={() => {
                 holdTheKeyboard(mod);
                 void commands.changeMods(id, [mod.file], "keep").then(async (answer) => {
-                  setRefused(answer.status === "ok" ? "" : answer.error.message);
+                  sayHow(answer);
+                  // Its button stays then, and keeps the keyboard.
+                  if (answer.status === "error") around.current = [];
                   await lookAtTheMods();
                 });
               }}
-              isNewer={newer.includes(mod)}
-              isKnown={updates && !updates.unknown.includes(mod.project ?? "")}
-              isLooking={!notChecked}
+              isNewer={isNewer(mod)}
+              isLeft={isLeft(mod)}
+              known={knownOf(mod)}
+              hasDetails={hasDetails}
+              onDetails={() => setShown(mod)}
+              onPage={() => void commands.openModPage(mod.project!).then(sayHow)}
               task={going.find((task) => task.instance?.project && task.instance.project === mod.project)}
               isWaiting={going.length > 0}
               onUpdate={() => void begin(() => commands.updateMods(id, mod.project ?? null))}
             />
           ))}
-        </Rows>
+        </Table>
       )}
       {lastUpdate && (
         <div className="instance-mods-last">
@@ -180,12 +254,17 @@ export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
       <p ref={answer} role="status" className="instance-mods-news">
         {saidBack}
       </p>
+      {shown && <ModDetails mod={shown} known={knownOf(shown)} onClose={() => setShown(undefined)} />}
       {asked && (
         <RemoveMod
           id={id}
           mod={asked}
           isRunning={game !== undefined}
-          onClose={() => setAsked(undefined)}
+          onClose={() => {
+            // The row is still there, and its menu has the keyboard.
+            around.current = [];
+            setAsked(undefined);
+          }}
           onFailed={() => {
             holdTheKeyboard(asked);
             void lookAtTheMods().then(onRemoved);
@@ -231,105 +310,5 @@ function UpdateButton({ words, label, name, task, isWaiting, onUpdate }: UpdateP
     <Button progress={task.percent ?? null} aria-label={say("task.open-tray", { task: progress, name })} onClick={openTray}>
       <span>{progress}</span>
     </Button>
-  );
-}
-
-interface RowProps {
-  mod: InstanceMod;
-  /** What its switch says. */
-  isOn: boolean;
-  isRunning: boolean;
-  /** Something goes on that the switch has to wait for. */
-  isBusy: boolean;
-  onTurn: (isOn: boolean) => void;
-  onRemove: () => void;
-  onKeep: () => void;
-  isNewer: boolean;
-  /** Whether Modrinth knows the file. Nothing until it has answered. */
-  isKnown: boolean | undefined;
-  isLooking: boolean;
-  task: Task | undefined;
-  isWaiting: boolean;
-  onUpdate: () => void;
-}
-
-/** What waits for the end of the game. Without a game it is done as the next one starts. */
-const LATER: Record<ModChange, () => string> = {
-  turnOn: () => say("instance-mods.on-later"),
-  turnOff: () => say("instance-mods.off-later"),
-  remove: () => say("instance-mods.gone-later"),
-  keep: () => "",
-};
-const NEXT: Record<ModChange, () => string> = {
-  turnOn: () => say("instance-mods.on-next"),
-  turnOff: () => say("instance-mods.off-next"),
-  remove: () => say("instance-mods.gone-next"),
-  keep: () => "",
-};
-
-function ModRow({ mod, isOn, isRunning, isBusy, onTurn, onRemove, onKeep, isNewer, isKnown, isLooking, task, isWaiting, onUpdate }: RowProps) {
-  const { name, base, project, waiting, says } = mod;
-  const later = waiting && (isRunning ? LATER : NEXT)[waiting]();
-  const off = later ? [later] : mod.isOn ? [] : [say("instance-mods.off")];
-  const state = !project
-    ? say("instance-mods.by-hand")
-    : isKnown === undefined
-      ? say(isLooking ? "instance-mods.looking" : "mods.installed")
-      : isKnown
-        ? say("instance-mods.up-to-date")
-        : say("instance-mods.unknown", { name });
-  // Of a mod that Modrinth knows the player has better words.
-  const itself = !project || isKnown === false ? [says.id, says.version].filter(Boolean).join(" ") : "";
-  const isLeaving = waiting === "remove";
-  return (
-    <Row
-      place={{ label: name, mark: base }}
-      name={
-        <span className="row-name-short" title={name}>
-          {name}
-        </span>
-      }
-      line={
-        isLeaving ? (
-          later
-        ) : isNewer ? (
-          <>
-            {off.map((word) => `${word} · `)}
-            <span className="instance-mods-newer">{say("instance-mods.newer")}</span>
-          </>
-        ) : (
-          <>
-            {[...off, state].join(" · ")}
-            {itself && (
-              <>
-                {" · "}
-                <code>{itself}</code>
-              </>
-            )}
-          </>
-        )
-      }
-    >
-      {isNewer && !isLeaving && (
-        <UpdateButton
-          words={say("instance-mods.update")}
-          label={say("instance-mods.update-which", { name })}
-          name={name}
-          task={task}
-          isWaiting={isWaiting}
-          onUpdate={onUpdate}
-        />
-      )}
-      {isLeaving ? (
-        <Button aria-label={say("instance-mods.keep-which", { name })} onClick={onKeep}>
-          {say("instance-mods.keep")}
-        </Button>
-      ) : (
-        <>
-          <Switch label={name} isOn={isOn} isWaiting={isBusy} onChange={onTurn} />
-          <MoreMenu of={name} groups={[]} danger={[{ name: say("remove-mod.do"), onChoose: onRemove }]} />
-        </>
-      )}
-    </Row>
   );
 }

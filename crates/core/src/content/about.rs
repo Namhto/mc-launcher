@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 use zip::ZipArchive;
 
-use crate::signs::is_unseen;
+use crate::signs::{is_unseen, on_one_line};
 
 /// The file in the archive of a mod that describes it.
 const ABOUT: &str = "fabric.mod.json";
@@ -19,7 +19,11 @@ pub(crate) const LARGEST: u64 = 1024 * 1024;
 /// How many letters of a name, an ID or a version the player gets to see.
 pub(crate) const LONGEST_NAME: usize = 60;
 
-/// The words of its authors, who can be anybody. What the player reads of it goes through [`shown`].
+/// How many letters of what it does.
+const LONGEST_LINE: usize = 120;
+
+/// The words of its authors, who can be anybody. What the player reads of it goes
+/// through [`shown`] or [`on_one_line`].
 #[derive(Deserialize)]
 pub(crate) struct About {
     #[serde(default)]
@@ -27,6 +31,8 @@ pub(crate) struct About {
     name: Option<String>,
     #[serde(default)]
     version: Value,
+    #[serde(default)]
+    description: Value,
     #[serde(default)]
     pub depends: Map<String, Value>,
 }
@@ -57,6 +63,16 @@ impl About {
         shown(self.version.as_str().unwrap_or_default())
     }
 
+    /// What it does, on one line. It can be empty.
+    pub fn description(&self) -> String {
+        let text = self.description.as_str().unwrap_or_default();
+        let text = on_one_line(text);
+        match text.char_indices().nth(LONGEST_LINE) {
+            Some((end, _)) => format!("{}…", text[..end].trim_end()),
+            None => text,
+        }
+    }
+
     /// Its name, else its ID, when it says one of them.
     pub fn name(&self) -> Option<String> {
         let names = [shown(self.name.as_deref().unwrap_or_default()), self.id()];
@@ -64,10 +80,15 @@ impl About {
     }
 }
 
+/// The whole text without the signs that nobody can see.
+pub(crate) fn seen(text: &str) -> String {
+    let seen: String = text.chars().filter(|sign| !is_unseen(*sign)).collect();
+    seen.trim().to_owned()
+}
+
 /// A short text without the signs that nobody can see.
 pub(crate) fn shown(text: &str) -> String {
-    let seen: String = text.chars().filter(|sign| !is_unseen(*sign)).collect();
-    seen.trim().chars().take(LONGEST_NAME).collect()
+    seen(text).chars().take(LONGEST_NAME).collect()
 }
 
 #[cfg(test)]
@@ -87,6 +108,24 @@ pub(crate) mod tests {
             .unwrap();
         archive.write_all(about.as_bytes()).unwrap();
         archive.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn what_a_mod_does_is_one_line() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("a.jar");
+        let long = "ab ".repeat(LONGEST_LINE);
+        let cut = format!("{}ab…", "ab ".repeat(LONGEST_LINE / 3 - 1));
+        for (says, expected) in [
+            (r#""Lamps\n  for\tyou\u202e. ""#, "Lamps for you."),
+            (&format!("\"{long}\""), &cut),
+            ("7", ""),
+            ("null", ""),
+        ] {
+            let about = format!(r#"{{ "id": "lamps", "description": {says} }}"#);
+            fs::write(&file, a_mod(&about)).unwrap();
+            assert_eq!(About::read(&file).unwrap().description(), expected);
+        }
     }
 
     #[test]

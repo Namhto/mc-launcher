@@ -80,7 +80,7 @@ beforeEach(() => {
   mockIPC(async (command, args) => {
     if (command === "tasks" || command === "running_games") return [];
     if (command === "instance_mods") return { mods: [], lastUpdate: null };
-    if (command === "mod_updates") return { newer: [], unknown: [] };
+    if (command === "mod_updates") return { newer: [], left: [], known: [], unknown: [], joined: false };
     if (command === "game_log") return { lines: [], first: 0, next: 0 };
     if (command === "memory") return memory(16);
     if (command === "settings") {
@@ -114,7 +114,9 @@ beforeEach(() => {
   }, { shouldMockEvents: true });
 });
 
+/** Opens the settings, unless the address says something else. */
 const open = async (id = "survival", signIn: SignIn | undefined = signedIn) => {
+  if (!window.location.hash) window.location.hash = addressOfInstance(id, "settings");
   render(<InstanceScreen id={id} signIn={signIn} heading={createRef()} />);
   // The events are heard once the tasks were asked for.
   await act(() => new Promise((done) => setTimeout(done, 5)));
@@ -824,11 +826,28 @@ test("the memory comes from the settings until the slider sets it, and can go ba
   expect(part.queryByRole("button")).toBeNull();
 });
 
-test("an instance with Fabric has a tab for its mods, and a Vanilla one has none", async () => {
-  window.location.hash = addressOfInstance("survival", "mods");
+test("a player who leaves a Vanilla instance is not taken back to its settings", async () => {
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  // The screen is drawn again before the window has heard of the new address.
+  act(() => {
+    window.location.hash = "#/instances";
+    fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate" }));
+  });
+  expect(window.location.hash).toBe("#/instances");
+});
+
+test("an instance with Fabric opens with its mods, and a Vanilla one with its settings", async () => {
+  window.location.hash = addressOfInstance("survival");
   await open();
   expect(screen.queryByRole("link", { name: "Mods" })).toBeNull();
   expect(screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
+  expect(name().value).toBe("Survival");
+  // The address says it as well, so adding Fabric there does not take the player to the mods.
+  await waitFor(() => expect(window.location.hash).toBe("#/instance/survival/settings"));
+  saved = [{ ...saved[0]!, loader: { kind: "fabric", version: "0.20.1" } }];
+  fireEvent.focus(window);
+  await screen.findByRole("link", { name: "Mods" });
   expect(name().value).toBe("Survival");
   cleanup();
   window.location.hash = addressOfInstance("survival");
@@ -837,9 +856,12 @@ test("an instance with Fabric has a tab for its mods, and a Vanilla one has none
   await open();
   const tabs = within(screen.getByRole("navigation", { name: "Parts of this instance" }));
   expect(tabs.getAllByRole("link").map((tab) => tab.textContent)).toEqual(["Mods", "Settings"]);
-  fireEvent.click(tabs.getByRole("link", { name: "Mods" }));
   const add = await screen.findByRole("link", { name: "Add mods" });
-  expect(window.location.hash).toBe("#/instance/survival/mods");
+  fireEvent.click(tabs.getByRole("link", { name: "Settings" }));
+  await waitFor(() => expect(name().value).toBe("Survival"));
+  fireEvent.click(tabs.getByRole("link", { name: "Mods" }));
+  await screen.findByRole("link", { name: "Add mods" });
+  expect(window.location.hash).toBe("#/instance/survival");
   expect(tabs.getByRole("link", { name: "Mods" }).getAttribute("aria-current")).toBe("page");
   expect(tabs.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBeNull();
   await screen.findByText("No mods here yet.");

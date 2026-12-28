@@ -10,6 +10,7 @@ use tokio::sync::{Mutex, MutexGuard};
 use super::about::About;
 use super::change::{Changer, ModChange};
 use super::folder::{self, Change, ModFile};
+use super::left::LeftOut;
 use super::lock::{Entry, Lock, Reason};
 use super::mods::fits_of;
 use super::plan::{self, ModPlan, Plan, Present, What, plan};
@@ -36,6 +37,7 @@ pub(crate) struct Adder {
     /// Whoever has it changes mods. Two at a time would both bring the library that both need.
     pub turn: Arc<Mutex<()>>,
     pub changer: Arc<Changer>,
+    pub left: Arc<LeftOut>,
 }
 
 /// What was found out about an instance and a mod for it.

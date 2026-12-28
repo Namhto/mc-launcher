@@ -4,7 +4,9 @@ import { commands, type CoreError, type InstanceMod, type InstanceMods, type Mod
 interface State {
   mods?: InstanceMods;
   /** Which mods have a newer build. Nothing while nobody knows. */
-  updates?: Pick<ModUpdates, "newer" | "unknown">;
+  updates?: Pick<ModUpdates, "newer" | "left" | "known" | "unknown">;
+  /** Modrinth was asked because the player wanted that, and has answered. */
+  isChecked: boolean;
   /** Why the folder cannot be read, and why nobody knows about newer builds. */
   problem: string;
   notChecked: string;
@@ -22,9 +24,8 @@ function seen(now: State, answer: { status: "ok"; data: InstanceMods } | { statu
   const [before, files] = [filesOf(now.mods), filesOf(answer.data)];
   // A mod that has another file now is not the one that had a newer build.
   const isSame = (project: string) => isAfter || !before.has(project) || files.get(project) === before.get(project);
-  const { newer = [], unknown = [] } = now.updates ?? {};
-  const updates = now.updates && { newer: newer.filter(isSame), unknown: unknown.filter(isSame) };
-  return { mods: answer.data, updates, switched, problem: "", notChecked: now.notChecked };
+  const updates = now.updates && { ...now.updates, newer: now.updates.newer.filter(isSame), left: now.updates.left.filter(isSame) };
+  return { ...now, mods: answer.data, updates, switched, problem: "" };
 }
 
 /** Whether the game reads a mod at its next start. */
@@ -35,9 +36,16 @@ export const willBeOn = ({ isOn, waiting }: InstanceMod) => (waiting ? waiting =
  * window, when `ending` changes, and when the player asks for it.
  */
 export function useInstanceMods(id: string, ending: string) {
-  const [state, setState] = useState<State>({ problem: "", notChecked: "", switched: {} });
+  const [state, setState] = useState<State>({ problem: "", notChecked: "", switched: {}, isChecked: false });
   const [looks, setLooks] = useState(0);
   const lookAgain = () => setLooks((before) => before + 1);
+  /** The next look asks Modrinth also when its last answer is only minutes old. */
+  const isAnew = useRef(false);
+  const checkNow = () => {
+    isAnew.current = true;
+    setState((now) => ({ ...now, updates: undefined, notChecked: "", isChecked: false }));
+    lookAgain();
+  };
   /** The number of the last look. An answer to one before it says nothing any more. */
   const last = useRef(0);
 
@@ -55,17 +63,19 @@ export function useInstanceMods(id: string, ending: string) {
   useEffect(() => {
     let active = true;
     let isKnown = false;
+    const anew = isAnew.current;
+    isAnew.current = false;
     const look = async () => {
       const mine = ++last.current;
       const answer = await commands.instanceMods(id);
       if (active && mine === last.current) setState((now) => seen(now, answer, isKnown));
     };
     void look();
-    void commands.modUpdates(id).then((answer) => {
+    void commands.modUpdates(id, anew).then((answer) => {
       if (!active) return;
       if (answer.status === "error") return setState((now) => ({ ...now, updates: undefined, notChecked: answer.error.message }));
       isKnown = true;
-      setState((now) => ({ ...now, updates: answer.data, notChecked: "" }));
+      setState((now) => ({ ...now, updates: answer.data, notChecked: "", isChecked: anew }));
       // Modrinth knows files that nobody knew before. They have a name now, and updates.
       if (answer.data.joined) void look();
     });
@@ -84,5 +94,5 @@ export function useInstanceMods(id: string, ending: string) {
     return answer.status === "ok" ? "" : answer.error.message;
   };
 
-  return { ...state, lookAgain, lookAtTheMods, turn };
+  return { ...state, lookAgain, checkNow, lookAtTheMods, turn };
 }

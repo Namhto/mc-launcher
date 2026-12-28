@@ -7,6 +7,7 @@ import { Choice } from "../parts/Choice";
 import { Dialog } from "../parts/Dialog";
 import { Filtered, Ticks } from "../parts/FilterCard";
 import { Icon } from "../parts/Icon";
+import { ModName, ModPicture } from "../parts/ModLooks";
 import { Pages } from "../parts/Pages";
 import { Problem } from "../parts/Problem";
 import { Row, Rows } from "../parts/Rows";
@@ -308,27 +309,8 @@ function ModRow({ mod, install, onInstall }: { mod: FoundMod; install: Install; 
   return (
     <Row
       problem={install.problem}
-      picture={
-        <span className="browse-picture">
-          <Icon size={20}>
-            <path d="M12 3 4 7v10l8 4 8-4V7l-8-4Z" />
-            <path d="m4 7 8 4 8-4M12 11v10" />
-          </Icon>
-        </span>
-      }
-      name={
-        <>
-          <span className="row-name-short" title={mod.name}>
-            {mod.name}
-          </span>
-          {mod.stage !== "release" && (
-            <>
-              {" "}
-              <span className="browse-stage">{say(mod.stage === "beta" ? "browse.stage.beta" : "browse.stage.alpha")}</span>
-            </>
-          )}
-        </>
-      }
+      picture={<ModPicture />}
+      name={<ModName name={mod.name} stage={mod.stage} />}
       line={
         <>
           <span className="browse-summary">{mod.summary}</span> <span className={along.length > 0 ? "browse-along" : undefined}>{about.join(" · ")}</span>

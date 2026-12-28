@@ -35,6 +35,17 @@
   padding: var(--space-5) var(--space-9);
 }
 
+/* No box stands in a box. */
+.dialog .rows {
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.dialog .row {
+  padding-inline: 0;
+}
+
 /* A name, two lines below it, and the line of the card. */
 .row-tall {
   min-height: 84px;
@@ -98,11 +109,6 @@
 .row-control [role="status"] {
   color: var(--muted);
   font-size: var(--size-secondary);
-}
-
-/* The ID, the version or the file of something. */
-.row-line code {
-  font-family: var(--font-mono);
 }
 
 .row-problem {

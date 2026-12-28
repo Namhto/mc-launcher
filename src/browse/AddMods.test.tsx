@@ -140,7 +140,7 @@ test("the mods for the instance are there before the player does anything", asyn
   expect(screen.getByText("1 to 10 of 4,420")).toBeTruthy();
   expect(field().getAttribute("aria-label")).toBe("Search 4,420 mods on Modrinth");
   const back = await screen.findByRole("link", { name: "Fabric Performance" });
-  expect(back.getAttribute("href")).toBe("#/instance/modded/mods");
+  expect(back.getAttribute("href")).toBe("#/instance/modded");
   expect(screen.getByText("26.4.1")).toBeTruthy();
 });
 
@@ -236,7 +236,7 @@ test("a game version without any mods says so, and leads back to the instance", 
   await screen.findByText("Modrinth has no mods for this game version yet.");
   expect(field().getAttribute("aria-label")).toBe("Search mods on Modrinth");
   fireEvent.click(button("Back to the instance"));
-  expect(window.location.hash).toBe("#/instance/modded/mods");
+  expect(window.location.hash).toBe("#/instance/modded");
 });
 
 test("typing, sorting and each filter lead from a later page to the first one", async () => {

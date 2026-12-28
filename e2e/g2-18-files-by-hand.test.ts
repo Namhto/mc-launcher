@@ -30,11 +30,11 @@ test.skipIf(!inject("testBuild"))("G2-18 Files that the player puts into the mod
   await writeFile(path.join(mods, "own.jar"), aMod("Own lights", ">=0.1.0"));
   await writeFile(path.join(mods, "mine.jar"), "no mod at all");
   // Anybody can have written what a file says about itself.
-  await writeFile(path.join(mods, "wide.jar"), aMod("W".repeat(70), ">=0.1.0", { id: "W".repeat(70), version: "M".repeat(70) }));
+  await writeFile(path.join(mods, "wide.jar"), aMod("W".repeat(70), ">=0.1.0", { id: "\u{fdfd}".repeat(70), version: "\u{fdfd}".repeat(70), description: "W".repeat(200) }));
   await page.setViewportSize({ width: 1280, height: 800 });
   const back = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await back();
-  const row = (name: string) => main.getByRole("group", { name, exact: true });
+  const row = (name: string) => main.getByRole("row", { name, exact: true });
   const lock = async () => {
     const all = JSON.parse(await readFile(path.join(folder, "content.lock.json"), "utf8")) as { content: { name: string; file: string; enabled: boolean; reason: { type: string } }[] };
     return all.content.map(({ name, file, enabled, reason }) => `${name}: ${file}, ${enabled ? "on" : "off"}, ${reason.type}`).sort();
@@ -42,20 +42,29 @@ test.skipIf(!inject("testBuild"))("G2-18 Files that the player puts into the mod
 
   // All of them are asked about at once. What Modrinth knows is like any other mod from then on.
   await main.getByRole("link", { name: "Manage Modded" }).click();
-  await main.getByRole("link", { name: /^Mods/ }).click();
   await row("Lamps").getByText("Update available").waitFor();
-  await row("Glass").getByText("Turned off · Up to date").waitFor();
-  await row("Own lights").getByText("Added by hand · a-mod 1").waitFor();
+  await row("Glass").getByText("Turned off", { exact: true }).waitFor();
+  await row("Own lights").getByText("Added by hand", { exact: true }).waitFor();
   await row("mine.jar").getByText("Added by hand", { exact: true }).waitFor();
   expect(source.asked.filter(({ pathname }) => pathname.endsWith("/version_files")).length).toBe(1);
   expect(await lock()).toEqual(["Glass: mods/glass.jar, off, user", "Lamps: mods/My lamps.jar, on, user"]);
+  // What the file says about itself is behind the menu.
+  await main.getByRole("button", { name: "More for Mods" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Show versions and sources" }).click();
+  await row("Own lights").getByText("own.jar").filter({ visible: true }).waitFor();
+  await main.getByRole("button", { name: "More for Own lights" }).click();
+  await page.getByRole("menuitem", { name: "Details" }).click();
+  const details = page.getByRole("dialog", { name: "Own lights" });
+  for (const said of ["a-mod", "own.jar", "Added by hand"]) await details.getByText(said, { exact: true }).waitFor();
+  await details.getByRole("button", { name: "Close" }).click();
   for (const size of [{ width: 1280, height: 800 }, { width: 960, height: 600 }]) {
     await page.setViewportSize(size);
     expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
   }
 
   // The update brings the new file in the place of the player's, and turns on what it needs.
-  await main.getByRole("button", { name: "Update Lamps" }).click();
+  await main.getByRole("button", { name: "More for Lamps" }).click();
+  await page.getByRole("menuitem", { name: "Update this mod" }).click();
   await row("Lamps").getByText("Up to date").waitFor();
   expect((await readdir(mods)).sort()).toEqual(["glass.jar", "lamps-2.jar", "mine.jar", "own.jar", "wide.jar"]);
 

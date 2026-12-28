@@ -1,4 +1,4 @@
-//! Newer builds for the mods that the launcher has put into an instance. The files that they replace are kept
+//! The mods of an instance as its tab shows them, and newer builds for them. The files that they replace are kept
 //! until the next update, so the player can go back.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use specta::Type;
 
-use super::about::About;
+use super::about::{About, seen, shown};
 use super::add::{Adder, Places, changes_of, name_of, record, what_they_say};
 use super::change::ModChange;
 use super::folder::{self, Change, ModFile};
@@ -40,6 +40,9 @@ pub struct InstanceMods {
 pub struct InstanceMod {
     /// The name of its file.
     pub file: String,
+    /// The same for the player to read, without the signs that nobody can see.
+    pub shown_file: String,
+    pub sha512: String,
     /// Without a project it is what the file says, or the name of the file.
     pub name: String,
     /// The ID of its project. The launcher knows it for the mods that are in the lockfile.
@@ -49,8 +52,26 @@ pub struct InstanceMod {
     pub base: String,
     /// What is done with it once the game has ended.
     pub waiting: Option<ModChange>,
+    /// What it does, as its file says it on one line. It can be empty.
+    pub description: String,
+    /// What the player reads for its version. It can be empty.
+    pub version: String,
+    /// How finished its build is, when somebody has said so.
+    pub stage: Option<Stage>,
+    /// Why it is there, as far as somebody knows.
+    pub why: Option<WhyThere>,
     /// What its file says it is.
     pub says: ModSays,
+}
+
+/// Why a mod is in an instance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(tag = "type", content = "data", rename_all = "camelCase")]
+pub enum WhyThere {
+    /// The player has chosen it, or put it there.
+    Player,
+    /// The mod with this name needs it, and is there as well.
+    Needed(String),
 }
 
 /// What the file of a mod says about itself. Anybody can have written it, and either can be empty.
@@ -70,12 +91,17 @@ pub struct LastUpdate {
     pub at: i64,
 }
 
-/// What the source says about the mods that the launcher has put into an instance, by their projects.
+/// What the source says about the mods of an instance that are in its lockfile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct ModUpdates {
-    /// Those with a newer build.
+    /// The projects with a newer build.
     pub newer: Vec<String>,
-    /// Those whose file the source does not know, not any more, or as another project.
+    /// Those of them whose newer build did not go together with the other mods when the player tried.
+    pub left: Vec<String>,
+    /// The SHA-512 of the files that the source knows as the project of the lockfile. A strange lockfile can call
+    /// two files the same project, so the project alone does not say it.
+    pub known: Vec<String>,
+    /// The SHA-512 of those that the source does not know, not any more, or as another project.
     pub unknown: Vec<String>,
     /// Files that the player has put there are in the lockfile now, so the mods are worth another look.
     pub joined: bool,
@@ -107,6 +133,15 @@ impl Adder {
     pub async fn mods(&self, id: &str) -> Result<InstanceMods> {
         let (lock, places, files) = self.see(id).await?;
         let says = what_they_say(&places, &files).await?;
+        let why = |entry: &Entry| match &entry.reason {
+            Reason::User => Some(WhyThere::Player),
+            Reason::Dependency { id } => {
+                let mut there = files.iter().filter_map(|file| lock.mod_of(file));
+                let by = there.find(|one| one.project == *id)?;
+                Some(WhyThere::Needed(by.name.clone()))
+            }
+            Reason::Preset { .. } => None,
+        };
         let mut mods: Vec<InstanceMod> = files
             .iter()
             .map(|file| {
@@ -114,7 +149,16 @@ impl Adder {
                 let about = says.get(&file.path);
                 InstanceMod {
                     file: file.name_now(),
+                    shown_file: seen(&file.name_now()),
+                    sha512: file.sha512.clone(),
                     name: name_of(file, &lock, &says),
+                    description: about.map(About::description).unwrap_or_default(),
+                    version: match entry {
+                        Some(entry) => shown(&entry.version_name),
+                        None => about.map(About::version).unwrap_or_default(),
+                    },
+                    stage: entry.and_then(|entry| entry.stage),
+                    why: entry.and_then(why),
                     says: ModSays {
                         id: about.map(About::id).unwrap_or_default(),
                         version: about.map(About::version).unwrap_or_default(),
@@ -137,8 +181,11 @@ impl Adder {
     }
 
     /// Which mods have a newer build for the instance. A file that the player has put there, and that the source
-    /// knows, is in the lockfile from then on.
-    pub async fn updates(&self, id: &str) -> Result<ModUpdates> {
+    /// knows, is in the lockfile from then on. `anew` asks also when the last answer is not old.
+    pub async fn updates(&self, id: &str, anew: bool) -> Result<ModUpdates> {
+        if anew {
+            self.source.forget();
+        }
         let fits = self.fits(id).await?;
         let (mut lock, places, files) = self.see(id).await?;
         let known = self.known(&files).await?;
@@ -148,17 +195,23 @@ impl Adder {
             lock = with_them;
         }
         let newer = self.newer_of(fits, (lock, places, files), known).await?;
-        let mut unknown = Vec::new();
+        let (mut known, mut unknown) = (Vec::new(), Vec::new());
         for file in &newer.files {
-            let build = newer.known.get(&file.sha512);
+            let Some(entry) = newer.lock.mod_of(file) else {
+                continue;
+            };
             // The file of another project is not what the lockfile says either.
-            let entry = newer.lock.mod_of(file);
-            let entry = entry.filter(|one| build.is_none_or(|build| build.project != one.project));
-            unknown.extend(entry.map(|entry| entry.project.clone()));
+            let build = newer.known.get(&file.sha512);
+            match build.is_some_and(|build| build.project == entry.project) {
+                true => known.push(file.sha512.clone()),
+                false => unknown.push(file.sha512.clone()),
+            }
         }
         Ok(ModUpdates {
+            known,
             unknown,
             joined,
+            left: self.left.among(id, &newer.files, &newer.builds),
             newer: newer.builds.into_keys().collect(),
         })
     }
@@ -186,7 +239,11 @@ impl Adder {
             mods.find(|entry| entry.project == *project)
         };
         let left = names(settled.left.iter().filter_map(of)).join(", ");
+        let build_of =
+            |project: &String| Some((project.clone(), newer.builds.get(project)?.id.clone()));
+        let left_out: BTreeMap<String, String> = settled.left.iter().filter_map(build_of).collect();
         if settled.builds.is_empty() {
+            self.left.put(id, &newer.files, left_out);
             let message = fill("mods.update-left", &[("names", &left)]);
             return Err(Error::new(ErrorCode::Unavailable, message, id));
         }
@@ -197,6 +254,11 @@ impl Adder {
             .await
             .map_err(nothing_changed)?;
         self.out.log(LogLevel::Info, line);
+        if !left_out.is_empty()
+            && let Ok((_, _, files)) = self.see(id).await
+        {
+            self.left.put(id, &files, left_out);
+        }
         Ok(match left.is_empty() {
             true => fill("mods.updated", &[("names", &updated)]),
             false => fill(

@@ -1,4 +1,4 @@
-/* The mockup "InstanceMods". The table and the filter come with E8-8. */
+/* The mockup "InstanceMods". */
 .instance-mods {
   display: flex;
   flex-direction: column;
@@ -13,6 +13,12 @@
 .instance-mods-tools {
   display: flex;
   justify-content: flex-end;
+  gap: var(--space-4);
+}
+
+/* It takes what the buttons leave. */
+.instance-mods-tools .search {
+  flex: 1 1 110px;
 }
 
 .instance-mods-notice,
@@ -48,17 +54,124 @@
 }
 
 .instance-mods-notice strong,
-.instance-mods-newer {
+.mods-newer {
   color: var(--attention);
+  font-weight: var(--weight-strong);
 }
 
-.instance-mods-notice strong,
-.instance-mods-newer {
+.mods-of-status {
+  width: 150px;
+}
+
+.mods-of-version {
+  width: 230px;
+}
+
+.mods-of-source {
+  width: 130px;
+}
+
+.mods-of-switch {
+  width: 76px;
+}
+
+.mods-of-menu {
+  width: 60px;
+}
+
+.instance-mods .table td:last-child {
+  padding-inline: var(--space-4);
+}
+
+/* It begins below its heading. */
+.instance-mods .table .switch {
+  justify-content: flex-start;
+}
+
+.instance-mods .table .mods-keep {
+  padding-inline: 0 var(--space-6);
+  text-align: right;
+}
+
+.mods-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.mods-name > div,
+.mods-version,
+.mods-narrow {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mods-name .row-name-short {
   font-weight: var(--weight-strong);
+}
+
+.mods-line,
+.mods-version,
+.mods-quiet {
+  max-width: var(--width-text);
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+/* All of it is in the details. */
+.mods-does {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.instance-mods .mod-picture {
+  flex-basis: 28px;
+  height: 28px;
+}
+
+.mods-state {
+  display: block;
+}
+
+.mods-line code,
+.mods-version code {
+  font-family: var(--font-mono);
+  font-size: var(--size-label);
+}
+
+.mods-name .mods-narrow {
+  display: none;
+}
+
+/* The versions and sources stand below the name where the window has no room for them beside it. */
+@media (max-width: 1100px) {
+  .mods-wide {
+    display: none;
+  }
+
+  .mods-name .mods-narrow {
+    display: flex;
+  }
+}
+
+/* What comes into view by the keyboard does not stop below the news. */
+.instance-mods :is(a, button, input, tr) {
+  scroll-margin-top: var(--target);
 }
 
 .instance-mods-news {
   color: var(--text);
+}
+
+/* The mod that it is about can be far below. */
+.instance-mods-news:not(:empty) {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding: var(--space-4) 0;
+  background: var(--window);
 }
 
 /* It takes no room, and a screen reader still knows it. */

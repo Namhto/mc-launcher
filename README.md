@@ -90,7 +90,7 @@ The screens Presets, Modpacks, Servers and Screenshots are still empty.
 
 The sign-in is tested against a stand-in for the services. With a real account it is expected to stop at the Minecraft step until Mojang has approved the launcher, and until then nobody can play with it. The request is sent, and the answer is still to come.
 
-Next come turning mods on and off, removing them, and presets.
+Next come icons for the mods, checks of the mods before a start, and presets.
 
 | Milestone | What it brings |
 |---|---|

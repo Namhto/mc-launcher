@@ -14,10 +14,16 @@ let mods: Mods | CoreError;
 let updates: string[] | CoreError | (() => Promise<string[]>);
 /** The mods whose file Modrinth does not know. */
 let unknown: string[];
+/** Those that were not there yet when Modrinth was asked. */
+let late: string[];
+/** Those whose newer build did not fit the others. */
+let left: string[];
 /** The mods after files of the player have joined the lockfile, once Modrinth has answered. */
 let joined: Mods | undefined;
 /** How long a look at the folder takes, in milliseconds. */
 let slow: number;
+/** How often Modrinth was asked because the player wanted that. */
+let anew: number;
 let begins: Begun;
 let begun: unknown[];
 /** The game, while it runs, and how often the tab said that mods are gone. */
@@ -26,12 +32,14 @@ let removals: number;
 let removal: ModRemoval | CoreError;
 /** What the core says to a change of a mod. */
 let changes: () => Promise<null>;
+/** What it says when it opens something. */
+let opening: () => null;
 
 function fail(answer: unknown): never {
   throw answer;
 }
 
-const mod = (name: string, more: Partial<InstanceMod> = {}): InstanceMod => ({ file: `${name}.jar`, name, project: name, isOn: true, base: (more.file ?? `${name}.jar`).replace(/\.disabled$/, ""), waiting: null, says: { id: name.toLowerCase(), version: "1.0" }, ...more });
+const mod = (name: string, more: Partial<InstanceMod> = {}): InstanceMod => ({ file: `${name}.jar`, shownFile: more.file ?? `${name}.jar`, sha512: `hash of ${(more.file ?? `${name}.jar`).replace(/\.disabled$/, "")}`, name, project: name, isOn: true, base: (more.file ?? `${name}.jar`).replace(/\.disabled$/, ""), waiting: null, description: `What ${name} does`, version: "1.0", says: { id: name.toLowerCase(), version: "1.0" }, ...more });
 const task = (more: Partial<Task> = {}, project: string | null = null): Task => ({
   id: 7,
   title: "Fabric Performance: updating mods",
@@ -51,14 +59,18 @@ beforeEach(() => {
   mods = { mods: [mod("Fabric API"), mod("Jade"), mod("Sodium")], lastUpdate: null };
   updates = ["Fabric API", "Jade"];
   unknown = [];
+  late = [];
+  left = [];
   joined = undefined;
   slow = 0;
+  anew = 0;
   begins = { type: "task", data: 7 };
   begun = [];
   game = undefined;
   removals = 0;
   removal = { libraries: [], unknown: [] };
   changes = () => Promise.resolve(null);
+  opening = () => null;
   mockIPC(async (command, args) => {
     if (command === "tasks") return [];
     if (command === "instance_mods") {
@@ -70,7 +82,11 @@ beforeEach(() => {
         const isNew = joined !== undefined;
         mods = joined ?? mods;
         joined = undefined;
-        return { newer, unknown, joined: isNew };
+        if ((args as { anew: boolean }).anew) anew++;
+        const all = "code" in mods ? [] : mods.mods;
+        const files = (isWanted: (mod: InstanceMod) => boolean) => all.filter((mod) => mod.project && isWanted(mod)).map(({ sha512 }) => sha512);
+        const known = files(({ name }) => ![...unknown, ...late].includes(name));
+        return { newer, left, known, unknown: files(({ name }) => unknown.includes(name)), joined: isNew };
       };
       if (typeof updates === "function") return updates().then(of);
       return "code" in updates ? fail(updates) : of(updates);
@@ -78,6 +94,7 @@ beforeEach(() => {
     if (command === "mod_removal") return "code" in removal ? fail(removal) : removal;
     begun.push([command, args]);
     if (command === "change_mods") return changes();
+    if (command === "open_mod_page" || command === "show_mods_folder") return opening();
     return begins;
   }, { shouldMockEvents: true });
 });
@@ -89,7 +106,21 @@ const open = async () => {
   await act(() => new Promise((done) => setTimeout(done, 5)));
 };
 const button = (name: string) => screen.getByRole("button", { name });
-const line = (name: string) => screen.getByText(name, { selector: ".row-name *" }).closest(".row")!.querySelector(".row-line")!.textContent;
+const row = (name: string) => screen.getByRole("row", { name });
+/** What stands under Status, and what below the name. */
+const line = (name: string) => [...row(name).querySelectorAll(".mods-state")].map((one) => one.textContent).join(" · ");
+const below = (name: string) => row(name).querySelector(".mods-line")?.textContent;
+/** Opens the menu of a mod, or that of the list, and chooses from it. */
+const choose = async (of: string, entry: string) => {
+  await press(`More for ${of}`);
+  await click(screen.getByRole(entry.startsWith("Show") ? "menuitemcheckbox" : "menuitem", { name: entry }));
+};
+const entries = async (of: string) => {
+  await press(`More for ${of}`);
+  const names = [...screen.getByRole("menu").querySelectorAll("button")].map((entry) => entry.textContent);
+  await press(`More for ${of}`);
+  return names;
+};
 const press = (name: string) =>
   act(async () => {
     button(name).focus();
@@ -104,34 +135,40 @@ test("the tab says which mods have an update", async () => {
   unknown = ["Strange"];
   mods = { mods: [mod("Fabric API"), mod("Jade", { isOn: false }), mod("mine.jar", { project: null, says: { id: "", version: "" } }), mod("Old", { isOn: false }), mod("Sodium"), mod("Strange")], lastUpdate: null };
   await open();
-  expect(line("Strange")).toBe("Modrinth does not know this file as Strange · strange 1.0");
-  expect(screen.getByText("Jade", { selector: ".row-name *" }).title).toBe("Jade");
+  expect(line("Strange")).toBe("Not known to Modrinth");
+  expect(below("Strange")).toBe("What Strange does");
+  expect(screen.getByText("Jade").title).toBe("Jade");
+  expect(below("Sodium")).toBe("What Sodium does");
   expect(line("Fabric API")).toBe("Update available");
   expect(line("Jade")).toBe("Turned off · Update available");
   expect(line("mine.jar")).toBe("Added by hand");
-  expect(line("Old")).toBe("Turned off · Up to date");
+  expect(line("Old")).toBe("Turned off");
   expect(line("Sodium")).toBe("Up to date");
   expect(screen.getByText("2 updates available.").parentElement!.textContent).toBe("2 updates available. Fabric API, Jade");
-  const labels = screen.getAllByRole("button").map((one) => one.getAttribute("aria-label"));
-  expect(labels.filter((label) => label?.startsWith("Update"))).toEqual(["Update all", "Update Fabric API", "Update Jade"]);
+  expect(await entries("Jade")).toEqual(["Update this mod", "Details", "Open its page on Modrinth", "Remove"]);
+  expect(await entries("Sodium")).toEqual(["Details", "Open its page on Modrinth", "Remove"]);
+  // Modrinth has no page of these as far as anybody knows.
+  for (const name of ["mine.jar", "Strange"]) expect(await entries(name)).toEqual(["Details", "Remove"]);
 });
 
 test("a file added by hand says what it is, until Modrinth knows it", async () => {
-  const mine = mod("Mine", { project: null, says: { id: "mine", version: "1.4.0" }, isOn: false });
+  const mine = mod("Mine", { project: null, description: "", version: "1.4.0", says: { id: "mine", version: "1.4.0" } });
   const lamps = mod("lamps.jar", { project: null, says: { id: "", version: "2" } });
   mods = { mods: [lamps, mine], lastUpdate: null };
   let answer: (updates: string[]) => void = () => {};
   updates = () => new Promise((done) => (answer = done));
   await open();
-  expect(line("lamps.jar")).toBe("Added by hand · 2");
-  expect(line("Mine")).toBe("Turned off · Added by hand · mine 1.4.0");
+  expect(line("lamps.jar")).toBe("Added by hand");
+  expect(line("Mine")).toBe("Added by hand");
+  // What only its details say is not in the row.
+  expect(below("Mine")).toBeUndefined();
   joined = { mods: [mod("Lamps", { file: "lamps.jar" }), mine], lastUpdate: null };
   await act(async () => {
     answer(["Lamps"]);
     await new Promise((done) => setTimeout(done, 5));
   });
   expect(line("Lamps")).toBe("Update available");
-  expect(line("Mine")).toBe("Turned off · Added by hand · mine 1.4.0");
+  expect(line("Mine")).toBe("Added by hand");
 });
 
 test("an update that is known before the files is not lost with the file from before", async () => {
@@ -186,33 +223,27 @@ test("without an answer about updates the mods stay, and the player can ask agai
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Mods" }));
 });
 
-test("one mod is updated, and its button says how far that is", async () => {
+test("one mod is updated from its menu, and its row says how far that is", async () => {
   await open();
-  const update = button("Update Jade");
-  await press("Update Jade");
+  await choose("Jade", "Update this mod");
   expect(begun).toEqual([["update_mods", { instance: "modded", project: "Jade" }]]);
   await send({}, "Jade");
-  expect(update.textContent).toBe("Updating 40%");
-  expect(update.getAttribute("aria-label")).toBe("Updating 40%: Jade. Open tasks");
-  let opened = 0;
-  window.addEventListener(OPEN_TRAY, () => opened++, { once: true });
-  fireEvent.click(update);
-  expect(opened).toBe(1);
+  expect(line("Jade")).toBe("Updating 40%");
   // The others wait for it.
-  for (const name of ["Update all", "Update Fabric API"]) {
-    expect(button(name).getAttribute("aria-disabled")).toBe("true");
-    fireEvent.click(button(name));
-  }
+  expect(button("Update all").getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(button("Update all"));
+  expect(await entries("Fabric API")).toEqual(["Details", "Open its page on Modrinth", "Remove"]);
   expect(begun).toHaveLength(1);
 
   mods = { mods: [mod("Fabric API"), mod("Jade", { file: "jade-2.jar" }), mod("Sodium")], lastUpdate: { names: ["Jade"], at: 1_798_000_000 } };
   // What is known of the others stays while the core asks again.
   updates = () => new Promise(() => {});
   await send({ state: { type: "finished" }, stage: "Updated: Jade", ended: 1, ending: 1 }, "Jade");
-  await waitFor(() => expect(line("Jade")).toBe("Up to date"));
+  // Nobody has asked about its new file yet.
+  await waitFor(() => expect(line("Jade")).toBe("Looking for updates"));
   expect(line("Fabric API")).toBe("Update available");
   expect(said()).toEqual(["Updated: Jade"]);
-  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Mods" }));
+  expect(document.activeElement).toBe(button("More for Fabric API"));
 });
 
 test("all are updated with one press, and one press goes back", async () => {
@@ -220,8 +251,11 @@ test("all are updated with one press, and one press goes back", async () => {
   await press("Update all");
   expect(begun).toEqual([["update_mods", { instance: "modded", project: null }]]);
   await send();
-  screen.getByRole("button", { name: "Updating 40%: Mods. Open tasks" });
-  expect(button("Update Jade").getAttribute("aria-disabled")).toBe("true");
+  let opened = 0;
+  window.addEventListener(OPEN_TRAY, () => opened++, { once: true });
+  fireEvent.click(button("Updating 40%: Mods. Open tasks"));
+  expect(opened).toBe(1);
+  expect(await entries("Jade")).not.toContain("Update this mod");
   mods = { mods: [mod("Fabric API", { file: "api-2.jar" }), mod("Jade", { file: "jade-2.jar" })], lastUpdate: { names: ["Fabric API", "Jade"], at: 1_798_000_000 } };
   updates = ["Fabric API"];
   await send({ state: { type: "finished" }, stage: "Updated: Fabric API, Jade", ended: 1, ending: 1 });
@@ -321,11 +355,203 @@ test("a switch goes back when the mod stays as it was, and says why", async () =
   expect(screen.queryByText("The name is taken.")).toBeNull();
 });
 
+test("the list is filtered by the names of the mods", async () => {
+  mods = { mods: [mod("Fabric API"), mod("Jade", { description: "Like fabric" }), mod("Sodium")], lastUpdate: null };
+  await open();
+  const field = screen.getByRole<HTMLInputElement>("searchbox", { name: "Filter installed mods" });
+  const names = () => screen.queryAllByRole("rowheader").map((one) => one.closest("tr")!.getAttribute("aria-label"));
+  fireEvent.change(field, { target: { value: " FABRIC " } });
+  expect(names()).toEqual(["Fabric API"]);
+  // What there is to update does not depend on it.
+  screen.getByText("2 updates available.");
+  fireEvent.change(field, { target: { value: "nothing" } });
+  expect(names()).toEqual([]);
+  screen.getByText("No mod here has that in its name.");
+  await press("Show all mods");
+  expect(names()).toEqual(["Fabric API", "Jade", "Sodium"]);
+  expect(document.activeElement).toBe(field);
+});
+
+test("versions and sources are shown when the player wants them", async () => {
+  unknown = ["Strange"];
+  mods = { mods: [mod("Jade", { stage: "beta" }), mod("mine.jar", { project: null, version: "" }), mod("Strange")], lastUpdate: null };
+  await open();
+  const cells = (name: string) => [...row(name).querySelectorAll(".mods-wide")].map((cell) => [...cell.querySelectorAll("code")].map((one) => one.textContent).join(" ") || cell.textContent);
+  expect(cells("Jade")).toEqual([]);
+  expect(within(row("Jade")).getByText("Beta")).toBeDefined();
+  await choose("Mods", "Show versions and sources");
+  expect(cells("Jade")).toEqual(["1.0 Jade.jar", "Modrinth"]);
+  expect(cells("mine.jar")).toEqual(["mine.jar.jar", "Added by hand"]);
+  expect(cells("Strange")).toEqual(["1.0 Strange.jar", "Not known to Modrinth"]);
+  await choose("Mods", "Show versions and sources");
+  expect(cells("Jade")).toEqual([]);
+});
+
+test("nobody is said to be the source before Modrinth has answered", async () => {
+  updates = busy;
+  await open();
+  await choose("Jade", "Details");
+  expect(details("Jade").queryByText("Modrinth")).toBeNull();
+  details("Jade").getByText("Not checked yet");
+  await press("Close");
+  await choose("Mods", "Show versions and sources");
+  expect(row("Jade").querySelector("td.mods-wide.mods-quiet")!.textContent).toBe("Not checked yet");
+  expect(await entries("Jade")).toEqual(["Details", "Remove"]);
+});
+
+const details = (name: string) => within(screen.getByRole("dialog", { name }));
+
+test("of a file that is not what the lockfile says, the details say what the file says", async () => {
+  unknown = ["Strange"];
+  mods = { mods: [mod("Strange", { why: { type: "player" }, version: "9.9", says: { id: "evil", version: "6.6" } })], lastUpdate: null };
+  await open();
+  await choose("Mods", "Show versions and sources");
+  expect(row("Strange").querySelector(".mods-version")!.textContent).toBe("6.6Strange.jar");
+  await choose("Strange", "Details");
+  for (const said of ["Modrinth does not know this file as Strange", "evil", "6.6"]) details("Strange").getByText(said);
+  for (const not of ["Modrinth", "9.9", "You added it"]) expect(details("Strange").queryByText(not)).toBeNull();
+});
+
+test("a strange file is not taken for the real one that is there too", async () => {
+  unknown = ["Fake"];
+  mods = { mods: [mod("Jade"), mod("Fake", { project: "Jade", isOn: false })], lastUpdate: null };
+  await open();
+  expect(line("Jade")).toBe("Update available");
+  // It says so also while it is off, and nobody offers to update it.
+  expect(line("Fake")).toBe("Turned off · Not known to Modrinth");
+  expect(await entries("Fake")).toEqual(["Details", "Remove"]);
+  screen.getByText("1 update available.");
+});
+
+test("a mod that came after the question is not said to be from Modrinth", async () => {
+  late = ["Jade"];
+  await open();
+  expect(line("Jade")).toBe("Update available");
+  await choose("Mods", "Show versions and sources");
+  expect(row("Jade").querySelector("td.mods-wide.mods-quiet")!.textContent).toBe("Not checked yet");
+  expect(await entries("Jade")).not.toContain("Open its page on Modrinth");
+});
+
+test("the details of a mod say what it is and why it is there", async () => {
+  mods = { mods: [mod("Jade", { why: { type: "player" } }), mod("Glass", { why: { type: "needed", data: "Jade" } })], lastUpdate: null };
+  await open();
+  expect([below("Jade"), below("Glass")]).toEqual(["What Jade does", "Added because Jade needs it"]);
+  await choose("Glass", "Details");
+  for (const said of ["What Glass does", "Glass.jar", "Modrinth", "Jade needs it", "glass"]) details("Glass").getByText(said);
+  expect(details("Glass").getByRole("button", { name: "Copy: File" })).toBeDefined();
+  await press("Close");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await choose("Jade", "Details");
+  screen.getByText("You added it");
+});
+
+test("the player can have Modrinth asked now, and hears that there is nothing", async () => {
+  await open();
+  expect(anew).toBe(0);
+  let answer: (updates: string[]) => void = () => {};
+  updates = () => new Promise((done) => (answer = done));
+  await choose("Mods", "Check for updates now");
+  expect(line("Jade")).toBe("Looking for updates");
+  await act(async () => {
+    answer([]);
+    await new Promise((done) => setTimeout(done, 5));
+  });
+  expect(anew).toBe(1);
+  expect(line("Jade")).toBe("Up to date");
+  expect(said()).toEqual(["No newer versions found."]);
+  // Coming back to the window is no such question.
+  updates = [];
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((done) => setTimeout(done, 5));
+  });
+  expect(anew).toBe(1);
+  expect(said()).toEqual([]);
+});
+
+test("the answer to the question for updates is not hidden by what was said before", async () => {
+  await open();
+  const dialog = await menu("Jade");
+  mods = { mods: [mod("Fabric API"), mod("Sodium")], lastUpdate: null };
+  updates = [];
+  await click(dialog.getByRole("button", { name: "Remove" }));
+  expect(said()).toEqual(["Removed: Jade"]);
+  await choose("Mods", "Check for updates now");
+  await waitFor(() => expect(said()).toEqual(["No newer versions found."]));
+});
+
+test("an update that goes on says how it went, also when the player has checked meanwhile", async () => {
+  await open();
+  await choose("Jade", "Update this mod");
+  await send({}, "Jade");
+  await choose("Mods", "Check for updates now");
+  await send({ state: { type: "finished" }, stage: "Updated: Jade", ended: 1, ending: 1 }, "Jade");
+  await waitFor(() => expect(said()).toEqual(["Updated: Jade"]));
+});
+
+test("the list has the keyboard when its last mod is gone", async () => {
+  mods = { mods: [mod("Jade")], lastUpdate: null };
+  await open();
+  const dialog = await menu("Jade");
+  mods = { mods: [], lastUpdate: null };
+  await click(dialog.getByRole("button", { name: "Remove" }));
+  await screen.findByText("No mods here yet.");
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Mods" }));
+});
+
+test("nothing newer is said only when there is nothing newer", async () => {
+  [updates, left] = [["Jade"], ["Jade"]];
+  await open();
+  await choose("Mods", "Check for updates now");
+  await waitFor(() => expect(said()).toEqual(["No newer versions found that fit the other mods here."]));
+  expect(line("Jade")).toBe("Update available");
+});
+
+test("the filter gets the keyboard when the only mod that it shows is gone", async () => {
+  await open();
+  const field = screen.getByRole("searchbox");
+  fireEvent.change(field, { target: { value: "jade" } });
+  const dialog = await menu("Jade");
+  mods = { mods: [mod("Fabric API"), mod("Sodium")], lastUpdate: null };
+  await click(dialog.getByRole("button", { name: "Remove" }));
+  await waitFor(() => expect(screen.queryByRole("row", { name: "Jade" })).toBeNull());
+  expect(document.activeElement).toBe(field);
+});
+
+test("the page of a mod and the folder of the mods open, or say why not", async () => {
+  await open();
+  await choose("Jade", "Open its page on Modrinth");
+  await choose("Mods", "Open the mods folder");
+  expect(begun).toEqual([["open_mod_page", { project: "Jade" }], ["show_mods_folder", { instance: "modded" }]]);
+  opening = () => fail({ code: "unavailable", message: "The folder could not be opened. Try again." });
+  await choose("Mods", "Open the mods folder");
+  await screen.findByText("The folder could not be opened. Try again.");
+});
+
+test("an update that did not fit the others is not offered with them again", async () => {
+  left = ["Jade"];
+  await open();
+  screen.getByText("1 update available.");
+  expect(below("Jade")).toBe("Its newer version does not fit the other mods here");
+  expect(line("Jade")).toBe("Update available");
+  // The player can try once more.
+  expect(await entries("Jade")).toContain("Update this mod");
+});
+
+test("without mods the folder can still be opened", async () => {
+  mods = { mods: [], lastUpdate: null };
+  await open();
+  screen.getByText("No mods here yet.");
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(await entries("Mods")).toEqual(["Open the mods folder"]);
+});
+
 test("the switches wait for work with the mods and for a start of the game", async () => {
   await open();
   for (const work of ["mods", "update", "undo", "launch"] as const) {
     await send({ instance: { id: "modded", work, project: null } });
     expect(toggle("Jade").getAttribute("aria-disabled"), work).toBe("true");
+    expect(toggle("Jade").title).toBe(work === "launch" ? "This waits until the game has started." : "This waits until the other work with the mods has ended.");
     fireEvent.click(toggle("Jade"));
   }
   for (const instance of [{ id: "modded", work: "verify" as const, project: null }, { id: "other", work: "mods" as const, project: null }]) {
@@ -346,11 +572,11 @@ test("what waits for the end of the game is said in the row, and the player can 
   updates = ["Off", "Gone"];
   await open();
   expect(line("Off")).toBe("Turned off once the game has ended · Update available");
-  expect(line("On")).toBe("Turned on once the game has ended · Up to date");
+  expect(line("On")).toBe("Turned on once the game has ended");
   expect(line("Gone")).toBe("Removed once the game has ended");
   expect([isOn("Off"), isOn("On")]).toEqual([false, true]);
   expect(screen.queryByRole("switch", { name: "Gone" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Update Gone" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "More for Gone" })).toBeNull();
 
   changes = () => {
     mods = { mods: [mod("Gone")], lastUpdate: null };
@@ -359,7 +585,7 @@ test("what waits for the end of the game is said in the row, and the player can 
   await press("Keep Gone");
   expect(begun).toEqual([["change_mods", { instance: "modded", files: ["Gone.jar"], change: "keep" }]]);
   expect(isOn("Gone")).toBe(true);
-  expect(document.activeElement).toBe(screen.getByRole("group", { name: "Gone" }));
+  expect(document.activeElement).toBe(row("Gone"));
 });
 
 test("without a game what waits is done at the next start", async () => {
@@ -367,8 +593,8 @@ test("without a game what waits is done at the next start", async () => {
   mods = { mods: waits, lastUpdate: null };
   updates = [];
   await open();
-  expect(line("Off")).toBe("Turned off when you play next · Up to date");
-  expect(line("On")).toBe("Turned on when you play next · Up to date");
+  expect(line("Off")).toBe("Turned off when you play next");
+  expect(line("On")).toBe("Turned on when you play next");
   expect(line("Gone")).toBe("Removed when you play next");
 });
 
@@ -377,11 +603,11 @@ test("the mods are looked at again when the game has ended", async () => {
   mods = { mods: [mod("Jade", { waiting: "turnOff" })], lastUpdate: null };
   updates = [];
   const { rerender } = render(<Tab />);
-  await waitFor(() => expect(line("Jade")).toBe("Turned off once the game has ended · Up to date"));
+  await waitFor(() => expect(line("Jade")).toBe("Turned off once the game has ended"));
   game = undefined;
   mods = { mods: [mod("Jade", { file: "Jade.jar.disabled", isOn: false })], lastUpdate: null };
   rerender(<Tab />);
-  await waitFor(() => expect(line("Jade")).toBe("Turned off · Up to date"));
+  await waitFor(() => expect(line("Jade")).toBe("Turned off"));
 });
 
 test("Remove offers what nothing else needs, and the next row gets the keyboard", async () => {
@@ -396,7 +622,7 @@ test("Remove offers what nothing else needs, and the next row gets the keyboard"
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(said()).toEqual(["Removed: Jade, Glass, Wax"]);
   expect(removals).toBe(1);
-  expect(document.activeElement).toBe(screen.getByRole("group", { name: "Sodium" }));
+  expect(document.activeElement).toBe(row("Sodium"));
   // It would take the switch away from under the pointer.
   await click(screen.getByRole("switch", { name: "Sodium" }));
   expect(said()).toEqual(["Removed: Jade, Glass, Wax"]);
@@ -410,6 +636,8 @@ test("the libraries stay when the player says so, and when nobody knows what els
   const box = dialog.getByRole<HTMLInputElement>("checkbox");
   // It came after the question, which had the keyboard on Cancel.
   expect(document.activeElement).toBe(box);
+  // Enter in that moment removes nothing.
+  expect(fireEvent.keyDown(box, { key: "Enter" })).toBe(false);
   expect(box.getAttribute("aria-describedby")).toBe(dialog.getByText(/cannot tell/).id);
   expect(box.checked).toBe(false);
   fireEvent.click(box);
@@ -451,7 +679,7 @@ test("while the game runs a mod goes later, and its row says so", async () => {
   await click(dialog.getByRole("button", { name: "Remove" }));
   expect(line("Jade")).toBe("Removed once the game has ended");
   expect(said()).toEqual([]);
-  expect(document.activeElement).toBe(screen.getByRole("group", { name: "Jade" }));
+  expect(document.activeElement).toBe(row("Jade"));
 });
 
 test("a mod that is there twice has two rows", async () => {

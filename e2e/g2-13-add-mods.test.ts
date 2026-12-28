@@ -41,7 +41,6 @@ test.skipIf(!inject("testBuild"))("G2-13 Add mods shows the mods that have a bui
   await page.keyboard.press("Escape");
   await main.getByRole("link", { name: "Instances" }).click();
   await main.getByRole("link", { name: "Manage Modded" }).click();
-  await main.getByRole("link", { name: /^Mods/ }).click();
   await main.getByRole("link", { name: "Add mods" }).click();
 
   // Before anything is typed, only what fits is there.

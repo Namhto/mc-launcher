@@ -46,7 +46,8 @@ use browser::{Browser, Opener};
 use busy::{Begun, Busy, ForInstance, InstanceWork};
 use content::add::Adder;
 use content::change::{Changer, ModChange, ModRemoval};
-use content::modrinth::Modrinth;
+use content::left::LeftOut;
+use content::modrinth::{Modrinth, page_of};
 use content::mods::{self, FoundMods, ModSearch};
 use content::plan::ModPlan;
 use content::update::{InstanceMods, ModUpdates};
@@ -281,6 +282,7 @@ pub struct Core {
     modrinth: OnceLock<Arc<Modrinth>>,
     /// Mods are added one after another.
     mods_turn: Arc<tokio::sync::Mutex<()>>,
+    mods_left: Arc<LeftOut>,
     changer: Arc<Changer>,
 }
 
@@ -369,6 +371,7 @@ impl Core {
             content,
             modrinth: OnceLock::new(),
             mods_turn: Arc::default(),
+            mods_left: Arc::default(),
             changer,
             out,
             unusable: Mutex::default(),
@@ -891,9 +894,29 @@ impl Core {
         self.adder()?.mods(id).await
     }
 
-    /// Which mods of an instance have a newer build for its version of the game and its loader. It runs inside a tokio runtime.
-    pub async fn mod_updates(&self, id: &str) -> Result<ModUpdates> {
-        self.adder()?.updates(id).await
+    /// Which mods of an instance have a newer build for its version of the game and its loader. `anew` asks also
+    /// when the last answer is only minutes old. It runs inside a tokio runtime.
+    pub async fn mod_updates(&self, id: &str, anew: bool) -> Result<ModUpdates> {
+        self.adder()?.updates(id, anew).await
+    }
+
+    /// Opens the page of a mod in the player's browser. This can take a moment.
+    pub fn open_mod_page(&self, project: &str) -> Result<()> {
+        let page = page_of(project);
+        let page =
+            page.ok_or_else(|| Error::new(ErrorCode::InvalidInput, say("mods.gone"), project))?;
+        self.browser.open(&page)
+    }
+
+    /// Shows the player the folder with the mods of an instance.
+    pub fn show_mods_folder(&self, id: &str) -> Result<()> {
+        let mods = instance::game_of(self.data.root(), id)?.join("mods");
+        // An instance without mods may not have it yet.
+        let shown = std::fs::create_dir_all(&mods).and_then(|()| (self.show_folder)(&mods));
+        shown.map_err(|error| {
+            let detail = format!("the folder of the mods of {id:?}: {error}");
+            Error::new(ErrorCode::Unavailable, say("log.folder-not-shown"), detail)
+        })
     }
 
     /// Turns mods of an instance on or off, or removes them, by the names of their files. While the game of the
@@ -970,6 +993,7 @@ impl Core {
             out: Arc::clone(&self.out),
             turn: Arc::clone(&self.mods_turn),
             changer: Arc::clone(&self.changer),
+            left: Arc::clone(&self.mods_left),
         })
     }
 

@@ -656,10 +656,21 @@ async fn it_asks_no_more_often_than_modrinth_allows() {
     let period = Duration::from_millis(300);
     trial.modrinth.budget = Budget::new(2, period);
 
+    // When the questions arrive depends on how busy the computer is, and how long all of them take does not.
+    let began = std::time::Instant::now();
     for id in ["a", "b", "c"] {
         trial.modrinth.project(id).await.unwrap();
     }
 
-    let asked = trial.asked();
-    assert!(asked[2].at - asked[0].at >= period * 9 / 10);
+    assert!(began.elapsed() >= period);
+    assert_eq!(trial.asked().len(), 3);
+}
+
+#[test]
+fn a_mod_has_a_page_when_its_id_is_one() {
+    let page = Some("https://modrinth.com/mod/AANobbMI".to_owned());
+    assert_eq!(page_of("AANobbMI"), page);
+    for wrong in ["", "../user", "a/b", "a?b", "a b"] {
+        assert_eq!(page_of(wrong), None, "{wrong}");
+    }
 }

@@ -23,6 +23,7 @@ test.skipIf(!inject("testBuild"))("G2-10 Another version of Fabric keeps the mod
   await page.setViewportSize({ width: 960, height: 600 });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await main.getByRole("link", { name: "Manage Fabric 1.1" }).click();
+  await main.getByRole("link", { name: "Settings" }).click();
 
   await main.getByText("More options").click();
   const versions = main.getByRole("combobox", { name: "Fabric Loader" });

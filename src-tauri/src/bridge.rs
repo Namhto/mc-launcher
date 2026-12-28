@@ -198,10 +198,23 @@ async fn instance_mods(core: State<'_, Core>, instance: String) -> Result<Instan
     core.answer("instance_mods", core.instance_mods(&instance).await)
 }
 
-/// Which mods of an instance have a newer build. It asks Modrinth and waits for the answer.
+/// Which mods of an instance have a newer build. It asks Modrinth and waits for the answer. `anew` asks also when
+/// the last answer is only minutes old.
 #[tauri::command]
-async fn mod_updates(core: State<'_, Core>, instance: String) -> Result<ModUpdates> {
-    core.answer("mod_updates", core.mod_updates(&instance).await)
+async fn mod_updates(core: State<'_, Core>, instance: String, anew: bool) -> Result<ModUpdates> {
+    core.answer("mod_updates", core.mod_updates(&instance, anew).await)
+}
+
+/// Opens the page of a mod in the player's browser.
+#[tauri::command(async)]
+fn open_mod_page(core: State<'_, Core>, project: String) -> Result<()> {
+    core.answer("open_mod_page", core.open_mod_page(&project))
+}
+
+/// Shows the player the folder with the mods of an instance.
+#[tauri::command(async)]
+fn show_mods_folder(core: State<'_, Core>, instance: String) -> Result<()> {
+    core.answer("show_mods_folder", core.show_mods_folder(&instance))
 }
 
 /// Turns mods of an instance on or off, or removes them. While its game runs, that waits for the end.
@@ -456,6 +469,8 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             mods_there,
             instance_mods,
             mod_updates,
+            open_mod_page,
+            show_mods_folder,
             change_mods,
             mod_removal,
             update_mods,

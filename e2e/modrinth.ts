@@ -11,6 +11,8 @@ export interface Mod {
   /** The names of the mods that it needs, and of those that it does not run with. */
   needs?: string[];
   against?: string[];
+  /** The same for its second build alone. */
+  newerAgainst?: string[];
   /** Its file is another one than its build says, and as long. */
   isDamaged?: boolean;
   /** It has a second build for the same version of the game, which came later. */
@@ -86,7 +88,7 @@ export function modrinth(mods: Mod[]) {
           version_type: stage,
           date_published: isNewer ? "2026-12-20T10:00:00Z" : "2026-12-01T10:00:00Z",
           game_versions: [game],
-          dependencies: [...others(mod.needs, "required"), ...others(mod.against, "incompatible")],
+          dependencies: [...others(mod.needs, "required"), ...others(mod.against, "incompatible"), ...others(isNewer ? mod.newerAgainst : [], "incompatible")],
           files: [
             {
               url: `http://${request.headers.host}/modrinth/files/${id(at)}${newer}.jar`,
