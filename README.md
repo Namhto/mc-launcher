@@ -14,7 +14,7 @@ Measured by hand on 28 Dec 2026, for the code of commit `8a51dd1`. Lines of test
 <!-- end of pills -->
 
 > [!IMPORTANT]
-> **This project is under development.** There is no release to download. The launcher installs and starts vanilla Minecraft. Mods, presets, packs and the care for worlds are designed and not built yet. [Where the project stands](#where-the-project-stands) says what works.
+> **This project is under development.** There is no release to download. The launcher installs vanilla Minecraft and starts it, so far only in test builds: playing with a real account waits for Mojang's approval. Mods, presets, packs and the care for worlds are designed and not built yet. [Where the project stands](#where-the-project-stands) says what works.
 >
 > **"MC Launcher" is not the final name.** It is a working title and will be replaced before the first public release.
 
@@ -34,7 +34,7 @@ Windows comes first. macOS and Linux are planned for later.
 
 ## Mockups
 
-These are pictures of the design, not of the app. Instances, New instance, the settings of an instance and the sign-in are built, without the parts that need mods. Presets and moving up are not. The instances, versions and numbers on the pictures are example data, and the app may look different when it is finished.
+These are pictures of the design, not of the app. Instances, New instance, the settings of an instance and the sign-in are built in a first form, without what the pictures show of mods, packs, worlds, colours and Java options. Presets and moving up are not built. The instances, versions and numbers on the pictures are example data, and the app may look different when it is finished.
 
 | Instances | New instance |
 |---|---|
@@ -62,7 +62,7 @@ The full rules are in [Security and compliance](docs/knowledge/architecture.md#s
 
 ![The parts of the launcher: a window that sends commands to a core library and gets events back, the modules of the core with the milestone each arrives in, and below them the internet services, the credential store, the data folder and the running game](docs/images/architecture.svg)
 
-The window talks only to the core. The core is the only part that reaches the internet, the credential store and the disk. A running game reads the shared files and writes only into the folder of its own instance, which is what keeps instances independent. M0 to M5 say in which milestone a part arrives; those of M0 and M1 are built.
+The window talks only to the core. The core is the only part that reaches the internet, the credential store and the disk. A running game reads the shared files and writes only into the folder of its own instance, which is what keeps instances independent. M0 to M5 say in which milestone a part arrives; those of M0 and M1 are built, except changing skins and capes.
 
 The app is made with [Tauri 2](https://tauri.app), the core in Rust, the window in React and TypeScript. [Architecture](docs/knowledge/architecture.md) describes every part and the reasons for the choices.
 
@@ -70,9 +70,9 @@ Most of the code of MC Launcher is written by an AI coding assistant. I decide w
 
 ## Where the project stands
 
-The second milestone is done: the launcher installs and starts vanilla Minecraft. This works:
+The second milestone is done: the launcher installs vanilla Minecraft and starts it. Playing with a real account waits for Mojang's approval, as said below. This works:
 
-- every version of the game that Mojang lists, installed into a folder of its own with the Java that it needs, and started from there
+- any version of the game that Mojang lists can be chosen and installed, with the Java that it needs. Ten releases from 1.5.2 to the latest are installed in the tests, and 1.8.9 and the latest are started. Each instance has a folder of its own
 - instances as cards or as a list, with a search that also finds worlds, and with rename, duplicate and delete, which puts the folder into the recycle bin
 - the sign-in, on Microsoft's page in the browser or with a code on another device, with the licence check, the player's name and the face of their skin. The player stays signed in, with the sign-in kept in the credential store of Windows
 - a slider for the memory of the game, for all instances or for one of them, and the size of the game's window
@@ -84,7 +84,7 @@ The second milestone is done: the launcher installs and starts vanilla Minecraft
 
 The screens Presets, Modpacks, Servers and Screenshots are still empty.
 
-The sign-in is tested against a stand-in for the services. With a real account it is expected to stop at the Minecraft step until Mojang has approved the launcher: the request is sent, and the answer is still to come.
+The sign-in is tested against a stand-in for the services. With a real account it is expected to stop at the Minecraft step until Mojang has approved the launcher, and until then nobody can play with it. The request is sent, and the answer is still to come.
 
 Next come Fabric, mods from Modrinth and presets.
 
