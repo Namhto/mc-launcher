@@ -3,18 +3,18 @@
 A desktop launcher for Minecraft: Java Edition that keeps every game version, its mods and its worlds in a folder of its own.
 
 <!-- pills: tools/scan-pills.pl writes the lines up to the end mark -->
-![Rust line coverage: 94.0%](docs/images/pills/coverage-rust.svg)
-![UI line coverage: 96.7%](docs/images/pills/coverage-ui.svg)
+![Rust line coverage: 96.0%](docs/images/pills/coverage-rust.svg)
+![UI line coverage: 98.7%](docs/images/pills/coverage-ui.svg)
 ![cargo audit: 0 known vulnerabilities](docs/images/pills/cargo-audit.svg)
 ![npm audit: 0 known vulnerabilities](docs/images/pills/npm-audit.svg)
-![Sonar coverage: 94.5%](docs/images/pills/sonar-coverage.svg)
-![Sonar: 1 bug, 0 vulnerabilities, 4 code smells](docs/images/pills/sonar-findings.svg)
+![Sonar coverage: 96.6%](docs/images/pills/sonar-coverage.svg)
+![Sonar: 1 bug, 0 vulnerabilities, 15 code smells](docs/images/pills/sonar-findings.svg)
 
-Measured by hand on 25 Dec 2026, for the code of commit `e2cae7f`. Lines of tests are not counted.
+Measured by hand on 28 Dec 2026, for the code of commit `8a51dd1`. Lines of tests are not counted.
 <!-- end of pills -->
 
 > [!IMPORTANT]
-> **This project is under development.** There is no release to download, and most of what this page describes is not built yet. The screens below are design mockups, not screenshots of a working app.
+> **This project is under development.** There is no release to download. The launcher installs vanilla Minecraft and starts it, so far only in test builds: playing with a real account waits for Mojang's approval. Mods, presets, packs and the care for worlds are designed and not built yet. [Where the project stands](#where-the-project-stands) says what works.
 >
 > **"MC Launcher" is not the final name.** It is a working title and will be replaced before the first public release.
 
@@ -34,7 +34,7 @@ Windows comes first. macOS and Linux are planned for later.
 
 ## Mockups
 
-These show the intended design. The instances, versions and numbers on them are example data, and the app may look different when it is finished.
+These are pictures of the design, not of the app. Instances, New instance, the settings of an instance and the sign-in are built in a first form, without what the pictures show of mods, packs, worlds, colours and Java options. Presets and moving up are not built. The instances, versions and numbers on the pictures are example data, and the app may look different when it is finished.
 
 | Instances | New instance |
 |---|---|
@@ -46,12 +46,12 @@ These show the intended design. The instances, versions and numbers on them are 
 
 ## Sign-in, game files and privacy
 
-This is how the launcher is designed to work with Microsoft's and Mojang's services. The sign-in, the licence check and the profile are built; installing and starting the game are not.
+This is how the launcher works with Microsoft's and Mojang's services. All of it is built except changing the skin and the cape, which comes with M4.
 
 - **Players sign in with their own Microsoft account, on Microsoft's own page in their browser.** The launcher uses the authorization code flow with PKCE as a public client. It never sees the password, and there is no client secret. Signing in with a code on another device is the fallback.
 - **It asks for as little as possible:** the `XboxLive.signin` scope, and `offline_access` so that a player stays signed in.
 - **Tokens stay on the player's computer,** in memory and in the credential store of the operating system. They are never written to a file or a log, and never sent anywhere except to the Microsoft, Xbox and Minecraft services they belong to. The game itself receives its access token when it starts.
-- **The game has to be owned.** The launcher checks the licence of the account, and a released launcher has no way to play without one. Development builds will be able to start the demo mode of the game for automated tests; released builds will not contain that switch.
+- **The game has to be owned.** The launcher checks the licence of the account, and a released launcher has no way to play without one. Development builds can start the demo mode of the game for automated tests; released builds do not contain that switch.
 - **No game files are redistributed.** Everything is downloaded from Mojang's servers to the player's computer and checked against Mojang's hashes.
 - **The Minecraft API is used for** the game session, the licence check, the player's profile, and changing the player's own skin and cape. Requests are throttled, and skin changes are never retried automatically.
 - **No telemetry by default.** Logs and crash reports stay on the player's computer.
@@ -62,7 +62,7 @@ The full rules are in [Security and compliance](docs/knowledge/architecture.md#s
 
 ![The parts of the launcher: a window that sends commands to a core library and gets events back, the modules of the core with the milestone each arrives in, and below them the internet services, the credential store, the data folder and the running game](docs/images/architecture.svg)
 
-The window talks only to the core. The core is the only part that reaches the internet, the credential store and the disk. A running game reads the shared files and writes only into the folder of its own instance, which is what keeps instances independent. M0 to M5 say in which milestone a part arrives; those of M0 are built, and some of M1.
+The window talks only to the core. The core is the only part that reaches the internet, the credential store and the disk. A running game reads the shared files and writes only into the folder of its own instance, which is what keeps instances independent. M0 to M5 say in which milestone a part arrives; those of M0 and M1 are built, except changing skins and capes.
 
 The app is made with [Tauri 2](https://tauri.app), the core in Rust, the window in React and TypeScript. [Architecture](docs/knowledge/architecture.md) describes every part and the reasons for the choices.
 
@@ -70,27 +70,29 @@ Most of the code of MC Launcher is written by an AI coding assistant. I decide w
 
 ## Where the project stands
 
-The design is finished and written down, and the first milestone is done. You cannot play with it yet, and most screens are still empty. This works:
+The second milestone is done: the launcher installs vanilla Minecraft and starts it. Playing with a real account waits for Mojang's approval, as said below. This works:
 
-- a window with a sidebar and a screen for each part, which can be used with the keyboard alone
+- any version of the game that Mojang lists can be chosen and installed, with the Java that it needs. Ten releases from 1.5.2 to the latest are installed in the tests, and 1.8.9 and the latest are started. Each instance has a folder of its own
+- instances as cards or as a list, with a search that also finds worlds, and with rename, duplicate and delete, which puts the folder into the recycle bin
+- the sign-in, on Microsoft's page in the browser or with a code on another device, with the licence check, the player's name and the face of their skin. The player stays signed in, with the sign-in kept in the credential store of Windows
+- a slider for the memory of the game, for all instances or for one of them, and the size of the game's window
+- the log of a game while it runs, and a sentence in plain words when a game did not start or ended with an error, with its log one step away
 - downloads that are checked by size and hash, go on where they were cut off, and try again by themselves
 - long work as tasks, with progress, cancel and retry
-- files that are never left half written, in a data folder of its own
-- the sign-in, on Microsoft's page in the browser or with a code on another device, with the licence check, the player's name and the face of their skin
-- a player who stays signed in, with the sign-in kept in the credential store of Windows and the session renewed at each start
-- the list of every version of the game, with search and filters, which is kept for when there is no network
-- the first settings, and a button that copies what a problem report needs
+- a window that fits from 960 by 600 pixels up, and can be used with the keyboard alone
 - a launcher log behind a filter that takes out passwords, tokens and the name of the user
 
-The sign-in is tested against a stand-in for the services. With a real account it is expected to stop at the Minecraft step until Mojang has approved the launcher: the request is sent, and the answer is still to come.
+The screens Presets, Modpacks, Servers and Screenshots are still empty.
 
-Next come installing and starting vanilla Minecraft.
+The sign-in is tested against a stand-in for the services. With a real account it is expected to stop at the Minecraft step until Mojang has approved the launcher, and until then nobody can play with it. The request is sent, and the answer is still to come.
+
+Next come Fabric, mods from Modrinth and presets.
 
 | Milestone | What it brings |
 |---|---|
 | M0 Foundations (done) | The app shell, verified downloads, tasks, safe file storage, the launcher log |
-| **M1 Play vanilla** (in progress) | Sign-in, installing and starting any release |
-| M2 Fabric, mods and presets | Mods from Modrinth, presets for every game version |
+| M1 Play vanilla (done) | Sign-in, installing and starting any release |
+| **M2 Fabric, mods and presets** (next) | Mods from Modrinth, presets for every game version |
 | M3 Packs, modpacks and worlds | Resource packs, shader packs, modpacks, backups, world upgrades |
 | M4 Profile, servers and polish | Skins, several accounts, a shared server list |
 | M5 Safety net and extras | Going back to an earlier set of mods, finding a broken mod, a screenshot gallery, import from other launchers |
