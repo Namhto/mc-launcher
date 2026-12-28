@@ -32,7 +32,7 @@ test.skipIf(!inject("testBuild"))("G1-5 The memory of one instance is that of it
   await slider.waitFor();
   const nameField = (await main.getByRole("textbox", { name: "Name" }).boundingBox())!;
   expect((await slider.boundingBox())!.y).toBeLessThan(nameField.y);
-  await main.getByText(/^This computer has [\d.]+\s?GB\. With mods, /).waitFor();
+  await main.getByText(/^This computer has [\d.]+\s?GB, so [\d.]+\s?GB are left for Windows /).waitFor();
   const usual = await memory();
   const top = async () => (await slider.boundingBox())!.y;
   const before = await top();

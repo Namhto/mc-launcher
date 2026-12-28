@@ -73,8 +73,8 @@ function useSlider(memory: Memory | undefined, value: number, onChange: (value: 
   return { shown, slider, focus: () => input.current?.focus() };
 }
 
-/** What the computer has. The number and its unit stay on one line. */
-const ofTheComputer = (memory: Memory) => say("memory.computer", { total: inWords(memory.totalMb).replace(" ", "\u00a0") });
+/** The number and its unit stay on one line. */
+const onOneLine = (mb: number) => inWords(mb).replace(" ", "\u00a0");
 
 /** What is wrong with the value. It stays without a reason to warn, so that a screen reader hears what appears in it. */
 function Warning({ memory, value }: { memory: Memory; value: number }) {
@@ -142,7 +142,13 @@ export function InstanceMemory({ id, java, onChange }: OfAnInstance) {
               {inWords(shown)}
             </span>
           </div>
-          <p>{`${ofTheComputer(memory)} ${say("memory.range")}`}</p>
+          <p>
+            {say("memory.left", {
+              total: onOneLine(memory.totalMb),
+              left: onOneLine(Math.max(memory.totalMb - shown, 0)),
+            })}{" "}
+            {say("memory.range")}
+          </p>
           <Warning memory={memory} value={shown} />
         </>
       )}
@@ -170,7 +176,7 @@ export function MemoryRow({ of, value, onChange }: OfARow) {
       line={
         <>
           {of === "newInstance" && shown === usual && `${say("memory.untouched")} `}
-          {ofTheComputer(memory)} <Warning memory={memory} value={shown} />
+          {say("memory.computer", { total: onOneLine(memory.totalMb) })} <Warning memory={memory} value={shown} />
         </>
       }
     >
