@@ -341,7 +341,7 @@ async fn published(game: &str, loader: &str, from: &Sources<'_>) -> Result<(Desc
     let address = address_of(game, loader, from.services);
     let patience = from.services.patience_without_a_list;
     let answer = from.net.get_list(&address, None, patience).await;
-    // Fabric answered, so it has no such pair, and what helps is another one.
+    // Somebody answered, and nearly always that is Fabric, which has no such pair. Then another one helps.
     let answer = answer.map_err(|error| match error.code {
         ErrorCode::Unavailable => Error::new(error.code, say("fabric.unknown"), error.detail),
         _ => error,

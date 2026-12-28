@@ -25,7 +25,7 @@ const offline: CoreError = { code: "network", message: "MC Launcher got no answe
 /** What the core answers each time it is asked, the last one again and again. */
 let answers: (GameVersions | CoreError | Promise<GameVersions>)[];
 const ofFabric: FabricVersions = {
-  support: { type: "supported", data: { usual: "0.20.1", all: [{ version: "0.20.1", stable: true }] } },
+  support: { type: "supported", data: { usual: "0.20.1", all: ["0.20.1", "0.19.3"].map((version) => ({ version, stable: true })) } },
   problem: null,
 };
 /** What the core answers for a version of the game, when it is not that Fabric supports it. */
@@ -452,6 +452,31 @@ test("with Modded the instance gets Fabric, and the name says so", async () => {
     folder: null,
     memoryMb: null,
   });
+});
+
+test("with Modded another version of Fabric can be chosen under More options", async () => {
+  open();
+  await latest();
+  const options = () => document.querySelector("details")!.textContent;
+  const loader = () => screen.queryByRole("combobox", { name: "Fabric Loader", hidden: true });
+  expect(loader()).toBeNull();
+  expect(options()).toContain("Memory and the name of the folder");
+  fireEvent.click(modded());
+  await waitFor(() => expect(loader()).toBeTruthy());
+  expect(options()).toContain("The Fabric version, the memory and the name of the folder");
+  expect(loader()!.textContent).toBe("0.20.1, recommended");
+
+  expect(options()).not.toContain("Changed");
+  choose(loader()!, "0.19.3");
+  expect(options()).toContain("Changed");
+  // It is of no meaning without Fabric.
+  fireEvent.click(vanilla());
+  expect(options()).not.toContain("Changed");
+  fireEvent.click(modded());
+  press();
+
+  await waitFor(() => expect(wanted).toHaveLength(1));
+  expect(wanted[0]!.loader).toEqual({ kind: "fabric", version: "0.19.3" });
 });
 
 test("a version that Fabric does not support can be Vanilla only, until another one is chosen", async () => {

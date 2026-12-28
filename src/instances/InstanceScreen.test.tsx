@@ -531,8 +531,8 @@ test("the version of Fabric is under More options, and another one can be chosen
 
   expect(screen.getByText("The Fabric version and a check of the game files")).toBeTruthy();
   expect(loader().closest("details")!.open).toBe(false);
-  expect(loader().textContent).toBe("0.20.1, the recommended one");
-  expect(entriesOf(loader())).toEqual(["0.21.0-beta.1", "0.20.1, the recommended one", "0.19.3"]);
+  expect(loader().textContent).toBe("0.20.1, recommended");
+  expect(entriesOf(loader())).toEqual(["0.21.0-beta.1", "0.20.1, recommended", "0.19.3"]);
 
   choose(loader(), "0.19.3");
   expect(loader().textContent).toBe("0.19.3");
@@ -556,35 +556,49 @@ test("a loader that is too old for a mod says for which, until it is new enough"
   expect(warning()).toBe("");
 
   choose(loader(), "0.19.3");
-  await waitFor(() => expect(warning()).toBe("Lamps needs version 0.20.0 or newer."));
-  choose(loader(), "0.20.1, the recommended one");
+  await waitFor(() => expect(warning()).toBe("Lamps needs Fabric Loader 0.20.0 or newer."));
+  choose(loader(), "0.20.1, recommended");
   await waitFor(() => expect(warning()).toBe(""));
 
   asking = [["Capes", "0.20.0"], ["Lamps", "0.20.1"]];
   choose(loader(), "0.19.3");
-  await waitFor(() => expect(warning()).toBe("2 mods need version 0.20.1 or newer: Capes, Lamps."));
+  await waitFor(() => expect(warning()).toBe("2 mods need Fabric Loader 0.20.1 or newer: Capes, Lamps."));
   asking = ["Capes", "Lamps", "Maps", "Zoom"].map((name) => [name, "0.20.0"]);
   act(() => void window.dispatchEvent(new Event("focus")));
-  await waitFor(() => expect(warning()).toBe("4 mods need version 0.20.0 or newer, such as Capes, Lamps, Maps."));
+  await waitFor(() => expect(warning()).toBe("4 mods need Fabric Loader 0.20.0 or newer, such as Capes, Lamps, Maps."));
 });
 
-test.each([
-  ["Fabric does not answer", { code: "network", message: "MC Launcher cannot reach Fabric." }, "MC Launcher cannot reach Fabric."],
-  ["Fabric does not support the game any more", { support: { type: "notSupported" }, problem: null }, null],
-] as [string, FabricVersions | CoreError, string | null][])("when %s, the version of the instance is there alone", async (_, answer, line) => {
+test("without an answer of Fabric the version of the instance is there alone, until it is asked again", async () => {
   withFabric("0.18.0");
-  fabric = answer;
+  const known = fabric;
+  fabric = { code: "network", message: "MC Launcher cannot reach Fabric." };
   await open();
-
+  const line = screen.getByText("MC Launcher cannot reach Fabric.");
+  expect(line.role).toBe("status");
   expect(entriesOf(loader())).toEqual(["0.18.0"]);
-  if (line) expect(screen.getByText(line)).toBeTruthy();
+
+  fabric = known;
+  fireEvent.click(within(line.closest<HTMLElement>(".row")!).getByRole("button", { name: "Try again" }));
+  // The button goes away, and the keyboard is where the answer comes.
+  expect(document.activeElement).toBe(line);
+  expect(line.textContent).toBe("Asking Fabric which versions there are.");
+  await waitFor(() => expect(line.textContent).toBe(""));
+  expect(entriesOf(loader())).toHaveLength(4);
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("when Fabric does not support the game any more, the version of the instance is there alone", async () => {
+  withFabric("0.18.0");
+  fabric = { support: { type: "notSupported" }, problem: null };
+  await open();
+  expect(entriesOf(loader())).toEqual(["0.18.0"]);
 });
 
 test("a version that Fabric names no more stays the one of the instance", async () => {
   withFabric("0.18.0");
   await open();
   expect(loader().textContent).toBe("0.18.0");
-  expect(entriesOf(loader())).toEqual(["0.18.0", "0.21.0-beta.1", "0.20.1, the recommended one", "0.19.3"]);
+  expect(entriesOf(loader())).toEqual(["0.18.0", "0.21.0-beta.1", "0.20.1, recommended", "0.19.3"]);
 });
 
 test("the memory comes from the settings until the slider sets it, and can go back to them", async () => {

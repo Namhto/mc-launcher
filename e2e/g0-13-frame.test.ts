@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
 import { signInWithCode, standIn } from "./microsoft";
+import { aMod } from "./mods";
 import { mojang } from "./mojang";
 import { behindTheNotice, frameProblems, WIDTHS, WINDOWS } from "./screen-rules";
 
@@ -53,6 +54,10 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
     const loader = at % 2 ? { kind: "fabric", version: "0.20.1" } : undefined;
     await writeFile(path.join(folder, "instance.json"), JSON.stringify({ schema: 1, name, game: { version: "1.1", type: "release" }, loader }));
   }
+  // It has Fabric, and a mod with such a name asks for a newer one.
+  const mods = path.join(dataFolder, "instances", "world-1", ".minecraft", "mods");
+  await mkdir(mods);
+  await writeFile(path.join(mods, "long.jar"), aMod("W".repeat(80), ">=0.30.0"));
   // The game shows the name of a world in the same way, and this one is found by the name of its folder.
   const world = path.join(dataFolder, "instances", "world-2", ".minecraft", "saves", `Castle ${"W".repeat(93)}`);
   await mkdir(world, { recursive: true });
@@ -99,6 +104,8 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await main.getByRole("link", { name: "New instance" }).click();
   await main.getByRole("radio").first().waitFor();
   await look("New instance", { width: WIDTHS.form });
+  await main.getByRole("radio", { name: /^Modded/ }).check();
+  await main.getByRole("combobox", { name: "Fabric Loader" }).waitFor();
   await main.getByRole("textbox", { name: "Folder name" }).fill("world-1");
   await main.getByRole("button", { name: "Create instance" }).click();
   await main.getByText("There is a folder with this name already.").waitFor();
@@ -106,6 +113,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await main.getByRole("link", { name: "Instances" }).click();
   await main.getByRole("link", { name: /^Manage Vanilla\+/ }).click();
   await main.getByRole("slider").waitFor();
+  await main.getByText(/^W+ needs Fabric Loader/).waitFor({ state: "attached" });
   await look("Settings of an instance", { width: WIDTHS.form, head: WIDTHS.list });
   await main.getByRole("button", { name: /^Check game files/ }).click();
   await page.getByRole("button", { name: /^(Tasks|1 failed|1 task running)/ }).click();

@@ -26,6 +26,9 @@ const LARGEST: u64 = 1024 * 1024;
 /// How many letters of the name of a mod the player gets to see.
 const LONGEST_NAME: usize = 60;
 
+/// The most signs that a version has. What is longer is none.
+const LONGEST_VERSION: usize = 60;
+
 /// The mods that ask for a newer loader than the instance has.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct LoaderTooOld {
@@ -87,12 +90,14 @@ fn about(file: &Path) -> Option<About> {
 fn name_of(about: &About, file: &Path) -> String {
     let file = file.file_name().unwrap_or_default().to_string_lossy();
     let names = [about.name.as_deref().unwrap_or_default(), &about.id, &file];
-    let name = names.into_iter().find(|name| !name.trim().is_empty());
-    let name = name.unwrap_or_default().trim();
-    let shown = name
-        .chars()
-        .filter(|sign| !sign.is_control() && !is_invisible(*sign));
-    shown.take(LONGEST_NAME).collect()
+    let clean = |name: &str| -> String {
+        let shown = name.chars();
+        let shown = shown.filter(|sign| !sign.is_control() && !is_invisible(*sign));
+        let shown: String = shown.collect();
+        shown.trim().chars().take(LONGEST_NAME).collect()
+    };
+    let mut names = names.into_iter().map(clean);
+    names.find(|name| !name.is_empty()).unwrap_or_default()
 }
 
 /// The oldest version that a mod can run with, when it says one. A list has several ways to fit, and one of
@@ -144,7 +149,12 @@ enum Part {
 }
 
 impl Version {
+    /// Anything else than a version is none: the player reads it, and anybody can have written it.
     fn read(text: &str) -> Option<Self> {
+        let fits = |sign: char| sign.is_ascii_alphanumeric() || ".-+_*".contains(sign);
+        if text.len() > LONGEST_VERSION || !text.chars().all(fits) {
+            return None;
+        }
         let text = text.split('+').next()?;
         let (numbers, before) = match text.split_once('-') {
             Some((numbers, before)) => (numbers, Some(before)),
@@ -179,7 +189,8 @@ impl Version {
         }
     }
 
-    /// The oldest one that is newer.
+    /// The oldest one that is newer. For one that comes before a version it is the version itself, which can be
+    /// too much: nobody writes that they need more than a beta, and the player gets a version that is there.
     fn next(self) -> Self {
         let mut numbers = self.numbers;
         numbers.resize(numbers.len().max(3), 0);
@@ -281,12 +292,27 @@ mod tests {
     }
 
     #[test]
+    fn no_more_of_a_description_is_read_than_a_mod_can_need() {
+        let depends = r#""depends": { "fabricloader": ">=0.17.0" }"#;
+        let filled = |spaces| format!(r#"{{ "name": "Zoom", {depends}{} }}"#, " ".repeat(spaces));
+        let room = usize::try_from(LARGEST).unwrap() - filled(0).len();
+        for (spaces, expected) in [(room, found(&["Zoom"], "0.17.0")), (room + 1, None)] {
+            let mods = folder(&[("a.jar", a_mod(&filled(spaces)))]);
+            assert_eq!(too_old(mods.path(), "0.16.0"), expected);
+        }
+    }
+
+    #[test]
     fn a_mod_without_a_name_has_its_id_or_the_one_of_its_file() {
         let depends = r#""depends": { "fabricloader": ">=0.17.0" }"#;
         let long = "x".repeat(LONGEST_NAME + 1);
         for (about, name) in [
             (format!(r#"{{ "id": "lamps", {depends} }}"#), "lamps"),
             (format!(r#"{{ "name": " ", {depends} }}"#), "a.jar"),
+            (
+                format!(r#"{{ "id": "lamps", "name": "\u200b", {depends} }}"#),
+                "lamps",
+            ),
             // Over two lines, as some mods have it, and with a sign that no screen shows.
             (
                 format!("{{ \"name\": \"Two\nli\\u202Enes\\u0007\", {depends} }}"),
@@ -317,6 +343,11 @@ mod tests {
             (json!([">=0.16.0", "<0.12.0"]), None),
             (json!("<=0.15.0"), None),
             (json!("latest"), None),
+            (json!(">=0.17.0-\u{202e}beta"), None),
+            (
+                json!(format!(">=0.17.0-{}", "x".repeat(LONGEST_VERSION))),
+                None,
+            ),
             (json!([]), None),
             (json!(null), None),
         ] {
