@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use tokio::sync::{Mutex, MutexGuard};
 
+use super::change::{Changer, ModChange};
 use super::folder::{self, Change, ModFile};
 use super::lock::{Entry, Lock, Reason};
 use super::mods::fits_of;
@@ -33,6 +34,7 @@ pub(crate) struct Adder {
     pub out: Arc<Outlet>,
     /// Whoever has it changes mods. Two at a time would both bring the library that both need.
     pub turn: Arc<Mutex<()>>,
+    pub changer: Arc<Changer>,
 }
 
 /// What was found out about an instance and a mod for it.
@@ -64,24 +66,43 @@ impl Adder {
         Ok(self.look(id, project).await?.plan.for_the_player())
     }
 
+    /// Does what has waited for the end of the game, unless it still runs.
+    async fn do_what_waits(&self, id: &str) {
+        let (changer, id) = (Arc::clone(&self.changer), id.to_owned());
+        let settle = move |_: &Path| {
+            changer.settle_for_a_task(&id);
+            Ok(())
+        };
+        // What went wrong is in the log.
+        let _ = on_the_disk(&self.root, settle).await;
+    }
+
     /// Waits until nobody else changes mods.
-    pub(super) async fn turn(&self, step: &Step) -> Result<MutexGuard<'_, ()>> {
+    pub(super) async fn turn(&self, id: &str, step: &Step) -> Result<MutexGuard<'_, ()>> {
         step.stage(say("mods.waiting"));
         let turn = async { Ok(self.turn.lock().await) };
         let turn = step.unless_stopped(turn).await?;
         step.stage(say("mods.looking"));
+        self.do_what_waits(id).await;
         Ok(turn)
     }
 
     /// Adds the mod, as the work of a task. What it needs is looked up once more, because the instance may
     /// have changed since the player saw the plan. `despite` says that they know what may not work.
     pub async fn add(&self, id: &str, project: &str, despite: bool, step: &Step) -> Result<Text> {
-        let _turn = self.turn(step).await?;
+        let _turn = self.turn(id, step).await?;
+        let done = self.add_now(id, project, despite, step).await;
+        // The game may have ended meanwhile.
+        self.do_what_waits(id).await;
+        done
+    }
+
+    async fn add_now(&self, id: &str, project: &str, despite: bool, step: &Step) -> Result<Text> {
         let mut look = step.unless_stopped(self.look(id, project)).await?;
         let plan = &look.plan;
         if plan.is_nothing() {
             let is_new = is_wanted(&plan.wanted, &mut look.lock);
-            if stays_on(&plan.wanted, &mut look.lock) || is_new {
+            if keeps_what_came(&mut look.lock) || is_new {
                 let lock = look.lock;
                 on_the_disk(&look.places.instance, move |instance| lock.write(instance)).await?;
             }
@@ -115,11 +136,7 @@ impl Adder {
         let (changes, files) = changes_of(&plan.steps, aside.path())?;
         record(plan.steps, &mut lock);
         is_wanted(&plan.wanted, &mut lock);
-        // From now on the mod that comes may need what the last update has brought.
-        if let Some(last) = &mut lock.last_update {
-            last.brought.clear();
-            last.turned_on.clear();
-        }
+        keeps_what_came(&mut lock);
         self.fetch(aside, changes, files, places, step, move |instance| {
             lock.write(instance)
         })
@@ -171,8 +188,8 @@ impl Adder {
             Some(Present {
                 build: build.or(locked)?,
                 name: entry.map(|entry| entry.name.clone()),
+                is_on: lock.will_be_on(&file),
                 file: file.path,
-                is_on: file.is_on,
                 is_new: false,
             })
         });
@@ -193,13 +210,17 @@ impl Adder {
         let (lock, _, mods) = self.see(id).await?;
         let (known, others): (Vec<_>, Vec<_>) = mods
             .iter()
+            .filter(|file| lock.waits_for(file) != Some(ModChange::Remove))
             .map(|file| (lock.mod_of(file), file))
             .partition(|(entry, _)| entry.is_some());
         let known = known.into_iter().filter_map(|(entry, _)| entry);
         let mut projects: BTreeSet<String> = known.map(|entry| entry.project.clone()).collect();
         let hashes: Vec<String> = others.iter().map(|(_, file)| file.sha512.clone()).collect();
         match self.source.builds_of(&hashes).await {
-            Ok(builds) => projects.extend(builds.into_values().map(|build| build.project)),
+            Ok(mut builds) => {
+                let builds = hashes.iter().filter_map(|sha512| builds.remove(sha512));
+                projects.extend(builds.map(|build| build.project));
+            }
             // The others are right all the same.
             Err(error) => {
                 let line = format!("nobody says which files in the mods of {id:?} are: {error}");
@@ -212,7 +233,7 @@ impl Adder {
     /// Brings back every mod of the lockfile whose file is not there, as the work of a task: the same files, by
     /// their hashes, on or off as they were. All of them come, or none.
     pub async fn restore(&self, id: &str, step: &Step) -> Result<Text> {
-        let _turn = self.turn(step).await?;
+        let _turn = self.turn(id, step).await?;
         let instance = instance::folder_of(&self.root, id)?;
         let lock = on_the_disk(&instance, Lock::read).await?;
         let (_, places, there) = step.unless_stopped(self.see(id)).await?;
@@ -313,6 +334,8 @@ pub(super) fn changes_of(
                 files.push(build.file.into_folder(aside)?);
                 Change::New(build.file.name.clone())
             }
+            // It is on until the game ends, and only what waits for that is taken back.
+            What::TurnOn(file, _) if folder::is_on(file) => continue,
             What::TurnOn(file, _) => Change::On(file.clone()),
         });
     }
@@ -330,6 +353,8 @@ pub(super) fn record(steps: Vec<plan::Step>, lock: &mut Lock) {
                 lock.put(entry);
             }
             What::TurnOn(file, build) => {
+                let name = file.file_name().unwrap_or_default().to_string_lossy();
+                lock.waiting.retain(|one| one.file != name);
                 let entry = lock.of_mut(Kind::Mod, &one.project);
                 match entry.filter(|entry| entry.sha512 == build.file.sha512) {
                     Some(entry) => entry.enabled = true,
@@ -344,17 +369,16 @@ pub(super) fn record(steps: Vec<plan::Step>, lock: &mut Lock) {
     }
 }
 
-/// Going back from the last update does not turn this mod off any more, because the player has asked for it. It
-/// says whether that is new.
-fn stays_on(wanted: &str, lock: &mut Lock) -> bool {
-    let mods = lock.mods().filter(|one| one.project == wanted);
-    let hashes: Vec<String> = mods.map(|one| one.sha512.clone()).collect();
+/// From now on going back from the last update leaves what came with it, because the mod that the player asks
+/// for may need it. It says whether that is new.
+fn keeps_what_came(lock: &mut Lock) -> bool {
     let Some(last) = &mut lock.last_update else {
         return false;
     };
-    let before = last.turned_on.len();
-    last.turned_on.retain(|one| !hashes.contains(one));
-    last.turned_on.len() < before
+    let is_new = !last.brought.is_empty() || !last.turned_on.is_empty();
+    last.brought.clear();
+    last.turned_on.clear();
+    is_new
 }
 
 /// The files of a plan, for the log.

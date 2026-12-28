@@ -53,6 +53,14 @@ Decided on 28 Dec 2026, built in E12-4 and E12-9 to E12-11. "Importing a world" 
 
 Neither begins while the game of the instance starts or runs.
 
+## Turn a mod off or on, or remove it
+
+1. The switch in the row of a mod gives its file another name, or the one from before. The row says "Turned off".
+2. Remove in the menu of the row asks first. The question offers to remove the libraries as well that nothing else needs. They are chosen from the start, unless a mod is there that Modrinth does not know and that may need one of them.
+3. The files go into the recycle bin and their entries out of the lockfile. The row that comes next gets the keyboard.
+
+While the game of the instance runs nothing happens to the files. The row says "Turned off once the game has ended", and Keep it takes a removal back. As the game ends it is done.
+
 ## Bring the mods back from the lockfile
 
 1. Every mod of the lockfile is missing whose file is not there, neither by its hash nor by its name. A file that the player has put in the place of one stays.

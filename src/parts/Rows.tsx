@@ -18,6 +18,9 @@ interface Props {
   problem?: string;
   /** How what the player did there went. It stands below the button and has its room from the beginning. */
   said?: string;
+  /** For a row that can get the keyboard, as when the one before it is gone: what it is called, and the mark by
+      which it is found, `data-row`. */
+  place?: { label: string; mark: string };
 }
 
 /** A card of rows with a line between each and the next. */
@@ -64,10 +67,10 @@ export const LinkRow = ({ name, line, ...link }: OfALink) => (
 );
 
 /** What a row is about, and beside it what the player can do. */
-export function Row({ picture, name, line, children, isTall = false, isSteady = false, problem, said }: Props) {
+export function Row({ picture, name, line, children, isTall = false, isSteady = false, problem, said, place }: Props) {
   const kind = ["row", isTall && "row-tall", (isSteady || problem !== undefined) && "row-steady"];
   return (
-    <div className={kind.filter(Boolean).join(" ")}>
+    <div className={kind.filter(Boolean).join(" ")} {...(place && { role: "group", "aria-label": place.label, "data-row": place.mark, tabIndex: -1 })}>
       {picture}
       <div className={picture ? "row-words row-words-large" : "row-words"}>
         <span className="row-name">{name}</span>

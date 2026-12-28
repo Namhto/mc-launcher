@@ -23,6 +23,7 @@ use colour::KeptColour;
 pub use worlds::WorldNames;
 pub(crate) use worlds::world_names;
 
+use crate::content::folder::mod_name;
 use crate::error::{Error, ErrorCode, Result};
 use crate::install;
 use crate::java::JavaSettings;
@@ -248,8 +249,8 @@ fn seen(root: &Path, id: String, kept: Kept) -> Instance {
     let folder = root.join(FOLDER).join(&id);
     // A mod that is turned off has another ending, and is one of them all the same.
     let is_mod = |entry: &fs::DirEntry| {
-        let name = entry.file_name().to_string_lossy().to_lowercase();
-        (name.ends_with(".jar") || name.ends_with(".jar.disabled")) && entry.path().is_file()
+        let path = entry.path();
+        mod_name(&path).is_some() && path.is_file()
     };
     // Only a file that was changed by hand has no name, or a longer one than a player can give.
     let is_named = !kept.name.trim().is_empty();

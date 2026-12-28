@@ -41,6 +41,8 @@ pub enum InstanceWork {
     Update,
     /// Its mods go back to what they were before the last update.
     Undo,
+    /// Mods that are there are turned on or off, or removed. That is no task and takes a moment.
+    Change,
     /// It goes into the recycle bin.
     Delete,
 }
@@ -76,6 +78,13 @@ impl InstanceWork {
             (Copy | Game, Delete) => true,
             // A copy would get half of what belongs together.
             (Copy, Mods | Update | Undo) | (Mods | Update | Undo, Copy) => true,
+            // They look at the mods and write down what is there. A change waits for its own turn, and is over
+            // before they look.
+            (Mods | Update | Undo | Copy, Change) | (Change, Copy) => true,
+            // The mods of a game that runs are changed when it has ended. One that starts reads them.
+            (Launch, Change) => !is_ending,
+            (Install | Verify | Game, Change) => false,
+            (Change, _) => false,
             // The game has the files open that an update takes away.
             (Game, Update | Undo) => true,
             (Launch, Update | Undo) | (Update | Undo, Launch) => !is_ending,
@@ -178,7 +187,6 @@ impl Busy {
         true
     }
 
-    #[cfg(test)]
     pub fn goes_on(&self, id: &str, work: InstanceWork) -> bool {
         let what = |one: &Entry| one.what.id == id && one.what.work == work;
         self.all().held.iter().any(what)
@@ -212,8 +220,8 @@ mod tests {
     use super::InstanceWork::*;
     use super::*;
 
-    const ALL: [InstanceWork; 9] = [
-        Install, Verify, Launch, Game, Copy, Mods, Update, Undo, Delete,
+    const ALL: [InstanceWork; 10] = [
+        Install, Verify, Launch, Game, Copy, Mods, Update, Undo, Change, Delete,
     ];
 
     /// What may begin while `goes_on` does.
@@ -236,18 +244,20 @@ mod tests {
     #[test]
     fn what_goes_on_says_what_may_begin_beside_it() {
         for work in [Install, Verify] {
-            let expected = [Game, Copy, Mods, Update, Undo, Delete];
+            let expected = [Game, Copy, Mods, Update, Undo, Change, Delete];
             assert_eq!(beside(work, false), expected, "{work:?}");
             assert_eq!(beside(work, true), ALL, "{work:?}");
         }
         assert_eq!(beside(Launch, false), [Game, Copy, Mods, Delete]);
         assert_eq!(beside(Launch, true), ALL);
-        assert_eq!(beside(Game, false), [Install, Verify, Copy, Mods]);
+        assert_eq!(beside(Game, false), [Install, Verify, Copy, Mods, Change]);
         let all_but_a_copy = [Install, Verify, Launch, Game, Mods, Update, Undo, Delete];
         assert_eq!(beside(Mods, false), all_but_a_copy);
         let without_a_launch = [Install, Verify, Game, Mods, Update, Undo, Delete];
         assert_eq!(beside(Update, false), without_a_launch);
         assert_eq!(beside(Undo, false), without_a_launch);
+        let all_but_a_copy = ALL.into_iter().filter(|work| *work != Copy);
+        assert_eq!(beside(Change, false), all_but_a_copy.collect::<Vec<_>>());
         assert_eq!(beside(Copy, false), [Install, Verify, Launch, Game, Copy]);
         assert_eq!(beside(Delete, false), []);
     }

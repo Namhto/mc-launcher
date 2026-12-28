@@ -45,6 +45,7 @@ use auth::{Auth, Kept, SignIn, Way};
 use browser::{Browser, Opener};
 use busy::{Begun, Busy, ForInstance, InstanceWork};
 use content::add::Adder;
+use content::change::{Changer, ModChange, ModRemoval};
 use content::modrinth::Modrinth;
 use content::mods::{self, FoundMods, ModSearch};
 use content::plan::ModPlan;
@@ -261,7 +262,7 @@ pub struct Core {
     unusable: Mutex<HashSet<String>>,
     /// What the log says last of the settings that could not be read.
     settings_problem: Mutex<Option<String>>,
-    recycle: Recycler,
+    recycle: Arc<Recycler>,
     busy: Busy,
     show_folder: FolderShower,
     is_demo: bool,
@@ -280,6 +281,7 @@ pub struct Core {
     modrinth: OnceLock<Arc<Modrinth>>,
     /// Mods are added one after another.
     mods_turn: Arc<tokio::sync::Mutex<()>>,
+    changer: Arc<Changer>,
 }
 
 impl Core {
@@ -333,6 +335,14 @@ impl Core {
         let out = Arc::new(Outlet::to(events).with_file(file));
         let launches = Arc::new(Launches::new(Arc::clone(&out)));
         let busy = Busy::default();
+        let recycle = Arc::new(recycle);
+        let changer = Arc::new(Changer {
+            root: data.root().to_owned(),
+            out: Arc::clone(&out),
+            busy: busy.clone(),
+            recycle: Arc::clone(&recycle),
+            turn: Mutex::default(),
+        });
         let accounts = data.root().join(auth::ACCOUNTS);
         let kept = Kept::new(accounts, credentials);
         let browser = Arc::new(browser);
@@ -352,12 +362,14 @@ impl Core {
                 Arc::clone(&out),
                 Arc::clone(&launches),
                 busy.clone(),
+                Arc::clone(&changer),
             )),
             launches,
             meta,
             content,
             modrinth: OnceLock::new(),
             mods_turn: Arc::default(),
+            changer,
             out,
             unusable: Mutex::default(),
             recycle,
@@ -879,6 +891,20 @@ impl Core {
         self.adder()?.updates(id).await
     }
 
+    /// Turns mods of an instance on or off, or removes them, by the names of their files. While the game of the
+    /// instance runs, that waits until it has ended. It runs inside a tokio runtime.
+    pub async fn change_mods(&self, id: &str, files: Vec<String>, change: ModChange) -> Result<()> {
+        let (changer, id) = (Arc::clone(&self.changer), id.to_owned());
+        let work = move |_: &Path| changer.change(&id, &files, change);
+        store::on_the_disk(self.data.root(), work).await
+    }
+
+    /// What the player decides about when they remove a mod: the libraries that nothing needs without it. It
+    /// runs inside a tokio runtime.
+    pub async fn mod_removal(&self, id: &str, file: &str) -> Result<ModRemoval> {
+        self.adder()?.removal(id, file).await
+    }
+
     /// Updates a mod of an instance with what it needs, or all of its mods, as a task.
     pub fn update_mods(&self, id: &str, project: Option<&str>) -> Result<Begun> {
         let instance = instance::one(self.data.root(), id)?;
@@ -938,6 +964,7 @@ impl Core {
             root: self.data.root().to_owned(),
             out: Arc::clone(&self.out),
             turn: Arc::clone(&self.mods_turn),
+            changer: Arc::clone(&self.changer),
         })
     }
 
@@ -991,6 +1018,7 @@ impl Core {
             settings: Arc::clone(&self.settings),
             launches: Arc::clone(&self.launches),
             games: Arc::clone(&self.games),
+            changer: Arc::clone(&self.changer),
             is_demo: self.is_demo,
             computer_memory_mb: self.memory_mb,
         })

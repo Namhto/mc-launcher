@@ -25,6 +25,30 @@ pub(crate) struct ModFile {
     pub sha512: String,
 }
 
+impl ModFile {
+    /// The name of its file as it is now.
+    pub fn name_now(&self) -> String {
+        let name = self.path.file_name().unwrap_or_default();
+        name.to_string_lossy().into_owned()
+    }
+}
+
+/// The mod with this file name, which comes from outside. Nothing when there is none. It blocks.
+pub(crate) fn one(folder: &Path, file: &str) -> io::Result<Option<ModFile>> {
+    let path = folder.join(file);
+    let is_name = Path::new(file).file_name().is_some_and(|name| name == file);
+    let Some((name, is_on)) = mod_name(&path).filter(|_| is_name && path.is_file()) else {
+        return Ok(None);
+    };
+    let sha512 = sha512_of(&path)?;
+    Ok(Some(ModFile {
+        path,
+        name,
+        is_on,
+        sha512,
+    }))
+}
+
 /// Reads every mod of a folder, and says which could not be read. Without the folder there are none. It
 /// blocks.
 pub(crate) fn mods_in(folder: &Path) -> (Vec<ModFile>, Vec<PathBuf>) {
@@ -51,7 +75,7 @@ pub(crate) fn mods_in(folder: &Path) -> (Vec<ModFile>, Vec<PathBuf>) {
 }
 
 /// The name of a mod while it is on, and whether it is. Nothing for any other file.
-fn mod_name(file: &Path) -> Option<(String, bool)> {
+pub(crate) fn mod_name(file: &Path) -> Option<(String, bool)> {
     let name = file.file_name()?.to_string_lossy();
     let is_on = name.to_lowercase().ends_with(ENDING);
     let on = if is_on {
@@ -62,6 +86,11 @@ fn mod_name(file: &Path) -> Option<(String, bool)> {
     let on = on.file_name()?.to_string_lossy().into_owned();
     let is_mod = is_on || name.to_lowercase() == format!("{on}{OFF}").to_lowercase();
     (is_mod && on.to_lowercase().ends_with(ENDING)).then_some((on, is_on))
+}
+
+/// Whether the loader reads a mod.
+pub(crate) fn is_on(file: &Path) -> bool {
+    mod_name(file).is_some_and(|(_, is_on)| is_on)
 }
 
 /// The name of the file of a mod that is on or off.
@@ -81,7 +110,7 @@ pub(crate) enum Change {
 }
 
 /// From where to where a file goes.
-type Move = (PathBuf, PathBuf);
+pub(crate) type Move = (PathBuf, PathBuf);
 
 /// The moves that make these changes, with the new files in `aside`. It is refused when one of them would
 /// need the name of a file that is there, or of another one. A name is free once the file that had it has gone
@@ -139,6 +168,9 @@ pub(crate) fn put(moves: &[Move], folder: &Path, last: impl FnOnce() -> Result<(
 /// The name that a mod has once it is turned on.
 fn turned_on(file: &Path) -> PathBuf {
     let name = file.file_name().unwrap_or_default().to_string_lossy();
+    if name.to_lowercase().ends_with(ENDING) {
+        return file.to_owned();
+    }
     let on = name.len().saturating_sub(OFF.len());
     file.with_file_name(name.get(..on).unwrap_or(&name))
 }
@@ -168,7 +200,7 @@ fn is_twice(path: &Path) -> Error {
     Error::new(ErrorCode::Storage, message, path.display().to_string())
 }
 
-fn not_put(path: &Path, error: &io::Error) -> Error {
+pub(crate) fn not_put(path: &Path, error: &io::Error) -> Error {
     let detail = format!("{}: {error}", path.display());
     Error::new(ErrorCode::Storage, say("mods.not-put"), detail)
 }

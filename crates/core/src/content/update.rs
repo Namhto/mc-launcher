@@ -11,6 +11,7 @@ use serde::Serialize;
 use specta::Type;
 
 use super::add::{Adder, Places, changes_of, record};
+use super::change::ModChange;
 use super::folder::{self, Change, ModFile};
 use super::lock::{Entry, KEPT, Lock, Reason, Update, Updated, is_mod_name};
 use super::plan::{self, Present, What, plan};
@@ -43,6 +44,10 @@ pub struct InstanceMod {
     /// The ID of its project. The launcher knows it for the mods that it has put there.
     pub project: Option<String>,
     pub is_on: bool,
+    /// The name of its file while it is on. It stays when the mod is turned off or on.
+    pub base: String,
+    /// What is done with it once the game has ended.
+    pub waiting: Option<ModChange>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -92,12 +97,13 @@ impl Adder {
             .iter()
             .map(|file| {
                 let entry = lock.mod_of(file);
-                let name = file.path.file_name().unwrap_or_default();
                 InstanceMod {
-                    file: name.to_string_lossy().into_owned(),
+                    file: file.name_now(),
                     name: entry.map_or_else(|| file.name.clone(), |entry| entry.name.clone()),
                     project: entry.map(|entry| entry.project.clone()),
                     is_on: file.is_on,
+                    base: file.name.clone(),
+                    waiting: lock.waits_for(file),
                 }
             })
             .collect();
@@ -131,7 +137,7 @@ impl Adder {
     /// Updates one mod with what it needs, or all of them, as the work of a task. All of it comes, or nothing. An
     /// update that does not go together with the other mods is left out.
     pub async fn update(&self, id: &str, project: Option<&str>, step: &Step) -> Result<Text> {
-        let _turn = self.turn(step).await?;
+        let _turn = self.turn(id, step).await?;
         let mut newer = step.unless_stopped(self.newer(id)).await?;
         if let Some(project) = project {
             let wanted = with_what_it_needs(project, &newer.builds);
@@ -174,7 +180,7 @@ impl Adder {
     /// Puts the builds back that the last update replaced, and takes away what came with it, as the work of a
     /// task. A mod that the player has removed since stays away, and one that is off stays off.
     pub async fn go_back(&self, id: &str, step: &Step) -> Result<Text> {
-        let _turn = self.turn(step).await?;
+        let _turn = self.turn(id, step).await?;
         let (mut lock, places, files) = step.unless_stopped(self.see(id)).await?;
         let Some(last) = lock.last_update.take() else {
             return Ok(say("mods.nothing-to-go-back"));
@@ -268,8 +274,13 @@ impl Adder {
         let hashes: Vec<String> = files.iter().map(|file| file.sha512.clone()).collect();
         let known = self.source.builds_of(&hashes).await?;
         let mut asked: BTreeMap<Stage, Vec<String>> = BTreeMap::new();
-        for file in files.iter().filter(|file| lock.mod_of(file).is_some()) {
-            if let Some(build) = known.get(&file.sha512) {
+        for file in &files {
+            let Some(entry) = lock.mod_of(file) else {
+                continue;
+            };
+            let build = known.get(&file.sha512);
+            // The file of another project is not what the lockfile says.
+            if let Some(build) = build.filter(|build| build.project == entry.project) {
                 let alike = asked.entry(build.stage).or_default();
                 alike.push(file.sha512.clone());
             }

@@ -58,7 +58,7 @@ interface Props {
 
 /** The mods of Modrinth that have a build for an instance. */
 export function AddMods({ id, heading }: Props) {
-  const { instance, problem: gone } = useInstance(id, 0);
+  const { instance, problem: gone } = useInstance(id, "");
   const [typed, setTyped] = useState("");
   const [categories, setCategories] = useState<ModCategory[]>([]);
   const [unfinished, setUnfinished] = useState(false);
