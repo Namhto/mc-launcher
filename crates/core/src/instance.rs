@@ -36,7 +36,7 @@ use crate::store::{self, Document, patiently};
 use crate::text::{fill, say};
 
 pub use copy::InstanceCopy;
-pub(crate) use copy::{duplicate, tidy_up};
+pub(crate) use copy::duplicate;
 
 /// Puts a folder into the recycle bin of the system.
 pub type Recycler = Box<dyn Fn(&Path) -> io::Result<()> + Send + Sync>;
@@ -313,8 +313,12 @@ pub(crate) fn change(root: &Path, id: &str, change: InstanceChange) -> Result<In
 
 /// The mods of an instance that ask for a newer loader than this version. It opens each of them.
 pub(crate) fn loader_too_old(root: &Path, id: &str, loader: &str) -> Result<Option<LoaderTooOld>> {
-    let mods = folder_of(root, id)?.join(GAME).join(MODS);
-    Ok(demand::too_old(&mods, loader))
+    Ok(demand::too_old(&mods_of(root, id)?, loader))
+}
+
+/// The folder that the loader of an instance reads its mods from. It may not be there.
+pub(crate) fn mods_of(root: &Path, id: &str) -> Result<PathBuf> {
+    Ok(folder_of(root, id)?.join(GAME).join(MODS))
 }
 
 /// Notes that the game of an instance has started now.

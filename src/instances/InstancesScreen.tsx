@@ -89,7 +89,9 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
   const foundUnusable = shown === "all" ? unusable.filter(({ id }) => fits(id)) : [];
 
   /** How the task of an instance stands, while there is one in the tray. */
-  const taskOf = (id: string) => tasks.findLast(({ instance }) => instance?.id === id);
+  // Mods that were added are no news here, unlike a launch that did not come about before that.
+  const taskOf = (id: string) =>
+    tasks.findLast((task) => task.instance?.id === id && (task.instance.work !== "mods" || isGoing(task)));
 
   const One = isList ? Row : Card;
   const newInstance = (
@@ -219,7 +221,9 @@ interface About {
 }
 
 /** What there is to say of an instance. */
-function about(instance: Instance, task: Task | undefined, isBroken: boolean, found: string[] = []): About {
+function about(instance: Instance, latest: Task | undefined, isBroken: boolean, found: string[] = []): About {
+  // The button says that mods are added. It has nothing to do with the game of the instance.
+  const task = latest?.instance?.work === "mods" ? undefined : latest;
   const { game, loader, worlds, mods, installed, lastPlayed } = instance;
   const kind = kindOf(game) ? [kindOf(game)] : [];
   const counted: ReactNode[] = [

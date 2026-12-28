@@ -17,6 +17,9 @@ pub struct ForInstance {
     /// The ID of the instance.
     pub id: String,
     pub work: InstanceWork,
+    /// The project of the mod that is added.
+    #[serde(skip)]
+    pub project: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
@@ -32,6 +35,8 @@ pub enum InstanceWork {
     Game,
     /// It is copied. This is the original.
     Copy,
+    /// Mods are added to it.
+    Mods,
     /// It goes into the recycle bin.
     Delete,
 }
@@ -65,6 +70,12 @@ impl InstanceWork {
             (Delete, _) => true,
             // They have the folder of the instance open.
             (Copy | Game, Delete) => true,
+            // A copy would get half of what belongs together.
+            (Copy, Mods) | (Mods, Copy) => true,
+            // They come one after another by themselves. The game reads them when it starts, and what a mod
+            // needs is there before the mod.
+            (Mods, Install | Verify | Launch | Game | Mods | Delete) => false,
+            (Install | Verify | Launch | Game, Mods) => false,
             // One at a time.
             (Install | Verify | Launch, Install | Verify | Launch) => !is_ending,
             (Game, Launch | Game) => true,
@@ -131,7 +142,11 @@ impl Busy {
         let id = id.to_owned();
         all.held.push(Entry {
             number,
-            what: ForInstance { id, work },
+            what: ForInstance {
+                id,
+                work,
+                project: None,
+            },
             is_ending: false,
         });
         Ok(Held {
@@ -188,7 +203,7 @@ mod tests {
     use super::InstanceWork::*;
     use super::*;
 
-    const ALL: [InstanceWork; 6] = [Install, Verify, Launch, Game, Copy, Delete];
+    const ALL: [InstanceWork; 7] = [Install, Verify, Launch, Game, Copy, Mods, Delete];
 
     /// What may begin while `goes_on` does.
     fn beside(goes_on: InstanceWork, is_ending: bool) -> Vec<InstanceWork> {
@@ -210,10 +225,12 @@ mod tests {
     #[test]
     fn what_goes_on_says_what_may_begin_beside_it() {
         for work in [Install, Verify, Launch] {
-            assert_eq!(beside(work, false), [Game, Copy, Delete], "{work:?}");
+            assert_eq!(beside(work, false), [Game, Copy, Mods, Delete], "{work:?}");
             assert_eq!(beside(work, true), ALL, "{work:?}");
         }
-        assert_eq!(beside(Game, false), [Install, Verify, Copy]);
+        assert_eq!(beside(Game, false), [Install, Verify, Copy, Mods]);
+        let all_but_a_copy = [Install, Verify, Launch, Game, Mods, Delete];
+        assert_eq!(beside(Mods, false), all_but_a_copy);
         assert_eq!(beside(Copy, false), [Install, Verify, Launch, Game, Copy]);
         assert_eq!(beside(Delete, false), []);
     }

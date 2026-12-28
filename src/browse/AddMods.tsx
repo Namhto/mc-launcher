@@ -1,9 +1,10 @@
-import { type RefObject, useRef, useState } from "react";
-import type { FoundMod, ModCategory, ModSearch, Order } from "../core/bindings";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
+import type { FoundMod, ModCategory, ModPlan, ModProblem, ModSearch, Order } from "../core/bindings";
 import { Tags } from "../instances/play";
 import { useInstance } from "../instances/useInstance";
 import { Button } from "../parts/Button";
 import { Choice } from "../parts/Choice";
+import { Dialog } from "../parts/Dialog";
 import { Filtered, Ticks } from "../parts/FilterCard";
 import { Icon } from "../parts/Icon";
 import { Pages } from "../parts/Pages";
@@ -13,8 +14,10 @@ import { Search } from "../parts/Search";
 import { addressOfInstance } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { inShort, number } from "../text/number";
+import { inShort as taskInShort, openTray } from "../tasks/going";
 import { say, type TextKey } from "../text/say";
 import "./browse.css";
+import { type Install, useInstalls } from "./useInstalls";
 import { useMods } from "./useMods";
 
 /** How many mods the core gives for a page. */
@@ -66,6 +69,7 @@ export function AddMods({ id, heading }: Props) {
   const wanted: ModSearch = { words: typed.trim(), categories, order, page, unfinished };
   const { found, page: shown, isOfThisList, problem, asking, all, askAgain } = useMods(id, wanted);
   const isSearching = wanted.words !== "" || categories.length > 0;
+  const installs = useInstalls(id);
   const search = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLElement>(null);
 
@@ -151,7 +155,7 @@ export function AddMods({ id, heading }: Props) {
           {found && found.mods.length > 0 && (
             <Rows>
               {found.mods.map((mod) => (
-                <ModRow key={mod.id} mod={mod} />
+                <ModRow key={mod.id} mod={mod} install={installs.of(mod.id)} onInstall={() => installs.install(mod.id)} />
               ))}
             </Rows>
           )}
@@ -206,18 +210,103 @@ export function AddMods({ id, heading }: Props) {
               }}
             />
           )}
+          {found && found.mods.length > 0 && <p className="browse-note">{say("mods.about-install")}</p>}
         </section>
       </Filtered>
+      {installs.asked && <Question {...installs.asked} onAnswer={installs.answer} />}
     </>
   );
 }
 
-/** What there is to know about a mod, in one row. */
-function ModRow({ mod }: { mod: FoundMod }) {
+/** Asks whether a mod is wanted that may not work. */
+function Question({ plan, onAnswer }: { plan: ModPlan; onAnswer: (goesOn: boolean) => void }) {
+  return (
+    <Dialog
+      title={say("mods.ask.title", { name: plan.name })}
+      action={say("mods.ask.do")}
+      problem=""
+      onAction={() => onAnswer(true)}
+      onClose={() => onAnswer(false)}
+    >
+      {plan.problems.map((problem) => (
+        <p key={JSON.stringify(problem)}>{inWords(problem)}</p>
+      ))}
+    </Dialog>
+  );
+}
+
+function inWords({ type, data }: ModProblem): string {
+  switch (type) {
+    case "incompatible":
+      return say("mods.ask.incompatible", data);
+    case "unfinished":
+      return say(data.stage === "beta" ? "mods.ask.beta" : "mods.ask.alpha", { name: data.name });
+    case "missing":
+      return say("mods.ask.missing", { by: data.neededBy, name: data.name });
+    case "gone":
+      return say("mods.ask.gone", { by: data.neededBy });
+  }
+}
+
+/** What comes into the instance with a mod, or nothing. */
+function alongWith({ brings, turnsOn }: ModPlan): string[] {
+  return [
+    ...(brings.length > 0 ? [say("mods.brings", { names: brings.join(", ") })] : []),
+    ...(turnsOn.length > 0 ? [say("mods.turns-on", { names: turnsOn.join(", ") })] : []),
+  ];
+}
+
+/** The button of a mod. It is one button until the mod is there, so that it keeps the keyboard. */
+function InstallButton({ name, install: { state, task }, onInstall }: { name: string; install: Install; onInstall: () => void }) {
+  const mark = useRef<HTMLSpanElement>(null);
+  const isDone = state === "done";
+  useLayoutEffect(() => {
+    // The button had the keyboard and is gone.
+    if (isDone && document.activeElement === document.body) mark.current?.focus();
+  }, [isDone]);
+  if (isDone) {
+    return (
+      <span ref={mark} tabIndex={-1} role="status" className="browse-installed">
+        <Icon size={16} strokeWidth={3}>
+          <path d="m5 12 5 5 9-10" />
+        </Icon>
+        {say("mods.installed")}
+      </span>
+    );
+  }
+  if (state === "none") {
+    return (
+      <Button aria-label={say("mods.install-which", { name })} onClick={onInstall}>
+        <Icon size={16}>
+          <path d="M12 4v11M7 11l5 5 5-5M5 20h14" />
+        </Icon>
+        <span>{say("mods.install")}</span>
+      </Button>
+    );
+  }
+  const isCounted = task?.state.type === "running" && task.percent != null;
+  const adding = isCounted ? say("task.so-far", { task: say("mods.adding"), percent: task.percent! }) : say("mods.adding");
+  const words = !task ? say("mods.looking") : task.state.type === "running" ? adding : taskInShort(task);
+  return (
+    <Button
+      progress={task?.percent ?? null}
+      aria-label={task ? say("task.open-tray", { task: words, name }) : undefined}
+      onClick={() => task && openTray()}
+    >
+      <span>{words}</span>
+    </Button>
+  );
+}
+
+/** What there is to know about a mod, in one row, and the button that installs it. */
+function ModRow({ mod, install, onInstall }: { mod: FoundMod; install: Install; onInstall: () => void }) {
   const downloads = say("browse.downloads", { count: inShort(mod.downloads) });
-  const about = [downloads, ...mod.categories.map((category) => say(NAMES[category]))];
+  const along = install.plan ? alongWith(install.plan) : [];
+  // It takes the place of what helped to choose, so nothing moves.
+  const about = along.length > 0 ? along : [downloads, ...mod.categories.map((category) => say(NAMES[category]))];
   return (
     <Row
+      problem={install.problem}
       picture={
         <span className="browse-picture">
           <Icon size={20}>
@@ -241,9 +330,11 @@ function ModRow({ mod }: { mod: FoundMod }) {
       }
       line={
         <>
-          <span className="browse-summary">{mod.summary}</span> <span>{about.join(" · ")}</span>
+          <span className="browse-summary">{mod.summary}</span> <span className={along.length > 0 ? "browse-along" : undefined}>{about.join(" · ")}</span>
         </>
       }
-    />
+    >
+      <InstallButton name={mod.name} install={install} onInstall={onInstall} />
+    </Row>
   );
 }

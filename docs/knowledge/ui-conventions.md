@@ -124,6 +124,7 @@ Decided by the user on 27 Dec 2026, with the mockups of the lists.
 - **The filters of Add mods** are the categories Optimization, Utility, Library, Decoration and Adventure, and Betas and alphas too. Without that box, a mod that has only betas or alphas is left out, and a line below the list says how many of the page are, with a button that ticks the box. With it, such a mod has the copper tag Beta or Alpha behind its name.
 - **Search and sorting** stand in one row above the filters and the list. The sorting is Most downloaded, and Best match while there are words in the search, until the player chooses one: then it stays.
 - **One screen for each kind:** Add mods, Modpacks, and Browse packs for resource packs, shader packs and data packs. They are built from the same parts. What the instance has already says Installed in the place of its button. A resource or shader pack for an older version may be installed all the same, and its row says which version its newest build is for.
+- **What comes along with a mod** stands in its row in the place of the downloads and categories, from the press on Install on: "Comes with Fabric API · Turned on again: Cloth Config". Nothing is asked for that.
 - **A panel beside a table begins level with the table.** A filter or a heading that belongs to both stands above both.
 - **Rows that open.** Where a plan or a list has more to say, its row opens to a table of its own, as on Update a modpack. The row itself says the sum, "9 updated, 2 new, 1 gone".
 

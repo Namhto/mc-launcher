@@ -4,7 +4,6 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::thread::{self, JoinHandle};
 
 use serde::Deserialize;
 use specta::Type;
@@ -16,11 +15,9 @@ use super::{
 use crate::error::{Error, ErrorCode, Result};
 use crate::install::NATIVES;
 use crate::launch::{JAVA_CRASH, RAW_JAVA_CRASH, RUNNING};
+use crate::store::aside::{Aside, COPIES};
 use crate::store::{self, patiently};
 use crate::text::{Text, say};
-
-/// Where copies are made, inside the data folder.
-const ASIDE: &str = "cache/copies";
 
 /// The backups of the worlds, inside the folder of an instance.
 const BACKUPS: &str = "backups";
@@ -50,17 +47,6 @@ struct Parts {
     links: usize,
 }
 
-/// The folder of a copy that is being made. What is still there at the end is only a part of one, and goes.
-struct Aside(PathBuf);
-
-impl Drop for Aside {
-    fn drop(&mut self) {
-        if self.0.exists() {
-            let _ = patiently(|| fs::remove_dir_all(&self.0));
-        }
-    }
-}
-
 /// Copies an instance under a new name and says how that went. `percent` hears how far it is. It blocks.
 pub(crate) fn duplicate(
     root: &Path,
@@ -85,16 +71,16 @@ pub(crate) fn duplicate(
     let mut parts = Parts::default();
     look(&from, Path::new(""), &left_out, &mut parts)?;
 
-    let aside = root.join(ASIDE);
-    let copy = Aside(aside.join(format!("{:016x}", fastrand::u64(..))));
-    fs::create_dir_all(&copy.0).map_err(|error| not_copied(&aside, &error))?;
+    let copy = Aside::new(root, COPIES);
+    let copy = copy.path();
+    fs::create_dir_all(copy).map_err(|error| not_copied(copy, &error))?;
     let total: u64 = parts.all.iter().filter_map(|part| part.file).sum();
     let mut done = 0;
     for Part { path, file } in &parts.all {
         if stop.is_cancelled() {
             return Err(Error::cancelled());
         }
-        let (source, target) = (from.join(path), copy.0.join(path));
+        let (source, target) = (from.join(path), copy.join(path));
         let made = match file {
             None => fs::create_dir(&target),
             Some(_) => patiently(|| fs::copy(&source, &target)).map(|_| ()),
@@ -104,7 +90,7 @@ pub(crate) fn duplicate(
         // The rest is for the end, which can take a moment.
         percent((done * 99).checked_div(total).unwrap_or(99) as u8);
     }
-    fs::create_dir_all(copy.0.join(GAME)).map_err(|error| not_copied(&copy.0, &error))?;
+    fs::create_dir_all(copy.join(GAME)).map_err(|error| not_copied(copy, &error))?;
     let kept = Kept {
         name,
         last_played: None,
@@ -112,8 +98,8 @@ pub(crate) fn duplicate(
         colour: Some(KeptColour::Known(next_colour(root))),
         ..kept
     };
-    store::write(&copy.0.join(FILE), &kept)?;
-    settle(&copy.0, &root.join(FOLDER), &kept.name)?;
+    store::write(&copy.join(FILE), &kept)?;
+    settle(copy, &root.join(FOLDER), &kept.name)?;
     Ok(match parts.links {
         0 => say("duplicate.done"),
         _ => say("duplicate.without-links"),
@@ -173,25 +159,6 @@ fn settle(copy: &Path, folder: &Path, name: &str) -> Result<()> {
     Err(not_copied(folder, &error))
 }
 
-/// Removes what a launcher that was ended in the middle of a copy left behind. That can be thousands of
-/// files, so nobody waits for it. A copy that begins meanwhile is not among what is removed.
-pub(crate) fn tidy_up(root: &Path) -> Option<JoinHandle<()>> {
-    let aside = root.join(ASIDE);
-    // Behind a link is the folder of somebody else.
-    if fs::symlink_metadata(&aside).ok()?.is_symlink() {
-        return None;
-    }
-    let left = fs::read_dir(aside).ok()?;
-    let left: Vec<PathBuf> = left.flatten().map(|entry| entry.path()).collect();
-    (!left.is_empty()).then(|| {
-        thread::spawn(move || {
-            for half in left {
-                let _ = fs::remove_dir_all(half);
-            }
-        })
-    })
-}
-
 fn not_copied(path: &Path, error: &io::Error) -> Error {
     let detail = format!("{}: {error}", path.display());
     Error::new(ErrorCode::Storage, say("instance.not-copied"), detail)
@@ -206,6 +173,7 @@ mod tests {
     use super::super::{Colour, Game, InstanceChange, NewInstance, change, create, find};
     use super::*;
     use crate::meta::Kind;
+    use crate::store::aside::{MODS, tidy_up};
 
     /// A data folder with the instance `survival`, which has a world, a mod and a setting.
     fn with_survival() -> TempDir {
@@ -257,7 +225,7 @@ mod tests {
 
     /// Nothing is left where copies are made.
     fn nothing_aside(root: &TempDir) -> bool {
-        fs::read_dir(root.path().join(ASIDE)).map_or(true, |mut left| left.next().is_none())
+        fs::read_dir(root.path().join(COPIES)).map_or(true, |mut left| left.next().is_none())
     }
 
     #[test]
@@ -428,18 +396,25 @@ mod tests {
     #[test]
     fn what_an_ended_launcher_left_is_removed() {
         let root = tempfile::tempdir().unwrap();
-        let left = root.path().join(ASIDE).join("half/.minecraft");
-        fs::create_dir_all(left).unwrap();
+        for place in [COPIES, MODS] {
+            fs::create_dir_all(root.path().join(place).join("half/.minecraft")).unwrap();
+        }
 
         tidy_up(root.path()).unwrap().join().unwrap();
 
         assert!(nothing_aside(&root));
+        assert!(
+            fs::read_dir(root.path().join(MODS))
+                .unwrap()
+                .next()
+                .is_none()
+        );
         assert!(tidy_up(root.path()).is_none());
 
         let elsewhere = tempfile::tempdir().unwrap();
         fs::write(elsewhere.path().join("level.dat"), "a world").unwrap();
-        fs::remove_dir(root.path().join(ASIDE)).unwrap();
-        link_to(elsewhere.path(), &root.path().join(ASIDE));
+        fs::remove_dir(root.path().join(COPIES)).unwrap();
+        link_to(elsewhere.path(), &root.path().join(COPIES));
         assert!(tidy_up(root.path()).is_none());
     }
 }

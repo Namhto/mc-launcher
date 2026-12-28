@@ -133,6 +133,21 @@ impl Expected {
     }
 }
 
+/// The SHA-512 of a file, in small hexadecimal digits. It reads all of it.
+pub(crate) fn sha512_of(path: &Path) -> io::Result<String> {
+    let mut hash = Sha512::new();
+    let mut file = File::open(path)?;
+    let mut buffer = vec![0; 64 * 1024];
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => return Ok(hex(&hash.finalize())),
+            Ok(read) => hash.update(&buffer[..read]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
 

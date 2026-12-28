@@ -9,6 +9,7 @@ use std::thread;
 use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::busy::Begun;
 use mc_launcher_core::content::mods::{FoundMods, ModSearch};
+use mc_launcher_core::content::plan::ModPlan;
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
 use mc_launcher_core::instance::{
@@ -174,6 +175,24 @@ async fn find_mods(
     wanted: ModSearch,
 ) -> Result<FoundMods> {
     core.answer("find_mods", core.find_mods(&instance, wanted).await)
+}
+
+/// What comes into an instance with a mod. It asks Modrinth and waits for the answer.
+#[tauri::command]
+async fn plan_mod(core: State<'_, Core>, instance: String, project: String) -> Result<ModPlan> {
+    core.answer("plan_mod", core.plan_mod(&instance, &project).await)
+}
+
+/// Begins to add a mod to an instance with all that it needs.
+#[tauri::command]
+async fn add_mod(
+    core: State<'_, Core>,
+    instance: String,
+    project: String,
+    despite: bool,
+) -> Result<Begun> {
+    let begun = core.add_mod(&instance, &project, despite).await;
+    core.answer("add_mod", begun)
 }
 
 /// The instances that have a folder now. It reads the folders, so it does not run in the thread of the
@@ -378,6 +397,8 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             fabric_versions,
             loader_too_old,
             find_mods,
+            plan_mod,
+            add_mod,
             instances,
             world_names,
             create_instance,
@@ -595,6 +616,7 @@ mod tests {
             instance: Some(ForInstance {
                 id: "survival".to_owned(),
                 work: InstanceWork::Verify,
+                project: None,
             }),
             state: TaskState::Running,
             stage: Text::unlisted("Downloading"),

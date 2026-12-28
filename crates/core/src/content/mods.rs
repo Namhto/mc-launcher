@@ -5,9 +5,8 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tokio::task::JoinSet;
 
-use super::{Fits, Found, Kind, Order, Project, Search, Source, Stage};
+use super::{Fits, Found, Kind, Order, Project, Search, Source, Stage, side_by_side};
 use crate::error::{Error, ErrorCode, Result};
 use crate::loader::Played;
 use crate::signs::on_one_line;
@@ -92,15 +91,7 @@ pub(crate) async fn find(
     played: &Played,
     wanted: ModSearch,
 ) -> Result<FoundMods> {
-    let Some(loader) = &played.loader else {
-        let message = say("mods.no-loader");
-        return Err(Error::new(ErrorCode::InvalidInput, message, ""));
-    };
-    let fits = Fits {
-        kind: Kind::Mod,
-        game: Some(played.game.clone()),
-        loader: Some(loader.kind),
-    };
+    let fits = fits_of(played)?;
     let search = Search {
         words: wanted.words.trim().chars().take(LONGEST_WORDS).collect(),
         fits: fits.clone(),
@@ -130,28 +121,34 @@ pub(crate) async fn find(
     })
 }
 
+/// What a mod for an instance has to be for. Without a loader there is none.
+pub(crate) fn fits_of(played: &Played) -> Result<Fits> {
+    let Some(loader) = &played.loader else {
+        let message = say("mods.no-loader");
+        return Err(Error::new(ErrorCode::InvalidInput, message, ""));
+    };
+    Ok(Fits {
+        kind: Kind::Mod,
+        game: Some(played.game.clone()),
+        loader: Some(loader.kind),
+    })
+}
+
 /// How finished the best build of each project is, or nothing when none fits.
 async fn stages(
     source: Arc<dyn Source>,
     projects: &[Project],
     fits: Fits,
 ) -> Result<Vec<Option<Stage>>> {
-    // When one of them fails, the others end with this.
-    let mut asked = JoinSet::new();
-    for (at, project) in projects.iter().enumerate() {
-        let (source, id, fits) = (Arc::clone(&source), project.id.clone(), fits.clone());
-        asked.spawn(async move { (at, source.builds(&id, &fits).await) });
-    }
-    let mut stages = vec![None; projects.len()];
-    while let Some(answer) = asked.join_next().await {
-        let (at, builds) = answer.map_err(|error| {
-            let detail = format!("looking at the builds of a mod: {error}");
-            Error::new(ErrorCode::Internal, say("task.broken"), detail)
-        })?;
-        let builds = builds?.unwrap_or_default();
-        stages[at] = builds.iter().map(|build| build.stage).max();
-    }
-    Ok(stages)
+    let ids = projects.iter().map(|project| project.id.clone()).collect();
+    side_by_side(ids, |id: String| {
+        let (source, fits) = (Arc::clone(&source), fits.clone());
+        async move {
+            let builds = source.builds(&id, &fits).await?.unwrap_or_default();
+            Ok(builds.iter().map(|build| build.stage).max())
+        }
+    })
+    .await
 }
 
 fn found(project: Project, stage: Stage) -> FoundMod {

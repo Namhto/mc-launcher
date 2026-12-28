@@ -22,6 +22,7 @@ export function inShort({ state, instance, percent, totalBytes }: Task): string 
   const words: Partial<Record<InstanceWork, string>> = {
     install: say("task.downloading"),
     verify: say("task.checking"),
+    mods: say("task.adding-mods"),
     launch: isFetching ? say("task.downloading") : say("task.starting"),
   };
   const word = (instance && words[instance.work]) ?? say("task.running");

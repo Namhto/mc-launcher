@@ -249,6 +249,21 @@ impl Source for Modrinth {
         })
     }
 
+    fn build<'a>(&'a self, id: &'a str) -> Answer<'a, Option<Build>> {
+        Box::pin(async move {
+            if !is_id(id) {
+                return Ok(None);
+            }
+            let address = format!("{}/version/{id}", self.services.modrinth);
+            let read = |body: Option<&[u8]>| body.map(understood::<Value>).transpose();
+            let sent = self.asked(&address, None, read).await?;
+            let builds = self.usable("builds", sent.into_iter().collect(), |one| {
+                self.build_of(one)
+            });
+            Ok(builds.into_iter().next())
+        })
+    }
+
     fn builds_of<'a>(&'a self, sha512: &'a [String]) -> Answer<'a, HashMap<String, Build>> {
         Box::pin(async move {
             if sha512.is_empty() {

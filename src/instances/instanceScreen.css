@@ -43,6 +43,11 @@
   margin-top: var(--space-2);
 }
 
+/* Beside the line of the screen they stand level with it. */
+.screen-about > p + .instance-tags {
+  margin-top: 0;
+}
+
 .instance-settings {
   display: flex;
   flex-direction: column;

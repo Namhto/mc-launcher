@@ -129,6 +129,28 @@
   font-size: var(--size-text);
 }
 
+/* As wide as "Adding 100%", so that the words beside it stay where they are. */
+.browse-found .row-control {
+  min-width: 122px;
+}
+
+.browse-installed {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--target);
+}
+
+/* It takes the keyboard from the button that was there, and is nothing to press. */
+.browse-installed:focus {
+  outline: none;
+}
+
+/* What happens now, and not what the mod is. */
+.browse-along {
+  color: var(--text);
+}
+
 .browse-stage {
   flex: none;
   padding: 0 var(--space-3);

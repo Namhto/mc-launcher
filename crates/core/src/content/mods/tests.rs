@@ -82,6 +82,10 @@ impl Source for Shelf {
         Box::pin(async move { answer })
     }
 
+    fn build<'a>(&'a self, _: &'a str) -> Answer<'a, Option<Build>> {
+        unreachable!()
+    }
+
     fn builds_of<'a>(&'a self, _: &'a [String]) -> Answer<'a, HashMap<String, Build>> {
         unreachable!()
     }

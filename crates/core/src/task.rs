@@ -74,6 +74,13 @@ impl Task {
         self.instance.as_ref().is_some_and(|one| one.id == instance)
     }
 
+    /// Whether this work takes the place of the task once it has failed. A mod takes that of the same mod, and
+    /// everything else that of everything else.
+    fn is_before(&self, next: &ForInstance) -> bool {
+        let this = self.instance.as_ref();
+        this.is_some_and(|this| this.id == next.id && this.project == next.project)
+    }
+
     fn has_failed(&self) -> bool {
         matches!(self.state, TaskState::Failed(_))
     }
@@ -420,9 +427,9 @@ impl Tasks {
         let (instance, held) = instance.unzip();
         let id = {
             let mut entries = self.list.entries();
-            if let Some(ForInstance { id, .. }) = &instance {
+            if let Some(this) = &instance {
                 let failed = entries.all.iter().map(|entry| &entry.task);
-                let failed = failed.filter(|task| task.is_for(id) && task.has_failed());
+                let failed = failed.filter(|task| task.has_failed() && task.is_before(this));
                 let failed: Vec<u32> = failed.map(|task| task.id).collect();
                 self.list.remove(&mut entries, &failed);
             }
@@ -528,7 +535,7 @@ impl Tasks {
             if !entry.task.has_failed() {
                 return;
             }
-            if let Some(ForInstance { id, work }) = &entry.task.instance {
+            if let Some(ForInstance { id, work, .. }) = &entry.task.instance {
                 match self.busy.begin(id, *work) {
                     Ok(held) => entry.held = Some(held),
                     Err(in_the_way) => {
