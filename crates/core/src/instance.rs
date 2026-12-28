@@ -164,8 +164,9 @@ pub enum InstanceChange {
     Window(Option<GameWindow>),
     /// The memory for the game, in megabytes, which is a part of [`Instance::java`].
     Memory(Option<u32>),
-    /// Another version of the loader. The next launch brings what it needs, and the mods stay.
-    Loader(Loader),
+    /// Another version of the loader, or none, which makes it Vanilla. The next launch brings what it needs.
+    /// The mods stay as they are: without a loader nothing loads them, and with one they are back.
+    Loader(Option<Loader>),
 }
 
 /// A folder with an `instance.json` that cannot be used.
@@ -303,7 +304,7 @@ pub(crate) fn change(root: &Path, id: &str, change: InstanceChange) -> Result<In
             InstanceChange::Memory(memory) => {
                 kept.java = with_memory(kept.java.take(), memory);
             }
-            InstanceChange::Loader(loader) => kept.loader = Some(loader),
+            InstanceChange::Loader(loader) => kept.loader = loader,
         }
         Ok(())
     })
@@ -1020,9 +1021,21 @@ mod tests {
             kind: LoaderKind::Fabric,
             version: "0.19.3".into(),
         };
-        let changed = change(InstanceChange::Loader(loader.clone()));
+        let changed = change(InstanceChange::Loader(Some(loader.clone())));
         assert_eq!((changed.loader, changed.mods), (Some(loader), 1));
         after["loader"] = json!({ "kind": "fabric", "version": "0.19.3" });
+        assert_eq!(kept(), after);
+        // Without one it is Vanilla, and the mods wait for another.
+        let changed = change(InstanceChange::Loader(None));
+        assert_eq!((changed.loader, changed.mods), (None, 1));
+        let mut vanilla = after.clone();
+        vanilla.as_object_mut().unwrap().remove("loader");
+        assert_eq!(kept(), vanilla);
+        assert_eq!(fs::read(mods.join("sodium.jar")).unwrap(), b"a mod");
+        change(InstanceChange::Loader(Some(Loader {
+            kind: LoaderKind::Fabric,
+            version: "0.19.3".into(),
+        })));
         assert_eq!(kept(), after);
 
         // Left empty, the settings of the launcher say it.

@@ -1334,7 +1334,7 @@ fn after_a_change_of_the_loader_play_fetches_the_new_one() {
     };
     let changed = bench
         .core
-        .change_instance("first", InstanceChange::Loader(older));
+        .change_instance("first", InstanceChange::Loader(Some(older)));
     assert!(!changed.unwrap().installed);
     // Fabric does not have it, and the player reads what helps.
     let (task, _) = bench.play();
@@ -1348,11 +1348,27 @@ fn after_a_change_of_the_loader_play_fetches_the_new_one() {
     };
     bench
         .core
-        .change_instance("first", InstanceChange::Loader(usual))
+        .change_instance("first", InstanceChange::Loader(Some(usual)))
         .unwrap();
     let (task, launch) = bench.play();
     assert_eq!(task.state, TaskState::Finished, "{launch:?}");
     assert!(bench.core.instances().unwrap().all[0].installed);
+}
+
+#[test]
+fn without_fabric_the_game_starts_as_vanilla() {
+    let bench = Bench::with_an_instance().signed_in();
+    gets_fabric(&bench);
+    assert_eq!(bench.play().0.state, TaskState::Finished);
+    // Play leads to a game that still runs, and starts none.
+    bench.until_the_game_has_ended();
+
+    let vanilla = InstanceChange::Loader(None);
+    bench.core.change_instance("first", vanilla).unwrap();
+    let (task, launch) = bench.play();
+    assert_eq!(task.state, TaskState::Finished, "{launch:?}");
+    let command = launch.command.unwrap();
+    assert!(!command.contains("KnotClient"), "{command}");
 }
 
 #[test]

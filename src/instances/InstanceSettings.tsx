@@ -8,16 +8,19 @@ import { useSettings } from "../settings/useSettings";
 import { goingFor, inShort, openTray, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
 import { say } from "../text/say";
+import { FabricOption } from "./FabricOption";
 import { LoaderVersion } from "./LoaderVersion";
 
 interface Props {
   instance: Instance;
   tasks: Task[];
   change: (change: InstanceChange) => void;
+  /** Saves a change, and says why it was refused, or nothing. */
+  ask: (change: InstanceChange) => Promise<string>;
 }
 
 /** The settings of one instance. A story that brings another one adds it here. */
-export function InstanceSettings({ instance, tasks, change }: Props) {
+export function InstanceSettings({ instance, tasks, change, ask }: Props) {
   const { loader } = instance;
   return (
     <div className="instance-settings as-form">
@@ -27,6 +30,8 @@ export function InstanceSettings({ instance, tasks, change }: Props) {
         <WindowSize value={instance.window ?? null} onChange={(data) => change({ type: "window", data })} />
       </Rows>
       <MoreOptions rows hint={say(loader ? "instance.more.fabric" : "instance.more")}>
+        {/* It comes first, so that it stays where it is when the row of the loader comes and goes. */}
+        <FabricOption instance={instance} ask={(data) => ask({ type: "loader", data })} />
         {loader && (
           <LoaderVersion instance={instance} loader={loader} onChange={(data) => change({ type: "loader", data })} />
         )}
