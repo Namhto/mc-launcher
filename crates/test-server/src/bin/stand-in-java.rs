@@ -10,6 +10,8 @@
 //! - `child` starts another process that waits, and writes its number into `child.txt`.
 //! - `wait` waits until there is a file `go-on.txt`, two minutes at most.
 //! - `crash` ends it as a crash of Java itself does, with the command line in the file of `-XX:ErrorFile`.
+//! - `scanned-crash` does the same, and ends only when another program has that file open, as a virus scanner
+//!   does.
 //! - `exit <code>` ends it.
 //!
 //! Without the file it ends at once. In a folder whose name ends in `-lost` it starts and gives up, as a real
@@ -70,22 +72,43 @@ fn play() {
                 fs::write("child.txt", number.to_string()).expect("the folder can be written to");
             }
             ("wait", _) => wait(),
-            ("crash", _) => crash(),
+            ("crash", _) => {
+                crash();
+                exit(1)
+            }
+            ("scanned-crash", _) => {
+                wait_until_held(&crash());
+                exit(1)
+            }
             ("exit", code) => exit(code.parse().expect("the code is a number")),
             _ => panic!("nobody knows what {line:?} is"),
         }
     }
 }
 
-fn crash() -> ! {
+/// Gives the file that it has written.
+fn crash() -> String {
     let place = env::args().find_map(|option| {
         let place = option.strip_prefix("-XX:ErrorFile=")?;
         Some(place.replace("%%", "%"))
     });
     let line = env::args().skip(1).collect::<Vec<_>>().join(" ");
     let report = format!("# A fatal error has been detected\njava_command: {line}\nEND.\n");
-    fs::write(place.expect("the place is named"), report).expect("the place can be written to");
-    exit(1);
+    let place = place.expect("the place is named");
+    fs::write(&place, report).expect("the place can be written to");
+    place
+}
+
+/// Whoever wants a file for themselves is refused while another program has it.
+fn wait_until_held(file: &str) {
+    let mut options = fs::File::options();
+    options.read(true);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 0);
+    let began = Instant::now();
+    while options.open(file).is_ok() && began.elapsed() < Duration::from_secs(20) {
+        sleep(Duration::from_millis(5));
+    }
 }
 
 /// The launcher that reads this may be gone, and a game goes on without it.
