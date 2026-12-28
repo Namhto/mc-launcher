@@ -143,10 +143,8 @@ export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
               isOn={switched[mod.file]?.isOn ?? willBeOn(mod)}
               isRunning={game !== undefined}
               isBusy={isBusy || mod.file in switched}
-              onTurn={(isOn) => {
-                setRemoved("");
-                void turn(mod, isOn).then(setRefused);
-              }}
+              // What stands above stays, so that the switch does not move away from the pointer.
+              onTurn={(isOn) => void turn(mod, isOn).then(setRefused)}
               onRemove={() => setAsked(mod)}
               onKeep={() => {
                 holdTheKeyboard(mod);
@@ -188,6 +186,10 @@ export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
           mod={asked}
           isRunning={game !== undefined}
           onClose={() => setAsked(undefined)}
+          onFailed={() => {
+            holdTheKeyboard(asked);
+            void lookAtTheMods().then(onRemoved);
+          }}
           onDone={(names) => {
             holdTheKeyboard(asked);
             setAsked(undefined);

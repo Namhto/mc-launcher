@@ -351,14 +351,20 @@ test("Remove offers what nothing else needs, and the next row gets the keyboard"
   expect(said()).toEqual(["Removed: Jade, Glass, Wax"]);
   expect(removals).toBe(1);
   expect(document.activeElement).toBe(screen.getByRole("group", { name: "Sodium" }));
+  // It would take the switch away from under the pointer.
+  await click(screen.getByRole("switch", { name: "Sodium" }));
+  expect(said()).toEqual(["Removed: Jade, Glass, Wax"]);
 });
 
 test("the libraries stay when the player says so, and when nobody knows what else needs them", async () => {
   removal = { libraries: [{ file: "glass.jar", name: "Glass" }], unknown: ["mine.jar"] };
   await open();
   const dialog = await menu("Jade");
-  dialog.getByText("MC Launcher cannot tell whether one of these needs it: mine.jar.");
+  dialog.getByText("MC Launcher cannot tell what these other mods need: mine.jar.");
   const box = dialog.getByRole<HTMLInputElement>("checkbox");
+  // It came after the question, which had the keyboard on Cancel.
+  expect(document.activeElement).toBe(box);
+  expect(box.getAttribute("aria-describedby")).toBe(dialog.getByText(/cannot tell/).id);
   expect(box.checked).toBe(false);
   fireEvent.click(box);
   expect(box.checked).toBe(true);
@@ -373,7 +379,8 @@ test("without libraries, or without an answer about them, only the mod goes", as
     removal = answer;
     const dialog = await menu("Jade");
     expect(dialog.queryByRole("checkbox")).toBeNull();
-    expect(dialog.queryByText(/cannot tell/)).toBeNull();
+    expect(dialog.queryAllByText("MC Launcher cannot tell now which libraries only this mod needs. They stay.").length).toBe(answer === busy ? 1 : 0);
+    expect(dialog.queryByText(/other mods/)).toBeNull();
     fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
   }
   expect(begun).toEqual([]);
@@ -385,7 +392,8 @@ test("a mod that cannot go stays, and the question says why", async () => {
   changes = () => fail({ code: "storage", message: "Close the program that uses it." });
   await click(dialog.getByRole("button", { name: "Remove" }));
   dialog.getByText("Close the program that uses it.");
-  expect(removals).toBe(0);
+  // Some of them may have gone.
+  expect(removals).toBe(1);
 });
 
 test("while the game runs a mod goes later, and its row says so", async () => {

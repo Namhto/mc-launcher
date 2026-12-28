@@ -1,14 +1,14 @@
 //! Turns the mods of an instance off and on, and removes them. A game that runs has its mods open, so what the
 //! player changes meanwhile waits in the lockfile until the game has ended.
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use super::add::Adder;
+use super::add::{Adder, keeps_what_came};
 use super::folder::{self, Change, ModFile};
 use super::lock::{Lock, Reason, Waiting};
 use super::plan::projects_needed;
@@ -40,7 +40,7 @@ pub enum ModChange {
 pub struct ModRemoval {
     /// The mods that came along with others, and that nothing needs without this one.
     pub libraries: Vec<Library>,
-    /// The names of the mods that the source does not know. Nobody knows whether they need one of these.
+    /// The names of the other mods of which nobody can say all that they need.
     pub unknown: Vec<String>,
 }
 
@@ -73,8 +73,7 @@ impl Changer {
         let mods = instance::mods_of(&self.root, id)?;
         let mut lock = self.lock_of(&instance)?;
         let before = lock.clone();
-        let found: Result<Vec<ModFile>> = files.iter().map(|name| there(&mods, name)).collect();
-        let found = found?;
+        let found = found(&mods, files, change)?;
         lock.waiting.retain(|one| !files.contains(&one.file));
         let is_new = |lock: &Lock| *lock != before;
         let line = format!("{change:?} for {files:?} in the mods of {id:?}");
@@ -85,8 +84,9 @@ impl Changer {
                 lock.waiting.push(one.ok_or_else(|| cannot_wait(file))?);
             }
         } else if change == ModChange::Remove {
+            let (mut left, _) = folder::mods_in(&mods);
             for (done, file) in found.iter().enumerate() {
-                if let Err(error) = self.remove(&mods, &mut lock, file) {
+                if let Err(error) = self.remove(&mut left, &mut lock, file) {
                     if done > 0 {
                         lock.write(&instance)?;
                     }
@@ -106,10 +106,12 @@ impl Changer {
         }
     }
 
-    /// Does what has waited, unless the game runs or a task works with the mods, which does it itself. It
-    /// blocks.
+    /// Does what has waited, unless the game runs, or somebody works with the mods and does it then. It blocks.
     pub fn settle(&self, id: &str) {
-        self.settle_unless(id, &[InstanceWork::Game, InstanceWork::Mods]);
+        self.settle_unless(
+            id,
+            &[InstanceWork::Game, InstanceWork::Mods, InstanceWork::Copy],
+        );
     }
 
     /// The same for a task that works with the mods, before it looks at them or after its work. It blocks.
@@ -117,11 +119,29 @@ impl Changer {
         self.settle_unless(id, &[InstanceWork::Game]);
     }
 
+    /// The same once an instance has been copied, unless something else goes on now that reads its mods. It
+    /// blocks.
+    pub fn settle_after_a_copy(&self, id: &str) {
+        let _turn = self.turn();
+        let Ok(_held) = self.busy.begin(id, InstanceWork::Change) else {
+            return;
+        };
+        if !self.busy.goes_on(id, InstanceWork::Game) {
+            self.make_what_waits(id);
+        }
+    }
+
+    /// Waits for whoever changes mods now. A copy that has begun does that before it reads them. It blocks.
+    pub fn let_finish(&self) {
+        drop(self.turn());
+    }
+
     /// Does what has waited, for a game that has ended and still counts as running. Nothing can begin to wait
     /// as long as the caller keeps the answer. It blocks.
     pub fn settle_after_the_game(&self, id: &str) -> MutexGuard<'_, ()> {
         let turn = self.turn();
-        if !self.busy.goes_on(id, InstanceWork::Mods) {
+        let is_read = [InstanceWork::Mods, InstanceWork::Copy];
+        if !is_read.iter().any(|work| self.busy.goes_on(id, *work)) {
             self.make_what_waits(id);
         }
         turn
@@ -169,7 +189,7 @@ impl Changer {
 
     fn make(&self, mods: &Path, lock: &mut Lock, file: &ModFile, change: ModChange) -> Result<()> {
         if change == ModChange::Remove {
-            return self.remove(mods, lock, file);
+            return self.remove(&mut folder::mods_in(mods).0, lock, file);
         }
         let mut changed = lock.clone();
         let moves = turned(mods, &mut changed, std::slice::from_ref(file), change)?;
@@ -178,7 +198,8 @@ impl Changer {
         Ok(())
     }
 
-    fn remove(&self, mods: &Path, lock: &mut Lock, file: &ModFile) -> Result<()> {
+    /// `left` are the mods that are there.
+    fn remove(&self, left: &mut Vec<ModFile>, lock: &mut Lock, file: &ModFile) -> Result<()> {
         (self.recycle)(&file.path).map_err(|error| {
             let message = fill("mods.not-removed", &[("file", &file.name_now())]);
             let detail = format!("{}: {error}", file.path.display());
@@ -186,7 +207,7 @@ impl Changer {
         })?;
         let line = format!("{} is in the recycle bin", file.path.display());
         self.out.log(LogLevel::Info, line);
-        let (left, _) = folder::mods_in(mods);
+        left.retain(|other| other.path != file.path);
         // Else the mod would come back with the others that are missing.
         lock.content.retain(|one| {
             let is_it = one.sha512 == file.sha512
@@ -214,7 +235,7 @@ impl Changer {
 }
 
 impl Adder {
-    /// What goes with a mod, for the player to decide. Without an answer from the source nothing does.
+    /// What goes with a mod, for the player to decide. Only the source knows.
     pub async fn removal(&self, id: &str, file: &str) -> Result<ModRemoval> {
         let (lock, _, files) = self.see(id).await?;
         let stays = |one: &&ModFile| {
@@ -226,14 +247,7 @@ impl Adder {
             return Ok(ModRemoval::default());
         };
         let hashes: Vec<String> = files.iter().map(|one| one.sha512.clone()).collect();
-        let known = match self.source.builds_of(&hashes).await {
-            Ok(known) => known,
-            Err(error) => {
-                let line = format!("nobody says what the mods of {id:?} need: {error}");
-                self.out.log(LogLevel::Warning, line);
-                return Ok(ModRemoval::default());
-            }
-        };
+        let known = self.source.builds_of(&hashes).await?;
         let came_along = |one: &ModFile| {
             let entry = lock.mod_of(one);
             entry.is_some_and(|entry| matches!(entry.reason, Reason::Dependency { .. }))
@@ -258,11 +272,19 @@ impl Adder {
             })
             .collect();
         libraries.sort_by_cached_key(|one| one.name.to_lowercase());
-        let is_unknown = |one: &&&ModFile| !known.contains_key(&one.sha512);
+        let is_unknown = |one: &&&ModFile| {
+            let build = known.get(&one.sha512);
+            build.is_none_or(|build| {
+                projects_needed(build, known.values()).any(|project| project.is_none())
+            })
+        };
         let mut unknown: Vec<String> = others
             .iter()
             .filter(is_unknown)
-            .map(|one| one.name.clone())
+            .map(|one| {
+                let entry = lock.mod_of(one);
+                entry.map_or_else(|| one.name.clone(), |entry| entry.name.clone())
+            })
             .collect();
         unknown.sort_by_cached_key(|name| name.to_lowercase());
         Ok(ModRemoval { libraries, unknown })
@@ -281,12 +303,12 @@ fn needed_by(
     known: &HashMap<String, Build>,
 ) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
-    let mut next: VecDeque<&ModFile> = these.iter().copied().collect();
-    while let Some(file) = next.pop_front() {
+    let mut next = these.to_vec();
+    while let Some(file) = next.pop() {
         let Some(build) = known.get(&file.sha512) else {
             continue;
         };
-        for project in projects_needed(build) {
+        for project in projects_needed(build, known.values()).flatten() {
             let is_it = |one: &&&ModFile| project_of(one, known) == Some(&project);
             next.extend(
                 all.iter()
@@ -327,7 +349,30 @@ fn turned(
             ..file.clone()
         });
     }
+    if is_on && !moves.is_empty() {
+        keeps_what_came(lock);
+    }
     folder::moves(&moves, mods, mods)
+}
+
+/// The mods that the player means. One that is gone needs no removal, so that what could not go with it can be
+/// removed after it.
+fn found(mods: &Path, files: &[String], change: ModChange) -> Result<Vec<ModFile>> {
+    let mut found = Vec::new();
+    let mut gone = Ok(());
+    for name in files {
+        match there(mods, name) {
+            Ok(file) => found.push(file),
+            Err(error) if change == ModChange::Remove && error.code == ErrorCode::InvalidInput => {
+                gone = Err(error);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    match found.is_empty() {
+        true => gone.map(|()| found),
+        false => Ok(found),
+    }
 }
 
 /// The mod that the player means.

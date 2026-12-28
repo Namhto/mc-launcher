@@ -705,7 +705,7 @@ export type ModProblem = { type: "incompatible"; data: {
 export type ModRemoval = {
 	/**  The mods that came along with others, and that nothing needs without this one. */
 	libraries: Library[],
-	/**  The names of the mods that the source does not know. Nobody knows whether they need one of these. */
+	/**  The names of the other mods of which nobody can say all that they need. */
 	unknown: string[],
 };
 

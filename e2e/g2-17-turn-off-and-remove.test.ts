@@ -73,7 +73,7 @@ test.skipIf(!inject("testBuild"))("G2-17 A mod is turned off, on and removed, al
   const libraries = dialog.getByRole("checkbox", { name: "Also remove what nothing else needs: Glass" });
   await libraries.waitFor();
   expect(await libraries.isChecked()).toBe(false);
-  await dialog.getByText("MC Launcher cannot tell whether one of these needs it: mine.jar.").waitFor();
+  await dialog.getByText("MC Launcher cannot tell what these other mods need: mine.jar.").waitFor();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   dialog = await remove("mine.jar");
   await dialog.getByRole("button", { name: "Remove" }).click();

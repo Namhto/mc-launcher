@@ -9,6 +9,7 @@ use super::super::add::tests::{
     Mod, Trial, build, error_of, hash, iris, locked, needed_by, needs, renamed, root_of, says,
     sodium,
 };
+use super::super::change::ModChange;
 use super::*;
 use crate::busy::{Begun, InstanceWork};
 use crate::task::{Task, TaskState};
@@ -496,6 +497,24 @@ async fn what_the_player_has_turned_off_since_stays_off() {
     let task = go_back(&trial).await;
     assert_eq!(task.state, TaskState::Finished);
     assert_eq!(trial.names(), ["base.jar.disabled", "sodium.jar"]);
+}
+
+#[tokio::test]
+async fn what_an_update_has_turned_on_stays_on_once_the_player_has_turned_a_mod_on() {
+    let trial = with_a_base_turned_on().await;
+    for (file, change) in [
+        ("base.jar", ModChange::TurnOff),
+        ("base.jar.disabled", ModChange::TurnOn),
+    ] {
+        let files = vec![file.to_owned()];
+        trial
+            .core
+            .change_mods("modded", files, change)
+            .await
+            .unwrap();
+    }
+    go_back(&trial).await;
+    assert_eq!(trial.names(), ["base.jar", "sodium.jar"]);
 }
 
 #[tokio::test]

@@ -3,11 +3,12 @@ use std::fs;
 use mc_launcher_test_server::Answer;
 use serde_json::{Value, json};
 
-use super::super::add::tests::{Mod, Trial, iris, needs, renamed, root_of, sodium};
+use super::super::add::tests::{Mod, Trial, build, iris, needs, renamed, root_of, says, sodium};
 use super::super::update::InstanceMod;
 use super::ModChange::*;
 use super::*;
 use crate::busy::Held;
+use crate::instance::InstanceCopy;
 
 async fn change(trial: &Trial, files: &[&str], change: ModChange) -> Result<()> {
     let files = files.iter().map(|file| (*file).to_owned()).collect();
@@ -189,6 +190,14 @@ async fn what_the_recycle_bin_does_not_take_stays() {
     // The first one has gone, and the lockfile knows.
     assert_eq!(trial.names(), ["sodium.jar"]);
     assert_eq!(lock_of(&trial)["content"].as_array().unwrap().len(), 1);
+
+    // The same question can be answered again.
+    fs::remove_dir_all(trial.root.path().join("bin/sodium.jar")).unwrap();
+    change(&trial, &["iris.jar", "sodium.jar"], Remove)
+        .await
+        .unwrap();
+    assert_eq!(trial.names(), Vec::<String>::new());
+    assert_eq!(lock_of(&trial)["content"], json!([]));
 }
 
 #[tokio::test]
@@ -243,7 +252,81 @@ async fn without_an_answer_no_library_is_offered() {
     trial
         .server
         .serve("/v2/version_files", [Answer::status(500)]);
-    assert_eq!(removal(&trial, "iris.jar").await, ModRemoval::default());
+    assert!(trial.core.mod_removal("modded", "iris.jar").await.is_err());
+}
+
+#[tokio::test]
+async fn a_library_that_is_needed_by_its_build_alone_stays() {
+    let by_build = |id: &str| json!([{ "version_id": id, "dependency_type": "required" }]);
+    for (build, libraries, unknown) in [
+        ("sodium1", vec![], vec![]),
+        // Another build of it may do as well.
+        ("sodium9", vec![library("SODIUM")], vec!["OTHER"]),
+    ] {
+        let other: Mod = ("other", "another", by_build(build));
+        let trial = Trial::new(&[iris(), sodium()], &[("other.jar", other.clone())]);
+        trial.add("iris").await;
+        trial.knows(&[iris(), sodium(), other]);
+        let found = removal(&trial, "iris.jar").await;
+        assert_eq!(found.libraries, libraries, "{build}");
+        let names: Vec<_> = found
+            .unknown
+            .iter()
+            .map(|name| name.to_uppercase())
+            .collect();
+        assert_eq!(
+            names,
+            unknown
+                .iter()
+                .map(|name| format!("{name}.JAR"))
+                .collect::<Vec<_>>()
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_library_that_came_along_by_its_build_alone_is_offered() {
+    let needs = json!([{ "version_id": "sodium1", "dependency_type": "required" }]);
+    let top: Mod = ("top", "a top", needs);
+    let trial = Trial::new(&[top.clone(), sodium()], &[]);
+    says(
+        &trial.server,
+        "/v2/version/sodium1",
+        build(&trial.server, &sodium()),
+    );
+    trial.add("top").await;
+    trial.knows(&[top, sodium()]);
+    let found = removal(&trial, "top.jar").await;
+    assert_eq!(found.libraries, [library("SODIUM")]);
+}
+
+#[tokio::test]
+async fn what_waits_is_not_done_in_the_middle_of_a_copy() {
+    let trial = both().await;
+    let running = game(&trial);
+    change(&trial, &["iris.jar"], Remove).await.unwrap();
+    let copy = trial.core.busy.begin("modded", InstanceWork::Copy).ok();
+    ends(&trial, running);
+    let changer = &trial.core.changer;
+    changer.settle("modded");
+    changer.settle_after_a_copy("modded");
+    assert_eq!(trial.names(), ["iris.jar", "sodium.jar"]);
+    drop(copy);
+
+    for work in [InstanceWork::Launch, InstanceWork::Game] {
+        let held = trial.core.busy.begin("modded", work).ok();
+        changer.settle_after_a_copy("modded");
+        assert_eq!(trial.names(), ["iris.jar", "sodium.jar"], "{work:?}");
+        drop(held);
+    }
+    // A copy does it at its end.
+    let wanted = InstanceCopy {
+        name: "Twin".into(),
+        worlds: false,
+    };
+    let task = trial.core.duplicate_instance("modded", wanted).unwrap();
+    trial.end_of(task).await;
+    assert_eq!(trial.names(), ["sodium.jar"]);
 }
 
 #[tokio::test]

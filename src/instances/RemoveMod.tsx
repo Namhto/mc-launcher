@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { commands, type InstanceMod, type ModRemoval } from "../core/bindings";
 import { Dialog } from "../parts/Dialog";
 import { useOnce } from "../parts/useOnce";
@@ -14,32 +14,46 @@ interface Props {
   onClose: () => void;
   /** The names of the mods that are gone, or that go later. */
   onDone: (names: string[]) => void;
+  /** Not all of them could go. */
+  onFailed: () => void;
 }
 
 /** Asks before a mod goes, and offers to take away what only it needed. */
-export function RemoveMod({ id, mod: { file, name }, isRunning, onClose, onDone }: Props) {
-  const [removal, setRemoval] = useState<ModRemoval>();
+export function RemoveMod({ id, mod: { file, name }, isRunning, onClose, onDone, onFailed }: Props) {
+  /** Nothing until it is known, and "unknown" when nobody says. */
+  const [removal, setRemoval] = useState<ModRemoval | "unknown">();
   /** What the player says about the libraries, once they have. */
   const [chosen, setChosen] = useState<boolean>();
+  const box = useRef<HTMLInputElement>(null);
+  const unknownLine = useId();
 
   useEffect(() => {
     let active = true;
     void commands.modRemoval(id, file).then((answer) => {
-      // Without an answer the libraries stay, which does no harm.
-      if (active) setRemoval(answer.status === "ok" ? answer.data : { libraries: [], unknown: [] });
+      if (active) setRemoval(answer.status === "ok" ? answer.data : "unknown");
     });
     return () => {
       active = false;
     };
   }, [id, file]);
 
-  const libraries = removal?.libraries ?? [];
-  const unknown = libraries.length > 0 ? (removal?.unknown ?? []) : [];
+  const { libraries, unknown: others } = removal && removal !== "unknown" ? removal : { libraries: [], unknown: [] };
+  const unknown = libraries.length > 0 ? others : [];
+  const isOffered = libraries.length > 0;
+  // A question begins at its first field, and this one comes a moment later. Whoever has moved on is left alone.
+  useLayoutEffect(() => {
+    const first = box.current?.form?.querySelector(".dialog-actions button");
+    if (isOffered && first === document.activeElement) box.current?.focus();
+  }, [isOffered]);
   const isWithLibraries = chosen ?? unknown.length === 0;
-  const others = isWithLibraries ? libraries : [];
+  const along = isWithLibraries ? libraries : [];
   const { problem, isBusy, run } = useOnce(
-    () => commands.changeMods(id, [file, ...others.map((one) => one.file)], "remove"),
-    () => onDone([name, ...others.map((one) => one.name)]),
+    async () => {
+      const answer = await commands.changeMods(id, [file, ...along.map((one) => one.file)], "remove");
+      if (answer.status === "error") onFailed();
+      return answer;
+    },
+    () => onDone([name, ...along.map((one) => one.name)]),
   );
 
   return (
@@ -53,14 +67,15 @@ export function RemoveMod({ id, mod: { file, name }, isRunning, onClose, onDone 
       onClose={onClose}
     >
       <p>{say(isRunning ? "remove-mod.line-later" : "remove-mod.line")}</p>
-      {!removal && <p className="remove-mod-looking">{say("remove-mod.looking")}</p>}
-      {libraries.length > 0 && (
+      {/* It stays, so that a screen reader hears what appears in it. */}
+      <p role="status">{!removal ? say("remove-mod.looking") : removal === "unknown" && say("remove-mod.not-known")}</p>
+      {isOffered && (
         <label className="dialog-check">
-          <input type="checkbox" checked={isWithLibraries} onChange={(event) => setChosen(event.target.checked)} />
+          <input ref={box} type="checkbox" aria-describedby={unknownLine} checked={isWithLibraries} onChange={(event) => setChosen(event.target.checked)} />
           <span>{say("remove-mod.libraries", { names: someOf(libraries.map((one) => one.name)) })}</span>
         </label>
       )}
-      {unknown.length > 0 && <p>{say("remove-mod.unknown", { names: someOf(unknown) })}</p>}
+      {unknown.length > 0 && <p id={unknownLine}>{say("remove-mod.unknown", { names: someOf(unknown) })}</p>}
     </Dialog>
   );
 }

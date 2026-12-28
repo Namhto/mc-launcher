@@ -505,17 +505,22 @@ impl Core {
         instance::one(self.data.root(), id)?;
         let (root, id) = (self.data.root().to_owned(), id.to_owned());
         let title = fill("duplicate.title", &[("name", &name)]);
-        let busy = self.busy.clone();
+        let (busy, changer) = (self.busy.clone(), Arc::clone(&self.changer));
         self.tasks.start(title, move |step| {
             let (root, id, wanted) = (root.clone(), id.clone(), wanted.clone());
+            let changer = Arc::clone(&changer);
             let held = busy.begin(&id, InstanceWork::Copy);
             async move {
                 let held = held.map_err(|in_the_way| in_the_way.is_in_the_way(&id))?;
                 step.stage(say("duplicate.copying"));
                 store::on_the_disk(&root, move |root| {
-                    let _held = held;
+                    changer.let_finish();
                     let percent = |percent| step.percent(percent);
-                    instance::duplicate(root, &id, &wanted, percent, step.stop())
+                    let done = instance::duplicate(root, &id, &wanted, percent, step.stop());
+                    drop(held);
+                    // The game may have ended meanwhile.
+                    changer.settle_after_a_copy(&id);
+                    done
                 })
                 .await
             }

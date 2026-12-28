@@ -517,7 +517,7 @@ fn with_what_it_needs(project: &str, builds: &BTreeMap<String, Build>) -> BTreeS
             continue;
         };
         if found.insert(project) {
-            next.extend(plan::projects_needed(build));
+            next.extend(plan::projects_needed(build, builds.values()).flatten());
         }
     }
     found

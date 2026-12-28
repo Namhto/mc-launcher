@@ -234,6 +234,13 @@ impl Adder {
     /// their hashes, on or off as they were. All of them come, or none.
     pub async fn restore(&self, id: &str, step: &Step) -> Result<Text> {
         let _turn = self.turn(id, step).await?;
+        let done = self.restore_now(id, step).await;
+        // As above.
+        self.do_what_waits(id).await;
+        done
+    }
+
+    async fn restore_now(&self, id: &str, step: &Step) -> Result<Text> {
         let instance = instance::folder_of(&self.root, id)?;
         let lock = on_the_disk(&instance, Lock::read).await?;
         let (_, places, there) = step.unless_stopped(self.see(id)).await?;
@@ -370,8 +377,8 @@ pub(super) fn record(steps: Vec<plan::Step>, lock: &mut Lock) {
 }
 
 /// From now on going back from the last update leaves what came with it, because the mod that the player asks
-/// for may need it. It says whether that is new.
-fn keeps_what_came(lock: &mut Lock) -> bool {
+/// for or turns on may need it. It says whether that is new.
+pub(super) fn keeps_what_came(lock: &mut Lock) -> bool {
     let Some(last) = &mut lock.last_update else {
         return false;
     };
