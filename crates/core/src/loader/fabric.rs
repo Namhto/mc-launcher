@@ -340,7 +340,13 @@ async fn published(game: &str, loader: &str, from: &Sources<'_>) -> Result<(Desc
 
     let address = address_of(game, loader, from.services);
     let patience = from.services.patience_without_a_list;
-    let Fetched::New { body, .. } = from.net.get_list(&address, None, patience).await? else {
+    let answer = from.net.get_list(&address, None, patience).await;
+    // Fabric answered, so it has no such pair, and what helps is another one.
+    let answer = answer.map_err(|error| match error.code {
+        ErrorCode::Unavailable => Error::new(error.code, say("fabric.unknown"), error.detail),
+        _ => error,
+    });
+    let Fetched::New { body, .. } = answer? else {
         unreachable!("nothing was sent that the profile could be the same as");
     };
     let profile = understood(&body)?;

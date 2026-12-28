@@ -39,7 +39,7 @@ A switch exists in test builds only. A scenario that needs one runs against the 
 | Mark | Scenarios |
 |---|---|
 | Needs no switch, runs against the user's executable as well | G0-1, G0-7, G0-8, G0-10, G0-11, G0-12 (only there), G0-17, G1-10, G1-27 |
-| Needs the stand-ins for Microsoft, Mojang and the browser (`MC_LAUNCHER_TEST_SERVICES`, `MC_LAUNCHER_TEST_BROWSER`) | G0-13, G0-14, G0-15, G0-16, G1-11, G1-12, G1-13, G1-14, G1-15, G1-16, G1-17, G1-19, G1-20, G1-22, G1-23, G1-24, G1-25, G1-9, G2-8 |
+| Needs the stand-ins for Microsoft, Mojang and the browser (`MC_LAUNCHER_TEST_SERVICES`, `MC_LAUNCHER_TEST_BROWSER`) | G0-13, G0-14, G0-15, G0-16, G1-11, G1-12, G1-13, G1-14, G1-15, G1-16, G1-17, G1-19, G1-20, G1-22, G1-23, G1-24, G1-25, G1-9, G2-8, G2-10 |
 | Needs a folder in the place of the recycle bin (`MC_LAUNCHER_TEST_RECYCLE_BIN`) | G1-21 |
 | Needs the demo launch (`MC_LAUNCHER_TEST_DEMO`), because it starts the game without an account | G1-3, G1-4, G1-5 (with the stand-in for Mojang), G1-6, G2-1, G2-6, G2-9, G3-6, G4-6, G4-7, G4-8, G5-2 |
 | Needs a way past the sign-in screen or to the local test server, to be settled by its story | G2-5, G4-3, G5-4, G5-5, G6-2 |
@@ -116,6 +116,7 @@ State of a scenario: **planned** (written here, not automated), **in part** (aut
 | G2-7 | Fabric says what it supports | Fabric Meta names the loaders for a supported version of the game with the stable one among them, the same ones as when it is asked for that version alone, without those before 0.4. 1.8.9 is not supported, which is no error. The launch profile of the stable loader builds on the version and is in the cache. The one for 1.14 Pre-Release 5, a name with spaces, can be read too. | Live | automated |
 | G2-8 | An instance with Fabric is made with one choice | Against the stand-ins, "Play with mods" on the first start leads to New instance with Modded chosen and the name "Fabric 1.1". For a version without Fabric the tile says so and Vanilla is chosen, until the version is changed back. Create gets the game, the loader and its library, and the version of the loader is one of its own that inherits from Mojang's. With Fabric's servers gone Play starts the game with Fabric's class and "fabric-loader-0.20.1-1.1" as its version. | App | automated |
 | G2-9 | A game with Fabric starts | The demo launch of the newest release and of 1.21.11, each with the loader that Fabric recommends, reaches the line of the log in which the game names its player. The log says "Loading Minecraft 26.4.1 with Fabric Loader 0.20.1". | Live | automated |
+| G2-10 | Another version of Fabric | Under More options in the settings of an instance with Fabric, the version of the loader is the recommended one, and an older one is chosen. A mod in the folder that needs a newer one is named beside it, and stays. The check of the game files brings the version that belongs to the older loader. Back on the recommended one nothing is said any more. | App | automated |
 
 ## M3 Packs, modpacks and worlds
 

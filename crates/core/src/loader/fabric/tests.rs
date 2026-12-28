@@ -343,6 +343,9 @@ async fn a_pair_that_fabric_does_not_have_is_an_error() {
     let error = trial.profile().await.unwrap_err();
 
     assert_eq!(error.code, ErrorCode::Unavailable);
+    // It says what helps.
+    assert!(error.message == say("fabric.unknown"), "{error}");
+    assert!(error.detail.contains("400"), "{}", error.detail);
 }
 
 #[tokio::test]

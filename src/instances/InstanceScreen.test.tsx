@@ -3,7 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Begun, CoreError, GameWindow, Instance, InstanceChange, Memory, RunningGame, SignIn, Task } from "../core/bindings";
+import type { Begun, CoreError, FabricVersions, GameWindow, Instance, InstanceChange, Memory, RunningGame, SignIn, Task } from "../core/bindings";
 import { addressOfInstance } from "../shell/route";
 import { clock } from "../tasks/format";
 import { OPEN_TRAY } from "../tasks/going";
@@ -24,6 +24,10 @@ let noCheck: CoreError | undefined;
 let begun: Begun;
 /** How many milliseconds the core needs to read the instances. */
 let readingTakes = 0;
+/** What Fabric says, or why it does not. */
+let fabric: FabricVersions | CoreError;
+/** The mods that ask for a newer loader, and which they need. */
+let asking: [string, string][];
 /** Why the core does not stop a game. */
 let stopRefusal = "";
 /** Refuses a change with this name. */
@@ -66,6 +70,9 @@ beforeEach(() => {
   noCheck = undefined;
   begun = { type: "task", data: 7 };
   readingTakes = 0;
+  const all = ["0.21.0-beta.1", "0.20.1", "0.19.3"].map((version) => ({ version, stable: version === "0.20.1" }));
+  fabric = { support: { type: "supported", data: { usual: "0.20.1", all } }, problem: null };
+  asking = [];
   mockIPC(async (command, args) => {
     if (command === "tasks" || command === "running_games") return [];
     if (command === "game_log") return { lines: [], first: 0, next: 0 };
@@ -75,7 +82,13 @@ beforeEach(() => {
     }
     // Without a timer when there is nothing to wait for: on a busy computer it can come after those of the test.
     if (command === "instances" && readingTakes) await new Promise((done) => setTimeout(done, readingTakes));
-    if (command === "instances") return { all: saved, unusable: [{ id: "broken", worlds: 0, problem: { ...refusal, message: "Damaged." } }] };
+    if (command === "instances") return { all: structuredClone(saved), unusable: [{ id: "broken", worlds: 0, problem: { ...refusal, message: "Damaged." } }] };
+    if (command === "fabric_versions") return "code" in fabric ? fail(fabric) : fabric;
+    if (command === "loader_too_old") {
+      const { loader } = args as { loader: string };
+      const mods = asking.filter(([, needed]) => needed > loader);
+      return mods.length ? { mods: mods.map(([name]) => name), needed: mods.map(([, needed]) => needed).sort().at(-1) } : null;
+    }
     asked.push([command, args]);
     if (command === "verify_instance") return noCheck ? fail(noCheck) : begun;
     if (command === "play") fail(refusal);
@@ -505,6 +518,73 @@ test("the question goes when the game ends by itself", async () => {
   // And it does not come back with the next game.
   await act(() => emit("core-event", { type: "games", data: [game] }));
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+const withFabric = (version: string) => {
+  saved = [{ ...saved[0]!, loader: { kind: "fabric", version } }];
+};
+const loader = () => screen.getByRole("combobox", { name: "Fabric Loader" });
+
+test("the version of Fabric is under More options, and another one can be chosen", async () => {
+  withFabric("0.20.1");
+  await open();
+
+  expect(screen.getByText("The Fabric version and a check of the game files")).toBeTruthy();
+  expect(loader().closest("details")!.open).toBe(false);
+  expect(loader().textContent).toBe("0.20.1, the recommended one");
+  expect(entriesOf(loader())).toEqual(["0.21.0-beta.1", "0.20.1, the recommended one", "0.19.3"]);
+
+  choose(loader(), "0.19.3");
+  expect(loader().textContent).toBe("0.19.3");
+  const data = { kind: "fabric", version: "0.19.3" };
+  await waitFor(() => expect(asked).toEqual([["change_instance", { instance: "survival", change: { type: "loader", data } }]]));
+  await waitFor(() => expect(saved[0]!.loader).toEqual(data));
+});
+
+test("an instance without Fabric has no version of it", async () => {
+  await open();
+  expect(screen.queryByText("Fabric Loader")).toBeNull();
+  expect(screen.getByText("A check of the game files")).toBeTruthy();
+});
+
+test("a loader that is too old for a mod says for which, until it is new enough", async () => {
+  withFabric("0.20.1");
+  asking = [["Lamps", "0.20.0"]];
+  await open();
+  const row = () => loader().closest(".row")!;
+  const warning = () => within(row() as HTMLElement).getByRole("alert").textContent;
+  expect(warning()).toBe("");
+
+  choose(loader(), "0.19.3");
+  await waitFor(() => expect(warning()).toBe("Lamps needs version 0.20.0 or newer."));
+  choose(loader(), "0.20.1, the recommended one");
+  await waitFor(() => expect(warning()).toBe(""));
+
+  asking = [["Capes", "0.20.0"], ["Lamps", "0.20.1"]];
+  choose(loader(), "0.19.3");
+  await waitFor(() => expect(warning()).toBe("2 mods need version 0.20.1 or newer: Capes, Lamps."));
+  asking = ["Capes", "Lamps", "Maps", "Zoom"].map((name) => [name, "0.20.0"]);
+  act(() => void window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(warning()).toBe("4 mods need version 0.20.0 or newer, such as Capes, Lamps, Maps."));
+});
+
+test.each([
+  ["Fabric does not answer", { code: "network", message: "MC Launcher cannot reach Fabric." }, "MC Launcher cannot reach Fabric."],
+  ["Fabric does not support the game any more", { support: { type: "notSupported" }, problem: null }, null],
+] as [string, FabricVersions | CoreError, string | null][])("when %s, the version of the instance is there alone", async (_, answer, line) => {
+  withFabric("0.18.0");
+  fabric = answer;
+  await open();
+
+  expect(entriesOf(loader())).toEqual(["0.18.0"]);
+  if (line) expect(screen.getByText(line)).toBeTruthy();
+});
+
+test("a version that Fabric names no more stays the one of the instance", async () => {
+  withFabric("0.18.0");
+  await open();
+  expect(loader().textContent).toBe("0.18.0");
+  expect(entriesOf(loader())).toEqual(["0.18.0", "0.21.0-beta.1", "0.20.1, the recommended one", "0.19.3"]);
 });
 
 test("the memory comes from the settings until the slider sets it, and can go back to them", async () => {

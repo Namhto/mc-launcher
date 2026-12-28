@@ -26,6 +26,7 @@ pub(crate) use worlds::world_names;
 use crate::error::{Error, ErrorCode, Result};
 use crate::install;
 use crate::java::JavaSettings;
+use crate::loader::demand::{self, LoaderTooOld};
 use crate::loader::{Loader, Played};
 use crate::meta::Kind;
 use crate::meta::description::is_device;
@@ -163,6 +164,8 @@ pub enum InstanceChange {
     Window(Option<GameWindow>),
     /// The memory for the game, in megabytes, which is a part of [`Instance::java`].
     Memory(Option<u32>),
+    /// Another version of the loader. The next launch brings what it needs, and the mods stay.
+    Loader(Loader),
 }
 
 /// A folder with an `instance.json` that cannot be used.
@@ -300,9 +303,16 @@ pub(crate) fn change(root: &Path, id: &str, change: InstanceChange) -> Result<In
             InstanceChange::Memory(memory) => {
                 kept.java = with_memory(kept.java.take(), memory);
             }
+            InstanceChange::Loader(loader) => kept.loader = Some(loader),
         }
         Ok(())
     })
+}
+
+/// The mods of an instance that ask for a newer loader than this version. It opens each of them.
+pub(crate) fn loader_too_old(root: &Path, id: &str, loader: &str) -> Result<Option<LoaderTooOld>> {
+    let mods = folder_of(root, id)?.join(GAME).join(MODS);
+    Ok(demand::too_old(&mods, loader))
 }
 
 /// Notes that the game of an instance has started now.
@@ -434,7 +444,7 @@ pub(crate) fn create(root: &Path, wanted: NewInstance) -> Result<Instance> {
 
 /// Signs that only say how the others are joined or in which direction they go. A name of nothing else
 /// would look like none.
-fn is_invisible(sign: char) -> bool {
+pub(crate) fn is_invisible(sign: char) -> bool {
     matches!(
         sign,
         '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
@@ -591,6 +601,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::loader::LoaderKind;
 
     fn game(version: &str) -> Game {
         Game {
@@ -1001,6 +1012,19 @@ mod tests {
         after["java"] = json!({ "mode": "managed" });
         assert_eq!(kept(), after);
 
+        // Another loader keeps the mods, and what is written beside its version by hand goes.
+        let mods = temp.path().join(FOLDER).join("été 1").join(GAME).join(MODS);
+        fs::create_dir_all(&mods).unwrap();
+        fs::write(mods.join("sodium.jar"), "a mod").unwrap();
+        let loader = Loader {
+            kind: LoaderKind::Fabric,
+            version: "0.19.3".into(),
+        };
+        let changed = change(InstanceChange::Loader(loader.clone()));
+        assert_eq!((changed.loader, changed.mods), (Some(loader), 1));
+        after["loader"] = json!({ "kind": "fabric", "version": "0.19.3" });
+        assert_eq!(kept(), after);
+
         // Left empty, the settings of the launcher say it.
         assert_eq!(change(InstanceChange::Window(None)).window, None);
         after.as_object_mut().unwrap().remove("window");
@@ -1104,10 +1128,7 @@ mod tests {
         assert_eq!(ids(&found), ["modded", "long-ago", "a-new", "b-new"]);
         let modded = &found.all[0];
         assert_eq!((modded.worlds, modded.mods), (2, 3));
-        assert_eq!(
-            modded.loader.as_ref().unwrap().kind,
-            crate::loader::LoaderKind::Fabric
-        );
+        assert_eq!(modded.loader.as_ref().unwrap().kind, LoaderKind::Fabric);
         assert_eq!(modded.last_played, Some(1_798_200_000));
         let new = &found.all[2];
         assert_eq!(

@@ -21,7 +21,9 @@ use crate::install::tests::{
 };
 use crate::instance::{InstanceChange, InstanceCopy};
 use crate::java::MemoryOf;
+use crate::loader::{Loader, LoaderKind};
 use crate::task::{Task, TaskState};
+use crate::text::say;
 
 const ID: &str = "069a79f444e94726a5befca90e38aaf5";
 const TOKEN: &str = "a-token-that-nobody-reads";
@@ -1320,6 +1322,37 @@ fn play_fetches_fabric_when_it_is_not_there() {
     assert_eq!(task.state, TaskState::Finished, "{launch:?}");
     let command = launch.command.unwrap();
     assert!(command.contains("KnotClient"), "{command}");
+}
+
+#[test]
+fn after_a_change_of_the_loader_play_fetches_the_new_one() {
+    let bench = Bench::with_an_instance().signed_in();
+    gets_fabric(&bench);
+    let older = Loader {
+        kind: LoaderKind::Fabric,
+        version: "0.19.3".to_owned(),
+    };
+    let changed = bench
+        .core
+        .change_instance("first", InstanceChange::Loader(older));
+    assert!(!changed.unwrap().installed);
+    // Fabric does not have it, and the player reads what helps.
+    let (task, _) = bench.play();
+    let error = failure(&task);
+    let helps = say("fabric.unknown").to_string();
+    assert!(error.message.to_string().starts_with(&helps), "{error:?}");
+
+    let usual = Loader {
+        kind: LoaderKind::Fabric,
+        version: LOADER.to_owned(),
+    };
+    bench
+        .core
+        .change_instance("first", InstanceChange::Loader(usual))
+        .unwrap();
+    let (task, launch) = bench.play();
+    assert_eq!(task.state, TaskState::Finished, "{launch:?}");
+    assert!(bench.core.instances().unwrap().all[0].installed);
 }
 
 #[test]

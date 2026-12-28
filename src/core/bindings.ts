@@ -71,6 +71,8 @@ export const commands = {
 	gameVersions: (options?: InvokeOptions) => typedError<GameVersions, CoreError>(__TAURI_INVOKE("game_versions", undefined, options)),
 	/** What Fabric has for a version of the game. It can ask Fabric and wait for the answer. */
 	fabricVersions: (game: string, options?: InvokeOptions) => typedError<FabricVersions, CoreError>(__TAURI_INVOKE("fabric_versions", { game }, options)),
+	/** The mods of an instance that would need a newer version of the loader than this one. It opens each mod. */
+	loaderTooOld: (instance: string, loader: string, options?: InvokeOptions) => typedError<LoaderTooOld | null, CoreError>(__TAURI_INVOKE("loader_too_old", { instance, loader }, options)),
 	/**
 	 * The instances that have a folder now. It reads the folders, so it does not run in the thread of the
 	 * window.
@@ -392,7 +394,9 @@ export type Instance = {
  */
 export type InstanceChange = { type: "name"; data: string } | { type: "window"; data?: GameWindow | null } | 
 /**  The memory for the game, in megabytes, which is a part of [`Instance::java`]. */
-{ type: "memory"; data?: number | null };
+{ type: "memory"; data?: number | null } | 
+/**  Another version of the loader. The next launch brings what it needs, and the mods stay. */
+{ type: "loader"; data: Loader };
 
 /**  What the player chose for a copy. */
 export type InstanceCopy = {
@@ -497,6 +501,14 @@ export type Loader = {
 };
 
 export type LoaderKind = "fabric";
+
+/**  The mods that ask for a newer loader than the instance has. */
+export type LoaderTooOld = {
+	/**  Their names, in the order of the alphabet. */
+	mods: string[],
+	/**  The oldest version of the loader that is new enough for all of them. */
+	needed: string,
+};
 
 export type LoaderVersion = {
 	/**  Such as "0.20.1". It is safe as a part of the name of a folder. */
