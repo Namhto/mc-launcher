@@ -2,6 +2,7 @@
 //! packs, shader packs and data packs. Whoever needs some asks a [`Source`]; Modrinth is the only one so far.
 
 pub mod modrinth;
+pub mod mods;
 mod recent;
 
 use std::collections::HashMap;
@@ -11,6 +12,7 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use specta::Type;
 
 use crate::error::Result;
 use crate::loader::LoaderKind;
@@ -66,9 +68,10 @@ pub struct Fits {
     pub loader: Option<LoaderKind>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// What comes first in a search. Relevance is how well something fits the words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
 pub enum Order {
-    /// What fits the words best.
     #[default]
     Relevance,
     Downloads,
@@ -81,7 +84,7 @@ pub enum Order {
 pub struct Search {
     pub words: String,
     pub fits: Fits,
-    /// The names that the source has for them. A project has to be in all of these.
+    /// The names that the source has for them. A project has to be in one of these, when there are any.
     pub categories: Vec<String>,
     pub order: Order,
     /// How many are passed over, and how many are given, 100 at most.
@@ -126,7 +129,7 @@ pub struct Details {
 }
 
 /// How finished a build is, the least first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Stage {
     Alpha,

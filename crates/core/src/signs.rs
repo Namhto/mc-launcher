@@ -8,6 +8,11 @@ pub(crate) fn is_unseen(sign: char) -> bool {
             | '\u{2060}'..='\u{206f}' | '\u{feff}')
 }
 
+/// The words of somebody else, without the signs that nobody can see.
+pub(crate) fn without_unseen(text: &str) -> String {
+    text.chars().filter(|sign| !is_unseen(*sign)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

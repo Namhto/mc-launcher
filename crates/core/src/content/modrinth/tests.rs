@@ -127,7 +127,7 @@ async fn a_search_asks_for_what_fits_and_gives_a_page() {
         &json!({ "hits": [hit()], "total_hits": 4420 }),
     );
     let wanted = Search {
-        categories: vec!["optimization".into()],
+        categories: vec!["optimization".into(), "utility".into()],
         order: Order::Downloads,
         skip: 20,
         take: 500,
@@ -152,7 +152,7 @@ async fn a_search_asks_for_what_fits_and_gives_a_page() {
     assert_eq!(of("query"), "sodium & co");
     assert_eq!(
         of("facets"),
-        r#"[["project_type:mod"],["categories:fabric"],["versions:26.4.1"],["categories:optimization"]]"#
+        r#"[["project_type:mod"],["categories:fabric"],["versions:26.4.1"],["categories:optimization","categories:utility"]]"#
     );
     assert_eq!(
         (of("index"), of("offset"), of("limit")),
@@ -320,7 +320,7 @@ async fn what_is_not_safe_or_makes_no_sense_is_left_out_and_the_rest_stays() {
         build_with("/files/0/url", json!("https://example.org/sodium.jar")),
         build_with(
             "/files/0/url",
-            json!("https://name\u{40}127.0.0.1/sodium.jar"),
+            json!("https://name\u{40}cdn.modrinth.com/sodium.jar"),
         ),
         build_with("/files/0/hashes/sha512", json!("e4")),
         build_with("/files/0/hashes/sha1", json!("not a hash")),

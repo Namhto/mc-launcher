@@ -1,0 +1,68 @@
+/* The card beside the list of the mockup "BrowseMods". */
+.filtered {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-11);
+}
+
+.filtered > :not(.filter-card) {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.filter-card {
+  flex: 0 0 220px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-9);
+  padding: var(--space-9);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.ticks {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ticks legend {
+  padding: 0 0 var(--space-2);
+  font-weight: var(--weight-strong);
+}
+
+.ticks label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: var(--target);
+  cursor: pointer;
+}
+
+.ticks input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  /* All of the line comes into view with it. */
+  scroll-margin: var(--space-7);
+  accent-color: var(--accent);
+}
+
+/* The words belong to the box, so all of it shows the keyboard. */
+.ticks label:has(:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: calc(0px - var(--space-1));
+}
+
+.ticks input:focus-visible {
+  outline-color: transparent;
+}
+
+@media (max-width: 1100px) {
+  .filtered {
+    gap: var(--space-8);
+  }
+}

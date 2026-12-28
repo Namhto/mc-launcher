@@ -391,17 +391,22 @@ fn facets(search: &Search) -> String {
         Kind::ShaderPack => "shader",
         Kind::DataPack => "datapack",
     };
-    let mut all = vec![format!("project_type:{of_kind}")];
+    let mut all = vec![vec![format!("project_type:{of_kind}")]];
     // The other two are found by their kind alone.
     if matches!(kind, Kind::Mod | Kind::Modpack | Kind::ShaderPack) {
         let loader = loader_for(*kind, *loader);
-        all.extend(loader.map(|loader| format!("categories:{loader}")));
+        all.extend(loader.map(|loader| vec![format!("categories:{loader}")]));
     }
-    all.extend(game.as_ref().map(|game| format!("versions:{game}")));
-    let categories = search.categories.iter();
-    all.extend(categories.map(|category| format!("categories:{category}")));
-    let groups: Vec<[String; 1]> = all.into_iter().map(|one| [one]).collect();
-    json!(groups).to_string()
+    all.extend(game.as_ref().map(|game| vec![format!("versions:{game}")]));
+    if !search.categories.is_empty() {
+        let categories = search.categories.iter();
+        all.push(
+            categories
+                .map(|category| format!("categories:{category}"))
+                .collect(),
+        );
+    }
+    json!(all).to_string()
 }
 
 fn index(order: Order) -> &'static str {

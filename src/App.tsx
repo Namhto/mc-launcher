@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AccountScreen } from "./account/AccountScreen";
+import { AddMods } from "./browse/AddMods";
 import { onCoreEvent } from "./core/events";
 import { InstanceScreen } from "./instances/InstanceScreen";
 import { useFailedLaunch } from "./launch/useLaunch";
@@ -8,7 +9,7 @@ import { NewInstance } from "./new-instance/NewInstance";
 import { Icon } from "./parts/Icon";
 import { EasterEgg } from "./settings/egg/EasterEgg";
 import { Settings } from "./settings/Settings";
-import { goTo, INSTANCE, NEW_INSTANCE, sidebarOf, SIGN_IN, useInstanceId, useScreen } from "./shell/route";
+import { ADD_MODS, goTo, INSTANCE, NEW_INSTANCE, sidebarOf, SIGN_IN, useInstanceId, useScreen } from "./shell/route";
 import { ScreenHead } from "./shell/ScreenHead";
 import { ABOUT } from "./shell/screens";
 import "./shell/shell.css";
@@ -65,11 +66,13 @@ function Screens() {
   return (
     <>
       <Sidebar open={screen} signIn={signIn} current={current} onTrayGone={() => current.current?.focus()} />
-      <main aria-label={say("app.name")} className={open === NEW_INSTANCE ? "as-form" : open === INSTANCE ? undefined : width}>
+      <main aria-label={say("app.name")} className={open === NEW_INSTANCE ? "as-form" : open === INSTANCE || open === ADD_MODS ? undefined : width}>
         {open === NEW_INSTANCE ? (
           <NewInstance heading={heading} />
         ) : open === INSTANCE ? (
           <InstanceScreen key={instance} id={instance} signIn={signIn} heading={heading} />
+        ) : open === ADD_MODS ? (
+          <AddMods key={instance} id={instance} heading={heading} />
         ) : open === "instances" ? (
           <InstancesScreen signIn={signIn} heading={heading} />
         ) : open === SIGN_IN ? (

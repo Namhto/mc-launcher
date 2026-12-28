@@ -3,7 +3,7 @@ import type { SignIn } from "../core/bindings";
 import { MoreMenu } from "../parts/MoreMenu";
 import { Problem } from "../parts/Problem";
 import { openHere } from "../shell/openHere";
-import { addressOf, addressOfInstance, goTo, goToLogs, useInstancePart } from "../shell/route";
+import { addressOf, addressOfInstance, goTo, goToAddMods, goToLogs, useInstancePart } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { goingFor } from "../tasks/going";
@@ -82,6 +82,8 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
               tab
               open={part === "logs" ? say("instance.logs") : undefined}
               groups={[
+                // Until the Mods tab is there. A Vanilla instance loads none.
+                ...(instance.loader ? [[{ name: say("mods.title"), onChoose: () => goToAddMods(id) }]] : []),
                 [{ name: say("instance.logs"), onChoose: () => goToLogs(id) }],
                 [{ name: say("duplicate.menu"), onChoose: () => setAsked("duplicate") }],
               ]}

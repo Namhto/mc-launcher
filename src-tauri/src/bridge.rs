@@ -8,6 +8,7 @@ use std::thread;
 
 use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::busy::Begun;
+use mc_launcher_core::content::mods::{FoundMods, ModSearch};
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
 use mc_launcher_core::instance::{
@@ -163,6 +164,16 @@ fn loader_too_old(
     loader: String,
 ) -> Result<Option<LoaderTooOld>> {
     core.answer("loader_too_old", core.loader_too_old(&instance, &loader))
+}
+
+/// A page of the mods that an instance can have. It asks Modrinth and waits for the answer.
+#[tauri::command]
+async fn find_mods(
+    core: State<'_, Core>,
+    instance: String,
+    wanted: ModSearch,
+) -> Result<FoundMods> {
+    core.answer("find_mods", core.find_mods(&instance, wanted).await)
 }
 
 /// The instances that have a folder now. It reads the folders, so it does not run in the thread of the
@@ -366,6 +377,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             game_versions,
             fabric_versions,
             loader_too_old,
+            find_mods,
             instances,
             world_names,
             create_instance,
@@ -682,6 +694,58 @@ mod tests {
         let found = ask("1.8.9").expect("there are lists");
         let support = json!({ "type": "notSupported" });
         assert_eq!(found, json!({ "support": support, "problem": null }));
+    }
+
+    #[test]
+    fn the_mods_for_an_instance_reach_the_ui() {
+        let server = mc_launcher_test_server::Server::start();
+        let mut outside = Outside::default();
+        outside.net.http_to_this_computer = true;
+        outside.content.modrinth = server.url("/v2");
+        outside.content.hosts = vec!["127.0.0.1".into()];
+        let hit = json!({ "project_id": "AANobbMI", "slug": "sodium", "title": "Sodium",
+            "description": "Frame rates.", "downloads": 9, "categories": ["fabric", "game-mechanics"] });
+        let hashes = json!({ "sha1": "0".repeat(40), "sha512": "0".repeat(128) });
+        let file = json!({ "url": server.url("/a.jar"), "filename": "a.jar", "size": 1, "hashes": hashes });
+        let build = json!([{ "id": "b1", "project_id": "AANobbMI", "version_number": "1",
+            "version_type": "beta", "date_published": "2026-12-01T00:00:00Z", "game_versions": [],
+            "files": [file] }]);
+        let page = json!({ "hits": [hit], "total_hits": 21 });
+        for (path, answer) in [
+            ("/v2/search", page),
+            ("/v2/project/AANobbMI/version", build),
+        ] {
+            let answer = mc_launcher_test_server::Answer::status(200).body(answer.to_string());
+            server.serve(path, [answer]);
+        }
+        let (window, _events, folder) = window_with(outside);
+        let loader = json!({ "kind": "fabric", "version": "0.20.1" });
+        for (id, loader) in [("modded", loader), ("plain", json!(null))] {
+            let game = json!({ "version": "26.4.1", "type": "release" });
+            let kept = json!({ "schema": 1, "name": id, "game": game, "loader": loader });
+            let instance = folder.path().join("instances").join(id);
+            fs::create_dir_all(&instance).unwrap();
+            fs::write(instance.join("instance.json"), kept.to_string()).unwrap();
+        }
+        let ask = |id: &str, unfinished: bool| {
+            let wanted = json!({ "words": "", "categories": ["game-mechanics"], "order": "relevance",
+                "page": 0, "unfinished": unfinished });
+            call(
+                &window,
+                "find_mods",
+                json!({ "instance": id, "wanted": wanted }),
+            )
+        };
+
+        let one = json!({ "id": "AANobbMI", "name": "Sodium", "summary": "Frame rates.",
+            "downloads": 9, "categories": ["game-mechanics"], "stage": "beta" });
+        let all = json!({ "mods": [one], "total": 21, "leftOut": 0 });
+        assert_eq!(ask("modded", true).unwrap(), all);
+        let finished = json!({ "mods": [], "total": 21, "leftOut": 1 });
+        assert_eq!(ask("modded", false).unwrap(), finished);
+        for id in ["plain", "nobody"] {
+            assert_eq!(ask(id, false).unwrap_err()["code"], "invalidInput", "{id}");
+        }
     }
 
     #[test]

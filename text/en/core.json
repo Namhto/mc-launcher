@@ -49,12 +49,15 @@
   "download.not-replaced": "MC Launcher could not replace a file. Another program uses it, or it is protected. If the game is running, close it, then try again.",
   "network.no-answer": "MC Launcher got no answer from {service}. Check your internet connection and try again.",
   "network.no-answer.unnamed": "MC Launcher got no answer from the server. Check your internet connection and try again.",
+  "network.not-answered": "{service} did not answer what MC Launcher asked for. Try again later.",
+  "network.not-answered.unnamed": "The server did not answer what MC Launcher asked for. Try again later.",
   "network.unusable": "MC Launcher cannot use the network. Close MC Launcher and start it again.",
 
   "versions.unreadable": "MC Launcher cannot read the list of game versions that Mojang sent. Try again later.",
   "version.unreadable": "MC Launcher does not understand the files of this game version. Update MC Launcher, or choose another game version.",
   "version.unknown": "MC Launcher does not know this game version. Choose another one.",
   "content.unreadable": "MC Launcher cannot read what {service} sent. Try again later.",
+  "mods.no-loader": "This instance is Vanilla, and mods need Fabric. Add it under More options in the settings of the instance.",
   "fabric.unreadable": "MC Launcher cannot read what Fabric sent. Try again later.",
   "fabric.unknown": "MC Launcher does not know this version of Fabric. Choose another one.",
 
