@@ -97,6 +97,7 @@ Next come Fabric, mods from Modrinth and presets.
 | M4 Profile, servers and polish | Skins, several accounts, a shared server list |
 | M5 Safety net and extras | Going back to an earlier set of mods, finding a broken mod, a screenshot gallery, import from other launchers |
 | M6 Ship | Signed installer, updates, macOS and Linux, the final name |
+| M7 More loaders and CurseForge | Forge, NeoForge and their mods, mods from CurseForge |
 
 ## Building it
 

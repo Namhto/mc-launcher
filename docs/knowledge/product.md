@@ -102,7 +102,7 @@ These were considered and decided against. Do not add them unasked.
 - A permanent screen for importing from other launchers.
 - A review step that the player must pass before an imported preset works.
 - Data packs as their own kind of preset.
-- A second content source or a second loader in the first release. Both are prepared for (E24).
+- A second content source or a second loader in the first release. Both are prepared for (E24), and M7 brings them after the release: Forge, NeoForge and CurseForge (user decision, 28 Dec 2026).
 - From the comparison with the Modrinth App: scheduled world backups, an invite file, and sandboxing of the game.
 - A search for new skins inside the launcher (27 Dec 2026). No service fits. Mojang has no search. The rules of MineSkin want a key, which a program that everybody downloads cannot keep secret, and those of laby.net could not be read. Players search on mcprofiles.me in their browser and paste the link (E15-10).
 - Realms (28 Dec 2026), neither a list of them nor a Join for one that the player has joined before. The service behind them has no public documentation, and they are in the menu of the game.
