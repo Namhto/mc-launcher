@@ -144,6 +144,7 @@ fn there(build: Build, is_on: bool) -> Present {
     Present {
         file: format!("mods/{}", build.file.name).into(),
         is_on,
+        name: None,
         build,
     }
 }
@@ -157,7 +158,7 @@ fn fetched(plan: &Plan) -> Vec<&str> {
     let steps = plan.steps.iter();
     let builds = steps.filter_map(|one| match &one.what {
         What::Fetch(build) => Some(build.id.as_str()),
-        What::TurnOn(_) => None,
+        What::TurnOn(..) => None,
     });
     builds.collect()
 }
@@ -166,7 +167,7 @@ fn fetched(plan: &Plan) -> Vec<&str> {
 fn turned_on(plan: &Plan) -> Vec<(&str, &str)> {
     let steps = plan.steps.iter();
     let files = steps.filter_map(|one| match &one.what {
-        What::TurnOn(file) => Some((one.name.as_str(), file.to_str().unwrap())),
+        What::TurnOn(file, _) => Some((one.name.as_str(), file.to_str().unwrap())),
         What::Fetch(_) => None,
     });
     files.collect()

@@ -75,6 +75,11 @@ export const commands = {
 	loaderTooOld: (instance: string, loader: string, options?: InvokeOptions) => typedError<LoaderTooOld | null, CoreError>(__TAURI_INVOKE("loader_too_old", { instance, loader }, options)),
 	/** A page of the mods that an instance can have. It asks Modrinth and waits for the answer. */
 	findMods: (instance: string, wanted: ModSearch, options?: InvokeOptions) => typedError<FoundMods, CoreError>(__TAURI_INVOKE("find_mods", { instance, wanted }, options)),
+	/**
+	 * The projects of the mods that are in an instance, on or off. It looks at its folder, and asks Modrinth about
+	 * the files that the launcher has not put there.
+	 */
+	modsThere: (instance: string, options?: InvokeOptions) => typedError<string[], CoreError>(__TAURI_INVOKE("mods_there", { instance }, options)),
 	/** What comes into an instance with a mod. It asks Modrinth and waits for the answer. */
 	planMod: (instance: string, project: string, options?: InvokeOptions) => typedError<ModPlan, CoreError>(__TAURI_INVOKE("plan_mod", { instance, project }, options)),
 	/** Begins to add a mod to an instance with all that it needs. */

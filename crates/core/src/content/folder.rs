@@ -11,14 +11,17 @@ use crate::store::patiently;
 use crate::text::{fill, say};
 
 /// What the name of a mod ends in, and what is behind that when the mod is turned off.
-const ENDING: &str = ".jar";
+pub(super) const ENDING: &str = ".jar";
 const OFF: &str = ".disabled";
 
 /// A mod in the folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ModFile {
     pub path: PathBuf,
+    /// The name of the file while it is on.
+    pub name: String,
     pub is_on: bool,
+    pub size: u64,
     /// In small letters.
     pub sha512: String,
 }
@@ -29,25 +32,43 @@ pub(crate) fn mods_in(folder: &Path) -> (Vec<ModFile>, Vec<PathBuf>) {
     let (mut mods, mut unread) = (Vec::new(), Vec::new());
     for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
         let path = entry.path();
-        let name = entry.file_name().to_string_lossy().to_lowercase();
-        let is_on = name.ends_with(ENDING);
-        let is_mod = is_on
-            || name
-                .strip_suffix(OFF)
-                .is_some_and(|on| on.ends_with(ENDING));
-        if !is_mod || !path.is_file() {
+        let Some((name, is_on)) = mod_name(&path) else {
             continue;
-        }
+        };
+        let Some(about) = fs::metadata(&path).ok().filter(fs::Metadata::is_file) else {
+            continue;
+        };
         match sha512_of(&path) {
             Ok(sha512) => mods.push(ModFile {
                 path,
+                name,
                 is_on,
+                size: about.len(),
                 sha512,
             }),
             Err(_) => unread.push(path),
         }
     }
     (mods, unread)
+}
+
+/// The name of a mod while it is on, and whether it is. Nothing for any other file.
+fn mod_name(file: &Path) -> Option<(String, bool)> {
+    let name = file.file_name()?.to_string_lossy();
+    let is_on = name.to_lowercase().ends_with(ENDING);
+    let on = if is_on {
+        file.to_owned()
+    } else {
+        turned_on(file)
+    };
+    let on = on.file_name()?.to_string_lossy().into_owned();
+    let is_mod = is_on || name.to_lowercase() == format!("{on}{OFF}").to_lowercase();
+    (is_mod && on.to_lowercase().ends_with(ENDING)).then_some((on, is_on))
+}
+
+/// The name of the file of a mod that is on or off.
+pub(crate) fn file_name(on: &str, is_on: bool) -> String {
+    format!("{on}{}", if is_on { "" } else { OFF })
 }
 
 /// What happens to a file in the folder.
@@ -84,9 +105,14 @@ pub(crate) fn moves(changes: &[Change], aside: &Path, folder: &Path) -> Result<V
     Ok(moves)
 }
 
-/// Moves files into the folder, in this order. A file of the player is never replaced. When one step fails,
-/// those before it are taken back. It blocks.
-pub(crate) fn put(moves: &[Move], folder: &Path) -> Result<()> {
+/// Moves files into the folder, in this order, and then does `last`, which writes down what is there. A file of
+/// the player is never replaced. When one step fails, those before it are taken back. It blocks.
+pub(crate) fn put(moves: &[Move], folder: &Path, last: impl FnOnce() -> Result<()>) -> Result<()> {
+    let take_back = |done: usize| {
+        for (from, to) in moves[..done].iter().rev() {
+            let _ = patiently(|| fs::rename(to, from));
+        }
+    };
     fs::create_dir_all(folder).map_err(|error| not_put(folder, &error))?;
     for (done, (from, to)) in moves.iter().enumerate() {
         // Somebody may have put one there just now.
@@ -95,13 +121,11 @@ pub(crate) fn put(moves: &[Move], folder: &Path) -> Result<()> {
             false => patiently(|| fs::rename(from, to)).map_err(|error| not_put(to, &error)),
         };
         if let Err(error) = moved {
-            for (from, to) in moves[..done].iter().rev() {
-                let _ = patiently(|| fs::rename(to, from));
-            }
+            take_back(done);
             return Err(error);
         }
     }
-    Ok(())
+    last().inspect_err(|_| take_back(moves.len()))
 }
 
 /// The name that a mod has once it is turned on.
@@ -109,6 +133,15 @@ fn turned_on(file: &Path) -> PathBuf {
     let name = file.file_name().unwrap_or_default().to_string_lossy();
     let on = name.len().saturating_sub(OFF.len());
     file.with_file_name(name.get(..on).unwrap_or(&name))
+}
+
+/// The same for the player and for a file that is written.
+pub(crate) fn name_when_on(file: &Path) -> String {
+    let on = turned_on(file);
+    on.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn is_there(path: &Path) -> bool {
@@ -151,7 +184,7 @@ mod tests {
     }
 
     fn change(changes: &[Change], aside: &Path, folder: &Path) -> Result<()> {
-        put(&moves(changes, aside, folder)?, folder)
+        put(&moves(changes, aside, folder)?, folder, || Ok(()))
     }
 
     fn names(folder: &Path) -> Vec<String> {
@@ -259,7 +292,7 @@ mod tests {
         let moves = moves(&changes, aside.path(), mods.path()).unwrap();
         fs::write(mods.path().join("iris.jar"), "mine").unwrap();
 
-        let error = put(&moves, mods.path()).unwrap_err();
+        let error = put(&moves, mods.path(), || Ok(())).unwrap_err();
 
         let taken = fill("mods.file-taken", &[("file", "iris.jar")]);
         assert_eq!(error.message, taken);

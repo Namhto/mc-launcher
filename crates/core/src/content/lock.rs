@@ -1,0 +1,291 @@
+//! `content.lock.json`: what the launcher has put into an instance, exactly, and why. With it the same files
+//! can be had again, and nothing that the player chose is taken for a library that nobody needs any more.
+
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use super::folder::{ENDING, ModFile};
+use super::{Build, BuildFile, Kind, SourceId, Stage};
+use crate::error::{ErrorCode, Result};
+use crate::meta::description::is_file_name;
+use crate::store::{self, Document};
+
+/// The file, in the folder of the instance.
+pub(crate) const FILE: &str = "content.lock.json";
+
+/// The folder of the mods, as the file names it: seen from the folder of the game.
+const MODS: &str = "mods/";
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Lock {
+    pub content: Vec<Entry>,
+    /// What this launcher does not know. It stays as it is.
+    #[serde(flatten)]
+    rest: Map<String, Value>,
+}
+
+/// One file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Entry {
+    pub kind: Kind,
+    pub source: SourceId,
+    pub project: String,
+    /// The ID of the build.
+    pub version: String,
+    /// The name of the project, for the player.
+    pub name: String,
+    pub version_name: String,
+    /// Its place in the folder of the game while it is on: `mods/sodium.jar`.
+    pub file: String,
+    pub size: u64,
+    /// In small letters.
+    pub sha512: String,
+    pub reason: Reason,
+    pub enabled: bool,
+    #[serde(flatten)]
+    rest: Map<String, Value>,
+}
+
+/// Why a file is there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub(crate) enum Reason {
+    /// The player wanted it.
+    User,
+    /// The mod of this project needs it. When several do, it is the first.
+    Dependency { id: String },
+    /// This preset has it.
+    Preset { id: String },
+}
+
+impl Document for Lock {
+    const SCHEMA: u32 = 1;
+}
+
+impl Lock {
+    /// The file of an instance. One without it has nothing from the launcher yet. It blocks.
+    pub fn read(instance: &Path) -> Result<Self> {
+        let path = instance.join(FILE);
+        let lock: Self = store::read(&path)?.unwrap_or_default();
+        // An instance can come from somebody else, and these names become files.
+        if let Some(wrong) = lock.content.iter().find(|one| !one.is_safe()) {
+            let reason = format!("{:?} is no place or hash of a file", wrong.file);
+            return Err(store::damaged(&path, reason));
+        }
+        Ok(lock)
+    }
+
+    /// A damaged file is put aside, so nothing of it is lost, and one of a later launcher stays. It blocks.
+    pub fn write(&self, instance: &Path) -> Result<()> {
+        let path = instance.join(FILE);
+        match Self::read(instance) {
+            Err(error) if error.code == ErrorCode::DamagedFile => store::set_aside(&path)?,
+            before => drop(before?),
+        }
+        store::write(&path, self)
+    }
+
+    pub fn mods(&self) -> impl Iterator<Item = &Entry> {
+        self.content.iter().filter(|one| one.kind == Kind::Mod)
+    }
+
+    /// The entry of a file that is there. One that was replaced by hand has none.
+    pub fn mod_of(&self, file: &ModFile) -> Option<&Entry> {
+        self.mods().find(|entry| entry.sha512 == file.sha512)
+    }
+
+    /// Takes over the name of a file and whether it is on. A player can rename it by hand.
+    pub fn is_as(&mut self, file: &ModFile) {
+        let mut content = self.content.iter_mut();
+        let entry = content.find(|one| one.kind == Kind::Mod && one.sha512 == file.sha512);
+        if let Some(entry) = entry {
+            entry.file = format!("{MODS}{}", file.name);
+            entry.enabled = file.is_on;
+        }
+    }
+
+    pub fn of_mut(&mut self, kind: Kind, project: &str) -> Option<&mut Entry> {
+        let mut content = self.content.iter_mut();
+        content.find(|one| one.kind == kind && one.project == project)
+    }
+
+    /// Takes the place of the entry of the same project, or comes last.
+    pub fn put(&mut self, entry: Entry) {
+        match self.of_mut(entry.kind, &entry.project) {
+            Some(before) => *before = entry,
+            None => self.content.push(entry),
+        }
+    }
+}
+
+impl Entry {
+    /// A mod from a build. `file` is the name of its file while it is on.
+    pub fn of_mod(build: &Build, name: &str, file: &str, reason: Reason) -> Self {
+        Self {
+            kind: Kind::Mod,
+            source: SourceId::Modrinth,
+            project: build.project.clone(),
+            version: build.id.clone(),
+            name: name.to_owned(),
+            version_name: build.version.clone(),
+            file: format!("{MODS}{file}"),
+            size: build.file.size,
+            sha512: build.file.sha512.clone(),
+            reason,
+            enabled: true,
+            rest: Map::new(),
+        }
+    }
+
+    /// The name of the file while it is on.
+    pub fn file_name(&self) -> &str {
+        self.file.strip_prefix(MODS).unwrap_or(&self.file)
+    }
+
+    /// What is known of its build without asking the source, which may not have it any more.
+    pub fn as_build(&self) -> Build {
+        Build {
+            id: self.version.clone(),
+            project: self.project.clone(),
+            version: self.version_name.clone(),
+            stage: Stage::Release,
+            published: 0,
+            games: Vec::new(),
+            file: BuildFile {
+                name: self.file_name().to_owned(),
+                address: String::new(),
+                size: self.size,
+                sha1: String::new(),
+                sha512: self.sha512.clone(),
+            },
+            needs: Vec::new(),
+        }
+    }
+
+    fn is_safe(&self) -> bool {
+        let is_hash = self.sha512.len() == 128
+            && self
+                .sha512
+                .bytes()
+                .all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'));
+        let is_place = match self.kind {
+            Kind::Mod => self
+                .file
+                .strip_prefix(MODS)
+                .is_some_and(|name| is_file_name(name) && name.to_lowercase().ends_with(ENDING)),
+            // Nothing does anything with those yet.
+            _ => true,
+        };
+        is_hash && is_place
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use serde_json::json;
+
+    use super::*;
+
+    /// An entry as `data-model.md` shows it.
+    fn sodium() -> Value {
+        json!({
+            "kind": "mod", "source": "modrinth", "project": "AANobbMI", "version": "Q5eO2uNw",
+            "name": "Sodium", "versionName": "mc26.4-0.9.4-fabric", "file": "mods/sodium-0.9.4.jar",
+            "size": 2_228_088, "sha512": "ab".repeat(64),
+            "reason": { "type": "preset", "id": "vanilla-essentials" }, "enabled": true
+        })
+    }
+
+    fn read(content: &Value) -> Result<Lock> {
+        let folder = tempfile::tempdir().unwrap();
+        fs::write(folder.path().join(FILE), content.to_string()).unwrap();
+        Lock::read(folder.path())
+    }
+
+    fn with(key: &str, value: Value) -> Value {
+        let mut entry = sodium();
+        entry[key] = value;
+        json!({ "schema": 1, "content": [entry] })
+    }
+
+    #[test]
+    fn the_file_is_as_the_documents_say_and_keeps_what_is_unknown() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join(FILE);
+        let mut content = with("later", json!(1));
+        content["more"] = json!([2]);
+        fs::write(&file, content.to_string()).unwrap();
+
+        Lock::read(folder.path())
+            .unwrap()
+            .write(folder.path())
+            .unwrap();
+
+        let written: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(written, content);
+    }
+
+    #[test]
+    fn every_reason_has_its_name() {
+        let id = || "a".to_owned();
+        let reasons = [
+            Reason::User,
+            Reason::Dependency { id: id() },
+            Reason::Preset { id: id() },
+        ];
+        let expected = json!([{ "type": "user" }, { "type": "dependency", "id": "a" },
+            { "type": "preset", "id": "a" }]);
+        assert_eq!(serde_json::to_value(reasons).unwrap(), expected);
+    }
+
+    #[test]
+    fn an_instance_without_the_file_has_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        assert_eq!(Lock::read(folder.path()).unwrap(), Lock::default());
+    }
+
+    #[test]
+    fn a_place_outside_the_folder_of_the_mods_is_refused() {
+        let places = [
+            "mods/../evil.jar",
+            "mods/..\\evil.jar",
+            "mods/a/b.jar",
+            "mods/C:evil.jar",
+            "mods/run.exe",
+            "mods/nul.jar",
+            "mods/.jar.disabled",
+            "config/a.jar",
+            "a.jar",
+        ];
+        for place in places {
+            let error = read(&with("file", json!(place))).unwrap_err();
+            assert_eq!(error.code, ErrorCode::DamagedFile, "{place}");
+        }
+        for hash in ["", "AB", &"AB".repeat(64), &"xy".repeat(64)] {
+            let error = read(&with("sha512", json!(hash))).unwrap_err();
+            assert_eq!(error.code, ErrorCode::DamagedFile, "{hash}");
+        }
+        assert!(read(&with("file", json!("mods/My Mod.JAR"))).is_ok());
+    }
+
+    #[test]
+    fn a_damaged_file_is_put_aside_and_a_newer_one_stays() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join(FILE);
+        fs::write(&file, "{ half").unwrap();
+        Lock::default().write(folder.path()).unwrap();
+        let aside = folder.path().join("content.lock.json.damaged");
+        assert_eq!(fs::read_to_string(aside).unwrap(), "{ half");
+        assert_eq!(Lock::read(folder.path()).unwrap(), Lock::default());
+
+        fs::write(&file, r#"{ "schema": 2 }"#).unwrap();
+        let error = Lock::default().write(folder.path()).unwrap_err();
+        assert_eq!(error.code, ErrorCode::NewerFile);
+        assert_eq!(fs::read_to_string(&file).unwrap(), r#"{ "schema": 2 }"#);
+    }
+}

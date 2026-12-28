@@ -3,6 +3,7 @@
 
 pub(crate) mod add;
 mod folder;
+mod lock;
 pub mod modrinth;
 pub mod mods;
 pub mod plan;

@@ -259,14 +259,15 @@ function alongWith({ brings, turnsOn }: ModPlan): string[] {
 /** The button of a mod. It is one button until the mod is there, so that it keeps the keyboard. */
 function InstallButton({ name, install: { state, task }, onInstall }: { name: string; install: Install; onInstall: () => void }) {
   const mark = useRef<HTMLSpanElement>(null);
-  const isDone = state === "done";
+  const isDone = state === "done" || state === "there";
   useLayoutEffect(() => {
     // The button had the keyboard and is gone.
     if (isDone && document.activeElement === document.body) mark.current?.focus();
   }, [isDone]);
   if (isDone) {
     return (
-      <span ref={mark} tabIndex={-1} role="status" className="browse-installed">
+      // A screen reader says it for the one that the player pressed, and not for each that was there.
+      <span ref={mark} tabIndex={-1} role={state === "done" ? "status" : undefined} className="browse-installed">
         <Icon size={16} strokeWidth={3}>
           <path d="m5 12 5 5 9-10" />
         </Icon>

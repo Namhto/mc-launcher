@@ -1,15 +1,17 @@
 //! Adds a mod to an instance, with all that it needs. The files wait aside until every one of them has come
 //! and is the right one, so an instance never has a half of them.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tokio::sync::Mutex;
 
 use super::folder::{self, Change, ModFile};
+use super::lock::{Entry, Lock, Reason};
 use super::mods::fits_of;
 use super::plan::{ModPlan, Plan, Present, What, plan};
-use super::{Kind, Source};
+use super::{BuildFile, Kind, Source};
 use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
@@ -33,6 +35,21 @@ pub(crate) struct Adder {
     pub turn: Arc<Mutex<()>>,
 }
 
+/// What was found out about an instance and a mod for it.
+struct Look {
+    plan: Plan,
+    /// What the launcher has put there, with every file on or off as it is now.
+    lock: Lock,
+    places: Places,
+}
+
+#[derive(Clone)]
+struct Places {
+    /// The folder of the instance, which has the lockfile.
+    instance: PathBuf,
+    mods: PathBuf,
+}
+
 impl Adder {
     /// The name of a mod, for the title of the task.
     pub async fn name_of(&self, project: &str) -> Result<String> {
@@ -44,7 +61,7 @@ impl Adder {
 
     /// What comes with a mod, for the player to see before it begins.
     pub async fn plan(&self, id: &str, project: &str) -> Result<ModPlan> {
-        Ok(self.look(id, project).await?.0.for_the_player())
+        Ok(self.look(id, project).await?.plan.for_the_player())
     }
 
     /// Adds the mod, as the work of a task. What it needs is looked up once more, because the instance may
@@ -54,8 +71,16 @@ impl Adder {
         let turn = async { Ok(self.turn.lock().await) };
         let _turn = step.unless_stopped(turn).await?;
         step.stage(say("mods.looking"));
-        let (plan, folder) = step.unless_stopped(self.look(id, project)).await?;
+        let mut look = step.unless_stopped(self.look(id, project)).await?;
+        let plan = &look.plan;
         if plan.is_nothing() {
+            // It may have come as a library, and now the player wants it.
+            let wanted = look.lock.of_mut(Kind::Mod, &plan.wanted);
+            if let Some(entry) = wanted.filter(|one| one.reason != Reason::User) {
+                entry.reason = Reason::User;
+                let lock = look.lock;
+                on_the_disk(&look.places.instance, move |instance| lock.write(instance)).await?;
+            }
             return Ok(say("mods.there"));
         }
         if !plan.problems.is_empty() && !despite {
@@ -66,96 +91,248 @@ impl Adder {
                 detail,
             ));
         }
-        self.bring(&plan, folder, step)
-            .await
-            .map_err(|error| match error.code {
-                ErrorCode::Cancelled => error,
-                _ => error.with_state(say("mods.nothing-added")),
-            })?;
-        self.note(id, &plan);
-        let others = plan.others(|_| true);
+        let (files, others) = (names_of(plan), plan.others(|_| true));
+        self.bring(look, step).await.map_err(nothing_added)?;
+        let line = format!("{id:?} has these mods now: {files}");
+        self.out.log(LogLevel::Info, line);
         Ok(match others.is_empty() {
             true => say("mods.added"),
             false => fill("mods.added-with", &[("names", &others.join(", "))]),
         })
     }
 
-    async fn bring(&self, plan: &Plan, folder: PathBuf, step: &Step) -> Result<()> {
+    async fn bring(&self, look: Look, step: &Step) -> Result<()> {
+        let Look {
+            plan,
+            mut lock,
+            places,
+        } = look;
         let aside = Aside::new(&self.root, MODS);
-        let steps = plan.steps.iter();
-        let changes = steps.map(|one| match &one.what {
-            What::Fetch(build) => Change::New(build.file.name.clone()),
-            What::TurnOn(file) => Change::On(file.clone()),
-        });
-        let (changes, place): (Vec<Change>, _) = (changes.collect(), aside.path().to_owned());
-        // Before the download, so that nobody waits for what cannot come in.
-        let moves = on_the_disk(&folder, move |folder| {
-            folder::moves(&changes, &place, folder)
-        })
-        .await?;
-        let files = plan.steps.iter().filter_map(|one| match &one.what {
-            What::Fetch(build) => Some(build.file.into_folder(aside.path())),
-            What::TurnOn(_) => None,
-        });
-        let files: Result<Vec<Download>> = files.collect();
-        step.stage(say("mods.downloading"));
-        self.net
-            .download_all(files?, step.transfer(), step.stop())
-            .await?;
-        if step.stop().is_cancelled() {
-            return Err(Error::cancelled());
+        let (mut changes, mut files) = (Vec::new(), Vec::new());
+        for one in &plan.steps {
+            changes.push(match &one.what {
+                What::Fetch(build) => {
+                    files.push(build.file.into_folder(aside.path())?);
+                    Change::New(build.file.name.clone())
+                }
+                What::TurnOn(file, _) => Change::On(file.clone()),
+            });
         }
-        on_the_disk(&folder, move |folder| {
-            let _aside = aside;
-            folder::put(&moves, folder)
+        record(plan, &mut lock);
+        self.fetch(aside, changes, files, places, step, move |instance| {
+            lock.write(instance)
         })
         .await
     }
 
-    /// Works out what to do, and says in which folder.
-    async fn look(&self, id: &str, project: &str) -> Result<(Plan, PathBuf)> {
-        let id = id.to_owned();
-        let (played, folder, (mods, unread)) = on_the_disk(&self.root, move |root| {
-            let played = instance::one(root, &id)?.played();
-            let folder = instance::mods_of(root, &id)?;
-            let mods = folder::mods_in(&folder);
-            Ok((played, folder, mods))
+    /// Fetches the files and makes the changes, and then does `last` with the folder of the instance.
+    async fn fetch(
+        &self,
+        aside: Aside,
+        changes: Vec<Change>,
+        files: Vec<Download>,
+        places: Places,
+        step: &Step,
+        last: impl FnOnce(&Path) -> Result<()> + Send + 'static,
+    ) -> Result<()> {
+        let place = aside.path().to_owned();
+        // Before the download, so that nobody waits for what cannot come in.
+        let moves = on_the_disk(&places.mods, move |folder| {
+            folder::moves(&changes, &place, folder)
+        })
+        .await?;
+        step.stage(say("mods.downloading"));
+        self.net
+            .download_all(files, step.transfer(), step.stop())
+            .await?;
+        if step.stop().is_cancelled() {
+            return Err(Error::cancelled());
+        }
+        on_the_disk(&places.instance, move |instance| {
+            let _aside = aside;
+            folder::put(&moves, &places.mods, || last(instance))
+        })
+        .await
+    }
+
+    /// Works out what to do.
+    async fn look(&self, id: &str, project: &str) -> Result<Look> {
+        let owned = id.to_owned();
+        let played = on_the_disk(&self.root, move |root| {
+            Ok(instance::one(root, &owned)?.played())
         })
         .await?;
         let fits = fits_of(&played)?;
-        debug_assert_eq!(fits.kind, Kind::Mod);
-        for file in unread {
-            let line = format!("the mod {} cannot be read", file.display());
-            self.out.log(LogLevel::Warning, line);
-        }
-        let present = self.known(mods).await?;
-        let plan = plan(Arc::clone(&self.source), &fits, project, present).await?;
-        Ok((plan, folder))
-    }
-
-    /// The mods that the source knows. One that it does not know is a file of the player's own.
-    async fn known(&self, mods: Vec<ModFile>) -> Result<Vec<Present>> {
+        let (lock, places, mods) = self.see(id).await?;
         let hashes: Vec<String> = mods.iter().map(|file| file.sha512.clone()).collect();
         let builds = self.source.builds_of(&hashes).await?;
+        // One that the source does not know is a file of the player's own.
         let present = mods.into_iter().filter_map(|file| {
+            let entry = lock.mod_of(&file);
+            let build = builds.get(&file.sha512).cloned();
+            let mut build = build.or_else(|| Some(entry?.as_build()))?;
+            // A build can have several files, and this need not be the main one.
+            (build.file.size, build.file.sha512) = (file.size, file.sha512);
             Some(Present {
-                build: builds.get(&file.sha512)?.clone(),
+                build,
+                name: entry.map(|entry| entry.name.clone()),
                 file: file.path,
                 is_on: file.is_on,
             })
         });
-        Ok(present.collect())
+        let present = present.collect();
+        let plan = plan(Arc::clone(&self.source), &fits, project, present).await?;
+        Ok(Look { plan, lock, places })
     }
 
-    fn note(&self, id: &str, plan: &Plan) {
-        let name_of = |path: &Path| path.file_name().unwrap_or_default().display().to_string();
-        let files = plan.steps.iter().map(|one| match &one.what {
-            What::Fetch(build) => build.file.name.clone(),
-            What::TurnOn(file) => format!("{} (turned on)", name_of(file)),
-        });
-        let files: Vec<String> = files.collect();
-        let line = format!("{id:?} has these mods now: {}", files.join(", "));
-        self.out.log(LogLevel::Info, line);
+    /// The projects of the mods that are there, on or off.
+    pub async fn there(&self, id: &str) -> Result<Vec<String>> {
+        let (lock, _, mods) = self.see(id).await?;
+        let (known, others): (Vec<_>, Vec<_>) = mods
+            .iter()
+            .map(|file| (lock.mod_of(file), file))
+            .partition(|(entry, _)| entry.is_some());
+        let known = known.into_iter().filter_map(|(entry, _)| entry);
+        let mut projects: BTreeSet<String> = known.map(|entry| entry.project.clone()).collect();
+        let hashes: Vec<String> = others.iter().map(|(_, file)| file.sha512.clone()).collect();
+        match self.source.builds_of(&hashes).await {
+            Ok(builds) => projects.extend(builds.into_values().map(|build| build.project)),
+            // The others are right all the same.
+            Err(error) => {
+                let line = format!("nobody says which files in the mods of {id:?} are: {error}");
+                self.out.log(LogLevel::Warning, line);
+            }
+        }
+        Ok(projects.into_iter().collect())
+    }
+
+    /// Brings back every mod of the lockfile whose file is not there, as the work of a task: the same files, by
+    /// their hashes, on or off as they were. All of them come, or none.
+    pub async fn restore(&self, id: &str, step: &Step) -> Result<Text> {
+        step.stage(say("mods.waiting"));
+        let turn = async { Ok(self.turn.lock().await) };
+        let _turn = step.unless_stopped(turn).await?;
+        step.stage(say("mods.looking"));
+        let instance = instance::folder_of(&self.root, id)?;
+        let lock = on_the_disk(&instance, Lock::read).await?;
+        let (_, places, there) = step.unless_stopped(self.see(id)).await?;
+        let is_missing = |entry: &&Entry| {
+            let name = entry.file_name().to_lowercase();
+            // The player may have given it another name, or put another file in its place.
+            let is_it =
+                |file: &ModFile| file.sha512 == entry.sha512 || file.name.to_lowercase() == name;
+            !there.iter().any(is_it)
+        };
+        let missing: Vec<&Entry> = lock.mods().filter(is_missing).collect();
+        if missing.is_empty() {
+            return Ok(say("mods.all-there"));
+        }
+        let brought = async {
+            let hashes: Vec<String> = missing.iter().map(|entry| entry.sha512.clone()).collect();
+            let mut builds = step.unless_stopped(self.source.builds_of(&hashes)).await?;
+            builds.retain(|sha512, build| build.file.sha512 == *sha512);
+            let gone = missing
+                .iter()
+                .filter(|one| !builds.contains_key(&one.sha512));
+            let gone: Vec<&str> = gone.map(|entry| entry.name.as_str()).collect();
+            if !gone.is_empty() {
+                let message = fill("mods.gone-some", &[("names", &gone.join(", "))]);
+                return Err(Error::new(ErrorCode::Unavailable, message, id));
+            }
+            let aside = Aside::new(&self.root, MODS);
+            let (mut changes, mut files) = (Vec::new(), Vec::new());
+            for entry in missing {
+                let name = folder::file_name(entry.file_name(), entry.enabled);
+                let file = BuildFile {
+                    name: name.clone(),
+                    ..builds[&entry.sha512].file.clone()
+                };
+                files.push(file.into_folder(aside.path())?);
+                changes.push(Change::New(name));
+            }
+            self.fetch(aside, changes, files, places, step, |_| Ok(()))
+                .await
+        };
+        brought.await.map_err(nothing_added)?;
+        Ok(say("mods.restored"))
+    }
+
+    /// Looks at the mods of an instance, and at what the launcher has put there.
+    async fn see(&self, id: &str) -> Result<(Lock, Places, Vec<ModFile>)> {
+        let places = Places {
+            instance: instance::folder_of(&self.root, id)?,
+            mods: instance::mods_of(&self.root, id)?,
+        };
+        let folder = places.mods.clone();
+        let (lock, damage, mods, unread) = on_the_disk(&places.instance, move |instance| {
+            let (mut lock, damage) = match Lock::read(instance) {
+                Ok(lock) => (lock, None),
+                // The files are there all the same, and are known by their hashes.
+                Err(error) if error.code == ErrorCode::DamagedFile => {
+                    (Lock::default(), Some(error))
+                }
+                Err(error) => return Err(error),
+            };
+            let (mods, unread) = folder::mods_in(&folder);
+            for file in &mods {
+                lock.is_as(file);
+            }
+            Ok((lock, damage, mods, unread))
+        })
+        .await?;
+        if let Some(error) = damage {
+            self.out.log(LogLevel::Warning, error.to_string());
+        }
+        for file in unread {
+            let line = format!("the mod {} cannot be read", file.display());
+            self.out.log(LogLevel::Warning, line);
+        }
+        Ok((lock, places, mods))
+    }
+}
+
+/// Writes down what a plan puts into the instance, and why.
+fn record(plan: Plan, lock: &mut Lock) {
+    for one in plan.steps {
+        match one.what {
+            What::Fetch(build) => {
+                let reason = one.by.map_or(Reason::User, |id| Reason::Dependency { id });
+                let entry = Entry::of_mod(&build, &one.name, &build.file.name, reason);
+                lock.put(entry);
+            }
+            What::TurnOn(file, build) => {
+                let entry = lock.of_mut(Kind::Mod, &one.project);
+                match entry.filter(|entry| entry.sha512 == build.file.sha512) {
+                    Some(entry) => {
+                        entry.enabled = true;
+                        if one.by.is_none() {
+                            entry.reason = Reason::User;
+                        }
+                    }
+                    // Whoever put it there by hand wanted it.
+                    None => {
+                        let name = folder::name_when_on(&file);
+                        lock.put(Entry::of_mod(&build, &one.name, &name, Reason::User));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The files of a plan, for the log.
+fn names_of(plan: &Plan) -> String {
+    let files = plan.steps.iter().map(|one| match &one.what {
+        What::Fetch(build) => build.file.name.clone(),
+        What::TurnOn(file, _) => format!("{} (turned on)", folder::name_when_on(file)),
+    });
+    files.collect::<Vec<_>>().join(", ")
+}
+
+fn nothing_added(error: Error) -> Error {
+    match error.code {
+        ErrorCode::Cancelled => error,
+        _ => error.with_state(say("mods.nothing-added")),
     }
 }
 

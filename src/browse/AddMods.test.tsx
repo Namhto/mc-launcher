@@ -41,6 +41,9 @@ let begun: [string, boolean][];
 let begins: Begun;
 /** The tasks that there are when the screen opens. */
 let tasks: Task[];
+/** The mods that are in the instance, and how often the core was asked for them. */
+let there: string[] | CoreError;
+let looks: number;
 
 const plan = (name: string, more: Partial<ModPlan> = {}): ModPlan => ({
   name,
@@ -76,10 +79,16 @@ beforeEach(() => {
   planned = plan;
   begun = [];
   tasks = [];
+  there = [];
+  looks = 0;
   begins = { type: "task", data: 7 };
   answer = ({ page }) => ({ mods: [mod(`Mod ${page + 1}`)], total: 4420, leftOut: 0 });
   mockIPC(async (command, args) => {
     if (command === "tasks") return tasks;
+    if (command === "mods_there") {
+      looks++;
+      return "code" in there ? fail(there) : there;
+    }
     if (command === "plan_mod") {
       const given = planned((args as { project: string }).project);
       return "code" in given ? fail(given) : given;
@@ -431,4 +440,31 @@ test("two mods that each need a word of the player are asked about one after ano
   button("Install One");
   fireEvent.click(second.getByText("Install anyway"));
   await waitFor(() => expect(begun).toEqual([["Two", true]]));
+});
+
+test("a mod that is in the instance is marked, also one that came along with another", async () => {
+  there = ["Iris"];
+  answer = () => ({ mods: [mod("Iris"), mod("Lamps"), mod("Glass")], total: 3, leftOut: 0 });
+  open();
+  const row = (name: string) => screen.getByText(name).closest<HTMLElement>(".row")!;
+  await screen.findByText("Lamps");
+  await within(row("Iris")).findByText("Installed");
+  expect(screen.getAllByRole("button", { name: /^Install / })).toHaveLength(2);
+  // Nobody pressed it, so a screen reader does not say it.
+  expect(within(row("Iris")).queryByRole("status")).toBeNull();
+
+  there = ["Iris", "Lamps", "Glass"];
+  await send({ state: { type: "finished" } }, "Lamps");
+  expect(within(row("Lamps")).getByRole("status").textContent).toBe("Installed");
+  await within(row("Glass")).findByText("Installed");
+  expect(looks).toBe(2);
+});
+
+test("a mod can be installed when nobody can say what is there", async () => {
+  there = busy;
+  open();
+  await screen.findByRole("button", { name: "Install Mod 1" });
+  await waitFor(() => expect(looks).toBe(1));
+  expect(screen.queryByText("Installed")).toBeNull();
+  expect(screen.queryByText(busy.message)).toBeNull();
 });

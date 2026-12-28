@@ -3,9 +3,9 @@ import { commands, type ModPlan, type Task } from "../core/bindings";
 import { onCoreEvent } from "../core/events";
 import { isGoing, whyNotBegun } from "../tasks/going";
 
-/** How a mod stands on this screen. */
+/** How a mod stands on this screen. "done" came just now, and "there" was in the instance or came with another mod. */
 export interface Install {
-  state: "none" | "looking" | "going" | "done";
+  state: "none" | "looking" | "going" | "done" | "there";
   /** What comes along, once that is known. */
   plan?: ModPlan;
   /** The task, while it goes on. */
@@ -29,17 +29,29 @@ function told(task: Task): Install {
  */
 export function useInstalls(instance: string) {
   const [installs, setInstalls] = useState<Record<string, Install>>({});
+  /** The mods that are in the instance. */
+  const [there, setThere] = useState<string[]>([]);
   /** The mods that the player is asked about, one after another. */
   const [asked, setAsked] = useState<{ mod: string; plan: ModPlan }[]>([]);
   const put = (mod: string, how: Install) => setInstalls((all) => ({ ...all, [mod]: how }));
 
   useEffect(() => {
     let active = true;
+    let looks = 0;
+    const look = async () => {
+      const mine = ++looks;
+      const answer = await commands.modsThere(instance);
+      // Without an answer none is marked, and Install says what is wrong.
+      if (active && mine === looks && answer.status === "ok") setThere(answer.data);
+    };
+    void look();
     const modOf = (task: Task) => (task.instance?.id === instance ? task.instance.project : null);
     const { ready, stop } = onCoreEvent("task", (task) => {
       const mod = modOf(task);
       if (!mod) return;
       const next = told(task);
+      // Others may have come with it.
+      if (next.state === "done") void look();
       setInstalls((all) => ({ ...all, [mod]: next.state === "none" ? next : { ...next, plan: all[mod]?.plan } }));
     });
     // Those that go on since the screen was open before.
@@ -78,7 +90,10 @@ export function useInstalls(instance: string) {
   };
 
   return {
-    of: (mod: string) => installs[mod] ?? NOTHING,
+    of: (mod: string): Install => {
+      const install = installs[mod] ?? NOTHING;
+      return install.state === "none" && there.includes(mod) ? { state: "there", problem: "" } : install;
+    },
     install: (mod: string) => void install(mod),
     asked: asked[0],
     /** The answer to the question. */
