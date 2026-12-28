@@ -66,6 +66,11 @@ test.skipIf(!inject("testBuild"))("G1-25 After the first sign-in, Play is the on
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Running Minecraft 1.1" }).waitFor({ timeout: 20_000 });
   expect(asked).toBe(1);
   await expect.poll(keyboard).toBe("Logs: Minecraft 1.1");
+  const logs = (await main.getByRole("button", { name: "Logs: Minecraft 1.1" }).boundingBox())!;
+  expect(logs.x + logs.width).toBeCloseTo(place.x + place.width, 0);
+  // The Stop beside it fits in the smallest window as well.
+  await main.getByRole("button", { name: "Stop game: Minecraft 1.1" }).waitFor();
+  expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
 
   // It can be deleted like any other, and does not come again.
   await writeFile(path.join(instance, ".minecraft", "go-on.txt"), "");

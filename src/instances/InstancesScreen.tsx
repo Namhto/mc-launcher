@@ -401,8 +401,9 @@ function FirstCard({ instance, task, game, onStop, heading, isAllowed }: CardPro
         <Problem>{refused}</Problem>
       </div>
       <div className="instance-actions">
-        <PlayButton name={name} game={game} task={task && isGoing(task) ? task : undefined} isAllowed={isAllowed} play={play} />
+        {/* On the left, so that a second press on Play finds the logs under the pointer and not Stop. */}
         {game && <StopSign game={game} heading={heading} onStop={onStop} />}
+        <PlayButton name={name} game={game} task={task && isGoing(task) ? task : undefined} isAllowed={isAllowed} play={play} />
       </div>
     </div>
   );

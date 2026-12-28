@@ -302,6 +302,12 @@ test("the button of the first start shows the download and the game, and keeps t
   expect(button.getAttribute("aria-label")).toBe("Logs: Minecraft 26.4.1");
   expect(document.activeElement).toBe(button);
   expect(screen.queryByRole("searchbox")).toBeNull();
+
+  // The Stop comes before it, so that it stays where it is, at the right edge.
+  const stop = screen.getByRole("button", { name: "Stop game: Minecraft 26.4.1" });
+  expect([...document.querySelectorAll(".instance-actions button")]).toEqual([stop, button]);
+  await press(stop);
+  screen.getByRole("heading", { name: "Stop the game of Minecraft 26.4.1?" });
 });
 
 test("the instance of the first start appears on the open screen as soon as it is made", async () => {
@@ -674,6 +680,24 @@ test("the card of a game that runs says since when, and leads to its logs in pla
   expect(state()).toBe(before);
   expect(button.textContent).toBe("Play");
   window.history.replaceState(null, "", "/");
+});
+
+test("of two games that run, the one whose Stop was pressed is stopped", async () => {
+  await open({ all: [survival, pvp], unusable: [] });
+  await act(() => new Promise((done) => setTimeout(done)));
+  const games = [survival, pvp].map(({ id, name }) => ({ instance: id, name, since: 0, stopping: false }));
+  await act(() => emit("core-event", { type: "games", data: games }));
+
+  await press(screen.getByRole("button", { name: `Stop game: ${pvp.name}` }));
+  screen.getByRole("heading", { name: `Stop the game of ${pvp.name}?` });
+  await press(within(screen.getByRole("dialog")).getByRole("button", { name: "Stop game" }));
+
+  expect(stopped).toEqual([pvp.id]);
+
+  // A row of the list has one button only.
+  await press(screen.getByRole("button", { name: "List" }));
+  screen.getByRole("button", { name: `Logs: ${pvp.name}` });
+  expect(screen.queryByRole("button", { name: /^Stop game/ })).toBeNull();
 });
 
 test("a game is stopped from its card after a question", async () => {

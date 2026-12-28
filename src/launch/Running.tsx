@@ -84,7 +84,7 @@ export function StopSign({ game, heading, onStop }: Props & { heading: Heading; 
     };
   }, [heading]);
   return (
-    <span ref={sign} className="running-stop">
+    <span ref={sign}>
       <Button
         danger
         square

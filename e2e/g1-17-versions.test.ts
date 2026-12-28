@@ -56,26 +56,30 @@ test.skipIf(!inject("testBuild"))("G1-17 The player picks a version, also withou
   await page.getByText("1.100 · 17 Dec 2026").waitFor();
   expect(await page.getByRole("group", { name: "Game version" }).getByRole("radio").count()).toBe(2);
 
-  // With the keyboard: the list, a search in it, and a version.
+  // With the keyboard: the list, a version in it, and a search.
   await latest(page).focus();
   await page.keyboard.press("ArrowRight");
   expect(await rows(page).count()).toBe(100);
   await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  const place = () => rows(page).first().boundingBox();
+  const before = await place();
+  await page.keyboard.press("ArrowDown");
+  const chosen = another(page).locator("xpath=ancestor::label");
+  expect(await chosen.innerText()).toMatch(/^Another version\s+1\.99 · /);
+  const ring = page.locator(".version", { has: page.locator(":focus-visible") });
+  expect(await ring.evaluate((row) => getComputedStyle(row).outlineStyle)).toBe("solid");
+  // Nothing moves under the pointer.
+  expect(await place()).toEqual(before);
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab");
   await page.keyboard.type("1.42");
   expect(await rows(page).count()).toBe(1);
   // The only one that is found is chosen, without a press on it.
   expect(await rows(page).first().isChecked()).toBe(true);
   await page.getByText("1 version found, and it is chosen").waitFor();
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Tab");
-  const place = () => rows(page).first().boundingBox();
-  const before = await place();
-  await page.keyboard.press("Space");
-  expect(await another(page).locator("xpath=ancestor::label").innerText()).toMatch(/^Another version\s+1\.42 · /);
-  const ring = page.locator(".version", { has: page.locator(":focus-visible") });
-  expect(await ring.evaluate((row) => getComputedStyle(row).outlineStyle)).toBe("solid");
-  // Nothing moves under the pointer.
-  expect(await place()).toEqual(before);
+  expect(await chosen.innerText()).toMatch(/^Another version\s+1\.42 · /);
 
   // The whole list, in a window that is small.
   await page.getByRole("searchbox", { name: "Search" }).fill("");
