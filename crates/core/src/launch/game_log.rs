@@ -135,9 +135,10 @@ impl GameLogs {
                 ..Kept::default()
             });
         self.look_into_the_file(instance, folder);
-        let mut all = self.all();
-        // The instance may be deleted meanwhile.
-        let kept = all.entry(instance.to_owned()).or_default();
+        let all = self.all();
+        // The instance may be deleted meanwhile. Then nothing is kept of it.
+        let gone = Kept::default();
+        let kept = all.get(instance).unwrap_or(&gone);
         let first = kept.lines.front().map_or(kept.next, |line| line.number);
         let wanted = usize::try_from(after.saturating_sub(first)).unwrap_or(usize::MAX);
         GameLog {
@@ -779,5 +780,36 @@ mod tests {
         logs.begin("first", None);
         logs.look_into_the_file("first", folder.path());
         assert_eq!(logs.read("first", folder.path(), 0).lines, []);
+    }
+
+    /// The file can be long, and a virus scanner can have it.
+    #[test]
+    fn whoever_reads_a_file_holds_up_no_other_log() {
+        let folder = tempfile::tempdir().unwrap();
+        let logs = logs();
+        logs.read("first", folder.path(), 0);
+        let file = logs.all()["first"].file.clone().unwrap();
+        // Somebody reads it, and the next one has to wait.
+        let reads = file.lock().unwrap();
+
+        std::thread::scope(|scope| {
+            let waits = scope.spawn(|| logs.read("first", folder.path(), 0));
+            let began = std::time::Instant::now();
+            let mut is_free = false;
+            // This test, the log and the one who waits have it.
+            while !is_free && began.elapsed() < Duration::from_secs(5) {
+                is_free = Arc::strong_count(&file) == 3 && logs.all.try_lock().is_ok();
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(!waits.is_finished());
+            // Meanwhile the instance is deleted, and nothing of it comes back.
+            if is_free {
+                logs.forget("first");
+            }
+            drop(reads);
+            assert_eq!(waits.join().unwrap().lines, []);
+            assert!(is_free);
+        });
+        assert!(logs.all().is_empty());
     }
 }

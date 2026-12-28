@@ -18,7 +18,7 @@ use crate::busy::InstanceWork;
 use crate::error::Error;
 use crate::event::{Event, LogLine};
 use crate::instance::{Game, NewInstance};
-use crate::launch::Launch;
+use crate::launch::{Launch, WindowForAGame};
 use crate::meta::{Kind, description};
 use crate::store::DataFolder;
 use crate::task::{Task, TaskState};
@@ -103,6 +103,7 @@ pub(crate) struct Bench {
     pub core: Core,
     tasks: Mutex<Receiver<Task>>,
     launches: Mutex<Receiver<Launch>>,
+    windows: Mutex<Receiver<WindowForAGame>>,
     logged: Mutex<Receiver<LogLine>>,
 }
 
@@ -128,11 +129,13 @@ impl Bench {
         let (told, tasks) = mpsc::channel();
         let (said, logged) = mpsc::channel();
         let (got_on, launches) = mpsc::channel();
+        let (makes_way, windows) = mpsc::channel();
         let data = DataFolder::open(folder.path().join("data")).unwrap();
         let core = Core::with_outside(data, outside, move |event| {
             let _ = match event {
                 Event::Task(task) => told.send(task).is_ok(),
                 Event::Launch(launch) => got_on.send(launch).is_ok(),
+                Event::GameStarted { window, .. } => makes_way.send(window).is_ok(),
                 Event::Log(line) => said.send(line).is_ok(),
                 _ => true,
             };
@@ -143,6 +146,7 @@ impl Bench {
             core,
             tasks: Mutex::new(tasks),
             launches: Mutex::new(launches),
+            windows: Mutex::new(windows),
             logged: Mutex::new(logged),
         }
     }
@@ -372,6 +376,11 @@ impl Bench {
     /// How the launches got on, since this was asked last.
     pub fn launches(&self) -> Vec<Launch> {
         self.launches.lock().unwrap().try_iter().collect()
+    }
+
+    /// What the window was told to do for each game that has started, since this was asked last.
+    pub fn windows(&self) -> Vec<WindowForAGame> {
+        self.windows.lock().unwrap().try_iter().collect()
     }
 
     pub fn log(&self) -> Vec<String> {

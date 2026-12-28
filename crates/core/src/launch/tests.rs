@@ -862,6 +862,27 @@ fn a_launch_knows_whether_somebody_elses_work_goes_on() {
     assert!(launch.is_beside_others("first"));
 }
 
+#[test]
+fn a_game_closes_the_launcher_unless_another_task_would_end_with_it() {
+    use crate::settings::{SettingChange, WhenGameStarts};
+    let bench = Bench::with_an_instance().signed_in();
+    let close = SettingChange::WhenGameStarts(WhenGameStarts::Close);
+    bench.core.change_setting(close).unwrap();
+    let play = || {
+        assert_eq!(bench.play().0.state, TaskState::Finished);
+        bench.until_the_game_has_ended();
+        bench.windows()
+    };
+
+    assert_eq!(play(), [WindowForAGame::Closes]);
+    let downloads = |step: crate::task::Step| async move {
+        step.stop().cancelled().await;
+        Err(crate::error::Error::cancelled())
+    };
+    bench.core.tasks().start("A download", downloads).unwrap();
+    assert_eq!(play(), [WindowForAGame::GoesDown]);
+}
+
 /// A file that no other program can read or replace while the answer is there, as a virus scanner has it.
 fn held(path: &Path) -> fs::File {
     let mut options = fs::File::options();
@@ -904,7 +925,7 @@ fn a_launch_that_waits_for_a_file_holds_up_no_other_task() {
     let launch = bench.ended(instance.task().unwrap());
 
     assert_eq!(launch.state, TaskState::Finished);
-    // It did wait, at least once for each of the two files.
+    // It did wait for them, as long as for two files at least.
     #[cfg(windows)]
     assert!(began.elapsed() > Duration::from_millis(880));
     drop(files);
@@ -916,6 +937,37 @@ fn a_launch_that_waits_for_a_file_holds_up_no_other_task() {
         longest < Duration::from_millis(400),
         "{longest:?} without a report"
     );
+}
+
+/// `running.json` can be held by a virus scanner as well when the game ends.
+#[test]
+fn the_end_of_a_game_holds_up_nobody_who_asks_for_the_games() {
+    let bench = Bench::with_an_instance().signed_in();
+    bench.game_does("wait");
+    bench.play();
+    let record = bench.first().join(RUNNING);
+    assert!(record.exists());
+    let file = held(&record);
+    fs::write(bench.first().join(".minecraft/go-on.txt"), "").unwrap();
+
+    let began = Instant::now();
+    let mut longest = Duration::ZERO;
+    loop {
+        let asked = Instant::now();
+        let games = bench.core.running_games();
+        longest = longest.max(asked.elapsed());
+        if games.is_empty() {
+            break;
+        }
+        assert!(began.elapsed() < Duration::from_secs(20));
+        sleep(Duration::from_millis(1));
+    }
+
+    assert!(longest < Duration::from_millis(300), "{longest:?}");
+    // Nobody could remove it, so there was something to wait for.
+    #[cfg(windows)]
+    assert!(record.exists());
+    drop(file);
 }
 
 /// What Java leaves of a crash holds its command line.

@@ -2,6 +2,7 @@
 //! the launcher, so it goes on when the launcher ends.
 
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::process::Stdio;
@@ -25,6 +26,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
 use crate::instance::Instance;
 use crate::secret::Secret;
+use crate::store::patiently;
 use crate::text::{fill, say};
 
 /// How often a game that another launcher started is looked at. This launcher does not hear when it ends.
@@ -293,7 +295,7 @@ impl Games {
             }
             // Before the games are held, and while nobody can begin the next launch. Left behind it does no
             // harm: no process has its number and its time.
-            let _ = std::fs::remove_file(record);
+            let _ = patiently(|| fs::remove_file(record));
         }
         let mut all = self.all();
         let mut was_stopped = false;

@@ -1,12 +1,14 @@
 //! Starts the game of an instance, as the work of a task: the checks first, each of which says what is wrong
 //! before the window of the game fails to open, and then the command.
 
+use std::io;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::process::Command as Program;
+use tokio::task::spawn_blocking;
 use tokio::time::timeout;
 
 use super::checks::{Checks, LaunchPart, Launches, Passed};
@@ -125,10 +127,17 @@ impl Launcher {
         program
             .arg("-version")
             .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .kill_on_drop(true);
         #[cfg(windows)]
         program.creation_flags(NO_WINDOW);
-        let said = match timeout(PATIENCE_WITH_JAVA, program.output()).await {
+        let answer = async {
+            // The start itself blocks, and only what comes after it can be waited for.
+            let started = spawn_blocking(move || program.spawn()).await;
+            started.map_err(io::Error::other)??.wait_with_output().await
+        };
+        let said = match timeout(PATIENCE_WITH_JAVA, answer).await {
             Err(_) => "it did not answer in time".to_owned(),
             Ok(Err(error)) => error.to_string(),
             Ok(Ok(answer)) if answer.status.success() => return Ok(()),
