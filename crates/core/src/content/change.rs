@@ -8,9 +8,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use super::add::{Adder, keeps_what_came};
+use super::add::{Adder, by_hand, keeps_what_came, name_of};
 use super::folder::{self, Change, ModFile};
-use super::lock::{Lock, Reason, Waiting};
+use super::lock::{Entry, Lock, Reason, Waiting};
 use super::plan::projects_needed;
 use super::{Build, Kind};
 use crate::Outlet;
@@ -18,6 +18,7 @@ use crate::busy::{Busy, InstanceWork};
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::instance::{self, Recycler};
+use crate::signs::on_one_line;
 use crate::text::{fill, say};
 
 /// What the player does with a mod that is there.
@@ -104,6 +105,59 @@ impl Changer {
             true => lock.write(&instance),
             false => Ok(()),
         }
+    }
+
+    /// Writes files into the lockfile that the player has put into the mods, by their names as they are now, and gives
+    /// what is in it then. Nothing when it stays as it is, as while somebody works with the mods. It blocks.
+    pub fn join(
+        &self,
+        id: &str,
+        new: &[(String, Build)],
+        names: &HashMap<String, String>,
+    ) -> Result<Option<Lock>> {
+        let _turn = self.turn();
+        let Ok(_held) = self.busy.begin(id, InstanceWork::Change) else {
+            return Ok(None);
+        };
+        let instance = instance::folder_of(&self.root, id)?;
+        let mods = instance::mods_of(&self.root, id)?;
+        let mut lock = self.lock_of(&instance)?;
+        let before = lock.clone();
+        let (there, _) = folder::mods_in(&mods);
+        let is_it = |file: &&ModFile, (name, build): &(String, Build)| {
+            file.name_now() == *name && file.sha512 == build.file.sha512
+        };
+        let mut found: Vec<(&ModFile, &Build)> = new
+            .iter()
+            .filter_map(|one| Some((there.iter().find(|file| is_it(file, one))?, &one.1)))
+            .collect();
+        // Of two builds of the same mod, the game reads the one that is on.
+        found.sort_by_key(|(file, _)| !file.is_on);
+        for (file, build) in found {
+            let Some(name) = names.get(&build.project) else {
+                continue;
+            };
+            let entry = lock.mods().find(|entry| entry.project == build.project);
+            let is_there = |entry: &Entry| there.iter().any(|one| one.sha512 == entry.sha512);
+            if lock.mod_of(file).is_some() || entry.is_some_and(is_there) {
+                continue;
+            }
+            // It took the place of a build that is gone, which was there for the same reason.
+            let reason = entry.map_or(Reason::User, |entry| entry.reason.clone());
+            let mut entry = Entry::of_mod(build, &on_one_line(name), &file.name, reason);
+            entry.enabled = file.is_on;
+            lock.put(entry);
+        }
+        if lock == before {
+            return Ok(None);
+        }
+        for file in &there {
+            lock.is_as(file);
+        }
+        lock.write(&instance)?;
+        let line = format!("the lockfile of {id:?} has files now that the player has put there");
+        self.out.log(LogLevel::Info, line);
+        Ok(Some(lock))
     }
 
     /// Does what has waited, unless the game runs, or somebody works with the mods and does it then. It blocks.
@@ -237,7 +291,8 @@ impl Changer {
 impl Adder {
     /// What goes with a mod, for the player to decide. Only the source knows.
     pub async fn removal(&self, id: &str, file: &str) -> Result<ModRemoval> {
-        let (lock, _, files) = self.see(id).await?;
+        let (lock, places, files) = self.see(id).await?;
+        let by_hand = by_hand(&lock, &places, &files).await?;
         let stays = |one: &&ModFile| {
             let is_leaving = lock.waits_for(one) == Some(ModChange::Remove);
             one.name_now() != file && !is_leaving
@@ -266,9 +321,7 @@ impl Adder {
             .filter(is_free)
             .map(|one| Library {
                 file: one.name_now(),
-                name: lock
-                    .mod_of(one)
-                    .map_or_else(|| one.name.clone(), |entry| entry.name.clone()),
+                name: name_of(one, &lock, &by_hand),
             })
             .collect();
         libraries.sort_by_cached_key(|one| one.name.to_lowercase());
@@ -281,10 +334,7 @@ impl Adder {
         let mut unknown: Vec<String> = others
             .iter()
             .filter(is_unknown)
-            .map(|one| {
-                let entry = lock.mod_of(one);
-                entry.map_or_else(|| one.name.clone(), |entry| entry.name.clone())
-            })
+            .map(|one| name_of(one, &lock, &by_hand))
             .collect();
         unknown.sort_by_cached_key(|name| name.to_lowercase());
         Ok(ModRemoval { libraries, unknown })

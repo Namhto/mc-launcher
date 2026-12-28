@@ -546,6 +546,10 @@ fn g2_12_modrinth_says_what_it_has() {
     let known = answer!(modrinth.builds_of(&hashes));
     assert_eq!(known.len(), 1);
     assert_eq!(&known[&hashes[0]], oldest);
+    let projects = [sodium.id.clone(), "gone0000".to_owned()];
+    let names = answer!(modrinth.names_of(&projects));
+    assert_eq!(names.len(), 1);
+    assert_eq!(names[&sodium.id], sodium.name);
     let newest = answer!(modrinth.newest_of(&hashes, &mods, Stage::Release));
     let release = builds.iter().find(|build| build.stage == Stage::Release);
     assert_eq!(newest.get(&hashes[0]), release);

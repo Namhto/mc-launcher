@@ -206,6 +206,13 @@ export type Begun =
 /**  Nothing began, because this goes on for the instance. */
 { type: "inTheWay"; data: InstanceWork };
 
+/**  What a file says about itself. Anybody can have written it, and either can be empty. */
+export type ByHand = {
+	/**  The ID by which other mods know it. */
+	id: string,
+	version: string,
+};
+
 /**  How Java frees the memory that the game no longer uses. */
 export type Collector = 
 /**  As Mojang suggests for the version, or else as Java decides. */
@@ -467,6 +474,8 @@ export type InstanceMod = {
 	base: string,
 	/**  What is done with it once the game has ended. */
 	waiting?: ModChange | null,
+	/**  For a file that the lockfile does not know. The player has put it there. */
+	byHand?: ByHand | null,
 };
 
 /**  The mods in the folder of an instance. */
@@ -725,8 +734,10 @@ export type ModSearch = {
 export type ModUpdates = {
 	/**  Those with a newer build. */
 	newer: string[],
-	/**  Those whose file the source does not know, or not any more. */
+	/**  Those whose file the source does not know, not any more, or as another project. */
 	unknown: string[],
+	/**  Files that the player has put there are in the lockfile now, so the mods are worth another look. */
+	joined: boolean,
 };
 
 /**  What the player chose for a new instance. */

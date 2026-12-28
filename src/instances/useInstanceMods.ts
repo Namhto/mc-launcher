@@ -4,7 +4,7 @@ import { commands, type CoreError, type InstanceMod, type InstanceMods, type Mod
 interface State {
   mods?: InstanceMods;
   /** Which mods have a newer build. Nothing while nobody knows. */
-  updates?: ModUpdates;
+  updates?: Pick<ModUpdates, "newer" | "unknown">;
   /** Why the folder cannot be read, and why nobody knows about newer builds. */
   problem: string;
   notChecked: string;
@@ -54,14 +54,18 @@ export function useInstanceMods(id: string, ending: string) {
 
   useEffect(() => {
     let active = true;
-    const mine = ++last.current;
-    void commands.instanceMods(id).then((answer) => {
+    const look = async () => {
+      const mine = ++last.current;
+      const answer = await commands.instanceMods(id);
       if (active && mine === last.current) setState((now) => seen(now, answer));
-    });
+    };
+    void look();
     void commands.modUpdates(id).then((answer) => {
       if (!active) return;
       if (answer.status === "error") return setState((now) => ({ ...now, updates: undefined, notChecked: answer.error.message }));
       setState((now) => ({ ...now, updates: answer.data, notChecked: "" }));
+      // Modrinth knows files that nobody knew before. They have a name now, and updates.
+      if (answer.data.joined) void look();
     });
     return () => {
       active = false;

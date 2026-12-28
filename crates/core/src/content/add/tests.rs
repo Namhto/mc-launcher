@@ -36,6 +36,11 @@ pub(in crate::content) fn needs(project: &str) -> Value {
     json!([{ "project_id": project, "dependency_type": "required" }])
 }
 
+fn project(id: &str) -> Value {
+    json!({ "id": id, "slug": id, "title": id.to_uppercase(), "description": "", "downloads": 1,
+        "game_versions": [], "updated": "2026-12-01T00:00:00Z" })
+}
+
 pub(in crate::content) fn build(server: &Server, (id, content, others): &Mod) -> Value {
     let hashes = json!({ "sha1": hash::<Sha1>(content), "sha512": hash::<Sha512>(content) });
     let file = json!({ "url": server.url(&format!("/{id}.jar")), "filename": format!("{id}.jar"),
@@ -55,17 +60,13 @@ impl Trial {
         let server = Server::start();
         for one in mods {
             let (id, content, _) = one;
-            says(
-                &server,
-                &format!("/v2/project/{id}"),
-                json!({ "id": id, "slug": id,
-                "title": id.to_uppercase(), "description": "", "downloads": 1, "game_versions": [],
-                "updated": "2026-12-01T00:00:00Z" }),
-            );
+            says(&server, &format!("/v2/project/{id}"), project(id));
             let builds = json!([build(&server, one)]);
             says(&server, &format!("/v2/project/{id}/version"), builds);
             server.serve(&format!("/{id}.jar"), [Answer::status(200).body(*content)]);
         }
+        let all: Vec<Value> = mods.iter().map(|(id, ..)| project(id)).collect();
+        says(&server, "/v2/projects", json!(all));
         let known = there.iter();
         let known = known.map(|(_, one)| (hash::<Sha512>(one.1), build(&server, one)));
         says(&server, "/v2/version_files", Value::Object(known.collect()));

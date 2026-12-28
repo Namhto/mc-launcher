@@ -217,7 +217,7 @@
   "instance-mods.up-to-date": "Up to date",
   "instance-mods.looking": "Looking for updates",
   "instance-mods.by-hand": "Added by hand",
-  "instance-mods.unknown": "Not found on Modrinth",
+  "instance-mods.unknown": "Modrinth does not know this file as {name}",
   "instance-mods.off": "Turned off",
   "instance-mods.on-later": "Turned on once the game has ended",
   "instance-mods.off-later": "Turned off once the game has ended",

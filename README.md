@@ -77,6 +77,7 @@ The second milestone is done: the launcher installs vanilla Minecraft and starts
 - the sign-in, on Microsoft's page in the browser or with a code on another device, with the licence check, the player's name and the face of their skin. The player stays signed in, with the sign-in kept in the credential store of Windows
 - Fabric for an instance, chosen when it is made or added later, and mods from Modrinth: a search that shows only what has a build for the instance, and an install that brings the libraries a mod needs
 - updates for one mod or for all of them, with a way back to the files from before
+- mod files that the player puts into the folder by hand: those that Modrinth knows are updated like the others
 - a switch that turns a mod off and on, and Remove, which also offers the libraries that nothing else needs
 - a slider for the memory of the game, for all instances or for one of them, and the size of the game's window
 - the log of a game while it runs, and a sentence in plain words when a game did not start or ended with an error, with its log one step away

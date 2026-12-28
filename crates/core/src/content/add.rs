@@ -1,12 +1,13 @@
 //! Adds a mod to an instance, with all that it needs. The files wait aside until every one of them has come
 //! and is the right one, so an instance never has a half of them.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tokio::sync::{Mutex, MutexGuard};
 
+use super::about::About;
 use super::change::{Changer, ModChange};
 use super::folder::{self, Change, ModFile};
 use super::lock::{Entry, Lock, Reason};
@@ -315,6 +316,38 @@ impl Adder {
             self.out.log(LogLevel::Warning, line);
         }
         Ok((lock, places, mods))
+    }
+}
+
+/// What the files say about themselves that the lockfile does not know, by their paths. Nothing for one that says
+/// nothing that can be read.
+pub(super) async fn by_hand(
+    lock: &Lock,
+    places: &Places,
+    files: &[ModFile],
+) -> Result<HashMap<PathBuf, Option<About>>> {
+    let own = files.iter().filter(|file| lock.mod_of(file).is_none());
+    let own: Vec<PathBuf> = own.map(|file| file.path.clone()).collect();
+    on_the_disk(&places.mods, move |_| {
+        let read = own.into_iter().map(|file| {
+            let about = About::read(&file);
+            (file, about)
+        });
+        Ok(read.collect())
+    })
+    .await
+}
+
+/// What the player reads for a mod.
+pub(super) fn name_of(
+    file: &ModFile,
+    lock: &Lock,
+    by_hand: &HashMap<PathBuf, Option<About>>,
+) -> String {
+    match (lock.mod_of(file), by_hand.get(&file.path)) {
+        (Some(entry), _) => entry.name.clone(),
+        (None, Some(Some(about))) => about.name_or_file(&file.path),
+        _ => file.name.clone(),
     }
 }
 

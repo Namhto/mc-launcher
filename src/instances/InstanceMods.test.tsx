@@ -14,6 +14,8 @@ let mods: Mods | CoreError;
 let updates: string[] | CoreError | (() => Promise<string[]>);
 /** The mods whose file Modrinth does not know. */
 let unknown: string[];
+/** The mods after files of the player have joined the lockfile, once Modrinth has answered. */
+let joined: Mods | undefined;
 let begins: Begun;
 let begun: unknown[];
 /** The game, while it runs, and how often the tab said that mods are gone. */
@@ -27,7 +29,7 @@ function fail(answer: unknown): never {
   throw answer;
 }
 
-const mod = (name: string, more: Partial<InstanceMod> = {}): InstanceMod => ({ file: `${name}.jar`, name, project: name, isOn: true, base: (more.file ?? `${name}.jar`).replace(/\.disabled$/, ""), waiting: null, ...more });
+const mod = (name: string, more: Partial<InstanceMod> = {}): InstanceMod => ({ file: `${name}.jar`, name, project: name, isOn: true, base: (more.file ?? `${name}.jar`).replace(/\.disabled$/, ""), waiting: null, byHand: null, ...more });
 const task = (more: Partial<Task> = {}, project: string | null = null): Task => ({
   id: 7,
   title: "Fabric Performance: updating mods",
@@ -47,6 +49,7 @@ beforeEach(() => {
   mods = { mods: [mod("Fabric API"), mod("Jade"), mod("Sodium")], lastUpdate: null };
   updates = ["Fabric API", "Jade"];
   unknown = [];
+  joined = undefined;
   begins = { type: "task", data: 7 };
   begun = [];
   game = undefined;
@@ -57,7 +60,12 @@ beforeEach(() => {
     if (command === "tasks") return [];
     if (command === "instance_mods") return "code" in mods ? fail(mods) : mods;
     if (command === "mod_updates") {
-      const of = (newer: string[]): ModUpdates => ({ newer, unknown });
+      const of = (newer: string[]): ModUpdates => {
+        const isNew = joined !== undefined;
+        mods = joined ?? mods;
+        joined = undefined;
+        return { newer, unknown, joined: isNew };
+      };
       if (typeof updates === "function") return updates().then(of);
       return "code" in updates ? fail(updates) : of(updates);
     }
@@ -88,9 +96,9 @@ const said = () => screen.getAllByRole("status").map((news) => news.textContent)
 
 test("the tab says which mods have an update", async () => {
   unknown = ["Strange"];
-  mods = { mods: [mod("Fabric API"), mod("Jade", { isOn: false }), mod("mine.jar", { project: null }), mod("Old", { isOn: false }), mod("Sodium"), mod("Strange")], lastUpdate: null };
+  mods = { mods: [mod("Fabric API"), mod("Jade", { isOn: false }), mod("mine.jar", { project: null, byHand: { id: "", version: "" } }), mod("Old", { isOn: false }), mod("Sodium"), mod("Strange")], lastUpdate: null };
   await open();
-  expect(line("Strange")).toBe("Not found on Modrinth");
+  expect(line("Strange")).toBe("Modrinth does not know this file as Strange");
   expect(screen.getByText("Jade", { selector: ".row-name *" }).title).toBe("Jade");
   expect(line("Fabric API")).toBe("Update available");
   expect(line("Jade")).toBe("Turned off · Update available");
@@ -100,6 +108,24 @@ test("the tab says which mods have an update", async () => {
   expect(screen.getByText("2 updates available.").parentElement!.textContent).toBe("2 updates available. Fabric API, Jade");
   const labels = screen.getAllByRole("button").map((one) => one.getAttribute("aria-label"));
   expect(labels.filter((label) => label?.startsWith("Update"))).toEqual(["Update all", "Update Fabric API", "Update Jade"]);
+});
+
+test("a file added by hand says what it is, until Modrinth knows it", async () => {
+  const mine = mod("Mine", { project: null, byHand: { id: "mine", version: "1.4.0" }, isOn: false });
+  const lamps = mod("lamps.jar", { project: null, byHand: { id: "", version: "2" } });
+  mods = { mods: [lamps, mine], lastUpdate: null };
+  let answer: (updates: string[]) => void = () => {};
+  updates = () => new Promise((done) => (answer = done));
+  await open();
+  expect(line("lamps.jar")).toBe("Added by hand · 2");
+  expect(line("Mine")).toBe("Turned off · Added by hand · mine 1.4.0");
+  joined = { mods: [mod("Lamps", { file: "lamps.jar" }), mine], lastUpdate: null };
+  await act(async () => {
+    answer(["Lamps"]);
+    await new Promise((done) => setTimeout(done, 5));
+  });
+  expect(line("Lamps")).toBe("Update available");
+  expect(line("Mine")).toBe("Turned off · Added by hand · mine 1.4.0");
 });
 
 test("many names are cut short", async () => {
