@@ -44,8 +44,10 @@ pub use about::{AppInfo, Page, app_info};
 use auth::{Auth, Kept, SignIn, Way};
 use browser::{Browser, Opener};
 use busy::{Begun, Busy, ForInstance, InstanceWork};
+use content::add::Adder;
 use content::modrinth::Modrinth;
 use content::mods::{self, FoundMods, ModSearch};
+use content::plan::ModPlan;
 use content::{Source, SourceId};
 use credentials::{CredentialStore, InMemory};
 use error::{Error, ErrorCode, Result};
@@ -275,6 +277,8 @@ pub struct Core {
     content: content::Services,
     /// It is made when it is first asked for. There is one, because it counts its requests.
     modrinth: OnceLock<Arc<Modrinth>>,
+    /// Mods are added one after another.
+    mods_turn: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Core {
@@ -316,7 +320,7 @@ impl Core {
         } = outside;
         #[cfg(not(debug_assertions))]
         let is_demo = false;
-        instance::tidy_up(data.root());
+        store::aside::tidy_up(data.root());
         let browser = Browser::new(browser, net_settings.http_to_this_computer);
         let system = os_info::get().to_string();
         let file = LogFile::in_folder(data.root().join(log::FOLDER));
@@ -352,6 +356,7 @@ impl Core {
             meta,
             content,
             modrinth: OnceLock::new(),
+            mods_turn: Arc::default(),
             out,
             unusable: Mutex::default(),
             recycle,
@@ -467,11 +472,18 @@ impl Core {
         let title = fill("verify.title", &[("name", &instance.name)]);
         let id = id.to_owned();
         let work = InstanceWork::Verify;
-        self.tasks
-            .start_for(ForInstance { id, work }, title, move |step| {
+        self.tasks.start_for(
+            ForInstance {
+                id,
+                work,
+                project: None,
+            },
+            title,
+            move |step| {
                 let (installer, played) = (Arc::clone(&installer), played.clone());
                 async move { installer.verify(&played, &step).await }
-            })
+            },
+        )
     }
 
     /// Copies an instance under another name, as a task. The answer is the number of the task.
@@ -562,6 +574,7 @@ impl Core {
         let this = ForInstance {
             id: id.clone(),
             work,
+            project: None,
         };
         self.tasks.start_for(this, title, move |step| {
             let (launcher, id) = (Arc::clone(&launcher), id.clone());
@@ -628,6 +641,7 @@ impl Core {
         let instance = ForInstance {
             id: instance.id.clone(),
             work: InstanceWork::Install,
+            project: None,
         };
         let begun = self.tasks.start_for(instance, title, move |step| {
             let (installer, played) = (Arc::clone(&installer), played.clone());
@@ -822,6 +836,40 @@ impl Core {
             wanted,
         )
         .await
+    }
+
+    /// What comes into an instance with a mod, before anything is fetched. It runs inside a tokio runtime.
+    pub async fn plan_mod(&self, id: &str, project: &str) -> Result<ModPlan> {
+        self.adder()?.plan(id, project).await
+    }
+
+    /// Adds a mod to an instance with all that it needs, as a task. `despite` says that the player has read the
+    /// problems of the plan. It runs inside a tokio runtime.
+    pub async fn add_mod(&self, id: &str, project: &str, despite: bool) -> Result<Begun> {
+        let instance = instance::one(self.data.root(), id)?;
+        let adder = self.adder()?;
+        let name = adder.name_of(project).await?;
+        let title = fill("mods.title", &[("name", &instance.name), ("mod", &name)]);
+        let (id, project) = (id.to_owned(), project.to_owned());
+        let of = ForInstance {
+            id: id.clone(),
+            work: InstanceWork::Mods,
+            project: Some(project.clone()),
+        };
+        self.tasks.start_for(of, title, move |step| {
+            let (adder, id, project) = (adder.clone(), id.clone(), project.clone());
+            async move { adder.add(&id, &project, despite, &step).await }
+        })
+    }
+
+    fn adder(&self) -> Result<Adder> {
+        Ok(Adder {
+            source: self.content(SourceId::Modrinth)?,
+            net: self.net()?.clone(),
+            root: self.data.root().to_owned(),
+            out: Arc::clone(&self.out),
+            turn: Arc::clone(&self.mods_turn),
+        })
     }
 
     fn sources(&self) -> Result<Sources<'_>> {
@@ -1602,6 +1650,7 @@ mod tests {
         let this = ForInstance {
             id: "survival".to_owned(),
             work: InstanceWork::Install,
+            project: None,
         };
         let begun = core.tasks().start_for(this, "Mods", writes).unwrap();
         wait_until("nothing was written", || {

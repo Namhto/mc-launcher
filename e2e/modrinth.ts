@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { RequestListener } from "node:http";
 
 /** A mod as this Modrinth has it. */
@@ -7,7 +8,16 @@ export interface Mod {
   downloads?: number;
   /** How finished its builds are, each for one version of the game. A loader other than Fabric is named. */
   builds?: { stage?: "release" | "beta" | "alpha"; game?: string; loader?: string }[];
+  /** The names of the mods that it needs, and of those that it does not run with. */
+  needs?: string[];
+  against?: string[];
+  /** Its file is another one than its build says, and as long. */
+  isDamaged?: boolean;
 }
+
+/** What is in the file of a mod. The files are on the stand-in as well. */
+export const contentOf = (mod: Mod) => `the file of ${mod.name}`;
+const hash = (kind: string, content: string) => createHash(kind).update(content).digest("hex");
 
 /**
  * Stands in for Modrinth, as what `mojang` asks for the paths it does not know. It finds a mod by a word of its name
@@ -59,28 +69,50 @@ export function modrinth(mods: Mod[]) {
       }));
       return send({ hits, total_hits: found.length });
     }
-    const at = mods.findIndex((_, at) => path === `/project/${id(at)}/version`);
+    const buildsOf = (at: number, isWanted: (one: { game: string; loader: string }) => boolean) => {
+      const mod = mods[at]!;
+      const content = contentOf(mod);
+      const others = (names: string[] = [], dependency_type: string) =>
+        names.map((name) => ({ project_id: id(mods.findIndex((other) => other.name === name)), dependency_type }));
+      return builds(mod)
+        .filter(isWanted)
+        .map(({ stage, game }, number) => ({
+          id: `build${at}x${number}`,
+          project_id: id(at),
+          version_number: `1.${number}`,
+          version_type: stage,
+          date_published: "2026-12-01T10:00:00Z",
+          game_versions: [game],
+          dependencies: [...others(mod.needs, "required"), ...others(mod.against, "incompatible")],
+          files: [
+            {
+              url: `http://${request.headers.host}/modrinth/files/${id(at)}.jar`,
+              filename: `${mod.name.toLowerCase().replaceAll(" ", "-")}.jar`,
+              size: content.length,
+              hashes: { sha1: hash("sha1", content), sha512: hash("sha512", content) },
+            },
+          ],
+        }));
+    };
+    if (path === "/version_files") {
+      let question = "";
+      request.on("data", (part) => (question += String(part)));
+      request.on("end", () => {
+        const { hashes } = JSON.parse(question) as { hashes: string[] };
+        const known = mods.map((mod, at) => [hash("sha512", contentOf(mod)), at] as const).filter(([one]) => hashes.includes(one));
+        send(Object.fromEntries(known.map(([one, at]) => [one, buildsOf(at, () => true)[0]])));
+      });
+      return;
+    }
+    const at = mods.findIndex((_, at) => [`/project/${id(at)}`, `/project/${id(at)}/version`, `/files/${id(at)}.jar`].includes(path));
     if (at < 0) return void response.writeHead(404).end();
+    if (path.startsWith("/files/")) return void response.writeHead(200).end(mods[at]!.isDamaged ? contentOf(mods[at]!).toUpperCase() : contentOf(mods[at]!));
+    if (!path.endsWith("/version")) {
+      const { name, downloads = 0 } = mods[at]!;
+      return send({ id: id(at), slug: id(at), title: name, description: "", downloads, game_versions: [], updated: "2026-12-01T10:00:00Z" });
+    }
     const wanted = (name: string) => JSON.parse(url.searchParams.get(name)!) as string[];
-    const fitting = builds(mods[at]!).filter(({ game, loader }) => wanted("game_versions").includes(game) && wanted("loaders").includes(loader));
-    send(
-      fitting.map(({ stage, game }, number) => ({
-        id: `build${number}`,
-        project_id: id(at),
-        version_number: `1.${number}`,
-        version_type: stage,
-        date_published: "2026-12-01T10:00:00Z",
-        game_versions: [game],
-        files: [
-          {
-            url: `http://127.0.0.1/${id(at)}.jar`,
-            filename: `${id(at)}.jar`,
-            size: 1,
-            hashes: { sha1: "0".repeat(40), sha512: "0".repeat(128) },
-          },
-        ],
-      })),
-    );
+    send(buildsOf(at, ({ game, loader }) => wanted("game_versions").includes(game) && wanted("loaders").includes(loader)));
   };
   return { answers, asked, busy: (seconds: number) => void (quiet = seconds) };
 }

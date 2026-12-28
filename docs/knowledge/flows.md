@@ -36,6 +36,13 @@ Decided on 28 Dec 2026, built in E12-4 and E12-9 to E12-11. "Importing a world" 
 5. **Compose.** Build the class path and the Java and game options, with `--gameDir` set to the instance's `.minecraft` folder (`Launcher::command`). A version from before 13w49a (so 1.7.2 and older) gets its assets laid out under their names first (`Core::lay_out_assets`).
 6. **Run and watch.** Start Java, stream the log to the Logs screen with the token removed, record the exit code and point to the crash report when there is one. The window of the launcher stays, goes down or closes, as the setting says, and the game goes on without it. Stop ends the game with all its processes after a question.
 
+## Add a mod
+
+1. The player presses Install on a row of Add mods. The core works out what comes along, through the whole chain, and what of it is there already.
+2. The row says what comes along ("Comes with Fabric API") before anything is fetched. When two mods do not go together, or a needed mod has only a beta, no build that fits, or is gone, a question says so, with "Install anyway" and Cancel. Otherwise nothing is asked.
+3. All files are fetched into a folder in the cache and checked there. Then they move into the mods folder at once. A failure or Cancel leaves the instance as it was.
+4. The button shows how far it is, and says Installed at the end. A failure stands in the row, and Install can be pressed again.
+
 ## Apply a preset to a game version
 
 1. For every entry, ask the source for builds that match the game version and the loader.

@@ -6,8 +6,10 @@ import { onCoreEvent } from "./events";
 import { reportProblems } from "./problems";
 
 const cleanups: (() => void)[] = [];
-afterEach(() => {
+afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) cleanup();
+  // The listener is taken away a moment later, and still needs the core for that.
+  await new Promise((resolve) => setTimeout(resolve));
   clearMocks();
 });
 
@@ -76,6 +78,26 @@ test("a subscriber that stops leaves no listener, even when it stops at once", a
   );
 });
 
+test("all subscribers share one listener, which goes with the last of them", async () => {
+  const calls: string[] = [];
+  mockIPC((command) => {
+    calls.push(command);
+    return 5;
+  });
+
+  const [first, second] = [onCoreEvent("log", vi.fn()), onCoreEvent("tasksGone", vi.fn())];
+  await Promise.all([first.ready, second.ready]);
+  first.stop();
+  first.stop();
+  const third = onCoreEvent("log", vi.fn());
+  await third.ready;
+  second.stop();
+  expect(calls).toEqual(["plugin:event|listen"]);
+
+  third.stop();
+  await vi.waitFor(() => expect(calls).toEqual(["plugin:event|listen", "plugin:event|unlisten"]));
+});
+
 test("a subscriber that stopped before it was ready gets nothing", async () => {
   mockCore();
   const handler = vi.fn();
@@ -91,7 +113,9 @@ test("a subscriber is ready only when the core knows of it", async () => {
   mockIPC(() => new Promise<number>((resolve) => (answer = resolve)));
   const isReady = vi.fn();
 
-  void onCoreEvent("log", vi.fn()).ready.then(isReady);
+  const { ready, stop } = onCoreEvent("log", vi.fn());
+  cleanups.push(stop);
+  void ready.then(isReady);
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(isReady).not.toHaveBeenCalled();
 
@@ -109,7 +133,9 @@ test("an error in a subscriber is reported and the next subscriber still gets th
   const first = onCoreEvent("log", () => {
     throw error;
   });
-  await Promise.all([first.ready, onCoreEvent("log", next).ready]);
+  const second = onCoreEvent("log", next);
+  cleanups.push(first.stop, second.stop);
+  await Promise.all([first.ready, second.ready]);
 
   await send({ type: "log", data: { level: "info", text: "one" } });
 

@@ -3,9 +3,17 @@ import { say } from "../text/say";
 
 export const isGoing = (task: Task) => task.state.type === "running" || task.state.type === "cancelling";
 
-/** The work that goes on for an instance now. New work may begin while the one before it is still being cancelled. */
-export const goingFor = (tasks: Task[], instance: string) =>
-  tasks.findLast((task) => task.instance?.id === instance && isGoing(task));
+/** Whether mods are added. That goes on beside everything else, and says nothing about the game of the instance. */
+export const isForMods = (task: Task) => task.instance?.work === "mods";
+
+/**
+ * The work that goes on for an instance now. New work may begin while the one before it is still being cancelled.
+ * Mods that are added come last, because the rest is what the player waits for.
+ */
+export function goingFor(tasks: Task[], instance: string): Task | undefined {
+  const going = tasks.filter((task) => task.instance?.id === instance && isGoing(task));
+  return going.findLast((task) => !isForMods(task)) ?? going.at(-1);
+}
 
 /** Why the work that somebody asked for did not begin, or nothing when it did. */
 export const whyNotBegun = (answer: { status: "ok"; data: Begun } | { status: "error"; error: CoreError }) => {
@@ -22,6 +30,7 @@ export function inShort({ state, instance, percent, totalBytes }: Task): string 
   const words: Partial<Record<InstanceWork, string>> = {
     install: say("task.downloading"),
     verify: say("task.checking"),
+    mods: say("task.adding-mods"),
     launch: isFetching ? say("task.downloading") : say("task.starting"),
   };
   const word = (instance && words[instance.work]) ?? say("task.running");

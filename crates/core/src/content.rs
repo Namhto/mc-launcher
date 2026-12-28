@@ -1,8 +1,11 @@
 //! What can be put into an instance, and the places on the internet that have it: mods, modpacks, resource
 //! packs, shader packs and data packs. Whoever needs some asks a [`Source`]; Modrinth is the only one so far.
 
+pub(crate) mod add;
+mod folder;
 pub mod modrinth;
 pub mod mods;
+pub mod plan;
 mod recent;
 
 use std::collections::HashMap;
@@ -13,10 +16,12 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use tokio::task::JoinSet;
 
-use crate::error::Result;
+use crate::error::{Error, ErrorCode, Result};
 use crate::loader::LoaderKind;
 use crate::net::{Download, Expected};
+use crate::text::say;
 
 /// Where the sources are asked.
 #[derive(Debug, Clone)]
@@ -211,6 +216,9 @@ pub trait Source: Send + Sync {
     /// The builds of a project that fit, the newest first, or nothing when the project is gone.
     fn builds<'a>(&'a self, project: &'a str, fits: &'a Fits) -> Answer<'a, Option<Vec<Build>>>;
 
+    /// One build, by its ID, or nothing when it is gone.
+    fn build<'a>(&'a self, id: &'a str) -> Answer<'a, Option<Build>>;
+
     /// Which builds these files are, by their SHA-512 in small letters. One that the source does not know
     /// is left out.
     fn builds_of<'a>(&'a self, sha512: &'a [String]) -> Answer<'a, HashMap<String, Build>>;
@@ -224,6 +232,30 @@ pub trait Source: Send + Sync {
         fits: &'a Fits,
         least: Stage,
     ) -> Answer<'a, HashMap<String, Build>>;
+}
+
+/// Asks a question about each of these, all at the same time, and gives the answers in the same order. When one
+/// fails, the others end with it.
+async fn side_by_side<T, U, F>(all: Vec<T>, ask: impl Fn(T) -> F) -> Result<Vec<U>>
+where
+    U: Send + 'static,
+    F: Future<Output = Result<U>> + Send + 'static,
+{
+    let mut asked = JoinSet::new();
+    for (at, one) in all.into_iter().enumerate() {
+        let answer = ask(one);
+        asked.spawn(async move { (at, answer.await) });
+    }
+    let mut answers = Vec::new();
+    while let Some(answer) = asked.join_next().await {
+        let (at, answer) = answer.map_err(|error| {
+            let detail = format!("asking a source about several things: {error}");
+            Error::new(ErrorCode::Internal, say("task.broken"), detail)
+        })?;
+        answers.push((at, answer?));
+    }
+    answers.sort_by_key(|(at, _)| *at);
+    Ok(answers.into_iter().map(|(_, answer)| answer).collect())
 }
 
 #[cfg(test)]

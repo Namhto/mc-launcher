@@ -1,5 +1,6 @@
 //! The data folder: its layout, who may use it, and how its JSON files are read and written.
 
+pub(crate) mod aside;
 mod folder;
 mod json;
 

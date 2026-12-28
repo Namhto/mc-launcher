@@ -1,0 +1,93 @@
+import { useEffect, useState } from "react";
+import { commands, type ModPlan, type Task } from "../core/bindings";
+import { onCoreEvent } from "../core/events";
+import { isGoing, whyNotBegun } from "../tasks/going";
+
+/** How a mod stands on this screen. */
+export interface Install {
+  state: "none" | "looking" | "going" | "done";
+  /** What comes along, once that is known. */
+  plan?: ModPlan;
+  /** The task, while it goes on. */
+  task?: Task;
+  /** What went wrong, or nothing. */
+  problem: string;
+}
+
+const NOTHING: Install = { state: "none", problem: "" };
+
+/** What a task says about its mod. */
+function told(task: Task): Install {
+  if (isGoing(task)) return { state: "going", task, problem: "" };
+  if (task.state.type === "finished") return { state: "done", problem: "" };
+  return { state: "none", problem: task.state.type === "failed" ? task.state.error.message : "" };
+}
+
+/**
+ * Installs mods into an instance. A mod whose plan has a problem waits for the word of the player. What has become
+ * of a mod stays here, also when its task is taken out of the tray.
+ */
+export function useInstalls(instance: string) {
+  const [installs, setInstalls] = useState<Record<string, Install>>({});
+  /** The mods that the player is asked about, one after another. */
+  const [asked, setAsked] = useState<{ mod: string; plan: ModPlan }[]>([]);
+  const put = (mod: string, how: Install) => setInstalls((all) => ({ ...all, [mod]: how }));
+
+  useEffect(() => {
+    let active = true;
+    const modOf = (task: Task) => (task.instance?.id === instance ? task.instance.project : null);
+    const { ready, stop } = onCoreEvent("task", (task) => {
+      const mod = modOf(task);
+      if (!mod) return;
+      const next = told(task);
+      setInstalls((all) => ({ ...all, [mod]: next.state === "none" ? next : { ...next, plan: all[mod]?.plan } }));
+    });
+    // Those that go on since the screen was open before.
+    void ready
+      .then(() => commands.tasks())
+      .then((tasks) => {
+        if (!active) return;
+        const going = tasks.filter(isGoing).flatMap((task) => {
+          const mod = modOf(task);
+          return mod ? [[mod, told(task)] as const] : [];
+        });
+        // An event is newer.
+        setInstalls((all) => ({ ...Object.fromEntries(going), ...all }));
+      });
+    return () => {
+      active = false;
+      stop();
+    };
+  }, [instance]);
+
+  const begin = async (mod: string, plan: ModPlan, despite: boolean) => {
+    // What comes along is on the screen before anything begins.
+    put(mod, { state: "looking", plan, problem: "" });
+    const refused = whyNotBegun(await commands.addMod(instance, mod, despite));
+    if (refused) put(mod, { state: "none", problem: refused });
+  };
+
+  const install = async (mod: string) => {
+    put(mod, { state: "looking", problem: "" });
+    const answer = await commands.planMod(instance, mod);
+    if (answer.status === "error") return put(mod, { state: "none", problem: answer.error.message });
+    const plan = answer.data;
+    if (plan.isThere) return put(mod, { state: "done", plan, problem: "" });
+    if (plan.problems.length === 0) return begin(mod, plan, false);
+    setAsked((before) => [...before, { mod, plan }]);
+  };
+
+  return {
+    of: (mod: string) => installs[mod] ?? NOTHING,
+    install: (mod: string) => void install(mod),
+    asked: asked[0],
+    /** The answer to the question. */
+    answer: (goesOn: boolean) => {
+      const [first, ...others] = asked;
+      setAsked(others);
+      if (!first) return;
+      if (goesOn) void begin(first.mod, first.plan, true);
+      else put(first.mod, NOTHING);
+    },
+  };
+}

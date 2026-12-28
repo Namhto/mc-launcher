@@ -635,7 +635,15 @@ test("a card follows the download of its game", async () => {
   expect(state()).toEqual(["The game did not start. The logs say why.", "Play downloads it first"]);
   expect(button.textContent).toBe("Play");
   expect(document.activeElement).toBe(button);
+  // Mods that are added change nothing about that, and the button shows them.
+  const mods = { ...task, id: 9, instance: { id: task.instance!.id, work: "mods" as const, project: "iris" } };
+  await send({ ...mods, percent: 7 });
+  expect(state()).toEqual(["The game did not start. The logs say why.", "Play downloads it first"]);
+  expect(button.textContent).toBe("Adding mods 7%");
   await send({ ...task, id: 2 });
+  expect(state()).toEqual(["Getting the game", "Play downloads it first"]);
+  expect(button.textContent).toBe("Downloading 5%");
+  await send({ ...mods, state: { type: "failed", error }, ended: 1, ending: 0 });
   expect(state()).toEqual(["Getting the game", "Play downloads it first"]);
   await send({ ...task, id: 2, state: { type: "finished" }, ended: 2, ending: 1 });
   await waitFor(() => expect(state()).toEqual(["Ready to play", "Ready to play"]));

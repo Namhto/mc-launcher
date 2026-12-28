@@ -394,6 +394,19 @@ fn only_an_address_of_modrinth_over_https_is_used() {
 }
 
 #[tokio::test]
+async fn one_build_is_found_by_its_id() {
+    let trial = Trial::new();
+    trial.says("/v2/version/Q5eO2uNw", &build());
+
+    let found = trial.modrinth.build("Q5eO2uNw").await.unwrap();
+
+    assert_eq!(found.unwrap().project, SODIUM);
+    assert_eq!(trial.modrinth.build("gone").await.unwrap(), None);
+    assert_eq!(trial.modrinth.build("../search").await.unwrap(), None);
+    assert_eq!(trial.asked().len(), 2);
+}
+
+#[tokio::test]
 async fn no_more_is_given_than_was_asked_for() {
     let trial = Trial::new();
     let hits = vec![hit(); 200];

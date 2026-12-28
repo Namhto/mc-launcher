@@ -14,7 +14,7 @@ import { openHere } from "../shell/openHere";
 import { addressOf, addressOfInstance, MODDED, NEW_INSTANCE } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
-import { isGoing } from "../tasks/going";
+import { goingFor, isForMods, isGoing } from "../tasks/going";
 import { lastEnding, useTasks } from "../tasks/useTasks";
 import { say, sayAround } from "../text/say";
 import { Block } from "./Block";
@@ -88,8 +88,11 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
   // Nobody knows what these are, so they are among all of them only.
   const foundUnusable = shown === "all" ? unusable.filter(({ id }) => fits(id)) : [];
 
-  /** How the task of an instance stands, while there is one in the tray. */
-  const taskOf = (id: string) => tasks.findLast(({ instance }) => instance?.id === id);
+  /** How the last task for the game of an instance stands, while there is one in the tray, and what goes on now. */
+  const tasksOf = (id: string) => ({
+    task: tasks.findLast((task) => task.instance?.id === id && !isForMods(task)),
+    going: goingFor(tasks, id),
+  });
 
   const One = isList ? Row : Card;
   const newInstance = (
@@ -147,7 +150,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
         <>
           <FirstCard
             instance={first}
-            task={taskOf(first.id)}
+            {...tasksOf(first.id)}
             game={games.find((game) => game.instance === first.id)}
             onStop={stop.ask}
             heading={heading}
@@ -165,7 +168,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
               key={instance.id}
               instance={instance}
               found={worlds}
-              task={taskOf(instance.id)}
+              {...tasksOf(instance.id)}
               game={games.find((game) => game.instance === instance.id)}
               onStop={stop.ask}
               heading={heading}
@@ -276,7 +279,10 @@ interface CardProps {
   instance: Instance;
   /** The worlds that the search has found it by. */
   found?: string[];
+  /** The last task for its game. */
   task: Task | undefined;
+  /** What the button shows. */
+  going: Task | undefined;
   /** Its game, while it runs. */
   game: RunningGame | undefined;
   /** Asks whether to stop it. A row has no room for that. */
@@ -288,7 +294,7 @@ interface CardProps {
   isMain?: boolean;
 }
 
-function Card({ instance, found, task, game, onStop, heading, isAllowed, isMain }: CardProps) {
+function Card({ instance, found, task, going, game, onStop, heading, isAllowed, isMain }: CardProps) {
   const { id, name } = instance;
   const { facts, state, needsYou } = about(instance, task, hasBroken(useLaunch(id)), found);
   const { refused, play } = usePlay(id, isAllowed);
@@ -315,7 +321,7 @@ function Card({ instance, found, task, game, onStop, heading, isAllowed, isMain 
         <PlayButton
           name={name}
           game={game}
-          task={task && isGoing(task) ? task : undefined}
+          task={going}
           isAllowed={isAllowed}
           isMain={isMain}
           play={play}
@@ -334,7 +340,7 @@ function Card({ instance, found, task, game, onStop, heading, isAllowed, isMain 
 }
 
 /** One line of the list. It leads into the instance as a whole, so it has no Manage. */
-function Row({ instance, found, task, game, isAllowed, isMain }: CardProps) {
+function Row({ instance, found, task, going, game, isAllowed, isMain }: CardProps) {
   const { id, name, loader } = instance;
   const { facts, state, needsYou } = about(instance, task, hasBroken(useLaunch(id)), found);
   const { refused, play } = usePlay(id, isAllowed);
@@ -367,7 +373,7 @@ function Row({ instance, found, task, game, isAllowed, isMain }: CardProps) {
       <PlayButton
         name={name}
         game={game}
-        task={task && isGoing(task) ? task : undefined}
+        task={going}
         isAllowed={isAllowed}
         isMain={isMain}
         play={play}
@@ -378,7 +384,7 @@ function Row({ instance, found, task, game, isAllowed, isMain }: CardProps) {
 }
 
 /** The instance of the first start, which is all there is on the screen. The mockup "FirstStart". */
-function FirstCard({ instance, task, game, onStop, heading, isAllowed }: CardProps) {
+function FirstCard({ instance, task, going, game, onStop, heading, isAllowed }: CardProps) {
   const { id, name, installed, lastPlayed } = instance;
   const { refused, play } = usePlay(id, isAllowed);
   const { state, needsYou } = about(instance, task, hasBroken(useLaunch(id)));
@@ -410,7 +416,7 @@ function FirstCard({ instance, task, game, onStop, heading, isAllowed }: CardPro
       <div className="instance-actions">
         {/* On the left, so that a second press on Play finds the logs under the pointer and not Stop. */}
         {game && <StopSign game={game} heading={heading} onStop={onStop} />}
-        <PlayButton name={name} game={game} task={task && isGoing(task) ? task : undefined} isAllowed={isAllowed} play={play} />
+        <PlayButton name={name} game={game} task={going} isAllowed={isAllowed} play={play} />
       </div>
     </div>
   );

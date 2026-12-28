@@ -721,6 +721,7 @@ fn every_text_of_a_launch_is_filtered() {
     let of = crate::busy::ForInstance {
         id: "first".to_owned(),
         work: InstanceWork::Launch,
+        project: None,
     };
     let (these, step_done) = (Arc::clone(&launches), std::sync::mpsc::channel());
     let work = move |step: crate::task::Step| {
@@ -834,6 +835,7 @@ fn a_launch_knows_whether_somebody_elses_work_goes_on() {
     let of = |id: &str| crate::busy::ForInstance {
         id: id.to_owned(),
         work: InstanceWork::Launch,
+        project: None,
     };
     let tasks = bench.core.tasks();
     let (give, given) = std::sync::mpsc::channel();

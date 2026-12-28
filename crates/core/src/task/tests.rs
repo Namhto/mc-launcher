@@ -19,6 +19,7 @@ fn of(instance: &str) -> ForInstance {
     ForInstance {
         id: instance.to_owned(),
         work: InstanceWork::Install,
+        project: None,
     }
 }
 

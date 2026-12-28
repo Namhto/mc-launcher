@@ -24,6 +24,7 @@ use mc_launcher_core::meta::{Computer, Kind, Remote, Resolved};
 use mc_launcher_core::net::{Expected, Fetched};
 use mc_launcher_core::task::{Task, TaskState};
 use serde_json::Value;
+use sha2::{Digest, Sha512};
 
 /// G1-2: a new instance gets the game, its libraries, its assets and its Java.
 #[test]
@@ -548,3 +549,68 @@ fn g2_12_modrinth_says_what_it_has() {
     let release = builds.iter().find(|build| build.stage == Stage::Release);
     assert_eq!(newest.get(&hashes[0]), release);
 }
+
+/// G2-15. A mod that needs another comes from the real Modrinth with it, and both are what it says they are.
+#[test]
+#[ignore = "asks Modrinth: bash tools/check.sh --live"]
+fn g2_15_iris_brings_sodium() {
+    let mojang = Mojang::new();
+    let core = &mojang.core;
+    let instance = core.data().root().join("instances/modded");
+    fs::create_dir_all(&instance).expect("the folder of an instance");
+    let kept = r#"{ "schema": 1, "name": "Modded", "game": { "version": "1.21.11", "type": "release" },
+        "loader": { "kind": "fabric", "version": "0.18.4" } }"#;
+    fs::write(instance.join("instance.json"), kept).expect("its file");
+    macro_rules! answer {
+        ($asked:expr) => {
+            match asked(mojang.runtime.block_on($asked)) {
+                Asked::Answered(answer) => answer,
+                Asked::NotReached(error) => return println!("NOT RUN: G2-15: {error}"),
+            }
+        };
+    }
+
+    let plan = answer!(core.plan_mod("modded", IRIS));
+    assert_eq!(plan.name, "Iris Shaders");
+    assert_eq!(
+        (plan.brings, plan.problems),
+        (vec!["Sodium".into()], vec![])
+    );
+
+    let begun = answer!(core.add_mod("modded", IRIS, false));
+    let task = begun.task().expect("nothing is in the way");
+    let ended = loop {
+        let tasks = core.tasks().list();
+        let task = tasks.into_iter().find(|one| one.id == task);
+        let task = task.expect("it is in the list");
+        if !task.state.is_going() {
+            break task;
+        }
+        sleep(Duration::from_millis(50));
+    };
+    match ended.state {
+        TaskState::Finished => {}
+        TaskState::Failed(error) if error.code == ErrorCode::Network => {
+            return println!("NOT RUN: G2-15: {error}");
+        }
+        other => panic!("{other:?}"),
+    }
+
+    let mods = fs::read_dir(instance.join(".minecraft/mods")).expect("the mods");
+    let hashes: Vec<String> = mods
+        .map(|entry| {
+            let content = fs::read(entry.expect("an entry").path()).expect("a mod");
+            let hash = Sha512::digest(content);
+            hash.iter().map(|byte| format!("{byte:02x}")).collect()
+        })
+        .collect();
+    let modrinth = core.content(SourceId::Modrinth).expect("the network");
+    let known = answer!(modrinth.builds_of(&hashes));
+    let releases = known.values().all(|build| build.stage == Stage::Release);
+    assert_eq!((hashes.len(), known.len(), releases), (2, 2, true));
+    // Now everything is there.
+    assert!(answer!(core.plan_mod("modded", IRIS)).is_there);
+}
+
+/// The ID of Iris Shaders.
+const IRIS: &str = "YL57xq9U";

@@ -75,6 +75,10 @@ export const commands = {
 	loaderTooOld: (instance: string, loader: string, options?: InvokeOptions) => typedError<LoaderTooOld | null, CoreError>(__TAURI_INVOKE("loader_too_old", { instance, loader }, options)),
 	/** A page of the mods that an instance can have. It asks Modrinth and waits for the answer. */
 	findMods: (instance: string, wanted: ModSearch, options?: InvokeOptions) => typedError<FoundMods, CoreError>(__TAURI_INVOKE("find_mods", { instance, wanted }, options)),
+	/** What comes into an instance with a mod. It asks Modrinth and waits for the answer. */
+	planMod: (instance: string, project: string, options?: InvokeOptions) => typedError<ModPlan, CoreError>(__TAURI_INVOKE("plan_mod", { instance, project }, options)),
+	/** Begins to add a mod to an instance with all that it needs. */
+	addMod: (instance: string, project: string, despite: boolean, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("add_mod", { instance, project, despite }, options)),
 	/**
 	 * The instances that have a folder now. It reads the folders, so it does not run in the thread of the
 	 * window.
@@ -310,6 +314,8 @@ export type ForInstance = {
 	/**  The ID of the instance. */
 	id: string,
 	work: InstanceWork,
+	/**  The project of the mod that is added. */
+	project?: string | null,
 };
 
 export type FoundMod = {
@@ -443,6 +449,8 @@ export type InstanceWork =
 "game" | 
 /**  It is copied. This is the original. */
 "copy" | 
+/**  Mods are added to it. */
+"mods" | 
 /**  It goes into the recycle bin. */
 "delete";
 
@@ -590,6 +598,39 @@ export type MemoryOf =
 
 /**  What a mod is about, as Modrinth sorts them. Its names are those of Modrinth. */
 export type ModCategory = "adventure" | "cursed" | "decoration" | "economy" | "equipment" | "food" | "game-mechanics" | "library" | "magic" | "management" | "minigame" | "mobs" | "optimization" | "social" | "storage" | "technology" | "transportation" | "utility" | "worldgen";
+
+/**  The same for the player, before anything is done. */
+export type ModPlan = {
+	/**  The name of the mod that the player chose. */
+	name: string,
+	/**  The names of the mods that come along because they are needed. */
+	brings: string[],
+	/**  The names of those that are there and are turned on again. */
+	turnsOn: string[],
+	/**  What the player has to decide first. */
+	problems: ModProblem[],
+	/**  The mod is there, and so is all of what it needs that can be had. */
+	isThere: boolean,
+};
+
+/**
+ *  Why a mod may not work once it is added. Every name is one that the player reads. `Incompatible`: one of the
+ *  two says that it does not run with the other. `Unfinished`: a mod that is needed has only a beta or an
+ *  alpha. `Missing`: it has no build that fits. `Gone`: it is gone from the source, which does not say its
+ *  name either.
+ */
+export type ModProblem = { type: "incompatible"; data: {
+	one: string,
+	other: string,
+} } | { type: "unfinished"; data: {
+	name: string,
+	stage: Stage,
+} } | { type: "missing"; data: {
+	name: string,
+	neededBy: string,
+} } | { type: "gone"; data: {
+	neededBy: string,
+} };
 
 /**  What the player wants to see. */
 export type ModSearch = {

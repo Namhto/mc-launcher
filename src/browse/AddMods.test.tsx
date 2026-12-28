@@ -1,9 +1,11 @@
+import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 import { beforeEach, expect, test } from "vitest";
-import type { CoreError, FoundMod, FoundMods, Instance, ModSearch } from "../core/bindings";
+import type { Begun, CoreError, FoundMod, FoundMods, Instance, ModPlan, ModSearch, Task } from "../core/bindings";
 import { choose, entriesOf } from "../parts/dropdown-in-tests";
+import { OPEN_TRAY } from "../tasks/going";
 import { AddMods } from "./AddMods";
 
 const busy: CoreError = { code: "network", message: "Modrinth is busy. Try again later." };
@@ -33,6 +35,37 @@ const mod = (name: string, more: Partial<FoundMod> = {}): FoundMod => ({
 /** What the core answers to a search, and what it was asked for. */
 let answer: (wanted: ModSearch) => FoundMods | CoreError | Promise<FoundMods>;
 let asked: ModSearch[];
+/** What comes along with a mod, and which were begun, each with whether the player knows of its problems. */
+let planned: (mod: string) => ModPlan | CoreError;
+let begun: [string, boolean][];
+let begins: Begun;
+/** The tasks that there are when the screen opens. */
+let tasks: Task[];
+
+const plan = (name: string, more: Partial<ModPlan> = {}): ModPlan => ({
+  name,
+  brings: [],
+  turnsOn: [],
+  problems: [],
+  isThere: false,
+  ...more,
+});
+const task = (more: Partial<Task> = {}, project = "Mod 1"): Task => ({
+  id: 7,
+  title: "Fabric Performance: adding Iris",
+  instance: { id: "modded", work: "mods", project },
+  state: { type: "running" },
+  stage: "Downloading",
+  percent: null,
+  doneBytes: null,
+  totalBytes: null,
+  ended: null,
+  ending: null,
+  ...more,
+});
+const send = (more?: Partial<Task>, project?: string) => act(() => emit("core-event", { type: "task", data: task(more, project) }));
+/** Takes the task out of the tray. */
+const dismiss = () => act(() => emit("core-event", { type: "tasksGone", data: [7] }));
 
 function fail(answer: unknown): never {
   throw answer;
@@ -40,8 +73,22 @@ function fail(answer: unknown): never {
 
 beforeEach(() => {
   asked = [];
+  planned = plan;
+  begun = [];
+  tasks = [];
+  begins = { type: "task", data: 7 };
   answer = ({ page }) => ({ mods: [mod(`Mod ${page + 1}`)], total: 4420, leftOut: 0 });
   mockIPC(async (command, args) => {
+    if (command === "tasks") return tasks;
+    if (command === "plan_mod") {
+      const given = planned((args as { project: string }).project);
+      return "code" in given ? fail(given) : given;
+    }
+    if (command === "add_mod") {
+      const { project, despite } = args as { project: string; despite: boolean };
+      begun.push([project, despite]);
+      return begins;
+    }
     if (command === "instances") return { all: [instance], unusable: [] };
     if (command !== "find_mods") return null;
     const { instance: id, wanted } = args as { instance: string; wanted: ModSearch };
@@ -50,7 +97,7 @@ beforeEach(() => {
     const given = await answer(wanted);
     if ("code" in given) fail(given);
     return given;
-  });
+  }, { shouldMockEvents: true });
 });
 
 const open = () => render(<AddMods id="modded" heading={createRef()} />);
@@ -209,14 +256,15 @@ test("a problem takes the place of the list until Modrinth answers", async () =>
   answer = () => busy;
   fireEvent.click(button("Next"));
   await screen.findByText(busy.message);
-  expect(screen.getByRole("alert").textContent).toBe(busy.message);
+  // Each row has a place for a problem of its own.
+  expect(screen.getAllByRole("alert").map((one) => one.textContent)).toEqual([busy.message]);
   expect(screen.queryByText("Mod 1")).toBeNull();
 
   answer = usually;
   fireEvent.click(button("Try again"));
   await screen.findByText("Mod 2");
   expect(last()).toEqual({ ...usual, page: 1 });
-  expect(screen.getByRole("alert").textContent).toBe("");
+  expect(screen.getAllByRole("alert").map((one) => one.textContent)).toEqual(["", ""]);
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Mods" }));
 });
 
@@ -261,4 +309,126 @@ test("an answer that comes late does not take the place of a newer one", async (
   waiting[3]!();
   await screen.findByText("Mod 1");
   expect(button("Next").getAttribute("aria-disabled")).toBe("false");
+});
+
+test("one press installs a mod, and says before it begins what comes along", async () => {
+  planned = (name) => plan(name, { brings: ["Sodium", "Fabric API"], turnsOn: ["Cloth Config"] });
+  open();
+  const install = await screen.findByRole("button", { name: "Install Mod 1" });
+  install.focus();
+  fireEvent.click(install);
+  expect(install.textContent).toBe("Looking");
+  expect(install.getAttribute("aria-label")).toBe("Looking: Mod 1");
+  await screen.findByText("Comes with Sodium, Fabric API · Turned on again: Cloth Config");
+  await waitFor(() => expect(begun).toEqual([["Mod 1", false]]));
+
+  await waitFor(async () => {
+    await send({ percent: 62 });
+    expect(install.textContent).toBe("Adding 62%");
+  });
+  let opened = 0;
+  window.addEventListener(OPEN_TRAY, () => opened++, { once: true });
+  fireEvent.click(install);
+  expect(opened).toBe(1);
+  expect(begun).toHaveLength(1);
+
+  await send({ state: { type: "finished" }, percent: 100 });
+  const mark = screen.getByText("Installed");
+  expect(screen.queryByRole("button", { name: /Mod 1/ })).toBeNull();
+  expect(document.activeElement).toBe(mark);
+  // It is said on every page, for as long as the screen is open, and also once its task is not in the tray.
+  await dismiss();
+  fireEvent.click(button("Next"));
+  await screen.findByRole("button", { name: "Install Mod 2" });
+  fireEvent.click(button("Previous"));
+  await screen.findByText("Installed");
+});
+
+test("the player decides about a mod that may not work", async () => {
+  planned = (name) =>
+    plan(name, {
+      problems: [
+        { type: "incompatible", data: { one: "Iris", other: "OptiFabric" } },
+        { type: "unfinished", data: { name: "Text API", stage: "beta" } },
+        { type: "missing", data: { name: "Zoomify", neededBy: "Iris" } },
+        { type: "gone", data: { neededBy: "Iris" } },
+      ],
+    });
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: "Install Mod 1" }));
+  const question = within(await screen.findByRole("dialog", { name: "Install Mod 1 all the same?" }));
+  const said = [
+    "Iris and OptiFabric do not work together. The game may not start with both.",
+    "It needs Text API, which has only a beta for this instance.",
+    "Iris needs Zoomify, which has no build for this instance. The game will probably not start.",
+    "Iris needs a mod that Modrinth does not have any more. The game will probably not start.",
+  ];
+  for (const sentence of said) expect(question.getByText(sentence)).toBeTruthy();
+  fireEvent.click(question.getByText("Cancel"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(begun).toEqual([]);
+
+  fireEvent.click(button("Install Mod 1"));
+  fireEvent.click(await screen.findByText("Install anyway"));
+  await waitFor(() => expect(begun).toEqual([["Mod 1", true]]));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a mod that is there says so, and one that did not come says why and can be tried again", async () => {
+  answer = () => ({ mods: [mod("Here"), mod("Lost"), mod("Late")], total: 3, leftOut: 0 });
+  const lost: CoreError = { code: "unavailable", message: "Modrinth does not have this mod any more." };
+  planned = (name) => (name === "Lost" ? lost : plan(name, { isThere: name === "Here" }));
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: "Install Here" }));
+  await screen.findByText("Installed");
+  expect(begun).toEqual([]);
+
+  fireEvent.click(button("Install Lost"));
+  await screen.findByText(lost.message);
+  begins = { type: "inTheWay", data: "copy" };
+  fireEvent.click(button("Install Late"));
+  await screen.findByText("Something else is going on for this instance. Try again when it is done.");
+
+  begins = { type: "task", data: 7 };
+  fireEvent.click(button("Install Late"));
+  await waitFor(() => expect(begun).toHaveLength(2));
+  const failed: CoreError = { code: "network", message: "No answer. Nothing was added." };
+  await waitFor(async () => {
+    await send({ state: { type: "failed", error: failed } }, "Late");
+    expect(screen.getByText(failed.message)).toBeTruthy();
+  });
+  begins = { type: "task", data: 8 };
+  await dismiss();
+  fireEvent.click(button("Install Late"));
+  await waitFor(() => expect(begun).toHaveLength(3));
+  expect(screen.queryByText(failed.message)).toBeNull();
+  await waitFor(async () => {
+    await send({ id: 8, state: { type: "cancelled" } }, "Late");
+    expect(button("Install Late").textContent).toBe("Install");
+  });
+});
+
+test("a mod that is still being added says so when the player comes back to the screen", async () => {
+  const other = { ...task({ id: 9 }), instance: { id: "another", work: "mods" as const, project: "Mod 1" } };
+  answer = () => ({ mods: [mod("Mod 1"), mod("Mod 2")], total: 2, leftOut: 0 });
+  tasks = [task({ percent: 30 }, "Mod 2"), other, task({ id: 5, state: { type: "finished" } })];
+  open();
+
+  await screen.findByRole("button", { name: "Adding 30%: Mod 2. Open tasks" });
+  button("Install Mod 1");
+});
+
+test("two mods that each need a word of the player are asked about one after another", async () => {
+  answer = () => ({ mods: [mod("One"), mod("Two")], total: 2, leftOut: 0 });
+  planned = (name) => plan(name, { problems: [{ type: "gone", data: { neededBy: name } }] });
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: "Install One" }));
+  fireEvent.click(button("Install Two"));
+
+  const first = within(await screen.findByRole("dialog", { name: "Install One all the same?" }));
+  fireEvent.click(first.getByText("Cancel"));
+  const second = within(await screen.findByRole("dialog", { name: "Install Two all the same?" }));
+  button("Install One");
+  fireEvent.click(second.getByText("Install anyway"));
+  await waitFor(() => expect(begun).toEqual([["Two", true]]));
 });

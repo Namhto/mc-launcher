@@ -32,6 +32,7 @@ use tokio::task::JoinSet;
 pub use budget::Budget;
 pub use download::{Download, Transfer};
 pub use expected::Expected;
+pub(crate) use expected::sha512_of;
 pub use question::{Fetched, Reply};
 /// The signal that cancels downloads. Whoever asks for them keeps a copy and calls `cancel` on it.
 pub use tokio_util::sync::CancellationToken;

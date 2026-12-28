@@ -409,8 +409,8 @@ test("the tray listens to the core before it asks for the list", async () => {
 
   await screen.findByRole("button", { expanded: false });
 
-  // One listener for the tasks that change and one for those that go.
-  expect(hadListeners).toEqual([2]);
+  // One hears of the tasks that change and of those that go.
+  expect(hadListeners).toEqual([1]);
 });
 
 test("Cancel stops the task, and the row says so until the task has ended", async () => {
