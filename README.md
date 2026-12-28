@@ -70,27 +70,29 @@ Most of the code of MC Launcher is written by an AI coding assistant. I decide w
 
 ## Where the project stands
 
-The design is finished and written down, and the first milestone is done. You cannot play with it yet, and most screens are still empty. This works:
+The second milestone is done: the launcher installs and starts vanilla Minecraft. This works:
 
-- a window with a sidebar and a screen for each part, which can be used with the keyboard alone
+- every version of the game that Mojang lists, installed into a folder of its own with the Java that it needs, and started from there
+- instances as cards or as a list, with a search that also finds worlds, and with rename, duplicate and delete, which puts the folder into the recycle bin
+- the sign-in, on Microsoft's page in the browser or with a code on another device, with the licence check, the player's name and the face of their skin. The player stays signed in, with the sign-in kept in the credential store of Windows
+- a slider for the memory of the game, for all instances or for one of them, and the size of the game's window
+- the log of a game while it runs, and a sentence in plain words when a game did not start or ended with an error, with its log one step away
 - downloads that are checked by size and hash, go on where they were cut off, and try again by themselves
 - long work as tasks, with progress, cancel and retry
-- files that are never left half written, in a data folder of its own
-- the sign-in, on Microsoft's page in the browser or with a code on another device, with the licence check, the player's name and the face of their skin
-- a player who stays signed in, with the sign-in kept in the credential store of Windows and the session renewed at each start
-- the list of every version of the game, with search and filters, which is kept for when there is no network
-- the first settings, and a button that copies what a problem report needs
+- a window that fits from 960 by 600 pixels up, and can be used with the keyboard alone
 - a launcher log behind a filter that takes out passwords, tokens and the name of the user
+
+The screens Presets, Modpacks, Servers and Screenshots are still empty.
 
 The sign-in is tested against a stand-in for the services. With a real account it is expected to stop at the Minecraft step until Mojang has approved the launcher: the request is sent, and the answer is still to come.
 
-Next come installing and starting vanilla Minecraft.
+Next come Fabric, mods from Modrinth and presets.
 
 | Milestone | What it brings |
 |---|---|
 | M0 Foundations (done) | The app shell, verified downloads, tasks, safe file storage, the launcher log |
-| **M1 Play vanilla** (in progress) | Sign-in, installing and starting any release |
-| M2 Fabric, mods and presets | Mods from Modrinth, presets for every game version |
+| M1 Play vanilla (done) | Sign-in, installing and starting any release |
+| **M2 Fabric, mods and presets** (next) | Mods from Modrinth, presets for every game version |
 | M3 Packs, modpacks and worlds | Resource packs, shader packs, modpacks, backups, world upgrades |
 | M4 Profile, servers and polish | Skins, several accounts, a shared server list |
 | M5 Safety net and extras | Going back to an earlier set of mods, finding a broken mod, a screenshot gallery, import from other launchers |
