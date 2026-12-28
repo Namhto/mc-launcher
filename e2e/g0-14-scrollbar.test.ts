@@ -111,7 +111,7 @@ test.skipIf(!inject("testBuild"))("G0-14 What goes on has a scrollbar of our own
     looked[part] = { drawn, goesOn: [fits.goesOn, low.goesOn], room: low.room, moves: low.edges.some((edge, at) => edge !== fits.edges[at]) };
   };
   const good = { drawn: [REST, true, true], goesOn: [false, true], room: 12, moves: false };
-  await look(".sidebar");
+  await look(".sidebar-middle");
   await page.setViewportSize({ width: 960, height: 1360 });
   await main.getByRole("link", { name: "Manage World 1" }).click();
   await main.getByText("More options").click();
@@ -155,7 +155,7 @@ test.skipIf(!inject("testBuild"))("G0-14 What goes on has a scrollbar of our own
   expect((await inside(page, ".game-log-lines")).room).toBe(12);
 
   expect(looked).toEqual({
-    ".sidebar": good,
+    ".sidebar-middle": good,
     ".task-tray": good,
     // Its entries get narrower, and it does not.
     ".more-menu-list": { ...good, moves: true },

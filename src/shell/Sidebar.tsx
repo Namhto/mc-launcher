@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import { type Ref, useEffect, useRef } from "react";
 import type { SignIn } from "../core/bindings";
 import { RunningGames } from "../launch/Running";
 import { Icon } from "../parts/Icon";
@@ -20,6 +20,12 @@ interface Props {
   onTrayGone: () => void;
 }
 
+/** Whether only the player can put right what is wrong. A session that the launcher will renew is no such thing. */
+function needsPlayer(signIn: SignIn | undefined) {
+  if (signIn?.type === "signedIn") return signIn.problem?.code === "account";
+  return signIn?.type === "signedOut" && signIn.problem?.code === "signInOver";
+}
+
 /** How it stands with the account, below the name of the player or the word Account. */
 function accountLine(signIn: SignIn | undefined) {
   switch (signIn?.type) {
@@ -32,10 +38,10 @@ function accountLine(signIn: SignIn | undefined) {
     case "loadingProfile":
       return say("sidebar.signing-in");
     case "signedIn":
-      return say("sidebar.signed-in");
+      return say(needsPlayer(signIn) ? "sidebar.account-problem" : "sidebar.signed-in");
     case "signedOut":
       // Nobody signed out, so the player has to learn of it without being asked.
-      return say(signIn.problem?.code === "signInOver" ? "sidebar.sign-in-again" : "sidebar.not-signed-in");
+      return say(needsPlayer(signIn) ? "sidebar.sign-in-again" : "sidebar.not-signed-in");
     default:
       // The core has not said it yet. The space keeps the line.
       return "\u00a0";
@@ -44,6 +50,17 @@ function accountLine(signIn: SignIn | undefined) {
 
 /** The left side of the window, the same on every screen. */
 export function Sidebar({ open, signIn, current, onTrayGone }: Props) {
+  const middle = useRef<HTMLDivElement>(null);
+  // The current item is in view, also when a task or a lower window leaves less room. It is told once at
+  // the beginning as well.
+  useEffect(() => {
+    const part = middle.current!;
+    const watch = new ResizeObserver(() => {
+      part.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+    });
+    watch.observe(part);
+    return () => watch.disconnect();
+  }, [open]);
   const link = (screen: Place) => ({
     href: addressOf(screen),
     "aria-current": screen === open ? ("page" as const) : undefined,
@@ -57,25 +74,31 @@ export function Sidebar({ open, signIn, current, onTrayGone }: Props) {
         <Mark size={24} />
         {say("app.name")}
       </div>
-      <div className="sidebar-screens">
-        {SCREENS.filter((screen) => screen !== "account").map((screen) => (
-          <a key={screen} className="sidebar-screen" {...link(screen)}>
-            <Icon size={18}>{ABOUT[screen].drawing}</Icon>
-            {say(ABOUT[screen].name)}
-          </a>
-        ))}
+      <div ref={middle} className="sidebar-middle">
+        <div className="sidebar-screens">
+          {SCREENS.filter((screen) => screen !== "account").map((screen) => (
+            <a key={screen} className="sidebar-screen" {...link(screen)}>
+              <Icon size={18}>{ABOUT[screen].drawing}</Icon>
+              {say(ABOUT[screen].name)}
+            </a>
+          ))}
+        </div>
+        <RunningGames />
       </div>
-      <RunningGames />
-      <TaskTray onGone={onTrayGone} />
-      <a className="sidebar-account" {...link(player ? "account" : SIGN_IN)}>
-        <span className="sidebar-face">
-          {player?.face ? <Face colours={player.face} /> : <Icon size={20}>{ABOUT.account.drawing}</Icon>}
-        </span>
-        <span className="sidebar-account-words">
-          <span className="sidebar-account-name">{player?.name ?? say(ABOUT.account.name)}</span>{" "}
-          <span className="sidebar-account-line">{accountLine(signIn)}</span>
-        </span>
-      </a>
+      <div className="sidebar-low">
+        <TaskTray onGone={onTrayGone} />
+        <a className="sidebar-account" {...link(player ? "account" : SIGN_IN)}>
+          <span className="sidebar-face">
+            {player?.face ? <Face colours={player.face} /> : <Icon size={20}>{ABOUT.account.drawing}</Icon>}
+          </span>
+          <span className="sidebar-account-words">
+            <span className="sidebar-account-name">{player?.name ?? say(ABOUT.account.name)}</span>{" "}
+            <span className={needsPlayer(signIn) ? "sidebar-account-line sidebar-account-needs" : "sidebar-account-line"}>
+              {accountLine(signIn)}
+            </span>
+          </span>
+        </a>
+      </div>
     </nav>
   );
 }
