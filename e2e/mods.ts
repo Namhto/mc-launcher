@@ -22,5 +22,5 @@ function archive(name: string, text: string) {
 }
 
 /** A mod for Fabric that runs with these versions of the loader. */
-export const aMod = (name: string, fabricloader: string, { id = "a-mod", version = "1" } = {}) =>
-  archive("fabric.mod.json", JSON.stringify({ schemaVersion: 1, id, version, name, depends: { fabricloader } }));
+export const aMod = (name: string, fabricloader: string, { id = "a-mod", version = "1", description = "" } = {}) =>
+  archive("fabric.mod.json", JSON.stringify({ schemaVersion: 1, id, version, name, description, depends: { fabricloader } }));

@@ -128,6 +128,17 @@ mod tests {
     }
 
     #[test]
+    fn the_name_of_a_file_has_no_sign_that_nobody_sees() {
+        let depends = json!({ LOADER: ">=0.20.0" });
+        let nameless = a_mod(&json!({ "depends": depends }).to_string());
+        let mods = folder(&[("la\u{202e}mps.jar", nameless)]);
+        assert_eq!(
+            too_old(mods.path(), "0.1.0"),
+            found(&["lamps.jar"], "0.20.0")
+        );
+    }
+
+    #[test]
     fn what_cannot_be_read_says_nothing() {
         let without = a_mod(r#"{ "id": "without" }"#);
         let odd = a_mod(r#"{ "id": "odd", "depends": { "fabricloader": 7 } }"#);

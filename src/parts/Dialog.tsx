@@ -8,8 +8,8 @@ import { Problem } from "./Problem";
 interface Props {
   /** Says what is asked. */
   title: string;
-  /** The button that does it, and whether it takes something away. */
-  action: string;
+  /** The button that does it, and whether it takes something away. Without one there is only something to read. */
+  action?: string;
   /** The button that leaves all as it is, when it is not "Cancel". */
   cancel?: string;
   danger?: boolean;
@@ -18,7 +18,7 @@ interface Props {
   /** What is being done, from the press of the button until the answer. The question cannot be left then,
       because Cancel would not stop it. */
   busy?: string;
-  onAction: () => void;
+  onAction?: () => void;
   onClose: () => void;
   children: ReactNode;
 }
@@ -69,7 +69,7 @@ export function Dialog({
       <form
         onSubmit={(event: SubmitEvent) => {
           event.preventDefault();
-          if (!busy) onAction();
+          if (!busy) (onAction ?? onClose)();
         }}
       >
         <h2 id={id}>{title}</h2>
@@ -83,9 +83,11 @@ export function Dialog({
           <Button aria-disabled={busy !== ""} onClick={leave}>
             {cancel}
           </Button>
-          <Button primary={!danger} danger={danger} type="submit" aria-disabled={busy !== ""}>
-            {action}
-          </Button>
+          {action && (
+            <Button primary={!danger} danger={danger} type="submit" aria-disabled={busy !== ""}>
+              {action}
+            </Button>
+          )}
         </div>
       </form>
     </dialog>,

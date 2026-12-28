@@ -34,7 +34,7 @@ test.skipIf(!inject("testBuild"))("G1-22 The checks before a launch are on the L
   await main.getByRole("textbox", { name: "Name" }).fill("half typed na");
   waiting[0]!.writeHead(404).end();
   await page.getByRole("button", { name: /1 failed/ }).waitFor();
-  expect(new URL(page.url()).hash).toBe("#/instance/other");
+  expect(new URL(page.url()).hash).toBe("#/instance/other/settings");
   expect(JSON.parse(await readFile(fileOf("other"), "utf8"))).toMatchObject({ name: "Other" });
   await main.getByRole("textbox", { name: "Name" }).fill("Other");
   await page.getByRole("link", { name: "Instances" }).first().click();

@@ -30,7 +30,7 @@ test.skipIf(!inject("testBuild"))("G2-17 A mod is turned off, on and removed, al
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   const files = async () => (await readdir(mods)).sort();
-  const row = (name: string) => main.getByRole("group", { name, exact: true });
+  const row = (name: string) => main.getByRole("row", { name, exact: true });
   const toggle = (name: string) => main.getByRole("switch", { name, exact: true });
   const remove = async (name: string) => {
     await main.getByRole("button", { name: `More for ${name}`, exact: true }).click();
@@ -44,7 +44,6 @@ test.skipIf(!inject("testBuild"))("G2-17 A mod is turned off, on and removed, al
   const countOnTheTab = () => main.getByRole("navigation").getByRole("link", { name: /^Mods/ }).innerText();
 
   await main.getByRole("link", { name: "Manage Modded" }).click();
-  await main.getByRole("link", { name: /^Mods/ }).click();
   await main.getByRole("link", { name: "Add mods" }).click();
   for (const name of ["Lamps", "Candles", "Torches"]) {
     await main.getByRole("button", { name: `Install ${name}`, exact: true }).click();
@@ -56,7 +55,7 @@ test.skipIf(!inject("testBuild"))("G2-17 A mod is turned off, on and removed, al
   // Off is another name, and on is the name from before. The switch keeps the keyboard.
   await toggle("Torches").focus();
   await page.keyboard.press("Space");
-  await row("Torches").getByText("Turned off · Up to date").waitFor();
+  await row("Torches").getByText("Turned off", { exact: true }).waitFor();
   expect(await files()).toEqual(["candles.jar", "glass.jar", "lamps.jar", "mine.jar", "sand.jar", "torches.jar.disabled"]);
   expect(await lock()).toContain("Torches off");
   expect(await toggle("Torches").evaluate((one) => one === document.activeElement)).toBe(true);
@@ -87,13 +86,15 @@ test.skipIf(!inject("testBuild"))("G2-17 A mod is turned off, on and removed, al
   expect(await files()).toEqual(["candles.jar", "sand.jar", "torches.jar"]);
   expect((await readdir(recycleBin)).sort()).toEqual(["glass.jar", "lamps.jar", "mine.jar"]);
   expect(await lock()).toEqual(["Candles on", "Sand on", "Torches on"]);
+  // The tab has its number in a large window.
+  await page.setViewportSize({ width: 1280, height: 800 });
   await expect.poll(countOnTheTab).toMatch(/^Mods\s*3$/);
 
   // While the game runs its files stay, and the rows say what comes.
   await main.getByRole("button", { name: "Play Modded" }).click();
   await main.getByRole("button", { name: "Stop game" }).waitFor({ timeout: 30_000 });
   await toggle("Torches").click();
-  await row("Torches").getByText("Turned off once the game has ended · Up to date").waitFor();
+  await row("Torches").getByText("Turned off once the game has ended").waitFor();
   dialog = await remove("Candles");
   await dialog.getByText("Its file goes to the recycle bin once the game has ended.").waitFor();
   await dialog.getByRole("checkbox", { name: "Also remove what nothing else needs: Sand" }).waitFor();
@@ -105,7 +106,7 @@ test.skipIf(!inject("testBuild"))("G2-17 A mod is turned off, on and removed, al
   expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
   await main.getByRole("button", { name: "Stop game" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Stop game" }).click();
-  await row("Torches").getByText("Turned off · Up to date").waitFor({ timeout: 20_000 });
+  await row("Torches").getByText("Turned off", { exact: true }).waitFor({ timeout: 20_000 });
   expect(await files()).toEqual(["sand.jar", "torches.jar.disabled"]);
   expect(await lock()).toEqual(["Sand on", "Torches off"]);
   await expect.poll(countOnTheTab).toMatch(/^Mods\s*2$/);

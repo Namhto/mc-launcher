@@ -71,7 +71,10 @@ export function RemoveMod({ id, mod: { file, name }, isRunning, onClose, onDone,
       <p role="status">{!removal ? say("remove-mod.looking") : removal === "unknown" && say("remove-mod.not-known")}</p>
       {isOffered && (
         <label className="dialog-check">
-          <input ref={box} type="checkbox" aria-describedby={unknownLine} checked={isWithLibraries} onChange={(event) => setChosen(event.target.checked)} />
+          <input ref={box} type="checkbox" aria-describedby={unknownLine} checked={isWithLibraries} onChange={(event) => setChosen(event.target.checked)}
+            // It gets the keyboard a moment after Cancel had it, and Enter would remove the mod from there.
+            onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
+          />
           <span>{say("remove-mod.libraries", { names: someOf(libraries.map((one) => one.name)) })}</span>
         </label>
       )}

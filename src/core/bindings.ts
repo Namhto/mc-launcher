@@ -82,8 +82,15 @@ export const commands = {
 	modsThere: (instance: string, options?: InvokeOptions) => typedError<string[], CoreError>(__TAURI_INVOKE("mods_there", { instance }, options)),
 	/** The mods in the folder of an instance. */
 	instanceMods: (instance: string, options?: InvokeOptions) => typedError<InstanceMods, CoreError>(__TAURI_INVOKE("instance_mods", { instance }, options)),
-	/** Which mods of an instance have a newer build. It asks Modrinth and waits for the answer. */
-	modUpdates: (instance: string, options?: InvokeOptions) => typedError<ModUpdates, CoreError>(__TAURI_INVOKE("mod_updates", { instance }, options)),
+	/**
+	 * Which mods of an instance have a newer build. It asks Modrinth and waits for the answer. `anew` asks also when
+	 * the last answer is only minutes old.
+	 */
+	modUpdates: (instance: string, anew: boolean, options?: InvokeOptions) => typedError<ModUpdates, CoreError>(__TAURI_INVOKE("mod_updates", { instance, anew }, options)),
+	/** Opens the page of a mod in the player's browser. */
+	openModPage: (project: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("open_mod_page", { project }, options)),
+	/** Shows the player the folder with the mods of an instance. */
+	showModsFolder: (instance: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("show_mods_folder", { instance }, options)),
 	/** Turns mods of an instance on or off, or removes them. While its game runs, that waits for the end. */
 	changeMods: (instance: string, files: string[], change: ModChange, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("change_mods", { instance, files, change }, options)),
 	/** The libraries that nothing needs without a mod. It asks Modrinth and waits for the answer. */
@@ -467,6 +474,14 @@ export type InstanceMod = {
 	base: string,
 	/**  What is done with it once the game has ended. */
 	waiting?: ModChange | null,
+	/**  What it does, as its file says it on one line. It can be empty. */
+	description: string,
+	/**  What the player reads for its version. It can be empty. */
+	version: string,
+	/**  How finished its build is, when somebody has said so. */
+	stage?: Stage | null,
+	/**  Why it is there, as far as somebody knows. */
+	why?: WhyThere | null,
 	/**  What its file says it is. */
 	says: ModSays,
 };
@@ -730,10 +745,12 @@ export type ModSearch = {
 	unfinished: boolean,
 };
 
-/**  What the source says about the mods that the launcher has put into an instance, by their projects. */
+/**  What the source says about the mods of an instance that are in its lockfile, by their projects. */
 export type ModUpdates = {
 	/**  Those with a newer build. */
 	newer: string[],
+	/**  Those of them whose newer build did not go together with the other mods when the player tried. */
+	left: string[],
 	/**  Those whose file the source does not know, not any more, or as another project. */
 	unknown: string[],
 	/**  Files that the player has put there are in the lockfile now, so the mods are worth another look. */
@@ -904,6 +921,13 @@ export type UnusableInstance = {
 
 /**  What the window of the launcher does when a game starts. */
 export type WhenGameStarts = "keepOpen" | "minimise" | "close";
+
+/**  Why a mod is in an instance. */
+export type WhyThere = 
+/**  The player has chosen it, or put it there. */
+{ type: "player" } | 
+/**  The mod with this name needs it, and is there as well. */
+{ type: "needed"; data: string };
 
 /**  What the window of the launcher does when a game has started. */
 export type WindowForAGame = "stays" | "goesDown" | "closes";

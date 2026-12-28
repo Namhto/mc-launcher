@@ -216,6 +216,7 @@ The file has a `schema` number, 1 at first, and the list `content` with an entry
   "version": "Q5eO2uNw",
   "name": "Sodium",
   "versionName": "mc26.4-0.9.4-fabric",
+  "stage": "release",
   "file": "mods/sodium-fabric-0.9.4+mc26.4.jar",
   "size": 2228088,
   "sha512": "…",
@@ -225,6 +226,7 @@ The file has a `schema` number, 1 at first, and the list `content` with an entry
 ```
 
 - `project` and `version` are the IDs at the source, `name` and `versionName` are for the player.
+- `stage` is how finished the build is: `release`, `beta` or `alpha`. It is missing in a file from before E8-8, and then nobody says it.
 - `file` is the place in `.minecraft` while the mod is on. With `enabled` false the file has `.disabled` behind its name.
 - `reason` has a `type`, and an `id` where one is needed. Written so far: `user` for a mod that the player chose or put there, `dependency` with the project of the mod that needs it, the first one when several do, and `preset` with the ID of the preset (from E9-5 on). A pack follows with its story. A file in `mods/` that Modrinth does not know has no entry (E8-7).
 - A field that the launcher does not know stays when it writes the file. A reason, a source or a kind that it does not know makes the file damaged for it, so the story that adds one to a released launcher raises `schema`. A place outside `mods/` or a hash that is none makes the file damaged.

@@ -32,6 +32,11 @@ impl Recent {
         }
     }
 
+    pub fn forget(&self) {
+        let mut answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
+        answers.clear();
+    }
+
     pub fn get(&self, question: &str) -> Option<Body> {
         let answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
         let (when, body) = answers.get(question)?;
@@ -79,6 +84,9 @@ mod tests {
         assert_eq!(recent.get("a"), Some(body(3)));
         assert_eq!(recent.get("b"), Some(None));
         assert_eq!(recent.get("c"), None);
+        recent.forget();
+        assert_eq!(recent.get("a"), None);
+        recent.keep("a".into(), body(3));
 
         sleep(Duration::from_millis(70));
         assert_eq!(recent.get("a"), None);

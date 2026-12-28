@@ -1,0 +1,29 @@
+/* A mod in a list, as the mockups "InstanceMods" and "BrowseMods" have it. */
+.mod-picture {
+  flex: 0 0 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  border-radius: var(--radius-control);
+  background: var(--tile);
+  color: var(--muted);
+}
+
+/* A long name takes one line and ends in dots. The tag behind it stays. */
+.mod-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.mod-stage {
+  flex: none;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--attention-line);
+  border-radius: var(--radius-tag);
+  color: var(--attention);
+  font-size: var(--size-label);
+  font-weight: var(--weight-normal);
+}

@@ -28,18 +28,18 @@ test.skipIf(!inject("testBuild"))("G2-16 Mods are updated, and the last update c
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   const files = async () => (await readdir(mods)).sort();
-  const row = (name: string) => main.locator(".rows .row").filter({ has: page.locator(".row-name", { hasText: new RegExp(`^${name}$`) }) });
+  const row = (name: string) => main.getByRole("row", { name, exact: true });
+  const found = (name: string) => main.locator(".rows .row").filter({ has: page.locator(".row-name", { hasText: new RegExp(`^${name}$`) }) });
   const button = (name: string) => main.getByRole("button", { name, exact: true });
   const asked = (end: string) => source.asked.filter(({ pathname }) => pathname.endsWith(end)).length;
 
   // The mods come from Add mods, which leads back to the tab.
   await main.getByRole("link", { name: "Manage Modded" }).click();
-  await main.getByRole("link", { name: /^Mods/ }).click();
   await row("mine.jar").getByText("Added by hand").waitFor();
   await main.getByRole("link", { name: "Add mods" }).click();
   for (const name of ["Lamps", "Candles", "Torches"]) {
     await button(`Install ${name}`).click();
-    await row(name).getByText("Installed").waitFor();
+    await found(name).getByText("Installed").waitFor();
   }
   expect(await files()).toEqual(["candles.jar", "glass.jar", "lamps.jar", "mine.jar", "torches.jar"]);
   for (const name of ["Lamps", "Glass", "Candles"]) MODS.find((mod) => mod.name === name)!.hasNewer = true;
@@ -58,7 +58,8 @@ test.skipIf(!inject("testBuild"))("G2-16 Mods are updated, and the last update c
   }
 
   // One mod alone.
-  await button("Update Candles").click();
+  await button("More for Candles").click();
+  await page.getByRole("menuitem", { name: "Update this mod" }).click();
   await row("Candles").getByText("Up to date").waitFor();
   await main.getByText("Updated: Candles", { exact: true }).waitFor();
   expect(await files()).toEqual(["candles-2.jar", "glass.jar", "lamps.jar", "mine.jar", "torches.jar"]);

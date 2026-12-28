@@ -185,6 +185,10 @@ impl Source for Modrinth {
         SourceId::Modrinth
     }
 
+    fn forget(&self) {
+        self.recent.forget();
+    }
+
     fn search<'a>(&'a self, search: &'a Search) -> Answer<'a, Found> {
         Box::pin(async move {
             let take = search.take.min(LONGEST_PAGE);
@@ -484,6 +488,11 @@ fn loader_for(kind: Kind, loader: Option<LoaderKind>) -> Option<&'static str> {
         Kind::ShaderPack => Some("iris"),
         Kind::DataPack => Some("datapack"),
     }
+}
+
+/// The page of a mod for the player to read. The ID leads there as well as the name in the address does.
+pub(crate) fn page_of(project: &str) -> Option<String> {
+    is_id(project).then(|| format!("https://modrinth.com/mod/{project}"))
 }
 
 /// Whether a text can be an ID: it becomes a part of an address, and of files that the launcher keeps.
