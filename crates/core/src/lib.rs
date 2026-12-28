@@ -6,6 +6,7 @@
 //! `src-tauri` connects it to the UI: it passes on the commands of the UI and the events of the
 //! core. The TypeScript types of both are generated from the types here.
 
+mod about;
 pub mod auth;
 pub mod browser;
 pub mod busy;
@@ -34,10 +35,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
-use specta::Type;
 use sysinfo::{MemoryRefreshKind, System};
 
+pub use about::{AppInfo, Page, app_info};
 use auth::{Auth, Kept, SignIn, Way};
 use browser::{Browser, Opener};
 use busy::{Begun, Busy, ForInstance, InstanceWork};
@@ -53,7 +53,7 @@ use instance::{
 use java::{JavaSettings, Layers, Memory, MemoryOf};
 use launch::{GameLog, Games, Launch, Launcher, Launches, RunningGame, folder_of_the_logs};
 use log::LogFile;
-use meta::{Computer, Described, GameVersions, JavaRuntime, Resolved, versions};
+use meta::{Computer, Described, GameVersions, Resolved, versions};
 use net::Net;
 use settings::{CurrentSettings, SettingChange, SettingsFile};
 use store::DataFolder;
@@ -61,24 +61,9 @@ use task::{Task, TaskState, Tasks};
 use text::{Text, fill, say};
 use throttle::{Pass, Throttle};
 
-/// What the launcher says about itself.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
-pub struct AppInfo {
-    pub name: &'static str,
-    pub version: &'static str,
-}
-
-/// The launcher's name and version.
-pub fn app_info() -> AppInfo {
-    AppInfo {
-        name: "MC Launcher",
-        version: env!("CARGO_PKG_VERSION"),
-    }
-}
-
 /// The name and the version as one text.
 fn title() -> String {
-    let AppInfo { name, version } = app_info();
+    let AppInfo { name, version, .. } = app_info();
     format!("{name} {version}")
 }
 
@@ -270,6 +255,7 @@ pub struct Core {
     net: OnceLock<Result<Net>>,
     tasks: Tasks,
     auth: Arc<Auth>,
+    browser: Arc<Browser>,
     launches: Arc<Launches>,
     games: Arc<Games>,
     meta: meta::Services,
@@ -327,7 +313,8 @@ impl Core {
         let busy = Busy::default();
         let accounts = data.root().join(auth::ACCOUNTS);
         let kept = Kept::new(accounts, credentials);
-        let auth = Auth::new(sign_in, Arc::new(browser), kept, Arc::clone(&out));
+        let browser = Arc::new(browser);
+        let auth = Auth::new(sign_in, Arc::clone(&browser), kept, Arc::clone(&out));
         #[cfg(debug_assertions)]
         if is_demo {
             auth.plays_a_demo();
@@ -338,6 +325,7 @@ impl Core {
             system,
             tasks: Tasks::new(Arc::clone(&out), task::TICK, busy.clone()),
             auth: Arc::new(auth),
+            browser,
             games: Arc::new(Games::new(
                 Arc::clone(&out),
                 Arc::clone(&launches),
@@ -737,6 +725,11 @@ impl Core {
         self.auth.sign_out()
     }
 
+    /// Opens a page about the launcher in the player's browser. This can take a moment.
+    pub fn open_page(&self, page: Page) -> Result<()> {
+        self.browser.open(page.address())
+    }
+
     /// Asks the services anew for the name, the skin and the licence of the player, and renews the session on the
     /// way. What came of it is in the state as well. It runs inside a tokio runtime.
     pub async fn refresh_profile(&self) -> Result<()> {
@@ -815,10 +808,9 @@ impl Core {
         self.installer()?.java_of(resolved).await
     }
 
-    /// Every Java that a version of the game can need, with those that are installed. Nobody is asked
-    /// over the network. It reads small files, so it blocks for a moment.
-    pub fn java_runtimes(&self) -> Vec<JavaRuntime> {
-        install::overview(self.data.root(), &Computer::this())
+    /// The versions of Java that are in the shared store, for a report of a problem.
+    fn installed_java(&self) -> Vec<String> {
+        install::installed_java(self.data.root(), &Computer::this())
     }
 
     /// Unpacks the native code of an installed version for the launch of an instance and gives the folder,
@@ -845,8 +837,8 @@ impl Core {
         result
     }
 
-    /// What a report of a problem needs: the version of the launcher, the system, and the last errors
-    /// of the launcher log, also those of earlier runs.
+    /// What a report of a problem needs: the version of the launcher, the system, the Java runtimes that are
+    /// installed, and the last errors of the launcher log, also those of earlier runs. It reads files.
     pub fn diagnostics(&self) -> String {
         let errors = match &self.out.file {
             Some(file) => file.errors(ERRORS_SHOWN),
@@ -876,7 +868,11 @@ impl Core {
                 )
             }
         };
-        format!("{}\n{}\n\n{errors}\n", title(), self.system)
+        let java = match self.installed_java() {
+            installed if installed.is_empty() => "none is installed".to_owned(),
+            installed => installed.join(", "),
+        };
+        format!("{}\n{}\nJava: {java}\n\n{errors}\n", title(), self.system)
     }
 
     /// Takes a script error of the UI into the launcher log, which the UI cannot write itself.
@@ -1210,8 +1206,9 @@ mod tests {
             format!("MC Launcher {}", env!("CARGO_PKG_VERSION"))
         );
         assert_eq!(before[1], os_info::get().to_string());
+        assert_eq!(before[2], "Java: none is installed");
         assert_eq!(
-            before[2..],
+            before[3..],
             ["", "There are no errors in the launcher log."]
         );
 
@@ -1222,8 +1219,8 @@ mod tests {
         core.log(LogLevel::Error, "é".repeat(LONGEST_ERROR_SHOWN + 1));
 
         let after = lines();
-        assert_eq!(after.len(), 4 + ERRORS_SHOWN);
-        assert!(after[4].ends_with("Z error 7"), "{}", after[4]);
+        assert_eq!(after.len(), 5 + ERRORS_SHOWN);
+        assert!(after[5].ends_with("Z error 7"), "{}", after[5]);
         let last = after.last().unwrap();
         assert!(last.ends_with("é..."), "{last}");
         assert_eq!(last.chars().count(), LONGEST_ERROR_SHOWN + 3);

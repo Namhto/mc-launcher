@@ -7,6 +7,8 @@ interface Props {
   hint: string;
   /** Whether a value inside differs from its default. */
   changed?: boolean;
+  /** Whether it holds rows, which go from edge to edge. */
+  rows?: boolean;
   /** The controls that most players leave as they are. */
   children: ReactNode;
 }
@@ -15,11 +17,12 @@ interface Props {
  * The closed section of a screen that holds its less common controls. Its name is the same on every
  * screen, so it cannot be given another one.
  */
-export function MoreOptions({ hint, changed = false, children }: Props) {
+export function MoreOptions({ hint, changed = false, rows, children }: Props) {
   return (
     <Fold
       title={say("more-options.title")}
       hint={hint}
+      rows={rows}
       tag={changed && <span className="fold-changed">{say("more-options.changed")}</span>}
     >
       {children}

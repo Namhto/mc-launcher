@@ -17,8 +17,8 @@ use super::{Files, damaged, fits, not_unpacked};
 use crate::error::{Error, Result};
 use crate::meta::description::{comes_from, cut, is_part, is_path, sha1};
 pub(super) use crate::meta::java::platforms;
-use crate::meta::java::{self, GENERATIONS, Published, shown};
-use crate::meta::{Computer, JavaRuntime, Remote, Serves};
+use crate::meta::java::{self, Published, shown};
+use crate::meta::{Computer, Remote};
 use crate::net::{Download, Expected};
 use crate::store::{self, Document, patiently};
 
@@ -160,49 +160,15 @@ pub(super) fn program(platform: &str) -> &'static str {
     }
 }
 
-/// The Java programs that the player sees on the Settings screen, the newest first: one for each
-/// generation of the game, whether it is there or not, and what else is in the store. It blocks.
-pub fn overview(root: &Path, computer: &Computer) -> Vec<JavaRuntime> {
-    let published = java::known(root, computer);
-    let mut runtimes: Vec<JavaRuntime> = GENERATIONS
-        .into_iter()
-        .map(|(serves, number, components)| {
-            let mut installed = components
-                .iter()
-                .filter_map(|component| Runtime::installed(component, computer, root));
-            let installed = installed.next();
-            let build = installed
-                .as_ref()
-                .map(Runtime::version)
-                .or_else(|| published.get(components[0]).map(String::as_str));
-            JavaRuntime {
-                version: build.map_or_else(|| number.to_owned(), shown),
-                serves,
-                installed: installed.is_some(),
-            }
-        })
-        .collect();
-
-    let known = |name: &str| {
-        let mut generations = GENERATIONS.iter();
-        generations.any(|(_, _, components)| components.contains(&name))
-    };
+/// The version of each Java that is there, once each. It blocks.
+pub fn installed(root: &Path, computer: &Computer) -> Vec<String> {
     let folders = fs::read_dir(root.join(FOLDER)).into_iter().flatten();
     let names = folders.filter_map(|folder| folder.ok()?.file_name().into_string().ok());
-    let mut others: Vec<String> = names
-        .filter(|name| !known(name))
-        .filter_map(|name| Runtime::installed(&name, computer, root))
-        .map(|runtime| shown(runtime.version()))
-        .collect();
-    others.sort();
-    others.dedup();
-    let others = others.into_iter().map(|version| JavaRuntime {
-        version,
-        serves: Serves::Others,
-        installed: true,
-    });
-    runtimes.extend(others);
-    runtimes
+    let found = names.filter_map(|name| Runtime::installed(&name, computer, root));
+    let mut versions: Vec<String> = found.map(|runtime| shown(runtime.version())).collect();
+    versions.sort();
+    versions.dedup();
+    versions
 }
 
 /// What a runtime is made of. Every path is one below its folder.
@@ -657,64 +623,31 @@ mod tests {
     }
 
     #[test]
-    fn the_player_sees_what_each_java_is_for() {
-        let row = |version: &str, serves, installed| JavaRuntime {
-            version: version.to_owned(),
-            serves,
-            installed,
-        };
+    fn a_report_names_each_java_that_is_there() {
         let bench = with_java_25(OLD);
-        let see = || overview(&root(&bench), &Computer::this());
-        // Before the first install nobody has asked Mojang.
-        assert_eq!(
-            see(),
-            [
-                row("25", Serves::Since26_1, false),
-                row("21", Serves::From1_20_5To1_21_11, false),
-                row("17", Serves::From1_18To1_20_4, false),
-                row("16", Serves::Only1_17, false),
-                row("8", Serves::UpTo1_16_5, false),
-            ]
-        );
+        let see = || installed(&root(&bench), &Computer::this());
+        assert_eq!(see(), [""; 0]);
 
-        bench.mojang_has_java(&[
-            (EPSILON, OLD),
-            ("java-runtime-alpha", "16.0.1.9.1"),
-            ("java-runtime-beta", "17.0.20.1-1"),
-            ("java-runtime-gamma", "17.0.21.1-1"),
-        ]);
         bench.install("26.4.1");
-        // Java 17 has several names, and one that is there counts. The last two are from the future, and one row says it all.
+        // Two names for one Java, and one row says it all.
         let this = platforms(&Computer::this())[0];
-        for (component, version) in [
-            ("java-runtime-beta", "17.0.20.1-1"),
-            ("java-runtime-omega", "29.0.1.1-1"),
-            ("java-runtime-omega-snapshot", "29.0.1.1-1"),
-        ] {
+        for component in ["java-runtime-omega", "java-runtime-omega-snapshot"] {
             let folder = folder_of(&root(&bench), component, this);
             fs::create_dir_all(&folder).unwrap();
             let build = Published {
                 component: component.to_owned(),
                 platform: this.to_owned(),
-                version: version.to_owned(),
+                version: "29.0.1.1-1".to_owned(),
                 url: String::new(),
                 sha1: String::new(),
                 size: 0,
             };
             store::write(&folder.join(INSTALLED), &build).unwrap();
         }
-        let seen = bench.core.java_runtimes();
-        assert_eq!(
-            seen,
-            [
-                row("25.0.5", Serves::Since26_1, true),
-                row("21", Serves::From1_20_5To1_21_11, false),
-                row("17.0.20", Serves::From1_18To1_20_4, true),
-                row("16.0.1", Serves::Only1_17, false),
-                row("8", Serves::UpTo1_16_5, false),
-                row("29.0.1", Serves::Others, true),
-            ]
-        );
+
+        assert_eq!(see(), ["25.0.5", "29.0.1"]);
+        let report = bench.core.diagnostics();
+        assert_eq!(report.lines().nth(2), Some("Java: 25.0.5, 29.0.1"));
     }
 
     #[test]

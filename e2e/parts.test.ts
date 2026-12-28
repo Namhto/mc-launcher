@@ -232,7 +232,6 @@ test("the parts work with the mouse and with the keyboard alone", async () => {
   expect((await chosen()).at(-1)).toMatch(/^C:\\Users\\.*\\fabric-performance$/);
   // The button stays under the pointer.
   expect(await copy.boundingBox()).toEqual(place);
-  expect((await page.locator(".detail-row").boundingBox())!.height).toBe(44);
 
   await app.finish();
 });

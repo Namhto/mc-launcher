@@ -27,16 +27,21 @@ test("G1-10 A setting is there after a restart, and the data folder is one step 
   await expect.poll(() => choice(again).innerText()).toBe("Minimise MC Launcher");
 
   // With the keyboard alone: the section opens, and Tab goes on to what is in it.
-  const folder = again.getByText(dataFolder, { exact: true });
+  const folder = again.getByTitle(dataFolder, { exact: true });
   await folder.waitFor({ state: "attached" });
   expect(await folder.isVisible()).toBe(false);
-  expect(await again.locator("summary").innerText()).toMatch(/^More options\s+Java, and where MC Launcher keeps /);
+  expect(await again.locator("summary").innerText()).toMatch(/^More options\s+Where MC Launcher keeps /);
   await again.locator("summary").focus();
   await again.keyboard.press("Enter");
   expect(await folder.isVisible()).toBe(true);
-  const runtimes = again.getByRole("table", { name: "Java runtimes" }).getByRole("row");
-  expect(await runtimes.count()).toBe(6);
-  expect(await runtimes.nth(2).innerText()).toMatch(/^21\s+1\.20\.5 to 1\.21\.11\s+Not needed yet$/);
+  // The path has one line. When it is too long its middle goes, and the last folder can still be read.
+  const [start, end] = [folder.locator("span").first(), folder.locator("span").last()];
+  const isCut = (part: typeof start) => part.evaluate((element) => element.scrollWidth > element.clientWidth);
+  expect((await folder.boundingBox())!.height).toBeLessThan(24);
+  expect(await isCut(end)).toBe(false);
+  await start.evaluate((element) => (element.textContent = `${element.textContent}${"\\folder".repeat(30)}`));
+  expect([await isCut(start), await isCut(end)]).toEqual([true, false]);
+  expect((await folder.boundingBox())!.height).toBeLessThan(24);
   await again.keyboard.press("Tab");
   expect(await again.evaluate(() => document.activeElement!.getAttribute("aria-label"))).toBe("Copy: Data folder");
   expect(await again.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth)).toBe(0);
@@ -49,7 +54,7 @@ test("G1-10 A setting is there after a restart, and the data folder is one step 
   expect(await choice(again).innerText()).toBe("Keep MC Launcher open");
   await choose(choice(again), "Close MC Launcher");
   await expect.poll(saved).toMatchObject({ schema: 1, whenGameStarts: "close" });
-  await expect.poll(() => again.getByRole("alert").innerText()).toBe("");
+  await expect.poll(() => again.getByRole("alert").first().innerText()).toBe("");
   expect(await readFile(`${file}.damaged`, "utf8")).toBe("{");
   await second.finish();
 });

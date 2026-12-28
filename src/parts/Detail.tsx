@@ -1,6 +1,7 @@
 import { say } from "../text/say";
 import { Button } from "./Button";
 import "./detail.css";
+import { Row } from "./Rows";
 import { useCopy } from "./useCopy";
 
 interface Props {
@@ -11,23 +12,29 @@ interface Props {
 }
 
 /**
- * A folder path, the name of a build, an ID or a hash, with a button that copies it. A screen shows
- * such a value only in its details: a More options section or a screen of details.
+ * A folder path, the name of a build, an ID or a hash, as a row with a button that copies it. A screen
+ * shows such a value only in its details: a More options section or a screen of details.
  */
 export function Detail({ name, value }: Props) {
   const { copy, said } = useCopy(() => value, value);
   if (value === "") return null;
 
+  // A path that is too long loses its middle, so that its beginning and its last folder can be read.
+  const end = Math.max(value.lastIndexOf("\\"), value.lastIndexOf("/"), 0);
   return (
-    <div className="detail">
-      <div className="detail-row">
-        <span className="detail-name">{name}</span>
-        <span className="detail-value">{value}</span>
-        <Button aria-label={say("copy.which", { name })} onClick={copy}>
-          {say("copy.button")}
-        </Button>
-      </div>
-      <div role="status">{said}</div>
-    </div>
+    <Row
+      name={name}
+      line={
+        <span className="detail-value" title={value}>
+          <span>{value.slice(0, end)}</span>
+          <span>{value.slice(end)}</span>
+        </span>
+      }
+    >
+      <span role="status">{said}</span>
+      <Button aria-label={say("copy.which", { name })} onClick={copy}>
+        {say("copy.button")}
+      </Button>
+    </Row>
   );
 }

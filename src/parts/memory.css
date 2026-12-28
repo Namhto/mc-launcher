@@ -60,6 +60,11 @@
   color: var(--attention);
 }
 
+.memory-news {
+  display: block;
+  font-size: var(--size-secondary);
+}
+
 .memory-news:empty {
   display: none;
 }
@@ -67,6 +72,7 @@
 .memory-line {
   display: flex;
   flex: 0 1 220px;
+  width: 220px;
   align-items: center;
   gap: var(--space-5);
 }

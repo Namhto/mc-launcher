@@ -144,7 +144,6 @@ function Choices({ versions }: { versions: GameVersions }) {
           </label>
           <MoreOptions hint={say("new-instance.more")} changed={ownFolder !== null || memoryMb !== null}>
             <MemoryLine
-              of="newInstance"
               value={memoryMb}
               onChange={(to, isUsual) => setMemoryMb(isUsual ? null : to)}
             />

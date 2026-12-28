@@ -15,13 +15,15 @@ const layout = (page: Page) =>
     const account = box(".sidebar-account");
     const middle = box(".sidebar-middle");
     const current = document.querySelector('.sidebar [aria-current="page"]')!.getBoundingClientRect();
+    // A page that is scrolled to its end can stand on a part of a pixel. (The sum makes a 0 of a -0.)
+    const whole = (sizes: number[]) => sizes.map((size) => Math.round(size) + 0);
     return {
-      sidebar: [sidebar.top, sidebar.height - innerHeight, sidebar.width],
+      sidebar: whole([sidebar.top, sidebar.height - innerHeight, sidebar.width]),
       // Beside its line at the right.
-      account: [innerHeight - account.bottom, account.left - sidebar.left, sidebar.right - 1 - account.right],
+      account: whole([innerHeight - account.bottom, account.left - sidebar.left, sidebar.right - 1 - account.right]),
       scrolls: [...document.querySelectorAll(".sidebar, .sidebar *")].filter((part) => part.scrollHeight > part.clientHeight + 1 && getComputedStyle(part).overflowY === "auto").map((part) => part.className),
-      currentInView: current.top >= middle.top && current.bottom <= middle.bottom,
-      apart: [middle.top >= box(".brand").bottom, middle.bottom <= box(".sidebar-low").top],
+      currentInView: current.top >= middle.top - 1 && current.bottom <= middle.bottom + 1,
+      apart: [middle.top >= box(".brand").bottom - 1, middle.bottom <= box(".sidebar-low").top + 1],
     };
   });
 

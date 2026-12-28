@@ -78,7 +78,7 @@ echo "cargo $*" >> "$CALLS"; [ "cargo $*" != "${FAIL:-}" ]
 S
 cat > "$tmp/bin/npm" <<'S'
 #!/usr/bin/env bash
-echo "npm $*${MC_LAUNCHER_E2E_EXE:+ on $MC_LAUNCHER_E2E_EXE}" >> "$CALLS"; [ "npm $*" != "${FAIL:-}" ] || exit 1
+echo "npm $*${MC_LAUNCHER_E2E_EXE:+ on $MC_LAUNCHER_E2E_EXE}${MC_LAUNCHER_RELEASED:+ released $MC_LAUNCHER_RELEASED}" >> "$CALLS"; [ "npm $*" != "${FAIL:-}" ] || exit 1
 case "$*" in "run tauri build"*) mkdir -p target/release/bundle/nsis; echo app > target/release/mc-launcher.exe; echo setup > "target/release/bundle/nsis/Setup 1.exe";; esac
 S
 chmod +x "$tmp/bin/cargo" "$tmp/bin/npm"
@@ -93,14 +93,14 @@ build() { : > "$CALLS"; rm -rf target builds; out=$(env -u MC_LAUNCHER_MICROSOFT
 built() { case "$calls" in *"run tauri build"*) return 0;; *) return 1;; esac; }
 sha=$(git rev-parse --short HEAD)
 
-build;                                        ok $rc "a clean main builds: $out"
+day=$(date +%F); build;                       ok $rc "a clean main builds: $out"
 has "the result names the milestone" "Milestone M0, commit $sha"; has "and the installer" "Setup 1.exe"
 expected="npm ci
 check
 cargo audit --version
 cargo audit
 npm audit
-npm run tauri build -- -- --locked
+npm run tauri build -- -- --locked released $day
 npm run --silent e2e on builds/M0-$sha/mc-launcher.exe"
 [ "$calls" = "$expected" ];                   ok $? "the steps run in order, the last on the built file. They were: $calls"
 for step in "npm ci" "cargo audit" "npm audit"; do

@@ -31,7 +31,7 @@ use crate::text::{Text, say};
 
 use assets::lay_out;
 use java::Runtime;
-pub(crate) use java::overview;
+pub(crate) use java::installed as installed_java;
 use java::program_of;
 pub(crate) use natives::FOLDER as NATIVES;
 use natives::unpack;

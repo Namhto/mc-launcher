@@ -1,20 +1,9 @@
-import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
-import type { CurrentSettings, JavaRuntime, Memory, SettingChange, WhenGameStarts } from "../core/bindings";
+import type { CurrentSettings, Memory, SettingChange, WhenGameStarts } from "../core/bindings";
 import { choose as chooseFrom, entriesOf } from "../parts/dropdown-in-tests";
 import { Settings } from "./Settings";
-
-let runtimes: JavaRuntime[];
-const everyRuntime: JavaRuntime[] = [
-  { version: "25.0.5", serves: "since26_1", installed: true },
-  { version: "21.0.13", serves: "from1_20_5To1_21_11", installed: false },
-  { version: "17", serves: "from1_18To1_20_4", installed: false },
-  { version: "16.0.1", serves: "only1_17", installed: false },
-  { version: "8u51", serves: "upTo1_16_5", installed: true },
-  { version: "29.0.1", serves: "others", installed: true },
-];
 
 /** What the core has on the disk, and what it was asked to change. */
 let saved: CurrentSettings;
@@ -26,7 +15,7 @@ let hold: Promise<void> | undefined;
 /** How many changes the core has ended with. */
 let ended: number;
 /** What the slider for the memory goes by. */
-let memory: Memory;
+let memory: Memory | undefined;
 
 /** Fails a command the way Tauri does: with the plain answer, not with an `Error`. */
 function fail(answer: unknown): never {
@@ -43,7 +32,6 @@ beforeEach(() => {
     mostMb: 16384,
     inherited: { value: 4096, origin: { type: "launcher" } },
   };
-  runtimes = everyRuntime;
   asked = [];
   refuse = undefined;
   hold = undefined;
@@ -55,9 +43,8 @@ beforeEach(() => {
       return now;
     }
     if (command === "data_folder") return "D:\\Games\\data";
-    if (command === "java_runtimes") return runtimes;
-    if (command === "memory") return memory;
-    if (command === "tasks") return [];
+    if (command === "app_info") return { name: "MC Launcher", version: "1.2.3", released: null };
+    if (command === "memory") return memory ?? fail({ code: "unavailable", message: "The memory of this computer cannot be read." });
     if (command !== "change_setting") return null;
     const { change } = args as { change: SettingChange };
     if (change.type === "memory") {
@@ -73,7 +60,7 @@ beforeEach(() => {
     saved = { settings: { ...saved.settings, whenGameStarts: data }, problem: null };
     ended++;
     return null;
-  }, { shouldMockEvents: true });
+  });
 });
 
 const gameStarts = () => screen.findByRole("combobox", { name: "When a game starts" });
@@ -83,51 +70,34 @@ const NAMES: Record<WhenGameStarts, string> = {
   close: "Close MC Launcher",
 };
 const choose = async (value: WhenGameStarts) => chooseFrom(await gameStarts(), NAMES[value]);
-const problem = () => screen.getByRole("alert").textContent;
+// The first one is that of the screen, and the other belongs to About.
+const problem = () => screen.getAllByRole("alert")[0]!.textContent;
 
-test("the screen begins with General and Game defaults, and More options is closed", async () => {
+test("the settings are in groups with About at the end, and More options is closed", async () => {
   const { container } = render(<Settings />);
   const choice = await gameStarts();
 
-  expect(screen.getAllByRole("heading", { level: 2 }).slice(0, 2).map((title) => title.textContent)).toEqual([
+  expect(screen.getAllByRole("heading", { level: 2 }).map((title) => title.textContent)).toEqual([
     "General",
     "Game defaults",
+    "Help",
+    "About",
   ]);
   expect(choice.textContent).toBe(NAMES.keepOpen);
   expect(entriesOf(choice)).toEqual(Object.values(NAMES));
   expect(container.querySelector("details")!.open).toBe(false);
-  await screen.findByText("D:\\Games\\data");
+  await screen.findByTitle("D:\\Games\\data");
   expect(problem()).toBe("");
 });
 
-test("More options says which Java each version of the game runs on", async () => {
-  render(<Settings />);
-  const table = await screen.findByRole<HTMLTableElement>("table", { name: "Java runtimes", hidden: true });
+test("More options holds plain rows, and there is no list of the Java runtimes", async () => {
+  const { container } = render(<Settings />);
+  await screen.findByTitle("D:\\Games\\data");
 
-  expect([...table.rows].map((row) => [...row.cells].map((cell) => cell.textContent))).toEqual([
-    ["Runtime", "Used for", "Status"],
-    ["25.0.5", "26.1 and newer", "Installed"],
-    ["21.0.13", "1.20.5 to 1.21.11", "Not needed yet"],
-    ["17", "1.18 to 1.20.4", "Not needed yet"],
-    ["16.0.1", "1.17", "Not needed yet"],
-    ["8u51", "1.16.5 and older", "Installed"],
-    ["29.0.1", "Other versions", "Installed"],
-  ]);
-  expect(table.closest("details")).not.toBeNull();
-});
-
-test("a Java that an install brings is shown as installed while the screen is open", async () => {
-  render(<Settings />);
-  const cell = () => screen.findByText("21.0.13").then((found) => found.closest("tr")!.cells[2]!.textContent);
-  expect(await cell()).toBe("Not needed yet");
-  // The events are heard once the tasks were asked for.
-  await act(() => new Promise((done) => setTimeout(done, 0)));
-
-  runtimes = everyRuntime.map((one) => ({ ...one, installed: true }));
-  const task = { id: 1, title: "Survival: getting the game", stage: "", percent: 100, ended: 1, ending: 1 };
-  await act(() => emit("core-event", { type: "task", data: { ...task, state: { type: "finished" } } }));
-
-  await waitFor(async () => expect(await cell()).toBe("Installed"));
+  const inside = container.querySelector("details .fold-rows")!;
+  expect([...inside.children].map((part) => part.className)).toEqual(["row"]);
+  expect(container.querySelector("details :is(h2, h3, table)")).toBeNull();
+  expect(container.textContent).not.toContain("Java runtimes");
 });
 
 test("a change is seen at once, is saved, and is there when the screen opens again", async () => {
@@ -243,4 +213,26 @@ test("the memory for every game is set by a slider, which begins with what is us
   expect(slider.getAttribute("aria-valuetext")).toBe("6.5 GB");
   // The other settings stay.
   expect((await gameStarts()).textContent).toBe(NAMES.keepOpen);
+});
+
+test("a memory that the computer does not tell is said in its row", async () => {
+  memory = undefined;
+  render(<Settings />);
+
+  const row = (await screen.findByText("The memory of this computer cannot be read.")).closest(".row")!;
+  expect(row.textContent).toBe("Memory for the gameThe memory of this computer cannot be read.");
+  expect(row.querySelector("[role=alert]")).not.toBeNull();
+});
+
+test("an amount that leaves little for the computer, or too little for the game, is warned of", async () => {
+  const { container } = render(<Settings />);
+  const slider = await screen.findByRole("slider", { name: "Memory for the game" });
+  const row = () => container.querySelector(".row:has([role=slider], [type=range])")!.textContent;
+  expect(row()).not.toContain("This leaves little");
+
+  memory!.spareMb = 8192;
+  fireEvent.change(slider, { target: { value: slider.getAttribute("max") } });
+  expect(row()).toContain("This leaves little for Windows and other programs.");
+  fireEvent.change(slider, { target: { value: slider.getAttribute("min") } });
+  expect(row()).toContain("The game needs about 1 GB.");
 });

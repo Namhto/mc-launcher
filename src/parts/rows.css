@@ -1,4 +1,26 @@
-/* The rows of the mockup "AccountDefault". */
+/* The groups and rows of the mockups "CompleteSmall" and "AccountDefault". */
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-6);
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+.group-head h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--size-section);
+  font-weight: var(--weight-strong);
+}
+
 .rows {
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
@@ -16,6 +38,17 @@
 /* A name, two lines below it, and the line of the card. */
 .row-tall {
   min-height: 84px;
+}
+
+/* What the player can do stays at the top, and a short text stands in the middle beside it. */
+.row-steady {
+  align-items: flex-start;
+  padding-block: var(--space-6);
+}
+
+.row-steady .row-words {
+  min-height: var(--target);
+  justify-content: center;
 }
 
 .row + .row {
@@ -45,7 +78,13 @@
   font-size: var(--size-secondary);
 }
 
-.row-line {
+.row-problem {
+  color: var(--attention);
+  font-size: var(--size-secondary);
+}
+
+.row-line,
+.row-problem {
   max-width: var(--width-text);
 }
 
@@ -56,4 +95,17 @@
   justify-content: flex-end;
   gap: var(--space-5);
   margin-left: var(--space-5);
+}
+
+/* Wide enough for both sentences about a copy, on a line of their own. */
+.row-control-said {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+  min-width: 210px;
+}
+
+.row-control-said [role="status"] {
+  min-height: 1lh;
+  white-space: nowrap;
 }

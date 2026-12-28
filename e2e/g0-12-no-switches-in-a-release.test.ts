@@ -22,5 +22,8 @@ test.skipIf(inject("testBuild"))("G0-12 A release has no switches for tests", as
   const { page } = second;
   await page.getByText("Not signed in").first().waitFor();
   expect(await page.getByRole("button", { name: "Play Old" }).isDisabled()).toBe(true);
+  // About names the day on which it was built.
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("region", { name: "About" }).getByText(/^\d{1,2} \w{3,4} \d{4}$/).waitFor();
   await second.finish();
 });

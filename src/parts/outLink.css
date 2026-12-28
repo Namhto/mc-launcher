@@ -1,0 +1,22 @@
+.out-link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: var(--target);
+  min-height: var(--target);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.out-link > span {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.out-link:hover {
+  color: var(--accent-hover);
+}

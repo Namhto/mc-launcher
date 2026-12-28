@@ -37,14 +37,16 @@ test("the page gets answers, errors and events from the core, and nothing it may
     };
   });
 
+  // Only an executable that players get has a day on which it was built.
+  const released = inject("testBuild") ? null : (expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) as string);
   expect(answers.info).toEqual({
-    data: { name: "MC Launcher", version: expect.stringMatching(/^\d+\.\d+\.\d+$/) as string },
+    data: { name: "MC Launcher", released, version: expect.stringMatching(/^\d+\.\d+\.\d+$/) as string },
   });
   expect(answers.empty).toEqual({
     error: { code: "invalidInput", message: "There is nothing to report." },
   });
   expect(answers.diagnostics).toEqual({
-    data: expect.stringMatching(/^MC Launcher .+\nWindows .+\n\n(.|\n)*There is nothing to report\./) as string,
+    data: expect.stringMatching(/^MC Launcher .+\nWindows .+\nJava: .+\n\n(.|\n)*There is nothing to report\./) as string,
   });
   // The launcher has no task yet, and the page may ask for each thing the task tray does.
   expect(answers.tasks).toEqual({ data: [] });

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import "./rows.css";
 
 interface Props {
@@ -11,21 +11,61 @@ interface Props {
   children?: ReactNode;
   /** For a line that can become longer: the row has room for two from the beginning, so that nothing moves. */
   isTall?: boolean;
+  /** For a line that can become longer still: the row grows below what the player can do, which stays. */
+  isSteady?: boolean;
+  /** What went wrong with it, in its own words below the line. Empty while nothing has. Such a row is steady. */
+  problem?: string;
+  /** How what the player did there went. It stands below the button and has its room from the beginning. */
+  said?: string;
 }
 
 /** A card of rows with a line between each and the next. */
 export const Rows = ({ children }: { children: ReactNode }) => <div className="rows">{children}</div>;
 
-/** What a row is about, and beside it what the player can do. */
-export function Row({ picture, name, line, children, isTall = false }: Props) {
+interface OfAGroup {
+  title: string;
+  /** One line beside the title that holds for all of its rows. */
+  hint?: string;
+  children: ReactNode;
+}
+
+/** Rows that belong together, below their title. */
+export function Group({ title, hint, children }: OfAGroup) {
+  const id = useId();
   return (
-    <div className={isTall ? "row row-tall" : "row"}>
+    <section className="group" aria-labelledby={id}>
+      <div className="group-head">
+        <h2 id={id}>{title}</h2>
+        {hint && <span>{hint}</span>}
+      </div>
+      <Rows>{children}</Rows>
+    </section>
+  );
+}
+
+/** What a row is about, and beside it what the player can do. */
+export function Row({ picture, name, line, children, isTall = false, isSteady = false, problem, said }: Props) {
+  const kind = ["row", isTall && "row-tall", (isSteady || problem !== undefined) && "row-steady"];
+  return (
+    <div className={kind.filter(Boolean).join(" ")}>
       {picture}
       <div className={picture ? "row-words row-words-large" : "row-words"}>
         <span className="row-name">{name}</span>
         {line && <span className="row-line">{line}</span>}
+        {problem !== undefined && (
+          <span role="alert" className="row-problem">
+            {problem}
+          </span>
+        )}
       </div>
-      <div className="row-control">{children}</div>
+      {said === undefined ? (
+        <div className="row-control">{children}</div>
+      ) : (
+        <div className="row-control row-control-said">
+          {children}
+          <span role="status">{said}</span>
+        </div>
+      )}
     </div>
   );
 }
