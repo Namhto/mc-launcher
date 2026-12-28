@@ -2,6 +2,7 @@
 //! the launcher, so it goes on when the launcher ends.
 
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::process::Stdio;
@@ -25,6 +26,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
 use crate::instance::Instance;
 use crate::secret::Secret;
+use crate::store::patiently;
 use crate::text::{fill, say};
 
 /// How often a game that another launcher started is looked at. This launcher does not hear when it ends.
@@ -83,7 +85,8 @@ impl Games {
         held.map_err(|in_the_way| in_the_way.is_in_the_way(instance))
     }
 
-    /// Starts the game of an instance and follows it until it ends. It runs inside a tokio runtime.
+    /// Starts the game of an instance and follows it until it ends. It blocks, and runs inside a tokio
+    /// runtime.
     pub fn start(
         self: &Arc<Self>,
         command: &Command,
@@ -138,13 +141,15 @@ impl Games {
             self.enter(instance, running, folder.clone(), Some(held));
             let (games, id, folder) = (Arc::clone(self), instance.id.clone(), folder.clone());
             runtime.spawn(async move {
-                while Running::look(running.process) == Some(running) {
+                while games.still_runs(running).await {
                     sleep(LOOK_AGAIN).await;
                     games.look_into_the_file(&id, &folder).await;
                 }
-                crash_file::see_to(&folder, Some(running.process), &games.out);
                 // Nobody told this launcher how it ended.
-                games.ended(&id, Some(running), None);
+                let process = Some(running.process);
+                games
+                    .see_off(&id, &folder, process, Some(running), None)
+                    .await;
             });
         }
     }
@@ -209,6 +214,31 @@ impl Games {
         self.out.send(Event::Games(games_of(all)));
     }
 
+    async fn still_runs(&self, running: Running) -> bool {
+        let look = move || Running::look(running.process) == Some(running);
+        // It fails only when the runtime ends.
+        spawn_blocking(look).await.unwrap_or(false)
+    }
+
+    /// Sees to what a game has left, and then says that it has ended.
+    async fn see_off(
+        self: &Arc<Self>,
+        instance: &str,
+        folder: &Path,
+        process: Option<u32>,
+        running: Option<Running>,
+        code: Option<i32>,
+    ) {
+        let (games, instance) = (Arc::clone(self), instance.to_owned());
+        let folder = folder.to_owned();
+        let work = move || {
+            crash_file::see_to(&folder, process, &games.out);
+            games.ended(&instance, running, code);
+        };
+        // It fails only when the runtime ends.
+        let _ = spawn_blocking(work).await;
+    }
+
     /// The log of a game that writes into the pipes of another launcher is in its file.
     async fn look_into_the_file(&self, instance: &str, folder: &Path) {
         let (logs, folder) = (Arc::clone(&self.logs), folder.to_owned());
@@ -218,7 +248,7 @@ impl Games {
     }
 
     async fn follow(
-        &self,
+        self: &Arc<Self>,
         instance: &str,
         folder: &Path,
         running: Option<Running>,
@@ -248,25 +278,29 @@ impl Games {
                 None
             }
         };
-        crash_file::see_to(folder, process, &self.out);
-        self.ended(instance, running, code);
+        self.see_off(instance, folder, process, running, code).await;
     }
 
+    /// It blocks.
     fn ended(&self, instance: &str, running: Option<Running>, code: Option<i32>) {
-        let mut all = self.all();
-        // One that ended at once was never entered, and another may have begun since. The launch is about that
-        // one then.
-        if all
+        let entered = self
+            .all()
             .get(instance)
-            .is_some_and(|entry| Some(entry.running) != running)
-        {
-            return;
+            .map(|entry| (entry.running, entry.folder.join(FILE)));
+        if let Some((entered, record)) = &entered {
+            // One that ended at once was never entered, and another may have begun since. The launch is about
+            // that one then.
+            if Some(*entered) != running {
+                return;
+            }
+            // Before the games are held, and while nobody can begin the next launch. Left behind it does no
+            // harm: no process has its number and its time.
+            let _ = patiently(|| fs::remove_file(record));
         }
+        let mut all = self.all();
         let mut was_stopped = false;
-        if let Some(entry) = all.remove(instance) {
+        if let Some(entry) = entered.and_then(|_| all.remove(instance)) {
             was_stopped = entry.game.stopping;
-            // Left behind it does no harm: no process has its number and its time.
-            let _ = std::fs::remove_file(entry.folder.join(FILE));
             // Before anyone hears of the end, because they may begin the next launch at once.
             drop(entry.held);
             self.tell(&all);

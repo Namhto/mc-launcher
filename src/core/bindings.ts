@@ -249,8 +249,11 @@ export type Event =
 { type: "signIn"; data: SignIn } | 
 /**  A launch got a step further or ended. It carries all of it. */
 { type: "launch"; data: Launch } | 
-/**  The game of the instance with this ID has started. */
-{ type: "gameStarted"; data: string } | 
+/**  The game of the instance with this ID has started. The app does with its window what this says. */
+{ type: "gameStarted"; data: {
+	instance: string,
+	window: WindowForAGame,
+} } | 
 /**  A game started, ended or is being stopped. These are all that run now. */
 { type: "games"; data: RunningGame[] } | 
 /**  The game of the instance with this ID has written more into its log. */
@@ -658,6 +661,9 @@ export type UnusableInstance = {
 
 /**  What the window of the launcher does when a game starts. */
 export type WhenGameStarts = "keepOpen" | "minimise" | "close";
+
+/**  What the window of the launcher does when a game has started. */
+export type WindowForAGame = "stays" | "goesDown" | "closes";
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {

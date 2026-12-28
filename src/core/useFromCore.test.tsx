@@ -51,7 +51,6 @@ test("an answer that comes after an event does not take it back", async () => {
 test("for another thing the core is asked anew, and the answer about the one before does not count", async () => {
   const { rerender } = render(<Shown of="one" />);
   await soon();
-  await tell("one: newer");
   rerender(<Shown of="two" />);
   await soon();
 

@@ -51,9 +51,7 @@ use instance::{
     Instance, InstanceChange, InstanceCopy, Instances, NewInstance, Recycler, UnusableInstance,
 };
 use java::{JavaSettings, Layers, Memory, MemoryOf};
-use launch::{
-    GameLog, Games, Launch, Launcher, Launches, RunningGame, WindowForAGame, folder_of_the_logs,
-};
+use launch::{GameLog, Games, Launch, Launcher, Launches, RunningGame, folder_of_the_logs};
 use log::LogFile;
 use meta::{Computer, Described, GameVersions, JavaRuntime, Resolved, versions};
 use net::Net;
@@ -149,7 +147,7 @@ impl Outlet {
             | Event::FirstInstance
             | Event::Launch(_)
             | Event::Games(_)
-            | Event::GameStarted(_)
+            | Event::GameStarted { .. }
             | Event::GameLog(_) => event,
             Event::Task(task) => Event::Task(Task {
                 title: self.clean_text(&task.title),
@@ -633,15 +631,6 @@ impl Core {
     /// Cancels what still runs and waits until nothing half done is left of it. It blocks.
     pub fn end(&self) {
         self.tasks.end_all(LAST_PATIENCE);
-    }
-
-    /// What the window does now that the game of this instance has started, as the player has set it.
-    pub fn window_for_a_game(&self, instance: &str) -> WindowForAGame {
-        let tasks = self.tasks.list();
-        let is_other = |task: &&Task| task.instance.as_ref().is_none_or(|of| of.id != instance);
-        let mut others = tasks.iter().filter(is_other);
-        let wish = self.settings().settings.when_game_starts;
-        launch::window_for_a_game(wish, others.any(|task| task.state.is_going()))
     }
 
     /// Tells the listener what happened. It must not take long: it runs in the caller's thread.

@@ -85,8 +85,15 @@ struct Kept {
     /// Whether the UI has not heard of the last lines yet.
     is_news: bool,
     token: Option<Secret>,
-    /// How far the file has been read, when the log comes from there.
-    file: Option<(u64, Pieces)>,
+    /// How far the file has been read, when the log comes from there. Whoever reads on holds this one and not
+    /// all the logs.
+    file: Option<Arc<Mutex<InTheFile>>>,
+}
+
+#[derive(Default)]
+struct InTheFile {
+    position: u64,
+    pieces: Pieces,
 }
 
 pub(crate) struct GameLogs {
@@ -121,15 +128,17 @@ impl GameLogs {
     /// The lines from the number `after` on. Without a game that was started from here they come from the
     /// file that the game in `folder`, the one of the instance, wrote last.
     pub fn read(&self, instance: &str, folder: &Path, after: u32) -> GameLog {
-        let mut all = self.all();
-        let kept = all.entry(instance.to_owned()).or_insert_with(|| {
-            let mut kept = Kept {
+        self.all()
+            .entry(instance.to_owned())
+            .or_insert_with(|| Kept {
                 file: Some(Default::default()),
                 ..Kept::default()
-            };
-            self.look(instance, &mut kept, folder);
-            kept
-        });
+            });
+        self.look_into_the_file(instance, folder);
+        let all = self.all();
+        // The instance may be deleted meanwhile. Then nothing is kept of it.
+        let gone = Kept::default();
+        let kept = all.get(instance).unwrap_or(&gone);
         let first = kept.lines.front().map_or(kept.next, |line| line.number);
         let wanted = usize::try_from(after.saturating_sub(first)).unwrap_or(usize::MAX);
         GameLog {
@@ -141,40 +150,46 @@ impl GameLogs {
 
     /// Takes what was added to the file since the last look, when the log of the instance comes from there.
     pub fn look_into_the_file(&self, instance: &str, folder: &Path) {
-        if let Some(kept) = self.all().get_mut(instance) {
-            self.look(instance, kept, folder);
-        }
-    }
-
-    fn look(&self, instance: &str, kept: &mut Kept, folder: &Path) {
-        let Some((position, mut pieces)) = kept.file.take() else {
+        let file = self.all().get(instance).and_then(|kept| kept.file.clone());
+        let Some(file) = file else {
             return;
         };
+        // Another one who looks waits here, and then goes on from where this one ends.
+        let mut read_so_far = file.lock().unwrap_or_else(PoisonError::into_inner);
         let path = folder.join(GAME).join(FOLDER).join(LATEST);
-        let position = match read_on(&path, position) {
+        let lines = match read_on(&path, read_so_far.position) {
             Ok(read) => {
                 if !read.goes_on {
                     // What is left of a line belongs to what was there before.
-                    pieces = Pieces::default();
+                    read_so_far.pieces = Pieces::default();
                 }
-                for line in pieces.take_in(&read.bytes) {
-                    self.add(kept, line);
-                }
-                read.end
+                read_so_far.position = read.end;
+                read_so_far.pieces.take_in(&read.bytes)
             }
             // It was not written yet, or it is being replaced.
             Err(error) if error.kind() == ErrorKind::NotFound => {
-                pieces = Pieces::default();
-                0
+                *read_so_far = InTheFile::default();
+                Vec::new()
             }
             Err(error) => {
                 let line = format!("the log of {instance:?} cannot be read: {error}");
                 self.out.log(LogLevel::Warning, line);
-                position
+                Vec::new()
             }
         };
-        kept.file = Some((position, pieces));
-        self.tell(instance, kept);
+        let mut all = self.all();
+        // A game may have started from here meanwhile, or the instance is gone.
+        let is_this_one = |kept: &&mut Kept| {
+            kept.file
+                .as_ref()
+                .is_some_and(|now| Arc::ptr_eq(now, &file))
+        };
+        if let Some(kept) = all.get_mut(instance).filter(is_this_one) {
+            for line in lines {
+                self.add(kept, line);
+            }
+            self.tell(instance, kept);
+        }
     }
 
     /// Takes in everything that a game writes, until it closes both. The UI hears of it now and then.
@@ -765,5 +780,36 @@ mod tests {
         logs.begin("first", None);
         logs.look_into_the_file("first", folder.path());
         assert_eq!(logs.read("first", folder.path(), 0).lines, []);
+    }
+
+    /// The file can be long, and a virus scanner can have it.
+    #[test]
+    fn whoever_reads_a_file_holds_up_no_other_log() {
+        let folder = tempfile::tempdir().unwrap();
+        let logs = logs();
+        logs.read("first", folder.path(), 0);
+        let file = logs.all()["first"].file.clone().unwrap();
+        // Somebody reads it, and the next one has to wait.
+        let reads = file.lock().unwrap();
+
+        std::thread::scope(|scope| {
+            let waits = scope.spawn(|| logs.read("first", folder.path(), 0));
+            let began = std::time::Instant::now();
+            let mut is_free = false;
+            // This test, the log and the one who waits have it.
+            while !is_free && began.elapsed() < Duration::from_secs(5) {
+                is_free = Arc::strong_count(&file) == 3 && logs.all.try_lock().is_ok();
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(!waits.is_finished());
+            // Meanwhile the instance is deleted, and nothing of it comes back.
+            if is_free {
+                logs.forget("first");
+            }
+            drop(reads);
+            assert_eq!(waits.join().unwrap().lines, []);
+            assert!(is_free);
+        });
+        assert!(logs.all().is_empty());
     }
 }

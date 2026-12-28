@@ -1,18 +1,22 @@
 //! Starts the game of an instance, as the work of a task: the checks first, each of which says what is wrong
 //! before the window of the game fails to open, and then the command.
 
+use std::io;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::process::Command as Program;
+use tokio::task::spawn_blocking;
 use tokio::time::timeout;
 
 use super::checks::{Checks, LaunchPart, Launches, Passed};
 use super::games::Games;
 use super::running::Running;
-use super::{Command, Places, command, crash_file, features, owned, without_a_window};
+use super::{
+    Command, Places, command, crash_file, features, owned, window_for_a_game, without_a_window,
+};
 use crate::auth::{Auth, ForAGame};
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
@@ -20,7 +24,7 @@ use crate::install::{self, Installer};
 use crate::instance::{self, Instance};
 use crate::java::{self, Layers};
 use crate::meta::{Computer, Resolved};
-use crate::settings::{GameWindow, SettingsFile};
+use crate::settings::{GameWindow, Settings, SettingsFile};
 use crate::store::on_the_disk;
 use crate::task::Step;
 use crate::text::{Text, fill, say};
@@ -58,8 +62,12 @@ impl Launcher {
         checks.take(LaunchPart::Files, files).await?;
         checks.take(LaunchPart::Java, self.java(id)).await?;
         checks.hand_over(self.start(id, &player, &checks)).await?;
-        let started = Event::GameStarted(id.to_owned());
-        self.installer.out.send(started);
+        // Decided before it is sent: whoever takes an event asks the core for nothing.
+        let wish = self.settings().await?.when_game_starts;
+        self.installer.out.send(Event::GameStarted {
+            instance: id.to_owned(),
+            window: window_for_a_game(wish, task.is_beside_others(id)),
+        });
         Ok(say("launch.started"))
     }
 
@@ -119,10 +127,17 @@ impl Launcher {
         program
             .arg("-version")
             .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .kill_on_drop(true);
         #[cfg(windows)]
         program.creation_flags(NO_WINDOW);
-        let said = match timeout(PATIENCE_WITH_JAVA, program.output()).await {
+        let answer = async {
+            // The start itself blocks, and only what comes after it can be waited for.
+            let started = spawn_blocking(move || program.spawn()).await;
+            started.map_err(io::Error::other)??.wait_with_output().await
+        };
+        let said = match timeout(PATIENCE_WITH_JAVA, answer).await {
             Err(_) => "it did not answer in time".to_owned(),
             Ok(Err(error)) => error.to_string(),
             Ok(Ok(answer)) if answer.status.success() => return Ok(()),
@@ -146,7 +161,11 @@ impl Launcher {
         let instance = self.instance(id).await?;
         let folder = instance::folder_of(&self.installer.root, id)?;
         let token = player.token.clone();
-        self.games.start(&command, &instance, folder, held, token)?;
+        let games = Arc::clone(&self.games);
+        on_the_disk(&folder, move |folder| {
+            games.start(&command, &instance, folder.to_owned(), held, token)
+        })
+        .await?;
         let this = id.to_owned();
         let noted = on_the_disk(&self.installer.root, move |root| {
             instance::is_played(root, &this)
@@ -165,8 +184,10 @@ impl Launcher {
     }
 
     async fn window_of(&self, id: &str) -> Result<GameWindow> {
-        let own = self.instance(id).await?.window;
-        let window = own.unwrap_or_else(|| self.settings.current().settings.game_window);
+        let window = match self.instance(id).await?.window {
+            Some(own) => own,
+            None => self.settings().await?.game_window,
+        };
         Ok(match window {
             // No player chooses that. It comes from a file somebody wrote, and no game opens with it.
             GameWindow::Size { width: 0, .. } | GameWindow::Size { height: 0, .. } => {
@@ -174,6 +195,14 @@ impl Launcher {
             }
             window => window,
         })
+    }
+
+    async fn settings(&self) -> Result<Settings> {
+        let settings = Arc::clone(&self.settings);
+        on_the_disk(&self.installer.root, move |_| {
+            Ok(settings.current().settings)
+        })
+        .await
     }
 
     async fn instance(&self, id: &str) -> Result<Instance> {
@@ -195,15 +224,17 @@ impl Launcher {
         let window = self.window_of(id).await?;
         let installer = &self.installer;
         let root = &installer.root;
-        let java = installer.java_of(&resolved).await?;
-        let game = instance::game_of(root, id)?;
+        let (java, this) = (installer.java_of(&resolved).await?, id.to_owned());
+        let places =
+            move |root: &Path| Ok((without_a_window(&java), instance::game_of(root, &this)?));
+        let (java, game) = on_the_disk(root, places).await?;
         let game_assets = installer.lay_out_assets(&resolved, &game).await?;
         let natives = installer.unpack_natives(&resolved, id).await?;
         let store = install::in_the_store(&resolved, root);
         // With the separators of this system, whatever a part of the path was made from.
         let spelled = |path: &Path| path.components().collect();
         let places = Places {
-            java: spelled(&without_a_window(&java)),
+            java: spelled(&java),
             client: spelled(&store.client),
             libraries: spelled(&store.libraries),
             assets: spelled(&store.assets),
@@ -214,7 +245,7 @@ impl Launcher {
             game: spelled(&game),
         };
         let own = self.instance(id).await?.java;
-        let everywhere = self.settings.current().settings.java;
+        let everywhere = self.settings().await?.java;
         let layers = Layers {
             instance: &own,
             // They come with story E9-1.
