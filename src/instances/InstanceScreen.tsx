@@ -60,7 +60,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
         name={instance?.name ?? id}
         from={{ name: say(ABOUT.instances.name), address: addressOf("instances") }}
         picture={<Block id={id} size={52} />}
-        tags={instance && <Tags {...instance} />}
+        tags={instance && <Tags {...instance} withKind />}
         heading={heading}
       >
         {instance && game && <RunsSince game={game} />}

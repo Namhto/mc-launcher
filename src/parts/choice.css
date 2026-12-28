@@ -12,16 +12,3 @@
 .choice:has(> .dropdown) {
   flex-wrap: nowrap;
 }
-
-.choice input {
-  box-sizing: border-box;
-  flex: 0 1 220px;
-  min-width: 0;
-  height: var(--target);
-  padding: 0 var(--space-5);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--window);
-  color: var(--text);
-  font: inherit;
-}

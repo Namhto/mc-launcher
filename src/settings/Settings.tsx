@@ -44,7 +44,7 @@ export function Settings() {
       </Group>
       <Group title={say("settings.game-defaults")} hint={say("settings.game-defaults.line")}>
         {settings && (
-          <MemoryRow value={settings.java.memoryMb} onChange={(data) => change({ type: "memory", data })} />
+          <MemoryRow of="launcher" value={settings.java.memoryMb} onChange={(data) => change({ type: "memory", data })} />
         )}
       </Group>
       <Group title={say("settings.help")}>

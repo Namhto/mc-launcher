@@ -287,9 +287,14 @@ test("a dropdown opens over everything, moves nothing, and scrolls after seven e
   await page.setViewportSize({ width: 1280, height: 800 });
   expect(await at(100)).toEqual({ ...good, side: "below", height: 340, entries: 8 });
   expect(await at(600)).toEqual({ ...good, side: "above", height: 340, entries: 8 });
+  // It opens below as long as all of it has room there, also when there is more above.
+  expect(await at(404)).toEqual({ ...good, side: "below", height: 340, entries: 8 });
+  expect(await at(420)).toEqual({ ...good, side: "above", height: 340, entries: 8 });
   // The smallest window: in the middle it takes what the larger side has.
   await page.setViewportSize({ width: 960, height: 600 });
   expect(await at(250)).toMatchObject({ ...good, side: "below", height: 298 });
+  // From here on the room above is the larger one.
+  expect(await at(290)).toMatchObject({ ...good, side: "above", height: 282 });
   expect(await at(310)).toMatchObject({ ...good, side: "above", height: 302 });
 
   // The name is beside the button however long it is, and a value that is too long ends in dots.
