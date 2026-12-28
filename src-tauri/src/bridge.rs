@@ -10,7 +10,7 @@ use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::busy::Begun;
 use mc_launcher_core::content::mods::{FoundMods, ModSearch};
 use mc_launcher_core::content::plan::ModPlan;
-use mc_launcher_core::content::update::InstanceMods;
+use mc_launcher_core::content::update::{InstanceMods, ModUpdates};
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
 use mc_launcher_core::instance::{
@@ -197,9 +197,9 @@ async fn instance_mods(core: State<'_, Core>, instance: String) -> Result<Instan
     core.answer("instance_mods", core.instance_mods(&instance).await)
 }
 
-/// The projects of the mods of an instance that have a newer build. It asks Modrinth and waits for the answer.
+/// Which mods of an instance have a newer build. It asks Modrinth and waits for the answer.
 #[tauri::command]
-async fn mod_updates(core: State<'_, Core>, instance: String) -> Result<Vec<String>> {
+async fn mod_updates(core: State<'_, Core>, instance: String) -> Result<ModUpdates> {
     core.answer("mod_updates", core.mod_updates(&instance).await)
 }
 

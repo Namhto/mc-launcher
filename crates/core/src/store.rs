@@ -28,3 +28,19 @@ pub(crate) async fn on_the_disk<T: Send + 'static>(
         Err(ended) => std::panic::resume_unwind(ended.into_panic()),
     }
 }
+
+#[cfg(all(test, unix))]
+pub(crate) fn link_to(folder: &std::path::Path, link: &std::path::Path) {
+    std::os::unix::fs::symlink(folder, link).unwrap();
+}
+
+/// A junction, which everybody may make. A symbolic link needs a right that few users have.
+#[cfg(all(test, windows))]
+pub(crate) fn link_to(folder: &std::path::Path, link: &std::path::Path) {
+    // With the separator of Windows alone: what follows another one is an option to it.
+    let link: std::path::PathBuf = link.components().collect();
+    let mut mklink = std::process::Command::new("cmd");
+    mklink.args(["/c", "mklink", "/J"]).arg(&link).arg(folder);
+    assert!(mklink.output().unwrap().status.success());
+    assert!(link.is_dir());
+}

@@ -38,7 +38,7 @@ test.skipIf(!inject("testBuild"))("G2-14 A mod comes with the mods it needs", as
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
   await main.getByRole("link", { name: "Manage Modded" }).click();
-  await main.getByRole("link", { name: "Mods", exact: true }).click();
+  await main.getByRole("link", { name: /^Mods/ }).click();
   await main.getByRole("link", { name: "Add mods" }).click();
   const row = (name: string) => main.locator(".rows .row").filter({ has: page.locator(".row-name", { hasText: new RegExp(`^${name}$`) }) });
   const install = (name: string) => main.getByRole("button", { name: `Install ${name}` });

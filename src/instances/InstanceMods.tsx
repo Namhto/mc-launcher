@@ -30,8 +30,8 @@ interface Props {
 /** The mods of one instance, and their updates. The switch, Remove and the rest of the table come with their stories. */
 export function InstanceMods({ id, tasks }: Props) {
   const { mods, updates, problem, notChecked, lookAgain } = useInstanceMods(id, lastEnding(tasks));
-  /** The number of the task that the player began here last. */
-  const [started, setStarted] = useState<number>();
+  /** The number of the task that the player began here last, and whether it goes back. */
+  const [started, setStarted] = useState<{ id: number; isBack: boolean }>();
   const [refused, setRefused] = useState("");
   const part = useRef<HTMLElement>(null);
   const wasPressed = useRef(false);
@@ -43,20 +43,27 @@ export function InstanceMods({ id, tasks }: Props) {
     part.current?.focus({ preventScroll: true });
   });
 
-  const going = tasks.filter((task) => task.instance?.id === id && task.instance.work === "update" && isGoing(task));
-  const forAll = going.find((task) => !task.instance?.project);
-  const last = tasks.find((task) => task.id === started);
+  const going = tasks.filter(({ instance }) => instance?.id === id && ["update", "undo"].includes(instance.work)).filter(isGoing);
+  const back = going.find((task) => task.instance?.work === "undo");
+  const forAll = going.find((task) => task !== back && !task.instance?.project);
+  const last = tasks.find((task) => task.id === started?.id);
   const failed = last?.state.type === "failed" ? lineOf(last) : "";
   const news = last && !isGoing(last) && !failed ? lineOf(last) : "";
-  const newer = mods?.mods.filter(({ project }) => project && updates?.includes(project)) ?? [];
+  const newer = mods?.mods.filter(({ project }) => project && updates?.newer.includes(project)) ?? [];
 
-  const begin = async (ask: () => Promise<{ status: "ok"; data: Begun } | { status: "error"; error: CoreError }>) => {
+  const begin = async (ask: () => Promise<{ status: "ok"; data: Begun } | { status: "error"; error: CoreError }>, isBack = false) => {
     wasPressed.current = true;
     const answer = await ask();
     setRefused(whyNotBegun(answer));
-    if (answer.status === "ok" && answer.data.type === "task") setStarted(answer.data.data);
+    if (answer.status === "ok" && answer.data.type === "task") setStarted({ id: answer.data.data, isBack });
   };
   const lastUpdate = mods?.lastUpdate;
+  const saidBack = started?.isBack && !lastUpdate ? news : "";
+  // The mods above it can move it out of the window, because they have updates again.
+  const answer = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (saidBack) answer.current?.scrollIntoView({ block: "nearest" });
+  }, [saidBack, newer.length]);
 
   return (
     <section ref={part} tabIndex={-1} aria-label={say("instance-mods.title")} className="instance-mods">
@@ -68,11 +75,11 @@ export function InstanceMods({ id, tasks }: Props) {
           {say("mods.title")}
         </ButtonLink>
       </div>
-      <Problem toView>{problem || refused || failed}</Problem>
-      {/* The mods are there all the same. Only nobody knows whether they have updates. */}
+      <Problem toView>{refused || failed}</Problem>
+      {/* Without an answer about updates the mods are there all the same. */}
       <div className="problem-and-button">
-        <Problem>{!problem && notChecked}</Problem>
-        {!problem && notChecked && (
+        <Problem>{problem || notChecked}</Problem>
+        {(problem || notChecked) && (
           <Button
             onClick={() => {
               wasPressed.current = true;
@@ -100,17 +107,17 @@ export function InstanceMods({ id, tasks }: Props) {
       )}
       {/* It stays, so that a screen reader hears what appears in it. */}
       <p role="status" className="instance-mods-news">
-        {news}
+        {!started?.isBack && news}
       </p>
       {mods && mods.mods.length === 0 && <p className="not-here-yet">{say("instance-mods.none")}</p>}
       {mods && mods.mods.length > 0 && (
         <Rows>
           {mods.mods.map((mod) => (
             <ModRow
-              key={mod.project ?? mod.file}
+              key={mod.file}
               mod={mod}
               isNewer={newer.includes(mod)}
-              isKnown={updates !== undefined}
+              isKnown={updates && !updates.unknown.includes(mod.project ?? "")}
               isLooking={!notChecked}
               task={going.find((task) => task.instance?.project && task.instance.project === mod.project)}
               isWaiting={going.length > 0}
@@ -122,15 +129,20 @@ export function InstanceMods({ id, tasks }: Props) {
       {lastUpdate && (
         <div className="instance-mods-last">
           <p>{say("instance-mods.last", { day: day(lastUpdate.at), names: someOf(lastUpdate.names) })}</p>
-          <Button
-            aria-label={say("instance-mods.go-back-which")}
-            aria-disabled={going.length > 0}
-            onClick={() => going.length === 0 && void begin(() => commands.undoUpdate(id))}
-          >
-            {say("instance-mods.go-back")}
-          </Button>
+          <UpdateButton
+            words={say("instance-mods.go-back")}
+            label={say("instance-mods.go-back-which")}
+            name={say("instance-mods.title")}
+            task={back}
+            isWaiting={going.length > 0}
+            onUpdate={() => void begin(() => commands.undoUpdate(id), true)}
+          />
         </div>
       )}
+      {/* The answer stands where the button was. */}
+      <p ref={answer} role="status" className="instance-mods-news">
+        {saidBack}
+      </p>
     </section>
   );
 }
@@ -148,7 +160,7 @@ interface UpdateProps {
   onUpdate: () => void;
 }
 
-/** One button for all of it, so that it keeps the keyboard. */
+/** One button for all of it, so that it keeps the keyboard. That of Go back is one as well. */
 function UpdateButton({ words, label, name, task, isWaiting, onUpdate }: UpdateProps) {
   if (!task) {
     return (
@@ -168,8 +180,8 @@ function UpdateButton({ words, label, name, task, isWaiting, onUpdate }: UpdateP
 interface RowProps {
   mod: InstanceMod;
   isNewer: boolean;
-  /** Somebody knows which mods have a newer build. */
-  isKnown: boolean;
+  /** Whether Modrinth knows the file. Nothing until it has answered. */
+  isKnown: boolean | undefined;
   isLooking: boolean;
   task: Task | undefined;
   isWaiting: boolean;
@@ -180,12 +192,16 @@ function ModRow({ mod: { name, project, isOn }, isNewer, isKnown, isLooking, tas
   const off = isOn ? [] : [say("instance-mods.off")];
   const state = !project
     ? say("instance-mods.by-hand")
-    : isKnown
-      ? say("instance-mods.up-to-date")
-      : say(isLooking ? "instance-mods.looking" : "mods.installed");
+    : isKnown === undefined
+      ? say(isLooking ? "instance-mods.looking" : "mods.installed")
+      : say(isKnown ? "instance-mods.up-to-date" : "instance-mods.unknown");
   return (
     <Row
-      name={name}
+      name={
+        <span className="row-name-short" title={name}>
+          {name}
+        </span>
+      }
       line={
         isNewer ? (
           <>

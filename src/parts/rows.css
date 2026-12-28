@@ -79,6 +79,15 @@
   overflow-wrap: anywhere;
 }
 
+/* The name of an entry of a list takes one line and ends in dots. The whole of it is its title. */
+.row-name-short {
+  display: block;
+  max-width: var(--width-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .row-words-large .row-name {
   font-size: var(--size-lead);
   font-weight: var(--weight-strong);

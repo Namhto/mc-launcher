@@ -48,7 +48,7 @@ use content::add::Adder;
 use content::modrinth::Modrinth;
 use content::mods::{self, FoundMods, ModSearch};
 use content::plan::ModPlan;
-use content::update::InstanceMods;
+use content::update::{InstanceMods, ModUpdates};
 use content::{Source, SourceId};
 use credentials::{CredentialStore, InMemory};
 use error::{Error, ErrorCode, Result};
@@ -874,9 +874,8 @@ impl Core {
         self.adder()?.mods(id).await
     }
 
-    /// The projects of the mods of an instance that have a newer build for its version of the game and its
-    /// loader. It runs inside a tokio runtime.
-    pub async fn mod_updates(&self, id: &str) -> Result<Vec<String>> {
+    /// Which mods of an instance have a newer build for its version of the game and its loader. It runs inside a tokio runtime.
+    pub async fn mod_updates(&self, id: &str) -> Result<ModUpdates> {
         self.adder()?.updates(id).await
     }
 
@@ -905,7 +904,7 @@ impl Core {
         let id = id.to_owned();
         let of = ForInstance {
             id: id.clone(),
-            work: InstanceWork::Update,
+            work: InstanceWork::Undo,
             project: None,
         };
         self.tasks.start_for(of, title, move |step| {

@@ -8,6 +8,7 @@ import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { goingFor } from "../tasks/going";
 import { lastEnding, useTasks } from "../tasks/useTasks";
+import { number } from "../text/number";
 import { say } from "../text/say";
 import { Block } from "./Block";
 import "./instanceScreen.css";
@@ -81,6 +82,12 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
             {instance.loader && (
               <a href={addressOfInstance(id, "mods")} aria-current={part === "mods" ? "page" : undefined} onClick={openHere}>
                 {say("instance-mods.title")}
+                {instance.mods > 0 && (
+                  <>
+                    {" "}
+                    <span className="tab-count">{number(instance.mods)}</span>
+                  </>
+                )}
               </a>
             )}
             <a href={addressOfInstance(id)} aria-current={part === "settings" ? "page" : undefined} onClick={openHere}>

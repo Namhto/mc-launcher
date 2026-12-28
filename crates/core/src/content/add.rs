@@ -117,6 +117,7 @@ impl Adder {
         // From now on the mod that comes may need what the last update has brought.
         if let Some(last) = &mut lock.last_update {
             last.brought.clear();
+            last.turned_on.clear();
         }
         self.fetch(aside, changes, files, places, step, move |instance| {
             lock.write(instance)

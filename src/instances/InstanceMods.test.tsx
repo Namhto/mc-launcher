@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
-import type { Begun, CoreError, InstanceMod, InstanceMods as Mods, Task } from "../core/bindings";
+import type { Begun, CoreError, InstanceMod, InstanceMods as Mods, ModUpdates, Task } from "../core/bindings";
 import { OPEN_TRAY } from "../tasks/going";
 import { useTasks } from "../tasks/useTasks";
 import { InstanceMods } from "./InstanceMods";
@@ -12,6 +12,8 @@ const busy: CoreError = { code: "network", message: "Modrinth is busy. Try again
 /** What the core answers, and what it was asked to begin. */
 let mods: Mods | CoreError;
 let updates: string[] | CoreError | (() => Promise<string[]>);
+/** The mods whose file Modrinth does not know. */
+let unknown: string[];
 let begins: Begun;
 let begun: unknown[];
 
@@ -38,14 +40,16 @@ const send = (more?: Partial<Task>, project?: string | null) => act(() => emit("
 beforeEach(() => {
   mods = { mods: [mod("Fabric API"), mod("Jade"), mod("Sodium")], lastUpdate: null };
   updates = ["Fabric API", "Jade"];
+  unknown = [];
   begins = { type: "task", data: 7 };
   begun = [];
   mockIPC(async (command, args) => {
     if (command === "tasks") return [];
     if (command === "instance_mods") return "code" in mods ? fail(mods) : mods;
     if (command === "mod_updates") {
-      if (typeof updates === "function") return updates();
-      return "code" in updates ? fail(updates) : updates;
+      const of = (newer: string[]): ModUpdates => ({ newer, unknown });
+      if (typeof updates === "function") return updates().then(of);
+      return "code" in updates ? fail(updates) : of(updates);
     }
     begun.push([command, args]);
     return begins;
@@ -59,7 +63,7 @@ const open = async () => {
   await act(() => new Promise((done) => setTimeout(done, 5)));
 };
 const button = (name: string) => screen.getByRole("button", { name });
-const line = (name: string) => screen.getByText(name, { selector: ".row-name" }).parentElement!.querySelector(".row-line")!.textContent;
+const line = (name: string) => screen.getByText(name, { selector: ".row-name *" }).closest(".row")!.querySelector(".row-line")!.textContent;
 const press = (name: string) =>
   act(async () => {
     button(name).focus();
@@ -67,9 +71,15 @@ const press = (name: string) =>
     await Promise.resolve();
   });
 
+/** What a screen reader hears about how it went. */
+const said = () => screen.getAllByRole("status").map((news) => news.textContent).filter(Boolean);
+
 test("the tab says which mods have an update", async () => {
-  mods = { mods: [mod("Fabric API"), mod("Jade", { isOn: false }), mod("mine.jar", { project: null }), mod("Old", { isOn: false }), mod("Sodium")], lastUpdate: null };
+  unknown = ["Strange"];
+  mods = { mods: [mod("Fabric API"), mod("Jade", { isOn: false }), mod("mine.jar", { project: null }), mod("Old", { isOn: false }), mod("Sodium"), mod("Strange")], lastUpdate: null };
   await open();
+  expect(line("Strange")).toBe("Not found on Modrinth");
+  expect(screen.getByText("Jade", { selector: ".row-name *" }).title).toBe("Jade");
   expect(line("Fabric API")).toBe("Update available");
   expect(line("Jade")).toBe("Turned off · Update available");
   expect(line("mine.jar")).toBe("Added by hand");
@@ -142,7 +152,7 @@ test("one mod is updated, and its button says how far that is", async () => {
   await send({ state: { type: "finished" }, stage: "Updated: Jade", ended: 1, ending: 1 }, "Jade");
   await waitFor(() => expect(line("Jade")).toBe("Up to date"));
   expect(line("Fabric API")).toBe("Update available");
-  expect(screen.getByRole("status").textContent).toBe("Updated: Jade");
+  expect(said()).toEqual(["Updated: Jade"]);
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Mods" }));
 });
 
@@ -153,20 +163,28 @@ test("all are updated with one press, and one press goes back", async () => {
   await send();
   screen.getByRole("button", { name: "Updating 40%: Mods. Open tasks" });
   expect(button("Update Jade").getAttribute("aria-disabled")).toBe("true");
-  mods = { mods: [mod("Jade", { file: "jade-2.jar" })], lastUpdate: { names: ["Fabric API", "Jade"], at: 1_798_000_000 } };
-  updates = [];
+  mods = { mods: [mod("Fabric API", { file: "api-2.jar" }), mod("Jade", { file: "jade-2.jar" })], lastUpdate: { names: ["Fabric API", "Jade"], at: 1_798_000_000 } };
+  updates = ["Fabric API"];
   await send({ state: { type: "finished" }, stage: "Updated: Fabric API, Jade", ended: 1, ending: 1 });
 
   begins = { type: "task", data: 8 };
   await screen.findByText("Go back");
+  await screen.findByText("1 update available.");
   await press("Go back to the mods from before the update");
   expect(begun[1]).toEqual(["undo_update", { instance: "modded" }]);
-  await send({ id: 8 });
-  expect(button("Go back to the mods from before the update").getAttribute("aria-disabled")).toBe("true");
+  const undoing = { id: "modded", work: "undo" as const, project: null };
+  await send({ id: 8, instance: undoing, percent: null });
+  // The button that was pressed says so, and the others wait.
+  expect(button("Going back: Mods. Open tasks").textContent).toBe("Going back");
+  expect(button("Update all").textContent).toBe("Update all");
+  expect(button("Update all").getAttribute("aria-disabled")).toBe("true");
   mods = { mods: [mod("Jade")], lastUpdate: null };
-  await send({ id: 8, state: { type: "finished" }, stage: "The mods are as before the update", ended: 2, ending: 2 });
+  await send({ id: 8, instance: undoing, state: { type: "finished" }, stage: "The mods are as before the update", ended: 2, ending: 2 });
   await waitFor(() => expect(screen.queryByText("Go back")).toBeNull());
-  expect(screen.getByRole("status").textContent).toBe("The mods are as before the update");
+  expect(said()).toEqual(["The mods are as before the update"]);
+  // It stands below the mods, where the button was.
+  const rows = document.querySelector(".rows")!;
+  expect(rows.compareDocumentPosition(screen.getByText("The mods are as before the update"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
 test("why an update did not come is said", async () => {
@@ -179,15 +197,19 @@ test("why an update did not come is said", async () => {
   await send({ state: { type: "failed", error: { code: "network", message: "No answer. Nothing was changed." } }, ended: 1, ending: 1 });
   const alerts = screen.getAllByRole("alert").filter((alert) => alert.textContent);
   expect(alerts.map((alert) => alert.textContent)).toEqual(["No answer. Nothing was changed."]);
-  expect(screen.getByRole("status").textContent).toBe("");
+  expect(said()).toEqual([]);
   expect(button("Update all").getAttribute("aria-disabled")).toBe("false");
 });
 
-test("a folder that cannot be read says why", async () => {
+test("a folder that cannot be read says why, and can be tried again", async () => {
   mods = { code: "storage", message: "The folder cannot be read." };
   updates = mods;
   await open();
   const alerts = screen.getAllByRole("alert").filter((alert) => alert.textContent);
   expect(alerts).toHaveLength(1);
   within(alerts[0]!).getByText("The folder cannot be read.");
+  mods = { mods: [mod("Jade")], lastUpdate: null };
+  updates = [];
+  await press("Try again");
+  await waitFor(() => expect(line("Jade")).toBe("Up to date"));
 });

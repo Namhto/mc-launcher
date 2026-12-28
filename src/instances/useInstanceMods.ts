@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { commands, type InstanceMods } from "../core/bindings";
+import { commands, type InstanceMods, type ModUpdates } from "../core/bindings";
 
 interface State {
   mods?: InstanceMods;
-  /** The projects that have a newer build. Nothing while nobody knows. */
-  updates?: string[];
+  /** Which mods have a newer build. Nothing while nobody knows. */
+  updates?: ModUpdates;
   /** Why the folder cannot be read, and why nobody knows about newer builds. */
   problem: string;
   notChecked: string;
@@ -36,7 +36,9 @@ export function useInstanceMods(id: string, ending: number) {
       setState((now) => {
         const before = filesOf(now.mods);
         // A mod that has another file now is not the one that had a newer build.
-        const updates = now.updates?.filter((project) => !before.has(project) || files.get(project) === before.get(project));
+        const isSame = (project: string) => !before.has(project) || files.get(project) === before.get(project);
+        const { newer = [], unknown = [] } = now.updates ?? {};
+        const updates = now.updates && { newer: newer.filter(isSame), unknown: unknown.filter(isSame) };
         return { ...now, mods: answer.data, updates, problem: "" };
       });
     });

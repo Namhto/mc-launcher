@@ -34,7 +34,7 @@ test.skipIf(!inject("testBuild"))("G2-16 Mods are updated, and the last update c
 
   // The mods come from Add mods, which leads back to the tab.
   await main.getByRole("link", { name: "Manage Modded" }).click();
-  await main.getByRole("link", { name: "Mods", exact: true }).click();
+  await main.getByRole("link", { name: /^Mods/ }).click();
   await row("mine.jar").getByText("Added by hand").waitFor();
   await main.getByRole("link", { name: "Add mods" }).click();
   for (const name of ["Lamps", "Candles", "Torches"]) {

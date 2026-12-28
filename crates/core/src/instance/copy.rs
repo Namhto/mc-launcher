@@ -174,6 +174,7 @@ mod tests {
     use super::*;
     use crate::meta::Kind;
     use crate::store::aside::{MODS, tidy_up};
+    use crate::store::link_to;
 
     /// A data folder with the instance `survival`, which has a world, a mod and a setting.
     fn with_survival() -> TempDir {
@@ -375,22 +376,6 @@ mod tests {
         assert!(worlds.join("Oakridge").is_dir());
         assert!(fs::symlink_metadata(worlds.join("Linked")).is_err());
         assert!(elsewhere.path().join("level.dat").is_file());
-    }
-
-    #[cfg(unix)]
-    fn link_to(folder: &Path, link: &Path) {
-        std::os::unix::fs::symlink(folder, link).unwrap();
-    }
-
-    /// A junction, which everybody may make. A symbolic link needs a right that few users have.
-    #[cfg(windows)]
-    fn link_to(folder: &Path, link: &Path) {
-        // With the separator of Windows alone: what follows another one is an option to it.
-        let link: PathBuf = link.components().collect();
-        let mut mklink = std::process::Command::new("cmd");
-        mklink.args(["/c", "mklink", "/J"]).arg(&link).arg(folder);
-        assert!(mklink.output().unwrap().status.success());
-        assert!(link.join("level.dat").is_file());
     }
 
     #[test]

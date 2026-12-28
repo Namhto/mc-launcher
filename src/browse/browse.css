@@ -95,12 +95,6 @@
   font-size: var(--size-text);
 }
 
-.browse-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .browse-found .row-line {
   display: flex;
   flex-direction: column;

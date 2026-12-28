@@ -318,7 +318,7 @@ function ModRow({ mod, install, onInstall }: { mod: FoundMod; install: Install; 
       }
       name={
         <>
-          <span className="browse-name" title={mod.name}>
+          <span className="row-name-short" title={mod.name}>
             {mod.name}
           </span>
           {mod.stage !== "release" && (

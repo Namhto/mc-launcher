@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -12,7 +12,7 @@ use specta::Type;
 
 use super::add::{Adder, Places, changes_of, record};
 use super::folder::{self, Change, ModFile};
-use super::lock::{Entry, Lock, Reason, Update, Updated, is_mod_name};
+use super::lock::{Entry, KEPT, Lock, Reason, Update, Updated, is_mod_name};
 use super::plan::{self, Present, What, plan};
 use super::{Build, BuildFile, Fits, Kind, Stage};
 use crate::error::{Error, ErrorCode, Result};
@@ -52,6 +52,15 @@ pub struct LastUpdate {
     pub names: Vec<String>,
     /// In seconds since 1970.
     pub at: i64,
+}
+
+/// What the source says about the mods that the launcher has put into an instance, by their projects.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct ModUpdates {
+    /// Those with a newer build.
+    pub newer: Vec<String>,
+    /// Those whose file the source does not know, or not any more.
+    pub unknown: Vec<String>,
 }
 
 /// What is known about the mods of an instance and their newer builds.
@@ -102,9 +111,16 @@ impl Adder {
         })
     }
 
-    /// The projects of the mods that have a newer build for the instance.
-    pub async fn updates(&self, id: &str) -> Result<Vec<String>> {
-        Ok(self.newer(id).await?.builds.into_keys().collect())
+    /// Which mods have a newer build for the instance.
+    pub async fn updates(&self, id: &str) -> Result<ModUpdates> {
+        let newer = self.newer(id).await?;
+        let files = newer.files.iter();
+        let nobodys = files.filter(|file| !newer.known.contains_key(&file.sha512));
+        let unknown = nobodys.filter_map(|file| Some(newer.lock.mod_of(file)?.project.clone()));
+        Ok(ModUpdates {
+            unknown: unknown.collect(),
+            newer: newer.builds.into_keys().collect(),
+        })
     }
 
     /// Updates one mod with what it needs, or all of them, as the work of a task. All of it comes, or nothing. An
@@ -119,7 +135,12 @@ impl Adder {
         if newer.builds.is_empty() {
             return Ok(say("mods.up-to-date"));
         }
-        let settled = step.unless_stopped(self.settle(&newer)).await?;
+        let mut settled = step.unless_stopped(self.settle(&newer)).await?;
+        if let Some(project) = project.filter(|project| settled.left.contains(*project)) {
+            // The player did not ask for what it needs alone.
+            settled.builds.clear();
+            settled.left.retain(|one| one == project);
+        }
         let of = |project: &String| {
             let mut mods = newer.lock.mods();
             mods.find(|entry| entry.project == *project)
@@ -153,21 +174,42 @@ impl Adder {
         let Some(last) = lock.last_update.take() else {
             return Ok(say("mods.nothing-to-go-back"));
         };
+        let instance = places.instance.clone();
+        let place = last.place(&instance);
+        let is_ours = move |_: &Path| leads_nowhere_else(&instance, &place);
+        on_the_disk(&places.instance, is_ours)
+            .await
+            .map_err(nothing_changed)?;
         let aside = Aside::new(&self.root, MODS);
         let kept = last.place(&places.instance);
-        let file_of = |sha512: &str| files.iter().find(|file| file.sha512 == sha512);
         let away = |file: &ModFile| {
             let name = file.path.file_name().unwrap_or_default();
             Change::Move(file.path.clone(), aside.path().join(name))
         };
         let (mut changes, mut back, mut there) = (Vec::new(), Vec::new(), Vec::new());
-        for Updated { mut before, now } in last.mods {
-            let Some(file) = file_of(&now) else {
+        for sha512 in &last.turned_on {
+            let is_updated = last.mods.iter().any(|one| one.now == *sha512);
+            let file = copies_of(&files, sha512).into_iter().next();
+            let Some(file) = file.filter(|file| file.is_on && !is_updated) else {
                 continue;
             };
-            changes.push(away(file));
+            let off = folder::file_name(&file.name, false);
+            back.push(Change::Move(file.path.clone(), places.mods.join(off)));
+            if let Some(project) = lock.mod_of(file).map(|one| one.project.clone())
+                && let Some(entry) = lock.of_mut(Kind::Mod, &project)
+            {
+                entry.enabled = false;
+            }
+        }
+        for Updated { mut before, now } in last.mods {
+            let copies = copies_of(&files, &now);
+            let Some(file) = copies.first() else {
+                continue;
+            };
+            changes.extend(copies.iter().map(|file| away(file)));
             let from = kept.join(before.name_now());
-            before.enabled = file.is_on;
+            // What the update has turned on goes off again. The rest is as the player has it now.
+            before.enabled = file.is_on && !last.turned_on.contains(&now);
             back.push(Change::Move(
                 from.clone(),
                 places.mods.join(before.name_now()),
@@ -183,12 +225,14 @@ impl Adder {
             lock.put(before);
         }
         for sha512 in &last.brought {
-            if let Some(file) = file_of(sha512) {
-                changes.push(away(file));
+            let is_it = |one: &Entry| one.kind == Kind::Mod && one.sha512 == *sha512;
+            // The player may have asked for it since.
+            let mut content = lock.content.iter();
+            if content.any(|one| is_it(one) && one.reason == Reason::User) {
+                continue;
             }
-            lock.content.retain(|one| {
-                one.kind != Kind::Mod || one.sha512 != *sha512 || one.reason == Reason::User
-            });
+            changes.extend(copies_of(&files, sha512).into_iter().map(away));
+            lock.content.retain(|one| !is_it(one));
         }
         changes.append(&mut back);
         let mods = places.mods.clone();
@@ -306,10 +350,10 @@ impl Adder {
             let plan_of = |present| plan(Arc::clone(&source), &newer.fits, project, present);
             let plan = plan_of(present.clone()).await?;
             if !plan.problems.is_empty() {
-                // The player has lived with those that the build of now has as well.
+                // The player has lived with those that the builds of now have as well.
                 let mut now = newer.present(&BTreeMap::new());
                 for one in &mut now {
-                    one.is_new = one.build.project == *project;
+                    one.is_new = builds.contains_key(&one.build.project);
                 }
                 let before = plan_of(now).await?.problems;
                 if plan.problems.iter().any(|one| !before.contains(one)) {
@@ -353,29 +397,48 @@ impl Adder {
             folder,
             mods: Vec::new(),
             brought: Vec::new(),
+            turned_on: Vec::new(),
         };
         let kept = last.place(&places.instance);
+        let (instance, place) = (places.instance.clone(), kept.clone());
+        let is_ours = move |_: &Path| leads_nowhere_else(&instance, &place);
+        on_the_disk(&places.instance, is_ours).await?;
 
         let (mut away, mut new) = (Vec::new(), Vec::new());
         let (brought, mut downloads) = changes_of(&steps, aside.path())?;
         for one in &steps {
-            if let What::Fetch(build) = &one.what {
-                last.brought.push(build.file.sha512.clone());
-            }
+            let (list, build) = match &one.what {
+                What::Fetch(build) => (&mut last.brought, build),
+                What::TurnOn(_, build) => (&mut last.turned_on, build),
+            };
+            list.push(build.file.sha512.clone());
         }
         record(steps, &mut lock);
-        for file in &files {
-            let Some(before) = lock.mod_of(file).cloned() else {
+        for (project, build) in &builds {
+            let entry = lock.of_mut(Kind::Mod, project);
+            let sha512 = entry.map(|one| one.sha512.clone());
+            let copies = copies_of(&files, &sha512.unwrap_or_default());
+            let Some((file, others)) = copies.split_first() else {
                 continue;
             };
-            let Some(build) = builds.get(&before.project) else {
+            lock.is_as(file);
+            let Some(before) = lock.mod_of(file).cloned() else {
                 continue;
             };
             away.push(Change::Move(
                 file.path.clone(),
                 kept.join(before.name_now()),
             ));
-            let is_on = file.is_on || turned_on.iter().any(|one| one.project == before.project);
+            // The loader would load them beside the new one.
+            for copy in others {
+                let name = copy.path.file_name().unwrap_or_default();
+                away.push(Change::Move(copy.path.clone(), kept.join(name)));
+            }
+            let is_turned_on = turned_on.iter().any(|one| one.project == *project);
+            if is_turned_on {
+                last.turned_on.push(build.file.sha512.clone());
+            }
+            let is_on = file.is_on || is_turned_on;
             let name = folder::file_name(&build.file.name, is_on);
             let download = BuildFile {
                 name: name.clone(),
@@ -442,6 +505,34 @@ fn with_what_it_needs(project: &str, builds: &BTreeMap<String, Build>) -> BTreeS
         }
     }
     found
+}
+
+/// The files with this content. The first one is on, when any is.
+fn copies_of<'a>(files: &'a [ModFile], sha512: &str) -> Vec<&'a ModFile> {
+    let mut copies: Vec<&ModFile> = files.iter().filter(|file| file.sha512 == sha512).collect();
+    copies.sort_by_key(|file| !file.is_on);
+    copies
+}
+
+/// Refuses a link in the place of the files from before: behind it is the folder of somebody else. It blocks.
+fn leads_nowhere_else(instance: &Path, kept: &Path) -> Result<()> {
+    let history = instance.join(KEPT);
+    let places = [history.as_path(), kept];
+    let is_link = |place: &&Path| {
+        let about = fs::symlink_metadata(place);
+        about.is_ok_and(|about| about.is_symlink())
+    };
+    match places.into_iter().find(is_link) {
+        None => Ok(()),
+        Some(link) => {
+            let detail = format!("{} is a link", link.display());
+            Err(Error::new(
+                ErrorCode::Storage,
+                say("mods.kept-elsewhere"),
+                detail,
+            ))
+        }
+    }
 }
 
 fn names<'a>(entries: impl Iterator<Item = &'a Entry>) -> Vec<String> {

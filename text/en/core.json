@@ -76,6 +76,7 @@
   "mods.going-back": "{name}: going back to the mods from before the update",
   "mods.gone-back": "The mods are as before the update",
   "mods.nothing-to-go-back": "There is no update to go back from",
+  "mods.kept-elsewhere": "The folder in which this instance keeps earlier files is a link to another place, and MC Launcher leaves that place alone.",
   "mods.not-kept": "The files from before the update are not in the instance any more.",
   "mods.nothing-changed": "Nothing was changed.",
   "mods.nothing-added": "Nothing was added.",

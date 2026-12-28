@@ -80,7 +80,7 @@ beforeEach(() => {
   mockIPC(async (command, args) => {
     if (command === "tasks" || command === "running_games") return [];
     if (command === "instance_mods") return { mods: [], lastUpdate: null };
-    if (command === "mod_updates") return [];
+    if (command === "mod_updates") return { newer: [], unknown: [] };
     if (command === "game_log") return { lines: [], first: 0, next: 0 };
     if (command === "memory") return memory(16);
     if (command === "settings") {
@@ -844,4 +844,8 @@ test("an instance with Fabric has a tab for its mods, and a Vanilla one has none
   expect(tabs.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBeNull();
   await screen.findByText("No mods here yet.");
   expect(add.getAttribute("href")).toBe("#/add-mods/survival");
+  // The tab says how many there are.
+  saved = [{ ...saved[0]!, mods: 14 }];
+  fireEvent.focus(window);
+  await tabs.findByRole("link", { name: "Mods 14" });
 });

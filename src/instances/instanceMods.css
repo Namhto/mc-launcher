@@ -2,7 +2,7 @@
 .instance-mods {
   display: flex;
   flex-direction: column;
-  gap: var(--space-7);
+  gap: var(--space-10);
 }
 
 /* It takes the keyboard from a button that is gone, and is nothing to press. */
@@ -24,10 +24,10 @@
 }
 
 .instance-mods-notice {
-  padding: var(--space-4) var(--space-6) var(--space-4) var(--space-9);
-  border: 1px solid var(--line);
+  padding: var(--space-6) var(--space-6) var(--space-6) var(--space-9);
+  border: 1px solid var(--attention-line);
   border-radius: var(--radius-card);
-  background: var(--surface);
+  background: var(--attention-soft);
 }
 
 .instance-mods-notice p,
@@ -52,7 +52,8 @@
   color: var(--attention);
 }
 
-.instance-mods-notice strong {
+.instance-mods-notice strong,
+.instance-mods-newer {
   font-weight: var(--weight-strong);
 }
 

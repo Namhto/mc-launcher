@@ -82,8 +82,8 @@ export const commands = {
 	modsThere: (instance: string, options?: InvokeOptions) => typedError<string[], CoreError>(__TAURI_INVOKE("mods_there", { instance }, options)),
 	/** The mods in the folder of an instance. */
 	instanceMods: (instance: string, options?: InvokeOptions) => typedError<InstanceMods, CoreError>(__TAURI_INVOKE("instance_mods", { instance }, options)),
-	/** The projects of the mods of an instance that have a newer build. It asks Modrinth and waits for the answer. */
-	modUpdates: (instance: string, options?: InvokeOptions) => typedError<string[], CoreError>(__TAURI_INVOKE("mod_updates", { instance }, options)),
+	/** Which mods of an instance have a newer build. It asks Modrinth and waits for the answer. */
+	modUpdates: (instance: string, options?: InvokeOptions) => typedError<ModUpdates, CoreError>(__TAURI_INVOKE("mod_updates", { instance }, options)),
 	/** Begins to update a mod of an instance, or all of them when none is named. */
 	updateMods: (instance: string, project: string | null, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("update_mods", { instance, project }, options)),
 	/** Begins to put the mods of an instance back to what they were before the last update. */
@@ -482,8 +482,10 @@ export type InstanceWork =
 "copy" | 
 /**  Mods are added to it. */
 "mods" | 
-/**  Its mods are updated, or go back to what they were before that. */
+/**  Its mods are updated. */
 "update" | 
+/**  Its mods go back to what they were before the last update. */
+"undo" | 
 /**  It goes into the recycle bin. */
 "delete";
 
@@ -682,6 +684,14 @@ export type ModSearch = {
 	page: number,
 	/**  Whether mods are wanted as well that have only betas and alphas for this version of the game. */
 	unfinished: boolean,
+};
+
+/**  What the source says about the mods that the launcher has put into an instance, by their projects. */
+export type ModUpdates = {
+	/**  Those with a newer build. */
+	newer: string[],
+	/**  Those whose file the source does not know, or not any more. */
+	unknown: string[],
 };
 
 /**  What the player chose for a new instance. */

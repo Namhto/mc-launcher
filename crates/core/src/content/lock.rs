@@ -59,6 +59,7 @@ pub(crate) struct Entry {
 
 /// The last update of mods, whose files are kept until the next one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Update {
     /// In seconds since 1970.
     pub at: i64,
@@ -67,6 +68,9 @@ pub(crate) struct Update {
     pub mods: Vec<Updated>,
     /// The SHA-512 of the mods that came because an updated one needs them, as long as nothing else has come.
     pub brought: Vec<String>,
+    /// The SHA-512 of the mods that were off and that an updated one needs, as they are now.
+    #[serde(default)]
+    pub turned_on: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
