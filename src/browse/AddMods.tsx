@@ -93,7 +93,7 @@ export function AddMods({ id, heading }: Props) {
       <ScreenHead
         name={say("mods.title")}
         line={say("mods.line")}
-        from={{ name: instance?.name ?? id, address: addressOfInstance(id) }}
+        from={{ name: instance?.name ?? id, address: addressOfInstance(id, "mods") }}
         tags={instance && <Tags {...instance} />}
         heading={heading}
       />
@@ -138,7 +138,7 @@ export function AddMods({ id, heading }: Props) {
           <p role="status" className="browse-asking">
             {asking && !gone && <span>{say("mods.asking")}</span>}
           </p>
-          <div className="browse-problem">
+          <div className="problem-and-button">
             <Problem>{gone || problem?.message}</Problem>
             {problem && problem.code !== "invalidInput" && (
               <Button
@@ -170,7 +170,7 @@ export function AddMods({ id, heading }: Props) {
                 <p>{say(found.total > 0 ? "mods.none-here" : isSearching ? "mods.no-match" : "mods.none")}</p>
               )}
               {found.total === 0 && !isSearching && (
-                <Button onClick={() => (window.location.hash = addressOfInstance(id))}>{say("mods.to-instance")}</Button>
+                <Button onClick={() => (window.location.hash = addressOfInstance(id, "mods"))}>{say("mods.to-instance")}</Button>
               )}
               {found.total === 0 && isSearching && (
                 <Button
@@ -318,7 +318,7 @@ function ModRow({ mod, install, onInstall }: { mod: FoundMod; install: Install; 
       }
       name={
         <>
-          <span className="browse-name" title={mod.name}>
+          <span className="row-name-short" title={mod.name}>
             {mod.name}
           </span>
           {mod.stage !== "release" && (

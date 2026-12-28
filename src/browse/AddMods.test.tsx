@@ -140,7 +140,7 @@ test("the mods for the instance are there before the player does anything", asyn
   expect(screen.getByText("1 to 10 of 4,420")).toBeTruthy();
   expect(field().getAttribute("aria-label")).toBe("Search 4,420 mods on Modrinth");
   const back = await screen.findByRole("link", { name: "Fabric Performance" });
-  expect(back.getAttribute("href")).toBe("#/instance/modded");
+  expect(back.getAttribute("href")).toBe("#/instance/modded/mods");
   expect(screen.getByText("26.4.1")).toBeTruthy();
 });
 
@@ -236,7 +236,7 @@ test("a game version without any mods says so, and leads back to the instance", 
   await screen.findByText("Modrinth has no mods for this game version yet.");
   expect(field().getAttribute("aria-label")).toBe("Search mods on Modrinth");
   fireEvent.click(button("Back to the instance"));
-  expect(window.location.hash).toBe("#/instance/modded");
+  expect(window.location.hash).toBe("#/instance/modded/mods");
 });
 
 test("typing, sorting and each filter lead from a later page to the first one", async () => {
@@ -342,6 +342,7 @@ test("one press installs a mod, and says before it begins what comes along", asy
   expect(opened).toBe(1);
   expect(begun).toHaveLength(1);
 
+  there = ["Mod 1"];
   await send({ state: { type: "finished" }, percent: 100 });
   const mark = screen.getByText("Installed");
   expect(screen.queryByRole("button", { name: /Mod 1/ })).toBeNull();
@@ -392,6 +393,7 @@ test("a mod that is there says so, and one that did not come says why and can be
   // The core writes down that the player wants it, also when it is there.
   fireEvent.click(await screen.findByRole("button", { name: "Install Here" }));
   await waitFor(() => expect(begun).toEqual([["Here", false]]));
+  there = ["Here"];
   await waitFor(async () => {
     await send({ state: { type: "finished" } }, "Here");
     expect(screen.getByText("Installed")).toBeTruthy();
@@ -420,6 +422,39 @@ test("a mod that is there says so, and one that did not come says why and can be
     await send({ id: 8, state: { type: "cancelled" } }, "Late");
     expect(button("Install Late").textContent).toBe("Install");
   });
+});
+
+test("a mod that is there is written down without a question, also when something is wrong with it", async () => {
+  planned = (name) => plan(name, { isThere: true, problems: [{ type: "gone", data: { neededBy: name } }] });
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: "Install Mod 1" }));
+  await waitFor(() => expect(begun).toEqual([["Mod 1", false]]));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a mod that was deleted by hand can be installed again", async () => {
+  open();
+  await screen.findByRole("button", { name: "Install Mod 1" });
+  there = ["Mod 1"];
+  await waitFor(async () => {
+    await send({ state: { type: "finished" } });
+    expect(screen.getByText("Installed")).toBeTruthy();
+  });
+  there = [];
+  fireEvent.focus(window);
+  await screen.findByRole("button", { name: "Install Mod 1" });
+});
+
+test("an update of a mod is not its install", async () => {
+  open();
+  await screen.findByRole("button", { name: "Install Mod 1" });
+  await waitFor(() => expect(looks).toBe(1));
+  const updating = { id: "modded", work: "update" as const, project: "Mod 1" };
+  await send({ instance: updating });
+  button("Install Mod 1");
+  // It can bring other mods.
+  await send({ instance: updating, state: { type: "finished" } });
+  await waitFor(() => expect(looks).toBe(2));
 });
 
 test("a mod that is still being added says so when the player comes back to the screen", async () => {

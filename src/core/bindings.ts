@@ -80,6 +80,14 @@ export const commands = {
 	 * the files that the launcher has not put there.
 	 */
 	modsThere: (instance: string, options?: InvokeOptions) => typedError<string[], CoreError>(__TAURI_INVOKE("mods_there", { instance }, options)),
+	/** The mods in the folder of an instance. */
+	instanceMods: (instance: string, options?: InvokeOptions) => typedError<InstanceMods, CoreError>(__TAURI_INVOKE("instance_mods", { instance }, options)),
+	/** Which mods of an instance have a newer build. It asks Modrinth and waits for the answer. */
+	modUpdates: (instance: string, options?: InvokeOptions) => typedError<ModUpdates, CoreError>(__TAURI_INVOKE("mod_updates", { instance }, options)),
+	/** Begins to update a mod of an instance, or all of them when none is named. */
+	updateMods: (instance: string, project: string | null, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("update_mods", { instance, project }, options)),
+	/** Begins to put the mods of an instance back to what they were before the last update. */
+	undoUpdate: (instance: string, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("undo_update", { instance }, options)),
 	/** What comes into an instance with a mod. It asks Modrinth and waits for the answer. */
 	planMod: (instance: string, project: string, options?: InvokeOptions) => typedError<ModPlan, CoreError>(__TAURI_INVOKE("plan_mod", { instance, project }, options)),
 	/** Begins to add a mod to an instance with all that it needs. */
@@ -443,6 +451,24 @@ export type InstanceCopy = {
 	worlds: boolean,
 };
 
+export type InstanceMod = {
+	/**  The name of its file. */
+	file: string,
+	/**  Without a project it is the name of the file. */
+	name: string,
+	/**  The ID of its project. The launcher knows it for the mods that it has put there. */
+	project?: string | null,
+	isOn: boolean,
+};
+
+/**  The mods in the folder of an instance. */
+export type InstanceMods = {
+	/**  By their names. */
+	mods: InstanceMod[],
+	/**  What the player can go back from. */
+	lastUpdate?: LastUpdate | null,
+};
+
 export type InstanceWork = 
 /**  Its game is fetched. */
 "install" | 
@@ -456,6 +482,10 @@ export type InstanceWork =
 "copy" | 
 /**  Mods are added to it. */
 "mods" | 
+/**  Its mods are updated. */
+"update" | 
+/**  Its mods go back to what they were before the last update. */
+"undo" | 
 /**  It goes into the recycle bin. */
 "delete";
 
@@ -487,6 +517,13 @@ export type Kind = "release" |
 "snapshot" | 
 /**  From before the first release: alpha and beta. */
 "old";
+
+export type LastUpdate = {
+	/**  The names of the mods that got another build. */
+	names: string[],
+	/**  In seconds since 1970. */
+	at: number,
+};
 
 /**  The last launch of an instance. */
 export type Launch = {
@@ -647,6 +684,14 @@ export type ModSearch = {
 	page: number,
 	/**  Whether mods are wanted as well that have only betas and alphas for this version of the game. */
 	unfinished: boolean,
+};
+
+/**  What the source says about the mods that the launcher has put into an instance, by their projects. */
+export type ModUpdates = {
+	/**  Those with a newer build. */
+	newer: string[],
+	/**  Those whose file the source does not know, or not any more. */
+	unknown: string[],
 };
 
 /**  What the player chose for a new instance. */

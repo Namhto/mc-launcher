@@ -21,6 +21,8 @@ test("a button says in short what goes on, and how far it is", () => {
   expect(inShort(task("install", { percent: 62 }))).toBe("Downloading 62%");
   expect(inShort(task("verify", { percent: 5 }))).toBe("Checking 5%");
   expect(inShort(task("mods", { percent: 5 }))).toBe("Adding mods 5%");
+  expect(inShort(task("update", { percent: 5 }))).toBe("Updating 5%");
+  expect(inShort(task("undo"))).toBe("Going back");
   expect(inShort(task(null))).toBe("Working");
   expect(inShort(task("launch", { state: { type: "cancelling" } }))).toBe("Cancelling");
 });
@@ -51,7 +53,9 @@ test("the work of an instance is the newest that still goes on", () => {
   expect(goingFor(tasks.slice(0, 1), "survival")?.id).toBe(1);
   expect(goingFor(tasks, "creative")).toBeUndefined();
   // Mods go on beside it, and it is what the player waits for.
-  const mods = task("mods", { id: 5 });
-  expect(goingFor([...tasks, mods], "survival")?.id).toBe(2);
-  expect(goingFor([tasks[2]!, mods], "survival")?.id).toBe(5);
+  for (const work of ["mods", "update", "undo"] as const) {
+    const mods = task(work, { id: 5 });
+    expect(goingFor([...tasks, mods], "survival")?.id).toBe(2);
+    expect(goingFor([tasks[2]!, mods], "survival")?.id).toBe(5);
+  }
 });

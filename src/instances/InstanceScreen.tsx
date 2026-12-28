@@ -3,11 +3,12 @@ import type { SignIn } from "../core/bindings";
 import { MoreMenu } from "../parts/MoreMenu";
 import { Problem } from "../parts/Problem";
 import { openHere } from "../shell/openHere";
-import { addressOf, addressOfInstance, goTo, goToAddMods, goToLogs, useInstancePart } from "../shell/route";
+import { addressOf, addressOfInstance, goTo, goToLogs, useInstancePart } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { goingFor } from "../tasks/going";
 import { lastEnding, useTasks } from "../tasks/useTasks";
+import { number } from "../text/number";
 import { say } from "../text/say";
 import { Block } from "./Block";
 import "./instanceScreen.css";
@@ -15,6 +16,7 @@ import { DeleteDialog, DuplicateDialog } from "./InstanceDialogs";
 import { InstanceLogs } from "../launch/InstanceLogs";
 import { RunsSince, useStop } from "../launch/Running";
 import { useGames } from "../launch/useGames";
+import { InstanceMods } from "./InstanceMods";
 import { InstanceSettings } from "./InstanceSettings";
 import "./instances.css";
 import { canPlay, PlayButton, SignInNotice, Tags, usePlay } from "./play";
@@ -26,11 +28,13 @@ interface Props {
   heading: RefObject<HTMLHeadingElement | null>;
 }
 
-/** One instance. Its tabs come with their stories. So far there are Settings, and the logs in the More menu. */
+/** One instance. Its tabs come with their stories. So far there are Mods, Settings, and the logs in the More menu. */
 export function InstanceScreen({ id, signIn, heading }: Props) {
   const tasks = useTasks();
-  const part = useInstancePart();
+  const named = useInstancePart();
   const { instance, problem, change, ask } = useInstance(id, lastEnding(tasks));
+  // A Vanilla instance loads no mods.
+  const part = named === "mods" && instance && !instance.loader ? "settings" : named;
   const games = useGames();
   const game = games.find((one) => one.instance === id);
   const stop = useStop(games, heading);
@@ -75,6 +79,17 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
         <>
           <SignInNotice signIn={signIn} />
           <nav className="tabs" aria-label={say("instance.parts")}>
+            {instance.loader && (
+              <a href={addressOfInstance(id, "mods")} aria-current={part === "mods" ? "page" : undefined} onClick={openHere}>
+                {say("instance-mods.title")}
+                {instance.mods > 0 && (
+                  <>
+                    {" "}
+                    <span className="tab-count">{number(instance.mods)}</span>
+                  </>
+                )}
+              </a>
+            )}
             <a href={addressOfInstance(id)} aria-current={part === "settings" ? "page" : undefined} onClick={openHere}>
               {say("instance.settings")}
             </a>
@@ -82,8 +97,6 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
               tab
               open={part === "logs" ? say("instance.logs") : undefined}
               groups={[
-                // Until the Mods tab is there. A Vanilla instance loads none.
-                ...(instance.loader ? [[{ name: say("mods.title"), onChoose: () => goToAddMods(id) }]] : []),
                 [{ name: say("instance.logs"), onChoose: () => goToLogs(id) }],
                 [{ name: say("duplicate.menu"), onChoose: () => setAsked("duplicate") }],
               ]}
@@ -94,6 +107,8 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
           {asked === "delete" && <DeleteDialog {...answers} />}
           {part === "logs" ? (
             <InstanceLogs id={id} signIn={signIn} play={play} />
+          ) : part === "mods" ? (
+            <InstanceMods id={id} tasks={tasks} />
           ) : (
             <InstanceSettings instance={instance} tasks={tasks} change={change} ask={ask} />
           )}

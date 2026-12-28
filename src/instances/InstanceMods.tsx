@@ -1,0 +1,228 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import { type Begun, commands, type CoreError, type InstanceMod, type Task } from "../core/bindings";
+import { Button, ButtonLink } from "../parts/Button";
+import { Icon } from "../parts/Icon";
+import { Problem } from "../parts/Problem";
+import { Row, Rows } from "../parts/Rows";
+import { openHere } from "../shell/openHere";
+import { addressOfAddMods } from "../shell/route";
+import { inShort, isGoing, openTray, whyNotBegun } from "../tasks/going";
+import { lineOf } from "../tasks/lineOf";
+import { lastEnding } from "../tasks/useTasks";
+import { day } from "../text/day";
+import { say } from "../text/say";
+import "./instanceMods.css";
+import { useInstanceMods } from "./useInstanceMods";
+
+/** How many names stand in a sentence. The rows have all of them. */
+const NAMES = 3;
+
+const someOf = (names: string[]) =>
+  names.length <= NAMES + 1
+    ? names.join(", ")
+    : say("instance-mods.and-more", { names: names.slice(0, NAMES).join(", "), count: names.length - NAMES });
+
+interface Props {
+  id: string;
+  tasks: Task[];
+}
+
+/** The mods of one instance, and their updates. The switch, Remove and the rest of the table come with their stories. */
+export function InstanceMods({ id, tasks }: Props) {
+  const { mods, updates, problem, notChecked, lookAgain } = useInstanceMods(id, lastEnding(tasks));
+  /** The number of the task that the player began here last, and whether it goes back. */
+  const [started, setStarted] = useState<{ id: number; isBack: boolean }>();
+  const [refused, setRefused] = useState("");
+  const part = useRef<HTMLElement>(null);
+  const wasPressed = useRef(false);
+
+  // The button that was pressed goes away once there is nothing more to do with it.
+  useLayoutEffect(() => {
+    if (!wasPressed.current || document.activeElement !== document.body) return;
+    wasPressed.current = false;
+    part.current?.focus({ preventScroll: true });
+  });
+
+  const going = tasks.filter(({ instance }) => instance?.id === id && ["update", "undo"].includes(instance.work)).filter(isGoing);
+  const back = going.find((task) => task.instance?.work === "undo");
+  const forAll = going.find((task) => task !== back && !task.instance?.project);
+  const last = tasks.find((task) => task.id === started?.id);
+  const failed = last?.state.type === "failed" ? lineOf(last) : "";
+  const news = last && !isGoing(last) && !failed ? lineOf(last) : "";
+  const newer = mods?.mods.filter(({ project }) => project && updates?.newer.includes(project)) ?? [];
+
+  const begin = async (ask: () => Promise<{ status: "ok"; data: Begun } | { status: "error"; error: CoreError }>, isBack = false) => {
+    wasPressed.current = true;
+    const answer = await ask();
+    setRefused(whyNotBegun(answer));
+    if (answer.status === "ok" && answer.data.type === "task") setStarted({ id: answer.data.data, isBack });
+  };
+  const lastUpdate = mods?.lastUpdate;
+  const saidBack = started?.isBack && !lastUpdate ? news : "";
+  // The mods above it can move it out of the window, because they have updates again.
+  const answer = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (saidBack) answer.current?.scrollIntoView({ block: "nearest" });
+  }, [saidBack, newer.length]);
+
+  return (
+    <section ref={part} tabIndex={-1} aria-label={say("instance-mods.title")} className="instance-mods">
+      <div className="instance-mods-tools">
+        <ButtonLink href={addressOfAddMods(id)} onClick={openHere}>
+          <Icon size={16} strokeWidth={2.5}>
+            <path d="M12 5v14M5 12h14" />
+          </Icon>
+          {say("mods.title")}
+        </ButtonLink>
+      </div>
+      <Problem toView>{refused || failed}</Problem>
+      {/* Without an answer about updates the mods are there all the same. */}
+      <div className="problem-and-button">
+        <Problem>{problem || notChecked}</Problem>
+        {(problem || notChecked) && (
+          <Button
+            onClick={() => {
+              wasPressed.current = true;
+              lookAgain();
+            }}
+          >
+            {say("browse.try-again")}
+          </Button>
+        )}
+      </div>
+      {newer.length > 0 && (
+        <div className="instance-mods-notice">
+          <p>
+            <strong>{say("instance-mods.updates", { count: newer.length })}</strong> {someOf(newer.map(({ name }) => name))}
+          </p>
+          <UpdateButton
+            words={say("instance-mods.update-all")}
+            label={say("instance-mods.update-all")}
+            name={say("instance-mods.title")}
+            task={forAll}
+            isWaiting={going.length > 0}
+            onUpdate={() => void begin(() => commands.updateMods(id, null))}
+          />
+        </div>
+      )}
+      {/* It stays, so that a screen reader hears what appears in it. */}
+      <p role="status" className="instance-mods-news">
+        {!started?.isBack && news}
+      </p>
+      {mods && mods.mods.length === 0 && <p className="not-here-yet">{say("instance-mods.none")}</p>}
+      {mods && mods.mods.length > 0 && (
+        <Rows>
+          {mods.mods.map((mod) => (
+            <ModRow
+              key={mod.file}
+              mod={mod}
+              isNewer={newer.includes(mod)}
+              isKnown={updates && !updates.unknown.includes(mod.project ?? "")}
+              isLooking={!notChecked}
+              task={going.find((task) => task.instance?.project && task.instance.project === mod.project)}
+              isWaiting={going.length > 0}
+              onUpdate={() => void begin(() => commands.updateMods(id, mod.project ?? null))}
+            />
+          ))}
+        </Rows>
+      )}
+      {lastUpdate && (
+        <div className="instance-mods-last">
+          <p>{say("instance-mods.last", { day: day(lastUpdate.at), names: someOf(lastUpdate.names) })}</p>
+          <UpdateButton
+            words={say("instance-mods.go-back")}
+            label={say("instance-mods.go-back-which")}
+            name={say("instance-mods.title")}
+            task={back}
+            isWaiting={going.length > 0}
+            onUpdate={() => void begin(() => commands.undoUpdate(id), true)}
+          />
+        </div>
+      )}
+      {/* The answer stands where the button was. */}
+      <p ref={answer} role="status" className="instance-mods-news">
+        {saidBack}
+      </p>
+    </section>
+  );
+}
+
+interface UpdateProps {
+  /** What the button says, and what a screen reader reads for it. */
+  words: string;
+  label: string;
+  /** What is updated. */
+  name: string;
+  /** The task that it began. The button shows it and leads to the tray. */
+  task: Task | undefined;
+  /** Another update goes on. */
+  isWaiting: boolean;
+  onUpdate: () => void;
+}
+
+/** One button for all of it, so that it keeps the keyboard. That of Go back is one as well. */
+function UpdateButton({ words, label, name, task, isWaiting, onUpdate }: UpdateProps) {
+  if (!task) {
+    return (
+      <Button aria-label={label} aria-disabled={isWaiting} onClick={() => !isWaiting && onUpdate()}>
+        <span>{words}</span>
+      </Button>
+    );
+  }
+  const progress = inShort(task);
+  return (
+    <Button progress={task.percent ?? null} aria-label={say("task.open-tray", { task: progress, name })} onClick={openTray}>
+      <span>{progress}</span>
+    </Button>
+  );
+}
+
+interface RowProps {
+  mod: InstanceMod;
+  isNewer: boolean;
+  /** Whether Modrinth knows the file. Nothing until it has answered. */
+  isKnown: boolean | undefined;
+  isLooking: boolean;
+  task: Task | undefined;
+  isWaiting: boolean;
+  onUpdate: () => void;
+}
+
+function ModRow({ mod: { name, project, isOn }, isNewer, isKnown, isLooking, task, isWaiting, onUpdate }: RowProps) {
+  const off = isOn ? [] : [say("instance-mods.off")];
+  const state = !project
+    ? say("instance-mods.by-hand")
+    : isKnown === undefined
+      ? say(isLooking ? "instance-mods.looking" : "mods.installed")
+      : say(isKnown ? "instance-mods.up-to-date" : "instance-mods.unknown");
+  return (
+    <Row
+      name={
+        <span className="row-name-short" title={name}>
+          {name}
+        </span>
+      }
+      line={
+        isNewer ? (
+          <>
+            {off.map((word) => `${word} · `)}
+            <span className="instance-mods-newer">{say("instance-mods.newer")}</span>
+          </>
+        ) : (
+          [...off, state].join(" · ")
+        )
+      }
+    >
+      {isNewer && (
+        <UpdateButton
+          words={say("instance-mods.update")}
+          label={say("instance-mods.update-which", { name })}
+          name={name}
+          task={task}
+          isWaiting={isWaiting}
+          onUpdate={onUpdate}
+        />
+      )}
+    </Row>
+  );
+}

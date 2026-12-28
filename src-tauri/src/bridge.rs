@@ -10,6 +10,7 @@ use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::busy::Begun;
 use mc_launcher_core::content::mods::{FoundMods, ModSearch};
 use mc_launcher_core::content::plan::ModPlan;
+use mc_launcher_core::content::update::{InstanceMods, ModUpdates};
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
 use mc_launcher_core::instance::{
@@ -188,6 +189,35 @@ async fn plan_mod(core: State<'_, Core>, instance: String, project: String) -> R
 #[tauri::command]
 async fn mods_there(core: State<'_, Core>, instance: String) -> Result<Vec<String>> {
     core.answer("mods_there", core.mods_there(&instance).await)
+}
+
+/// The mods in the folder of an instance.
+#[tauri::command]
+async fn instance_mods(core: State<'_, Core>, instance: String) -> Result<InstanceMods> {
+    core.answer("instance_mods", core.instance_mods(&instance).await)
+}
+
+/// Which mods of an instance have a newer build. It asks Modrinth and waits for the answer.
+#[tauri::command]
+async fn mod_updates(core: State<'_, Core>, instance: String) -> Result<ModUpdates> {
+    core.answer("mod_updates", core.mod_updates(&instance).await)
+}
+
+/// Begins to update a mod of an instance, or all of them when none is named.
+#[tauri::command]
+async fn update_mods(
+    core: State<'_, Core>,
+    instance: String,
+    project: Option<String>,
+) -> Result<Begun> {
+    let begun = core.update_mods(&instance, project.as_deref());
+    core.answer("update_mods", begun)
+}
+
+/// Begins to put the mods of an instance back to what they were before the last update.
+#[tauri::command]
+async fn undo_update(core: State<'_, Core>, instance: String) -> Result<Begun> {
+    core.answer("undo_update", core.undo_update(&instance))
 }
 
 /// Begins to add a mod to an instance with all that it needs.
@@ -405,6 +435,10 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             loader_too_old,
             find_mods,
             mods_there,
+            instance_mods,
+            mod_updates,
+            update_mods,
+            undo_update,
             plan_mod,
             add_mod,
             instances,

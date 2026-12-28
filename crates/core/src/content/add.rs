@@ -5,13 +5,13 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, MutexGuard};
 
 use super::folder::{self, Change, ModFile};
 use super::lock::{Entry, Lock, Reason};
 use super::mods::fits_of;
-use super::plan::{ModPlan, Plan, Present, What, plan};
-use super::{BuildFile, Kind, Source};
+use super::plan::{self, ModPlan, Plan, Present, What, plan};
+use super::{BuildFile, Fits, Kind, Source};
 use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
@@ -44,10 +44,10 @@ struct Look {
 }
 
 #[derive(Clone)]
-struct Places {
+pub(super) struct Places {
     /// The folder of the instance, which has the lockfile.
-    instance: PathBuf,
-    mods: PathBuf,
+    pub instance: PathBuf,
+    pub mods: PathBuf,
 }
 
 impl Adder {
@@ -64,17 +64,24 @@ impl Adder {
         Ok(self.look(id, project).await?.plan.for_the_player())
     }
 
+    /// Waits until nobody else changes mods.
+    pub(super) async fn turn(&self, step: &Step) -> Result<MutexGuard<'_, ()>> {
+        step.stage(say("mods.waiting"));
+        let turn = async { Ok(self.turn.lock().await) };
+        let turn = step.unless_stopped(turn).await?;
+        step.stage(say("mods.looking"));
+        Ok(turn)
+    }
+
     /// Adds the mod, as the work of a task. What it needs is looked up once more, because the instance may
     /// have changed since the player saw the plan. `despite` says that they know what may not work.
     pub async fn add(&self, id: &str, project: &str, despite: bool, step: &Step) -> Result<Text> {
-        step.stage(say("mods.waiting"));
-        let turn = async { Ok(self.turn.lock().await) };
-        let _turn = step.unless_stopped(turn).await?;
-        step.stage(say("mods.looking"));
+        let _turn = self.turn(step).await?;
         let mut look = step.unless_stopped(self.look(id, project)).await?;
         let plan = &look.plan;
         if plan.is_nothing() {
-            if is_wanted(&plan.wanted, &mut look.lock) {
+            let is_new = is_wanted(&plan.wanted, &mut look.lock);
+            if stays_on(&plan.wanted, &mut look.lock) || is_new {
                 let lock = look.lock;
                 on_the_disk(&look.places.instance, move |instance| lock.write(instance)).await?;
             }
@@ -105,17 +112,14 @@ impl Adder {
             places,
         } = look;
         let aside = Aside::new(&self.root, MODS);
-        let (mut changes, mut files) = (Vec::new(), Vec::new());
-        for one in &plan.steps {
-            changes.push(match &one.what {
-                What::Fetch(build) => {
-                    files.push(build.file.into_folder(aside.path())?);
-                    Change::New(build.file.name.clone())
-                }
-                What::TurnOn(file, _) => Change::On(file.clone()),
-            });
+        let (changes, files) = changes_of(&plan.steps, aside.path())?;
+        record(plan.steps, &mut lock);
+        is_wanted(&plan.wanted, &mut lock);
+        // From now on the mod that comes may need what the last update has brought.
+        if let Some(last) = &mut lock.last_update {
+            last.brought.clear();
+            last.turned_on.clear();
         }
-        record(plan, &mut lock);
         self.fetch(aside, changes, files, places, step, move |instance| {
             lock.write(instance)
         })
@@ -123,7 +127,7 @@ impl Adder {
     }
 
     /// Fetches the files and makes the changes, and then does `last` with the folder of the instance.
-    async fn fetch(
+    pub(super) async fn fetch(
         &self,
         aside: Aside,
         changes: Vec<Change>,
@@ -154,12 +158,7 @@ impl Adder {
 
     /// Works out what to do.
     async fn look(&self, id: &str, project: &str) -> Result<Look> {
-        let owned = id.to_owned();
-        let played = on_the_disk(&self.root, move |root| {
-            Ok(instance::one(root, &owned)?.played())
-        })
-        .await?;
-        let fits = fits_of(&played)?;
+        let fits = self.fits(id).await?;
         let (lock, places, mods) = self.see(id).await?;
         let hashes: Vec<String> = mods.iter().map(|file| file.sha512.clone()).collect();
         let builds = self.source.builds_of(&hashes).await?;
@@ -174,11 +173,19 @@ impl Adder {
                 name: entry.map(|entry| entry.name.clone()),
                 file: file.path,
                 is_on: file.is_on,
+                is_new: false,
             })
         });
         let present = present.collect();
         let plan = plan(Arc::clone(&self.source), &fits, project, present).await?;
         Ok(Look { plan, lock, places })
+    }
+
+    /// What a mod for an instance has to fit.
+    pub(super) async fn fits(&self, id: &str) -> Result<Fits> {
+        let id = id.to_owned();
+        let one = on_the_disk(&self.root, move |root| instance::one(root, &id));
+        fits_of(&one.await?.played())
     }
 
     /// The projects of the mods that are there, on or off.
@@ -205,10 +212,7 @@ impl Adder {
     /// Brings back every mod of the lockfile whose file is not there, as the work of a task: the same files, by
     /// their hashes, on or off as they were. All of them come, or none.
     pub async fn restore(&self, id: &str, step: &Step) -> Result<Text> {
-        step.stage(say("mods.waiting"));
-        let turn = async { Ok(self.turn.lock().await) };
-        let _turn = step.unless_stopped(turn).await?;
-        step.stage(say("mods.looking"));
+        let _turn = self.turn(step).await?;
         let instance = instance::folder_of(&self.root, id)?;
         let lock = on_the_disk(&instance, Lock::read).await?;
         let (_, places, there) = step.unless_stopped(self.see(id)).await?;
@@ -253,7 +257,7 @@ impl Adder {
     }
 
     /// Looks at the mods of an instance, and at what the launcher has put there.
-    async fn see(&self, id: &str) -> Result<(Lock, Places, Vec<ModFile>)> {
+    pub(super) async fn see(&self, id: &str) -> Result<(Lock, Places, Vec<ModFile>)> {
         let places = Places {
             instance: instance::folder_of(&self.root, id)?,
             mods: instance::mods_of(&self.root, id)?,
@@ -297,10 +301,28 @@ fn is_wanted(project: &str, lock: &mut Lock) -> bool {
     }
 }
 
+/// The files that these steps fetch into a folder, and what then happens to the mods.
+pub(super) fn changes_of(
+    steps: &[plan::Step],
+    aside: &Path,
+) -> Result<(Vec<Change>, Vec<Download>)> {
+    let (mut changes, mut files) = (Vec::new(), Vec::new());
+    for one in steps {
+        changes.push(match &one.what {
+            What::Fetch(build) => {
+                files.push(build.file.into_folder(aside)?);
+                Change::New(build.file.name.clone())
+            }
+            What::TurnOn(file, _) => Change::On(file.clone()),
+        });
+    }
+    Ok((changes, files))
+}
+
 /// Writes down what a plan puts into the instance, and why. A mod that the player took away by hand and that
 /// comes back because another one needs it is a library from then on.
-fn record(plan: Plan, lock: &mut Lock) {
-    for one in plan.steps {
+pub(super) fn record(steps: Vec<plan::Step>, lock: &mut Lock) {
+    for one in steps {
         match one.what {
             What::Fetch(build) => {
                 let reason = one.by.map_or(Reason::User, |id| Reason::Dependency { id });
@@ -320,7 +342,19 @@ fn record(plan: Plan, lock: &mut Lock) {
             }
         }
     }
-    is_wanted(&plan.wanted, lock);
+}
+
+/// Going back from the last update does not turn this mod off any more, because the player has asked for it. It
+/// says whether that is new.
+fn stays_on(wanted: &str, lock: &mut Lock) -> bool {
+    let mods = lock.mods().filter(|one| one.project == wanted);
+    let hashes: Vec<String> = mods.map(|one| one.sha512.clone()).collect();
+    let Some(last) = &mut lock.last_update else {
+        return false;
+    };
+    let before = last.turned_on.len();
+    last.turned_on.retain(|one| !hashes.contains(one));
+    last.turned_on.len() < before
 }
 
 /// The files of a plan, for the log.
@@ -340,4 +374,4 @@ fn nothing_added(error: Error) -> Error {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

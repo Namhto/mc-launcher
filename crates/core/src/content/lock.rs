@@ -1,12 +1,12 @@
 //! `content.lock.json`: what the launcher has put into an instance, exactly, and why. With it the same files
 //! can be had again, and nothing that the player chose is taken for a library that nobody needs any more.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::folder::{ENDING, ModFile};
+use super::folder::{self, ENDING, ModFile};
 use super::{Build, BuildFile, Kind, SourceId, Stage};
 use crate::error::{ErrorCode, Result};
 use crate::meta::description::is_file_name;
@@ -16,12 +16,19 @@ use crate::store::{self, Document};
 /// The file, in the folder of the instance.
 pub(crate) const FILE: &str = "content.lock.json";
 
+/// Where the files from before an update are, in the folder of the instance.
+pub(crate) const KEPT: &str = "history";
+
 /// The folder of the mods, as the file names it: seen from the folder of the game.
 const MODS: &str = "mods/";
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Lock {
     pub content: Vec<Entry>,
+    /// What the player can go back from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_update: Option<Update>,
     /// What this launcher does not know. It stays as it is.
     #[serde(flatten)]
     rest: Map<String, Value>,
@@ -50,6 +57,30 @@ pub(crate) struct Entry {
     rest: Map<String, Value>,
 }
 
+/// The last update of mods, whose files are kept until the next one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Update {
+    /// In seconds since 1970.
+    pub at: i64,
+    /// The name of the folder in [`KEPT`] that has the files from before.
+    pub folder: String,
+    pub mods: Vec<Updated>,
+    /// The SHA-512 of the mods that came because an updated one needs them, as long as nothing else has come.
+    pub brought: Vec<String>,
+    /// The SHA-512 of the mods that were off and that an updated one needs, as they are now.
+    #[serde(default)]
+    pub turned_on: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Updated {
+    /// The entry from before. Its file is kept under the name that this says.
+    pub before: Entry,
+    /// The SHA-512 of the file that came for it.
+    pub now: String,
+}
+
 /// Why a file is there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -76,7 +107,16 @@ impl Lock {
             let reason = format!("{:?} is no place or hash of a file", wrong.file);
             return Err(store::damaged(&path, reason));
         }
-        for entry in &mut lock.content {
+        if lock
+            .last_update
+            .as_ref()
+            .is_some_and(|last| !last.is_safe())
+        {
+            return Err(store::damaged(&path, "the last update names no file"));
+        }
+        let before = lock.last_update.iter_mut().flat_map(|last| &mut last.mods);
+        let before = before.map(|one| &mut one.before);
+        for entry in lock.content.iter_mut().chain(before) {
             entry.name = on_one_line(&entry.name);
         }
         Ok(lock)
@@ -132,6 +172,21 @@ impl Lock {
     }
 }
 
+impl Update {
+    /// Where its files are, for the folder of the instance.
+    pub fn place(&self, instance: &Path) -> PathBuf {
+        instance.join(KEPT).join(&self.folder)
+    }
+
+    fn is_safe(&self) -> bool {
+        let is_plain = |sign: u8| sign.is_ascii_alphanumeric();
+        !self.folder.is_empty()
+            && self.folder.bytes().all(is_plain)
+            && is_file_name(&self.folder)
+            && self.mods.iter().all(|one| one.before.is_safe())
+    }
+}
+
 impl Entry {
     /// A mod from a build. `file` is the name of its file while it is on.
     pub fn of_mod(build: &Build, name: &str, file: &str, reason: Reason) -> Self {
@@ -149,6 +204,11 @@ impl Entry {
             enabled: true,
             rest: Map::new(),
         }
+    }
+
+    /// The name of the file as it is now.
+    pub fn name_now(&self) -> String {
+        folder::file_name(self.file_name(), self.enabled)
     }
 
     /// The name of the file while it is on.
@@ -192,7 +252,7 @@ impl Entry {
 }
 
 /// Whether a text can be the name of the file of a mod that is on.
-fn is_mod_name(name: &str) -> bool {
+pub(crate) fn is_mod_name(name: &str) -> bool {
     is_file_name(name) && name.to_lowercase().ends_with(ENDING)
 }
 

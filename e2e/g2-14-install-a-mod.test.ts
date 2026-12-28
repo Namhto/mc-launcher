@@ -38,8 +38,8 @@ test.skipIf(!inject("testBuild"))("G2-14 A mod comes with the mods it needs", as
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
   await main.getByRole("link", { name: "Manage Modded" }).click();
-  await main.getByRole("button", { name: "More", exact: true }).click();
-  await main.getByRole("menuitem", { name: "Add mods" }).click();
+  await main.getByRole("link", { name: /^Mods/ }).click();
+  await main.getByRole("link", { name: "Add mods" }).click();
   const row = (name: string) => main.locator(".rows .row").filter({ has: page.locator(".row-name", { hasText: new RegExp(`^${name}$`) }) });
   const install = (name: string) => main.getByRole("button", { name: `Install ${name}` });
   const files = async () => (await readdir(mods)).sort();
@@ -131,8 +131,7 @@ test.skipIf(!inject("testBuild"))("G2-14 A mod comes with the mods it needs", as
   // They are marked when the screen opens anew.
   await main.getByRole("link", { name: "Modded" }).click();
   await main.getByRole("heading", { name: "Modded" }).waitFor();
-  await main.getByRole("button", { name: "More", exact: true }).click();
-  await main.getByRole("menuitem", { name: "Add mods" }).click();
+  await main.getByRole("link", { name: "Add mods" }).click();
   for (const name of ["Lamps", "Glass", "Base", "Wires", "Candles", "Torches"]) await row(name).getByText("Installed").waitFor();
   for (const name of ["Broken", "Paper"]) await install(name).waitFor();
   expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);

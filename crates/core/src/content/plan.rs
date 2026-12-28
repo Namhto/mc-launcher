@@ -29,6 +29,8 @@ pub(crate) struct Present {
     /// Its name, when it is known without the source.
     pub name: Option<String>,
     pub build: Build,
+    /// Whether this build takes the place of another one now.
+    pub is_new: bool,
 }
 
 /// What has to happen so that a mod works.
@@ -321,7 +323,10 @@ pub(crate) async fn plan(
             .values()
             .map(|one| (one.build.project.as_str(), &one.build)),
     );
-    let is_new = |project: &str| chosen.get(project).is_some_and(Chosen::is_a_change);
+    let is_new = |project: &str| {
+        chosen.get(project).is_some_and(Chosen::is_a_change)
+            || there.get(project).is_some_and(|one| one.is_new)
+    };
     let mut against: BTreeSet<(String, String)> = BTreeSet::new();
     for build in loaded.values() {
         for other in against_of(build, &loaded) {
@@ -470,6 +475,11 @@ fn needs_of(build: &Build) -> impl Iterator<Item = Need> {
         build: need.build.clone(),
         by: Some(build.project.clone()),
     })
+}
+
+/// The projects that a build names as needed.
+pub(crate) fn projects_needed(build: &Build) -> impl Iterator<Item = String> {
+    needs_of(build).filter_map(|need| need.project)
 }
 
 /// The projects among these that a build does not run with.

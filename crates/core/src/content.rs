@@ -8,6 +8,7 @@ pub mod modrinth;
 pub mod mods;
 pub mod plan;
 mod recent;
+pub mod update;
 
 use std::collections::HashMap;
 use std::future::Future;

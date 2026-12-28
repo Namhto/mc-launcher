@@ -79,6 +79,8 @@ beforeEach(() => {
   asking = [];
   mockIPC(async (command, args) => {
     if (command === "tasks" || command === "running_games") return [];
+    if (command === "instance_mods") return { mods: [], lastUpdate: null };
+    if (command === "mod_updates") return { newer: [], unknown: [] };
     if (command === "game_log") return { lines: [], first: 0, next: 0 };
     if (command === "memory") return memory(16);
     if (command === "settings") {
@@ -822,15 +824,28 @@ test("the memory comes from the settings until the slider sets it, and can go ba
   expect(part.queryByRole("button")).toBeNull();
 });
 
-test("More leads to the mods of an instance with Fabric, and a Vanilla one has no such way", async () => {
+test("an instance with Fabric has a tab for its mods, and a Vanilla one has none", async () => {
+  window.location.hash = addressOfInstance("survival", "mods");
   await open();
-  fireEvent.click(screen.getByRole("button", { name: "More" }));
-  expect(screen.queryByRole("menuitem", { name: "Add mods" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Mods" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
+  expect(name().value).toBe("Survival");
   cleanup();
+  window.location.hash = addressOfInstance("survival");
 
   saved = [{ ...saved[0]!, loader: { kind: "fabric", version: "0.20.1" } }];
   await open();
-  fireEvent.click(screen.getByRole("button", { name: "More" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Add mods" }));
-  expect(window.location.hash).toBe("#/add-mods/survival");
+  const tabs = within(screen.getByRole("navigation", { name: "Parts of this instance" }));
+  expect(tabs.getAllByRole("link").map((tab) => tab.textContent)).toEqual(["Mods", "Settings"]);
+  fireEvent.click(tabs.getByRole("link", { name: "Mods" }));
+  const add = await screen.findByRole("link", { name: "Add mods" });
+  expect(window.location.hash).toBe("#/instance/survival/mods");
+  expect(tabs.getByRole("link", { name: "Mods" }).getAttribute("aria-current")).toBe("page");
+  expect(tabs.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBeNull();
+  await screen.findByText("No mods here yet.");
+  expect(add.getAttribute("href")).toBe("#/add-mods/survival");
+  // The tab says how many there are.
+  saved = [{ ...saved[0]!, mods: 14 }];
+  fireEvent.focus(window);
+  await tabs.findByRole("link", { name: "Mods 14" });
 });

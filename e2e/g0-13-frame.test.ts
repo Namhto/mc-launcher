@@ -58,6 +58,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   const mods = path.join(dataFolder, "instances", "world-1", ".minecraft", "mods");
   await mkdir(mods);
   await writeFile(path.join(mods, "long.jar"), aMod("W".repeat(80), ">=0.30.0"));
+  await writeFile(path.join(mods, `${"W".repeat(120)}.jar`), "added by hand");
   // The game shows the name of a world in the same way, and this one is found by the name of its folder.
   const world = path.join(dataFolder, "instances", "world-2", ".minecraft", "saves", `Castle ${"W".repeat(93)}`);
   await mkdir(world, { recursive: true });
@@ -112,6 +113,12 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await look("New instance, refused", { width: WIDTHS.form });
   await main.getByRole("link", { name: "Instances" }).click();
   await main.getByRole("link", { name: /^Manage Vanilla\+/ }).click();
+  await main.getByRole("link", { name: "Mods 2" }).click();
+  await main.getByText(/^W+\.jar$/).waitFor();
+  // Nobody has said yet whether there are updates.
+  await main.getByRole("button", { name: "Try again" }).waitFor();
+  await look("Mods of an instance", { width: WIDTHS.list });
+  await main.getByRole("link", { name: "Settings" }).click();
   await main.getByRole("slider").waitFor();
   await main.getByText(/^W+ needs Fabric Loader/).waitFor({ state: "attached" });
   await look("Settings of an instance", { width: WIDTHS.form, head: WIDTHS.list });
@@ -131,7 +138,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await main.getByRole("region", { name: "Game log" }).waitFor();
 
   expect(Object.fromEntries(Object.entries(looked).filter(([, problems]) => problems.length > 0))).toEqual({});
-  expect(Object.keys(looked)).toHaveLength(21);
+  expect(Object.keys(looked)).toHaveLength(22);
 
   // What is wrong is noticed: each of these breaks one rule on the screen that is open.
   const wrong: Record<string, [string, string]> = {

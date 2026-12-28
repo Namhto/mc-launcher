@@ -42,19 +42,23 @@ export function useInstalls(instance: string) {
       const mine = ++looks;
       const answer = await commands.modsThere(instance);
       // Without an answer none is marked, and Install says what is wrong.
-      if (active && mine === looks && answer.status === "ok") setThere(answer.data);
+      if (!active || mine !== looks || answer.status === "error") return;
+      setThere(answer.data);
+      // One that came just now can have been taken away by hand since.
+      const isGone = ([mod, { state }]: [string, Install]) => state === "done" && !answer.data.includes(mod);
+      setInstalls((all) => Object.fromEntries(Object.entries(all).filter((one) => !isGone(one))));
     };
     const onFocus = () => void look();
     void look();
     // The player can have changed the files by hand.
     window.addEventListener("focus", onFocus);
-    const modOf = (task: Task) => (task.instance?.id === instance ? task.instance.project : null);
+    const modOf = (task: Task) => (task.instance?.id === instance && task.instance.work === "mods" ? task.instance.project : null);
     const { ready, stop } = onCoreEvent("task", (task) => {
+      // Others may have come with it, also with an update.
+      if (task.instance?.id === instance && task.state.type === "finished") void look();
       const mod = modOf(task);
       if (!mod) return;
       const next = told(task);
-      // Others may have come with it.
-      if (next.state === "done") void look();
       setInstalls((all) => ({ ...all, [mod]: next.state === "none" ? next : { ...next, plan: all[mod]?.plan } }));
     });
     // Those that go on since the screen was open before.
@@ -89,7 +93,7 @@ export function useInstalls(instance: string) {
     if (answer.status === "error") return put(mod, { state: "none", problem: answer.error.message });
     const plan = answer.data;
     // Also when it is there: it may have come as a library, and now the player wants it.
-    if (plan.problems.length === 0) return begin(mod, plan, false);
+    if (plan.isThere || plan.problems.length === 0) return begin(mod, plan, false);
     setAsked((before) => [...before, { mod, plan }]);
   };
 

@@ -18,3 +18,20 @@
   padding: 0;
   border: 0;
 }
+
+/* A problem with the button that tries again beside it. */
+.problem-and-button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.problem-and-button > .problem:not(:empty) {
+  flex: 1 1 260px;
+}
+
+/* While there is nothing to say. */
+.problem-and-button:not(:has(> .problem:not(:empty))) {
+  position: absolute;
+}
