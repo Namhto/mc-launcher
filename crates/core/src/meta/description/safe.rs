@@ -3,6 +3,8 @@
 
 use reqwest::Url;
 
+use crate::log::is_unseen;
+
 /// Longer than any name of Mojang, and short enough for a path on Windows.
 const LONGEST_NAME: usize = 100;
 
@@ -10,7 +12,7 @@ const LONGEST_NAME: usize = 100;
 const LONGEST_FILE_NAME: usize = 240;
 
 /// The names that Windows keeps for devices, whatever comes after a dot.
-const DEVICES: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
+const DEVICES: [&str; 6] = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"];
 const NUMBERED_DEVICES: [&str; 2] = ["COM", "LPT"];
 
 /// Whether a text can be the name of one file or folder, as the ID of a version becomes one. Mojang has
@@ -44,10 +46,10 @@ pub(crate) fn is_path_with_spaces(text: &str) -> bool {
 }
 
 /// Whether a text can be the name of a file that a player made or uploaded, which may have any letters and
-/// signs that Windows takes.
+/// signs that Windows takes, and that the player can see: a name with others can look like another one.
 pub(crate) fn is_file_name(text: &str) -> bool {
     let refused = |sign: char| {
-        sign.is_control() || matches!(sign, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+        is_unseen(sign) || matches!(sign, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
     };
     // Windows drops a dot or a space at the end, and `.` and `..` are other folders.
     !text.is_empty()
@@ -62,9 +64,13 @@ pub(crate) fn is_device(name: &str) -> bool {
     let upper = before_the_dot.to_ascii_uppercase();
     DEVICES.contains(&&*upper)
         || NUMBERED_DEVICES.iter().any(|device| {
-            upper
-                .strip_prefix(device)
-                .is_some_and(|number| number.len() == 1 && number.as_bytes()[0].is_ascii_digit())
+            let number = upper.strip_prefix(device);
+            // Windows takes the small raised digits for digits here.
+            let is_number = |sign: char| sign.is_ascii_digit() || matches!(sign, '¹' | '²' | '³');
+            number.is_some_and(|number| {
+                let mut signs = number.chars();
+                signs.next().is_some_and(is_number) && signs.next().is_none()
+            })
         })
 }
 
@@ -92,6 +98,7 @@ mod tests {
             "sodium-fabric-0.9.4+mc26.4.jar",
             "[1.21] Mod Menu (Fabric) v2.jar",
             "Dörfer & Städte §r.zip",
+            "com²5.zip",
         ] {
             assert!(is_file_name(name), "{name}");
         }
@@ -110,6 +117,10 @@ mod tests {
             "a\0.jar",
             "a\n.jar",
             "a?.jar",
+            "COM\u{b9}.jar",
+            "conin$",
+            "a\u{202e}raj.jar",
+            "a\u{200b}.jar",
             &long,
         ] {
             assert!(!is_file_name(name), "{name:?}");

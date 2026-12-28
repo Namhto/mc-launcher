@@ -16,6 +16,7 @@ use tokio::time::{Instant, sleep, timeout};
 
 use super::address::Address;
 use super::budget::Budget;
+use super::host::Host;
 use super::{Inner, address, chain, expected, retry, words};
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
@@ -255,7 +256,7 @@ fn refused(reply: &Reply) -> Error {
 /// Asks what a service that everybody may ask knows, with `question` as JSON when it does not fit into the
 /// address. It is nothing when the service answers that there is no such thing. Asking twice does no harm,
 /// so a try that fails is repeated, also after a 429, once the service takes questions again. `patience`
-/// is for the answers; the wait for the budget comes on top.
+/// is for the answers and for the quiet that the service wants; the wait for its turn comes on top.
 pub(super) async fn look_up(
     net: &Inner,
     url: &str,
@@ -263,23 +264,45 @@ pub(super) async fn look_up(
     budget: &Budget,
     patience: Duration,
 ) -> Result<Option<Vec<u8>>> {
+    let address = Address::parse(url, net.settings.http_to_this_computer)?;
+    let host = net.host(&address.key);
     let mut left = patience;
     let mut tries = 1;
     loop {
+        let place = host.place().await;
+        // Whoever asked before may have been told to wait. Nothing goes out then, and nothing is counted.
+        let quiet = host.quiet_left();
+        if quiet >= left {
+            return Err(left_alone(&address, quiet));
+        }
+        if !quiet.is_zero() {
+            host.may_be_asked().await;
+            left -= quiet;
+        }
+        // Right before the question goes out, so that it goes out when it is counted.
         budget.take().await;
+        if !host.quiet_left().is_zero() {
+            continue;
+        }
         let began = Instant::now();
-        let asked = ask_for(net, url, LONGEST_LIST, |client, url| match question {
-            None => client.get(url).header(ACCEPT, JSON),
-            Some(question) => client
-                .post(url)
-                .header(CONTENT_TYPE, JSON)
-                .header(ACCEPT, JSON)
-                .body(question.to_string()),
-        });
+        let asked = send(
+            net,
+            &address,
+            &host,
+            LONGEST_LIST,
+            |client, url| match question {
+                None => client.get(url).header(ACCEPT, JSON),
+                Some(question) => client
+                    .post(url)
+                    .header(CONTENT_TYPE, JSON)
+                    .header(ACCEPT, JSON)
+                    .body(question.to_string()),
+            },
+        );
         let Ok(asked) = timeout(left, asked).await else {
-            let address = Address::parse(url, net.settings.http_to_this_computer)?;
             return Err(unanswered(&address, no_answer_in(patience)));
         };
+        drop(place);
         left = left.saturating_sub(began.elapsed());
 
         let (error, again, wait) = match asked {
@@ -335,20 +358,35 @@ async fn ask_for(
     request: impl FnOnce(&Client, Url) -> RequestBuilder,
 ) -> Result<Reply> {
     let address = Address::parse(url, net.settings.http_to_this_computer)?;
-    let failed = |reason: String| unanswered(&address, reason);
     let host = net.host(&address.key);
     let _place = host.place().await;
     // A player who presses a button is told about a long wait, and does not sit through it.
     let quiet = host.quiet_left();
     if quiet > net.settings.silence {
-        return Err(Error::new(
-            ErrorCode::Network,
-            words::busy_perhaps_for(Some(quiet), address.service),
-            format!("not asked for {quiet:?} more: {}", address.shown()),
-        ));
+        return Err(left_alone(&address, quiet));
     }
     host.may_be_asked().await;
+    send(net, &address, &host, longest, request).await
+}
 
+/// The error when a service that asked for quiet is not asked, because that is too long to wait for.
+fn left_alone(address: &Address, quiet: Duration) -> Error {
+    Error::new(
+        ErrorCode::Network,
+        words::busy_perhaps_for(Some(quiet), address.service),
+        format!("not asked for {quiet:?} more: {}", address.shown()),
+    )
+}
+
+/// Sends a question whose turn has come, and reads the answer.
+async fn send(
+    net: &Inner,
+    address: &Address,
+    host: &Host,
+    longest: usize,
+    request: impl FnOnce(&Client, Url) -> RequestBuilder,
+) -> Result<Reply> {
+    let failed = |reason: String| unanswered(address, reason);
     let client = if address.local {
         &net.local_direct
     } else {
@@ -491,6 +529,31 @@ mod tests {
             assert!(error.message.contains("2 minutes"), "{}", error.message);
         }
         assert_eq!(server.requests().len(), 1, "it is left alone meanwhile");
+    }
+
+    #[tokio::test]
+    async fn a_lookup_says_at_once_that_a_service_wants_more_quiet_than_there_is_patience() {
+        let server = Server::start();
+        // Less than the silence that a server is allowed, and more than the patience.
+        let busy = Answer::status(429).header("X-Ratelimit-Reset", "4");
+        server.serve("/a", [busy]);
+        // With places for two, a third that is counted would wait for an hour.
+        let budget = Budget::new(2, Duration::from_secs(60 * 60));
+        let (net, address, patience) = (net(), server.url("/a"), Duration::from_secs(2));
+        let began = Instant::now();
+
+        for _ in 0..4 {
+            let error = net.look_up(&address, None, &budget, patience).await;
+            let error = error.unwrap_err();
+            assert!(error.message.contains("is busy"), "{}", error.message);
+        }
+
+        assert!(
+            began.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            began.elapsed()
+        );
+        assert_eq!(server.requests().len(), 1);
     }
 
     #[tokio::test]

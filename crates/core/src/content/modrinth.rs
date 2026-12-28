@@ -5,9 +5,11 @@
 //! read piece by piece, and a piece that cannot be used is left out.
 
 use std::collections::HashMap;
+use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use reqwest::Url;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -66,28 +68,29 @@ impl Modrinth {
         }
     }
 
-    /// What Modrinth knows, or nothing when it has no such thing. Only an answer that can be read is kept
-    /// for a while.
-    async fn asked<T: DeserializeOwned>(
+    /// What Modrinth knows, or nothing when it has no such thing. Only an answer that `read` understands is
+    /// kept for a while.
+    async fn asked<T>(
         &self,
         address: &str,
         question: Option<&Value>,
+        read: impl Fn(&[u8]) -> Result<T>,
     ) -> Result<Option<T>> {
         let name = match question {
             None => address.to_owned(),
             Some(question) => format!("{address} {question}"),
         };
         if let Some(body) = self.recent.get(&name) {
-            return body.map(|body| understood(&body[..])).transpose();
+            return body.map(|body| read(&body)).transpose();
         }
         let patience = self.services.patience;
         let body = self
             .net
             .look_up(address, question, &self.budget, patience)
             .await?;
-        let read = body.as_deref().map(understood).transpose()?;
+        let answer = body.as_deref().map(read).transpose()?;
         self.recent.keep(name, body.map(Arc::new));
-        Ok(read)
+        Ok(answer)
     }
 
     /// The pieces of an answer that can be used. The log says how many could not.
@@ -106,11 +109,15 @@ impl Modrinth {
         let sent: SentProject = serde_json::from_value(sent).ok()?;
         let hosts = &self.services.hosts;
         is_id(&sent.id).then(|| Project {
+            // The ID leads to the page as well.
+            slug: match is_slug(&sent.slug) {
+                true => sent.slug,
+                false => sent.id.clone(),
+            },
             id: sent.id,
-            slug: sent.slug,
             name: sent.title,
             summary: sent.description,
-            icon: sent.icon_url.filter(|icon| comes_from(icon, hosts)),
+            icon: sent.icon_url.filter(|icon| is_ours(icon, hosts)),
             downloads: sent.downloads,
             categories: sent.categories,
         })
@@ -124,7 +131,7 @@ impl Modrinth {
         let is_safe = is_id(&sent.id)
             && is_id(&sent.project_id)
             && is_file_name(&file.filename)
-            && comes_from(&file.url, &self.services.hosts);
+            && is_ours(&file.url, &self.services.hosts);
         if !is_safe {
             return None;
         }
@@ -149,8 +156,14 @@ impl Modrinth {
     /// Builds by the hash of a file, as both questions about files answer them.
     async fn by_hash(&self, path: &str, question: Value) -> Result<HashMap<String, Build>> {
         let address = format!("{}/{path}", self.services.modrinth);
-        let sent: Option<HashMap<String, Value>> = self.asked(&address, Some(&question)).await?;
-        let sent = sent.unwrap_or_default().into_iter().collect();
+        let sent = self.asked(
+            &address,
+            Some(&question),
+            understood::<HashMap<String, Value>>,
+        );
+        // It answers with an empty list when it knows none of them.
+        let sent = sent.await?.ok_or_else(|| no_answer_at(path))?;
+        let sent = sent.into_iter().collect();
         let builds = self.usable("builds", sent, |(hash, build)| {
             Some((sha512(&hash)?, self.build_of(build)?))
         });
@@ -175,10 +188,8 @@ impl Source for Modrinth {
                     ("limit", &search.take.min(LONGEST_PAGE).to_string()),
                 ],
             );
-            let sent: Option<SentPage> = self.asked(address.as_str(), None).await?;
-            let Some(sent) = sent else {
-                return Err(unreadable("there is no search"));
-            };
+            let sent = self.asked(address.as_str(), None, understood::<SentPage>);
+            let sent = sent.await?.ok_or_else(|| no_answer_at("search"))?;
             let projects = self.usable("projects", sent.hits, |hit| self.project_of(hit));
             Ok(Found {
                 projects,
@@ -194,20 +205,19 @@ impl Source for Modrinth {
                 return Ok(None);
             }
             let address = format!("{}/project/{id}", self.services.modrinth);
-            let Some(sent) = self.asked::<Value>(&address, None).await? else {
-                return Ok(None);
+            let read = |body: &[u8]| {
+                let more: SentDetails = understood(body)?;
+                let project = self.project_of(understood(body)?);
+                let project = project.ok_or_else(|| unreadable("the project makes no sense"))?;
+                let updated = seconds(&more.updated);
+                Ok(Details {
+                    project,
+                    about: more.body,
+                    games: more.game_versions,
+                    updated: updated.ok_or_else(|| unreadable("the project has no date"))?,
+                })
             };
-            let more = SentDetails::deserialize(&sent);
-            let more = more.map_err(|error| unreadable(&error.to_string()))?;
-            let project = self.project_of(sent);
-            let project = project.ok_or_else(|| unreadable("the project makes no sense"))?;
-            Ok(Some(Details {
-                project,
-                about: more.body,
-                games: more.game_versions,
-                updated: seconds(&more.updated)
-                    .ok_or_else(|| unreadable("the project has no date"))?,
-            }))
+            self.asked(&address, None, read).await
         })
     }
 
@@ -225,8 +235,8 @@ impl Source for Modrinth {
             query.extend(game.as_deref().map(|game| ("game_versions", game)));
             let address = format!("{}/project/{project}/version", self.services.modrinth);
             let address = with_query(&address, &query);
-            let sent: Option<Vec<Value>> = self.asked(address.as_str(), None).await?;
-            Ok(sent.map(|sent| {
+            let sent = self.asked(address.as_str(), None, understood::<Vec<Value>>);
+            Ok(sent.await?.map(|sent| {
                 let mut builds = self.usable("builds", sent, |build| self.build_of(build));
                 builds.sort_by_key(|build| std::cmp::Reverse(build.published));
                 builds
@@ -425,6 +435,27 @@ fn is_id(text: &str) -> bool {
     (1..=LONGEST_ID).contains(&text.len()) && text.bytes().all(plain)
 }
 
+/// Whether a text can be the name in the address of a page. Modrinth allows a few more signs, which mean
+/// something else in an address.
+fn is_slug(text: &str) -> bool {
+    let plain = |sign: u8| sign.is_ascii_alphanumeric() || matches!(sign, b'-' | b'_');
+    (1..=LONGEST_ID).contains(&text.len()) && text.bytes().all(plain)
+}
+
+/// Whether an address is one of Modrinth's own for files: over https, on one of its servers, and without a
+/// user name. Only the server of a test is asked over plain http.
+fn is_ours(address: &str, hosts: &[String]) -> bool {
+    let Ok(url) = Url::parse(address) else {
+        return false;
+    };
+    let host = url
+        .host_str()
+        .and_then(|host| host.parse::<Ipv4Addr>().ok());
+    let is_local = host.is_some_and(|host| host.is_loopback());
+    let is_plain = url.username().is_empty() && url.password().is_none();
+    comes_from(address, hosts) && is_plain && (url.scheme() == "https" || is_local)
+}
+
 /// A SHA-512 as 128 hexadecimal digits, in small letters.
 fn sha512(text: &str) -> Option<String> {
     let fits = text.len() == 128 && text.bytes().all(|digit| digit.is_ascii_hexdigit());
@@ -439,6 +470,11 @@ fn seconds(date: &str) -> Option<i64> {
 
 fn understood<T: DeserializeOwned>(body: &[u8]) -> Result<T> {
     serde_json::from_slice(body).map_err(|error| unreadable(&error.to_string()))
+}
+
+/// A question that always has an answer, about something that Modrinth says is not there.
+fn no_answer_at(path: &str) -> Error {
+    unreadable(&format!("there is no {path}"))
 }
 
 fn unreadable(fault: &str) -> Error {

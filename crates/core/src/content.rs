@@ -43,9 +43,10 @@ pub enum SourceId {
     Modrinth,
 }
 
-/// What a project is, or is wanted as: some are a mod and a data pack at once.
+/// What a project is, or is wanted as: some are a mod and a data pack at once. Files name it as in
+/// `data-model.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "lowercase")]
 pub enum Kind {
     Mod,
     Modpack,
@@ -101,12 +102,12 @@ pub struct Found {
 pub struct Project {
     /// It never changes, unlike the name.
     pub id: String,
-    /// The name in the address of its page.
+    /// The name in the address of its page. It is safe there, and in a file that a person reads.
     pub slug: String,
     pub name: String,
     /// One line about it.
     pub summary: String,
-    /// The address of its picture.
+    /// The address of its picture, over https and on a server of the source.
     pub icon: Option<String>,
     pub downloads: u64,
     pub categories: Vec<String>,
@@ -207,11 +208,11 @@ pub trait Source: Send + Sync {
     /// The builds of a project that fit, the newest first, or nothing when the project is gone.
     fn builds<'a>(&'a self, project: &'a str, fits: &'a Fits) -> Answer<'a, Option<Vec<Build>>>;
 
-    /// Which builds these files are, by their SHA-512. One that the source does not know is left out.
+    /// Which builds these files are, by their SHA-512 in small letters. One that the source does not know is left out.
     fn builds_of<'a>(&'a self, sha512: &'a [String]) -> Answer<'a, HashMap<String, Build>>;
 
-    /// The newest build that fits, for each of these files, by their SHA-512. It can be the same one. A file
-    /// that the source does not know, or has no such build for, is left out. None is less finished than
+    /// The newest build that fits, for each of these files, by their SHA-512 in small letters. It can be
+    /// the same one. A file that the source does not know, or has no such build for, is left out. None is less finished than
     /// `least`.
     fn newest_of<'a>(
         &'a self,
@@ -219,4 +220,27 @@ pub trait Source: Send + Sync {
         fits: &'a Fits,
         least: Stage,
     ) -> Answer<'a, HashMap<String, Build>>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn files_name_the_kinds_as_the_documents_do() {
+        let kinds = [
+            Kind::Mod,
+            Kind::Modpack,
+            Kind::ResourcePack,
+            Kind::ShaderPack,
+            Kind::DataPack,
+        ];
+        let names = r#"["mod","modpack","resourcepack","shaderpack","datapack"]"#;
+
+        assert_eq!(serde_json::to_string(&kinds).unwrap(), names);
+        assert_eq!(
+            serde_json::to_string(&SourceId::Modrinth).unwrap(),
+            r#""modrinth""#
+        );
+    }
 }

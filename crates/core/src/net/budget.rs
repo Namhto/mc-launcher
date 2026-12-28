@@ -25,6 +25,11 @@ impl Budget {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn rate(&self) -> (usize, Duration) {
+        (self.most, self.period)
+    }
+
     /// Waits until one more request may go out, and counts it. Those that wait go in the order in which
     /// they came, because the first of them keeps the lock.
     pub(super) async fn take(&self) {

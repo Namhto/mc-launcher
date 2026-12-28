@@ -326,6 +326,7 @@ async fn what_is_not_safe_or_makes_no_sense_is_left_out_and_the_rest_stays() {
         build_with("/version_type", json!("nightly")),
         build_with("/date_published", json!("yesterday")),
         build_with("/dependencies/0/project_id", json!("a/b")),
+        build_with("/dependencies/0/version_id", json!("a/b")),
         build_with("/dependencies/0/dependency_type", json!("wished")),
         json!("no build"),
     ];
@@ -364,6 +365,98 @@ async fn a_picture_from_another_server_is_left_out() {
 
     assert_eq!(found.projects.len(), 1);
     assert_eq!(found.projects[0].icon, None);
+}
+
+#[test]
+fn only_an_address_of_modrinth_over_https_is_used() {
+    let hosts = Services::default().hosts;
+    assert!(is_ours("https://cdn.modrinth.com/data/a.jar", &hosts));
+    for address in [
+        "http://cdn.modrinth.com/data/a.jar",
+        "ftp://cdn.modrinth.com/a.jar",
+        "https://name:word\u{40}cdn.modrinth.com/a.jar",
+        "https://name\u{40}cdn.modrinth.com/a.jar",
+        "https://cdn.modrinth.com.example.org/a.jar",
+        "https://127.0.0.1/a.jar",
+        "data/a.jar",
+    ] {
+        assert!(!is_ours(address, &hosts), "{address}");
+    }
+    // A test has its server on this computer.
+    assert!(is_ours(
+        "http://127.0.0.1:5000/a.jar",
+        &["127.0.0.1".into()]
+    ));
+}
+
+#[tokio::test]
+async fn a_name_that_is_no_part_of_an_address_gives_way_to_the_id() {
+    let trial = Trial::new();
+    let mut odd = hit();
+    odd["slug"] = json!("../../x?y");
+    trial.says("/v2/search", &json!({ "hits": [odd], "total_hits": 1 }));
+
+    let found = trial.modrinth.search(&search(Kind::Mod)).await.unwrap();
+
+    assert_eq!(found.projects[0].slug, SODIUM);
+}
+
+#[tokio::test]
+async fn a_build_says_what_it_is_to_others() {
+    let trial = Trial::new();
+    let of = |kind: &str, project: Option<&str>, build: Option<&str>| json!({ "dependency_type": kind, "project_id": project, "version_id": build });
+    let sent = json!([
+        of("required", Some("a1"), None),
+        of("optional", Some("a2"), Some("b2")),
+        of("incompatible", Some("a3"), None),
+        of("embedded", None, Some("b4")),
+    ]);
+    let build = build_with("/dependencies", sent);
+    trial.says("/v2/project/AANobbMI/version", &json!([build]));
+
+    let builds = trial.modrinth.builds(SODIUM, &fits(Kind::Mod)).await;
+
+    let needs = &builds.unwrap().unwrap()[0].needs;
+    let read: Vec<_> = needs
+        .iter()
+        .map(|one| (one.kind, one.project.as_deref(), one.build.as_deref()))
+        .collect();
+    let expected = [
+        (DependencyKind::Required, Some("a1"), None),
+        (DependencyKind::Optional, Some("a2"), Some("b2")),
+        (DependencyKind::Incompatible, Some("a3"), None),
+        (DependencyKind::Embedded, None, Some("b4")),
+    ];
+    assert_eq!(read, expected);
+}
+
+#[test]
+fn each_order_has_its_name() {
+    let names = [
+        Order::Relevance,
+        Order::Downloads,
+        Order::Follows,
+        Order::Newest,
+        Order::Updated,
+    ];
+    let expected = ["relevance", "downloads", "follows", "newest", "updated"];
+    assert_eq!(names.map(index), expected);
+}
+
+#[tokio::test]
+async fn a_project_that_makes_no_sense_is_not_kept_and_a_question_about_files_needs_an_answer() {
+    let trial = Trial::new();
+    let answers = ["{}", "{}"].map(|body| Reply::status(200).body(body));
+    trial.server.serve("/v2/project/AANobbMI", answers);
+
+    for _ in 0..2 {
+        let error = trial.modrinth.project(SODIUM).await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::WrongContent);
+    }
+    assert_eq!(trial.asked().len(), 2);
+    // With a 404 nobody knows whether Modrinth has them.
+    let error = trial.modrinth.builds_of(&["00".repeat(64)]).await;
+    assert_eq!(error.unwrap_err().code, ErrorCode::WrongContent);
 }
 
 #[tokio::test]
@@ -475,8 +568,10 @@ async fn an_answer_that_cannot_be_read_is_an_error_and_is_not_kept() {
 
 #[tokio::test]
 async fn it_asks_no_more_often_than_modrinth_allows() {
-    const { assert!(PER_MINUTE < 300) };
     let mut trial = Trial::new();
+    // Modrinth allows 300.
+    let rate = trial.modrinth.budget.rate();
+    assert_eq!(rate, (250, Duration::from_secs(60)));
     let period = Duration::from_millis(300);
     trial.modrinth.budget = Budget::new(2, period);
 
