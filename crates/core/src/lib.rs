@@ -46,6 +46,7 @@ use browser::{Browser, Opener};
 use busy::{Begun, Busy, ForInstance, InstanceWork};
 use content::add::Adder;
 use content::change::{Changer, ModChange, ModRemoval};
+use content::faults::ModFinding;
 use content::left::LeftOut;
 use content::modrinth::{Modrinth, page_of};
 use content::mods::{self, FoundMods, ModSearch};
@@ -574,8 +575,9 @@ impl Core {
     }
 
     /// Plays an instance, as a task: checks what a launch needs, fetches what is missing and starts
-    /// the game. Only a player who is signed in owns the game for certain.
-    pub fn play(&self, id: &str) -> Result<Begun> {
+    /// the game. Only a player who is signed in owns the game for certain. `despite` says that they know that the
+    /// mods do not fit.
+    pub fn play(&self, id: &str, despite: bool) -> Result<Begun> {
         if !matches!(self.sign_in_state(), SignIn::SignedIn { .. }) {
             let detail = "Play without a sign-in";
             return Err(Error::new(
@@ -584,10 +586,10 @@ impl Core {
                 detail,
             ));
         }
-        self.play_signed_in(id)
+        self.play_signed_in(id, despite)
     }
 
-    fn play_signed_in(&self, id: &str) -> Result<Begun> {
+    fn play_signed_in(&self, id: &str, despite: bool) -> Result<Begun> {
         let instance = instance::one(self.data.root(), id)?;
         let launcher = Arc::new(self.launcher()?);
         let title = fill("launch.title", &[("name", &instance.name)]);
@@ -599,7 +601,7 @@ impl Core {
         };
         self.tasks.start_for(this, title, move |step| {
             let (launcher, id) = (Arc::clone(&launcher), id.clone());
-            async move { launcher.launch(&id, &step).await }
+            async move { launcher.launch(&id, despite, &step).await }
         })
     }
 
@@ -892,6 +894,12 @@ impl Core {
     /// inside a tokio runtime.
     pub async fn instance_mods(&self, id: &str) -> Result<InstanceMods> {
         self.adder()?.mods(id).await
+    }
+
+    /// What about the mods of an instance would keep its game from starting, and what helps. A launch asks the
+    /// same. It runs inside a tokio runtime.
+    pub async fn mod_findings(&self, id: &str) -> Result<Vec<ModFinding>> {
+        self.adder()?.findings(id).await
     }
 
     /// Which mods of an instance have a newer build for its version of the game and its loader. `anew` asks also

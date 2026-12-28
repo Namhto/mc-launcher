@@ -37,9 +37,9 @@ beforeEach(() => {
 
 const wait = () => act(() => new Promise((done) => setTimeout(done, 5)));
 async function open() {
-  const { rerender } = render(<InstanceLogs id="survival" signIn={signedIn} play={play} />);
+  const { rerender } = render(<InstanceLogs id="survival" signIn={signedIn} play={play} onRemoved={() => {}} />);
   await wait();
-  return (signIn: SignIn) => rerender(<InstanceLogs id="survival" signIn={signIn} play={play} />);
+  return (signIn: SignIn) => rerender(<InstanceLogs id="survival" signIn={signIn} play={play} onRemoved={() => {}} />);
 }
 const tell = (told: Launch) => act(() => emit("core-event", { type: "launch", data: told }));
 const launchSteps = () => within(screen.getByRole("region", { name: "Launch steps" }));

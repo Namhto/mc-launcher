@@ -4,6 +4,7 @@
 pub(crate) mod about;
 pub(crate) mod add;
 pub mod change;
+pub mod faults;
 pub(crate) mod folder;
 pub(crate) mod left;
 mod lock;

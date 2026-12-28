@@ -1,0 +1,88 @@
+import { mkdir, readdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { expect, inject, test } from "vitest";
+import { startApp } from "./app";
+import { signInWithCode, standIn } from "./microsoft";
+import { type Mod, modrinth } from "./modrinth";
+import { aMod } from "./mods";
+import { LOADER, mojang } from "./mojang";
+import { filledActions, TECHNICAL } from "./screen-rules";
+
+const ANY = ">=0.1.0";
+const lights = aMod("Lights", ANY, { id: "lights", depends: { glass: "*" } });
+const MODS: Mod[] = [
+  { name: "Lights", needs: ["Glass"], jar: lights },
+  { name: "Glass", jar: aMod("Glass", ANY, { id: "glass" }) },
+];
+
+test.skipIf(!inject("testBuild"))("G2-20 Mods that do not fit are said before the game starts, each with what helps", async () => {
+  const microsoft = await standIn();
+  const source = modrinth(MODS);
+  const server = await mojang((request, response) =>
+    request.url!.startsWith("/modrinth") ? source.answers(request, response) : microsoft.listener(request, response),
+  );
+  const whole = server.client;
+  let fetched = 0;
+  server.client = (response) => {
+    fetched += 1;
+    whole(response);
+  };
+  const app = await startApp(inject("executable"), undefined, { MC_LAUNCHER_TEST_SERVICES: server.address });
+  const { page, dataFolder } = app;
+  const main = page.getByRole("main");
+  const folder = path.join(dataFolder, "instances", "modded");
+  const mods = path.join(folder, ".minecraft", "mods");
+  await mkdir(mods, { recursive: true });
+  const kept = { schema: 1, name: "Modded", game: { version: "1.1", type: "release" }, loader: { kind: "fabric", version: LOADER } };
+  await writeFile(path.join(folder, "instance.json"), JSON.stringify(kept));
+  await writeFile(path.join(mods, "lights.jar"), lights);
+  await writeFile(path.join(mods, "candles-1.jar"), aMod("Candles", ANY, { id: "candles", version: "1.0.0" }));
+  await writeFile(path.join(mods, "candles-2.jar"), aMod("Candles", ANY, { id: "candles", version: "2.0.0" }));
+  await writeFile(path.join(mods, "fires.jar"), aMod("Fires", ANY, { id: "fires", depends: { minecraft: ">=1.21" } }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole("link", { name: /^Account/ }).click();
+  await signInWithCode(page, microsoft);
+  await page.getByRole("button", { name: "Go to your instances" }).click();
+
+  // The logs open by themselves, and nothing was fetched for a game that would stop.
+  await main.getByRole("button", { name: "Play Modded" }).click();
+  const found = main.getByRole("group", { name: "Mods that do not fit" });
+  await found.getByRole("button", { name: "Install Glass" }).waitFor({ timeout: 20_000 });
+  const lines = async () => (await found.getByRole("listitem").allInnerTexts()).map((line) => line.replace(/\s+/g, " ").trim());
+  expect(await lines()).toEqual([
+    "Candles is there twice, in version 1.0.0 and in version 2.0.0. Remove version 1.0.0",
+    "Fires is not made for Minecraft 1.1. Turn off Fires Remove Fires",
+    "Glass is missing. It is needed by Lights. Install Turn off Lights",
+  ]);
+  expect(fetched).toBe(0);
+  expect(await found.innerText()).not.toMatch(TECHNICAL);
+  expect(await filledActions(page)).toEqual(["Play"]);
+  await page.setViewportSize({ width: 960, height: 600 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth)).toBe(0);
+
+  // Each way to help takes its line away, and the keyboard stays there.
+  await found.getByRole("button", { name: "Install Glass" }).press("Enter");
+  await expect.poll(async () => (await lines()).length, { timeout: 20_000 }).toBe(2);
+  await found.getByRole("button", { name: "Turn off Fires" }).press("Enter");
+  await expect.poll(async () => (await lines()).length).toBe(1);
+  expect(await found.evaluate((one) => one === document.activeElement)).toBe(true);
+  await found.getByRole("button", { name: "Remove version 1.0.0" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();
+  await found.getByText("Your mods fit now.").waitFor();
+  expect((await readdir(mods)).sort()).toEqual(["candles-2.jar", "fires.jar.disabled", "glass.jar", "lights.jar"]);
+  expect(await found.getByRole("button", { name: "Start anyway" }).count()).toBe(0);
+
+  await found.getByRole("button", { name: "Try again" }).click();
+  const steps = main.getByRole("region", { name: "Launch steps" });
+  await steps.getByText("Your mods fit", { exact: false }).waitFor();
+  await steps.getByText("The game has ended").waitFor({ timeout: 20_000 });
+  expect(fetched).toBe(1);
+
+  // What a mod says of itself can be wrong, so the player can start all the same.
+  await writeFile(path.join(mods, "more.jar"), aMod("More", ANY, { id: "more", depends: { minecraft: ">=1.21" } }));
+  await main.getByRole("button", { name: "Play Modded" }).click();
+  await found.getByRole("button", { name: "Start anyway" }).click();
+  await steps.getByText("Some mods do not fit, and you start the game anyway").waitFor();
+  await steps.getByText("The game has ended").waitFor({ timeout: 20_000 });
+  await app.finish();
+});

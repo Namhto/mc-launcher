@@ -28,12 +28,12 @@ export function SignInNotice({ signIn }: { signIn: SignIn | undefined }) {
   );
 }
 
-/** Plays an instance. `refused` says why the last press on Play did nothing. */
+/** Plays an instance, with `despite` also when its mods do not fit. `refused` says why the last press on Play did nothing. */
 export function usePlay(id: string, isAllowed: boolean) {
   const [refused, setRefused] = useState("");
-  const play = async () => {
+  const play = async (despite = false) => {
     if (!isAllowed) return;
-    const answer = await commands.play(id);
+    const answer = await commands.play(id, despite);
     setRefused(whyNotBegun(answer));
   };
   return { refused, play };

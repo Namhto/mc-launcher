@@ -9,6 +9,7 @@ use std::thread;
 use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::busy::Begun;
 use mc_launcher_core::content::change::{ModChange, ModRemoval};
+use mc_launcher_core::content::faults::ModFinding;
 use mc_launcher_core::content::mods::{FoundMods, ModSearch};
 use mc_launcher_core::content::plan::ModPlan;
 use mc_launcher_core::content::update::{InstanceMods, ModUpdates};
@@ -292,8 +293,14 @@ fn instance_folder(core: State<'_, Core>, name: String) -> String {
 
 /// Plays an instance, as a task: checks what the game needs, and gets what is not there.
 #[tauri::command(async)]
-fn play(core: State<'_, Core>, instance: String) -> Result<Begun> {
-    core.answer("play", core.play(&instance))
+fn play(core: State<'_, Core>, instance: String, despite: bool) -> Result<Begun> {
+    core.answer("play", core.play(&instance, despite))
+}
+
+/// What about the mods of an instance would keep its game from starting, and what helps. It can ask Modrinth.
+#[tauri::command]
+async fn mod_findings(core: State<'_, Core>, instance: String) -> Result<Vec<ModFinding>> {
+    core.answer("mod_findings", core.mod_findings(&instance).await)
 }
 
 /// How the last launch of an instance got on, when there was one since the launcher was started.
@@ -468,6 +475,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             find_mods,
             mods_there,
             instance_mods,
+            mod_findings,
             mod_updates,
             open_mod_page,
             show_mods_folder,
@@ -925,9 +933,12 @@ mod tests {
         assert_eq!(changed["loader"], json!(null));
         let asked = json!({ "instance": "survival", "loader": "0.19.3" });
         assert_eq!(call(&window, "loader_too_old", asked).unwrap(), json!(null));
+        let own = json!({ "instance": "survival" });
+        assert_eq!(call(&window, "mod_findings", own).unwrap(), json!([]));
         let gone = call(&window, "verify_instance", json!({ "instance": "pvp" })).unwrap_err();
         assert_eq!(gone["code"], "invalidInput");
-        let refused = call(&window, "play", json!({ "instance": "survival" })).unwrap_err();
+        let play = json!({ "instance": "survival", "despite": false });
+        let refused = call(&window, "play", play).unwrap_err();
         assert_eq!(refused["code"], "signIn");
     }
 

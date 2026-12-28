@@ -53,6 +53,8 @@ pub enum LaunchPart {
     NotRunning,
     /// The session of the player is good.
     Session,
+    /// The mods run together, and with the version of the game. Only an instance with a loader has this step.
+    Mods,
     /// Every file of the game is there and right.
     Files,
     /// The Java of the version starts.
@@ -119,7 +121,13 @@ impl Launches {
     }
 
     /// Begins a launch, with all its steps ahead.
-    pub(super) fn begin<'a>(&'a self, instance: &str, task: &'a Step) -> Checks<'a> {
+    pub(super) fn begin<'a>(
+        &'a self,
+        instance: &str,
+        has_mods: bool,
+        task: &'a Step,
+    ) -> Checks<'a> {
+        let is_taken = |(part, _): &(LaunchPart, Text)| has_mods || *part != LaunchPart::Mods;
         let ahead = |(part, text)| LaunchStep {
             part,
             state: LaunchStepState::Waiting,
@@ -127,7 +135,11 @@ impl Launches {
         };
         let launch = Launch {
             instance: instance.to_owned(),
-            steps: ahead_of_a_launch().map(ahead).into(),
+            steps: ahead_of_a_launch()
+                .into_iter()
+                .filter(is_taken)
+                .map(ahead)
+                .collect(),
             command: None,
             exit_code: None,
         };
@@ -182,10 +194,11 @@ impl Launches {
     }
 }
 
-fn ahead_of_a_launch() -> [(LaunchPart, Text); 5] {
+fn ahead_of_a_launch() -> [(LaunchPart, Text); 6] {
     [
         (LaunchPart::NotRunning, say("launch.running")),
         (LaunchPart::Session, say("launch.session")),
+        (LaunchPart::Mods, say("launch.mods")),
         (LaunchPart::Files, say("launch.files")),
         (LaunchPart::Java, say("launch.java")),
         (LaunchPart::Game, say("launch.game")),

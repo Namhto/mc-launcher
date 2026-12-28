@@ -2,6 +2,8 @@
 
 use std::fmt::{self, Display, Formatter};
 
+use serde_json::Value;
+
 /// The most signs that a version has. What is longer is none.
 pub(crate) const LONGEST_VERSION: usize = 60;
 
@@ -64,6 +66,10 @@ impl Version {
         }
     }
 
+    fn number(&self, at: usize) -> u64 {
+        self.numbers.get(at).copied().unwrap_or_default()
+    }
+
     /// The oldest one that is newer. For one that comes before a version it is the version itself, which can be
     /// too much: nobody writes that they need more than a beta, and the player gets a version that is there.
     pub fn next(self) -> Self {
@@ -76,6 +82,62 @@ impl Version {
         }
         Self::of(numbers, true, Vec::new())
     }
+}
+
+/// Whether a version is one of those that a mod asks for. A list has several ways to fit, and one of them is
+/// enough. Nothing when that is written in a way nobody knows.
+pub(crate) fn allows(asked: &Value, version: &Version) -> Option<bool> {
+    let ways = match asked {
+        Value::String(way) => return allows_all(way, version),
+        Value::Array(ways) if !ways.is_empty() => ways,
+        _ => return None,
+    };
+    let mut is_known = true;
+    for way in ways {
+        match way.as_str().and_then(|way| allows_all(way, version)) {
+            Some(true) => return Some(true),
+            Some(false) => {}
+            None => is_known = false,
+        }
+    }
+    is_known.then_some(false)
+}
+
+/// The same for conditions that have to hold together: ">=0.15.0 <0.17.0".
+fn allows_all(asked: &str, version: &Version) -> Option<bool> {
+    let mut is_known = true;
+    for condition in asked.split_whitespace() {
+        match allows_one(condition, version) {
+            Some(true) => {}
+            Some(false) => return Some(false),
+            None => is_known = false,
+        }
+    }
+    is_known.then_some(true)
+}
+
+fn allows_one(condition: &str, version: &Version) -> Option<bool> {
+    let signs = [">=", "<=", ">", "<", "=", "^", "~"];
+    let sign = signs.into_iter().find(|sign| condition.starts_with(sign));
+    let text = &condition[sign.unwrap_or_default().len()..];
+    let asked = Version::read(text)?;
+    let same = |parts: usize| (0..parts).all(|at| version.number(at) == asked.number(at));
+    Some(match sign {
+        Some(">=") => *version >= asked,
+        Some("<=") => *version <= asked,
+        Some(">") => *version > asked,
+        Some("<") => *version < asked,
+        Some("^") => *version >= asked && same(1),
+        Some("~") => *version >= asked && same(2),
+        // "1.21.x" is every one that begins like it.
+        _ => match text
+            .split('.')
+            .position(|part| ["x", "X", "*"].contains(&part))
+        {
+            Some(parts) => same(parts),
+            None => *version == asked,
+        },
+    })
 }
 
 impl Display for Version {
@@ -97,7 +159,50 @@ impl Display for Version {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
+
+    #[test]
+    fn a_version_is_one_that_is_asked_for_or_not() {
+        for (asked, fits, does_not) in [
+            (json!("*"), "1.21.1", ""),
+            (json!(""), "1.21.1", ""),
+            (json!("1.21"), "1.21.0", "1.21.1"),
+            (json!("=1.21.1"), "1.21.1", "1.21"),
+            (json!("1.21.x"), "1.21.11", "1.20.6"),
+            (json!("1.*"), "1.8.9", "26.4"),
+            (json!(">=1.21"), "26.4.1", "1.20.6"),
+            (json!(">1.21"), "1.21.1", "1.21"),
+            (json!("<=1.21"), "1.21", "1.21.1"),
+            (json!("<1.21-"), "1.20.6", "1.21-beta.1"),
+            (json!("~1.21.4"), "1.21.11", "1.22"),
+            (json!("~1.21.4"), "1.21.4", "1.21.3"),
+            (json!("^1.20"), "1.21.11", "26.1"),
+            (json!(">=1.20 <1.21"), "1.20.6", "1.21"),
+            (json!(["1.20.1", ">=26.1"]), "26.4.1", "1.21"),
+            // One way that nobody knows does not matter when another one fits.
+            (json!(["a word", "1.21"]), "1.21", ""),
+        ] {
+            let allows = |version: &str| allows(&asked, &Version::read(version).unwrap());
+            assert_eq!(allows(fits), Some(true), "{asked} {fits}");
+            if !does_not.is_empty() {
+                assert_eq!(allows(does_not), Some(false), "{asked} {does_not}");
+            }
+        }
+        for asked in [
+            json!(7),
+            json!([]),
+            json!("a word"),
+            json!([">2", "a word"]),
+        ] {
+            assert_eq!(
+                allows(&asked, &Version::read("1").unwrap()),
+                None,
+                "{asked}"
+            );
+        }
+    }
 
     #[test]
     fn versions_have_an_order() {

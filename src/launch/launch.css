@@ -83,6 +83,41 @@
   color: var(--attention);
 }
 
+/* Below the step of the mods: what is wrong with them, each with what helps. */
+.findings,
+.findings ul,
+.findings li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.logs-card .findings > [role="status"]:empty {
+  position: absolute;
+}
+
+.findings li {
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+}
+
+.findings-fixes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-6);
+}
+
+/* The names of mods can be longer than the column is wide. */
+.findings .button {
+  height: auto;
+  min-height: var(--target);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .launch-step-stopped > svg {
   color: var(--muted);
 }

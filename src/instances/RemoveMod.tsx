@@ -8,7 +8,7 @@ import { someOf } from "./someOf";
 interface Props {
   /** The instance. */
   id: string;
-  mod: InstanceMod;
+  mod: Pick<InstanceMod, "file" | "name">;
   /** Whether its game runs. The mod goes when that has ended. */
   isRunning: boolean;
   onClose: () => void;

@@ -15,13 +15,18 @@ export interface Mod {
   newerAgainst?: string[];
   /** Its file is another one than its build says, and as long. */
   isDamaged?: boolean;
+  /** What its file is, for one that has to be a real mod. Without it the file is a text. */
+  jar?: Buffer;
   /** It has a second build for the same version of the game, which came later. */
   hasNewer?: boolean;
 }
 
 /** What is in the file of a mod. The files are on the stand-in as well. */
 export const contentOf = (mod: Mod, isNewer = false) => `the ${isNewer ? "newer " : ""}file of ${mod.name}`;
-const hash = (kind: string, content: string) => createHash(kind).update(content).digest("hex");
+/** The same, or the real mod. */
+const fileOf = (mod: Mod, isNewer = false) => mod.jar ?? Buffer.from(contentOf(mod, isNewer));
+const damaged = (file: Buffer) => file.toString().toUpperCase();
+const hash = (kind: string, content: Buffer) => createHash(kind).update(content).digest("hex");
 
 /**
  * Stands in for Modrinth, as what `mojang` asks for the paths it does not know. It finds a mod by a word of its name
@@ -75,7 +80,7 @@ export function modrinth(mods: Mod[]) {
     }
     const buildsOf = (at: number, isWanted: (one: { game: string; loader: string }) => boolean, isNewer = false) => {
       const mod = mods[at]!;
-      const content = contentOf(mod, isNewer);
+      const content = fileOf(mod, isNewer);
       const newer = isNewer ? "-2" : "";
       const others = (names: string[] = [], dependency_type: string) =>
         names.map((name) => ({ project_id: id(mods.findIndex((other) => other.name === name)), dependency_type }));
@@ -106,7 +111,7 @@ export function modrinth(mods: Mod[]) {
         const { hashes } = JSON.parse(question) as { hashes: string[] };
         const isForUpdate = path.endsWith("/update");
         const known = mods
-          .flatMap((mod, at) => [false, true].map((isNewer) => ({ sha512: hash("sha512", contentOf(mod, isNewer)), at, isNewer })))
+          .flatMap((mod, at) => [false, true].map((isNewer) => ({ sha512: hash("sha512", fileOf(mod, isNewer)), at, isNewer })))
           .filter(({ sha512 }) => hashes.includes(sha512));
         const answer = ({ at, isNewer }: (typeof known)[number]) => buildsOf(at, () => true, isForUpdate ? mods[at]!.hasNewer : isNewer)[0];
         send(Object.fromEntries(known.map((one) => [one.sha512, answer(one)])));
@@ -121,12 +126,12 @@ export function modrinth(mods: Mod[]) {
     const newerAt = mods.findIndex((_, at) => path === `/files/${id(at)}-2.jar`);
     if (newerAt >= 0) {
       const mod = mods[newerAt]!;
-      const content = contentOf(mod, true);
-      return void response.writeHead(200).end(mod.isDamaged ? content.toUpperCase() : content);
+      const content = fileOf(mod, true);
+      return void response.writeHead(200).end(mod.isDamaged ? damaged(content) : content);
     }
     const at = mods.findIndex((_, at) => [`/project/${id(at)}`, `/project/${id(at)}/version`, `/files/${id(at)}.jar`].includes(path));
     if (at < 0) return void response.writeHead(404).end();
-    if (path.startsWith("/files/")) return void response.writeHead(200).end(mods[at]!.isDamaged ? contentOf(mods[at]!).toUpperCase() : contentOf(mods[at]!));
+    if (path.startsWith("/files/")) return void response.writeHead(200).end(mods[at]!.isDamaged ? damaged(fileOf(mods[at]!)) : fileOf(mods[at]!));
     if (!path.endsWith("/version")) {
       const { name, downloads = 0 } = mods[at]!;
       return send({ id: id(at), slug: id(at), title: name, description: "", downloads, game_versions: [], updated: "2026-12-01T10:00:00Z" });

@@ -21,6 +21,6 @@ function archive(name: string, text: string) {
   return Buffer.concat([file, entry, end]);
 }
 
-/** A mod for Fabric that runs with these versions of the loader. */
-export const aMod = (name: string, fabricloader: string, { id = "a-mod", version = "1", description = "" } = {}) =>
-  archive("fabric.mod.json", JSON.stringify({ schemaVersion: 1, id, version, name, description, depends: { fabricloader } }));
+/** A mod for Fabric that runs with these versions of the loader, and needs what `depends` says besides. */
+export const aMod = (name: string, fabricloader: string, { id = "a-mod", version = "1", description = "", depends = {} } = {}) =>
+  archive("fabric.mod.json", JSON.stringify({ schemaVersion: 1, id, version, name, description, depends: { fabricloader, ...depends } }));

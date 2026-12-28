@@ -82,6 +82,8 @@ export const commands = {
 	modsThere: (instance: string, options?: InvokeOptions) => typedError<string[], CoreError>(__TAURI_INVOKE("mods_there", { instance }, options)),
 	/** The mods in the folder of an instance. */
 	instanceMods: (instance: string, options?: InvokeOptions) => typedError<InstanceMods, CoreError>(__TAURI_INVOKE("instance_mods", { instance }, options)),
+	/** What about the mods of an instance would keep its game from starting, and what helps. It can ask Modrinth. */
+	modFindings: (instance: string, options?: InvokeOptions) => typedError<ModFinding[], CoreError>(__TAURI_INVOKE("mod_findings", { instance }, options)),
 	/**
 	 * Which mods of an instance have a newer build. It asks Modrinth and waits for the answer. `anew` asks also when
 	 * the last answer is only minutes old.
@@ -116,7 +118,7 @@ export const commands = {
 	 */
 	createInstance: (wanted: NewInstance, options?: InvokeOptions) => typedError<Instance, CoreError>(__TAURI_INVOKE("create_instance", { wanted }, options)),
 	/** Plays an instance, as a task: checks what the game needs, and gets what is not there. */
-	play: (instance: string, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("play", { instance }, options)),
+	play: (instance: string, despite: boolean, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("play", { instance, despite }, options)),
 	/** How the last launch of an instance got on, when there was one since the launcher was started. */
 	launchOf: (instance: string, options?: InvokeOptions) => __TAURI_INVOKE<Launch | null>("launch_of", { instance }, options),
 	/** The games that run now. */
@@ -250,6 +252,8 @@ export type ErrorCode =
 "instanceBusy" | 
 /**  The Java that a game needs is there and does not start. */
 "javaDoesNotStart" | 
+/**  The game would stop at its start because of its mods. The core says which on request. */
+"modsDoNotFit" | 
 /**  The game ended with an error. */
 "gameFailed" | 
 /**  The disk or the folder does not let the launcher read or write. */
@@ -325,6 +329,14 @@ export type FabricVersions = {
 	 *  game that is newer than that counts as not supported.
 	 */
 	problem?: CoreError | null,
+};
+
+export type FaultyMod = {
+	/**  The name of its file as it is now. */
+	file: string,
+	name: string,
+	/**  In whatever form its authors write one. It can be empty. */
+	version: string,
 };
 
 /**  It is there once somebody has signed in, so that the launcher makes an instance once and not again. */
@@ -573,6 +585,8 @@ export type LaunchPart =
 "notRunning" | 
 /**  The session of the player is good. */
 "session" | 
+/**  The mods run together, and with the version of the game. Only an instance with a loader has this step. */
+"mods" | 
 /**  Every file of the game is there and right. */
 "files" | 
 /**  The Java of the version starts. */
@@ -687,6 +701,33 @@ export type ModChange =
 "remove" | 
 /**  What waits for the end of the game is not done. */
 "keep";
+
+export type ModFault = 
+/**  All of `mods` need `other`, which is not there or off. */
+"missing" | 
+/**  The mod needs another version of `other`, which is there. */
+"otherBuild" | 
+/**  The mod does not run together with `other`, which is the second of `mods`. */
+"together" | 
+/**  The mod is for another version of the game than `other`. */
+"otherGame" | 
+/**  The mod is for another version of the loader than `other`. */
+"otherLoader" | 
+/**  Both of `mods` have the same ID. The first is the older one. */
+"twice";
+
+/**  Something about the mods of an instance that keeps the game from starting. */
+export type ModFinding = {
+	problem: ModFault,
+	/**  What the mod does not have or does not run with: the name of a mod, or a version of the game or the loader. */
+	other: string,
+	/**  The mods that it is about. The first is the one to turn off or to remove. */
+	mods: FaultyMod[],
+	/**  The file of the mod that is missing, when it is there and off. */
+	off?: string | null,
+	/**  The project of the mod that is missing, when the launcher knows where it is. */
+	project?: string | null,
+};
 
 /**  The same for the player, before anything is done. */
 export type ModPlan = {

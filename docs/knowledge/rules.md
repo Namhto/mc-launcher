@@ -75,6 +75,22 @@ Everything is copied and the other launcher's folder is never changed. Default l
 
 Minecraft reads data packs from `saves/<world>/datapacks` and has no folder shared by all worlds. A broken pack makes the game offer Safe Mode, which turns every data pack off. Read on 24 Dec 2026: Modrinth lists 1,162 data pack projects for 26.4.1, and Terralith 3.0.0 ships there both as a data pack and as a Fabric file.
 
+## Mods that do not fit
+
+Checked before each launch of an instance with Fabric (E8-9), for the mods that are on. The Logs screen names each finding in a sentence with buttons, the best help first.
+
+| What is wrong | How it is known | What the launcher offers |
+|---|---|---|
+| A needed mod is missing | An ID in `depends` that no mod has, provides or has packed into it. All mods that need the same one are one finding. | Install, when its project is known. Turn off the mods that need it. |
+| A needed mod is turned off | The same, and a file that is off has the ID | Turn it on. Turn off the mods that need it. |
+| A needed mod has another version, or Fabric API has no such part | `depends` does not allow the version that is there | Turn off or remove the mod that asks |
+| Two mods do not run together | `breaks` of one names the other | Turn off either |
+| The mod is for another version of Minecraft | `minecraft` in `depends` or `breaks`. For a release only: the versions of snapshots have an order that only the loader knows. | Turn off or remove it |
+| The mod is for another version of Fabric Loader | `fabricloader` in the same two | Turn off or remove it, or choose another version in the settings |
+| A mod is there twice | Two files have the same ID, or one provides that of the other | Remove the older one |
+
+Start anyway is always there, because what a mod says of itself can be wrong. A mod for servers only is passed over, as the loader does.
+
 ## Importing a world
 
 User decision, 28 Dec 2026. Built in E12-9, unless a row names another story.

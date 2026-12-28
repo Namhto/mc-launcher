@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde_json::Value;
 use specta::Type;
 
-use crate::content::about::{About, shown};
+use crate::content::about::About;
 use crate::content::folder::is_on;
 use crate::content::version::Version;
 
@@ -35,19 +35,13 @@ pub(crate) fn too_old(mods: &Path, loader: &str) -> Option<LoaderTooOld> {
         .filter_map(|file| {
             let about = About::read(&file)?;
             let needed = least(about.depends.get(LOADER)?)?;
-            (needed > loader).then(|| (name_of(&about, &file), needed))
+            (needed > loader).then(|| (about.name_in(&file), needed))
         })
         .collect();
     asking.sort_by_cached_key(|(name, _)| name.to_lowercase());
     let needed = asking.iter().map(|(_, needed)| needed).max()?.to_string();
     let mods = asking.into_iter().map(|(name, _)| name).collect();
     Some(LoaderTooOld { mods, needed })
-}
-
-/// What the player reads for a mod, in a sentence with others.
-fn name_of(about: &About, file: &Path) -> String {
-    let file = file.file_name().unwrap_or_default().to_string_lossy();
-    about.name().unwrap_or_else(|| shown(&file))
 }
 
 /// The oldest version that a mod can run with, when it says one. A list has several ways to fit, and one of

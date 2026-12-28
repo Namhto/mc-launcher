@@ -1,7 +1,9 @@
 //! What a mod for Fabric says about itself, in the file `fabric.mod.json` of its archive.
 
+use std::collections::HashSet;
 use std::fs::File;
-use std::io::Read;
+use std::io::{Cursor, Read, Seek};
+use std::iter;
 use std::path::Path;
 
 use serde::Deserialize;
@@ -22,6 +24,12 @@ pub(crate) const LONGEST_NAME: usize = 60;
 /// How many letters of what it does.
 const LONGEST_LINE: usize = 120;
 
+/// How much of the mods that are packed into a mod is read, and how deep they are packed. Fabric API has some 50
+/// of them in one step, with 2 MB.
+const MOST_INSIDE: u64 = 256 * 1024 * 1024;
+const MOST_MODS_INSIDE: usize = 1000;
+const DEEPEST: usize = 5;
+
 /// The words of its authors, who can be anybody. What the player reads of it goes
 /// through [`shown`] or [`on_one_line`].
 #[derive(Deserialize)]
@@ -35,12 +43,36 @@ pub(crate) struct About {
     description: Value,
     #[serde(default)]
     pub depends: Map<String, Value>,
+    /// The mods that it does not run with, and in which versions.
+    #[serde(default)]
+    breaks: Value,
+    /// The other IDs that it stands for.
+    #[serde(default)]
+    provides: Value,
+    #[serde(default)]
+    environment: Value,
+    /// The mods that are packed into it.
+    #[serde(default)]
+    jars: Value,
+}
+
+/// The mods that are packed into one, by all their IDs.
+#[derive(Debug, Default)]
+pub(crate) struct Inside {
+    pub ids: HashSet<String>,
+    /// Whether all of them could be read.
+    pub is_all: bool,
+    read: u64,
+    mods: usize,
 }
 
 impl About {
     /// Reads the description of a mod out of its archive, which comes from anybody.
     pub fn read(file: &Path) -> Option<Self> {
-        let mut archive = ZipArchive::new(File::open(file).ok()?).ok()?;
+        Self::of(&mut ZipArchive::new(File::open(file).ok()?).ok()?)
+    }
+
+    fn of(archive: &mut ZipArchive<impl Read + Seek>) -> Option<Self> {
         let mut content = Vec::new();
         let entry = archive.by_name(ABOUT).ok()?;
         entry.take(LARGEST).read_to_end(&mut content).ok()?;
@@ -51,6 +83,73 @@ impl About {
             }
         }
         serde_json::from_slice(&content).ok()
+    }
+
+    /// The IDs by which others know it, as they are written, its own first.
+    pub fn ids(&self) -> impl Iterator<Item = &str> {
+        let others = self.provides.as_array().into_iter().flatten();
+        let ids = iter::once(self.id.as_str()).chain(others.filter_map(Value::as_str));
+        ids.filter(|id| !id.is_empty())
+    }
+
+    /// What it does not run with, and in which versions.
+    pub fn breaks(&self) -> impl Iterator<Item = (&String, &Value)> {
+        self.breaks.as_object().into_iter().flatten()
+    }
+
+    /// Whether the loader passes it over in the game of a player.
+    pub fn is_for_a_server(&self) -> bool {
+        self.environment.as_str() == Some("server")
+    }
+
+    /// The mods that are packed into this one, whose file it is. The loader loads them as well.
+    pub fn inside(&self, file: &Path) -> Inside {
+        let mut inside = Inside {
+            is_all: true,
+            ..Inside::default()
+        };
+        let archive = File::open(file).ok();
+        match archive.and_then(|file| ZipArchive::new(file).ok()) {
+            Some(mut archive) => self.look_inside(&mut archive, 1, &mut inside),
+            None => inside.is_all = false,
+        }
+        inside
+    }
+
+    fn look_inside(
+        &self,
+        archive: &mut ZipArchive<impl Read + Seek>,
+        depth: usize,
+        inside: &mut Inside,
+    ) {
+        let jars = self.jars.as_array().into_iter().flatten();
+        for name in jars.filter_map(|jar| jar["file"].as_str()) {
+            inside.mods += 1;
+            if inside.mods > MOST_MODS_INSIDE || depth > DEEPEST {
+                inside.is_all = false;
+                return;
+            }
+            let mut content = Vec::new();
+            let room = MOST_INSIDE.saturating_sub(inside.read);
+            let read = archive.by_name(name).ok().and_then(|entry| {
+                let read = entry.take(room + 1).read_to_end(&mut content).ok()?;
+                u64::try_from(read).ok()
+            });
+            let Some(read) = read.filter(|read| *read <= room) else {
+                inside.is_all = false;
+                continue;
+            };
+            inside.read += read;
+            let Ok(mut archive) = ZipArchive::new(Cursor::new(content)) else {
+                inside.is_all = false;
+                continue;
+            };
+            // A library that is no mod has no such file.
+            if let Some(about) = Self::of(&mut archive) {
+                inside.ids.extend(about.ids().map(str::to_owned));
+                about.look_inside(&mut archive, depth + 1, inside);
+            }
+        }
     }
 
     /// Its ID, for the player to read. It can be empty.
@@ -77,6 +176,12 @@ impl About {
     pub fn name(&self) -> Option<String> {
         let names = [shown(self.name.as_deref().unwrap_or_default()), self.id()];
         names.into_iter().find(|name| !name.is_empty())
+    }
+
+    /// What the player reads for a mod, in a sentence with others. One without a name has that of its file.
+    pub fn name_in(&self, file: &Path) -> String {
+        let file = file.file_name().unwrap_or_default().to_string_lossy();
+        self.name().unwrap_or_else(|| shown(&file))
     }
 }
 

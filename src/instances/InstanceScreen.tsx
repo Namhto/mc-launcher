@@ -113,7 +113,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
           {asked === "duplicate" && <DuplicateDialog {...answers} />}
           {asked === "delete" && <DeleteDialog {...answers} />}
           {part === "logs" ? (
-            <InstanceLogs id={id} signIn={signIn} play={play} />
+            <InstanceLogs id={id} signIn={signIn} play={play} onRemoved={() => setRemovals((before) => before + 1)} />
           ) : part === "mods" ? (
             <InstanceMods id={id} tasks={tasks} game={game} onRemoved={() => setRemovals((before) => before + 1)} />
           ) : (

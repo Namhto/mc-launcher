@@ -19,6 +19,8 @@ pub enum ErrorCode {
     InstanceBusy,
     /// The Java that a game needs is there and does not start.
     JavaDoesNotStart,
+    /// The game would stop at its start because of its mods. The core says which on request.
+    ModsDoNotFit,
     /// The game ended with an error.
     GameFailed,
     /// The disk or the folder does not let the launcher read or write.
