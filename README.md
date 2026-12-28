@@ -14,7 +14,7 @@ Measured by hand on 28 Dec 2026, for the code of commit `8a51dd1`. Lines of test
 <!-- end of pills -->
 
 > [!IMPORTANT]
-> **This project is under development.** There is no release to download. The launcher installs vanilla Minecraft and starts it, so far only in test builds: playing with a real account waits for Mojang's approval. Mods, presets, packs and the care for worlds are designed and not built yet. [Where the project stands](#where-the-project-stands) says what works.
+> **This project is under development.** There is no release to download. The launcher installs vanilla Minecraft and starts it, so far only in test builds: playing with a real account waits for Mojang's approval. Mods from Modrinth can be added in a first form. Presets, packs and the care for worlds are designed and not built yet. [Where the project stands](#where-the-project-stands) says what works.
 >
 > **"MC Launcher" is not the final name.** It is a working title and will be replaced before the first public release.
 
@@ -75,6 +75,7 @@ The second milestone is done: the launcher installs vanilla Minecraft and starts
 - any version of the game that Mojang lists can be chosen and installed, with the Java that it needs. Ten releases from 1.5.2 to the latest are installed in the tests, and 1.8.9 and the latest are started. Each instance has a folder of its own
 - instances as cards or as a list, with a search that also finds worlds, and with rename, duplicate and delete, which puts the folder into the recycle bin
 - the sign-in, on Microsoft's page in the browser or with a code on another device, with the licence check, the player's name and the face of their skin. The player stays signed in, with the sign-in kept in the credential store of Windows
+- Fabric for an instance, chosen when it is made or added later, and mods from Modrinth: a search that shows only what has a build for the instance, and an install that brings the libraries a mod needs
 - a slider for the memory of the game, for all instances or for one of them, and the size of the game's window
 - the log of a game while it runs, and a sentence in plain words when a game did not start or ended with an error, with its log one step away
 - downloads that are checked by size and hash, go on where they were cut off, and try again by themselves
@@ -86,7 +87,7 @@ The screens Presets, Modpacks, Servers and Screenshots are still empty.
 
 The sign-in is tested against a stand-in for the services. With a real account it is expected to stop at the Minecraft step until Mojang has approved the launcher, and until then nobody can play with it. The request is sent, and the answer is still to come.
 
-Next come Fabric, mods from Modrinth and presets.
+Next come turning mods on and off, their updates, and presets.
 
 | Milestone | What it brings |
 |---|---|
