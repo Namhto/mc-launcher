@@ -179,6 +179,9 @@ pub struct UnusableInstance {
 pub struct Instances {
     pub all: Vec<Instance>,
     pub unusable: Vec<UnusableInstance>,
+    /// The ID of the one that was made for the first start, also when it is gone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first: Option<String>,
 }
 
 /// Looks at every folder of the instances. It changes nothing. What is no instance is passed over: a file,

@@ -69,7 +69,8 @@ async function open(...answers: (Instances | Promise<Instances> | Error)[]) {
     return Promise.reject(Object.assign(answer, { code: "storage" }));
   }, { shouldMockEvents: true });
   render(<InstancesScreen signIn={player} heading={createRef()} />);
-  await act(() => Promise.resolve());
+  // The screen asks once it hears the events.
+  await act(() => new Promise((done) => setTimeout(done)));
 }
 
 const cards = () => screen.getAllByRole("listitem");
@@ -217,6 +218,77 @@ test("when the folders cannot be read the screen says why and keeps what it had"
 
   await comeBack();
   expect(screen.getByRole("alert").textContent).toBe("");
+});
+
+test("after the first sign-in the latest release is there alone, with Play as the only filled button", async () => {
+  const latest = instance("minecraft-26-4-1", "Minecraft 26.4.1", "26.4.1", { installed: false });
+  await open({ all: [latest], unusable: [], first: latest.id });
+
+  screen.getByText("Welcome, PixelMarten. The latest Minecraft is set up for you.");
+  screen.getByText(/downloaded the first time you press Play/);
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(names()).toEqual(["Minecraft 26.4.1"]);
+  expect(screen.getByRole("link", { name: "Minecraft 26.4.1" }).getAttribute("href")).toBe("#/instance/minecraft-26-4-1");
+  const filled = [...document.querySelectorAll(".button-primary")].map((button) => button.textContent);
+  expect(filled).toEqual(["Play"]);
+  await press(play("Minecraft 26.4.1"));
+  expect(played).toEqual(["minecraft-26-4-1"]);
+  cleanup();
+
+  // It is one like the others once it was played, or once there is another.
+  for (const all of [[{ ...latest, lastPlayed: 1_798_200_000 }], [latest, survival]]) {
+    await open({ all, unusable: [], first: latest.id });
+    screen.getByRole("searchbox");
+    expect(names()).toHaveLength(all.length);
+    cleanup();
+  }
+});
+
+test("the button of the first start shows the download and the game, and keeps the keyboard", async () => {
+  const latest = instance("minecraft-26-4-1", "Minecraft 26.4.1", "26.4.1", { installed: false });
+  const once = { ...latest, installed: true, lastPlayed: 1_798_200_000 };
+  await open({ all: [latest], unusable: [], first: latest.id }, { all: [once], unusable: [], first: latest.id });
+  const button = play("Minecraft 26.4.1");
+  button.focus();
+
+  const starting = { ...task, instance: { id: latest.id, work: "launch" }, percent: 36, doneBytes: 36, totalBytes: 100 };
+  await act(() => emit("core-event", { type: "task", data: starting }));
+  expect(button.textContent).toBe("Downloading 36%");
+  const game = { instance: latest.id, name: latest.name, since: Date.now() / 1000, stopping: false };
+  await act(() => emit("core-event", { type: "games", data: [game] }));
+  await comeBack();
+
+  // The core knows now that it was played, and the card stays as long as the screen is open.
+  await waitFor(() => expect(screen.queryByText(/downloaded the first time you press Play/)).toBeNull());
+  expect(button.getAttribute("aria-label")).toBe("Logs: Minecraft 26.4.1");
+  expect(document.activeElement).toBe(button);
+  expect(screen.queryByRole("searchbox")).toBeNull();
+});
+
+test("the instance of the first start appears on the open screen as soon as it is made", async () => {
+  const latest = instance("minecraft-26-4-1", "Minecraft 26.4.1", "26.4.1", { installed: false });
+  await open(none, { all: [latest], unusable: [], first: latest.id });
+  expect(names()).toEqual([]);
+
+  await act(() => emit("core-event", { type: "firstInstance" }));
+  await screen.findByRole("heading", { name: "Minecraft 26.4.1" });
+});
+
+test("whoever has signed out before the first game sees the usual screen", async () => {
+  player = signedOut;
+  const latest = instance("minecraft-26-4-1", "Minecraft 26.4.1", "26.4.1", { installed: false });
+  await open({ all: [latest], unusable: [], first: latest.id });
+
+  screen.getByRole("searchbox");
+  expect(play("Minecraft 26.4.1").getAttribute("aria-disabled")).toBe("true");
+});
+
+test("a player without a sign-in is led to it, also before there is an instance", async () => {
+  player = signedOut;
+  await open(none);
+
+  expect(screen.getByRole("link", { name: "Sign in" }).className).toContain("button-primary");
+  expect(newInstance().className).not.toContain("button-primary");
 });
 
 test("while nobody knows the instances, the screen counts none", async () => {

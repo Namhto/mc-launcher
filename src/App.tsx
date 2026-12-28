@@ -1,11 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { onCoreEvent } from "./core/events";
 import { InstanceScreen } from "./instances/InstanceScreen";
 import { useFailedLaunch } from "./launch/useLaunch";
 import { InstancesScreen } from "./instances/InstancesScreen";
 import { NewInstance } from "./new-instance/NewInstance";
 import { Icon } from "./parts/Icon";
 import { Settings } from "./settings/Settings";
-import { INSTANCE, NEW_INSTANCE, sidebarOf, SIGN_IN, useInstanceId, useScreen } from "./shell/route";
+import { goTo, INSTANCE, NEW_INSTANCE, sidebarOf, SIGN_IN, useInstanceId, useScreen } from "./shell/route";
 import { ScreenHead } from "./shell/ScreenHead";
 import { ABOUT } from "./shell/screens";
 import "./shell/shell.css";
@@ -33,6 +34,15 @@ function Screens() {
   // Where the Play of that instance is. A player who has gone elsewhere is not taken away from there: the tray
   // has it as well.
   useFailedLaunch((failed) => open === "instances" || (open === INSTANCE && instance === failed));
+  // The one press after the first sign-in is Play. A message about the sign-in stays to be read.
+  const isDone = open === SIGN_IN && signIn?.type === "signedIn" && !signIn.problem;
+  const [isReady, setIsReady] = useState(false);
+  // Whoever signs in once more later stays where they are.
+  if (isReady && open !== SIGN_IN) setIsReady(false);
+  useEffect(() => onCoreEvent("firstInstance", () => setIsReady(true)).stop, []);
+  useEffect(() => {
+    if (isDone && isReady) goTo("instances");
+  }, [isDone, isReady]);
   const current = useRef<HTMLAnchorElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 

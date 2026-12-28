@@ -35,8 +35,11 @@ function useMemory(type: Exclude<MemoryOf["type"], "instance">, id?: string) {
  * `shown` is the value of that moment.
  */
 function useSlider(memory: Memory | undefined, value: number, onChange: (value: number) => void) {
-  /** Nothing while nobody moves it. */
-  const [moved, setMoved] = useState<number>();
+  /**
+   * Nothing while nobody moves it. The page does not say so when the player lets go of it where it was, and then
+   * a new value ends the move.
+   */
+  const [moved, setMoved] = useState<{ from: number; to: number }>();
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const slider = input.current;
@@ -48,7 +51,7 @@ function useSlider(memory: Memory | undefined, value: number, onChange: (value: 
     slider?.addEventListener("change", letGo);
     return () => slider?.removeEventListener("change", letGo);
   });
-  const shown = moved ?? value;
+  const shown = moved?.from === value ? moved.to : value;
   const slider = memory && (
     <input
       ref={input}
@@ -61,18 +64,12 @@ function useSlider(memory: Memory | undefined, value: number, onChange: (value: 
       max={Math.max(memory.mostMb, value)}
       step={STEP}
       value={shown}
-      onInput={(event) => setMoved(Number(event.currentTarget.value))}
+      onInput={(event) => setMoved({ from: value, to: Number(event.currentTarget.value) })}
       // React wants it beside a value.
       onChange={() => undefined}
     />
   );
-  /** For another control that sets the value: the slider shows it, and has the keyboard. */
-  const followAgain = () => {
-    // The page sends no "change" when the player moves it away and lets go of it where it was.
-    setMoved(undefined);
-    input.current?.focus();
-  };
-  return { shown, slider, followAgain };
+  return { shown, slider, focus: () => input.current?.focus() };
 }
 
 /** What the computer has, what is left of it, and what is wrong with the value. */
@@ -113,7 +110,7 @@ interface OfAnInstance {
 export function InstanceMemory({ id, java, onChange }: OfAnInstance) {
   const { memory, problem } = useMemory("newInstance", id);
   const value = java.memoryMb ?? memory?.inherited.value ?? 0;
-  const { shown, slider, followAgain } = useSlider(memory, value, onChange);
+  const { shown, slider, focus } = useSlider(memory, value, onChange);
   const isOwn = java.memoryMb != null;
   let origin: ReactNode;
   if (memory) {
@@ -144,7 +141,7 @@ export function InstanceMemory({ id, java, onChange }: OfAnInstance) {
             <Button
               onClick={() => {
                 onChange(null);
-                followAgain();
+                focus();
               }}
             >
               {say("memory.back", { size: inWords(memory.inherited.value) })}

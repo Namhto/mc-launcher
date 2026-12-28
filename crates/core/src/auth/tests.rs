@@ -114,7 +114,11 @@ fn outside(
     browser: impl Fn(&str) -> std::io::Result<()> + Send + Sync + 'static,
 ) -> Outside {
     Outside {
-        meta: crate::meta::Services::default(),
+        // It has no list, so no instance is made for the first start.
+        meta: crate::meta::Services {
+            versions: server.url("/versions"),
+            ..crate::meta::Services::default()
+        },
         net: net::Settings {
             http_to_this_computer: true,
             silence: SOON,
@@ -483,6 +487,27 @@ fn a_player_signs_in_in_the_browser_and_the_launcher_gets_the_tokens() {
         page.values["code_challenge"]
     );
     assert!(!page.address.contains(&sent["code_verifier"]));
+}
+
+#[test]
+fn the_first_sign_in_brings_an_instance_of_the_latest_release() {
+    let mut trial = Trial::new();
+    trial.server.serve(
+        "/versions",
+        [Answer::status(200).body(
+            r#"{"latest":{"release":"26.4.1"},"versions":[{"id":"26.4.1","type":"release","url":"https://piston-meta.mojang.com/26.4.1.json","sha1":"2e78","releaseTime":"2026-12-17T14:42:22+00:00"}]}"#,
+        )],
+    );
+
+    trial.gives_tokens();
+    trial.core.start_sign_in().unwrap();
+    trial.page().comes_back_with_a_code();
+    trial.signs_in();
+
+    let is_made = |event| matches!(event, Event::FirstInstance);
+    while !is_made(trial.events.recv_timeout(SOON).expect("it is made")) {}
+    let found = trial.core.instances().unwrap();
+    assert_eq!(found.all[0].name, "Minecraft 26.4.1");
 }
 
 #[test]

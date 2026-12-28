@@ -19,7 +19,7 @@ test("G1-18 What the player does to the folders of the instances is what the lau
     JSON.stringify({ schema: 1, name, game: { version, type: "release" } });
 
   await page.getByText("You have no instance yet.").waitFor();
-  expect(await filledActions(page)).toEqual(["New instance"]);
+  expect(await filledActions(page)).toEqual(["Sign in"]);
 
   await make("survival", file("Survival", "26.4.1"));
   await make("pvp", file("PvP", "1.8.9"));

@@ -68,6 +68,8 @@
   "instances.none": "You have no instance yet. Create one, and MC Launcher gets the game for it.",
   "instances.vanilla": "Vanilla",
   "instances.fabric": "Fabric",
+  "instances.first.line": "Welcome, {name}. The latest Minecraft is set up for you.",
+  "instances.first.gets-it": "The game and the Java it needs are downloaded the first time you press Play.",
   "instances.line": {
     "one": "{count} instance. It keeps its own game version, mods, packs and worlds in its own folder.",
     "other": "{count} instances. Each one keeps its own game version, mods, packs and worlds in its own folder."

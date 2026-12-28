@@ -28,6 +28,17 @@ pub struct Settings {
     #[serde(deserialize_with = "or_none")]
     #[specta(type = JavaSettings)]
     pub java: JavaSettings,
+    /// What came of the first sign-in. No screen changes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_sign_in: Option<FirstSignIn>,
+}
+
+/// It is there once somebody has signed in, so that the launcher makes an instance once and not again.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(default)]
+pub struct FirstSignIn {
+    /// The ID of the instance that was made then. Whoever had one already got none.
+    pub instance: Option<String>,
 }
 
 /// How large the window of the game is when it starts.
@@ -111,6 +122,18 @@ impl SettingsFile {
     /// can set things again and nothing is lost. A file that a newer launcher wrote, or that cannot be
     /// read at the moment, may be in order, so it stays and nothing is saved.
     pub(crate) fn change(&self, change: SettingChange) -> Result<()> {
+        self.write(|settings| match change {
+            SettingChange::WhenGameStarts(value) => settings.when_game_starts = value,
+            SettingChange::Memory(value) => settings.java.memory_mb = Some(value),
+        })
+    }
+
+    /// Keeps that somebody has signed in, and which instance was made for them.
+    pub(crate) fn had_first_sign_in(&self, instance: Option<String>) -> Result<()> {
+        self.write(|settings| settings.first_sign_in = Some(FirstSignIn { instance }))
+    }
+
+    fn write(&self, change: impl FnOnce(&mut Settings)) -> Result<()> {
         let _alone = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
         let mut settings: Settings = match store::read(&self.path) {
             Ok(settings) => settings.unwrap_or_default(),
@@ -120,10 +143,7 @@ impl SettingsFile {
             }
             Err(error) => return Err(error.with_state(say("settings.not-saved"))),
         };
-        match change {
-            SettingChange::WhenGameStarts(value) => settings.when_game_starts = value,
-            SettingChange::Memory(value) => settings.java.memory_mb = Some(value),
-        }
+        change(&mut settings);
         store::write(&self.path, &settings)
     }
 }

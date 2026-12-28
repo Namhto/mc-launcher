@@ -13,6 +13,7 @@ pub mod credentials;
 pub mod error;
 pub mod event;
 mod filter;
+mod first_start;
 mod install;
 pub mod instance;
 pub mod java;
@@ -44,6 +45,7 @@ use credentials::{CredentialStore, InMemory};
 use error::{Error, ErrorCode, Result};
 use event::{Event, LogLevel, LogLine};
 use filter::Filter;
+use first_start::FirstStart;
 use install::Installer;
 use instance::{
     Instance, InstanceChange, InstanceCopy, Instances, NewInstance, Recycler, UnusableInstance,
@@ -144,6 +146,7 @@ impl Outlet {
             }
             // The texts of a launch are filtered when it is kept.
             Event::CloseAsked
+            | Event::FirstInstance
             | Event::Launch(_)
             | Event::Games(_)
             | Event::GameStarted(_)
@@ -410,7 +413,9 @@ impl Core {
     /// Every instance that has a folder now, the one played last first. It reads the folders each time it
     /// is asked.
     pub fn instances(&self) -> Result<Instances> {
-        let found = instance::find(self.data.root())?;
+        let mut found = instance::find(self.data.root())?;
+        let first = self.settings.current().settings.first_sign_in;
+        found.first = first.and_then(|first| first.instance);
         let line = |one: &UnusableInstance| format!("the instance {:?}: {}", one.id, one.problem);
         let problems: HashSet<String> = found.unusable.iter().map(line).collect();
         let mut known = self.unusable.lock().unwrap_or_else(PoisonError::into_inner);
@@ -686,15 +691,36 @@ impl Core {
     }
 
     fn start(&self, way: Way) -> Result<()> {
-        self.auth.start(way, self.net()?, self.tasks.runtime()?);
+        let runtime = self.tasks.runtime()?;
+        let first_start = self.first_start()?;
+        if let Some(ending) = self.auth.start(way, self.net()?, runtime) {
+            runtime.spawn(async move {
+                let _ = ending.await;
+                first_start.get_ready().await;
+            });
+        }
         Ok(())
+    }
+
+    fn first_start(&self) -> Result<FirstStart> {
+        Ok(FirstStart {
+            root: self.data.root().to_owned(),
+            auth: Arc::clone(&self.auth),
+            settings: Arc::clone(&self.settings),
+            meta: self.meta.clone(),
+            net: self.net()?.clone(),
+            out: Arc::clone(&self.out),
+        })
     }
 
     /// Renews the session of a player who is signed in from before, in the background and without a
     /// question. The app calls it once at its start.
     pub fn renew_sign_in(&self) -> Result<()> {
         if self.auth.has_a_player() {
-            self.auth.renew(self.net()?, self.tasks.runtime()?);
+            let runtime = self.tasks.runtime()?;
+            self.auth.renew(self.net()?, runtime);
+            // The last time there may have been no way to ask for the latest version.
+            runtime.spawn(self.first_start()?.get_ready());
         }
         Ok(())
     }

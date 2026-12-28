@@ -52,6 +52,15 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
   // begin one.
   const isEmpty = instances !== undefined && count === 0;
   const hasSome = count > 0;
+  // Until it is played for the first time, the one of the first start has the screen alone. It stays like that
+  // as long as the screen is open, so that the keyboard stays on its button when the game starts.
+  const player = signIn?.type === "signedIn" ? signIn.player.name : undefined;
+  const [seen, setSeen] = useState<string>();
+  const first =
+    player && count === 1
+      ? all.find(({ id, lastPlayed }) => id === instances?.first && (lastPlayed == null || id === seen))
+      : undefined;
+  if (first && first.id !== seen) setSeen(first.id);
   const fabric = all.filter(({ loader }) => loader);
   const vanilla = all.filter(({ loader }) => !loader);
 
@@ -64,7 +73,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
   const taskOf = (id: string) => tasks.findLast(({ instance }) => instance?.id === id);
 
   const newInstance = (
-    <ButtonLink primary={isEmpty} href={addressOf(NEW_INSTANCE)} onClick={openHere}>
+    <ButtonLink primary={isEmpty && canPlay(signIn)} href={addressOf(NEW_INSTANCE)} onClick={openHere}>
       {!isEmpty && (
         <Icon size={16} strokeWidth={2.5}>
           <path d="M12 5v14M5 12h14" />
@@ -77,12 +86,18 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
     <>
       <ScreenHead
         name={say(name)}
-        line={hasSome ? say("instances.line", { count }) : line && say(line)}
+        line={
+          first && player
+            ? say("instances.first.line", { name: player })
+            : hasSome
+              ? say("instances.line", { count })
+              : line && say(line)
+        }
         heading={heading}
       >
         {!isEmpty && (
           <div className="instances-tools">
-            {hasSome && (
+            {hasSome && !first && (
               <Search ref={search} label={say("instances.search")} typed={typed} onType={setTyped} />
             )}
             {newInstance}
@@ -90,8 +105,8 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
         )}
       </ScreenHead>
       <Problem>{problem}</Problem>
-      {hasSome && <SignInNotice signIn={signIn} />}
-      {hasSome && (
+      {instances && <SignInNotice signIn={signIn} />}
+      {hasSome && !first && (
         <div className="instances-bar">
           <Filter
             label={say("instances.show")}
@@ -106,7 +121,14 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
           <span>{say("instances.order")}</span>
         </div>
       )}
-      {found.length + foundUnusable.length > 0 ? (
+      {first ? (
+        <FirstCard
+          instance={first}
+          task={taskOf(first.id)}
+          game={games.find((game) => game.instance === first.id)}
+          isAllowed
+        />
+      ) : found.length + foundUnusable.length > 0 ? (
         <ul className="instances">
           {found.map((instance) => (
             <Card
@@ -233,6 +255,39 @@ function Card({ instance, task, game, isAllowed }: CardProps) {
         </ButtonLink>
       </div>
     </li>
+  );
+}
+
+/** The instance of the first start, which is all there is on the screen. The mockup "FirstStart". */
+function FirstCard({ instance, task, game, isAllowed }: CardProps) {
+  const { id, name, installed, lastPlayed } = instance;
+  const { refused, play } = usePlay(id, isAllowed);
+  const { state, needsYou } = about(instance, task, hasBroken(useLaunch(id)));
+  return (
+    <div className={game ? "instance instance-first instance-running" : "instance instance-first"}>
+      <Block id={id} size={88} />
+      <div className="instance-first-about">
+        <h2>
+          <a href={addressOfInstance(id)} onClick={openHere}>
+            <span>{name}</span>
+            <Icon size={16}>
+              <path d="m9 6 6 6-6 6" />
+            </Icon>
+          </a>
+        </h2>
+        <Tags {...instance} />
+        {!installed && <p>{say("instances.first.gets-it")}</p>}
+        {game ? (
+          <RunsFor game={game} />
+        ) : needsYou ? (
+          <p className="instance-needs-you">{state}</p>
+        ) : (
+          lastPlayed != null && <p>{state}</p>
+        )}
+        <Problem>{refused}</Problem>
+      </div>
+      <PlayButton name={name} game={game} task={task && isGoing(task) ? task : undefined} isAllowed={isAllowed} play={play} />
+    </div>
   );
 }
 

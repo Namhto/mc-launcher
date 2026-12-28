@@ -43,7 +43,7 @@ test.skipIf(!inject("testBuild"))("G1-4 The real game of two versions at once wr
   }
   // All but the two folders, the log of the launcher, and its mark that the data folder is in use, which nobody
   // else can read.
-  const outside = () => hashes(app.dataFolder, ["instances", "logs", "launcher.lock"]);
+  const outside = () => hashes(app.dataFolder, ["instances", path.join("logs", "launcher."), "launcher.lock"]);
   const before = await outside();
   const instances = await readdir(path.join(app.dataFolder, "instances"));
 

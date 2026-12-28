@@ -58,7 +58,7 @@ fn states(launch: &Launch) -> Vec<&'static str> {
 const SCRIPT: &str = ".minecraft/stand-in-java.txt";
 
 impl Bench {
-    fn signed_in(self) -> Self {
+    pub(crate) fn signed_in(self) -> Self {
         self.core.auth.takes_in(ID, "Notch", TOKEN, A_DAY);
         self
     }
