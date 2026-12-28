@@ -1103,6 +1103,48 @@ fn what_java_wrote_elsewhere_and_the_name_of_the_user_do_not_stay() {
     assert!(!raw.exists());
 }
 
+#[cfg(windows)]
+#[test]
+fn what_java_wrote_goes_although_another_program_looks_at_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = temp.path();
+    fs::create_dir_all(folder.join(".minecraft")).unwrap();
+    let raw = folder.join(RAW_JAVA_CRASH);
+    let [ours, _] = super::crash_file::elsewhere(folder, 4711);
+    let logged = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let lines = Arc::clone(&logged);
+    let out = crate::Outlet::to(move |event| {
+        if let crate::event::Event::Log(line) = event {
+            lines.lock().unwrap().push((line.level, line.text));
+        }
+    });
+    for file in [&raw, &ours] {
+        // It lets go after a moment.
+        fs::write(file, format!("{RAW_JAVA_CRASH} --accessToken {TOKEN}")).unwrap();
+        let open = held(file);
+        let scanner = std::thread::spawn(move || {
+            sleep(Duration::from_millis(80));
+            drop(open);
+        });
+        super::crash_file::see_to(folder, Some(4711), &out);
+        scanner.join().unwrap();
+        assert!(!file.exists());
+        let kept = fs::read_to_string(folder.join(JAVA_CRASH)).unwrap();
+        assert_eq!(kept, "java-crash.raw --accessToken [removed]");
+        fs::remove_file(folder.join(JAVA_CRASH)).unwrap();
+    }
+
+    // It does not let go. The token stays, and the log says so.
+    logged.lock().unwrap().clear();
+    fs::write(&ours, format!("{RAW_JAVA_CRASH} --accessToken {TOKEN}")).unwrap();
+    let _open = held(&ours);
+    super::crash_file::see_to(folder, Some(4711), &out);
+    let logged = logged.lock().unwrap();
+    assert_eq!(logged.len(), 1);
+    assert_eq!(logged[0].0, LogLevel::Error);
+    assert!(logged[0].1.contains("hs_err_pid4711.log cannot be read"));
+}
+
 /// Nobody can read its settings, and its token does not stay either.
 #[test]
 fn a_crash_in_an_instance_that_cannot_be_used_is_seen_to() {

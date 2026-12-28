@@ -8,6 +8,7 @@ use std::{fs, io};
 use crate::Outlet;
 use crate::event::LogLevel;
 use crate::instance::GAME;
+use crate::store::patiently;
 
 /// As Java writes it, in the folder of the instance. It is there until the launcher has seen to it.
 pub(crate) const RAW: &str = "java-crash.raw";
@@ -25,16 +26,22 @@ pub(super) fn place(instance: &Path) -> PathBuf {
 }
 
 /// Takes the secrets out of what a game of the instance in this folder has left, if it crashed. `process` is
-/// the number that its process had.
+/// the number that its process had. A virus scanner likes to look at new files, so it is patient.
 pub(super) fn see_to(folder: &Path, process: Option<u32>, out: &Outlet) {
     // Java goes on to these when it cannot write to the place it was given, as below a folder whose name has
     // letters that it does not know.
     let elsewhere = process.map(|number| self::elsewhere(folder, number));
     see_to_one(folder, &place(folder), out);
     for file in elsewhere.into_iter().flatten() {
-        // Another program can have had the number.
-        if fs::read(&file).is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains(RAW)) {
-            see_to_one(folder, &file, out);
+        match patiently(|| fs::read(&file)) {
+            // Another program can have had the number.
+            Ok(bytes) if !String::from_utf8_lossy(&bytes).contains(RAW) => {}
+            Ok(_) => see_to_one(folder, &file, out),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => {
+                let line = format!("launch: {} cannot be read: {error}", file.display());
+                out.log(LogLevel::Error, line);
+            }
         }
     }
 }
@@ -45,7 +52,7 @@ pub(super) fn elsewhere(folder: &Path, process: u32) -> [PathBuf; 2] {
 }
 
 fn see_to_one(folder: &Path, raw: &Path, out: &Outlet) {
-    let kept = match fs::read(raw) {
+    let kept = match patiently(|| fs::read(raw)) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return,
         read => read.and_then(|bytes| {
             let text = out.clean(&String::from_utf8_lossy(&bytes));
@@ -58,7 +65,7 @@ fn see_to_one(folder: &Path, raw: &Path, out: &Outlet) {
     };
     out.log(LogLevel::Warning, line);
     // With the token in it, it does not stay, whatever became of the rest.
-    if let Err(error) = fs::remove_file(raw) {
+    if let Err(error) = patiently(|| fs::remove_file(raw)) {
         let line = format!("launch: {} is still there: {error}", raw.display());
         out.log(LogLevel::Error, line);
     }
