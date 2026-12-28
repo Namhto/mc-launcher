@@ -12,13 +12,14 @@ const sha1 = (content: Buffer) => createHash("sha1").update(content).digest("hex
 /** Large enough that a part of it is a number the player reads. */
 const CLIENT = Buffer.alloc(6 * 2 ** 20, "the game itself");
 
-/** The version of Fabric's loader. */
+/** The version of its loader that Fabric recommends, and one from before. */
 export const LOADER = "0.20.1";
+export const OLDER_LOADER = "0.19.3";
 
 /**
- * Stands in for Mojang with one version of the game, "1.1", and everything it needs, and for Fabric, which has a
- * loader for it. `client` answers
- * whoever asks for the game itself, the only large file, and `others` whatever else is asked for.
+ * Stands in for Mojang with one version of the game, "1.1", and everything it needs, and for Fabric, which has two
+ * loaders for it. `client` answers whoever asks for the game itself, the only large file, and `others` whatever
+ * else is asked for.
  */
 export async function mojang(others: RequestListener = (_, response) => void response.writeHead(404).end()) {
   const files = new Map<string, Buffer>();
@@ -80,21 +81,23 @@ export async function mojang(others: RequestListener = (_, response) => void res
   });
 
   put("/fabric/game", [{ version: "1.1", stable: true }]);
-  put("/fabric/loader", [{ version: LOADER, stable: true }]);
+  put("/fabric/loader", [LOADER, OLDER_LOADER].map((version) => ({ version, stable: version === LOADER })));
   // Fabric says how to check its libraries, but for the loader itself.
   const { sha1: hash, size } = put("/maven/net/fabricmc/tiny-remapper/1/tiny-remapper-1.jar", "a library");
-  const loader = `/maven/net/fabricmc/fabric-loader/${LOADER}/fabric-loader-${LOADER}.jar`;
-  put(`${loader}.sha1`, put(loader, "the loader").sha1);
   const url = `${stand.address}/maven/`;
-  put(`/fabric/loader/1.1/${LOADER}/profile/json`, {
-    id: `fabric-loader-${LOADER}-1.1`,
-    inheritsFrom: "1.1",
-    type: "release",
-    mainClass: "net.fabricmc.loader.impl.launch.knot.KnotClient",
-    libraries: [
-      { name: "net.fabricmc:tiny-remapper:1", url, sha1: hash, size },
-      { name: `net.fabricmc:fabric-loader:${LOADER}`, url },
-    ],
-  });
+  for (const version of [LOADER, OLDER_LOADER]) {
+    const loader = `/maven/net/fabricmc/fabric-loader/${version}/fabric-loader-${version}.jar`;
+    put(`${loader}.sha1`, put(loader, "the loader").sha1);
+    put(`/fabric/loader/1.1/${version}/profile/json`, {
+      id: `fabric-loader-${version}-1.1`,
+      inheritsFrom: "1.1",
+      type: "release",
+      mainClass: "net.fabricmc.loader.impl.launch.knot.KnotClient",
+      libraries: [
+        { name: "net.fabricmc:tiny-remapper:1", url, sha1: hash, size },
+        { name: `net.fabricmc:fabric-loader:${version}`, url },
+      ],
+    });
+  }
   return stand;
 }

@@ -8,6 +8,7 @@ import { useSettings } from "../settings/useSettings";
 import { goingFor, inShort, openTray, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
 import { say } from "../text/say";
+import { LoaderVersion } from "./LoaderVersion";
 
 interface Props {
   instance: Instance;
@@ -17,6 +18,7 @@ interface Props {
 
 /** The settings of one instance. A story that brings another one adds it here. */
 export function InstanceSettings({ instance, tasks, change }: Props) {
+  const { loader } = instance;
   return (
     <div className="instance-settings as-form">
       <InstanceMemory id={instance.id} java={instance.java} onChange={(data) => change({ type: "memory", data })} />
@@ -24,7 +26,10 @@ export function InstanceSettings({ instance, tasks, change }: Props) {
         <Name value={instance.name} onChange={(data) => change({ type: "name", data })} />
         <WindowSize value={instance.window ?? null} onChange={(data) => change({ type: "window", data })} />
       </Rows>
-      <MoreOptions rows hint={say("instance.more")}>
+      <MoreOptions rows hint={say(loader ? "instance.more.fabric" : "instance.more")}>
+        {loader && (
+          <LoaderVersion instance={instance} loader={loader} onChange={(data) => change({ type: "loader", data })} />
+        )}
         <FileCheck id={instance.id} tasks={tasks} />
       </MoreOptions>
     </div>

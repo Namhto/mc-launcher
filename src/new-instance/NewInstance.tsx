@@ -2,6 +2,7 @@ import { type Ref, useEffect, useRef, useState } from "react";
 import { commands, type GameVersions } from "../core/bindings";
 import { Button, ButtonLink } from "../parts/Button";
 import { FormFoot } from "../parts/FormFoot";
+import { LoaderRow } from "../parts/LoaderRow";
 import { MemoryRow } from "../parts/Memory";
 import { MoreOptions } from "../parts/MoreOptions";
 import { Problem } from "../parts/Problem";
@@ -13,8 +14,8 @@ import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { day } from "../text/day";
 import { say } from "../text/say";
+import { useFabric } from "../parts/useFabric";
 import "./newInstance.css";
-import { useFabric } from "./useFabric";
 import { useVersions } from "./useVersions";
 import { VersionChoice } from "./VersionChoice";
 
@@ -86,9 +87,14 @@ function Choices({ versions }: { versions: GameVersions }) {
   const [wantsMods, setWantsMods] = useState(() => window.location.hash === MODDED);
   const fabric = useFabric(version?.id, versions);
   // It can be chosen while nobody knows yet, but not after a question that got no answer.
-  const canBeModded = fabric.loader !== undefined || (fabric.asking && !fabric.isAgain);
+  const canBeModded = fabric.versions !== undefined || (fabric.asking && !fabric.isAgain);
   // What the player wanted is the choice again with a version that has Fabric.
   const isModded = wantsMods && canBeModded;
+
+  /** Nothing means the recommended one, also when the list has the wanted one no more. */
+  const [wantedLoader, setWantedLoader] = useState<string>();
+  const loaders = isModded ? fabric.versions : undefined;
+  const loader = loaders?.all.find(({ version }) => version === wantedLoader)?.version ?? loaders?.usual;
 
   /** Nothing until the player types: then the name goes with the version. */
   const [typedName, setTypedName] = useState<string>();
@@ -118,8 +124,8 @@ function Choices({ versions }: { versions: GameVersions }) {
     setIsCreating(true);
     setProblem("");
     const game = { version: version.id, type: version.kind };
-    const loader = isModded && fabric.loader !== undefined ? { kind: "fabric" as const, version: fabric.loader } : null;
-    const answer = await commands.createInstance({ name, game, loader, folder: ownFolder, memoryMb });
+    const fabrics = loader === undefined ? null : { kind: "fabric" as const, version: loader };
+    const answer = await commands.createInstance({ name, game, loader: fabrics, folder: ownFolder, memoryMb });
     // The player may have gone elsewhere meanwhile, and stays there.
     if (!isOpen.current) return;
     if (answer.status === "ok") {
@@ -195,7 +201,12 @@ function Choices({ versions }: { versions: GameVersions }) {
               onChange={(event) => setTypedName(event.target.value)}
             />
           </label>
-          <MoreOptions rows hint={say("new-instance.more")} changed={ownFolder !== null || memoryMb !== null}>
+          <MoreOptions
+            rows
+            hint={say(isModded ? "new-instance.more.fabric" : "new-instance.more")}
+            changed={ownFolder !== null || memoryMb !== null || loader !== loaders?.usual}
+          >
+            {loader !== undefined && <LoaderRow value={loader} versions={loaders} onChange={setWantedLoader} />}
             <MemoryRow of="newInstance" value={memoryMb} onChange={(to, isUsual) => setMemoryMb(isUsual ? null : to)} />
             <Row
               name={<label htmlFor={FOLDER}>{say("new-instance.folder")}</label>}

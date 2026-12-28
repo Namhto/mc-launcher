@@ -59,6 +59,10 @@
   min-width: 0;
 }
 
+.row + .option {
+  border-top: 1px solid var(--line);
+}
+
 /* A row of More options that does something: all of it can be pressed. */
 .option {
   display: flex;

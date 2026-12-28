@@ -55,6 +55,7 @@ use instance::{
 use java::{JavaSettings, Layers, Memory, MemoryOf};
 use launch::{GameLog, Games, Launch, Launcher, Launches, RunningGame, folder_of_the_logs};
 use loader::Played;
+use loader::demand::LoaderTooOld;
 use loader::fabric::{self, FabricVersions};
 use log::LogFile;
 use meta::description::kept::Sources;
@@ -438,6 +439,11 @@ impl Core {
     /// Changes one setting of an instance.
     pub fn change_instance(&self, id: &str, change: InstanceChange) -> Result<Instance> {
         instance::change(self.data.root(), id, change)
+    }
+
+    /// The mods of an instance that would need a newer version of the loader than this one.
+    pub fn loader_too_old(&self, id: &str, loader: &str) -> Result<Option<LoaderTooOld>> {
+        instance::loader_too_old(self.data.root(), id, loader)
     }
 
     /// Checks the files of the game of an instance, as `verify_files` does.

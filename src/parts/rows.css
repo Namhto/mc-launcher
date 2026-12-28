@@ -73,7 +73,9 @@
   min-width: 0;
 }
 
-.row-name {
+/* A name comes from the player, from a mod or from a file, and can be one long word. */
+.row-name,
+.row-problem {
   overflow-wrap: anywhere;
 }
 

@@ -15,6 +15,7 @@ use mc_launcher_core::instance::{
 };
 use mc_launcher_core::java::{Memory, MemoryOf};
 use mc_launcher_core::launch::{GameLog, Launch, RunningGame, WindowForAGame};
+use mc_launcher_core::loader::demand::LoaderTooOld;
 use mc_launcher_core::loader::fabric::FabricVersions;
 use mc_launcher_core::meta::GameVersions;
 use mc_launcher_core::settings::{CurrentSettings, SettingChange};
@@ -152,6 +153,16 @@ async fn game_versions(core: State<'_, Core>) -> Result<GameVersions> {
 #[tauri::command]
 async fn fabric_versions(core: State<'_, Core>, game: String) -> Result<FabricVersions> {
     core.answer("fabric_versions", core.fabric_versions(&game).await)
+}
+
+/// The mods of an instance that would need a newer version of the loader than this one. It opens each mod.
+#[tauri::command(async)]
+fn loader_too_old(
+    core: State<'_, Core>,
+    instance: String,
+    loader: String,
+) -> Result<Option<LoaderTooOld>> {
+    core.answer("loader_too_old", core.loader_too_old(&instance, &loader))
 }
 
 /// The instances that have a folder now. It reads the folders, so it does not run in the thread of the
@@ -354,6 +365,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             player_id,
             game_versions,
             fabric_versions,
+            loader_too_old,
             instances,
             world_names,
             create_instance,
@@ -736,6 +748,15 @@ mod tests {
             json!({ "instance": "survival", "change": { "type": "window", "data": "fullScreen" } });
         let changed = call(&window, "change_instance", change).unwrap();
         assert_eq!(changed["window"], "fullScreen");
+        let loader = json!({ "kind": "fabric", "version": "0.19.3" });
+        let change =
+            json!({ "instance": "survival", "change": { "type": "loader", "data": loader } });
+        assert_eq!(
+            call(&window, "change_instance", change).unwrap()["loader"],
+            loader
+        );
+        let asked = json!({ "instance": "survival", "loader": "0.19.3" });
+        assert_eq!(call(&window, "loader_too_old", asked).unwrap(), json!(null));
         let gone = call(&window, "verify_instance", json!({ "instance": "pvp" })).unwrap_err();
         assert_eq!(gone["code"], "invalidInput");
         let refused = call(&window, "play", json!({ "instance": "survival" })).unwrap_err();

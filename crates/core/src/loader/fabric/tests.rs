@@ -343,6 +343,23 @@ async fn a_pair_that_fabric_does_not_have_is_an_error() {
     let error = trial.profile().await.unwrap_err();
 
     assert_eq!(error.code, ErrorCode::Unavailable);
+    // It says what helps.
+    assert!(error.message == say("fabric.unknown"), "{error}");
+    assert!(error.detail.contains("400"), "{}", error.detail);
+}
+
+/// Another version would not help.
+#[tokio::test]
+async fn a_server_that_has_a_problem_is_not_a_pair_that_is_missing() {
+    for status in [429, 503] {
+        let trial = Trial::new();
+        trial.server.serve(PROFILE, [Answer::status(status)]);
+
+        let error = trial.profile().await.unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::Network);
+        assert!(error.message != say("fabric.unknown"), "{status}: {error}");
+    }
 }
 
 #[tokio::test]
