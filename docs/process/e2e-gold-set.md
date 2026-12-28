@@ -44,7 +44,7 @@ A switch exists in test builds only. A scenario that needs one runs against the 
 | Needs the demo launch (`MC_LAUNCHER_TEST_DEMO`), because it starts the game without an account | G1-3, G1-4, G1-5 (with the stand-in for Mojang), G1-6, G2-1, G2-6, G3-6, G4-6, G4-7, G4-8, G5-2 |
 | Needs a way past the sign-in screen or to the local test server, to be settled by its story | G2-5, G4-3, G5-4, G5-5, G6-2 |
 | Drives the command-line binary, which is not part of the installed app | every scenario of the kind Core but G1-4, and G2-2, G2-3 |
-| Is a test of the core itself, with no executable | G1-2, G1-4 (beside the one with the real game), G1-8 |
+| Is a test of the core itself, with no executable | G1-2, G1-4 (beside the one with the real game), G1-8, G2-7 |
 | Done by hand on the milestone build | every scenario of the kind User |
 
 State of a scenario: **planned** (written here, not automated), **in part** (automated as far as its text says), **automated**, or **manual**.
@@ -113,6 +113,7 @@ State of a scenario: **planned** (written here, not automated), **in part** (aut
 | G2-4 | Preset settings and instance overrides | A preset's memory and Java options reach the launch of an instance, and a value set on the instance wins over the preset's. | Core | planned |
 | G2-5 | A mod that is too old | A mod with no build for the instance's game version is reported as "Too old" and can still be switched on and off. | App | planned |
 | G2-6 | A mod is switched off and on | A mod switched off is not loaded by the game, and comes back when switched on. | Live | planned |
+| G2-7 | Fabric says what it supports | Fabric Meta names the loaders for a supported version of the game with the stable one among them, the same ones as when it is asked for that version alone. 1.8.9 is not supported, which is no error. The launch profile of the stable loader builds on the version and is in the cache. | Live | automated |
 
 ## M3 Packs, modpacks and worlds
 

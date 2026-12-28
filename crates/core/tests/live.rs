@@ -14,11 +14,12 @@ use std::process::Command;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use common::{Asked, Mojang, computers};
+use common::{Asked, Mojang, asked, computers};
 use mc_launcher_core::error::ErrorCode;
 use mc_launcher_core::instance::{Game, NewInstance};
+use mc_launcher_core::loader::fabric::{FabricVersions, Support};
 use mc_launcher_core::meta::{Computer, Kind, Remote, Resolved};
-use mc_launcher_core::net::Expected;
+use mc_launcher_core::net::{Expected, Fetched};
 use mc_launcher_core::task::{Task, TaskState};
 use serde_json::Value;
 
@@ -393,4 +394,65 @@ fn g1_8_the_newest_snapshot_still_parses() {
         }
         println!("G1-8: everything in the description of {id} is understood");
     }
+}
+
+/// G2-7. The launcher asks Fabric for two short lists in place of a long one for each version of the
+/// game, so it matters that they say the same.
+#[test]
+#[ignore = "asks Fabric: bash tools/check.sh --live"]
+fn g2_7_fabric_says_what_it_supports() {
+    const GAME: &str = "1.21.11";
+    let mojang = Mojang::new();
+    let (core, runtime) = (&mojang.core, &mojang.runtime);
+    macro_rules! answer {
+        ($asked:expr) => {
+            match asked(runtime.block_on($asked)) {
+                Asked::Answered(answer) => answer,
+                Asked::NotReached(error) => return println!("NOT RUN: G2-7: {error}"),
+            }
+        };
+    }
+    let loaders_of = |found: FabricVersions| match (found.support, found.problem) {
+        (Support::Supported(loaders), None) => loaders,
+        other => panic!("{other:?}"),
+    };
+
+    let loaders = loaders_of(answer!(core.fabric_versions(GAME)));
+    let stable = loaders.iter().find(|loader| loader.stable);
+    let stable = &stable.expect("Fabric recommends a loader").version;
+
+    let address = format!("https://meta.fabricmc.net/v2/versions/loader/{GAME}");
+    let net = core.net().expect("the network");
+    let of_the_game = answer!(net.get_list(&address, None, Duration::from_secs(30)));
+    let Fetched::New { body, .. } = of_the_game else {
+        panic!("nothing was sent that it could be the same as");
+    };
+    let of_the_game: Value = serde_json::from_slice(&body).expect("it is JSON");
+    let of_the_game = of_the_game.as_array().expect("it is a list").iter();
+    let of_the_game: Vec<_> = of_the_game
+        .map(|one| {
+            (
+                one["loader"]["version"].as_str(),
+                one["loader"]["stable"].as_bool(),
+            )
+        })
+        .collect();
+    let listed = loaders.iter();
+    let listed: Vec<_> = listed
+        .map(|one| (Some(&*one.version), Some(one.stable)))
+        .collect();
+    assert_eq!(listed, of_the_game);
+
+    // Fabric begins with 1.14.
+    let old = answer!(core.fabric_versions("1.8.9"));
+    assert_eq!((old.support, old.problem), (Support::NotSupported, None));
+
+    let profile = answer!(core.fabric_profile(GAME, stable));
+    assert_eq!(profile.inherits_from(), Some(GAME));
+    let kept = format!("cache/fabric/{}.json", profile.id());
+    assert!(core.data().root().join(kept).is_file());
+    println!(
+        "G2-7: Fabric Loader {stable} is the stable one of {}",
+        loaders.len()
+    );
 }

@@ -19,6 +19,7 @@ mod install;
 pub mod instance;
 pub mod java;
 pub mod launch;
+pub mod loader;
 mod log;
 pub mod meta;
 pub mod net;
@@ -53,8 +54,10 @@ use instance::{
 };
 use java::{JavaSettings, Layers, Memory, MemoryOf};
 use launch::{GameLog, Games, Launch, Launcher, Launches, RunningGame, folder_of_the_logs};
+use loader::fabric::{self, FabricVersions};
 use log::LogFile;
-use meta::{Computer, Described, GameVersions, Resolved, versions};
+use meta::description::kept::Sources;
+use meta::{Computer, Described, Description, GameVersions, Resolved, versions};
 use net::Net;
 use settings::{CurrentSettings, SettingChange, SettingsFile};
 use store::DataFolder;
@@ -761,6 +764,28 @@ impl Core {
     /// It runs inside a tokio runtime.
     pub async fn describe_version(&self, id: &str) -> Result<Described> {
         self.installer()?.describe(id).await
+    }
+
+    /// The versions of Fabric's loader for a version of the game, or that Fabric does not support it, which
+    /// is no error. Without an answer of Fabric it is what Fabric said before. It runs inside a tokio
+    /// runtime.
+    pub async fn fabric_versions(&self, game: &str) -> Result<FabricVersions> {
+        fabric::versions(game, &self.sources()?).await
+    }
+
+    /// The launch profile of Fabric for a version of the game and one of the loader: what Fabric lays over
+    /// Mojang's description. Fabric is asked for it once. It runs inside a tokio runtime.
+    pub async fn fabric_profile(&self, game: &str, loader: &str) -> Result<Description> {
+        fabric::profile(game, loader, &self.sources()?).await
+    }
+
+    fn sources(&self) -> Result<Sources<'_>> {
+        Ok(Sources {
+            services: &self.meta,
+            net: self.net()?,
+            root: self.data.root(),
+            out: &self.out,
+        })
     }
 
     /// Fetches the files of a version into the shared store, as a task, and gives the number of the task.
