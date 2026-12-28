@@ -12,6 +12,8 @@
   top: 0;
   z-index: 1;
   flex: 0 0 var(--sidebar-width);
+  /* A long name of a game or a player does not make it wider. */
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-10);

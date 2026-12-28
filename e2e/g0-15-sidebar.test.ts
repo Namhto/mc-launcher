@@ -16,7 +16,7 @@ const layout = (page: Page) =>
     const middle = box(".sidebar-middle");
     const current = document.querySelector('.sidebar [aria-current="page"]')!.getBoundingClientRect();
     return {
-      sidebar: [sidebar.top, sidebar.height - innerHeight],
+      sidebar: [sidebar.top, sidebar.height - innerHeight, sidebar.width],
       // Beside its line at the right.
       account: [innerHeight - account.bottom, account.left - sidebar.left, sidebar.right - 1 - account.right],
       scrolls: [...document.querySelectorAll(".sidebar, .sidebar *")].filter((part) => part.scrollHeight > part.clientHeight + 1 && getComputedStyle(part).overflowY === "auto").map((part) => part.className),
@@ -24,6 +24,13 @@ const layout = (page: Page) =>
       apart: [middle.top >= box(".brand").bottom, middle.bottom <= box(".sidebar-low").top],
     };
   });
+
+/** Gives the window another height and waits until the page has drawn itself in it. */
+const heightOf = (page: Page) => async (height: number) => {
+  await page.setViewportSize({ width: 960, height });
+  await page.waitForFunction((height) => innerHeight === height, height);
+  await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+};
 
 test.skipIf(!inject("testBuild"))("G0-15 The sidebar stays, with games and tasks in the smallest window", async () => {
   const server = await mojang();
@@ -41,19 +48,22 @@ test.skipIf(!inject("testBuild"))("G0-15 The sidebar stays, with games and tasks
   onTestFinished(() => void game.kill());
   const asked = `[DateTimeOffset]::new((Get-Process -Id ${game.pid}).StartTime).ToUnixTimeSeconds()`;
   const { stdout } = await promisify(execFile)("powershell", ["-NoProfile", "-Command", asked], { windowsHide: true });
+  // One of them has a name as long and as wide as it can be.
+  const wide = `Vanilla+ ${"W".repeat(51)}`;
   for (let at = 1; at <= 12; at++) {
     const folder = path.join(first.dataFolder, "instances", `world-${at}`);
     await mkdir(path.join(folder, ".minecraft"), { recursive: true });
-    await writeFile(path.join(folder, "instance.json"), JSON.stringify({ schema: 1, name: `World ${at}`, game: { version: "1.1", type: "release" } }));
+    await writeFile(path.join(folder, "instance.json"), JSON.stringify({ schema: 1, name: at === 1 ? wide : `World ${at}`, game: { version: "1.1", type: "release" } }));
     if (at <= 4) await writeFile(path.join(folder, "running.json"), JSON.stringify({ schema: 1, process: game.pid, started: Number(stdout) }));
   }
   const second = await startApp(inject("executable"), first.dataFolder, services);
   const { page } = second;
+  const setHeight = heightOf(page);
   const main = page.getByRole("main");
   const sidebar = page.getByRole("navigation", { name: "Main" });
   await page.setViewportSize({ width: 960, height: 600 });
   await expect.poll(() => sidebar.getByRole("link", { name: /^Running/ }).count()).toBe(4);
-  const good = { sidebar: [0, 0], account: [12, 12, 12], currentInView: true, apart: [true, true] };
+  const good = { sidebar: [0, 0, 216], account: [12, 12, 12], currentInView: true, apart: [true, true] };
   await expect.poll(() => layout(page)).toMatchObject(good);
 
   for (const name of ["Large", "Small"]) {
@@ -81,18 +91,39 @@ test.skipIf(!inject("testBuild"))("G0-15 The sidebar stays, with games and tasks
 
   // A lower window takes the room from that part, and the current item stays in view.
   await sidebar.getByRole("link", { name: "Settings" }).click();
-  await page.setViewportSize({ width: 960, height: 400 });
+  await setHeight(400);
   await expect.poll(() => layout(page)).toEqual({ ...good, scrolls: ["sidebar-middle"] });
 
-  // With the keyboard each item can be reached, and it is in view then.
-  await page.keyboard.press("Tab");
+  // More room moves nothing under a player who has scrolled to the games, and less room brings the item back.
+  await page.locator(".sidebar-middle").evaluate((part) => (part.scrollTop = part.scrollHeight));
+  await setHeight(420);
+  expect((await layout(page)).currentInView).toBe(false);
+  await setHeight(400);
+  await expect.poll(async () => (await layout(page)).currentInView).toBe(true);
+
+  // With the keyboard each item can be reached, and it is in view then. The title has the keyboard first.
+  await expect.poll(() => page.evaluate(() => document.activeElement!.textContent)).toBe("Settings");
   await sidebar.getByRole("link", { name: "Instances", exact: true }).focus();
-  for (let press = 0; press < 9; press++) await page.keyboard.press("Tab");
-  expect(await page.evaluate(() => {
-    const { top, bottom } = document.activeElement!.getBoundingClientRect();
-    const middle = document.querySelector(".sidebar-middle")!.getBoundingClientRect();
-    return [document.activeElement!.className, top > middle.top - 1, bottom < middle.bottom + 1];
-  })).toEqual(["running-game", true, true]);
+  const reached: string[] = [];
+  for (let press = 0; press < 9; press++) {
+    await page.keyboard.press("Tab");
+    reached.push(
+      await page.evaluate(() => {
+        const { top, bottom } = document.activeElement!.getBoundingClientRect();
+        const middle = document.querySelector(".sidebar-middle")!.getBoundingClientRect();
+        const isInView = top > middle.top - 1 && bottom < middle.bottom + 1;
+        return `${document.activeElement!.className}${isInView ? "" : " out of view"}`;
+      }),
+    );
+  }
+  expect(reached).toEqual([...Array<string>(5).fill("sidebar-screen"), ...Array<string>(4).fill("running-game")]);
+
+  // The longest name that a player can have ends in dots as well.
+  await sidebar.getByText("Account", { exact: true }).evaluate((name) => (name.textContent = "W".repeat(40)));
+  expect(
+    await sidebar.getByText("WWWWWWWWWW").last().evaluate((name) => [name.scrollWidth > name.clientWidth, getComputedStyle(name).textOverflow]),
+  ).toEqual([true, "ellipsis"]);
+  expect(await layout(page)).toMatchObject({ sidebar: good.sidebar, account: good.account });
 
   // Nothing goes on any more, so the launcher closes without a question.
   await page.setViewportSize({ width: 960, height: 600 });

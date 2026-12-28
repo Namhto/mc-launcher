@@ -51,12 +51,15 @@ function accountLine(signIn: SignIn | undefined) {
 /** The left side of the window, the same on every screen. */
 export function Sidebar({ open, signIn, current, onTrayGone }: Props) {
   const middle = useRef<HTMLDivElement>(null);
-  // The current item is in view, also when a task or a lower window leaves less room. It is told once at
-  // the beginning as well.
+  // An item that becomes the current one is in view, and so it is when a task or a lower window leaves less
+  // room. More room moves nothing: the player may have scrolled to a game. The first call is the beginning.
   useEffect(() => {
     const part = middle.current!;
+    let height = Infinity;
     const watch = new ResizeObserver(() => {
-      part.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+      const before = height;
+      height = part.clientHeight;
+      if (height < before) part.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
     });
     watch.observe(part);
     return () => watch.disconnect();
