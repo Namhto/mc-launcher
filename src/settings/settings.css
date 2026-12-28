@@ -11,10 +11,6 @@
   min-width: 0;
 }
 
-.settings-account .button {
-  align-self: flex-start;
-}
-
 .diagnostics-copy {
   display: flex;
   flex-wrap: wrap;

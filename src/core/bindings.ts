@@ -54,6 +54,13 @@ export const commands = {
 	cancelSignIn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_sign_in", undefined, options),
 	/** Signs the player out. It changes the credential store of the system and a file. */
 	signOut: (options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("sign_out", undefined, options)),
+	/** Asks the services anew who the player is. A new name or skin comes with an event. */
+	refreshProfile: (options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("refresh_profile", undefined, options)),
+	/**
+	 * The ID of the player, to be copied. It can wait for the state of the sign-in, so it does not run in the
+	 * thread of the window.
+	 */
+	playerId: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("player_id", undefined, options),
 	/** Every version of the game, for the player to choose from. It asks Mojang and waits for the answer. */
 	gameVersions: (options?: InvokeOptions) => typedError<GameVersions, CoreError>(__TAURI_INVOKE("game_versions", undefined, options)),
 	/** Every Java that a version of the game can need, and which of them are installed. */

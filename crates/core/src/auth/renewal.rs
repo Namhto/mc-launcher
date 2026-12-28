@@ -1,9 +1,10 @@
 //! A new session without the player: Microsoft's refresh token gives new tokens, and the way through Xbox
 //! Live and Minecraft is the same as in a sign-in. Nobody is asked, and no screen changes when it works.
 //!
-//! It runs at the start of the launcher and before a game starts. When it does not come about, the player
-//! stays signed in and can play in single-player. Only when Microsoft wants to see the player again, or
-//! the account does not own the game any more, the sign-in is over.
+//! It runs at the start of the launcher, before a game starts and when the player asks for it. When it does
+//! not come about, the player stays signed in and can play in single-player, and the next launch tries it
+//! again. Only when Microsoft wants to see the player again, or the account does not own the game any more,
+//! the sign-in is over.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -130,17 +131,34 @@ impl Auth {
 
     /// Renews the session in the background when that is due.
     pub fn renew(&self, net: &Net, runtime: &Runtime) {
-        runtime.spawn(self.renewal(net));
+        runtime.spawn(self.renewal(net, Need::WhenDue));
     }
 
     /// The player and the token for a game that is about to start. The session is renewed first when that
     /// is due. An error means that the player has to sign in.
     pub async fn for_a_game(&self, net: &Net) -> Result<ForAGame> {
-        self.renewal(net).await;
+        self.renewal(net, Need::WhenDue).await;
         ForAGame::of(Arc::clone(&self.now)).await
     }
 
-    fn renewal(&self, net: &Net) -> impl Future<Output = ()> + Send + 'static {
+    /// Asks anew who the player is and what they own, also while the session is good for long. An error says
+    /// why that did not come about.
+    pub async fn refresh(&self, net: &Net) -> Result<()> {
+        self.renewal(net, Need::Now).await;
+        match ForAGame::of(Arc::clone(&self.now)).await?.notice {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
+    /// The ID of the player as servers write it, with its dashes.
+    pub fn player_id(&self) -> Option<String> {
+        let now = lock(&self.now);
+        let id = &now.session.as_ref()?.account.id;
+        Some([&id[..8], &id[8..12], &id[12..16], &id[16..20], &id[20..]].join("-"))
+    }
+
+    fn renewal(&self, net: &Net, need: Need) -> impl Future<Output = ()> + Send + 'static {
         // Its number comes when it is its turn.
         let attempt = self.attempt(net, 0);
         let renewals = Arc::clone(&self.renewals);
@@ -149,12 +167,19 @@ impl Auth {
             let _alone = renewals.one.lock().await;
             // Whoever had to wait takes what came of it, also when it did not work: a game waits for
             // one renewal and not for two.
-            if renewals.ended.load(Ordering::Acquire) == ended {
-                attempt.renews().await;
+            if renewals.ended.load(Ordering::Acquire) == ended && attempt.renews(need).await {
                 renewals.ended.fetch_add(1, Ordering::Release);
             }
         }
     }
+}
+
+/// When a session is renewed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Need {
+    /// Unless it is good for long enough.
+    WhenDue,
+    Now,
 }
 
 /// A renewal that is to be done.
@@ -167,14 +192,16 @@ struct Due {
 
 impl Due {
     /// What to renew, unless nobody is signed in or the session is good for long enough.
-    fn of(now: &std::sync::Mutex<Now>) -> Option<Self> {
+    fn of(now: &std::sync::Mutex<Now>, need: Need) -> Option<Self> {
         let now = lock(now);
         let session = now.session.as_ref()?;
         let good = session
             .minecraft
             .as_ref()
-            .is_some_and(|minecraft| minecraft.until > SystemTime::now() + LONG_ENOUGH);
-        (!good).then(|| Self {
+            .is_some_and(|minecraft| minecraft.until > SystemTime::now() + LONG_ENOUGH)
+            // The player asked for it and it did not work: the next launch tries it again.
+            && session.not_renewed.is_none();
+        (need == Need::Now || !good).then(|| Self {
             number: now.number,
             stop: now.stop.clone(),
             account: session.account.clone(),
@@ -184,10 +211,11 @@ impl Due {
 }
 
 impl Attempt {
-    async fn renews(mut self) {
+    /// Whether there was one to do.
+    async fn renews(mut self, need: Need) -> bool {
         let now = Arc::clone(&self.now);
-        let Ok(Some(due)) = apart(move || Due::of(&now)).await else {
-            return;
+        let Ok(Some(due)) = apart(move || Due::of(&now, need)).await else {
+            return false;
         };
         self.number = due.number;
         self.silent = true;
@@ -204,7 +232,7 @@ impl Attempt {
         let patience = mine.services.patience_for_renewal;
         let ended = tokio::select! {
             biased;
-            () = due.stop.cancelled() => return,
+            () = due.stop.cancelled() => return true,
             ended = timeout(patience, working) => ended,
         };
         let ended = match ended {
@@ -219,6 +247,7 @@ impl Attempt {
         if let Err(error) = mine.apart(|mine| mine.is_renewed(ended)).await {
             mine.is_renewed(Err(Stop::NotNow(error)));
         }
+        true
     }
 
     /// New tokens of Microsoft for the one that was kept.

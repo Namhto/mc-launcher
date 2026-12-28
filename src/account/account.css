@@ -1,0 +1,15 @@
+.account-face {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-control);
+  background: var(--tile);
+  color: var(--muted);
+}
+
+.account-face svg {
+  border-radius: inherit;
+}

@@ -14,6 +14,7 @@ const SIDEBAR: Record<string, number> = {
   Servers: WIDTHS.list,
   Screenshots: WIDTHS.cards,
   Settings: WIDTHS.form,
+  Account: WIDTHS.form,
 };
 
 test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in every window", async () => {
@@ -63,13 +64,13 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await items.first().waitFor();
 
   for (const name of await items.allInnerTexts()) {
-    // The last one is the account, which has no screen yet (E26-5).
-    if (name.includes("PixelMarten")) continue;
+    const isAccount = name.includes("PixelMarten");
+    const title = isAccount ? "Account" : name;
     await items.filter({ hasText: name }).click();
-    await expect.poll(() => page.getByRole("heading", { level: 1 }).innerText()).toBe(name);
-    expect(Object.keys(SIDEBAR)).toContain(name);
+    await expect.poll(() => page.getByRole("heading", { level: 1 }).innerText()).toBe(title);
+    expect(Object.keys(SIDEBAR)).toContain(title);
     if (name === "Settings") await main.getByRole("combobox").first().waitFor();
-    await look(name, { width: SIDEBAR[name]! });
+    await look(title, { width: SIDEBAR[title]! });
   }
 
   await items.filter({ hasText: "Instances" }).click();
@@ -100,7 +101,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await main.getByRole("region", { name: "Game log" }).waitFor();
 
   expect(Object.fromEntries(Object.entries(looked).filter(([, problems]) => problems.length > 0))).toEqual({});
-  expect(Object.keys(looked)).toHaveLength(16);
+  expect(Object.keys(looked)).toHaveLength(17);
 
   // What is wrong is noticed: each of these breaks one rule on the screen that is open.
   const wrong: Record<string, [string, string]> = {

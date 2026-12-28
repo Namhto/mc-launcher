@@ -193,7 +193,7 @@ export async function problemsOf(page: Page) {
     ...errors.map((error) => `script error: ${error.message}`),
     ...messages
       .filter((message) => message.type() === "error")
-      .map((message) => `console error: ${message.text()}`),
+      .map((message) => `console error: ${message.text()} (${message.location().url || "no address"})`),
   ];
 }
 

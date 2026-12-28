@@ -3,10 +3,8 @@ import type { TextKey } from "../text/say";
 import type { Screen } from "./route";
 
 interface About {
-  /** The word in the sidebar. */
+  /** The word in the sidebar, and the title of the screen. */
   name: TextKey;
-  /** The title of the screen, where it is not that word. */
-  title?: TextKey;
   /** What the screen is for, in one line under its title. */
   line?: TextKey;
   /** How wide its content gets. Without it, it is a list. */
@@ -88,7 +86,6 @@ export const ABOUT: Record<Screen, About> = {
   },
   account: {
     name: "screen.account",
-    title: "screen.account.title",
     width: "as-form",
     drawing: (
       <>

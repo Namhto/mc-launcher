@@ -737,6 +737,18 @@ impl Core {
         self.auth.sign_out()
     }
 
+    /// Asks the services anew for the name, the skin and the licence of the player, and renews the session on the
+    /// way. What came of it is in the state as well. It runs inside a tokio runtime.
+    pub async fn refresh_profile(&self) -> Result<()> {
+        self.auth.refresh(self.net()?).await
+    }
+
+    /// The ID of the player who is signed in, for a server that asks for it. It waits while the sign-in is
+    /// written down.
+    pub fn player_id(&self) -> Option<String> {
+        self.auth.player_id()
+    }
+
     /// Every version of the game that Mojang publishes. Without an answer of Mojang it is the list from
     /// before, which says so. It runs inside a tokio runtime.
     pub async fn game_versions(&self) -> Result<GameVersions> {
