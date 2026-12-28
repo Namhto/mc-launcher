@@ -1278,8 +1278,11 @@ fn work_that_is_being_cancelled_is_not_in_the_way_of_the_next() {
 
     assert_ne!(second, first);
     bench.tasks.cancel(second);
-    for id in [first, second] {
+    // Both wait for the same word, so either can be the first one to end.
+    let mut going = vec![first, second];
+    while !going.is_empty() {
         may_end.send(()).unwrap();
-        bench.ended(id);
+        let ended = bench.until("a task ends", |task| !task.state.is_going());
+        going.retain(|id| *id != ended.id);
     }
 }

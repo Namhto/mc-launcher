@@ -52,7 +52,7 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
   const child = Number(await eventually(path.join(game, "child.txt")));
   expect([running.process, child].map(runs)).toEqual([true, true]);
   await page.setViewportSize({ width: 960, height: 600 });
-  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth);
   expect(await sideways()).toBe(0);
 
   // Stop asks first, and then nothing is left of it.

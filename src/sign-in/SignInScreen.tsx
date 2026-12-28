@@ -140,7 +140,6 @@ export function SignInScreen({ signIn, heading }: Props) {
             )}
           </div>
         </div>
-        <p className="sign-in-notice">{say("app.not-official")}</p>
       </section>
       <div className="sign-in-state">
         <Problem>{problem}</Problem>

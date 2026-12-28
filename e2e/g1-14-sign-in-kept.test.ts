@@ -36,7 +36,7 @@ test.skipIf(!inject("testBuild"))("G1-14 The sign-in survives a restart, until t
   expect(await filledActions(again)).toEqual([]);
   expect(await again.locator("main").innerText()).not.toMatch(TECHNICAL);
   const layout = await again.evaluate(() => ({
-    sideways: document.documentElement.scrollWidth - innerWidth,
+    sideways: document.documentElement.scrollWidth - document.body.offsetWidth,
     outside: [...document.querySelectorAll("a, button, select, summary")].filter(
       (control) => control.getBoundingClientRect().bottom > innerHeight,
     ).length,

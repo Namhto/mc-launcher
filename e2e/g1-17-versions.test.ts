@@ -78,7 +78,7 @@ test.skipIf(!inject("testBuild"))("G1-17 The player picks a version, also withou
   await page.getByRole("combobox", { name: "Show" }).selectOption("All versions");
   expect(await rows(page).count()).toBe(902);
   const layout = await page.evaluate(() => ({
-    sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    sideways: document.documentElement.scrollWidth - document.body.offsetWidth,
     small: [...document.querySelectorAll("a, button, input:not([type=radio]), select, label:has([type=radio])")]
       .map((control) => control.getBoundingClientRect())
       .filter(({ width, height, right }) => width < 44 || height < 44 || right > innerWidth).length,

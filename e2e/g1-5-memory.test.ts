@@ -42,7 +42,7 @@ test.skipIf(!inject("testBuild"))("G1-5 The memory of one instance is that of it
   // It stays where it is, so that a second press finds it.
   expect(await top()).toBe(before);
   expect(await memory()).toBe(usual + 1024);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth)).toBe(0);
 
   // Dragged away and back to where it was, the slider still follows the way back to the usual.
   const { x, y, width, height } = (await slider.boundingBox())!;

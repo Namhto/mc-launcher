@@ -33,7 +33,7 @@ test.skipIf(!inject("testBuild"))("G1-11 The sign-in goes to the browser and bac
   await signIn.waitFor();
   expect(await filledActions(page)).toEqual(["Sign in with Microsoft"]);
   await page.setViewportSize({ width: 960, height: 600 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth)).toBe(0);
 
   // Cancel, with the keyboard.
   await signIn.click();

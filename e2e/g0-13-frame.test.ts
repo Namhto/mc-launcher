@@ -1,0 +1,126 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { expect, inject, test } from "vitest";
+import { startApp } from "./app";
+import { signInWithCode, standIn } from "./microsoft";
+import { mojang } from "./mojang";
+import { behindTheNotice, frameProblems, WIDTHS, WINDOWS } from "./screen-rules";
+
+/** How wide the content of each screen of the sidebar is. One that is not here fails the scenario. */
+const SIDEBAR: Record<string, number> = {
+  Instances: WIDTHS.cards,
+  Presets: WIDTHS.list,
+  Modpacks: WIDTHS.list,
+  Servers: WIDTHS.list,
+  Screenshots: WIDTHS.cards,
+  Settings: WIDTHS.form,
+};
+
+test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in every window", async () => {
+  const microsoft = await standIn();
+  const server = await mojang(microsoft.listener);
+  const app = await startApp(inject("executable"), undefined, { MC_LAUNCHER_TEST_SERVICES: server.address });
+  const { page, dataFolder } = app;
+  const main = page.getByRole("main");
+  const items = page.getByRole("navigation", { name: "Main" }).getByRole("link");
+  const looked: Record<string, string[]> = {};
+  /** Looks at the screen that is open in every window, with all that can be opened on it, and goes through it with the keyboard. */
+  const look = async (name: string, frame: Parameters<typeof frameProblems>[1]) => {
+    await page.evaluate(() => document.querySelectorAll("main details").forEach((part) => ((part as HTMLDetailsElement).open = true)));
+    looked[name] = [];
+    for (const window of WINDOWS) {
+      await page.setViewportSize(window);
+      const problems = await frameProblems(page, frame);
+      looked[name].push(...problems.map((problem) => `${window.width} x ${window.height}: ${problem}`));
+    }
+    await page.setViewportSize(WINDOWS[0]!);
+    const { hidden } = await behindTheNotice(page);
+    looked[name].push(...hidden.map((control) => `behind the notice: ${control}`));
+  };
+
+  await main.getByText("You have no instance yet.").waitFor();
+  await look("No instance", { width: WIDTHS.cards });
+  await items.filter({ hasText: "Not signed in" }).click();
+  await page.getByRole("button", { name: "Sign in with Microsoft" }).waitFor();
+  await look("Sign-in", { width: WIDTHS.form, alone: true });
+
+  // Enough cards for a screen that scrolls, one of them with a name that is long.
+  for (let at = 1; at <= 12; at++) {
+    const folder = path.join(dataFolder, "instances", `world-${at}`);
+    await mkdir(path.join(folder, ".minecraft"), { recursive: true });
+    const name = at === 1 ? "Vanilla+ long-term survival with friends from school" : `World ${at}`;
+    const loader = at % 2 ? { kind: "fabric", version: "0.20.1" } : undefined;
+    await writeFile(path.join(folder, "instance.json"), JSON.stringify({ schema: 1, name, game: { version: "1.1", type: "release" }, loader }));
+  }
+  await page.getByRole("link", { name: "Not now" }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await main.getByRole("heading", { name: "World 12" }).waitFor();
+  await look("Nobody signed in", { width: WIDTHS.cards });
+  await items.filter({ hasText: "Not signed in" }).click();
+  await signInWithCode(page, microsoft);
+  await look("Signed in", { width: WIDTHS.form, alone: true });
+  await page.getByRole("button", { name: "Go to your instances" }).click();
+  await items.first().waitFor();
+
+  for (const name of await items.allInnerTexts()) {
+    // The last one is the account, which has no screen yet (E26-5).
+    if (name.includes("PixelMarten")) continue;
+    await items.filter({ hasText: name }).click();
+    await expect.poll(() => page.getByRole("heading", { level: 1 }).innerText()).toBe(name);
+    expect(Object.keys(SIDEBAR)).toContain(name);
+    if (name === "Settings") await main.getByRole("combobox").first().waitFor();
+    await look(name, { width: SIDEBAR[name]! });
+  }
+
+  await items.filter({ hasText: "Instances" }).click();
+  await main.getByRole("link", { name: "New instance" }).click();
+  await main.getByRole("radio").first().waitFor();
+  await look("New instance", { width: WIDTHS.form });
+  await main.getByRole("link", { name: "Instances" }).click();
+  await main.getByRole("link", { name: /^Manage Vanilla\+/ }).click();
+  await main.getByRole("slider").waitFor();
+  await look("Settings of an instance", { width: WIDTHS.form, head: WIDTHS.list });
+  await main.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Logs" }).click();
+  await main.getByRole("region", { name: "Game log" }).waitFor();
+  await look("Logs", { width: WIDTHS.cards, head: WIDTHS.list });
+
+  expect(Object.fromEntries(Object.entries(looked).filter(([, problems]) => problems.length > 0))).toEqual({});
+  expect(Object.keys(looked)).toHaveLength(13);
+
+  // What is wrong is noticed: each of these breaks one rule on the screen that is open.
+  const wrong: Record<string, [string, string]> = {
+    "px from the sidebar": ["main", "padding-left: 40px"],
+    "px wide": [".screen-head", "max-width: none"],
+    "scrolls sideways": [".tabs", "min-width: 3000px"],
+    "outside of the window": [".tabs", "margin-left: -300px"],
+    "is too small": [".tabs a", "height: 30px"],
+    "cut off at the side": [".tabs", "width: 40px"],
+    "cut off below": [".logs-card", "height: 40px; overflow: hidden"],
+    "from the top": ["main", "padding-top: 40px"],
+    "more than 600 px": [".logs-card p", "white-space: nowrap; word-spacing: 300px"],
+    "not at the lower edge": [".notice", "position: static"],
+    "px below the notice": [".notice", "padding-bottom: 0"],
+    "the notice is not there once": [".notice", "display: none"],
+    "the end of the screen is behind": [".logs", "min-height: 3000px; margin-bottom: -60px"],
+  };
+  await page.setViewportSize(WINDOWS[3]!);
+  const set = (part: string, style: string) =>
+    page.evaluate(([part, style]) => (document.querySelector<HTMLElement>(part!)!.style.cssText = style!), [part, style]);
+  const unnoticed: string[] = [];
+  for (const [problem, [part, style]] of Object.entries(wrong)) {
+    await set(part, style);
+    const found = await frameProblems(page, { width: WIDTHS.cards, head: WIDTHS.list });
+    if (!found.some((each) => each.includes(problem))) unnoticed.push(problem);
+    await set(part, "");
+  }
+  expect(unnoticed).toEqual([]);
+
+  // Without the padding of the scrolling, the keyboard gets behind the notice.
+  await page.setViewportSize(WINDOWS[0]!);
+  await set("html", "scroll-padding: 0");
+  expect((await behindTheNotice(page)).hidden).not.toEqual([]);
+  await set("html", "");
+
+  await app.finish();
+});

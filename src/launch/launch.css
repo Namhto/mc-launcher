@@ -4,7 +4,6 @@
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--space-10);
-  max-width: 1600px;
 }
 
 .logs-about {

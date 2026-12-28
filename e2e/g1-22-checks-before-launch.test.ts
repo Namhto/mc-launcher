@@ -54,7 +54,7 @@ test.skipIf(!inject("testBuild"))("G1-22 The checks before a launch are on the L
     "Starting the game",
   ]);
   await page.setViewportSize({ width: 960, height: 600 });
-  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth);
   expect(await sideways()).toBe(0);
 
   // Try again goes the whole way once the file is there.

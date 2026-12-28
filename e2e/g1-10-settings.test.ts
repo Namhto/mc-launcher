@@ -38,7 +38,7 @@ test("G1-10 A setting is there after a restart, and the data folder is one step 
   expect(await runtimes.nth(2).innerText()).toMatch(/^21\s+1\.20\.5 to 1\.21\.11\s+Not needed yet$/);
   await again.keyboard.press("Tab");
   expect(await again.evaluate(() => document.activeElement!.getAttribute("aria-label"))).toBe("Copy: Data folder");
-  expect(await again.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  expect(await again.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth)).toBe(0);
 
   // A damaged file is said, and is put aside when a setting is changed.
   await writeFile(file, "{");

@@ -62,7 +62,7 @@ test("G0-10 The player moves between the screens", async () => {
   for (const name of [...SCREENS.map(([name]) => name), ACCOUNT]) {
     await link(page, name).click();
     const layout = await page.evaluate(() => ({
-      sideways: document.documentElement.scrollWidth - innerWidth,
+      sideways: document.documentElement.scrollWidth - document.body.offsetWidth,
       small: [...document.querySelectorAll("a, button, input, select")]
         .map((control) => control.getBoundingClientRect())
         .filter(({ width, height, bottom }) => width < 44 || height < 44 || bottom > innerHeight)

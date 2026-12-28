@@ -263,3 +263,14 @@ test("each game that runs is in the sidebar, and leads to its logs", async () =>
   await act(() => emit("core-event", { type: "games", data: [] }));
   expect(sidebar().queryByRole("link", { name: /Running/ })).toBeNull();
 });
+
+test("the notice stands once on every screen, after what the screen says", async () => {
+  await openWindow();
+  const words = "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.";
+
+  for (const address of [...links().map((link) => link.getAttribute("href")!), "#/new-instance", "#/instance/gone", "#/sign-in"]) {
+    if (address !== window.location.hash) await go(address);
+    const notice = screen.getByText(words);
+    expect(screen.getByRole("main").compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }
+});

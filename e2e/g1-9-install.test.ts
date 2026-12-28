@@ -34,7 +34,7 @@ test.skipIf(!inject("testBuild"))("G1-9 An instance is created, and the task tra
   await page.getByText("More options").click();
   await expect.poll(() => folder.inputValue()).toBe("vanilla-1-1-2");
   const layout = await page.evaluate(() => ({
-    sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    sideways: document.documentElement.scrollWidth - document.body.offsetWidth,
     small: [...document.querySelectorAll("a, button, summary, input:not([type=radio]), select, label:has([type=radio])")]
       .map((control) => control.getBoundingClientRect())
       .filter(({ width, height, right }) => width < 44 || height < 44 || right > innerWidth).length,

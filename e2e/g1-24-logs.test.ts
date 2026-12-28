@@ -106,7 +106,7 @@ test.skipIf(!inject("testBuild"))("G1-24 The log of a game is live, and long one
   await expect.poll(async () => (await readFile(app.browserFile, "utf8")).trim().split("\n").at(-1)?.trim()).toBe(path.join(game, "logs"));
 
   await page.setViewportSize({ width: 960, height: 600 });
-  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth);
   expect(await sideways()).toBe(0);
   await log.getByRole("searchbox").fill("");
   await writeFile(path.join(game, "go-on.txt"), "");

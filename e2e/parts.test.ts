@@ -131,7 +131,7 @@ test("long names stay inside a menu and a section, whatever stands around them",
     return {
       type: [fontSize, fontWeight, lineHeight],
       width: menu.getBoundingClientRect().width,
-      sideways: [menu, document.documentElement].map((part) => part.scrollWidth - part.clientWidth),
+      sideways: [menu.scrollWidth - menu.clientWidth, document.documentElement.scrollWidth - document.body.offsetWidth],
     };
   });
 
