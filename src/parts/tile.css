@@ -21,6 +21,16 @@
   background: var(--accent-soft);
 }
 
+/* Its line can be read as well as any other, because it says why. */
+.tile-out {
+  background: transparent;
+  cursor: default;
+}
+
+.tile-out .tile-name {
+  color: var(--muted);
+}
+
 .tile-name {
   display: flex;
   align-items: center;

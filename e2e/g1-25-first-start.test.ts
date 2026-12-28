@@ -38,7 +38,7 @@ test.skipIf(!inject("testBuild"))("G1-25 After the first sign-in, Play is the on
   // From here on nothing is pressed but Play.
   await main.getByText("Welcome, PixelMarten. The latest Minecraft is set up for you.").waitFor();
   expect(await filledActions(page)).toEqual(["Play"]);
-  expect(await main.getByRole("heading", { level: 2 }).allInnerTexts()).toEqual(["Minecraft 1.1"]);
+  expect(await main.getByRole("heading", { level: 2 }).allInnerTexts()).toEqual(["Minecraft 1.1", "When you want more"]);
   expect(await main.innerText()).not.toMatch(TECHNICAL);
   for (const window of WINDOWS.toReversed()) {
     await page.setViewportSize(window);

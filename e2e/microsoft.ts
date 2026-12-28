@@ -14,14 +14,14 @@ export type Reply = [number, object, Record<string, string>?];
 
 /** Stands in for Microsoft and for Mojang: gives the answers in their order, and keeps what was sent and where to. Another
  * server passes on to `listener`. The list of the versions counts only with `hasVersions`, because the launcher asks for
- * it by itself after a sign-in. */
+ * it by itself after a sign-in. Fabric is never there, and what it is asked for does not count. */
 export async function standIn(hasVersions = false) {
   const forms: URLSearchParams[] = [];
   const paths: string[] = [];
   const headers: IncomingHttpHeaders[] = [];
   const answers: Reply[] = [];
   const listener: RequestListener = (request, response) => {
-    if (!hasVersions && request.url === "/versions") return void response.writeHead(404).end();
+    if ((!hasVersions && request.url === "/versions") || request.url!.startsWith("/fabric/")) return void response.writeHead(404).end();
     let body = "";
     request.on("data", (part) => (body += String(part)));
     request.on("end", () => {

@@ -8,12 +8,13 @@ import { Problem } from "../parts/Problem";
 import { Tile, Tiles } from "../parts/Tile";
 import { Row } from "../parts/Rows";
 import { openHere } from "../shell/openHere";
-import { addressOf, goTo } from "../shell/route";
+import { addressOf, goTo, MODDED } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { day } from "../text/day";
 import { say } from "../text/say";
 import "./newInstance.css";
+import { useFabric } from "./useFabric";
 import { useVersions } from "./useVersions";
 import { VersionChoice } from "./VersionChoice";
 
@@ -76,9 +77,15 @@ function Choices({ versions }: { versions: GameVersions }) {
   const chosen = versions.versions.find(({ id }) => id === wanted);
   const version = chosen ?? versions.versions.find(({ id }) => id === versions.latest);
 
+  const [wantsMods, setWantsMods] = useState(() => window.location.hash === MODDED);
+  const fabric = useFabric(version?.id);
+  // It stays chosen while nobody knows yet, and is the choice again with a version that has Fabric.
+  const isModded = wantsMods && (fabric.asking || fabric.loader !== undefined);
+
   /** Nothing until the player types: then the name goes with the version. */
   const [typedName, setTypedName] = useState<string>();
-  const name = typedName ?? (version ? say("new-instance.name.vanilla", { version: version.id }) : "");
+  const usualName = isModded ? "new-instance.name.fabric" : "new-instance.name.vanilla";
+  const name = typedName ?? (version ? say(usualName, { version: version.id }) : "");
   const [typedFolder, setTypedFolder] = useState<string>();
   const usualFolder = useFolder(name);
   const ownFolder = typedFolder && typedFolder !== usualFolder ? typedFolder : null;
@@ -86,6 +93,7 @@ function Choices({ versions }: { versions: GameVersions }) {
   /** Nothing while it is the usual one. */
   const [memoryMb, setMemoryMb] = useState<number | null>(null);
 
+  const news = useRef<HTMLParagraphElement>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [problem, setProblem] = useState("");
   const isOpen = useRef(true);
@@ -96,12 +104,14 @@ function Choices({ versions }: { versions: GameVersions }) {
     };
   }, []);
 
+  const isWaiting = isModded && fabric.asking;
   const create = async () => {
-    if (!version || isCreating) return;
+    if (!version || isCreating || isWaiting) return;
     setIsCreating(true);
     setProblem("");
     const game = { version: version.id, type: version.kind };
-    const answer = await commands.createInstance({ name, game, folder: ownFolder, memoryMb });
+    const loader = isModded && fabric.loader !== undefined ? { kind: "fabric" as const, version: fabric.loader } : null;
+    const answer = await commands.createInstance({ name, game, loader, folder: ownFolder, memoryMb });
     // The player may have gone elsewhere meanwhile, and stays there.
     if (!isOpen.current) return;
     if (answer.status === "ok") {
@@ -121,11 +131,42 @@ function Choices({ versions }: { versions: GameVersions }) {
         <fieldset className="new-instance-part">
           <legend>{say("new-instance.play")}</legend>
           <Tiles>
-            {/* The way with mods comes beside it (E7-2). */}
-            <Tile group="play" name={say("instances.vanilla")} checked onChange={() => undefined}>
+            <Tile group="play" name={say("instances.vanilla")} checked={!isModded} onChange={() => setWantsMods(false)}>
               {say("new-instance.play.vanilla")}
             </Tile>
+            <Tile
+              group="play"
+              name={say("new-instance.modded")}
+              checked={isModded}
+              isOut={!fabric.asking && fabric.loader === undefined}
+              onChange={() => setWantsMods(true)}
+            >
+              {version &&
+                (isWaiting
+                  ? say("new-instance.modded.asking", { version: version.id })
+                  : fabric.asking || fabric.loader !== undefined
+                    ? say("new-instance.modded.line")
+                    : fabric.problem
+                      ? say("new-instance.modded.not-known")
+                      : say("new-instance.modded.not-for", { version: version.id }))}
+            </Tile>
           </Tiles>
+          <div className="versions-news">
+            <p role="status" ref={news} tabIndex={-1}>
+              {fabric.problem}
+            </p>
+            {fabric.problem && (
+              <Button
+                onClick={() => {
+                  // The button goes away, and the answer comes in the line.
+                  news.current?.focus();
+                  fabric.askAgain();
+                }}
+              >
+                {say("versions.try-again")}
+              </Button>
+            )}
+          </div>
         </fieldset>
         {/* Enter in a field creates the instance, and Enter in the search for a version does not. */}
         <form
@@ -167,11 +208,11 @@ function Choices({ versions }: { versions: GameVersions }) {
           </MoreOptions>
         </form>
       </div>
-      <FormFoot line={version && say("new-instance.download", { version: version.id })}>
+      <FormFoot line={version && say(isModded ? "new-instance.download.fabric" : "new-instance.download", { version: version.id })}>
         <ButtonLink href={INSTANCES} onClick={openHere}>
           {say("new-instance.cancel")}
         </ButtonLink>
-        <Button primary type="submit" form="new-instance" aria-disabled={isCreating}>
+        <Button primary type="submit" form="new-instance" aria-disabled={isCreating || isWaiting}>
           {say("new-instance.create")}
         </Button>
       </FormFoot>

@@ -255,8 +255,10 @@ test("after the first sign-in the latest release is there alone, with Play as th
 
   screen.getByText("Welcome, PixelMarten. The latest Minecraft is set up for you.");
   screen.getByText(/downloaded the first time you press Play/);
+  const mods = screen.getByRole("link", { name: /^Play with mods/ });
+  expect(mods.getAttribute("href")).toBe("#/new-instance/modded");
   expect(screen.queryByRole("searchbox")).toBeNull();
-  expect(names()).toEqual(["Minecraft 26.4.1"]);
+  expect(names()).toEqual(["Minecraft 26.4.1", "When you want more"]);
   expect(screen.getByRole("link", { name: "Minecraft 26.4.1" }).getAttribute("href")).toBe("#/instance/minecraft-26-4-1");
   const filled = [...document.querySelectorAll(".button-primary")].map((button) => button.textContent);
   expect(filled).toEqual(["Play"]);
@@ -268,6 +270,7 @@ test("after the first sign-in the latest release is there alone, with Play as th
   for (const all of [[{ ...latest, lastPlayed: 1_798_200_000 }], [latest, survival]]) {
     await open({ all, unusable: [], first: latest.id });
     screen.getByRole("searchbox");
+    expect(screen.queryByRole("link", { name: /^Play with mods/ })).toBeNull();
     expect(names()).toHaveLength(all.length);
     cleanup();
   }

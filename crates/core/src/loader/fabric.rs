@@ -5,17 +5,18 @@
 //! loader there is and the libraries of each, 600 kB that are the same for all versions. The two lists
 //! that are read here say as much in a tenth of that, for every version at once.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
+use specta::Type;
 
 use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::meta::description::kept::{self, Sources};
-use crate::meta::description::{cut, is_name, is_part, read};
+use crate::meta::description::{cut, is_name, is_part, read, sha1};
 use crate::meta::list::{self, Listing, now};
 use crate::meta::{Description, Services};
 use crate::net::Fetched;
@@ -32,7 +33,7 @@ const PROFILES: &str = "cache/fabric";
 const FRESH: i64 = 30 * 60;
 
 /// What Fabric has for one version of the game.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct FabricVersions {
     pub support: Support,
     /// Why Fabric could not be asked now. The answer is then the one from before, and a version of the
@@ -40,16 +41,24 @@ pub struct FabricVersions {
     pub problem: Option<Error>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(tag = "type", content = "data", rename_all = "camelCase")]
 pub enum Support {
-    /// With the versions of the loader, the newest first. The first ones of all, before 0.4, are left
-    /// out: their files are on servers that the launcher does not fetch from.
-    Supported(Vec<LoaderVersion>),
+    Supported(LoaderVersions),
     /// Fabric does not run with this version of the game, as with every one before 1.14.
     NotSupported,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct LoaderVersions {
+    /// The one for a player who does not choose: the newest that Fabric recommends.
+    pub usual: String,
+    /// The newest first. The first ones of all, before 0.4, are left out: their files are on servers that
+    /// the launcher does not fetch from.
+    pub all: Vec<LoaderVersion>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct LoaderVersion {
     /// Such as "0.20.1". It is safe as a part of the name of a folder.
     pub version: String,
@@ -192,9 +201,14 @@ pub(crate) async fn versions(game: &str, from: &Sources<'_>) -> Result<FabricVer
         });
     }
     let loaders = lately::<Loaders>(LOADERS, |loaders| loaders.updated, from);
-    let (loaders, no_loaders) = loaders.await?;
+    let (Loaders { loaders: all, .. }, no_loaders) = loaders.await?;
+    let recommended = all.iter().find(|loader| loader.stable);
+    let Some(usual) = recommended.or(all.first()) else {
+        return Err(Loaders::unreadable("every loader in it is too old"));
+    };
+    let usual = usual.version.clone();
     Ok(FabricVersions {
-        support: Support::Supported(loaders.loaders),
+        support: Support::Supported(LoaderVersions { usual, all }),
         problem: problem.or(no_loaders),
     })
 }
@@ -214,36 +228,114 @@ async fn lately<L: Listing>(
     }
 }
 
+/// The ID of the version that a loader makes of a version of the game, as Fabric has it.
+pub(crate) fn id_of(game: &str, loader: &str) -> String {
+    format!("fabric-loader-{loader}-{game}")
+}
+
+/// The same, when both are names that can be a part of a path and of an address.
+fn safe_id(game: &str, loader: &str) -> Result<String> {
+    let id = id_of(game, loader);
+    if is_name(game) && is_part(loader) && is_name(&id) {
+        Ok(id)
+    } else {
+        Err(unknown(&id))
+    }
+}
+
+/// Reads a profile, which has to be the one of this loader for this version of the game.
+fn understood(bytes: &[u8], id: &str, game: &str, services: &Services) -> Result<Description> {
+    let fault = match read(bytes, &services.hosts) {
+        Ok((profile, _)) if profile.id() != id => {
+            format!("it describes {:?}", cut(profile.id()))
+        }
+        Ok((profile, _)) if profile.inherits_from() != Some(game) => {
+            format!("it builds on {:?}", profile.inherits_from().map(cut))
+        }
+        Ok((profile, _)) => return Ok(profile),
+        Err(fault) => fault.to_string(),
+    };
+    Err(unreadable(&format!("the profile {id}"), fault))
+}
+
+/// Reads a profile from its file. One that is of no use is as good as none, and the log says why.
+async fn whole(
+    file: &Path,
+    from: &Sources<'_>,
+    understood: impl Fn(&[u8]) -> Result<Description>,
+) -> Option<(Description, Vec<u8>)> {
+    let read = on_the_disk(file, kept::kept).await.and_then(|kept| {
+        let read = kept.map(|bytes| Ok((understood(&bytes)?, bytes)));
+        read.transpose()
+    });
+    read.unwrap_or_else(|error| {
+        let line = format!("{} is of no use: {error}", file.display());
+        from.out.log(LogLevel::Warning, line);
+        None
+    })
+}
+
+/// Puts the version that a loader makes of a version of the game into the shared store, unless it is there
+/// and whole. It is Fabric's profile with one thing more: the profile has no hash and no size for the
+/// loader itself and for the names of the game's classes (the intermediary), so these come from the
+/// Maven server that has the two files. The answer says whether the file was written.
+pub(crate) async fn bring(game: &str, loader: &str, from: &Sources<'_>) -> Result<bool> {
+    let id = safe_id(game, loader)?;
+    let file = kept::file_of(from.root, &id);
+    let understood = |bytes: &[u8]| {
+        let version = understood(bytes, &id, game, from.services)?;
+        match version.unchecked_libraries().first() {
+            None => Ok(version),
+            Some((_, url)) => {
+                let fault = format!("nothing says how to check {url:?}");
+                Err(unreadable(&format!("the version {id}"), fault))
+            }
+        }
+    };
+    if whole(&file, from, understood).await.is_some() {
+        return Ok(false);
+    }
+    let (profile, bytes) = published(game, loader, from).await?;
+    let mut version: Value =
+        serde_json::from_slice(&bytes).expect("it was read as a profile already");
+    for (at, url) in profile.unchecked_libraries() {
+        let patience = from.services.patience_without_a_list;
+        let beside = format!("{url}.sha1");
+        let hash = from.net.get_list(&beside, None, patience);
+        let size = from.net.size_of(&url, patience);
+        let (hash, size) = tokio::try_join!(hash, size)?;
+        let Fetched::New { body, .. } = hash else {
+            unreachable!("nothing was sent that the hash could be the same as");
+        };
+        let hash = String::from_utf8_lossy(&body);
+        let hash = sha1(hash.trim()).ok_or_else(|| {
+            let fault = format!("{:?} is no SHA-1", cut(&hash));
+            unreadable(&format!("the hash of {url}"), fault)
+        })?;
+        let library = &mut version["libraries"][at];
+        library["sha1"] = json!(hash);
+        library["size"] = json!(size);
+    }
+    let bytes = version.to_string().into_bytes();
+    understood(&bytes)?;
+    on_the_disk(&file, move |file| kept::keep(file, &bytes)).await?;
+    Ok(true)
+}
+
 /// The launch profile for a version of the game and one of the loader. What it says does not change once
 /// it is published, so Fabric is asked only when the cache has none that can be read. The file is not the
 /// same each time: Fabric writes the moment of the answer into it.
 pub(crate) async fn profile(game: &str, loader: &str, from: &Sources<'_>) -> Result<Description> {
-    let id = format!("fabric-loader-{loader}-{game}");
-    if !is_name(game) || !is_part(loader) || !is_name(&id) {
-        return Err(unknown(&id));
-    }
-    let understood = |bytes: &[u8]| {
-        let fault = match read(bytes, &from.services.hosts) {
-            Ok((profile, _)) if profile.id() != id => {
-                format!("it describes {:?}", cut(profile.id()))
-            }
-            Ok((profile, _)) if profile.inherits_from() != Some(game) => {
-                format!("it builds on {:?}", profile.inherits_from().map(cut))
-            }
-            Ok((profile, _)) => return Ok(profile),
-            Err(fault) => fault.to_string(),
-        };
-        Err(unreadable(&format!("the profile {id}"), fault))
-    };
+    Ok(published(game, loader, from).await?.0)
+}
+
+/// The same, with the file as it was published.
+async fn published(game: &str, loader: &str, from: &Sources<'_>) -> Result<(Description, Vec<u8>)> {
+    let id = safe_id(game, loader)?;
+    let understood = |bytes: &[u8]| understood(bytes, &id, game, from.services);
     let file: PathBuf = from.root.join(PROFILES).join(format!("{id}.json"));
-    let kept = on_the_disk(&file, kept::kept).await;
-    match kept.and_then(|kept| kept.map(|kept| understood(&kept)).transpose()) {
-        Ok(Some(profile)) => return Ok(profile),
-        Ok(None) => {}
-        Err(error) => {
-            let line = format!("the one in the cache is of no use: {error}");
-            from.out.log(LogLevel::Warning, line);
-        }
+    if let Some(kept) = whole(&file, from, understood).await {
+        return Ok(kept);
     }
 
     let address = address_of(game, loader, from.services);
@@ -252,13 +344,14 @@ pub(crate) async fn profile(game: &str, loader: &str, from: &Sources<'_>) -> Res
         unreachable!("nothing was sent that the profile could be the same as");
     };
     let profile = understood(&body)?;
-    let saved = on_the_disk(&file, move |file| kept::keep(file, &body)).await;
+    let written = body.clone();
+    let saved = on_the_disk(&file, move |file| kept::keep(file, &written)).await;
     if let Err(error) = saved {
         // It was read, so the launcher can go on. The next time it is fetched again.
         from.out
             .log(LogLevel::Warning, format!("the profile {id}: {error}"));
     }
-    Ok(profile)
+    Ok((profile, body))
 }
 
 /// The names have nothing in them that an address cannot hold as it is, but for the space that some

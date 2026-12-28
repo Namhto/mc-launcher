@@ -8,7 +8,7 @@
 
 use std::time::{Duration, SystemTime};
 
-use reqwest::header::{ACCEPT, CONTENT_TYPE, ETAG, HeaderValue, IF_NONE_MATCH};
+use reqwest::header::{ACCEPT, CONTENT_LENGTH, CONTENT_TYPE, ETAG, HeaderValue, IF_NONE_MATCH};
 use reqwest::{Client, RequestBuilder, Url};
 use sha1::{Digest, Sha1};
 use tokio::time::{sleep, timeout};
@@ -37,6 +37,8 @@ pub struct Reply {
     pub wait: Option<Duration>,
     /// The name the service gave to this state of its answer.
     pub etag: Option<String>,
+    /// How long the service says that the whole answer is, also when it was asked for no more than that.
+    pub(crate) length: Option<u64>,
     pub(crate) service: Option<&'static str>,
     /// The address that was asked, as it may be in the log.
     pub(crate) asked: String,
@@ -122,13 +124,36 @@ pub(super) async fn list(
     etag: Option<&str>,
     patience: Duration,
 ) -> Result<Fetched> {
-    match timeout(patience, list_with_tries(net, url, etag)).await {
-        Ok(fetched) => fetched,
-        Err(_) => {
-            let address = Address::parse(url, net.settings.http_to_this_computer)?;
-            Err(unanswered(&address, no_answer_in(patience)))
+    // One that no header can hold comes from a damaged file, and the whole list is asked for.
+    let etag = etag.and_then(|etag| HeaderValue::from_str(etag).ok());
+    let request = |client: &Client, url| {
+        let request = client.get(url).header(ACCEPT, JSON);
+        match &etag {
+            Some(etag) => request.header(IF_NONE_MATCH, etag),
+            None => request,
         }
-    }
+    };
+    let reply = with_tries(net, url, patience, etag.is_some(), request).await?;
+    Ok(match reply.status {
+        304 => Fetched::Same,
+        _ => Fetched::New {
+            body: reply.body,
+            etag: reply.etag,
+        },
+    })
+}
+
+/// Asks how many bytes a file has that everybody may have, without fetching it.
+pub(super) async fn size(net: &Inner, url: &str, patience: Duration) -> Result<u64> {
+    let head = |client: &Client, url| client.head(url);
+    let reply = with_tries(net, url, patience, false, head).await?;
+    reply.length.ok_or_else(|| {
+        Error::new(
+            ErrorCode::WrongContent,
+            words::wrong_content(reply.service),
+            format!("the answer does not say its length: {}", reply.asked),
+        )
+    })
 }
 
 /// Asks for a small file of which only the SHA-1 is known, and gives it only when it has that one.
@@ -158,27 +183,36 @@ pub(super) async fn described(
     ))
 }
 
-async fn list_with_tries(net: &Inner, url: &str, etag: Option<&str>) -> Result<Fetched> {
-    // One that no header can hold comes from a damaged file, and the whole list is asked for.
-    let etag = etag.and_then(|etag| HeaderValue::from_str(etag).ok());
+/// Asks until there is an answer that is of use, a few times at most and no longer than `patience`. With
+/// `same_will_do` that nothing has changed is such an answer.
+async fn with_tries(
+    net: &Inner,
+    url: &str,
+    patience: Duration,
+    same_will_do: bool,
+    request: impl Fn(&Client, Url) -> RequestBuilder,
+) -> Result<Reply> {
+    match timeout(patience, tried(net, url, same_will_do, request)).await {
+        Ok(reply) => reply,
+        Err(_) => {
+            let address = Address::parse(url, net.settings.http_to_this_computer)?;
+            Err(unanswered(&address, no_answer_in(patience)))
+        }
+    }
+}
+
+async fn tried(
+    net: &Inner,
+    url: &str,
+    same_will_do: bool,
+    request: impl Fn(&Client, Url) -> RequestBuilder,
+) -> Result<Reply> {
     let mut tries = 1;
     loop {
-        let asked = ask_for(net, url, LONGEST_LIST, |client, url| {
-            let request = client.get(url).header(ACCEPT, JSON);
-            match &etag {
-                Some(etag) => request.header(IF_NONE_MATCH, etag),
-                None => request,
-            }
-        })
-        .await;
+        let asked = ask_for(net, url, LONGEST_LIST, &request).await;
         let (error, again) = match asked {
-            Ok(reply) if reply.status == 200 => {
-                return Ok(Fetched::New {
-                    body: reply.body,
-                    etag: reply.etag,
-                });
-            }
-            Ok(reply) if reply.status == 304 && etag.is_some() => return Ok(Fetched::Same),
+            Ok(reply) if reply.status == 200 => return Ok(reply),
+            Ok(reply) if reply.status == 304 && same_will_do => return Ok(reply),
             Ok(reply) => {
                 let again = reply.status >= 500 && !reply.asks_to_wait();
                 let error = reply.trouble().unwrap_or_else(|| {
@@ -274,6 +308,8 @@ async fn ask_for(
     }
     let etag = response.headers().get(ETAG);
     let etag = etag.and_then(|etag| Some(etag.to_str().ok()?.to_owned()));
+    let length = response.headers().get(CONTENT_LENGTH);
+    let length = length.and_then(|length| length.to_str().ok()?.parse().ok());
     let mut body = Vec::new();
     loop {
         match timeout(silence, response.chunk()).await {
@@ -285,6 +321,7 @@ async fn ask_for(
                     body,
                     wait,
                     etag,
+                    length,
                     service: address.service,
                     asked: address.shown(),
                 });
@@ -519,6 +556,7 @@ mod tests {
                 body: Vec::new(),
                 wait: wait.map(Duration::from_secs),
                 etag: None,
+                length: None,
                 service: Some("Xbox Live"),
                 asked: String::new(),
             };

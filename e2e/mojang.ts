@@ -12,14 +12,22 @@ const sha1 = (content: Buffer) => createHash("sha1").update(content).digest("hex
 /** Large enough that a part of it is a number the player reads. */
 const CLIENT = Buffer.alloc(6 * 2 ** 20, "the game itself");
 
+/** The version of Fabric's loader. */
+export const LOADER = "0.20.1";
+
 /**
- * Stands in for Mojang with one version of the game, "1.1", and everything it needs. `client` answers
+ * Stands in for Mojang with one version of the game, "1.1", and everything it needs, and for Fabric, which has a
+ * loader for it. `client` answers
  * whoever asks for the game itself, the only large file, and `others` whatever else is asked for.
  */
 export async function mojang(others: RequestListener = (_, response) => void response.writeHead(404).end()) {
   const files = new Map<string, Buffer>();
   const send = (response: ServerResponse) => void response.writeHead(200, { "Content-Length": CLIENT.length }).end(CLIENT);
-  const stand = { address: "", client: send, send, size: CLIENT.length, content: CLIENT };
+  /** From now on nothing below these paths is there. */
+  const away = (...paths: string[]) => {
+    for (const file of files.keys()) if (paths.some((path) => file.startsWith(path))) files.delete(file);
+  };
+  const stand = { address: "", client: send, send, away, size: CLIENT.length, content: CLIENT };
   const server = createServer((request, response) => {
     if (request.url === "/client.jar") return stand.client(response);
     const file = files.get(request.url!);
@@ -58,11 +66,35 @@ export async function mojang(others: RequestListener = (_, response) => void res
     assetIndex: { ...index, id: "5" },
     downloads: { client: { url: `${stand.address}/client.jar`, sha1: sha1(CLIENT), size: CLIENT.length } },
     libraries: [],
-    minecraftArguments: "--username ${auth_player_name} --accessToken ${auth_access_token}",
+    minecraftArguments: "--username ${auth_player_name} --version ${version_name} --accessToken ${auth_access_token}",
   });
   put("/versions", {
     latest: { release: "1.1" },
-    versions: [{ id: "1.1", type: "release", releaseTime: "2026-12-17T12:00:00+00:00", url: description.url, sha1: description.sha1 }],
+    versions: ["1.1", "1.0"].map((id) => ({
+      id,
+      type: "release",
+      releaseTime: "2026-12-17T12:00:00+00:00",
+      url: description.url,
+      sha1: description.sha1,
+    })),
+  });
+
+  put("/fabric/game", [{ version: "1.1", stable: true }]);
+  put("/fabric/loader", [{ version: LOADER, stable: true }]);
+  // Fabric says how to check its libraries, but for the loader itself.
+  const { sha1: hash, size } = put("/maven/net/fabricmc/tiny-remapper/1/tiny-remapper-1.jar", "a library");
+  const loader = `/maven/net/fabricmc/fabric-loader/${LOADER}/fabric-loader-${LOADER}.jar`;
+  put(`${loader}.sha1`, put(loader, "the loader").sha1);
+  const url = `${stand.address}/maven/`;
+  put(`/fabric/loader/1.1/${LOADER}/profile/json`, {
+    id: `fabric-loader-${LOADER}-1.1`,
+    inheritsFrom: "1.1",
+    type: "release",
+    mainClass: "net.fabricmc.loader.impl.launch.knot.KnotClient",
+    libraries: [
+      { name: "net.fabricmc:tiny-remapper:1", url, sha1: hash, size },
+      { name: `net.fabricmc:fabric-loader:${LOADER}`, url },
+    ],
   });
   return stand;
 }

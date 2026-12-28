@@ -16,7 +16,7 @@ use crate::busy::{Begun, Busy, InstanceWork};
 use crate::error::ErrorCode;
 use crate::event::LogLevel;
 use crate::install::tests::{
-    BROKEN_BUILD, Bench, CLIENT, LOST_BUILD, OLD_JAVA, failure, files_below,
+    BROKEN_BUILD, Bench, CLIENT, LOADER, LOST_BUILD, OLD_JAVA, failure, files_below,
 };
 use crate::instance::{InstanceChange, InstanceCopy};
 use crate::java::MemoryOf;
@@ -1298,4 +1298,48 @@ fn the_java_settings_of_the_instance_and_of_the_launcher_are_in_the_command() {
     assert!(command.starts_with(mine), "{command}");
     assert!(!command.contains("C:/mine") && !command.contains("Mine"));
     assert!(command.contains("natives"), "{command}");
+}
+
+#[test]
+fn a_game_with_fabric_starts_with_fabrics_class_and_says_so_as_its_version() {
+    let bench = Bench::with_an_instance();
+    let mut game = bench.game("1.5.2");
+    game["minecraftArguments"] = json!("--version ${version_name}");
+    // The native code of the bench is no archive.
+    game["libraries"].as_array_mut().unwrap().truncate(3);
+    bench.mojang_describes(&[game]);
+    bench.mojang_has_the_files();
+    bench.fabric_supports("1.5.2");
+    let instance = json!({ "schema": 1, "name": "First",
+        "game": { "version": "1.5.2", "type": "release" },
+        "loader": { "kind": "fabric", "version": LOADER } });
+    fs::write(bench.first().join("instance.json"), instance.to_string()).unwrap();
+    let begun = bench.core.verify_instance("first").unwrap();
+    let ended = bench.ended(begun.task().unwrap());
+    assert_eq!(ended.state, TaskState::Finished);
+
+    let command = bench.command("first").unwrap();
+
+    let shown: Vec<&str> = command.arguments.iter().map(|one| one.shown()).collect();
+    let class_path = shown.iter().position(|one| *one == "-cp").unwrap() + 1;
+    let after = [
+        "net.fabricmc.loader.impl.launch.knot.KnotClient",
+        "--version",
+        "fabric-loader-0.20.1-1.5.2",
+    ];
+    assert_eq!(shown[class_path + 1..][..3], after);
+    // Fabric's libraries come first, and the game itself is Mojang's.
+    let files = shown[class_path];
+    let places = [
+        "tiny-remapper-1.jar",
+        "fabric-loader-0.20.1.jar",
+        "asm-9.6.jar",
+        "1.5.2.jar",
+    ];
+    let places = places.map(|file| {
+        files
+            .find(file)
+            .unwrap_or_else(|| panic!("{file}: {files}"))
+    });
+    assert!(places.is_sorted(), "{files}");
 }

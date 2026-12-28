@@ -122,6 +122,7 @@ mod tests {
             body: body.as_bytes().to_vec(),
             wait: None,
             etag: None,
+            length: None,
             service: None,
             asked: String::new(),
         }

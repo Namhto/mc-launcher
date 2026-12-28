@@ -1,8 +1,9 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CoreError, GameVersion, GameVersions, Kind, Memory, NewInstance as Wanted } from "../core/bindings";
+import type { CoreError, FabricVersions, GameVersion, GameVersions, Kind, Memory, NewInstance as Wanted } from "../core/bindings";
 import { choose } from "../parts/dropdown-in-tests";
+import { MODDED } from "../shell/route";
 import { NewInstance } from "./NewInstance";
 
 const version = (id: string, kind: Kind, released: string): GameVersion => ({
@@ -23,6 +24,12 @@ const offline: CoreError = { code: "network", message: "MC Launcher got no answe
 
 /** What the core answers each time it is asked, the last one again and again. */
 let answers: (GameVersions | CoreError | Promise<GameVersions>)[];
+const ofFabric: FabricVersions = {
+  support: { type: "supported", data: { usual: "0.20.1", all: [{ version: "0.20.1", stable: true }] } },
+  problem: null,
+};
+/** What the core answers for a version of the game, when it is not that Fabric supports it. */
+let fabric: Record<string, FabricVersions | CoreError | Promise<FabricVersions>>;
 /** What the core was asked to make, and what it answers in place of making it. */
 let wanted: Wanted[];
 let refusal: CoreError | undefined;
@@ -38,6 +45,7 @@ const memory: Memory = {
 
 beforeEach(() => {
   answers = [list];
+  fabric = { "1.8.9": { support: { type: "notSupported" }, problem: null } };
   wanted = [];
   refusal = undefined;
   window.history.replaceState(null, "", "#/new-instance");
@@ -55,6 +63,12 @@ beforeEach(() => {
       return { id: "made", ...wanted.at(-1) };
     }
     if (command === "memory") return memory;
+    if (command === "fabric_versions") {
+      const answer = fabric[(args as { game: string }).game] ?? ofFabric;
+      // eslint-disable-next-line @typescript-eslint/only-throw-error
+      if ("code" in answer) throw answer;
+      return answer;
+    }
     if (command !== "game_versions") return null;
     const answer = answers.length > 1 ? answers.shift()! : answers[0]!;
     // Tauri fails with the plain answer, not with an `Error`.
@@ -230,7 +244,7 @@ test("everything is filled in, and the instance is made with one press", async (
 
   await waitFor(() => expect(window.location.hash).toBe("#/instances"));
   expect(wanted).toEqual([
-    { name: "Vanilla 26.4.1", game: { version: "26.4.1", type: "release" }, folder: null, memoryMb: null },
+    { name: "Vanilla 26.4.1", game: { version: "26.4.1", type: "release" }, loader: null, folder: null, memoryMb: null },
   ]);
 });
 
@@ -255,7 +269,7 @@ test("the name and the folder follow the version until the player types their ow
   fireEvent.submit(field("Name").form!);
 
   await waitFor(() => expect(window.location.hash).toBe("#/instances"));
-  expect(wanted).toEqual([{ name: "PvP", game: { version: "26.4.1-rc-4", type: "snapshot" }, folder: "my-pvp", memoryMb: null }]);
+  expect(wanted).toEqual([{ name: "PvP", game: { version: "26.4.1-rc-4", type: "snapshot" }, loader: null, folder: "my-pvp", memoryMb: null }]);
 });
 
 test("a folder name that is left empty is the usual one again", async () => {
@@ -364,4 +378,117 @@ test("the memory is under More options, and only a value of its own goes with th
   press();
 
   await waitFor(() => expect(wanted).toMatchObject([{ name: "Vanilla 26.4.1", memoryMb: 6144 }]));
+});
+
+const vanilla = () => screen.getByRole<HTMLInputElement>("radio", { name: /^Vanilla/ });
+const modded = () => screen.getByRole<HTMLInputElement>("radio", { name: /^Modded/ });
+const aboutModded = () => modded().closest("label")!.textContent;
+const pick = (id: string) => fireEvent.click(rows()[ids().indexOf(id)]!);
+
+test("with Modded the instance gets Fabric, and the name says so", async () => {
+  let resolve: (found: FabricVersions) => void;
+  fabric["26.4.1"] = new Promise((done) => (resolve = done));
+  open();
+  await latest();
+  expect(vanilla().checked).toBe(true);
+  expect(aboutModded()).toBe("Modded Adds Fabric, which loads mods");
+  // It can be chosen before Fabric has answered, and nothing is made until then.
+  fireEvent.click(modded());
+  expect(aboutModded()).toBe("Modded Asking Fabric about 26.4.1.");
+  press();
+  resolve!(ofFabric);
+  await screen.findByText("Adds Fabric, which loads mods");
+  expect(wanted).toEqual([]);
+
+  expect(modded().checked).toBe(true);
+  expect(field("Name").value).toBe("Fabric 26.4.1");
+  await waitFor(() => expect(field("Folder name").value).toBe("fabric-26-4-1"));
+  screen.getByText("Will download Minecraft 26.4.1, Fabric and the Java it needs.");
+  press();
+
+  await waitFor(() => expect(wanted).toHaveLength(1));
+  expect(wanted[0]).toEqual({
+    name: "Fabric 26.4.1",
+    game: { version: "26.4.1", type: "release" },
+    loader: { kind: "fabric", version: "0.20.1" },
+    folder: null,
+    memoryMb: null,
+  });
+});
+
+test("a version that Fabric does not support can be Vanilla only, until another one is chosen", async () => {
+  open();
+  await latest();
+  fireEvent.click(modded());
+  fireEvent.click(another());
+  pick("1.8.9");
+
+  await screen.findByText("Fabric does not support 1.8.9.");
+  expect(modded().disabled).toBe(true);
+  expect(vanilla().checked).toBe(true);
+  expect(field("Name").value).toBe("Vanilla 1.8.9");
+  expect(tryAgain()).toBeNull();
+  press();
+  await waitFor(() => expect(wanted).toHaveLength(1));
+  expect(wanted[0]!.loader).toBeNull();
+  cleanup();
+
+  open();
+  await latest();
+  fireEvent.click(modded());
+  fireEvent.click(another());
+  pick("1.8.9");
+  await screen.findByText("Fabric does not support 1.8.9.");
+  pick("1.21.8");
+  await waitFor(() => expect(field("Name").value).toBe("Fabric 1.21.8"));
+  expect(modded().checked).toBe(true);
+});
+
+test("without an answer of Fabric the screen says why, and asks again", async () => {
+  const away: CoreError = { code: "network", message: "MC Launcher got no answer from Fabric." };
+  const old: FabricVersions = { support: { type: "notSupported" }, problem: away };
+  for (const answer of [away, old]) {
+    let resolve: (found: FabricVersions) => void;
+    fabric["26.4.1"] = answer;
+    open();
+    await latest();
+    fireEvent.click(modded());
+
+    const line = await screen.findByText(away.message);
+    expect(aboutModded()).toBe("Modded Without Fabric's answer only Vanilla can be chosen.");
+    expect(modded().disabled).toBe(true);
+    expect(vanilla().checked).toBe(true);
+
+    fabric["26.4.1"] = new Promise((done) => (resolve = done));
+    fireEvent.click(tryAgain()!);
+    expect(document.activeElement).toBe(line);
+    expect(line.textContent).toBe("");
+    resolve!(ofFabric);
+    // What the player wanted is the choice again.
+    await waitFor(() => expect(field("Name").value).toBe("Fabric 26.4.1"));
+    await screen.findByText("Adds Fabric, which loads mods");
+    expect(tryAgain()).toBeNull();
+    cleanup();
+  }
+});
+
+test("with the lists of before the instance can still be made", async () => {
+  fabric["26.4.1"] = { ...ofFabric, problem: { code: "network", message: "MC Launcher got no answer from Fabric." } };
+  open();
+  await latest();
+  fireEvent.click(modded());
+
+  await screen.findByText("Adds Fabric, which loads mods");
+  expect(modded().checked).toBe(true);
+  expect(tryAgain()).toBeNull();
+});
+
+test("the way to play with mods has chosen them already", async () => {
+  window.history.replaceState(null, "", MODDED);
+  open();
+  await latest();
+
+  expect(modded().checked).toBe(true);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Create instance" }).getAttribute("aria-disabled")).toBe("false"));
+  expect(field("Name").value).toBe("Fabric 26.4.1");
 });

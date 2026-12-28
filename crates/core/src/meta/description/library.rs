@@ -151,6 +151,12 @@ impl Library {
         })))
     }
 
+    /// The address of a library that comes without a hash or without a size.
+    pub fn unchecked(&self) -> Option<String> {
+        let Remote { url, sha1, size } = self.file(None)?.remote;
+        (sha1.is_none() || size.is_none()).then_some(url)
+    }
+
     /// What makes two libraries the same one, in whatever version: the group, the artifact, the
     /// classifier and the kind of file.
     pub fn key(&self) -> (&str, &str, Option<&str>, &str) {

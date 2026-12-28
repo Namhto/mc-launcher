@@ -21,6 +21,7 @@ use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::instance;
+use crate::loader::Played;
 use crate::meta::description::is_name;
 use crate::meta::description::kept::{self, Sources};
 use crate::meta::{self, Computer, Described, Remote, Resolved, Services, unreadable};
@@ -56,16 +57,16 @@ pub(crate) struct Installer {
 impl Installer {
     /// Brings one version into the store, as the work of a task. The answer says what came of it, and an
     /// error says what state things are in.
-    pub async fn install(&self, id: &str, step: &Step) -> Result<Text> {
-        Ok(match self.bring(id, step).await? {
+    pub async fn install(&self, played: &Played, step: &Step) -> Result<Text> {
+        Ok(match self.bring(played, step).await? {
             true => say("install.done"),
             false => say("install.all-there"),
         })
     }
 
     /// The same, for work that has more to do. The answer says whether something was missing.
-    pub async fn bring(&self, id: &str, step: &Step) -> Result<bool> {
-        let needed = self.look_up(id, Wanted::Newest, step).await?;
+    pub async fn bring(&self, played: &Played, step: &Step) -> Result<bool> {
+        let needed = self.look_up(played, Wanted::Newest, step).await?;
         let (resolved, java) = (&needed.resolved, &needed.java);
         let downloading = say("install.downloading");
         let error = match self.fetch(resolved, &java.runtime, downloading, step).await {
@@ -87,8 +88,8 @@ impl Installer {
 
     /// Reads every file of a version, and fetches those that are not there or not as they should be. The
     /// answer says which these were. It is an error when one file could not be checked or put right.
-    pub async fn verify(&self, id: &str, step: &Step) -> Result<Text> {
-        let needed = self.look_up(id, Wanted::InUse, step).await?;
+    pub async fn verify(&self, played: &Played, step: &Step) -> Result<Text> {
+        let needed = self.look_up(played, Wanted::InUse, step).await?;
         let downloading = say("verify.downloading");
         let java = &needed.java.runtime;
         let files = self.fetch(&needed.resolved, java, downloading, step);
@@ -97,6 +98,7 @@ impl Installer {
         fetched.extend(files.iter().flatten().cloned());
         if !fetched.is_empty() {
             let names = repair::names(&fetched, &self.root);
+            let id = &needed.resolved.id;
             let line = format!("the files of {id} that were fetched again: {names}");
             self.out.log(LogLevel::Info, line);
         }
@@ -139,18 +141,21 @@ impl Installer {
         .await
     }
 
-    async fn look_up(&self, id: &str, java: Wanted, step: &Step) -> Result<Needed> {
-        let looked_up = self.read_the_lists(id, java, step).await;
+    async fn look_up(&self, played: &Played, java: Wanted, step: &Step) -> Result<Needed> {
+        let looked_up = self.read_the_lists(played, java, step).await;
         looked_up.map_err(|error| with_state(error, say("install.nothing-new")))
     }
 
-    async fn read_the_lists(&self, id: &str, java: Wanted, step: &Step) -> Result<Needed> {
+    async fn read_the_lists(&self, played: &Played, java: Wanted, step: &Step) -> Result<Needed> {
         step.stage(say("install.reading"));
         let computer = Computer::this();
         let from = self.sources();
-        let described = step.unless_stopped(kept::describe(id, &from)).await?;
+        let id = played.id();
+        let is_loader_made = step.unless_stopped(played.bring_loader(&from)).await?;
+        let described = step.unless_stopped(kept::describe(&id, &from)).await?;
         let resolved = described.description.resolve(&computer, &[])?;
-        let fetched = described.fetched.iter();
+        let made = is_loader_made.then_some(&id);
+        let fetched = made.into_iter().chain(&described.fetched);
         let mut lists: Vec<PathBuf> = fetched.map(|id| kept::file_of(&self.root, id)).collect();
         // The lists of the assets and of the files of the Java say what else there is to fetch, so they
         // come first. They are not in the numbers of the task: these begin when it is known how much
@@ -447,7 +452,7 @@ fn library_of(root: &Path, path: &str) -> PathBuf {
 }
 
 /// A file that nothing can be checked against is not fetched. Mojang gives a size and a SHA-1 with every
-/// file; only the profile of a mod loader leaves them out.
+/// file. The profile of a mod loader leaves some out, and they are added before it gets into the store.
 fn expected(id: &str, remote: &Remote) -> Result<Expected> {
     match (remote.size, &remote.sha1) {
         (Some(size), Some(sha1)) => Expected::sha1(size, sha1),

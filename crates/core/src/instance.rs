@@ -26,6 +26,7 @@ pub(crate) use worlds::world_names;
 use crate::error::{Error, ErrorCode, Result};
 use crate::install;
 use crate::java::JavaSettings;
+use crate::loader::{Loader, Played};
 use crate::meta::Kind;
 use crate::meta::description::is_device;
 use crate::settings::GameWindow;
@@ -114,19 +115,6 @@ pub struct Game {
     pub kind: Kind,
 }
 
-/// What loads the mods of an instance.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
-pub struct Loader {
-    pub kind: LoaderKind,
-    pub version: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub enum LoaderKind {
-    Fabric,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Instance {
@@ -158,6 +146,8 @@ pub struct Instance {
 pub struct NewInstance {
     pub name: String,
     pub game: Game,
+    /// Without one it is Vanilla.
+    pub loader: Option<Loader>,
     /// The name of its folder, when the player wants a certain one.
     pub folder: Option<String>,
     /// The memory for the game, in megabytes, when the player wants a certain one.
@@ -234,6 +224,20 @@ pub(crate) fn find(root: &Path) -> Result<Instances> {
     Ok(found)
 }
 
+impl Instance {
+    /// What its game starts with.
+    pub(crate) fn played(&self) -> Played {
+        played(&self.game, self.loader.as_ref())
+    }
+}
+
+fn played(game: &Game, loader: Option<&Loader>) -> Played {
+    Played {
+        game: game.version.clone(),
+        loader: loader.cloned(),
+    }
+}
+
 /// An instance as it is now: what its file says, and what is in its folder.
 fn seen(root: &Path, id: String, kept: Kept) -> Instance {
     let folder = root.join(FOLDER).join(&id);
@@ -254,7 +258,7 @@ fn seen(root: &Path, id: String, kept: Kept) -> Instance {
         id,
         worlds: worlds_in(&folder),
         mods: count(&folder.join(GAME).join(MODS), is_mod),
-        installed: install::is_whole(root, &kept.game.version),
+        installed: install::is_whole(root, &played(&kept.game, kept.loader.as_ref()).id()),
         game: kept.game,
         loader: kept.loader,
         last_played: kept.last_played.filter(|at| (0..=LAST_SECOND).contains(at)),
@@ -408,7 +412,7 @@ pub(crate) fn create(root: &Path, wanted: NewInstance) -> Result<Instance> {
     let kept = Kept {
         name,
         game,
-        loader: None,
+        loader: wanted.loader,
         last_played: None,
         window: None,
         java: with_memory(None, wanted.memory_mb),
@@ -633,6 +637,7 @@ mod tests {
             NewInstance {
                 name,
                 game,
+                loader: None,
                 folder: None,
                 memory_mb: None,
             },
@@ -771,6 +776,7 @@ mod tests {
             let wanted = NewInstance {
                 name: "Survival".to_owned(),
                 game: game("26.4.1"),
+                loader: None,
                 folder: Some(id.to_owned()),
                 memory_mb: None,
             };
@@ -1098,7 +1104,10 @@ mod tests {
         assert_eq!(ids(&found), ["modded", "long-ago", "a-new", "b-new"]);
         let modded = &found.all[0];
         assert_eq!((modded.worlds, modded.mods), (2, 3));
-        assert_eq!(modded.loader.as_ref().unwrap().kind, LoaderKind::Fabric);
+        assert_eq!(
+            modded.loader.as_ref().unwrap().kind,
+            crate::loader::LoaderKind::Fabric
+        );
         assert_eq!(modded.last_played, Some(1_798_200_000));
         let new = &found.all[2];
         assert_eq!(

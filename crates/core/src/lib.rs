@@ -54,6 +54,7 @@ use instance::{
 };
 use java::{JavaSettings, Layers, Memory, MemoryOf};
 use launch::{GameLog, Games, Launch, Launcher, Launches, RunningGame, folder_of_the_logs};
+use loader::Played;
 use loader::fabric::{self, FabricVersions};
 use log::LogFile;
 use meta::description::kept::Sources;
@@ -443,14 +444,14 @@ impl Core {
     pub fn verify_instance(&self, id: &str) -> Result<Begun> {
         let instance = instance::one(self.data.root(), id)?;
         let installer = Arc::new(self.installer()?);
-        let version = instance.game.version;
+        let played = instance.played();
         let title = fill("verify.title", &[("name", &instance.name)]);
         let id = id.to_owned();
         let work = InstanceWork::Verify;
         self.tasks
             .start_for(ForInstance { id, work }, title, move |step| {
-                let (installer, version) = (Arc::clone(&installer), version.clone());
-                async move { installer.verify(&version, &step).await }
+                let (installer, played) = (Arc::clone(&installer), played.clone());
+                async move { installer.verify(&played, &step).await }
             })
     }
 
@@ -603,15 +604,15 @@ impl Core {
     /// Fetches the game of an instance, unless that is going on already.
     fn install_for(&self, instance: &Instance) -> Result<()> {
         let installer = Arc::new(self.installer()?);
-        let version = instance.game.version.clone();
+        let played = instance.played();
         let title = fill("install.title", &[("name", &instance.name)]);
         let instance = ForInstance {
             id: instance.id.clone(),
             work: InstanceWork::Install,
         };
         let begun = self.tasks.start_for(instance, title, move |step| {
-            let (installer, version) = (Arc::clone(&installer), version.clone());
-            async move { installer.install(&version, &step).await }
+            let (installer, played) = (Arc::clone(&installer), played.clone());
+            async move { installer.install(&played, &step).await }
         });
         begun.map(|_| ())
     }
@@ -793,11 +794,11 @@ impl Core {
     /// by, the name of the instance: the ID of a mod loader's version is no word for a player.
     pub fn install_version(&self, id: &str, name: &str) -> Result<u32> {
         let installer = Arc::new(self.installer()?);
-        let id = id.to_owned();
+        let played = Played::vanilla(id);
         let title = fill("install.title", &[("name", name)]);
         self.tasks.start(title, move |step| {
-            let (installer, id) = (Arc::clone(&installer), id.clone());
-            async move { installer.install(&id, &step).await }
+            let (installer, played) = (Arc::clone(&installer), played.clone());
+            async move { installer.install(&played, &step).await }
         })
     }
 
@@ -805,11 +806,11 @@ impl Core {
     /// right ones. The task ends with a report of what was fetched. `name` is as for `install_version`.
     pub fn verify_files(&self, id: &str, name: &str) -> Result<u32> {
         let installer = Arc::new(self.installer()?);
-        let id = id.to_owned();
+        let played = Played::vanilla(id);
         let title = fill("verify.title", &[("name", name)]);
         self.tasks.start(title, move |step| {
-            let (installer, id) = (Arc::clone(&installer), id.clone());
-            async move { installer.verify(&id, &step).await }
+            let (installer, played) = (Arc::clone(&installer), played.clone());
+            async move { installer.verify(&played, &step).await }
         })
     }
 
@@ -1014,6 +1015,7 @@ mod tests {
                 version: "26.4.1".to_owned(),
                 kind: meta::Kind::Release,
             },
+            loader: None,
             folder: None,
             memory_mb,
         };
