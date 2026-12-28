@@ -37,6 +37,7 @@
   --bar: #7a8090;
   --bar-hover: #aeb2be;
   --bar-dragged: #eceae4;
+  --switch-off: #5a6070;
 
   /* The pictures of the instances. */
   --block-violet: #b197f7;
@@ -106,6 +107,7 @@
   --radius-control: 4px;
   --radius-card: 6px;
   --radius-bar: 8px;
+  --radius-round: 10px;
   --shadow-menu: 0 10px 28px rgb(0 0 0 / 45%);
   --focus-ring: 2px solid var(--accent-hover);
 

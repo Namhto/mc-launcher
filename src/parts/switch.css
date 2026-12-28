@@ -1,0 +1,38 @@
+.switch {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: var(--target);
+  height: var(--target);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.switch > span {
+  display: flex;
+  box-sizing: border-box;
+  width: 36px;
+  height: 20px;
+  padding: var(--space-1);
+  border-radius: var(--radius-round);
+  background: var(--switch-off);
+}
+
+.switch > span > span {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-round);
+  background: var(--text);
+}
+
+/* The knob is at the other end, so the state can be told without colour. */
+.switch[aria-checked="true"] > span {
+  justify-content: flex-end;
+  background: var(--accent);
+}
+
+.switch[aria-checked="true"] > span > span {
+  background: var(--on-accent);
+}

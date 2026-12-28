@@ -3,7 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { CoreError, Instance, Instances, Layout, RunningGame, SettingChange, SignIn, Task } from "../core/bindings";
+import type { CoreError, Instance, Instances, Layout, RunningGame, SettingChange, SignIn, Task, WorldNames } from "../core/bindings";
 import { OPEN_TRAY } from "../tasks/going";
 import { InstancesScreen } from "./InstancesScreen";
 
@@ -50,9 +50,16 @@ let refusal: CoreError | undefined;
 /** How the settings say that the instances are shown, and whether another way can be kept. */
 let layout: Layout;
 let isKept: boolean;
+/** Whether the search looks at the worlds, what they are called, and how often the core was asked for that. */
+let searchesWorlds: boolean;
+let worldNames: Promise<WorldNames[]>;
+let asksForWorlds: number;
 beforeEach(() => {
   layout = "cards";
   isKept = true;
+  searchesWorlds = true;
+  worldNames = Promise.resolve([]);
+  asksForWorlds = 0;
   player = signedIn;
   refusal = undefined;
 });
@@ -72,7 +79,11 @@ async function open(...answers: (Instances | Promise<Instances> | Error)[]) {
       if (refusal) throw refusal;
       return { type: "task", data: 1 };
     }
-    if (command === "settings") return { settings: { whenGameStarts: "keepOpen", java: {}, layout }, problem: null };
+    if (command === "settings") return { settings: { whenGameStarts: "keepOpen", java: {}, layout, searchWorldNames: searchesWorlds }, problem: null };
+    if (command === "world_names") {
+      asksForWorlds++;
+      return worldNames;
+    }
     if (command === "change_setting") {
       const { change } = args as { change: SettingChange };
       // eslint-disable-next-line @typescript-eslint/only-throw-error
@@ -486,6 +497,8 @@ test("Manage and the name lead to the instance, whatever its folder is called", 
 });
 
 test("the instances are filtered by what they are and by their names", async () => {
+  searchesWorlds = false;
+  worldNames = Promise.resolve([{ instance: "survival", names: ["My worlds"] }]);
   const problem = { code: "damagedFile" as const, message: "Damaged." };
   await open({ all: [performance, pvp, survival], unusable: [{ id: "old-worlds", worlds: 0, problem }] });
   const show = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
@@ -514,6 +527,60 @@ test("the instances are filtered by what they are and by their names", async () 
   expect(document.activeElement).toBe(search());
   type("worlds");
   expect(names()).toEqual(["old-worlds"]);
+  expect(asksForWorlds).toBe(0);
+});
+
+test("the search finds an instance by its worlds, and says by which", async () => {
+  worldNames = Promise.resolve([
+    { instance: "performance", names: ["New castle", "Old castle", "Old village", "Old zoo"] },
+    { instance: "survival", names: ["Old village"] },
+    { instance: "old", names: ["Old village"] },
+  ]);
+  const old = { ...pvp, id: "old", name: "Old times", worlds: 1 };
+  for (const way of ["cards", "list"] as const) {
+    layout = way;
+    asksForWorlds = 0;
+    await open({ all: [performance, { ...survival, worlds: 1 }, old, pvp], unusable: [] });
+    const type = (value: string) =>
+      act(async () => {
+        fireEvent.change(screen.getByRole("searchbox", { name: "Search instances and worlds" }), { target: { value } });
+        await new Promise((done) => setTimeout(done));
+      });
+    const says = () => cards().map((card) => /(\d+ mods · )?(World: .*?|\d+ world)(?=( · )?(Ready|$))/.exec(card.textContent)![0]);
+    // It opens a file of each world, so nobody does it before there is something to look for.
+    await type("  ");
+    expect(asksForWorlds).toBe(0);
+
+    await type("old ");
+    expect(names()).toEqual(["Fabric Performance", "Survival", "Old times"]);
+    // Where the name of the instance fits, nothing changes.
+    expect(says()).toEqual(["14 mods · World: Old castle and 2 more", "World: Old village", "1 world"]);
+    // The first world stands out, and a tooltip has what may not fit.
+    const world = screen.getByText("Old castle");
+    expect(world.className).toBe("instance-world");
+    const tips = [way === "cards" ? world.title : screen.getByRole("link", { name: "Fabric Performance" }).title];
+    expect(tips).toEqual([way === "cards" ? "Old castle" : "Fabric Performance\nOld castle\nOld village\nOld zoo"]);
+    await type("VILLAGE");
+    expect(says()).toEqual(["14 mods · World: Old village", "World: Old village", "World: Old village"]);
+    fireEvent.click(screen.getByRole("button", { name: "Fabric 1" }));
+    expect(names()).toEqual(["Fabric Performance"]);
+    await type("desert");
+    screen.getByText("No instance or world fits what you are looking for.");
+    cleanup();
+  }
+});
+
+test("while the names of the worlds are read, the search does not say that nothing fits", async () => {
+  let answer: (names: WorldNames[]) => void = () => undefined;
+  worldNames = new Promise((done) => (answer = done));
+  await open({ all: [survival], unusable: [] });
+
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "village" } });
+  expect(names()).toEqual([]);
+  expect(screen.queryByText(/^No instance/)).toBeNull();
+
+  answer([{ instance: "survival", names: ["Old village"] }]);
+  await waitFor(() => expect(names()).toEqual(["Survival"]));
 });
 
 test("a card follows the download of its game", async () => {

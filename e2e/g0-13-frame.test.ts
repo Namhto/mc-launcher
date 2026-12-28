@@ -53,14 +53,26 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
     const loader = at % 2 ? { kind: "fabric", version: "0.20.1" } : undefined;
     await writeFile(path.join(folder, "instance.json"), JSON.stringify({ schema: 1, name, game: { version: "1.1", type: "release" }, loader }));
   }
+  // The game shows the name of a world in the same way, and this one is found by the name of its folder.
+  const world = path.join(dataFolder, "instances", "world-2", ".minecraft", "saves", `Castle ${"W".repeat(93)}`);
+  await mkdir(world, { recursive: true });
+  await writeFile(path.join(world, "level.dat"), "");
+  const lookForWorld = async (name: string, width: number) => {
+    await main.getByRole("searchbox").fill("castle");
+    await main.getByText("World: Castle").waitFor();
+    await look(name, { width });
+    await main.getByRole("searchbox").fill("");
+  };
   await page.getByRole("link", { name: "Not now" }).click();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await main.getByRole("heading", { name: "World 12" }).waitFor();
   await look("Nobody signed in", { width: WIDTHS.cards });
-  const long = main.getByRole("heading", { name: /^Vanilla\+/ }).locator("span");
+  const long = main.getByRole("heading", { name: /^Vanilla\+/ });
   expect(await long.evaluate((name) => name.clientHeight / parseFloat(getComputedStyle(name).lineHeight))).toBeCloseTo(2, 1);
+  await lookForWorld("Found by a world", WIDTHS.cards);
   await main.getByRole("button", { name: "List" }).click();
   await look("Nobody signed in, as a list", { width: WIDTHS.list });
+  await lookForWorld("Found by a world, as a list", WIDTHS.list);
   await items.filter({ hasText: "Not signed in" }).click();
   await signInWithCode(page, microsoft);
   await look("Signed in", { width: WIDTHS.form, alone: true });
@@ -111,7 +123,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await main.getByRole("region", { name: "Game log" }).waitFor();
 
   expect(Object.fromEntries(Object.entries(looked).filter(([, problems]) => problems.length > 0))).toEqual({});
-  expect(Object.keys(looked)).toHaveLength(19);
+  expect(Object.keys(looked)).toHaveLength(21);
 
   // What is wrong is noticed: each of these breaks one rule on the screen that is open.
   const wrong: Record<string, [string, string]> = {

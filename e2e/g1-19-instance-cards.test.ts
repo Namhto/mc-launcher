@@ -71,9 +71,9 @@ test.skipIf(!inject("testBuild"))("G1-19 The cards of the instances say how each
   // Filter and search.
   await main.getByRole("button", { name: "Vanilla 2" }).click();
   expect(await names()).toEqual(["PvP", "Summer"]);
-  const search = main.getByRole("searchbox", { name: "Search instances" });
+  const search = main.getByRole("searchbox", { name: "Search instances and worlds" });
   await search.fill("fabric");
-  await main.getByText("No instance fits what you are looking for.").waitFor();
+  await main.getByText("No instance or world fits what you are looking for.").waitFor();
   await main.getByRole("button", { name: "Show all instances" }).click();
   expect(await names()).toHaveLength(3);
 

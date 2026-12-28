@@ -23,7 +23,7 @@ function fail(answer: unknown): never {
 }
 
 beforeEach(() => {
-  saved = { settings: { whenGameStarts: "keepOpen", java: {} }, problem: null };
+  saved = { settings: { whenGameStarts: "keepOpen", java: {}, searchWorldNames: true }, problem: null };
   memory = {
     totalMb: 32768,
     spareMb: 28672,
@@ -50,6 +50,9 @@ beforeEach(() => {
     if (change.type === "memory") {
       saved = { ...saved, settings: { ...saved.settings, java: { memoryMb: change.data } } };
       return null;
+    }
+    if (change.type === "searchWorldNames") {
+      saved = { ...saved, settings: { ...saved.settings, searchWorldNames: change.data } };
     }
     if (change.type !== "whenGameStarts") return null;
     const { data } = change;
@@ -96,7 +99,7 @@ test("More options holds plain rows, and there is no list of the Java runtimes",
   await screen.findByTitle("D:\\Games\\data");
 
   const inside = container.querySelector("details .fold-rows")!;
-  expect([...inside.children].map((part) => part.className)).toEqual(["row"]);
+  expect([...inside.children].map((part) => part.className)).toEqual(["row", "row"]);
   expect(container.querySelector("details :is(h2, h3, table)")).toBeNull();
   expect(container.textContent).not.toContain("Java runtimes");
 });
@@ -236,4 +239,19 @@ test("an amount that leaves little for the computer, or too little for the game,
   expect(row()).toContain("This leaves little for Windows and other programs.");
   fireEvent.change(slider, { target: { value: slider.getAttribute("min") } });
   expect(row()).toContain("The game needs about 1 GB.");
+});
+
+test("the search in world names is switched off and on under More options", async () => {
+  render(<Settings />);
+  const search = () => screen.findByRole("switch", { name: "Search in world names", hidden: true });
+  expect((await search()).getAttribute("aria-checked")).toBe("true");
+  expect((await search()).closest("details")).not.toBeNull();
+
+  for (const isOn of [false, true]) {
+    fireEvent.click(await search());
+    expect((await search()).getAttribute("aria-checked")).toBe(String(isOn));
+    await waitFor(() => expect(saved.settings.searchWorldNames).toBe(isOn));
+    // The closed section says that something in it is not as usual.
+    expect(screen.queryAllByText("Changed")).toHaveLength(isOn ? 0 : 1);
+  }
 });

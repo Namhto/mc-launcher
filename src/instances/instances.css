@@ -42,6 +42,17 @@
   font-size: var(--size-secondary);
 }
 
+/* The world that was found, on a card and in a row. A long name takes one line and ends in dots. */
+.instance-world {
+  display: inline-block;
+  max-width: min(100%, 36ch);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  color: var(--text);
+}
+
 .instance-unusable {
   border-color: var(--attention-line);
 }
@@ -104,6 +115,8 @@
 /* The name can be pressed over the height of a button, and takes only the height of its line. */
 .instance h2 a {
   display: inline-block;
+  /* Otherwise the heading is higher than the lines of the name. */
+  vertical-align: top;
   min-width: var(--target);
   padding: var(--space-6) 0;
   margin: calc(0px - var(--space-6)) 0;
