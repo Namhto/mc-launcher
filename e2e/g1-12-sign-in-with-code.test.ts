@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
 import { brokenSkin, files, pathsOfTheRest, restOfTheWay, standIn } from "./microsoft";
-import { filledActions, TECHNICAL } from "./screen-rules";
+import { filledActions, frameProblems, isInView, TECHNICAL, WIDTHS } from "./screen-rules";
 
 test.skipIf(!inject("testBuild"))("G1-12 The sign-in goes on with a code on another device", async () => {
   const microsoft = await standIn();
@@ -39,7 +39,8 @@ test.skipIf(!inject("testBuild"))("G1-12 The sign-in goes on with a code on anot
   await expect(fetch(new URL(opened.trim()).searchParams.get("redirect_uri")!)).rejects.toThrow();
   expect(await filledActions(page)).toEqual([]);
   expect(await page.locator("body").innerText()).not.toMatch(TECHNICAL);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth)).toBe(0);
+  expect(await frameProblems(page, { width: WIDTHS.form })).toEqual([]);
+  expect(await isInView(page, "Copy the code")).toBe(true);
 
   // The player says no there.
   await page.getByText("cancelled on Microsoft's page").waitFor();
@@ -60,7 +61,7 @@ test.skipIf(!inject("testBuild"))("G1-12 The sign-in goes on with a code on anot
   microsoft.answers.push(...restOfTheWay.slice(0, -1), brokenSkin);
   await useCode.click();
   await page.getByText("THIRD234").waitFor();
-  await page.getByRole("heading", { level: 1, name: "Signed in" }).waitFor();
+  await page.getByRole("heading", { level: 1, name: "Welcome, PixelMarten" }).waitFor();
   expect(await alert.innerText()).toBe("");
   expect(microsoft.paths.slice(before)).toEqual(["/devicecode", "/token", "/token", ...pathsOfTheRest]);
   expect(microsoft.forms[before + 2]!.get("device_code")).toBe("marked-device");

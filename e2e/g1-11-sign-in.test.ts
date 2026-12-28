@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
 import { files, pathsOfTheRest, PLAYER_ID, restOfTheWay, standIn } from "./microsoft";
-import { filledActions, TECHNICAL } from "./screen-rules";
+import { filledActions, frameProblems, isInView, TECHNICAL, WIDTHS } from "./screen-rules";
 
 test.skipIf(!inject("testBuild"))("G1-11 The sign-in goes to the browser and back", async () => {
   const microsoft = await standIn();
@@ -33,11 +33,18 @@ test.skipIf(!inject("testBuild"))("G1-11 The sign-in goes to the browser and bac
   await signIn.waitFor();
   expect(await filledActions(page)).toEqual(["Sign in with Microsoft"]);
   await page.setViewportSize({ width: 960, height: 600 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth)).toBe(0);
+  expect(await frameProblems(page, { width: WIDTHS.form })).toEqual([]);
 
-  // Cancel, with the keyboard.
+  // Whoever looks at another screen meanwhile finds it going on.
   await signIn.click();
   await page.getByText("Waiting for your browser").waitFor();
+  await page.getByRole("link", { name: "Instances" }).click();
+  await page.getByRole("link", { name: "Account Signing in" }).click();
+  await page.getByText("Waiting for your browser").waitFor();
+  expect(await frameProblems(page, { width: WIDTHS.form })).toEqual([]);
+  expect(await isInView(page, "Open the page again")).toBe(true);
+
+  // Cancel, with the keyboard.
   const first = await pageOf(1);
   expect(first.origin + first.pathname).toBe(`${microsoft.address}/authorize`);
   expect(first.searchParams.get("scope")).toBe("XboxLive.signin offline_access");
@@ -50,6 +57,10 @@ test.skipIf(!inject("testBuild"))("G1-11 The sign-in goes to the browser and bac
   expect(await page.evaluate(() => (document.activeElement as HTMLElement).innerText)).toBe("Sign in with Microsoft");
 
   // The player says no on Microsoft's page, after opening it once more.
+  // A second press right after the first one opens no second page.
+  await new Promise((done) => setTimeout(done, 600));
+  await page.keyboard.press("Enter");
+  await page.getByText("Waiting for your browser").waitFor();
   await page.keyboard.press("Enter");
   const second = await pageOf(2);
   await page.getByRole("button", { name: "Open the page again" }).click();
@@ -78,8 +89,8 @@ test.skipIf(!inject("testBuild"))("G1-11 The sign-in goes to the browser and bac
   await signIn.click();
   const last = await pageOf(5);
   expect(await comeBack(last, { code: "marked-code" })).toContain("You can close this tab");
-  await page.getByRole("heading", { level: 1, name: "Signed in" }).waitFor();
-  await page.getByText("Welcome, PixelMarten").waitFor();
+  await page.getByRole("heading", { level: 1, name: "Welcome, PixelMarten" }).waitFor();
+  expect(await isInView(page, "Go to your instances")).toBe(true);
   expect(await filledActions(page)).toEqual(["Go to your instances"]);
   expect(await alert.innerText()).toBe("");
   expect(microsoft.paths.slice(before)).toEqual(["/token", ...pathsOfTheRest]);

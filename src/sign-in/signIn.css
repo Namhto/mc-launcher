@@ -1,114 +1,25 @@
-/* The mockup "Sign in". Both halves share the window, and stand below each other where it is narrow. */
-
-.sign-in {
-  flex-flow: row wrap;
-  gap: 0;
-  min-height: 100vh;
-  padding: 0 0 var(--notice-height);
-}
-
-/* Until it stands beside the sidebar (E26-10), its two halves share the window. */
-.sign-in > * {
-  max-width: none;
-}
-
-.sign-in + .notice {
-  left: 0;
-  padding-left: var(--space-15);
-}
-
-.sign-in-side {
-  flex: 1 1 420px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: var(--space-14);
-  padding: var(--space-15);
-  border-right: 1px solid var(--tile);
-  background: var(--sidebar);
-}
-
-.sign-in-side .brand {
-  padding: 0;
-  font-size: var(--size-brand-large);
-}
-
-.sign-in p {
-  margin: 0;
-}
-
-.sign-in-tagline {
-  max-width: 340px;
-  padding-top: var(--space-6);
-  font-size: var(--size-section);
-  font-weight: var(--weight-medium);
-}
-
-.sign-in-start {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-10);
-}
-
-.sign-in-start h1 {
-  margin: 0;
-  font-family: var(--font-title);
-  font-size: var(--size-title-large);
-  font-weight: var(--weight-normal);
-  line-height: var(--leading-title);
-}
-
-.sign-in-start p {
-  max-width: 400px;
-  color: var(--muted);
-  font-size: var(--size-lead);
-}
-
+/* The mockups "SignIn", "SignInWait", "SignInCode", "SignInFailed" and "SignInDoneSmall". */
 .sign-in-actions {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-8);
-}
-
-/* A row of their own, so that nothing moves up or down when one of them goes away. */
-.sign-in-links {
-  display: flex;
   flex-wrap: wrap;
-  gap: 0 var(--space-8);
-}
-
-.sign-in-actions a,
-.sign-in-link {
-  display: inline-flex;
   align-items: center;
-  min-height: var(--target);
-  padding: 0 var(--space-2);
-  color: var(--accent);
-  font-weight: var(--weight-medium);
-}
-
-.sign-in-actions a:hover,
-.sign-in-link:hover {
-  color: var(--accent-hover);
+  gap: var(--space-4) var(--space-10);
 }
 
 .sign-in-link {
+  min-height: var(--target);
+  padding: 0;
   border: 0;
   background: transparent;
+  color: var(--accent);
   font: inherit;
   font-weight: var(--weight-medium);
   text-decoration: underline;
   cursor: pointer;
 }
 
-.sign-in-state {
-  flex: 999 1 480px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: var(--space-11);
-  padding: var(--space-15) var(--space-16);
+.sign-in-link:hover {
+  color: var(--accent-hover);
 }
 
 .sign-in-card {
@@ -134,40 +45,45 @@
 .sign-in-card [role="status"] {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-6);
 }
 
 .sign-in-card strong {
-  font-size: var(--size-lead);
+  font-size: var(--size-section);
   font-weight: var(--weight-strong);
 }
 
 .sign-in-card span {
+  max-width: var(--width-text);
   color: var(--muted);
+  font-size: var(--size-secondary);
 }
 
 .sign-in-card .sign-in-address {
-  padding-top: var(--space-4);
   color: var(--text);
-  font-size: var(--size-lead);
+  font-size: var(--size-text);
   font-weight: var(--weight-strong);
   /* It is Microsoft's word, and can be long. */
   overflow-wrap: anywhere;
 }
 
 .sign-in-card .sign-in-code {
-  padding-bottom: var(--space-4);
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: var(--size-title);
+  font-size: var(--size-code);
   line-height: var(--leading-title);
 }
 
 .sign-in-wait {
-  align-items: center;
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-4);
+}
+
+/* That the code was copied is said after the last button, so that none moves. */
+.sign-in-wait > [role="status"] {
+  order: 1;
 }
 
 .sign-in-safe svg {
@@ -177,7 +93,8 @@
 .sign-in-safe {
   display: flex;
   gap: var(--space-5);
-  align-items: flex-start;
+  align-items: center;
+  margin: 0;
   color: var(--muted);
   font-size: var(--size-secondary);
 }

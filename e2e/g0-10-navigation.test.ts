@@ -13,7 +13,7 @@ const SCREENS = [
   ["Settings", "Settings"],
 ] as const;
 
-/** The last item. While nobody is signed in it leads to the sign-in, which has the window alone. */
+/** The last item. While nobody is signed in it leads to the sign-in. */
 const ACCOUNT = "Account Not signed in";
 const SIGN_IN = "Sign in to play";
 
@@ -51,10 +51,11 @@ test("G0-10 The player moves between the screens", async () => {
 
   await link(page, ACCOUNT).click();
   await expect.poll(() => title(page).innerText()).toBe(SIGN_IN);
-  expect(await page.getByRole("navigation").count()).toBe(0);
+  expect(await link(page, ACCOUNT).getAttribute("aria-current")).toBe("page");
+  expect(await page.locator("[aria-current]").count()).toBe(1);
   expect(await filledActions(page)).toEqual(["Sign in with Microsoft"]);
   expect(await page.locator("body").innerText()).not.toMatch(TECHNICAL);
-  await page.getByRole("link", { name: "Not now" }).click();
+  await link(page, "Instances").click();
   await expect.poll(() => title(page).innerText()).toBe("Instances");
 
   // The smallest window: nothing is cut off at the side, and every target is large enough. Settings is
@@ -72,8 +73,6 @@ test("G0-10 The player moves between the screens", async () => {
     }), name === "Settings" ? Infinity : 600);
     expect(layout).toEqual({ sideways: 0, small: 0 });
   }
-
-  await page.getByRole("link", { name: "Not now" }).click();
 
   // With the keyboard: Tab reaches every item, each shows where the keyboard is, and Enter opens it.
   await link(page, "Instances").click();

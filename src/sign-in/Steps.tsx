@@ -1,7 +1,7 @@
 import { type FocusEventHandler, useState } from "react";
 import type { SignIn, Step } from "../core/bindings";
 import { Fold } from "../parts/Fold";
-import { Icon } from "../parts/Icon";
+import { Row } from "../parts/Rows";
 import { say } from "../text/say";
 import "./steps.css";
 
@@ -64,9 +64,11 @@ export function Steps({ signIn, passing }: Props) {
     setAsked(to);
     setClosed(!to);
   };
+  const words = { done: say("sign-in.step.done"), now: say("sign-in.step.now"), failed: say("sign-in.step.failed") };
   const values = { count: now.at + 1, total: all.length, name: all[now.at]!.name };
   return (
     <Fold
+      rows
       title={say("sign-in.steps")}
       hint={failed ? say("sign-in.steps.failed", values) : say("sign-in.steps.now", values)}
       open={open}
@@ -75,41 +77,17 @@ export function Steps({ signIn, passing }: Props) {
     >
       <ol className="steps">
         {all.map(({ name, line }, at) => {
-          const current = at === now.at;
-          const kind = at < now.at ? "done" : !current ? "to-come" : failed ? "failed" : "now";
-          const word =
-            kind === "done"
-              ? say("sign-in.step.done")
-              : kind === "failed"
-                ? say("sign-in.step.failed")
-                : kind === "now" && say("sign-in.step.now");
+          const kind = at < now.at ? "done" : at > now.at ? "to-come" : failed ? "failed" : "now";
           return (
-            <li key={name} className={`step step-${kind}`} aria-current={current ? "step" : undefined}>
-              <span className="step-number" aria-hidden="true">
-                {kind === "done" ? (
-                  <Icon size={14} strokeWidth={2.5}>
-                    <path d="m5 12 5 5 9-10" />
-                  </Icon>
-                ) : (
-                  at + 1
-                )}
-              </span>
-              <div>
-                <strong>
-                  {name} {word && <span className="step-word">· {word}</span>}
-                </strong>
-                <span className="step-line">{line}</span>
-              </div>
+            <li key={name} className={`step-${kind}`} aria-current={at === now.at ? "step" : undefined}>
+              <Row name={name} line={line}>
+                {kind !== "to-come" && <span className="step-word">{words[kind]}</span>}
+              </Row>
             </li>
           );
         })}
       </ol>
-      <p className="steps-tokens">
-        <Icon size={18}>
-          <path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6l-7-3Z" />
-        </Icon>
-        <span>{say("sign-in.tokens")}</span>
-      </p>
+      <Row name={say("sign-in.kept")} line={say("sign-in.kept.line")} />
     </Fold>
   );
 }

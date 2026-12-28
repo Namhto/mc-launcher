@@ -97,11 +97,11 @@ test("each link opens its screen, whose title takes the keyboard", async () => {
     "Instances",
   ]);
 
-  // While nobody is signed in, the account leads to the sign-in, which has the window alone.
+  // While nobody is signed in, the account leads to the sign-in, and is the current item there.
   await go(links()[6]!.getAttribute("href")!);
   expect(title().textContent).toBe("Sign in to play");
   expect(document.activeElement).toBe(title());
-  expect(screen.queryByRole("navigation")).toBeNull();
+  expect(current()).toEqual([links()[6]]);
 });
 
 test("a click opens the screen here, whatever key is held", async () => {
@@ -128,14 +128,14 @@ test("after the first sign-in the window goes to the instances by itself, unless
   await go("#/sign-in");
   await tell({ type: "signIn", data: { ...state, problem: { code: "storage", message: "It ends with MC Launcher." } } });
   await tell({ type: "firstInstance" });
-  expect(title().textContent).toBe("Signed in");
+  expect(title().textContent).toBe("Welcome, PixelMarten");
 
   await tell({ type: "signIn", data: state });
   await vi.waitFor(() => expect(title().textContent).toBe("Instances"));
 
   // The next sign-in is not the first one.
   await go("#/sign-in");
-  expect(title().textContent).toBe("Signed in");
+  expect(title().textContent).toBe("Welcome, PixelMarten");
 });
 
 test("each instance has a screen of its own, also when one leads to the other", async () => {

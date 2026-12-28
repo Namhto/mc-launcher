@@ -28,7 +28,7 @@ export function App() {
   );
 }
 
-/** The sidebar, and beside it the screen that is open. The sign-in has the window alone. */
+/** The sidebar, and beside it the screen that is open. */
 function Screens() {
   const open = useScreen();
   const instance = useInstanceId();
@@ -59,8 +59,6 @@ function Screens() {
     heading.current?.focus();
   }, [place]);
 
-  if (open === SIGN_IN) return <SignInScreen signIn={signIn} heading={heading} />;
-
   const screen = sidebarOf(open);
   const { name, line, width, drawing } = ABOUT[screen];
   return (
@@ -73,6 +71,8 @@ function Screens() {
           <InstanceScreen key={instance} id={instance} signIn={signIn} heading={heading} />
         ) : open === "instances" ? (
           <InstancesScreen signIn={signIn} heading={heading} />
+        ) : open === SIGN_IN ? (
+          <SignInScreen signIn={signIn} heading={heading} />
         ) : (
           <>
             <ScreenHead name={say(name)} line={line && say(line)} heading={heading} />
