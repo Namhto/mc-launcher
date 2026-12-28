@@ -28,6 +28,8 @@ pub struct Settings {
     #[serde(deserialize_with = "or_none")]
     #[specta(type = JavaSettings)]
     pub java: JavaSettings,
+    /// How the Instances screen shows the instances. It is changed there.
+    pub layout: Layout,
     /// What came of the first sign-in. No screen changes it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub first_sign_in: Option<FirstSignIn>,
@@ -72,6 +74,15 @@ pub enum WhenGameStarts {
     Close,
 }
 
+/// The two ways to see the same instances.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Layout {
+    #[default]
+    Cards,
+    List,
+}
+
 /// One setting and its new value. Unless it says something else, the name of each kind is
 /// the name of its field in [`Settings`].
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
@@ -80,6 +91,7 @@ pub enum SettingChange {
     WhenGameStarts(WhenGameStarts),
     /// The memory for the game, in megabytes, which is a part of [`Settings::java`].
     Memory(u32),
+    Layout(Layout),
 }
 
 /// The settings that hold now.
@@ -125,6 +137,7 @@ impl SettingsFile {
         self.write(|settings| match change {
             SettingChange::WhenGameStarts(value) => settings.when_game_starts = value,
             SettingChange::Memory(value) => settings.java.memory_mb = Some(value),
+            SettingChange::Layout(value) => settings.layout = value,
         })
     }
 
@@ -187,7 +200,7 @@ mod tests {
         assert_eq!(
             fs::read_to_string(&file.path).unwrap(),
             "{\n  \"schema\": 1,\n  \"whenGameStarts\": \"close\",\n  \"gameWindow\": {\n    \"size\": {\n      \
-             \"width\": 1280,\n      \"height\": 720\n    }\n  },\n  \"java\": {}\n}\n"
+             \"width\": 1280,\n      \"height\": 720\n    }\n  },\n  \"java\": {},\n  \"layout\": \"cards\"\n}\n"
         );
         let after = SettingsFile::at(file.path.clone()).current();
         assert_eq!(after.settings.when_game_starts, WhenGameStarts::Close);

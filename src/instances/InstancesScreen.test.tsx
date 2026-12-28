@@ -3,7 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { CoreError, Instance, Instances, RunningGame, SignIn, Task } from "../core/bindings";
+import type { CoreError, Instance, Instances, Layout, RunningGame, SettingChange, SignIn, Task } from "../core/bindings";
 import { OPEN_TRAY } from "../tasks/going";
 import { InstancesScreen } from "./InstancesScreen";
 
@@ -17,6 +17,7 @@ const instance = (id: string, name: string, version: string, more: Partial<Insta
   lastPlayed: null,
   java: {},
   installed: true,
+  colour: "green",
   ...more,
 });
 const survival = instance("survival", "Survival", "26.4.1");
@@ -46,7 +47,12 @@ const task: Task = {
 let player: SignIn | undefined;
 const played: string[] = [];
 let refusal: CoreError | undefined;
+/** How the settings say that the instances are shown, and whether another way can be kept. */
+let layout: Layout;
+let isKept: boolean;
 beforeEach(() => {
+  layout = "cards";
+  isKept = true;
   player = signedIn;
   refusal = undefined;
 });
@@ -62,6 +68,13 @@ async function open(...answers: (Instances | Promise<Instances> | Error)[]) {
       // eslint-disable-next-line @typescript-eslint/only-throw-error
       if (refusal) throw refusal;
       return { type: "task", data: 1 };
+    }
+    if (command === "settings") return { settings: { whenGameStarts: "keepOpen", java: {}, layout }, problem: null };
+    if (command === "change_setting") {
+      const { change } = args as { change: SettingChange };
+      // eslint-disable-next-line @typescript-eslint/only-throw-error
+      if (!isKept) throw { code: "storage", message: "The setting was not saved." };
+      if (change.type === "layout") layout = change.data;
     }
     if (command !== "instances") return null;
     const answer = await answers[Math.min(asked++, answers.length - 1)];
@@ -120,7 +133,9 @@ test("each instance has a card with what it is, what is in it and how it stands"
     ["Old version · 1 mod · No worlds", "Ready to play"],
     ["No mods · 3 worlds", "Ready to play"],
   ]);
-  screen.getByText("6 instances. Each one keeps its own game version, mods, packs and worlds in its own folder.");
+  // The filter counts them, and no other line does.
+  screen.getByRole("button", { name: "All 6" });
+  expect(screen.queryByText(/6 instances/)).toBeNull();
   // Play is the filled button of this screen, so this one is not.
   expect(newInstance().className).toBe("button");
 });
@@ -326,6 +341,86 @@ test("Play plays the instance of the card, and says there why it does not", asyn
   expect(played).toEqual(["survival", "pvp-1-8-9", "pvp-1-8-9"]);
 });
 
+test("the same instances as a list have one line each, and the choice stays", async () => {
+  const problem = { code: "damagedFile" as const, message: "The file instance.json is damaged." };
+  await open({
+    all: [
+      { ...performance, lastPlayed: Date.now() / 1000 },
+      { ...survival, installed: false },
+      instance("testing", "Testing", "", { game: { version: "26.4.1-rc-4", type: "snapshot" }, worlds: 2 }),
+    ],
+    unusable: [{ id: "old-worlds", worlds: 0, problem }],
+  });
+  const pressed = () => within(screen.getByRole("group", { name: "Layout" })).getByRole("button", { pressed: true });
+  expect(pressed().getAttribute("aria-label")).toBe("Cards");
+  const before = names();
+
+  await press(screen.getByRole("button", { name: "List" }));
+
+  expect(pressed().title).toBe("List");
+  expect(layout).toBe("list");
+  expect(names()).toEqual(before);
+  expect(cards().map((row) => row.querySelector("p")!.textContent)).toEqual([
+    "26.4.1 · Fabric · 14 mods · 3 worlds · Played today",
+    "26.4.1 · Vanilla · Not installed yet · Play downloads it first",
+    "26.4.1-rc-4 · Vanilla · Snapshot · 2 worlds · Ready to play",
+    "The file instance.json is damaged.",
+  ]);
+  // How it stands is at the right too, for a row with the room for it.
+  expect(cards().map((row) => row.querySelector(".instance-row-state")?.textContent)).toEqual([
+    "Played today",
+    "Play downloads it first",
+    "Ready to play",
+    undefined,
+  ]);
+  // One button for each, and the name leads into the instance.
+  expect(cards().map((row) => within(row).getAllByRole("button").length)).toEqual([1, 1, 1, 1]);
+  expect(screen.queryByRole("link", { name: /^Manage/ })).toBeNull();
+  expect(screen.getByRole("link", { name: "Survival" }).getAttribute("href")).toBe("#/instance/survival");
+  await press(play("Survival"));
+  expect(played).toEqual(["survival"]);
+  screen.getByRole("button", { name: "Delete old-worlds" });
+  cleanup();
+
+  await open({ all: [survival], unusable: [] });
+  expect(pressed().title).toBe("List");
+});
+
+test("a layout that cannot be kept goes back, and the screen says why", async () => {
+  isKept = false;
+  await open({ all: [survival], unusable: [] });
+
+  await press(screen.getByRole("button", { name: "List" }));
+
+  await screen.findByText("The setting was not saved.");
+  screen.getByRole("link", { name: "Manage Survival" });
+});
+
+test("only the instance played last has a filled Play, and nothing takes its place", async () => {
+  const filled = () => [...document.querySelectorAll(".button-primary")].map((button) => button.getAttribute("aria-label"));
+  for (const way of ["cards", "list"] as const) {
+    layout = way;
+    await open({ all: [{ ...performance, lastPlayed: 1_798_200_000 }, pvp, survival], unusable: [] });
+    expect(filled()).toEqual(["Play Fabric Performance"]);
+
+    await press(screen.getByRole("button", { name: "Vanilla 2" }));
+    expect(filled()).toEqual([]);
+    await press(screen.getByRole("button", { name: "All 3" }));
+
+    const launch = { ...task, instance: { id: "performance", work: "launch" } };
+    await act(() => emit("core-event", { type: "task", data: launch }));
+    expect(filled()).toEqual([]);
+    const game = { instance: "performance", name: "Fabric Performance", since: Date.now() / 1000, stopping: false };
+    await act(() => emit("core-event", { type: "games", data: [game] }));
+    expect(filled()).toEqual([]);
+    cleanup();
+  }
+
+  // Without a game yet it is the first one.
+  await open({ all: [pvp, survival], unusable: [] });
+  expect(filled()).toEqual(["Play PvP 1.8.9"]);
+});
+
 test("a card says that its last game ended with an error", async () => {
   await open({ all: [pvp, survival], unusable: [] });
   const error = { code: "gameFailed", message: "The game ended with an error.", detail: "", cause: null };
@@ -386,7 +481,8 @@ test("the instances are filtered by what they are and by their names", async () 
   const show = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
   const search = () => screen.getByRole<HTMLInputElement>("searchbox", { name: "Search instances" });
   const type = (value: string) => fireEvent.change(search(), { target: { value } });
-  const pressed = () => screen.getAllByRole("button", { pressed: true }).map((button) => button.textContent);
+  const filter = () => within(screen.getByRole("group", { name: "Show" }));
+  const pressed = () => filter().getAllByRole("button", { pressed: true }).map((button) => button.textContent);
 
   expect(names()).toEqual(["Fabric Performance", "PvP 1.8.9", "Survival", "old-worlds"]);
   expect(pressed()).toEqual(["All 4"]);

@@ -182,6 +182,9 @@ export type Collector =
 /**  As Mojang suggests for the version, or else as Java decides. */
 "automatic" | "g1" | "zgc";
 
+/**  In the order in which new instances get them. */
+export type Colour = "violet" | "green" | "blue" | "yellow" | "copper" | "red" | "grey";
+
 /**  Why something did not work. */
 export type CoreError = {
 	code: ErrorCode,
@@ -365,6 +368,8 @@ export type Instance = {
 	java: JavaSettings,
 	/**  Whether everything that the game needs is there. */
 	installed: boolean,
+	/**  The colour of its picture. */
+	colour: Colour,
 };
 
 /**
@@ -468,6 +473,9 @@ export type LaunchStepState =
 /**  This is why the game does not start. */
 { type: "failed"; error: CoreError };
 
+/**  The two ways to see the same instances. */
+export type Layout = "cards" | "list";
+
 /**  What loads the mods of an instance. */
 export type Loader = {
 	kind: LoaderKind,
@@ -564,7 +572,7 @@ export type RunningGame = {
  */
 export type SettingChange = { type: "whenGameStarts"; data: WhenGameStarts } | 
 /**  The memory for the game, in megabytes, which is a part of [`Settings::java`]. */
-{ type: "memory"; data: number };
+{ type: "memory"; data: number } | { type: "layout"; data: Layout };
 
 /**
  *  What the player can set for the whole launcher. A field that a file does not have yet has its
@@ -579,6 +587,8 @@ export type Settings = {
 	gameWindow?: GameWindow,
 	/**  What holds for every game whose instance and presets do not say something else. */
 	java?: JavaSettings,
+	/**  How the Instances screen shows the instances. It is changed there. */
+	layout?: Layout,
 	/**  What came of the first sign-in. No screen changes it. */
 	firstSignIn?: FirstSignIn | null,
 };

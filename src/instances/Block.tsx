@@ -1,20 +1,17 @@
+import type { Colour } from "../core/bindings";
 import "./block.css";
 
-/** How many colours there are in block.css. */
-const COLOURS = 7;
-
-/** The colour of an instance. It goes with the name of the folder, so it is the same after each start. */
-function colourOf(id: string): number {
-  let sum = 0;
-  for (const sign of id) sum = (sum * 31 + sign.codePointAt(0)!) % 1_000_003;
-  return (sum % COLOURS) + 1;
+interface Props {
+  /** Nothing while it is not known. Then only the room for the picture is there. */
+  colour: Colour | undefined;
+  size?: number;
 }
 
 /** The picture of an instance: a block of earth with something growing on it. It is decoration. */
-export function Block({ id, size = 44 }: { id: string; size?: number }) {
+export function Block({ colour, size = 44 }: Props) {
   return (
     <svg
-      className={`block block-${colourOf(id)}`}
+      className={`block block-${colour ?? "unknown"}`}
       width={size}
       height={size}
       viewBox="0 0 8 8"

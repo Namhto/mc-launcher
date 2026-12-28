@@ -29,6 +29,7 @@ beforeEach(() => {
         return answer;
       }
       if (command === "tasks" || command === "running_games") return [];
+      if (command === "settings") return { settings: { whenGameStarts: "keepOpen", java: {} }, problem: null };
       asked.push(command);
       // The core refuses with a plain object, which is what the bridge gives the UI.
       // eslint-disable-next-line @typescript-eslint/only-throw-error

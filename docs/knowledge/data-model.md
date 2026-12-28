@@ -90,6 +90,7 @@ The settings of the launcher as a whole (`crates/core/src/settings.rs`).
   "whenGameStarts": "keepOpen",
   "gameWindow": { "size": { "width": 1280, "height": 720 } },
   "java": { "memoryMb": 4096 },
+  "layout": "cards",
   "firstSignIn": { "instance": "minecraft-26-4-1" }
 }
 ```
@@ -97,6 +98,7 @@ The settings of the launcher as a whole (`crates/core/src/settings.rs`).
 - `whenGameStarts` is `keepOpen`, `minimise` or `close`. The game start of story E6-3 follows it.
 - `gameWindow` is the window of every game whose instance sets none of its own: `fullScreen`, or a `size`. The Settings screen gets a control for it with E19-1.
 - `java` is what holds for every instance that sets nothing else, with the same values as `java` in `instance.json`. The Settings screen sets `memoryMb` (E6-7).
+- `layout` is `cards` or `list`: how the Instances screen shows the instances (E26-8).
 - `firstSignIn` is there once somebody has signed in. `instance` is the ID of the instance that was made for them (E6-9), or `null` when there was one already. With it no other is made, also when that one is deleted.
 - A setting that the file does not have has its usual value, so a story that adds one does not change the schema. The price is accepted: when a player goes back to an older launcher and changes a setting there, the settings that launcher does not know are lost, and a value it does not know makes the file a damaged one for it.
 - The file appears with the first sign-in or the first change, whichever comes first. For whoever is signed in from before E6-9 that is the next start. It is read whenever the settings are asked for.
@@ -134,9 +136,10 @@ A folder below `instances/` with this file in it is an instance (`crates/core/sr
 - `name` has 60 letters at most. So far the launcher writes `name` and `game` (E5-1) and reads `loader` and `lastPlayed` as well (E5-3), and the player sets `name` and `window` (E5-4) and `java.memoryMb` (E6-7), and a launch reads `java` (E6-6); the rest below comes with the stories that use it.
 - `window` is as `gameWindow` in `launcher.json`. Without it the game has the window that is set there.
 - **A change writes one value** and leaves every other as it is, also a member of the file that this launcher does not know. Inside `game` and `loader` only what is listed here is kept.
-- **A copy** (`instance/copy.rs`) is made in `cache/copies/` and gets its place among the instances by a rename, when all of it is there. A copy that is cancelled or fails is removed, and the next start removes what a launcher left that was ended meanwhile. It has everything of its original but `lastPlayed`, and without its worlds neither `saves/` nor `backups/`. A link to another folder is left out, and the task says so: through it the copy and its original would change the same files.
+- **A copy** (`instance/copy.rs`) is made in `cache/copies/` and gets its place among the instances by a rename, when all of it is there. A copy that is cancelled or fails is removed, and the next start removes what a launcher left that was ended meanwhile. It has everything of its original but `lastPlayed` and `colour`, and without its worlds neither `saves/` nor `backups/`. A link to another folder is left out, and the task says so: through it the copy and its original would change the same files.
 - **Deleting** puts the folder into the recycle bin of the system. What the system cannot put there, as when it is larger than the bin may hold, stays where it is: nothing is deleted for good. While there is a world in it, the core wants the name of the instance as the player typed it, or the name of the folder when `instance.json` cannot be read. While the instance is being copied it is not deleted. A download or a check of files that still ran for it is cancelled, and the folder goes only when that has come to rest.
 - `lastPlayed` is when the game was started last, in seconds since 1970. E6-3 writes it.
+- `colour` is the colour of its picture (`instance/colour.rs`): `violet`, `green`, `blue`, `yellow`, `copper`, `red` or `grey` (E26-8). A new instance and a copy get the one that the fewest instances have, and of several the first in this order. An instance without it, from before E26-8, keeps the colour that goes with the name of its folder, and so does one whose value this launcher does not know.
 - **Counted at each look**, and in no file: the worlds are the folders of `saves/` with a `level.dat` in them, and the mods are the files of `mods/` that end in `.jar` or, switched off, in `.jar.disabled`.
 
 ```
@@ -145,6 +148,7 @@ A folder below `instances/` with this file in it is an instance (`crates/core/sr
   "name": "Fabric Performance",
   "game": { "version": "26.4.1", "type": "release" },
   "lastPlayed": 1798293600,
+  "colour": "violet",
   "window": "fullScreen",
   "loader": { "kind": "fabric", "version": "0.20.1" },
   "java": {

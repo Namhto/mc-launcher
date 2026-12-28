@@ -1,0 +1,136 @@
+/* The rows of the mockups "ListDefault" and "ListSmall". */
+.instance-list {
+  container-type: inline-size;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  list-style: none;
+}
+
+.instance-row {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-7);
+  min-height: 68px;
+  padding: var(--space-5) var(--space-6) var(--space-5) var(--space-8);
+}
+
+.instance-row + .instance-row {
+  border-top: 1px solid var(--line);
+}
+
+.instance-row > svg {
+  flex: none;
+}
+
+/* As wide as a picture. */
+.instance-row > .instance-row-sign {
+  margin: 0 var(--space-5);
+  color: var(--attention);
+}
+
+.instance-row-words {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.instance-row h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  font-size: var(--size-section);
+  font-weight: var(--weight-strong);
+}
+
+.instance-row h2 > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.instance-row h2 > a,
+.instance-row h2 > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+/* All of the row leads into the instance, and the button lies above that. */
+.instance-row h2 > a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.instance-row:has(h2 > a:hover) {
+  background: var(--hover);
+}
+
+.instance-row h2 > a:focus-visible {
+  outline: none;
+}
+
+.instance-row h2 > a:focus-visible::after {
+  outline: var(--focus-ring);
+  outline-offset: calc(0px - var(--space-1));
+}
+
+.instance-row > .button {
+  position: relative;
+  flex: none;
+  min-width: 104px;
+}
+
+.instance-row p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+.instance-row-version {
+  color: var(--text);
+}
+
+.instance-row-state {
+  flex: none;
+  max-width: 330px;
+  color: var(--muted);
+  font-size: var(--size-secondary);
+  text-align: right;
+}
+
+.instance-row .instance-needs-you {
+  color: var(--attention);
+}
+
+.instance-row .running-word {
+  color: var(--accent);
+}
+
+/* Why Play did nothing, below all of it. */
+.instance-row > .problem {
+  flex: 1 0 100%;
+}
+
+/* How it stands is said at the right, and in a narrow row at the end of the line below the name. */
+@container (width >= 860px) {
+  .instance-row-below {
+    display: none;
+  }
+}
+
+@container (width < 860px) {
+  .instance-row-state {
+    display: none;
+  }
+}

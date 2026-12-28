@@ -58,6 +58,7 @@ beforeEach(() => {
       window: null,
       java: {},
       installed: true,
+      colour: "green",
     },
   ];
   asked = [];

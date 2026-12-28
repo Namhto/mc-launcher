@@ -3,86 +3,90 @@
   flex: none;
 }
 
-.block-1 .block-top {
+.block-violet .block-top {
   fill: var(--block-violet);
 }
 
-.block-1 .block-side {
+.block-violet .block-side {
   fill: var(--block-violet-side);
 }
 
-.block-1 .block-dots {
+.block-violet .block-dots {
   fill: var(--block-violet-dots);
 }
 
-.block-2 .block-top {
+.block-grey .block-top {
   fill: var(--block-grey);
 }
 
-.block-2 .block-side {
+.block-grey .block-side {
   fill: var(--block-grey-side);
 }
 
-.block-2 .block-dots {
+.block-grey .block-dots {
   fill: var(--block-grey-dots);
 }
 
-.block-3 .block-top {
+.block-copper .block-top {
   fill: var(--block-copper);
 }
 
-.block-3 .block-side {
+.block-copper .block-side {
   fill: var(--block-copper-side);
 }
 
-.block-3 .block-dots {
+.block-copper .block-dots {
   fill: var(--block-copper-dots);
 }
 
-.block-4 .block-top {
+.block-blue .block-top {
   fill: var(--block-blue);
 }
 
-.block-4 .block-side {
+.block-blue .block-side {
   fill: var(--block-blue-side);
 }
 
-.block-4 .block-dots {
+.block-blue .block-dots {
   fill: var(--block-blue-dots);
 }
 
-.block-5 .block-top {
+.block-yellow .block-top {
   fill: var(--block-yellow);
 }
 
-.block-5 .block-side {
+.block-yellow .block-side {
   fill: var(--block-yellow-side);
 }
 
-.block-5 .block-dots {
+.block-yellow .block-dots {
   fill: var(--block-yellow-dots);
 }
 
-.block-6 .block-top {
+.block-green .block-top {
   fill: var(--block-green);
 }
 
-.block-6 .block-side {
+.block-green .block-side {
   fill: var(--block-green-side);
 }
 
-.block-6 .block-dots {
+.block-green .block-dots {
   fill: var(--block-green-dots);
 }
 
-.block-7 .block-top {
+.block-red .block-top {
   fill: var(--block-red);
 }
 
-.block-7 .block-side {
+.block-red .block-side {
   fill: var(--block-red-side);
 }
 
-.block-7 .block-dots {
+.block-red .block-dots {
   fill: var(--block-red-dots);
+}
+
+.block-unknown {
+  visibility: hidden;
 }
