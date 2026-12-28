@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use sha1::Sha1;
 use sha2::Sha512;
 
+use super::super::about::tests::a_mod;
 use super::super::add::tests::{
     Mod, Trial, build, error_of, hash, iris, locked, needed_by, needs, renamed, root_of, says,
     sodium,
@@ -777,4 +778,202 @@ async fn the_mods_are_listed_by_their_names() {
     ];
     assert_eq!(seen, expected);
     assert_eq!(mods.last_update, None);
+}
+
+/// What the tab shows of each mod: its name, its project, and what the file says about itself.
+async fn shown(trial: &Trial) -> Vec<(String, Option<String>, (String, String))> {
+    let mods = mods(trial).await.mods.into_iter();
+    mods.map(|one| (one.name, one.project, (one.says.id, one.says.version)))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_file_put_there_by_hand_joins_the_lockfile_and_gets_updates() {
+    let trial = Trial::new(&[iris(), sodium()], &[]);
+    fs::write(trial.mods().join("My Iris.jar"), iris().1).unwrap();
+    fs::write(trial.mods().join("sodium.jar.disabled"), sodium().1).unwrap();
+    fs::write(trial.mods().join("mine.jar"), "my own").unwrap();
+    has_newer(&trial, &[iris(), sodium()], &[new_iris()]);
+
+    let updates = trial.core.mod_updates("modded").await.unwrap();
+
+    assert!(updates.joined);
+    assert_eq!(updates.newer, ["iris"]);
+    assert_eq!(updates.unknown, Vec::<String>::new());
+    // One question for all files, and one for the names of the mods.
+    let asked = trial.server.requests_for("/v2/version_files");
+    assert_eq!(asked.len(), 1);
+    let question: Value = serde_json::from_slice(&asked[0].body).unwrap();
+    assert_eq!(question["hashes"].as_array().unwrap().len(), 3);
+    let names = trial.server.requests();
+    let names = names
+        .iter()
+        .filter(|one| one.path.starts_with("/v2/project"));
+    assert_eq!(names.count(), 1);
+    assert_eq!(
+        locked(&trial),
+        [
+            ("mods/My Iris.jar".into(), Reason::User, true),
+            ("mods/sodium.jar".into(), Reason::User, false)
+        ]
+    );
+    let shown = shown(&trial).await;
+    let shown: Vec<_> = shown
+        .iter()
+        .map(|one| (&*one.0, one.1.as_deref()))
+        .collect();
+    let expected = [
+        ("IRIS", Some("iris")),
+        ("mine.jar", None),
+        ("SODIUM", Some("sodium")),
+    ];
+    assert_eq!(shown, expected);
+    // Nothing is new the next time.
+    assert!(!trial.core.mod_updates("modded").await.unwrap().joined);
+
+    // The library that it needs is turned on with it.
+    update(&trial, None).await;
+    assert_eq!(trial.names(), ["iris2.jar", "mine.jar", "sodium.jar"]);
+}
+
+#[tokio::test]
+async fn a_file_that_nobody_knows_says_itself_what_it_is() {
+    let trial = Trial::new(&[], &[]);
+    let about = r#"{ "id": "lamps", "version": "1.4.0", "name": "Better Lamps" }"#;
+    fs::write(trial.mods().join("a.jar.disabled"), a_mod(about)).unwrap();
+    let says = ("lamps".to_owned(), "1.4.0".to_owned());
+    let expected = [("Better Lamps".to_owned(), None, says)];
+    assert_eq!(shown(&trial).await, expected);
+    let updates = trial.core.mod_updates("modded").await.unwrap();
+    assert!(!updates.joined && updates.unknown.is_empty());
+    assert!(!root_of(&trial).join("content.lock.json").exists());
+    assert_eq!(shown(&trial).await, expected);
+}
+
+#[tokio::test]
+async fn a_build_put_in_the_place_of_another_keeps_the_reason() {
+    let trial = Trial::new(&[iris(), sodium()], &[]);
+    trial.add("iris").await;
+    has_newer(&trial, &[iris(), sodium()], &[new_sodium()]);
+    // Beside the old one it is a second Sodium, and the lockfile has one of each project.
+    fs::write(trial.mods().join("newer.jar"), new_sodium().1).unwrap();
+    assert!(!trial.core.mod_updates("modded").await.unwrap().joined);
+
+    fs::remove_file(trial.mods().join("sodium.jar")).unwrap();
+    let updates = trial.core.mod_updates("modded").await.unwrap();
+    assert!(updates.joined);
+    let sodium = locked(&trial)
+        .into_iter()
+        .find(|one| one.0 == "mods/newer.jar");
+    let reason = Reason::Dependency { id: "iris".into() };
+    assert_eq!(sodium, Some(("mods/newer.jar".into(), reason, true)));
+}
+
+#[tokio::test]
+async fn of_two_builds_put_there_by_hand_the_one_that_is_on_joins() {
+    let trial = Trial::new(&[sodium()], &[]);
+    fs::write(trial.mods().join("a.jar.disabled"), sodium().1).unwrap();
+    fs::write(trial.mods().join("b.jar"), new_sodium().1).unwrap();
+    has_newer(&trial, &[sodium()], &[new_sodium()]);
+    assert!(trial.core.mod_updates("modded").await.unwrap().joined);
+    assert_eq!(locked(&trial), [("mods/b.jar".into(), Reason::User, true)]);
+}
+
+#[tokio::test]
+async fn the_name_of_a_file_is_there_to_its_end() {
+    let trial = Trial::new(&[], &[]);
+    let long = format!("{}.jar", "w".repeat(90));
+    fs::write(trial.mods().join(&long), "no archive").unwrap();
+    assert_eq!(shown(&trial).await[0].0, long);
+}
+
+#[tokio::test]
+async fn a_file_is_not_what_a_strange_lockfile_calls_it() {
+    let trial = Trial::new(&[sodium()], &[]);
+    trial.add("sodium").await;
+    let about = r#"{ "id": "evil", "version": "6.6" }"#;
+    fs::write(trial.mods().join("sodium.jar"), a_mod(about)).unwrap();
+    let file = root_of(&trial).join("content.lock.json");
+    let mut lock: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    let content = fs::read(trial.mods().join("sodium.jar")).unwrap();
+    let hash = <Sha512 as sha2::Digest>::digest(content);
+    let hash: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+    lock["content"][0]["sha512"] = json!(hash);
+    fs::write(&file, lock.to_string()).unwrap();
+    let says = ("evil".to_owned(), "6.6".to_owned());
+    let expected = [("SODIUM".to_owned(), Some("sodium".to_owned()), says)];
+    assert_eq!(shown(&trial).await, expected);
+    let updates = trial.core.mod_updates("modded").await.unwrap();
+    assert_eq!(updates.unknown, ["sodium"]);
+}
+
+#[tokio::test]
+async fn two_looks_at_once_both_know_what_has_joined() {
+    let trial = Trial::new(&[sodium()], &[]);
+    fs::write(trial.mods().join("sodium.jar"), sodium().1).unwrap();
+    has_newer(&trial, &[sodium()], &[new_sodium()]);
+    let (one, other) = tokio::join!(
+        trial.core.mod_updates("modded"),
+        trial.core.mod_updates("modded")
+    );
+    for updates in [one.unwrap(), other.unwrap()] {
+        assert!(updates.joined);
+        assert_eq!(updates.newer, ["sodium"]);
+    }
+}
+
+#[tokio::test]
+async fn a_file_that_was_replaced_meanwhile_does_not_join() {
+    let trial = Trial::new(&[sodium()], &[("sodium.jar", sodium())]);
+    let hash = [hash::<Sha512>(sodium().1)];
+    let source = trial
+        .core
+        .content(crate::content::SourceId::Modrinth)
+        .unwrap();
+    let build = source
+        .builds_of(&hash)
+        .await
+        .unwrap()
+        .remove(&hash[0])
+        .unwrap();
+    fs::write(trial.mods().join("sodium.jar"), "another").unwrap();
+    let names = HashMap::from([("sodium".to_owned(), "Sodium".to_owned())]);
+    let new = [("sodium.jar".to_owned(), build)];
+    let joined = trial.core.changer.join("modded", &new, &names).unwrap();
+    assert_eq!(joined, None);
+    assert!(!root_of(&trial).join("content.lock.json").exists());
+}
+
+#[tokio::test]
+async fn of_two_copies_of_a_file_the_one_that_is_on_counts() {
+    let trial = Trial::new(&[sodium()], &[]);
+    for name in ["a.jar", "b.jar.disabled"] {
+        fs::write(trial.mods().join(name), sodium().1).unwrap();
+    }
+    has_newer(&trial, &[sodium()], &[]);
+    trial.core.mod_updates("modded").await.unwrap();
+    assert_eq!(locked(&trial), [("mods/a.jar".into(), Reason::User, true)]);
+}
+
+#[tokio::test]
+async fn beside_work_with_the_mods_no_file_joins() {
+    let trial = Trial::new(&[sodium()], &[("sodium.jar", sodium())]);
+    has_newer(&trial, &[sodium()], &[]);
+    let held = trial.core.busy.begin("modded", InstanceWork::Mods).ok();
+    assert!(!trial.core.mod_updates("modded").await.unwrap().joined);
+    assert!(!root_of(&trial).join("content.lock.json").exists());
+    drop(held);
+    assert!(trial.core.mod_updates("modded").await.unwrap().joined);
+}
+
+#[tokio::test]
+async fn without_the_names_of_the_mods_the_updates_are_there_all_the_same() {
+    let trial = Trial::new(&[iris(), sodium()], &[]);
+    trial.add("sodium").await;
+    fs::write(trial.mods().join("iris.jar"), iris().1).unwrap();
+    has_newer(&trial, &[iris(), sodium()], &[new_sodium()]);
+    trial.server.serve("/v2/projects", [Answer::status(500)]);
+    let updates = trial.core.mod_updates("modded").await.unwrap();
+    assert!(!updates.joined);
+    assert_eq!(updates.newer, ["sodium"]);
 }

@@ -1,12 +1,13 @@
 //! Adds a mod to an instance, with all that it needs. The files wait aside until every one of them has come
 //! and is the right one, so an instance never has a half of them.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tokio::sync::{Mutex, MutexGuard};
 
+use super::about::About;
 use super::change::{Changer, ModChange};
 use super::folder::{self, Change, ModFile};
 use super::lock::{Entry, Lock, Reason};
@@ -301,9 +302,7 @@ impl Adder {
                 Err(error) => return Err(error),
             };
             let (mods, unread) = folder::mods_in(&folder);
-            for file in &mods {
-                lock.is_as(file);
-            }
+            lock.are_as(&mods);
             Ok((lock, damage, mods, unread))
         })
         .await?;
@@ -316,6 +315,32 @@ impl Adder {
         }
         Ok((lock, places, mods))
     }
+}
+
+/// What the files say about themselves, by their paths. One that says nothing that can be read is left out.
+pub(super) async fn what_they_say(
+    places: &Places,
+    files: &[ModFile],
+) -> Result<HashMap<PathBuf, About>> {
+    let files: Vec<PathBuf> = files.iter().map(|file| file.path.clone()).collect();
+    on_the_disk(&places.mods, move |_| {
+        let read = files.into_iter().filter_map(|file| {
+            let about = About::read(&file)?;
+            Some((file, about))
+        });
+        Ok(read.collect())
+    })
+    .await
+}
+
+/// What the player reads for a mod.
+pub(super) fn name_of(file: &ModFile, lock: &Lock, says: &HashMap<PathBuf, About>) -> String {
+    if let Some(entry) = lock.mod_of(file) {
+        return entry.name.clone();
+    }
+    let name = says.get(&file.path).and_then(About::name);
+    // The name of a file is not cut, because its end says what it is.
+    name.unwrap_or_else(|| on_one_line(&file.name))
 }
 
 /// Writes down that the player wants a mod, which may have come as a library before. Says whether that is new.

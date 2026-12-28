@@ -206,7 +206,7 @@ A preset names projects and holds no files or versions. An entry can be optional
 
 ## content.lock.json, one entry
 
-The file has a `schema` number, 1 at first, and the list `content` with an entry for each file that the launcher has put into the instance (`crates/core/src/content/lock.rs`). An instance to which it has added nothing has no such file.
+The file has a `schema` number, 1 at first, and the list `content` with an entry for each file that the launcher has put into the instance, or that the player has put there and Modrinth knows (`crates/core/src/content/lock.rs`). An instance with none of these has no such file.
 
 ```
 {
@@ -226,7 +226,7 @@ The file has a `schema` number, 1 at first, and the list `content` with an entry
 
 - `project` and `version` are the IDs at the source, `name` and `versionName` are for the player.
 - `file` is the place in `.minecraft` while the mod is on. With `enabled` false the file has `.disabled` behind its name.
-- `reason` has a `type`, and an `id` where one is needed. Written so far: `user` for a mod that the player chose or put there, `dependency` with the project of the mod that needs it, the first one when several do, and `preset` with the ID of the preset (from E9-5 on). A pack and a local file follow with their stories.
+- `reason` has a `type`, and an `id` where one is needed. Written so far: `user` for a mod that the player chose or put there, `dependency` with the project of the mod that needs it, the first one when several do, and `preset` with the ID of the preset (from E9-5 on). A pack follows with its story. A file in `mods/` that Modrinth does not know has no entry (E8-7).
 - A field that the launcher does not know stays when it writes the file. A reason, a source or a kind that it does not know makes the file damaged for it, so the story that adds one to a released launcher raises `schema`. A place outside `mods/` or a hash that is none makes the file damaged.
 - Beside `content` stands `lastUpdate` as long as the player can go back from an update (E8-5): `at` in seconds since 1970, `folder` with the name of the folder in `history/` that has the replaced files, `mods` with the entry from before and the SHA-512 of the new file (`now`) for each updated mod, `brought` with the SHA-512 of the mods that came along, and `turnedOn` with those of the mods that were off and that an updated one needs. The next update takes its place.
 - `waiting` stands there while something that the player did with the mods waits for the end of the game (E8-6): for each mod its `file`, the name in `mods/` as it is now, its `sha512`, and `change`, which is `turnOn`, `turnOff` or `remove`.

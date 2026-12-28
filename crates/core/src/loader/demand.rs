@@ -2,33 +2,19 @@
 //! versions of the loader it runs with. Only what is too old for a mod is looked for here: the game itself
 //! stops with an error when anything else does not fit.
 
-use std::fmt::{self, Display, Formatter};
-use std::fs::{self, File};
-use std::io::Read;
+use std::fs;
 use std::path::Path;
 
-use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde::Serialize;
+use serde_json::Value;
 use specta::Type;
-use zip::ZipArchive;
 
+use crate::content::about::{About, shown};
 use crate::content::folder::is_on;
-use crate::signs::is_unseen;
-
-/// The file in the archive of a mod that describes it.
-const ABOUT: &str = "fabric.mod.json";
+use crate::content::version::Version;
 
 /// The name of the loader among what a mod depends on.
 const LOADER: &str = "fabricloader";
-
-/// The most bytes that a description is read to. One of the largest there are has some 20 kB.
-const LARGEST: u64 = 1024 * 1024;
-
-/// How many letters of the name of a mod the player gets to see.
-const LONGEST_NAME: usize = 60;
-
-/// The most signs that a version has. What is longer is none.
-const LONGEST_VERSION: usize = 60;
 
 /// The mods that ask for a newer loader than the instance has.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -39,16 +25,6 @@ pub struct LoaderTooOld {
     pub needed: String,
 }
 
-/// What a mod says about itself.
-#[derive(Deserialize)]
-struct About {
-    #[serde(default)]
-    id: String,
-    name: Option<String>,
-    #[serde(default)]
-    depends: Map<String, Value>,
-}
-
 /// Looks into the mods of a folder that are turned on. One that cannot be read says nothing, and neither
 /// does a version that is written in a way nobody knows. It blocks.
 pub(crate) fn too_old(mods: &Path, loader: &str) -> Option<LoaderTooOld> {
@@ -57,7 +33,7 @@ pub(crate) fn too_old(mods: &Path, loader: &str) -> Option<LoaderTooOld> {
     let mut asking: Vec<(String, Version)> = files
         .filter(|file| is_on(file))
         .filter_map(|file| {
-            let about = about(&file)?;
+            let about = About::read(&file)?;
             let needed = least(about.depends.get(LOADER)?)?;
             (needed > loader).then(|| (name_of(&about, &file), needed))
         })
@@ -68,33 +44,10 @@ pub(crate) fn too_old(mods: &Path, loader: &str) -> Option<LoaderTooOld> {
     Some(LoaderTooOld { mods, needed })
 }
 
-/// Reads the description of a mod out of its archive, which comes from anybody.
-fn about(file: &Path) -> Option<About> {
-    let mut archive = ZipArchive::new(File::open(file).ok()?).ok()?;
-    let mut content = Vec::new();
-    let entry = archive.by_name(ABOUT).ok()?;
-    entry.take(LARGEST).read_to_end(&mut content).ok()?;
-    // Fabric reads a text that goes over several lines, which JSON does not have.
-    for byte in &mut content {
-        if byte.is_ascii_control() {
-            *byte = b' ';
-        }
-    }
-    serde_json::from_slice(&content).ok()
-}
-
-/// What the player reads for a mod.
+/// What the player reads for a mod, in a sentence with others.
 fn name_of(about: &About, file: &Path) -> String {
     let file = file.file_name().unwrap_or_default().to_string_lossy();
-    let names = [about.name.as_deref().unwrap_or_default(), &about.id, &file];
-    let clean = |name: &str| -> String {
-        let shown = name.chars();
-        let shown = shown.filter(|sign| !is_unseen(*sign));
-        let shown: String = shown.collect();
-        shown.trim().chars().take(LONGEST_NAME).collect()
-    };
-    let mut names = names.into_iter().map(clean);
-    names.find(|name| !name.is_empty()).unwrap_or_default()
+    about.name().unwrap_or_else(|| shown(&file))
 }
 
 /// The oldest version that a mod can run with, when it says one. A list has several ways to fit, and one of
@@ -127,115 +80,15 @@ fn least_of_one(condition: &str) -> Option<Version> {
     Some(if is_above { version.next() } else { version })
 }
 
-/// A version as Fabric writes them: numbers with points between them, "-beta.1" for one that comes before
-/// the version, and "+build.3" for a build, which says nothing about what is newer.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct Version {
-    /// Without the zeros at the end: 0.15 and 0.15.0 are the same.
-    numbers: Vec<u64>,
-    /// The version itself is newer than all that come before it.
-    is_out: bool,
-    before: Vec<Part>,
-}
-
-/// A part of what stands behind the hyphen. A number is older than a word.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-enum Part {
-    Number(u64),
-    Word(String),
-}
-
-impl Version {
-    /// Anything else than a version is none: the player reads it, and anybody can have written it.
-    fn read(text: &str) -> Option<Self> {
-        let fits = |sign: char| sign.is_ascii_alphanumeric() || ".-+_*".contains(sign);
-        if text.len() > LONGEST_VERSION || !text.chars().all(fits) {
-            return None;
-        }
-        let text = text.split('+').next()?;
-        let (numbers, before) = match text.split_once('-') {
-            Some((numbers, before)) => (numbers, Some(before)),
-            None => (text, None),
-        };
-        let number = |part: &str| match part {
-            // Any number will do.
-            "x" | "X" | "*" => Some(0),
-            _ => part.parse().ok(),
-        };
-        let numbers: Vec<u64> = numbers.split('.').map(number).collect::<Option<_>>()?;
-        let parts = before.unwrap_or_default().split('.');
-        let part = |part: &str| match part.parse() {
-            Ok(number) => Part::Number(number),
-            Err(_) => Part::Word(part.to_owned()),
-        };
-        Some(Self::of(
-            numbers,
-            before.is_none(),
-            parts.filter(|part| !part.is_empty()).map(part).collect(),
-        ))
-    }
-
-    fn of(mut numbers: Vec<u64>, is_out: bool, before: Vec<Part>) -> Self {
-        while numbers.last() == Some(&0) {
-            numbers.pop();
-        }
-        Self {
-            numbers,
-            is_out,
-            before,
-        }
-    }
-
-    /// The oldest one that is newer. For one that comes before a version it is the version itself, which can be
-    /// too much: nobody writes that they need more than a beta, and the player gets a version that is there.
-    fn next(self) -> Self {
-        let mut numbers = self.numbers;
-        numbers.resize(numbers.len().max(3), 0);
-        if self.is_out
-            && let Some(last) = numbers.last_mut()
-        {
-            *last = last.saturating_add(1);
-        }
-        Self::of(numbers, true, Vec::new())
-    }
-}
-
-impl Display for Version {
-    fn fmt(&self, out: &mut Formatter<'_>) -> fmt::Result {
-        let mut numbers = self.numbers.clone();
-        numbers.resize(numbers.len().max(3), 0);
-        let numbers: Vec<String> = numbers.iter().map(u64::to_string).collect();
-        write!(out, "{}", numbers.join("."))?;
-        for (at, part) in self.before.iter().enumerate() {
-            let sign = if at == 0 { '-' } else { '.' };
-            match part {
-                Part::Number(number) => write!(out, "{sign}{number}")?,
-                Part::Word(word) => write!(out, "{sign}{word}")?,
-            }
-        }
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use std::io::{Cursor, Write};
-
     use serde_json::json;
     use tempfile::TempDir;
-    use zip::write::{SimpleFileOptions, ZipWriter};
 
     use super::*;
-
-    /// A mod with this description.
-    fn a_mod(about: &str) -> Vec<u8> {
-        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
-        archive
-            .start_file(ABOUT, SimpleFileOptions::default())
-            .unwrap();
-        archive.write_all(about.as_bytes()).unwrap();
-        archive.finish().unwrap().into_inner()
-    }
+    use crate::content::about::tests::a_mod;
+    use crate::content::about::{LARGEST, LONGEST_NAME};
+    use crate::content::version::LONGEST_VERSION;
 
     fn asks(name: &str, loader: Value) -> Vec<u8> {
         let depends = json!({ "minecraft": "*", LOADER: loader });
@@ -351,26 +204,6 @@ mod tests {
             let least = least(&asked).map(|version| version.to_string());
             assert_eq!(least.as_deref(), needed, "{asked}");
         }
-        assert_eq!(least(&json!("*")).unwrap().numbers, [0_u64; 0]);
-    }
-
-    #[test]
-    fn versions_have_an_order() {
-        let order = [
-            "0.4.0+build.121",
-            "0.9.3",
-            "0.15.0-",
-            "0.15.0-1",
-            "0.15.0-beta.2",
-            "0.15.0-beta.10",
-            "0.15.0",
-            "0.15.0.1",
-            "0.15.1",
-            "1",
-        ];
-        let read: Vec<Version> = order.iter().filter_map(|one| Version::read(one)).collect();
-        assert_eq!(read.len(), order.len());
-        assert!(read.is_sorted_by(|one, next| one < next));
-        assert_eq!(Version::read("0.15"), Version::read("0.15.0+build.1"));
+        assert_eq!(least(&json!("*")), Version::read("0"));
     }
 }

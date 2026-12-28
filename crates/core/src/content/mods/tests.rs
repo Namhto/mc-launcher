@@ -70,6 +70,10 @@ impl Source for Shelf {
         unreachable!()
     }
 
+    fn names_of<'a>(&'a self, _: &'a [String]) -> Answer<'a, HashMap<String, String>> {
+        unreachable!()
+    }
+
     fn builds<'a>(&'a self, id: &'a str, fits: &'a Fits) -> Answer<'a, Option<Vec<Build>>> {
         let mut looked_at = self.looked_at.lock().unwrap();
         looked_at.push((id.to_owned(), fits.clone()));

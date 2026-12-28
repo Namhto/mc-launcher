@@ -39,6 +39,8 @@ test.skipIf(!inject("testBuild"))("G2-14 A mod comes with the mods it needs", as
 
   await main.getByRole("link", { name: "Manage Modded" }).click();
   await main.getByRole("link", { name: /^Mods/ }).click();
+  // Those that Modrinth knows are in the lockfile from here on.
+  for (const name of ["Wires", "Torches"]) await main.getByRole("group", { name, exact: true }).getByText("Up to date").waitFor();
   await main.getByRole("link", { name: "Add mods" }).click();
   const row = (name: string) => main.locator(".rows .row").filter({ has: page.locator(".row-name", { hasText: new RegExp(`^${name}$`) }) });
   const install = (name: string) => main.getByRole("button", { name: `Install ${name}` });
@@ -71,13 +73,14 @@ test.skipIf(!inject("testBuild"))("G2-14 A mod comes with the mods it needs", as
   };
   const idOf = (name: string) => `mod${String(MODS.findIndex((mod) => mod.name === name)).padStart(5, "0")}`;
   const listed = await locked();
-  expect(listed).toHaveLength(4);
+  expect(listed).toHaveLength(5);
   expect(listed).toEqual(
     expect.arrayContaining([
       { name: "Lamps", file: "mods/lamps.jar", reason: { type: "user" }, enabled: true },
       { name: "Glass", file: "mods/glass.jar", reason: { type: "dependency", id: idOf("Lamps") }, enabled: true },
       { name: "Base", file: "mods/base.jar", reason: { type: "dependency", id: idOf("Glass") }, enabled: true },
       { name: "Wires", file: "mods/my wires.jar", reason: { type: "user" }, enabled: true },
+      { name: "Torches", file: "mods/torches.jar", reason: { type: "user" }, enabled: true },
     ]),
   );
 

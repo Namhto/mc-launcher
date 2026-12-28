@@ -111,6 +111,11 @@ export function modrinth(mods: Mod[]) {
       });
       return;
     }
+    if (path === "/projects") {
+      const ids = JSON.parse(url.searchParams.get("ids")!) as string[];
+      const found = mods.map((mod, at) => ({ id: id(at), slug: id(at), title: mod.name, description: "", downloads: 0 }));
+      return send(found.filter((one) => ids.includes(one.id)));
+    }
     const newerAt = mods.findIndex((_, at) => path === `/files/${id(at)}-2.jar`);
     if (newerAt >= 0) {
       const mod = mods[newerAt]!;

@@ -53,6 +53,12 @@ Decided on 28 Dec 2026, built in E12-4 and E12-9 to E12-11. "Importing a world" 
 
 Neither begins while the game of the instance starts or runs.
 
+## Put a file into the mods folder by hand
+
+1. The player puts a file into the folder. The Mods tab lists it when the player comes back to the window, as "Added by hand", with the ID and the version that it says it has.
+2. Modrinth is asked about all files at once. A file that it knows gets its name, joins the lockfile and is offered updates like any other mod.
+3. One that it does not know stays "Added by hand", and so does a second build of a mod that is there already. It can be turned off, on and removed, and no update touches it.
+
 ## Turn a mod off or on, or remove it
 
 1. The switch in the row of a mod gives its file another name, or the one from before. The row says "Turned off".

@@ -10,7 +10,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use specta::Type;
 
-use super::add::{Adder, Places, changes_of, record};
+use super::about::About;
+use super::add::{Adder, Places, changes_of, name_of, record, what_they_say};
 use super::change::ModChange;
 use super::folder::{self, Change, ModFile};
 use super::lock::{Entry, KEPT, Lock, Reason, Update, Updated, is_mod_name};
@@ -39,15 +40,25 @@ pub struct InstanceMods {
 pub struct InstanceMod {
     /// The name of its file.
     pub file: String,
-    /// Without a project it is the name of the file.
+    /// Without a project it is what the file says, or the name of the file.
     pub name: String,
-    /// The ID of its project. The launcher knows it for the mods that it has put there.
+    /// The ID of its project. The launcher knows it for the mods that are in the lockfile.
     pub project: Option<String>,
     pub is_on: bool,
     /// The name of its file while it is on. It stays when the mod is turned off or on.
     pub base: String,
     /// What is done with it once the game has ended.
     pub waiting: Option<ModChange>,
+    /// What its file says it is.
+    pub says: ModSays,
+}
+
+/// What the file of a mod says about itself. Anybody can have written it, and either can be empty.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Type)]
+pub struct ModSays {
+    /// The ID by which other mods know it.
+    pub id: String,
+    pub version: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -64,8 +75,10 @@ pub struct LastUpdate {
 pub struct ModUpdates {
     /// Those with a newer build.
     pub newer: Vec<String>,
-    /// Those whose file the source does not know, or not any more.
+    /// Those whose file the source does not know, not any more, or as another project.
     pub unknown: Vec<String>,
+    /// Files that the player has put there are in the lockfile now, so the mods are worth another look.
+    pub joined: bool,
 }
 
 /// What is known about the mods of an instance and their newer builds.
@@ -92,14 +105,20 @@ struct Settled {
 impl Adder {
     /// The mods of an instance, without asking anybody.
     pub async fn mods(&self, id: &str) -> Result<InstanceMods> {
-        let (lock, _, files) = self.see(id).await?;
+        let (lock, places, files) = self.see(id).await?;
+        let says = what_they_say(&places, &files).await?;
         let mut mods: Vec<InstanceMod> = files
             .iter()
             .map(|file| {
                 let entry = lock.mod_of(file);
+                let about = says.get(&file.path);
                 InstanceMod {
                     file: file.name_now(),
-                    name: entry.map_or_else(|| file.name.clone(), |entry| entry.name.clone()),
+                    name: name_of(file, &lock, &says),
+                    says: ModSays {
+                        id: about.map(About::id).unwrap_or_default(),
+                        version: about.map(About::version).unwrap_or_default(),
+                    },
                     project: entry.map(|entry| entry.project.clone()),
                     is_on: file.is_on,
                     base: file.name.clone(),
@@ -117,9 +136,18 @@ impl Adder {
         })
     }
 
-    /// Which mods have a newer build for the instance.
+    /// Which mods have a newer build for the instance. A file that the player has put there, and that the source
+    /// knows, is in the lockfile from then on.
     pub async fn updates(&self, id: &str) -> Result<ModUpdates> {
-        let newer = self.newer(id).await?;
+        let fits = self.fits(id).await?;
+        let (mut lock, places, files) = self.see(id).await?;
+        let known = self.known(&files).await?;
+        let mut joined = false;
+        if let Some(with_them) = self.join(id, &lock, &files, &known).await {
+            joined = true;
+            lock = with_them;
+        }
+        let newer = self.newer_of(fits, (lock, places, files), known).await?;
         let mut unknown = Vec::new();
         for file in &newer.files {
             let build = newer.known.get(&file.sha512);
@@ -130,6 +158,7 @@ impl Adder {
         }
         Ok(ModUpdates {
             unknown,
+            joined,
             newer: newer.builds.into_keys().collect(),
         })
     }
@@ -270,9 +299,54 @@ impl Adder {
     /// Asks which mods of the lockfile have a newer build. An unfinished mod may get an unfinished one.
     async fn newer(&self, id: &str) -> Result<Newer> {
         let fits = self.fits(id).await?;
-        let (lock, places, files) = self.see(id).await?;
+        let seen = self.see(id).await?;
+        let known = self.known(&seen.2).await?;
+        self.newer_of(fits, seen, known).await
+    }
+
+    /// What these files are, asked in one question.
+    async fn known(&self, files: &[ModFile]) -> Result<HashMap<String, Build>> {
         let hashes: Vec<String> = files.iter().map(|file| file.sha512.clone()).collect();
-        let known = self.source.builds_of(&hashes).await?;
+        self.source.builds_of(&hashes).await
+    }
+
+    /// Writes the files into the lockfile that the player has put there and that the source knows, and gives what is
+    /// in it then. Nothing when it has none of them.
+    async fn join(
+        &self,
+        id: &str,
+        lock: &Lock,
+        files: &[ModFile],
+        known: &HashMap<String, Build>,
+    ) -> Option<Lock> {
+        let new = files.iter().filter(|file| lock.mod_of(file).is_none());
+        let new = new.filter_map(|file| Some((file.name_now(), known.get(&file.sha512)?.clone())));
+        let new: Vec<(String, Build)> = new.collect();
+        if new.is_empty() {
+            return None;
+        }
+        let projects: BTreeSet<String> = new.iter().map(|(_, one)| one.project.clone()).collect();
+        let projects: Vec<String> = projects.into_iter().collect();
+        let joined = async {
+            let names = self.source.names_of(&projects).await?;
+            let (changer, id) = (Arc::clone(&self.changer), id.to_owned());
+            let join = move |_: &Path| changer.join(&id, &new, &names);
+            on_the_disk(&self.root, join).await
+        };
+        joined.await.unwrap_or_else(|error| {
+            // The mods are there all the same, and the next look tries again.
+            let line = format!("the files in the mods of {id:?} stay unknown: {error}");
+            self.out.log(LogLevel::Warning, line);
+            None
+        })
+    }
+
+    async fn newer_of(
+        &self,
+        fits: Fits,
+        (lock, places, files): (Lock, Places, Vec<ModFile>),
+        known: HashMap<String, Build>,
+    ) -> Result<Newer> {
         let mut asked: BTreeMap<Stage, Vec<String>> = BTreeMap::new();
         for file in &files {
             let Some(entry) = lock.mod_of(file) else {

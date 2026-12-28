@@ -1,6 +1,7 @@
 //! What can be put into an instance, and the places on the internet that have it: mods, modpacks, resource
 //! packs, shader packs and data packs. Whoever needs some asks a [`Source`]; Modrinth is the only one so far.
 
+pub(crate) mod about;
 pub(crate) mod add;
 pub mod change;
 pub(crate) mod folder;
@@ -10,6 +11,7 @@ pub mod mods;
 pub mod plan;
 mod recent;
 pub mod update;
+pub(crate) mod version;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -215,6 +217,9 @@ pub trait Source: Send + Sync {
 
     /// All about a project, by its ID, or nothing when it is gone.
     fn project<'a>(&'a self, id: &'a str) -> Answer<'a, Option<Details>>;
+
+    /// The names of these projects, by their IDs. One that is gone is left out.
+    fn names_of<'a>(&'a self, projects: &'a [String]) -> Answer<'a, HashMap<String, String>>;
 
     /// The builds of a project that fit, the newest first, or nothing when the project is gone.
     fn builds<'a>(&'a self, project: &'a str, fits: &'a Fits) -> Answer<'a, Option<Vec<Build>>>;

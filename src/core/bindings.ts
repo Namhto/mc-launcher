@@ -458,15 +458,17 @@ export type InstanceCopy = {
 export type InstanceMod = {
 	/**  The name of its file. */
 	file: string,
-	/**  Without a project it is the name of the file. */
+	/**  Without a project it is what the file says, or the name of the file. */
 	name: string,
-	/**  The ID of its project. The launcher knows it for the mods that it has put there. */
+	/**  The ID of its project. The launcher knows it for the mods that are in the lockfile. */
 	project?: string | null,
 	isOn: boolean,
 	/**  The name of its file while it is on. It stays when the mod is turned off or on. */
 	base: string,
 	/**  What is done with it once the game has ended. */
 	waiting?: ModChange | null,
+	/**  What its file says it is. */
+	says: ModSays,
 };
 
 /**  The mods in the folder of an instance. */
@@ -709,6 +711,13 @@ export type ModRemoval = {
 	unknown: string[],
 };
 
+/**  What the file of a mod says about itself. Anybody can have written it, and either can be empty. */
+export type ModSays = {
+	/**  The ID by which other mods know it. */
+	id: string,
+	version: string,
+};
+
 /**  What the player wants to see. */
 export type ModSearch = {
 	words: string,
@@ -725,8 +734,10 @@ export type ModSearch = {
 export type ModUpdates = {
 	/**  Those with a newer build. */
 	newer: string[],
-	/**  Those whose file the source does not know, or not any more. */
+	/**  Those whose file the source does not know, not any more, or as another project. */
 	unknown: string[],
+	/**  Files that the player has put there are in the lockfile now, so the mods are worth another look. */
+	joined: boolean,
 };
 
 /**  What the player chose for a new instance. */
