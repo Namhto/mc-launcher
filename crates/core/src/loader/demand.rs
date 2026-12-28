@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 use specta::Type;
 use zip::ZipArchive;
 
+use crate::content::folder::is_on;
 use crate::signs::is_unseen;
 
 /// The file in the archive of a mod that describes it.
@@ -53,12 +54,8 @@ struct About {
 pub(crate) fn too_old(mods: &Path, loader: &str) -> Option<LoaderTooOld> {
     let loader = Version::read(loader)?;
     let files = fs::read_dir(mods).ok()?.flatten().map(|entry| entry.path());
-    let is_mod = |file: &Path| {
-        let ending = file.extension().and_then(|ending| ending.to_str());
-        ending.is_some_and(|ending| ending.eq_ignore_ascii_case("jar"))
-    };
     let mut asking: Vec<(String, Version)> = files
-        .filter(|file| is_mod(file))
+        .filter(|file| is_on(file))
         .filter_map(|file| {
             let about = about(&file)?;
             let needed = least(about.depends.get(LOADER)?)?;

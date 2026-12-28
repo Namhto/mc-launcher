@@ -477,9 +477,17 @@ fn needs_of(build: &Build) -> impl Iterator<Item = Need> {
     })
 }
 
-/// The projects that a build names as needed.
-pub(crate) fn projects_needed(build: &Build) -> impl Iterator<Item = String> {
-    needs_of(build).filter_map(|need| need.project)
+/// The projects that a build needs. It can name another build alone, and nobody says here whose that is when it is
+/// not among `all`.
+pub(super) fn projects_needed<'a>(
+    build: &Build,
+    all: impl Iterator<Item = &'a Build> + Clone,
+) -> impl Iterator<Item = Option<String>> {
+    needs_of(build).map(move |need| {
+        let is_it = |other: &&Build| Some(&other.id) == need.build.as_ref();
+        let by_build = || all.clone().find(is_it).map(|one| one.project.clone());
+        need.project.clone().or_else(by_build)
+    })
 }
 
 /// The projects among these that a build does not run with.

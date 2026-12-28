@@ -13,6 +13,7 @@ use serde_json::json;
 use super::running::Running;
 use super::*;
 use crate::busy::{Begun, Busy, InstanceWork};
+use crate::content::change::ModChange;
 use crate::error::ErrorCode;
 use crate::event::LogLevel;
 use crate::install::tests::{
@@ -754,6 +755,48 @@ fn every_text_of_a_launch_is_filtered() {
     assert_eq!(last, Some(crate::event::Event::Launch(kept)));
 }
 
+/// What the player did with the mods while the game ran is done before anybody hears of its end.
+#[test]
+fn the_mods_change_when_the_game_has_ended() {
+    let bench = Bench::with_an_instance().signed_in();
+    let mods = bench.first().join(".minecraft/mods");
+    fs::create_dir_all(&mods).unwrap();
+    fs::write(mods.join("one.jar"), "a mod").unwrap();
+    let off = mods.join("one.jar.disabled");
+    let change = |change| {
+        let file = vec!["one.jar".to_owned()];
+        let runtime = bench.core.tasks().runtime().unwrap();
+        runtime
+            .block_on(bench.core.change_mods("first", file, change))
+            .unwrap();
+    };
+    bench.game_does("wait");
+    bench.play();
+    change(ModChange::TurnOff);
+    assert!(!off.exists());
+    bench.core.stop_game("first").unwrap();
+    bench.until_the_game_has_ended();
+    assert!(off.exists());
+
+    // The launcher was closed when this game ended.
+    fs::rename(&off, mods.join("one.jar")).unwrap();
+    let game = bench.core.busy.begin("first", InstanceWork::Game).ok();
+    change(ModChange::TurnOff);
+    drop(game);
+    bench.core.find_running_games().unwrap();
+    assert!(off.exists());
+
+    // In a copy it has waited for the first start.
+    fs::rename(&off, mods.join("one.jar")).unwrap();
+    let game = bench.core.busy.begin("first", InstanceWork::Game).ok();
+    change(ModChange::TurnOff);
+    drop(game);
+    bench.play();
+    assert!(off.exists());
+    bench.core.stop_game("first").unwrap();
+    bench.until_the_game_has_ended();
+}
+
 #[test]
 fn a_launcher_that_starts_again_finds_the_game() {
     let bench = Bench::with_an_instance().signed_in();
@@ -767,7 +810,12 @@ fn a_launcher_that_starts_again_finds_the_game() {
     }));
     let launches = Arc::new(Launches::new(Arc::clone(&out)));
     let busy = Busy::default();
-    let next = Arc::new(Games::new(out, launches, busy.clone()));
+    let next = Arc::new(Games::new(
+        out,
+        launches,
+        busy.clone(),
+        Arc::clone(&bench.core.changer),
+    ));
     let instance = crate::instance::one(root, "first").unwrap();
     let runtime = bench.core.tasks().runtime().unwrap();
     next.find(&[(instance, bench.first())], runtime);
@@ -1008,6 +1056,7 @@ fn a_crash_of_a_game_that_was_found_leaves_no_token() {
         Arc::clone(&out),
         Arc::new(Launches::new(out)),
         Busy::default(),
+        Arc::clone(&bench.core.changer),
     ));
     let instance = crate::instance::one(bench.core.data().root(), "first").unwrap();
     // The first launcher does not look at this one.

@@ -22,6 +22,7 @@ use super::running::{FILE, Running};
 use super::{Command, crash_file, launcher};
 use crate::Outlet;
 use crate::busy::{Busy, Held, InstanceWork};
+use crate::content::change::Changer;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
 use crate::instance::Instance;
@@ -60,17 +61,24 @@ pub(crate) struct Games {
     out: Arc<Outlet>,
     launches: Arc<Launches>,
     busy: Busy,
+    changer: Arc<Changer>,
     pub logs: Arc<GameLogs>,
     all: Mutex<BTreeMap<String, Entry>>,
 }
 
 impl Games {
-    pub fn new(out: Arc<Outlet>, launches: Arc<Launches>, busy: Busy) -> Self {
+    pub fn new(
+        out: Arc<Outlet>,
+        launches: Arc<Launches>,
+        busy: Busy,
+        changer: Arc<Changer>,
+    ) -> Self {
         Self {
             logs: Arc::new(GameLogs::new(Arc::clone(&out))),
             out,
             launches,
             busy,
+            changer,
             all: Mutex::default(),
         }
     }
@@ -133,6 +141,7 @@ impl Games {
         for (instance, folder) in instances {
             let Some(running) = Running::of(folder) else {
                 self.tidy_after(folder);
+                self.changer.settle(&instance.id);
                 continue;
             };
             let Ok(held) = self.hold(&instance.id) else {
@@ -287,6 +296,7 @@ impl Games {
             .all()
             .get(instance)
             .map(|entry| (entry.running, entry.folder.join(FILE)));
+        let mut turn = None;
         if let Some((entered, record)) = &entered {
             // One that ended at once was never entered, and another may have begun since. The launch is about
             // that one then.
@@ -296,6 +306,8 @@ impl Games {
             // Before the games are held, and while nobody can begin the next launch. Left behind it does no
             // harm: no process has its number and its time.
             let _ = patiently(|| fs::remove_file(record));
+            // Whoever hears of the end sees the mods as they are then.
+            turn = Some(self.changer.settle_after_the_game(instance));
         }
         let mut all = self.all();
         let mut was_stopped = false;
@@ -306,6 +318,7 @@ impl Games {
             self.tell(&all);
         }
         drop(all);
+        drop(turn);
 
         let said = match code {
             Some(code) => format!("exit code {code}"),

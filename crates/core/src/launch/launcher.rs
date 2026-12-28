@@ -18,6 +18,7 @@ use super::{
     Command, Places, command, crash_file, features, owned, window_for_a_game, without_a_window,
 };
 use crate::auth::{Auth, ForAGame};
+use crate::content::change::Changer;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
 use crate::install::{self, Installer};
@@ -46,6 +47,7 @@ pub(crate) struct Launcher {
     pub settings: Arc<SettingsFile>,
     pub launches: Arc<Launches>,
     pub games: Arc<Games>,
+    pub changer: Arc<Changer>,
     /// Starts the demo of the game, which needs no account. Only a test build can ask for it.
     pub is_demo: bool,
     pub computer_memory_mb: u32,
@@ -55,6 +57,13 @@ impl Launcher {
     /// Launches an instance. What was not there of its game is fetched on the way.
     pub async fn launch(&self, id: &str, task: &Step) -> Result<Text> {
         let checks = self.launches.begin(id, task);
+        let (changer, instance) = (Arc::clone(&self.changer), id.to_owned());
+        // In a copy of an instance whose game ran, it has waited for this.
+        let settle = move |_: &Path| {
+            changer.settle(&instance);
+            Ok(())
+        };
+        on_the_disk(&self.installer.root, settle).await?;
         let not_running = self.is_not_running(id);
         checks.take(LaunchPart::NotRunning, not_running).await?;
         let player = checks.take(LaunchPart::Session, self.session()).await?;

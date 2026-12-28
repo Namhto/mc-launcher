@@ -9,6 +9,7 @@ use super::super::add::tests::{
     Mod, Trial, build, error_of, hash, iris, locked, needed_by, needs, renamed, root_of, says,
     sodium,
 };
+use super::super::change::ModChange;
 use super::*;
 use crate::busy::{Begun, InstanceWork};
 use crate::task::{Task, TaskState};
@@ -476,12 +477,44 @@ async fn what_an_update_has_turned_on_stays_on_once_the_player_asks_for_it() {
 }
 
 #[tokio::test]
+async fn what_a_library_needs_stays_with_it_once_the_player_asks_for_it() {
+    let deep: Mod = ("deep", "a deep one", json!([]));
+    let base: Mod = ("base", "a base", needs("deep"));
+    let trial = Trial::new(&[sodium(), base.clone(), deep.clone()], &[]);
+    trial.add("sodium").await;
+    let next = ("sodium", "a new mod", needs("base"));
+    has_newer(&trial, &[sodium(), base, deep], &[next]);
+    update(&trial, None).await;
+    trial.add("base").await;
+    go_back(&trial).await;
+    assert_eq!(trial.names(), ["base.jar", "deep.jar", "sodium.jar"]);
+}
+
+#[tokio::test]
 async fn what_the_player_has_turned_off_since_stays_off() {
     let trial = with_a_base_turned_on().await;
     renamed(&trial, "base.jar", "base.jar.disabled");
     let task = go_back(&trial).await;
     assert_eq!(task.state, TaskState::Finished);
     assert_eq!(trial.names(), ["base.jar.disabled", "sodium.jar"]);
+}
+
+#[tokio::test]
+async fn what_an_update_has_turned_on_stays_on_once_the_player_has_turned_a_mod_on() {
+    let trial = with_a_base_turned_on().await;
+    for (file, change) in [
+        ("base.jar", ModChange::TurnOff),
+        ("base.jar.disabled", ModChange::TurnOn),
+    ] {
+        let files = vec![file.to_owned()];
+        trial
+            .core
+            .change_mods("modded", files, change)
+            .await
+            .unwrap();
+    }
+    go_back(&trial).await;
+    assert_eq!(trial.names(), ["base.jar", "sodium.jar"]);
 }
 
 #[tokio::test]
@@ -620,8 +653,20 @@ async fn a_file_of_another_project_is_not_what_the_lockfile_says() {
     known["project_id"] = json!("other");
     let known = json!({ hash::<Sha512>("a mod"): known, hash::<Sha512>("shaders"): other });
     says(&trial.server, "/v2/version_files", known);
+    // Nor is it updated as that.
+    let mut newer = next_build(&trial, &new_sodium());
+    newer["project_id"] = json!("other");
+    says(
+        &trial.server,
+        "/v2/version_files/update",
+        json!({ hash::<Sha512>("a mod"): newer }),
+    );
     let updates = trial.core.mod_updates("modded").await.unwrap();
     assert_eq!(updates.unknown, ["sodium"]);
+    assert_eq!(updates.newer, Vec::<String>::new());
+    let task = update(&trial, None).await;
+    assert_eq!(task.stage, say("mods.up-to-date"));
+    assert_eq!(trial.names(), ["iris.jar", "sodium.jar"]);
 }
 
 #[tokio::test]

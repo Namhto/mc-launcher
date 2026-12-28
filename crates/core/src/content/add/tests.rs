@@ -76,6 +76,11 @@ impl Trial {
         outside.net.tries = 1;
         outside.content.modrinth = server.url("/v2");
         outside.content.hosts = vec!["127.0.0.1".into()];
+        let bin = root.path().join("bin");
+        outside.recycle = Box::new(move |file| {
+            fs::create_dir_all(&bin)?;
+            fs::rename(file, bin.join(file.file_name().unwrap()))
+        });
         let (send, events) = mpsc::channel();
         let data = DataFolder::open(root.path()).unwrap();
         let core = Core::with_outside(data, outside, move |event| {
@@ -119,7 +124,16 @@ impl Trial {
     }
 
     pub fn names(&self) -> Vec<String> {
-        let entries = fs::read_dir(self.mods()).unwrap().flatten();
+        Self::names_in(&self.mods())
+    }
+
+    /// What is in the recycle bin.
+    pub fn recycled(&self) -> Vec<String> {
+        Self::names_in(&self.root.path().join("bin"))
+    }
+
+    fn names_in(folder: &Path) -> Vec<String> {
+        let entries = fs::read_dir(folder).into_iter().flatten().flatten();
         let names = entries.map(|entry| entry.file_name().into_string().unwrap());
         let mut names: Vec<String> = names.collect();
         names.sort();

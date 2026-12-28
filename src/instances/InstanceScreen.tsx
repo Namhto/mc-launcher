@@ -32,11 +32,13 @@ interface Props {
 export function InstanceScreen({ id, signIn, heading }: Props) {
   const tasks = useTasks();
   const named = useInstancePart();
-  const { instance, problem, change, ask } = useInstance(id, lastEnding(tasks));
-  // A Vanilla instance loads no mods.
-  const part = named === "mods" && instance && !instance.loader ? "settings" : named;
   const games = useGames();
   const game = games.find((one) => one.instance === id);
+  /** How often mods were removed here. The tab says how many there are. */
+  const [removals, setRemovals] = useState(0);
+  const { instance, problem, change, ask } = useInstance(id, `${lastEnding(tasks)} ${removals} ${game?.since}`);
+  // A Vanilla instance loads no mods.
+  const part = named === "mods" && instance && !instance.loader ? "settings" : named;
   const stop = useStop(games, heading);
   const isAllowed = canPlay(signIn);
   const { refused, play } = usePlay(id, isAllowed);
@@ -108,7 +110,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
           {part === "logs" ? (
             <InstanceLogs id={id} signIn={signIn} play={play} />
           ) : part === "mods" ? (
-            <InstanceMods id={id} tasks={tasks} />
+            <InstanceMods id={id} tasks={tasks} game={game} onRemoved={() => setRemovals((before) => before + 1)} />
           ) : (
             <InstanceSettings instance={instance} tasks={tasks} change={change} ask={ask} />
           )}

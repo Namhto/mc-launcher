@@ -2,7 +2,8 @@
 //! packs, shader packs and data packs. Whoever needs some asks a [`Source`]; Modrinth is the only one so far.
 
 pub(crate) mod add;
-mod folder;
+pub mod change;
+pub(crate) mod folder;
 mod lock;
 pub mod modrinth;
 pub mod mods;

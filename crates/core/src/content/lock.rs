@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::change::ModChange;
 use super::folder::{self, ENDING, ModFile};
 use super::{Build, BuildFile, Kind, SourceId, Stage};
 use crate::error::{ErrorCode, Result};
@@ -29,9 +30,22 @@ pub(crate) struct Lock {
     /// What the player can go back from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_update: Option<Update>,
+    /// What the player has done with mods while the game ran. It is done once the game has ended.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<Waiting>,
     /// What this launcher does not know. It stays as it is.
     #[serde(flatten)]
     rest: Map<String, Value>,
+}
+
+/// A change to a mod that waits for the end of the game.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Waiting {
+    /// The name of the file as it is now, in the folder of the mods.
+    pub file: String,
+    /// In small letters. Another file with the same name is left alone.
+    pub sha512: String,
+    pub change: ModChange,
 }
 
 /// One file.
@@ -114,6 +128,10 @@ impl Lock {
         {
             return Err(store::damaged(&path, "the last update names no file"));
         }
+        if let Some(wrong) = lock.waiting.iter().find(|one| !one.is_safe()) {
+            let reason = format!("{:?} is no name of a mod", wrong.file);
+            return Err(store::damaged(&path, reason));
+        }
         let before = lock.last_update.iter_mut().flat_map(|last| &mut last.mods);
         let before = before.map(|one| &mut one.before);
         for entry in lock.content.iter_mut().chain(before) {
@@ -139,6 +157,22 @@ impl Lock {
     /// The entry of a file that is there. One that was replaced by hand has none.
     pub fn mod_of(&self, file: &ModFile) -> Option<&Entry> {
         self.mods().find(|entry| entry.sha512 == file.sha512)
+    }
+
+    /// What waits for a file until the game has ended.
+    pub fn waits_for(&self, file: &ModFile) -> Option<ModChange> {
+        let name = file.name_now();
+        let mut waiting = self.waiting.iter();
+        let one = waiting.find(|one| one.file == name && one.sha512 == file.sha512);
+        one.map(|one| one.change)
+    }
+
+    /// Whether the loader reads a file at the next start of the game.
+    pub fn will_be_on(&self, file: &ModFile) -> bool {
+        match self.waits_for(file) {
+            Some(change) => change == ModChange::TurnOn,
+            None => file.is_on,
+        }
     }
 
     /// Takes over the name of a file and whether it is on. A player can rename it by hand. A name that would
@@ -169,6 +203,23 @@ impl Lock {
             Some(before) => *before = entry,
             None => self.content.push(entry),
         }
+    }
+}
+
+impl Waiting {
+    /// Nothing for a name that would make the lockfile a damaged one.
+    pub fn of(file: &ModFile, change: ModChange) -> Option<Self> {
+        let one = Self {
+            file: file.name_now(),
+            sha512: file.sha512.clone(),
+            change,
+        };
+        one.is_safe().then_some(one)
+    }
+
+    fn is_safe(&self) -> bool {
+        let name = folder::mod_name(Path::new(&self.file));
+        is_file_name(&self.file) && name.is_some_and(|(name, _)| is_mod_name(&name))
     }
 }
 

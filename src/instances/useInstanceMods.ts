@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { commands, type InstanceMods, type ModUpdates } from "../core/bindings";
+import { useEffect, useRef, useState } from "react";
+import { commands, type CoreError, type InstanceMod, type InstanceMods, type ModUpdates } from "../core/bindings";
 
 interface State {
   mods?: InstanceMods;
@@ -8,19 +8,44 @@ interface State {
   /** Why the folder cannot be read, and why nobody knows about newer builds. */
   problem: string;
   notChecked: string;
+  /** What the switches say that were pressed, by the names of the files, until the mods were looked at again. */
+  switched: Record<string, { isOn: boolean; isDone: boolean }>;
 }
 
-/** The file of each mod by its project. */
-const filesOf = (mods?: InstanceMods) => new Map(mods?.mods.flatMap(({ project, file }) => (project ? [[project, file]] : [])));
+/** The file of each mod by its project. One that is turned off has the same. */
+const filesOf = (mods?: InstanceMods) => new Map(mods?.mods.flatMap(({ project, base }) => (project ? [[project, base]] : [])));
+
+/** What is known after a look at the mods. */
+function seen(now: State, answer: { status: "ok"; data: InstanceMods } | { status: "error"; error: CoreError }): State {
+  const switched = Object.fromEntries(Object.entries(now.switched).filter(([, { isDone }]) => !isDone));
+  if (answer.status === "error") return { ...now, switched, problem: answer.error.message };
+  const [before, files] = [filesOf(now.mods), filesOf(answer.data)];
+  // A mod that has another file now is not the one that had a newer build.
+  const isSame = (project: string) => !before.has(project) || files.get(project) === before.get(project);
+  const { newer = [], unknown = [] } = now.updates ?? {};
+  const updates = now.updates && { newer: newer.filter(isSame), unknown: unknown.filter(isSame) };
+  return { mods: answer.data, updates, switched, problem: "", notChecked: now.notChecked };
+}
+
+/** Whether the game reads a mod at its next start. */
+export const willBeOn = ({ isOn, waiting }: InstanceMod) => (waiting ? waiting === "turnOn" : isOn);
 
 /**
  * The mods of an instance and which have a newer build. Both are looked at again when the player comes back to the
- * window, when `ending` is another number, and when the player asks for it.
+ * window, when `ending` changes, and when the player asks for it.
  */
-export function useInstanceMods(id: string, ending: number) {
-  const [state, setState] = useState<State>({ problem: "", notChecked: "" });
+export function useInstanceMods(id: string, ending: string) {
+  const [state, setState] = useState<State>({ problem: "", notChecked: "", switched: {} });
   const [looks, setLooks] = useState(0);
   const lookAgain = () => setLooks((before) => before + 1);
+  /** The number of the last look. An answer to one before it says nothing any more. */
+  const last = useRef(0);
+
+  const lookAtTheMods = async () => {
+    const mine = ++last.current;
+    const answer = await commands.instanceMods(id);
+    if (mine === last.current) setState((now) => seen(now, answer));
+  };
 
   useEffect(() => {
     window.addEventListener("focus", lookAgain);
@@ -29,18 +54,9 @@ export function useInstanceMods(id: string, ending: number) {
 
   useEffect(() => {
     let active = true;
+    const mine = ++last.current;
     void commands.instanceMods(id).then((answer) => {
-      if (!active) return;
-      if (answer.status === "error") return setState((now) => ({ ...now, problem: answer.error.message }));
-      const files = filesOf(answer.data);
-      setState((now) => {
-        const before = filesOf(now.mods);
-        // A mod that has another file now is not the one that had a newer build.
-        const isSame = (project: string) => !before.has(project) || files.get(project) === before.get(project);
-        const { newer = [], unknown = [] } = now.updates ?? {};
-        const updates = now.updates && { newer: newer.filter(isSame), unknown: unknown.filter(isSame) };
-        return { ...now, mods: answer.data, updates, problem: "" };
-      });
+      if (active && mine === last.current) setState((now) => seen(now, answer));
     });
     void commands.modUpdates(id).then((answer) => {
       if (!active) return;
@@ -52,5 +68,15 @@ export function useInstanceMods(id: string, ending: number) {
     };
   }, [id, ending, looks]);
 
-  return { ...state, lookAgain };
+  /** Turns a mod on or off. The switch shows it at once. The answer is why it could not be done. */
+  const turn = async ({ file }: InstanceMod, isOn: boolean) => {
+    const say = (isDone: boolean) => setState((now) => ({ ...now, switched: { ...now.switched, [file]: { isOn, isDone } } }));
+    say(false);
+    const answer = await commands.changeMods(id, [file], isOn ? "turnOn" : "turnOff");
+    say(true);
+    await lookAtTheMods();
+    return answer.status === "ok" ? "" : answer.error.message;
+  };
+
+  return { ...state, lookAgain, lookAtTheMods, turn };
 }

@@ -8,6 +8,7 @@ use std::thread;
 
 use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::busy::Begun;
+use mc_launcher_core::content::change::{ModChange, ModRemoval};
 use mc_launcher_core::content::mods::{FoundMods, ModSearch};
 use mc_launcher_core::content::plan::ModPlan;
 use mc_launcher_core::content::update::{InstanceMods, ModUpdates};
@@ -201,6 +202,24 @@ async fn instance_mods(core: State<'_, Core>, instance: String) -> Result<Instan
 #[tauri::command]
 async fn mod_updates(core: State<'_, Core>, instance: String) -> Result<ModUpdates> {
     core.answer("mod_updates", core.mod_updates(&instance).await)
+}
+
+/// Turns mods of an instance on or off, or removes them. While its game runs, that waits for the end.
+#[tauri::command]
+async fn change_mods(
+    core: State<'_, Core>,
+    instance: String,
+    files: Vec<String>,
+    change: ModChange,
+) -> Result<()> {
+    let changed = core.change_mods(&instance, files, change).await;
+    core.answer("change_mods", changed)
+}
+
+/// The libraries that nothing needs without a mod. It asks Modrinth and waits for the answer.
+#[tauri::command]
+async fn mod_removal(core: State<'_, Core>, instance: String, file: String) -> Result<ModRemoval> {
+    core.answer("mod_removal", core.mod_removal(&instance, &file).await)
 }
 
 /// Begins to update a mod of an instance, or all of them when none is named.
@@ -437,6 +456,8 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             mods_there,
             instance_mods,
             mod_updates,
+            change_mods,
+            mod_removal,
             update_mods,
             undo_update,
             plan_mod,

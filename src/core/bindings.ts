@@ -84,6 +84,10 @@ export const commands = {
 	instanceMods: (instance: string, options?: InvokeOptions) => typedError<InstanceMods, CoreError>(__TAURI_INVOKE("instance_mods", { instance }, options)),
 	/** Which mods of an instance have a newer build. It asks Modrinth and waits for the answer. */
 	modUpdates: (instance: string, options?: InvokeOptions) => typedError<ModUpdates, CoreError>(__TAURI_INVOKE("mod_updates", { instance }, options)),
+	/** Turns mods of an instance on or off, or removes them. While its game runs, that waits for the end. */
+	changeMods: (instance: string, files: string[], change: ModChange, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("change_mods", { instance, files, change }, options)),
+	/** The libraries that nothing needs without a mod. It asks Modrinth and waits for the answer. */
+	modRemoval: (instance: string, file: string, options?: InvokeOptions) => typedError<ModRemoval, CoreError>(__TAURI_INVOKE("mod_removal", { instance, file }, options)),
 	/** Begins to update a mod of an instance, or all of them when none is named. */
 	updateMods: (instance: string, project: string | null, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("update_mods", { instance, project }, options)),
 	/** Begins to put the mods of an instance back to what they were before the last update. */
@@ -459,6 +463,10 @@ export type InstanceMod = {
 	/**  The ID of its project. The launcher knows it for the mods that it has put there. */
 	project?: string | null,
 	isOn: boolean,
+	/**  The name of its file while it is on. It stays when the mod is turned off or on. */
+	base: string,
+	/**  What is done with it once the game has ended. */
+	waiting?: ModChange | null,
 };
 
 /**  The mods in the folder of an instance. */
@@ -486,6 +494,8 @@ export type InstanceWork =
 "update" | 
 /**  Its mods go back to what they were before the last update. */
 "undo" | 
+/**  Mods that are there are turned on or off, or removed. That is no task and takes a moment. */
+"change" | 
 /**  It goes into the recycle bin. */
 "delete";
 
@@ -571,6 +581,12 @@ export type LaunchStepState =
 /**  The two ways to see the same instances. */
 export type Layout = "cards" | "list";
 
+export type Library = {
+	/**  The name of its file. */
+	file: string,
+	name: string,
+};
+
 /**  What loads the mods of an instance. */
 export type Loader = {
 	kind: LoaderKind,
@@ -641,6 +657,17 @@ export type MemoryOf =
 /**  What a mod is about, as Modrinth sorts them. Its names are those of Modrinth. */
 export type ModCategory = "adventure" | "cursed" | "decoration" | "economy" | "equipment" | "food" | "game-mechanics" | "library" | "magic" | "management" | "minigame" | "mobs" | "optimization" | "social" | "storage" | "technology" | "transportation" | "utility" | "worldgen";
 
+/**  What the player does with a mod that is there. */
+export type ModChange = 
+/**  Its file gets the name back that the loader looks for. */
+"turnOn" | 
+/**  Its file gets a name that the loader passes over. */
+"turnOff" | 
+/**  Its file goes into the recycle bin. */
+"remove" | 
+/**  What waits for the end of the game is not done. */
+"keep";
+
 /**  The same for the player, before anything is done. */
 export type ModPlan = {
 	/**  The name of the mod that the player chose. */
@@ -673,6 +700,14 @@ export type ModProblem = { type: "incompatible"; data: {
 } } | { type: "gone"; data: {
 	neededBy: string,
 } };
+
+/**  What the player decides about when they remove a mod. */
+export type ModRemoval = {
+	/**  The mods that came along with others, and that nothing needs without this one. */
+	libraries: Library[],
+	/**  The names of the other mods of which nobody can say all that they need. */
+	unknown: string[],
+};
 
 /**  What the player wants to see. */
 export type ModSearch = {

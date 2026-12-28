@@ -27,9 +27,9 @@ export const instancesAreSaved = whenSaved;
 
 /**
  * One instance, once the core has given it, and a way to change a setting of it. It is looked at again
- * when the player comes back to the window, and when `ending` is another number.
+ * when the player comes back to the window, and when `ending` changes.
  */
-export function useInstance(id: string, ending: number) {
+export function useInstance(id: string, ending: string) {
   const [visits, setVisits] = useState(0);
   useEffect(() => {
     const onFocus = () => setVisits((before) => before + 1);
