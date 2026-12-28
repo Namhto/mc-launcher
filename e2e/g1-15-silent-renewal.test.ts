@@ -36,6 +36,24 @@ test.skipIf(!inject("testBuild"))("G1-15 The session is renewed without a questi
   microsoft.answers.push(renewed, ...restOfTheWay);
   await second.page.getByRole("button", { name: "Refresh profile" }).click();
   await second.page.getByRole("link", player).waitFor();
+
+  // One that gets no answer says so, and one more puts that right. No button moves, in the smallest window either.
+  await second.page.setViewportSize({ width: 960, height: 600 });
+  const places = () =>
+    second.page.locator("main button").evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().toJSON() as object));
+  await second.page.getByText("Up to date").waitFor();
+  const before = await places();
+  expect(before).toHaveLength(3);
+  microsoft.answers.push([503, {}]);
+  await second.page.getByRole("button", { name: "Refresh profile" }).click();
+  await second.page.getByText("Not refreshed").waitFor();
+  await second.page.getByText("Your session was not renewed.").waitFor();
+  expect(await places()).toEqual(before);
+  microsoft.answers.push(renewed, ...restOfTheWay);
+  await second.page.getByRole("button", { name: "Refresh profile" }).click();
+  await second.page.getByText("Up to date").waitFor();
+  await second.page.getByText("The session renews by itself.").waitFor();
+  expect(await places()).toEqual(before);
   await second.finish();
   const everything = await Promise.all((await files(dataFolder)).map((file) => readFile(file, "utf8").catch(() => "")));
   expect(everything.join("\n")).not.toContain("marked");

@@ -610,6 +610,11 @@ fn a_refresh_asks_although_the_session_is_good_for_long() {
     trial.server.serve("/token", [Answer::status(503)]);
     assert_eq!(refreshes().unwrap_err().code, ErrorCode::NotRenewed);
     assert_eq!(message(trial.core.sign_in_state()), NOT_RENEWED);
+    // The next launch tries it again, although the token is still good for long.
+    trial.server.serve("/token", [given(RENEWED)]);
+    assert!(trial.starts_a_game().unwrap().notice.is_none());
+    let state = trial.core.sign_in_state();
+    assert!(matches!(state, SignIn::SignedIn { problem: None, .. }));
 
     trial.server.serve("/token", [refused("invalid_grant")]);
     assert_eq!(refreshes().unwrap_err().code, ErrorCode::SignInOver);

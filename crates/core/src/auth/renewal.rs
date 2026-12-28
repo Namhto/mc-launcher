@@ -1,9 +1,10 @@
 //! A new session without the player: Microsoft's refresh token gives new tokens, and the way through Xbox
 //! Live and Minecraft is the same as in a sign-in. Nobody is asked, and no screen changes when it works.
 //!
-//! It runs at the start of the launcher, before a game starts and when the player asks for it. When it does not come about, the player
-//! stays signed in and can play in single-player. Only when Microsoft wants to see the player again, or
-//! the account does not own the game any more, the sign-in is over.
+//! It runs at the start of the launcher, before a game starts and when the player asks for it. When it does
+//! not come about, the player stays signed in and can play in single-player, and the next launch tries it
+//! again. Only when Microsoft wants to see the player again, or the account does not own the game any more,
+//! the sign-in is over.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -197,7 +198,9 @@ impl Due {
         let good = session
             .minecraft
             .as_ref()
-            .is_some_and(|minecraft| minecraft.until > SystemTime::now() + LONG_ENOUGH);
+            .is_some_and(|minecraft| minecraft.until > SystemTime::now() + LONG_ENOUGH)
+            // The player asked for it and it did not work: the next launch tries it again.
+            && session.not_renewed.is_none();
         (need == Need::Now || !good).then(|| Self {
             number: now.number,
             stop: now.stop.clone(),

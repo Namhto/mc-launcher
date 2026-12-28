@@ -6,7 +6,7 @@ import { Problem } from "../parts/Problem";
 import { Row, Rows } from "../parts/Rows";
 import { useCopy } from "../parts/useCopy";
 import { Face } from "../shell/Face";
-import { goTo, SIGN_IN } from "../shell/route";
+import { goInstead, SIGN_IN } from "../shell/route";
 import { ABOUT } from "../shell/screens";
 import { say } from "../text/say";
 import "./account.css";
@@ -15,7 +15,7 @@ import "./account.css";
 export function AccountScreen({ signIn }: { signIn: SignIn | undefined }) {
   const isOver = signIn !== undefined && signIn.type !== "signedIn";
   useEffect(() => {
-    if (isOver) goTo(SIGN_IN);
+    if (isOver) goInstead(SIGN_IN);
   }, [isOver]);
   return signIn?.type === "signedIn" ? <Account signIn={signIn} /> : null;
 }
@@ -42,7 +42,14 @@ async function playerId() {
 function Account({ signIn: { player, problem } }: { signIn: Extract<SignIn, { type: "signedIn" }> }) {
   /** Why the player is still signed in. */
   const [refusal, setRefusal] = useState("");
-  const [refreshed, setRefreshed] = useState("");
+  const [refreshed, setRefreshed] = useState<"asking" | "done" | "failed">();
+  // What came of a refresh is no news any more when the session has changed since.
+  const isBehind = problem?.code === "notRenewed" || problem?.code === "account";
+  const [wasBehind, setWasBehind] = useState(isBehind);
+  if (isBehind !== wasBehind) {
+    setWasBehind(isBehind);
+    if (refreshed === (isBehind ? "done" : "failed")) setRefreshed(undefined);
+  }
   const isAsking = useRef(false);
   const { copy, said } = useCopy(playerId);
 
@@ -54,15 +61,18 @@ function Account({ signIn: { player, problem } }: { signIn: Extract<SignIn, { ty
   const refresh = async () => {
     if (isAsking.current) return;
     isAsking.current = true;
-    setRefreshed(say("account.refreshing"));
+    setRefreshed("asking");
     try {
       const { status } = await commands.refreshProfile();
-      setRefreshed(say(status === "ok" ? "account.refreshed" : "account.not-refreshed"));
+      setRefreshed(status === "ok" ? "done" : "failed");
+    } catch {
+      setRefreshed("failed");
     } finally {
       isAsking.current = false;
     }
   };
 
+  const words = { asking: say("account.refreshing"), done: say("account.refreshed"), failed: say("account.not-refreshed") };
   return (
     <>
       <Problem>{refusal || (problem?.code === "notRenewed" ? "" : problem?.message)}</Problem>
@@ -78,8 +88,8 @@ function Account({ signIn: { player, problem } }: { signIn: Extract<SignIn, { ty
         >
           <Button onClick={() => void signOut()}>{say("account.sign-out")}</Button>
         </Row>
-        <Row name={say("account.session")} line={sessionLine(problem)}>
-          <span role="status">{refreshed}</span>
+        <Row isTall name={say("account.session")} line={sessionLine(problem)}>
+          <span role="status">{refreshed && words[refreshed]}</span>
           <Button onClick={() => void refresh()}>{say("account.refresh")}</Button>
         </Row>
         <Row name={say("account.id")} line={say("account.id-line")}>

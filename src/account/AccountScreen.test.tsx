@@ -55,6 +55,10 @@ test("the screen says who is signed in, and shows no ID", async () => {
 
   expect(main().getByRole("heading", { level: 1 }).textContent).toBe("Account");
   main().getByText("PixelMarten");
+  expect(main().getByText("PixelMarten").closest(".row")!.querySelectorAll("rect")).toHaveLength(0);
+  const face = Array.from({ length: 64 }, () => "#c99a72");
+  await now({ ...signedIn, player: { ...signedIn.player, face } });
+  expect(main().getByText("PixelMarten").closest(".row")!.querySelectorAll("rect")).toHaveLength(64);
   main().getByText("Your instances and worlds stay on this computer when you sign out.");
   main().getByText("This account owns Minecraft: Java Edition. The session renews by itself.");
   expect(problem()).toBe("");
@@ -109,6 +113,22 @@ test("Refresh profile asks once at a time and says what came of it", async () =>
   await press("Refresh profile");
   await main().findByText("Not refreshed");
   expect(times()).toBe(2);
+
+  // A launch has renewed the session since, and another one has not.
+  await now(because("notRenewed", "Your session was not renewed."));
+  main().getByText("Not refreshed");
+  await now(signedIn);
+  expect(main().queryByText("Not refreshed")).toBeNull();
+  answers.refresh_profile = () => null;
+  await press("Refresh profile");
+  await main().findByText("Up to date");
+  await now(because("notRenewed", "Your session was not renewed."));
+  expect(main().queryByText("Up to date")).toBeNull();
+
+  // Even a mistake in the program ends it.
+  answers.refresh_profile = () => fail(new Error("broken"));
+  await press("Refresh profile");
+  await main().findByText("Not refreshed");
 });
 
 test("after a sign-out the sign-in takes the place of the screen", async () => {
@@ -120,10 +140,19 @@ test("after a sign-out the sign-in takes the place of the screen", async () => {
   answers.sign_out = () => null;
   await press("Sign out");
   expect(problem()).toBe("");
+  const before = window.history.length;
   await now(signedOut);
 
   const title = await screen.findByRole("heading", { level: 1, name: "Sign in to play" });
+  // It has taken the place of the screen, so Back does not lead to it.
+  expect(window.history.length).toBe(before);
   await vi.waitFor(() => expect(document.activeElement).toBe(title));
+});
+
+test("while a sign-in goes on it takes the place of the screen as well", async () => {
+  answers.sign_in_state = () => ({ type: "finishing" });
+  render(<App />);
+  await screen.findByRole("heading", { level: 1, name: "Sign in to play" });
 });
 
 test("a session that ends by itself leads to the sign-in, which says why", async () => {

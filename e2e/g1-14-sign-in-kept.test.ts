@@ -33,7 +33,15 @@ test.skipIf(!inject("testBuild"))("G1-14 The sign-in survives a restart, until t
   await again.setViewportSize({ width: 960, height: 600 });
   await account.click();
   await again.getByText("The session renews by itself.").waitFor();
-  // The ID is copied and never shown.
+  // The ID is copied and never shown. The clipboard is the one of the user, so nothing is written to it.
+  const copied = await again.evaluateHandle(() => {
+    const texts: string[] = [];
+    navigator.clipboard.writeText = (text) => Promise.resolve(void texts.push(text));
+    return texts;
+  });
+  await again.getByRole("button", { name: "Copy player ID" }).click();
+  await again.getByText("Copied. You can paste it now.").waitFor();
+  expect(await copied.jsonValue()).toEqual([PLAYER_ID.replace(/(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-")]);
   expect(await again.locator("body").innerText()).not.toContain(PLAYER_ID.slice(0, 8));
   expect(await filledActions(again)).toEqual([]);
   expect(await again.locator("main").innerText()).not.toMatch(TECHNICAL);

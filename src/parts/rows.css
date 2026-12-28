@@ -13,6 +13,11 @@
   padding: var(--space-5) var(--space-9);
 }
 
+/* A name, two lines below it, and the line of the card. */
+.row-tall {
+  min-height: 84px;
+}
+
 .row + .row {
   border-top: 1px solid var(--line);
 }
@@ -30,7 +35,7 @@
 }
 
 .row-words-large .row-name {
-  font-size: var(--size-section);
+  font-size: var(--size-lead);
   font-weight: var(--weight-strong);
 }
 
@@ -38,6 +43,10 @@
 .row-control [role="status"] {
   color: var(--muted);
   font-size: var(--size-secondary);
+}
+
+.row-line {
+  max-width: var(--width-text);
 }
 
 .row-control {

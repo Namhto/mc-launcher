@@ -65,6 +65,11 @@ export function goTo(screen: Place) {
   window.location.hash = addressOf(screen);
 }
 
+/** Opens a screen in the place of the one that is open, which Back does not lead to any more. */
+export function goInstead(screen: Place) {
+  window.location.replace(addressOf(screen));
+}
+
 const isOpenedFrom = (name: string): name is keyof typeof OPENS_FROM => Object.hasOwn(OPENS_FROM, name);
 
 /** The item of the sidebar that is the current one. */

@@ -9,15 +9,17 @@ interface Props {
   line?: ReactNode;
   /** What the player can do, at the right. */
   children?: ReactNode;
+  /** For a line that can become longer: the row has room for two from the beginning, so that nothing moves. */
+  isTall?: boolean;
 }
 
 /** A card of rows with a line between each and the next. */
 export const Rows = ({ children }: { children: ReactNode }) => <div className="rows">{children}</div>;
 
 /** What a row is about, and beside it what the player can do. */
-export function Row({ picture, name, line, children }: Props) {
+export function Row({ picture, name, line, children, isTall = false }: Props) {
   return (
-    <div className="row">
+    <div className={isTall ? "row row-tall" : "row"}>
       {picture}
       <div className={picture ? "row-words row-words-large" : "row-words"}>
         <span className="row-name">{name}</span>
