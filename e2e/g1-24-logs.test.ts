@@ -22,7 +22,7 @@ test.skipIf(!inject("testBuild"))("G1-24 The log of a game is live, and long one
   const content = { schema: 1, name: "PvP", game: { version: "1.1", type: "release" } };
   await writeFile(path.join(instance, "instance.json"), JSON.stringify(content));
   await writeFile(path.join(game, "logs", "latest.log"), "[09:00:00] [main/INFO]: The game before\n");
-  const todo = ["args", "log WARN An old pack", "log ERROR It broke", `many ${MANY}`, "log INFO The last one", "wait", "say Bye"];
+  const todo = ["args", "log WARN An old pack", "log ERROR It broke", `many ${MANY}`, "log INFO The last one", "wait", "say Bye", "exit 7"];
   await writeFile(path.join(game, "stand-in-java.txt"), todo.join("\n"));
   await page.getByRole("link", { name: /^Account/ }).click();
   await signInWithCode(page, microsoft);
@@ -59,23 +59,27 @@ test.skipIf(!inject("testBuild"))("G1-24 The log of a game is live, and long one
   await last.waitFor({ timeout: 40_000 });
   expect(await log.getByText("The game before").count()).toBe(0);
   const pane = log.getByRole("group", { name: "Lines of the log" });
-  const isInView = async () => {
-    const [line, around] = [(await last.boundingBox())!, (await pane.boundingBox())!];
+  const isInView = async (of: Locator = last) => {
+    const [line, around] = [(await of.boundingBox())!, (await pane.boundingBox())!];
     return line.y >= around.y && line.y + line.height <= around.y + around.height + 1;
   };
-  await expect.poll(isInView).toBe(true);
+  await expect.poll(() => isInView()).toBe(true);
   // Also beside a command as long as a real one, and without scrolling the screen.
   const command = main.locator(".launch-command");
   await command.evaluate((command) => command.append(" -Dan.option=as.long.as.others".repeat(60)));
+  const lowest = async (part: Locator) => { const box = (await part.boundingBox())!; return box.y + box.height; };
+  const notice = page.locator(".notice");
   for (const [width, height] of [[1280, 800], [1920, 1000], [2560, 1360]] as const) {
     await page.setViewportSize({ width, height });
-    await expect.poll(isInView).toBe(true);
-    const lowest = async (part: Locator) => { const box = (await part.boundingBox())!; return box.y + box.height; };
-    const notice = (await page.locator(".notice").boundingBox())!.y;
-    expect(await lowest(pane)).toBeLessThan(notice);
-    expect(await lowest(command)).toBeLessThan(notice);
+    await expect.poll(() => isInView()).toBe(true);
+    const { y } = (await notice.boundingBox())!;
+    expect(await lowest(pane)).toBeLessThan(y);
+    expect(await lowest(command)).toBeLessThan(y);
     expect(await page.evaluate(() => [scrollY, document.documentElement.scrollHeight - innerHeight])).toEqual([0, 0]);
   }
+  // A window that gets lower takes nothing of the end away.
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await expect.poll(() => isInView()).toBe(true);
   expect(await log.locator(".game-log-line").count()).toBe(MANY + 4);
   expect(await longest()).toBeLessThan(FROZEN);
 
@@ -122,8 +126,21 @@ test.skipIf(!inject("testBuild"))("G1-24 The log of a game is live, and long one
   const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth);
   expect(await sideways()).toBe(0);
   await log.getByRole("searchbox").fill("");
+  // The player goes back to the end, and what comes from now on is in view again.
+  await pane.focus();
+  await page.keyboard.press("End");
+  await expect.poll(() => isInView()).toBe(true);
   await writeFile(path.join(game, "go-on.txt"), "");
-  await log.getByText("Bye", { exact: true }).waitFor();
-  await main.getByText("The game has ended (done)").waitFor();
+  await main.getByText("The game ended with an error (number 7). Try again.").waitFor();
+
+  // Of a game that broke, the last line is what the player looks for. The steps with the reason are higher.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const { y } = (await notice.boundingBox())!;
+  await expect.poll(() => isInView(log.getByText("Bye", { exact: true }))).toBe(true);
+  expect(await lowest(pane)).toBeLessThan(y);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBe(0);
+  await main.getByText("Your sign-in is hidden here").scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  expect(await lowest(main.locator(".logs-card").last())).toBeLessThan(y);
   await app.finish();
 });

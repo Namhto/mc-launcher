@@ -164,10 +164,22 @@ test("the folder is opened, and a refusal is said", async () => {
 });
 
 test("the end stays in view until the player scrolls away from it", async () => {
+  let resize = () => {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(onChange: () => void) {
+        resize = onChange;
+      }
+      observe = () => undefined;
+      disconnect = () => undefined;
+    },
+  );
   await open();
   const pane = document.querySelector<HTMLElement>(".game-log-lines")!;
   let height = 1000;
-  Object.defineProperties(pane, { scrollHeight: { get: () => height }, clientHeight: { get: () => 300 } });
+  let room = 300;
+  Object.defineProperties(pane, { scrollHeight: { get: () => height }, clientHeight: { get: () => room } });
   const more = async () => {
     height += 100;
     kept.push(line(kept.length, "more"));
@@ -176,11 +188,19 @@ test("the end stays in view until the player scrolls away from it", async () => 
 
   await more();
   expect(pane.scrollTop).toBe(1100);
+  resize();
+  // Less room, and no new line. The browser may tell of a scroll before it tells of the size.
+  room = 200;
+  pane.scrollTop = 800;
+  fireEvent.scroll(pane);
+  resize();
+  expect(pane.scrollTop).toBe(1100);
   pane.scrollTop = 400;
   fireEvent.scroll(pane);
   await more();
+  resize();
   expect(pane.scrollTop).toBe(400);
-  pane.scrollTop = 900;
+  pane.scrollTop = 1000;
   fireEvent.scroll(pane);
   await more();
   expect(pane.scrollTop).toBe(1300);
