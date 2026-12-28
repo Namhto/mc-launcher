@@ -7,6 +7,7 @@ import type { Begun, CoreError, GameWindow, Instance, InstanceChange, Memory, Ru
 import { addressOfInstance } from "../shell/route";
 import { clock } from "../tasks/format";
 import { OPEN_TRAY } from "../tasks/going";
+import { choose, entriesOf } from "../parts/dropdown-in-tests";
 import { InstanceScreen } from "./InstanceScreen";
 import { InstancesScreen } from "./InstancesScreen";
 
@@ -100,7 +101,7 @@ const open = async (id = "survival", signIn: SignIn | undefined = signedIn) => {
 const title = () => screen.getByRole("heading", { level: 1 }).textContent;
 const problem = () => screen.getByRole("alert").textContent;
 const name = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Name" });
-const size = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Size" });
+const size = () => screen.getByRole("combobox", { name: "Size" });
 const type = (value: string) => {
   fireEvent.change(name(), { target: { value } });
   fireEvent.blur(name());
@@ -154,11 +155,11 @@ test("a name that is refused goes back, and what was changed after it is saved",
   await open();
 
   type("");
-  fireEvent.change(size(), { target: { value: '"fullScreen"' } });
+  choose(size(), "Full screen");
 
   await waitFor(() => expect(problem()).toBe("Give the instance a name."));
   expect(name().value).toBe("Survival");
-  expect(size().selectedOptions[0]!.text).toBe("Full screen");
+  expect(size().textContent).toBe("Full screen");
   expect(saved[0]!.window).toBe("fullScreen");
 
   // The next change that is saved ends the news.
@@ -233,16 +234,16 @@ test("the list of the instances waits for a name that is being saved", async () 
 test("the size of the game window is the usual one until the player chooses another", async () => {
   await open();
 
-  expect(size().selectedOptions[0]!.text).toBe("As usual, 1280 x 720");
-  expect([...size().options].map((option) => option.text)).toEqual([
+  expect(size().textContent).toBe("As usual, 1280 x 720");
+  expect(entriesOf(size())).toEqual([
     "As usual, 1280 x 720",
     "1280 x 720",
     "1920 x 1080",
     "Full screen",
   ]);
-  fireEvent.change(size(), { target: { value: size().options[2]!.value } });
+  choose(size(), "1920 x 1080");
   await waitFor(() => expect(saved[0]!.window).toEqual({ size: { width: 1920, height: 1080 } }));
-  fireEvent.change(size(), { target: { value: size().options[0]!.value } });
+  choose(size(), "As usual, 1280 x 720");
   await waitFor(() => expect(saved[0]!.window).toBeNull());
 });
 
@@ -250,14 +251,14 @@ test("the usual size is the one that the settings of the launcher say", async ()
   usual = "fullScreen";
   await open();
 
-  expect(size().selectedOptions[0]!.text).toBe("As usual, Full screen");
+  expect(size().textContent).toBe("As usual, Full screen");
 });
 
 test("a size that the player wrote into the file is shown as it is", async () => {
   saved[0]!.window = { size: { width: 1600, height: 900 } };
   await open();
 
-  expect(size().selectedOptions[0]!.text).toBe("1600 x 900");
+  expect(size().textContent).toBe("1600 x 900");
 });
 
 test("the check of the game files says what it is doing and what came of it", async () => {

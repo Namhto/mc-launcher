@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Page } from "playwright-core";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
+import { choose } from "./dropdown";
 
 const choice = (page: Page) => page.getByRole("combobox", { name: "When a game starts" });
 
@@ -10,9 +11,9 @@ test("G1-10 A setting is there after a restart, and the data folder is one step 
   const first = await startApp(inject("executable"));
   const { page, dataFolder } = first;
   await page.getByRole("link", { name: "Settings" }).click();
-  expect(await choice(page).inputValue()).toBe("keepOpen");
+  expect(await choice(page).innerText()).toBe("Keep MC Launcher open");
 
-  await choice(page).selectOption("Minimise MC Launcher");
+  await choose(choice(page), "Minimise MC Launcher");
 
   const file = path.join(dataFolder, "launcher.json");
   const saved = async () => JSON.parse(await readFile(file, "utf8").catch(() => "null")) as unknown;
@@ -23,7 +24,7 @@ test("G1-10 A setting is there after a restart, and the data folder is one step 
   const again = second.page;
   await again.setViewportSize({ width: 960, height: 600 });
   await again.getByRole("link", { name: "Settings" }).click();
-  await expect.poll(() => choice(again).inputValue()).toBe("minimise");
+  await expect.poll(() => choice(again).innerText()).toBe("Minimise MC Launcher");
 
   // With the keyboard alone: the section opens, and Tab goes on to what is in it.
   const folder = again.getByText(dataFolder, { exact: true });
@@ -45,8 +46,8 @@ test("G1-10 A setting is there after a restart, and the data folder is one step 
   await again.getByRole("link", { name: "Servers" }).click();
   await again.getByRole("link", { name: "Settings" }).click();
   await again.getByText("The file launcher.json is damaged. The usual settings are used for now.").waitFor();
-  expect(await choice(again).inputValue()).toBe("keepOpen");
-  await choice(again).selectOption("Close MC Launcher");
+  expect(await choice(again).innerText()).toBe("Keep MC Launcher open");
+  await choose(choice(again), "Close MC Launcher");
   await expect.poll(saved).toMatchObject({ schema: 1, whenGameStarts: "close" });
   await expect.poll(() => again.getByRole("alert").innerText()).toBe("");
   expect(await readFile(`${file}.damaged`, "utf8")).toBe("{");

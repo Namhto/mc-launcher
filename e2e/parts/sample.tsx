@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Button } from "../../src/parts/Button";
+import { Choice } from "../../src/parts/Choice";
 import { Detail } from "../../src/parts/Detail";
 import { MoreMenu } from "../../src/parts/MoreMenu";
 import { MoreOptions } from "../../src/parts/MoreOptions";
@@ -10,12 +11,17 @@ const chosen: string[] = [];
 Object.assign(window, { chosen });
 const action = (name: string) => ({ name, onChoose: () => chosen.push(name) });
 
+const VERSIONS = Object.fromEntries(Array.from({ length: 20 }, (_, at) => [`v${at + 1}`, `Version ${at + 1}`]));
+const SIZES = { usual: "As usual", full: "Full screen", long: "The size that the window had when the game was closed last" };
+
 const FOLDER =
   "C:\\Users\\Player\\AppData\\Local\\io.github.namhto.mc-launcher-data\\instances\\fabric-performance";
 
 /** A made-up screen that uses the shared parts as the mockups do: a tab row, a list, a section. */
 function Sample() {
   const [versions, setVersions] = useState(false);
+  const [version, setVersion] = useState("v1");
+  const [size, setSize] = useState<keyof typeof SIZES>("usual");
   const mods = ["Sodium", "Iris"];
   return (
     <div id="sample" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -66,6 +72,11 @@ function Sample() {
       </MoreOptions>
       <div>
         <Button primary>Play</Button> <Button primary>Play</Button>
+      </div>
+      {/* At the right and in a part that cuts off what is beyond it, like a row of the settings. */}
+      <div id="rows" style={{ width: 340, overflow: "hidden" }}>
+        <Choice name="Game version" options={VERSIONS} value={version} onChange={setVersion} />
+        <Choice name="Size of the window of the game when it starts" options={SIZES} value={size} onChange={setSize} />
       </div>
     </div>
   );

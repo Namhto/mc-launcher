@@ -19,7 +19,7 @@ export const hasBroken = (launch: Launch | null | undefined) =>
 const hasFailed = (launch: Launch) => launch.steps.some((step) => step.state.type === "failed");
 
 /** Whether the player is in the middle of something: what they typed is lost, or saved half done, when they are taken away. */
-const isBusy = () => Boolean(document.activeElement?.matches("input, textarea, select") || document.querySelector("dialog[open]"));
+const isBusy = () => Boolean(document.activeElement?.matches("input, textarea, [role=combobox]") || document.querySelector("dialog[open]"));
 
 /** Opens the logs of an instance when its launch fails, where `isWanted` says so for its ID. The card
  * says it as well. */

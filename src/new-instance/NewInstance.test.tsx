@@ -2,6 +2,7 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CoreError, GameVersion, GameVersions, Kind, Memory, NewInstance as Wanted } from "../core/bindings";
+import { choose } from "../parts/dropdown-in-tests";
 import { NewInstance } from "./NewInstance";
 
 const version = (id: string, kind: Kind, released: string): GameVersion => ({
@@ -80,7 +81,7 @@ const all = () => screen.queryByRole("radiogroup", { name: "Versions" });
 const rows = () => (all() ? within(all()!).getAllByRole<HTMLInputElement>("radio") : []);
 const ids = () => rows().map((row) => row.parentElement!.querySelector(".version-id")!.textContent);
 const search = (typed: string) => fireEvent.change(screen.getByRole("searchbox", { name: "Search" }), { target: { value: typed } });
-const show = (kind: string) => fireEvent.change(screen.getByRole("combobox", { name: "Show" }), { target: { value: kind } });
+const show = (kind: string) => choose(screen.getByRole("combobox", { name: "Show" }), kind);
 
 test("the latest release is chosen, and the list opens only for another version", async () => {
   open();
@@ -112,12 +113,12 @@ test("the list is filtered by the sort of version and by what is typed", async (
   fireEvent.click(another());
   screen.getByText("3 versions found");
 
-  show("snapshot");
+  show("Snapshots");
   expect(ids()).toEqual(["26.4.1-rc-4"]);
   screen.getByText("1 version found");
-  show("old");
+  show("Old versions");
   expect(ids()).toEqual(["b1.8.1"]);
-  show("all");
+  show("All versions");
   expect(ids()).toEqual(versions.map(({ id }) => id));
   expect(rows().map((row) => row.parentElement!.querySelector(".version-kind")?.textContent)).toEqual([
     undefined,
@@ -129,7 +130,7 @@ test("the list is filtered by the sort of version and by what is typed", async (
 
   search("1.8");
   expect(ids()).toEqual(["1.8.9", "b1.8.1"]);
-  show("release");
+  show("Releases");
   expect(ids()).toEqual(["1.8.9"]);
 });
 
@@ -237,7 +238,7 @@ test("the name and the folder follow the version until the player types their ow
   open();
   await latest();
   fireEvent.click(another());
-  show("all");
+  show("All versions");
   fireEvent.click(rows()[3]!);
 
   expect(field("Name").value).toBe("Vanilla 1.8.9");

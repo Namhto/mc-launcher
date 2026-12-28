@@ -1,0 +1,114 @@
+/* "The dropdown" in docs/knowledge/ui-conventions.md, and the mockup "DropdownStates". */
+.dropdown {
+  flex: 0 0 220px;
+  min-width: 0;
+  anchor-scope: --dropdown;
+}
+
+.dropdown > button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  height: var(--target);
+  padding: 0 var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--window);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  anchor-name: --dropdown;
+}
+
+.dropdown > button > span {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The drawn arrow ends as far from the border as the text begins, and not the frame of the icon. */
+.dropdown > button > svg {
+  translate: 3px;
+  color: var(--muted);
+}
+
+.dropdown > button:hover,
+.dropdown > button[aria-expanded="true"] {
+  border-color: var(--line-strong);
+  background: var(--hover);
+}
+
+/* The ring is on the entry that Enter would choose. */
+.dropdown > button[aria-expanded="true"] {
+  outline: none;
+}
+
+/* Under its button and as wide, or wider to the left. Without room below it is above the button. In the
+   middle of a low window a long list fits neither way, and is then as high as the larger side. */
+.dropdown-list {
+  position: fixed;
+  position-anchor: --dropdown;
+  position-area: bottom span-left;
+  position-try-fallbacks: flip-block, --dropdown-low, --dropdown-low flip-block;
+  inset: auto;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: anchor-size(width);
+  max-width: 400px;
+  /* Seven entries and a half. */
+  max-height: 340px;
+  margin: var(--space-2) 0;
+  padding: var(--space-2);
+  overflow-y: auto;
+  scroll-padding: var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-card);
+  background: var(--raised);
+  color: var(--text);
+  font-size: var(--size-text);
+  font-weight: var(--weight-normal);
+  line-height: var(--leading);
+  box-shadow: var(--shadow-menu);
+}
+
+@position-try --dropdown-low {
+  min-height: 240px;
+  max-height: calc(100% - 2 * var(--space-2));
+}
+
+.dropdown-list > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  box-sizing: border-box;
+  min-height: var(--target);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.dropdown-list > [aria-selected="true"] {
+  font-weight: var(--weight-strong);
+}
+
+.dropdown-list > :hover,
+.dropdown-marked {
+  background: var(--line);
+}
+
+/* Inside the entry, because the list cuts off what is beyond its edge. */
+.dropdown-marked {
+  outline: var(--focus-ring);
+  outline-offset: calc(0px - var(--space-1));
+}
+
+.dropdown-list svg {
+  flex: none;
+  color: var(--accent);
+}

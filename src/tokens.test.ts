@@ -93,6 +93,14 @@ test("a value that is written out is noticed", () => {
   expect(problems("a { color: teal }")).toEqual(["color: teal;"]);
 });
 
+test("no list of values is the native one", () => {
+  const native = /<(select|datalist)\b|createElement\(["'](select|datalist)/;
+  expect(["<select>", "<select value={value}>", 'createElement("select")'].every((text) => native.test(text))).toBe(true);
+
+  expect(code.filter(([, text]) => native.test(text)).map(([file]) => file)).toEqual([]);
+  expect(styles.filter(([, css]) => /(^|[\s,>])select\b/.test(withoutComments(css))).map(([file]) => file)).toEqual([]);
+});
+
 test("the window has its colour before the page is there", () => {
   const colour = windowSettings.app.windows[0]!.backgroundColor;
 
