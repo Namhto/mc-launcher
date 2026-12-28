@@ -34,6 +34,9 @@ export const addressOf = (screen: Place) => `#/${screen}`;
 /** Where a link to the start of an instance leads that will have mods. */
 export const MODDED = `${addressOf(NEW_INSTANCE)}/modded`;
 
+/** Whether the window came to the start of an instance by that link. */
+export const asksForMods = () => window.location.hash === MODDED;
+
 /** What the screen of an instance shows below its head. The first is what a link to the instance opens. */
 const INSTANCE_PARTS = ["settings", "logs"] as const;
 

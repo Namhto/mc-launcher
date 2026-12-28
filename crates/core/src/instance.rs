@@ -31,6 +31,7 @@ use crate::loader::{Loader, Played};
 use crate::meta::Kind;
 use crate::meta::description::is_device;
 use crate::settings::GameWindow;
+use crate::signs::is_unseen;
 use crate::store::{self, Document, patiently};
 use crate::text::{fill, say};
 
@@ -443,18 +444,10 @@ pub(crate) fn create(root: &Path, wanted: NewInstance) -> Result<Instance> {
     Ok(seen(root, id, kept))
 }
 
-/// Signs that only say how the others are joined or in which direction they go. A name of nothing else
-/// would look like none.
-pub(crate) fn is_invisible(sign: char) -> bool {
-    matches!(
-        sign,
-        '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
-    )
-}
-
-/// The name without spaces around it, when it can be one.
+/// The name without spaces and unseen signs around it, when it can be one. A name of nothing else would
+/// look like none.
 pub(crate) fn checked(name: &str) -> Result<String> {
-    let name = name.trim_matches(|sign: char| sign.is_whitespace() || is_invisible(sign));
+    let name = name.trim_matches(|sign: char| sign.is_whitespace() || is_unseen(sign));
     let refused = |message| {
         Err(Error::new(
             ErrorCode::InvalidInput,

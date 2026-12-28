@@ -3,7 +3,7 @@
 
 use reqwest::Url;
 
-use crate::log::is_unseen;
+use crate::signs::is_unseen;
 
 /// Longer than any name of Mojang, and short enough for a path on Windows.
 const LONGEST_NAME: usize = 100;

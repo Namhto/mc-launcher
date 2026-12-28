@@ -276,8 +276,11 @@ pub(super) async fn look_up(
             return Err(left_alone(&address, quiet));
         }
         if !quiet.is_zero() {
-            host.may_be_asked().await;
+            // Another answer can make it longer meanwhile, so it is looked at again.
+            drop(place);
+            sleep(quiet).await;
             left -= quiet;
+            continue;
         }
         // Right before the question goes out, so that it goes out when it is counted.
         budget.take().await;
@@ -554,6 +557,30 @@ mod tests {
             began.elapsed()
         );
         assert_eq!(server.requests().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_lookup_looks_again_when_the_quiet_grew_while_it_waited() {
+        let server = Server::start();
+        let wants = |seconds| Answer::status(429).header("Retry-After", seconds);
+        server.serve("/a", [wants("1")]);
+        server.serve("/late", [wants("20").after(Duration::from_millis(500))]);
+        let (net, budget) = (net(), budget());
+        let [a, late] = ["/a", "/late"].map(|path| server.url(path));
+
+        let late = net.look_up(&late, None, &budget, Duration::from_secs(5));
+        let waiting = async {
+            let short = Duration::from_millis(900);
+            assert!(net.look_up(&a, None, &budget, short).await.is_err());
+            let began = Instant::now();
+            let patience = Duration::from_secs(3);
+            let error = net.look_up(&a, None, &budget, patience).await;
+            (error.unwrap_err(), began.elapsed())
+        };
+        let (_, (error, took)) = tokio::join!(late, waiting);
+
+        assert!(error.message.contains("is busy"), "{}", error.message);
+        assert!(took < Duration::from_secs(3), "{took:?}");
     }
 
     #[tokio::test]

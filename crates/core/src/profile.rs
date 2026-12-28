@@ -16,9 +16,9 @@ use specta::Type;
 use tokio::time::timeout;
 
 use crate::error::{Error, ErrorCode, Result};
-use crate::log::is_unseen;
 use crate::net::{Net, Reply, address};
 use crate::secret::Secret;
+use crate::signs::is_unseen;
 use crate::text::say;
 
 /// The player as the screens show them.

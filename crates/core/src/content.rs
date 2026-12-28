@@ -208,12 +208,13 @@ pub trait Source: Send + Sync {
     /// The builds of a project that fit, the newest first, or nothing when the project is gone.
     fn builds<'a>(&'a self, project: &'a str, fits: &'a Fits) -> Answer<'a, Option<Vec<Build>>>;
 
-    /// Which builds these files are, by their SHA-512 in small letters. One that the source does not know is left out.
+    /// Which builds these files are, by their SHA-512 in small letters. One that the source does not know
+    /// is left out.
     fn builds_of<'a>(&'a self, sha512: &'a [String]) -> Answer<'a, HashMap<String, Build>>;
 
     /// The newest build that fits, for each of these files, by their SHA-512 in small letters. It can be
-    /// the same one. A file that the source does not know, or has no such build for, is left out. None is less finished than
-    /// `least`.
+    /// the same one. A file that the source does not know, or has no such build for, is left out. None is
+    /// less finished than `least`.
     fn newest_of<'a>(
         &'a self,
         sha512: &'a [String],

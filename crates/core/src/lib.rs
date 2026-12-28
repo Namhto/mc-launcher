@@ -27,6 +27,7 @@ pub mod net;
 pub mod profile;
 mod secret;
 pub mod settings;
+mod signs;
 pub mod store;
 pub mod task;
 pub mod text;

@@ -68,27 +68,27 @@ impl Modrinth {
         }
     }
 
-    /// What Modrinth knows, or nothing when it has no such thing. Only an answer that `read` understands is
-    /// kept for a while.
+    /// What Modrinth answers. `read` gets nothing when Modrinth has no such thing. Only what it understands
+    /// is kept for a while.
     async fn asked<T>(
         &self,
         address: &str,
         question: Option<&Value>,
-        read: impl Fn(&[u8]) -> Result<T>,
-    ) -> Result<Option<T>> {
+        read: impl Fn(Option<&[u8]>) -> Result<T>,
+    ) -> Result<T> {
         let name = match question {
             None => address.to_owned(),
             Some(question) => format!("{address} {question}"),
         };
         if let Some(body) = self.recent.get(&name) {
-            return body.map(|body| read(&body)).transpose();
+            return read(body.as_ref().map(|body| &body[..]));
         }
         let patience = self.services.patience;
         let body = self
             .net
             .look_up(address, question, &self.budget, patience)
             .await?;
-        let answer = body.as_deref().map(read).transpose()?;
+        let answer = read(body.as_deref())?;
         self.recent.keep(name, body.map(Arc::new));
         Ok(answer)
     }
@@ -156,13 +156,11 @@ impl Modrinth {
     /// Builds by the hash of a file, as both questions about files answer them.
     async fn by_hash(&self, path: &str, question: Value) -> Result<HashMap<String, Build>> {
         let address = format!("{}/{path}", self.services.modrinth);
-        let sent = self.asked(
-            &address,
-            Some(&question),
-            understood::<HashMap<String, Value>>,
-        );
         // It answers with an empty list when it knows none of them.
-        let sent = sent.await?.ok_or_else(|| no_answer_at(path))?;
+        let read = |body: Option<&[u8]>| {
+            understood::<HashMap<String, Value>>(body.ok_or_else(|| no_answer_at(path))?)
+        };
+        let sent = self.asked(&address, Some(&question), read).await?;
         let sent = sent.into_iter().collect();
         let builds = self.usable("builds", sent, |(hash, build)| {
             Some((sha512(&hash)?, self.build_of(build)?))
@@ -188,8 +186,10 @@ impl Source for Modrinth {
                     ("limit", &search.take.min(LONGEST_PAGE).to_string()),
                 ],
             );
-            let sent = self.asked(address.as_str(), None, understood::<SentPage>);
-            let sent = sent.await?.ok_or_else(|| no_answer_at("search"))?;
+            let read = |body: Option<&[u8]>| {
+                understood::<SentPage>(body.ok_or_else(|| no_answer_at("search"))?)
+            };
+            let sent = self.asked(address.as_str(), None, read).await?;
             let projects = self.usable("projects", sent.hits, |hit| self.project_of(hit));
             Ok(Found {
                 projects,
@@ -217,6 +217,7 @@ impl Source for Modrinth {
                     updated: updated.ok_or_else(|| unreadable("the project has no date"))?,
                 })
             };
+            let read = |body: Option<&[u8]>| body.map(read).transpose();
             self.asked(&address, None, read).await
         })
     }
@@ -235,8 +236,9 @@ impl Source for Modrinth {
             query.extend(game.as_deref().map(|game| ("game_versions", game)));
             let address = format!("{}/project/{project}/version", self.services.modrinth);
             let address = with_query(&address, &query);
-            let sent = self.asked(address.as_str(), None, understood::<Vec<Value>>);
-            Ok(sent.await?.map(|sent| {
+            let read = |body: Option<&[u8]>| body.map(understood::<Vec<Value>>).transpose();
+            let sent = self.asked(address.as_str(), None, read).await?;
+            Ok(sent.map(|sent| {
                 let mut builds = self.usable("builds", sent, |build| self.build_of(build));
                 builds.sort_by_key(|build| std::cmp::Reverse(build.published));
                 builds
