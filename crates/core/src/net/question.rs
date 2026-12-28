@@ -5,16 +5,17 @@
 //! neither is ever part of an error or of the log.
 //!
 //! What everybody may have is the exception, a list (`list`) or the size of a file (`size`): it is asked for
-//! again when a try fails.
+//! again when a try fails. So is what a service that everybody may ask knows (`look_up`).
 
 use std::time::{Duration, SystemTime};
 
 use reqwest::header::{ACCEPT, CONTENT_LENGTH, CONTENT_TYPE, ETAG, HeaderValue, IF_NONE_MATCH};
 use reqwest::{Client, RequestBuilder, Url};
 use sha1::{Digest, Sha1};
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout};
 
 use super::address::Address;
+use super::budget::Budget;
 use super::{Inner, address, chain, expected, retry, words};
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
@@ -216,14 +217,7 @@ async fn tried(
             Ok(reply) if reply.status == 304 && same_will_do => return Ok(reply),
             Ok(reply) => {
                 let again = reply.status >= 500 && !reply.asks_to_wait();
-                let error = reply.trouble().unwrap_or_else(|| {
-                    Error::new(
-                        ErrorCode::Unavailable,
-                        words::unavailable(reply.service),
-                        format!("status {}: {}", reply.status, reply.asked),
-                    )
-                });
-                (error, again)
+                (refused(&reply), again)
             }
             Err(error) => {
                 let again = error.code == ErrorCode::Network;
@@ -243,6 +237,75 @@ async fn tried(
             ),
         );
         sleep(pause).await;
+        tries += 1;
+    }
+}
+
+/// The error for a status that is of no use.
+fn refused(reply: &Reply) -> Error {
+    reply.trouble().unwrap_or_else(|| {
+        Error::new(
+            ErrorCode::Unavailable,
+            words::unavailable(reply.service),
+            format!("status {}: {}", reply.status, reply.asked),
+        )
+    })
+}
+
+/// Asks what a service that everybody may ask knows, with `question` as JSON when it does not fit into the
+/// address. It is nothing when the service answers that there is no such thing. Asking twice does no harm,
+/// so a try that fails is repeated, also after a 429, once the service takes questions again. `patience`
+/// is for the answers; the wait for the budget comes on top.
+pub(super) async fn look_up(
+    net: &Inner,
+    url: &str,
+    question: Option<&serde_json::Value>,
+    budget: &Budget,
+    patience: Duration,
+) -> Result<Option<Vec<u8>>> {
+    let mut left = patience;
+    let mut tries = 1;
+    loop {
+        budget.take().await;
+        let began = Instant::now();
+        let asked = ask_for(net, url, LONGEST_LIST, |client, url| match question {
+            None => client.get(url).header(ACCEPT, JSON),
+            Some(question) => client
+                .post(url)
+                .header(CONTENT_TYPE, JSON)
+                .header(ACCEPT, JSON)
+                .body(question.to_string()),
+        });
+        let Ok(asked) = timeout(left, asked).await else {
+            let address = Address::parse(url, net.settings.http_to_this_computer)?;
+            return Err(unanswered(&address, no_answer_in(patience)));
+        };
+        left = left.saturating_sub(began.elapsed());
+
+        let (error, again, wait) = match asked {
+            Ok(reply) if reply.status == 200 => return Ok(Some(reply.body)),
+            Ok(reply) if reply.status == 404 => return Ok(None),
+            Ok(reply) => {
+                let again = reply.status >= 500 || reply.asks_to_wait();
+                (refused(&reply), again, reply.wait)
+            }
+            Err(error) => {
+                let again = error.code == ErrorCode::Network;
+                (error, again, None)
+            }
+        };
+        let (first, longest) = (net.settings.first_pause, net.settings.longest_pause);
+        let pause = retry::pause(tries, first, longest, fastrand::f64());
+        let pause = pause.max(wait.unwrap_or_default());
+        // A player who waits for the answer is told about a long wait, and does not sit through it.
+        if !again || tries == TRIES_FOR_A_LIST || pause >= left {
+            return Err(error);
+        }
+        let detail = &error.detail;
+        let line = format!("try {tries} failed, the next one in {pause:?}: {detail}");
+        (net.notes)(LogLevel::Warning, line);
+        sleep(pause).await;
+        left -= pause;
         tries += 1;
     }
 }
@@ -370,6 +433,114 @@ mod tests {
             ..Settings::default()
         };
         Net::new(PathBuf::from("unused"), settings, |_, _| {}).unwrap()
+    }
+
+    fn budget() -> Budget {
+        Budget::new(100, Duration::from_secs(60))
+    }
+
+    #[tokio::test]
+    async fn a_lookup_says_what_there_is_and_that_there_is_none() {
+        let server = Server::start();
+        server.serve("/a", [Answer::status(200).body("[1]")]);
+        let (net, budget, patience) = (net(), budget(), Duration::from_secs(5));
+        let question = serde_json::json!({ "a": 1 });
+
+        let [a, b] = ["/a", "/b"].map(|path| server.url(path));
+        let there = net.look_up(&a, None, &budget, patience);
+        assert_eq!(there.await.unwrap().as_deref(), Some(&b"[1]"[..]));
+        let posted = net.look_up(&a, Some(&question), &budget, patience);
+        assert!(posted.await.unwrap().is_some());
+        let none = net.look_up(&b, None, &budget, patience);
+        assert_eq!(none.await.unwrap(), None);
+
+        let asked = server.requests();
+        let methods: Vec<_> = asked.iter().map(|asked| &*asked.method).collect();
+        assert_eq!(methods, ["GET", "POST", "GET"]);
+        assert_eq!(asked[1].body, br#"{"a":1}"#);
+        assert_eq!(asked[1].header("content-type"), Some(JSON));
+    }
+
+    #[tokio::test]
+    async fn a_lookup_waits_as_long_as_a_busy_service_says_and_asks_again() {
+        let server = Server::start();
+        let busy = Answer::status(429).header("X-Ratelimit-Reset", "1");
+        server.serve("/a", [busy, Answer::status(200).body("1")]);
+
+        let there = net()
+            .look_up(&server.url("/a"), None, &budget(), Duration::from_secs(10))
+            .await;
+
+        assert!(there.unwrap().is_some());
+        let asked = server.requests();
+        assert!(asked[1].at - asked[0].at >= Duration::from_secs(1));
+    }
+
+    #[tokio::test]
+    async fn a_lookup_does_not_sit_through_a_long_wait() {
+        let server = Server::start();
+        let busy = Answer::status(429).header("Retry-After", "120");
+        server.serve("/a", [busy]);
+        let (net, budget, patience) = (net(), budget(), Duration::from_secs(3));
+        let address = server.url("/a");
+
+        for _ in 0..2 {
+            let error = net.look_up(&address, None, &budget, patience).await;
+            let error = error.unwrap_err();
+            assert_eq!(error.code, ErrorCode::Network);
+            assert!(error.message.contains("2 minutes"), "{}", error.message);
+        }
+        assert_eq!(server.requests().len(), 1, "it is left alone meanwhile");
+    }
+
+    #[tokio::test]
+    async fn every_try_of_a_lookup_counts_and_a_refusal_is_not_repeated() {
+        let server = Server::start();
+        server.serve("/broken", [Answer::status(500)]);
+        server.serve("/refused", [Answer::status(400)]);
+        let settings = Settings {
+            first_pause: Duration::from_millis(1),
+            http_to_this_computer: true,
+            ..Settings::default()
+        };
+        let net = Net::new(PathBuf::from("unused"), settings, |_, _| {}).unwrap();
+        let period = Duration::from_millis(300);
+        let budget = Budget::new(2, period);
+        let patience = Duration::from_secs(5);
+
+        let [refused, broken] = ["/refused", "/broken"].map(|path| server.url(path));
+        let refused = net.look_up(&refused, None, &budget, patience);
+        assert_eq!(refused.await.unwrap_err().code, ErrorCode::Unavailable);
+        let broken = net.look_up(&broken, None, &budget, patience);
+        assert_eq!(broken.await.unwrap_err().code, ErrorCode::Network);
+
+        let asked = server.requests();
+        assert_eq!(asked.len(), 4, "one refusal, and three tries");
+        assert!(asked[2].at - asked[0].at >= period * 9 / 10);
+        assert!(asked[3].at - asked[1].at >= period * 9 / 10);
+    }
+
+    #[tokio::test]
+    async fn a_lookup_ends_when_the_patience_is_over() {
+        let server = Server::start();
+        server.serve("/a", [Answer::status(200).after(Duration::from_secs(3))]);
+
+        let error = net()
+            .look_up(
+                &server.url("/a"),
+                None,
+                &budget(),
+                Duration::from_millis(50),
+            )
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::Network);
+        assert!(
+            error.detail.contains("no answer in 50ms"),
+            "{}",
+            error.detail
+        );
     }
 
     async fn refused_by(net: &Net, address: &str) -> Error {

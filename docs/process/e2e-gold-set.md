@@ -44,7 +44,7 @@ A switch exists in test builds only. A scenario that needs one runs against the 
 | Needs the demo launch (`MC_LAUNCHER_TEST_DEMO`), because it starts the game without an account | G1-3, G1-4, G1-5 (with the stand-in for Mojang), G1-6, G2-1, G2-6, G2-9, G3-6, G4-6, G4-7, G4-8, G5-2 |
 | Needs a way past the sign-in screen or to the local test server, to be settled by its story | G2-5, G4-3, G5-4, G5-5, G6-2 |
 | Drives the command-line binary, which is not part of the installed app | every scenario of the kind Core but G1-4, and G2-2, G2-3 |
-| Is a test of the core itself, with no executable | G1-2, G1-4 (beside the one with the real game), G1-8, G2-7 |
+| Is a test of the core itself, with no executable | G1-2, G1-4 (beside the one with the real game), G1-8, G2-7, G2-12 |
 | Done by hand on the milestone build | every scenario of the kind User |
 
 State of a scenario: **planned** (written here, not automated), **in part** (automated as far as its text says), **automated**, or **manual**.
@@ -118,6 +118,7 @@ State of a scenario: **planned** (written here, not automated), **in part** (aut
 | G2-9 | A game with Fabric starts | The demo launch of the newest release and of 1.21.11, each with the loader that Fabric recommends, reaches the line of the log in which the game names its player. The log says "Loading Minecraft 26.4.1 with Fabric Loader 0.20.1". | Live | automated |
 | G2-10 | Another version of Fabric | Under More options in the settings of an instance with Fabric, the version of the loader is the recommended one, and an older one is chosen. A mod in the folder that needs a newer one is named beside it, and stays. The check of the game files brings the version that belongs to the older loader. Back on the recommended one nothing is said any more. At last a new instance is made with the older version. | App | automated |
 | G2-11 | Fabric is added and removed | A vanilla instance with a world, game settings, a resource pack and two mods, one of them turned off, says under More options that its mods do not load without Fabric. While `instance.json` cannot be written, Add Fabric says why, and nothing says that it was added. Then it makes it an instance with the recommended loader, the button stays in its place, and the check of the game files brings the loader. Remove Fabric asks, says what happens to the mods and the worlds, and makes it Vanilla again. After each step every file of the instance is as it was. | App | automated |
+| G2-12 | Modrinth says what it has | For 1.21.11 a search gives a full page of mods, modpacks, resource packs, shader packs and data packs, and the first of each has a build. Sodium is found with its details, its oldest build is recognised by the hash of its file, which a made-up hash is not, and the update question names its newest release. | Live | automated |
 
 ## M3 Packs, modpacks and worlds
 

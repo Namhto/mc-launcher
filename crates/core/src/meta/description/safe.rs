@@ -6,6 +6,9 @@ use reqwest::Url;
 /// Longer than any name of Mojang, and short enough for a path on Windows.
 const LONGEST_NAME: usize = 100;
 
+/// The longest name of a file that Windows takes, less room for an ending such as `.disabled`.
+const LONGEST_FILE_NAME: usize = 240;
+
 /// The names that Windows keeps for devices, whatever comes after a dot.
 const DEVICES: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
 const NUMBERED_DEVICES: [&str; 2] = ["COM", "LPT"];
@@ -40,6 +43,20 @@ pub(crate) fn is_path_with_spaces(text: &str) -> bool {
     text.split('/').all(is_name)
 }
 
+/// Whether a text can be the name of a file that a player made or uploaded, which may have any letters and
+/// signs that Windows takes.
+pub(crate) fn is_file_name(text: &str) -> bool {
+    let refused = |sign: char| {
+        sign.is_control() || matches!(sign, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+    };
+    // Windows drops a dot or a space at the end, and `.` and `..` are other folders.
+    !text.is_empty()
+        && text.encode_utf16().count() <= LONGEST_FILE_NAME
+        && !text.contains(refused)
+        && !text.ends_with(['.', ' '])
+        && !is_device(text)
+}
+
 pub(crate) fn is_device(name: &str) -> bool {
     let before_the_dot = name.split('.').next().unwrap_or(name).trim_end();
     let upper = before_the_dot.to_ascii_uppercase();
@@ -68,6 +85,36 @@ pub(crate) fn comes_from(address: &str, hosts: &[String]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_may_have_any_name_that_windows_takes() {
+        for name in [
+            "sodium-fabric-0.9.4+mc26.4.jar",
+            "[1.21] Mod Menu (Fabric) v2.jar",
+            "Dörfer & Städte §r.zip",
+        ] {
+            assert!(is_file_name(name), "{name}");
+        }
+        let long = "a".repeat(241);
+        for name in [
+            "",
+            ".",
+            "..",
+            "../a.jar",
+            "a\\b.jar",
+            "C:a.jar",
+            "a.jar:hidden",
+            "a.jar.",
+            "a.jar ",
+            "con.jar",
+            "a\0.jar",
+            "a\n.jar",
+            "a?.jar",
+            &long,
+        ] {
+            assert!(!is_file_name(name), "{name:?}");
+        }
+    }
 
     #[test]
     fn the_ids_of_mojang_are_names() {

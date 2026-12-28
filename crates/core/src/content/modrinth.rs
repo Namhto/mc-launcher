@@ -1,0 +1,453 @@
+//! Modrinth, the source of mods and packs. Its API is open to everybody: it wants to know who asks, and no
+//! more than 300 requests a minute.
+//!
+//! Every address of a question is made here of IDs and names that were looked at before. What comes back is
+//! read piece by piece, and a piece that cannot be used is left out.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+
+use super::recent::Recent;
+use super::{
+    Answer, Build, BuildFile, Dependency, DependencyKind, Details, Fits, Found, Kind, Order,
+    Project, Search, Services, Source, SourceId, Stage,
+};
+use crate::Outlet;
+use crate::error::{Error, ErrorCode, Result};
+use crate::event::LogLevel;
+use crate::loader::LoaderKind;
+use crate::meta::description::{comes_from, cut, is_file_name, sha1};
+use crate::net::address::with_query;
+use crate::net::{Budget, Net};
+use crate::text::fill;
+
+const NAME: &str = "Modrinth";
+
+/// How many requests go out in a minute. Modrinth allows 300, and those that were on their way for
+/// different times may arrive closer together.
+const PER_MINUTE: usize = 250;
+
+/// How long an answer holds. A new build is no hurry, and going back to a list should not take a moment.
+const FRESH: Duration = Duration::from_secs(5 * 60);
+
+/// How many bytes of answers are kept in memory. A page of a search has 13 KB, all builds of a large mod
+/// 260 KB.
+const KEPT: usize = 16 * 1024 * 1024;
+
+/// The most that Modrinth gives on one page.
+const LONGEST_PAGE: u32 = 100;
+
+/// Longer than any ID of Modrinth, which has eight letters and digits.
+const LONGEST_ID: usize = 64;
+
+pub struct Modrinth {
+    services: Services,
+    net: Net,
+    out: Arc<Outlet>,
+    budget: Budget,
+    recent: Recent,
+}
+
+impl Modrinth {
+    pub(crate) fn new(services: Services, net: Net, out: Arc<Outlet>) -> Self {
+        Self {
+            services,
+            net,
+            out,
+            budget: Budget::new(PER_MINUTE, Duration::from_secs(60)),
+            recent: Recent::new(FRESH, KEPT),
+        }
+    }
+
+    /// What Modrinth knows, or nothing when it has no such thing. Only an answer that can be read is kept
+    /// for a while.
+    async fn asked<T: DeserializeOwned>(
+        &self,
+        address: &str,
+        question: Option<&Value>,
+    ) -> Result<Option<T>> {
+        let name = match question {
+            None => address.to_owned(),
+            Some(question) => format!("{address} {question}"),
+        };
+        if let Some(body) = self.recent.get(&name) {
+            return body.map(|body| understood(&body[..])).transpose();
+        }
+        let patience = self.services.patience;
+        let body = self
+            .net
+            .look_up(address, question, &self.budget, patience)
+            .await?;
+        let read = body.as_deref().map(understood).transpose()?;
+        self.recent.keep(name, body.map(Arc::new));
+        Ok(read)
+    }
+
+    /// The pieces of an answer that can be used. The log says how many could not.
+    fn usable<T, U>(&self, what: &str, all: Vec<T>, read: impl Fn(T) -> Option<U>) -> Vec<U> {
+        let count = all.len();
+        let good: Vec<U> = all.into_iter().filter_map(read).collect();
+        if good.len() < count {
+            let left_out = count - good.len();
+            let line = format!("{NAME}: {left_out} of {count} {what} cannot be used");
+            self.out.log(LogLevel::Warning, line);
+        }
+        good
+    }
+
+    fn project_of(&self, sent: Value) -> Option<Project> {
+        let sent: SentProject = serde_json::from_value(sent).ok()?;
+        let hosts = &self.services.hosts;
+        is_id(&sent.id).then(|| Project {
+            id: sent.id,
+            slug: sent.slug,
+            name: sent.title,
+            summary: sent.description,
+            icon: sent.icon_url.filter(|icon| comes_from(icon, hosts)),
+            downloads: sent.downloads,
+            categories: sent.categories,
+        })
+    }
+
+    fn build_of(&self, sent: Value) -> Option<Build> {
+        let sent: SentBuild = serde_json::from_value(sent).ok()?;
+        let mut files = sent.files;
+        let main = files.iter().position(|file| file.primary).unwrap_or(0);
+        let file = (main < files.len()).then(|| files.swap_remove(main))?;
+        let is_safe = is_id(&sent.id)
+            && is_id(&sent.project_id)
+            && is_file_name(&file.filename)
+            && comes_from(&file.url, &self.services.hosts);
+        if !is_safe {
+            return None;
+        }
+        Some(Build {
+            id: sent.id,
+            project: sent.project_id,
+            version: sent.version_number,
+            stage: sent.version_type,
+            published: seconds(&sent.date_published)?,
+            games: sent.game_versions,
+            file: BuildFile {
+                name: file.filename,
+                address: file.url,
+                size: file.size,
+                sha1: sha1(&file.hashes.sha1)?,
+                sha512: sha512(&file.hashes.sha512)?,
+            },
+            needs: dependencies(sent.dependencies)?,
+        })
+    }
+
+    /// Builds by the hash of a file, as both questions about files answer them.
+    async fn by_hash(&self, path: &str, question: Value) -> Result<HashMap<String, Build>> {
+        let address = format!("{}/{path}", self.services.modrinth);
+        let sent: Option<HashMap<String, Value>> = self.asked(&address, Some(&question)).await?;
+        let sent = sent.unwrap_or_default().into_iter().collect();
+        let builds = self.usable("builds", sent, |(hash, build)| {
+            Some((sha512(&hash)?, self.build_of(build)?))
+        });
+        Ok(builds.into_iter().collect())
+    }
+}
+
+impl Source for Modrinth {
+    fn id(&self) -> SourceId {
+        SourceId::Modrinth
+    }
+
+    fn search<'a>(&'a self, search: &'a Search) -> Answer<'a, Found> {
+        Box::pin(async move {
+            let address = with_query(
+                &format!("{}/search", self.services.modrinth),
+                &[
+                    ("query", search.words.trim()),
+                    ("facets", &facets(search)),
+                    ("index", index(search.order)),
+                    ("offset", &search.skip.to_string()),
+                    ("limit", &search.take.min(LONGEST_PAGE).to_string()),
+                ],
+            );
+            let sent: Option<SentPage> = self.asked(address.as_str(), None).await?;
+            let Some(sent) = sent else {
+                return Err(unreadable("there is no search"));
+            };
+            let projects = self.usable("projects", sent.hits, |hit| self.project_of(hit));
+            Ok(Found {
+                projects,
+                total: sent.total_hits,
+            })
+        })
+    }
+
+    fn project<'a>(&'a self, id: &'a str) -> Answer<'a, Option<Details>> {
+        Box::pin(async move {
+            // Something else as an ID could make an address of another question.
+            if !is_id(id) {
+                return Ok(None);
+            }
+            let address = format!("{}/project/{id}", self.services.modrinth);
+            let Some(sent) = self.asked::<Value>(&address, None).await? else {
+                return Ok(None);
+            };
+            let more = SentDetails::deserialize(&sent);
+            let more = more.map_err(|error| unreadable(&error.to_string()))?;
+            let project = self.project_of(sent);
+            let project = project.ok_or_else(|| unreadable("the project makes no sense"))?;
+            Ok(Some(Details {
+                project,
+                about: more.body,
+                games: more.game_versions,
+                updated: seconds(&more.updated)
+                    .ok_or_else(|| unreadable("the project has no date"))?,
+            }))
+        })
+    }
+
+    fn builds<'a>(&'a self, project: &'a str, fits: &'a Fits) -> Answer<'a, Option<Vec<Build>>> {
+        Box::pin(async move {
+            if !is_id(project) {
+                return Ok(None);
+            }
+            let list = |one: &str| json!([one]).to_string();
+            let loader = loader_of_a_build(fits).map(list);
+            let game = fits.game.as_deref().map(list);
+            // What has changed in each build is most of the answer, and nobody reads it here.
+            let mut query = vec![("include_changelog", "false")];
+            query.extend(loader.as_deref().map(|loader| ("loaders", loader)));
+            query.extend(game.as_deref().map(|game| ("game_versions", game)));
+            let address = format!("{}/project/{project}/version", self.services.modrinth);
+            let address = with_query(&address, &query);
+            let sent: Option<Vec<Value>> = self.asked(address.as_str(), None).await?;
+            Ok(sent.map(|sent| {
+                let mut builds = self.usable("builds", sent, |build| self.build_of(build));
+                builds.sort_by_key(|build| std::cmp::Reverse(build.published));
+                builds
+            }))
+        })
+    }
+
+    fn builds_of<'a>(&'a self, sha512: &'a [String]) -> Answer<'a, HashMap<String, Build>> {
+        Box::pin(async move {
+            if sha512.is_empty() {
+                return Ok(HashMap::new());
+            }
+            let question = json!({ "hashes": sha512, "algorithm": "sha512" });
+            self.by_hash("version_files", question).await
+        })
+    }
+
+    fn newest_of<'a>(
+        &'a self,
+        sha512: &'a [String],
+        fits: &'a Fits,
+        least: Stage,
+    ) -> Answer<'a, HashMap<String, Build>> {
+        Box::pin(async move {
+            if sha512.is_empty() {
+                return Ok(HashMap::new());
+            }
+            let stages = [Stage::Release, Stage::Beta, Stage::Alpha];
+            let stages: Vec<Stage> = stages.into_iter().filter(|stage| *stage >= least).collect();
+            let mut question = json!({
+                "hashes": sha512,
+                "algorithm": "sha512",
+                "version_types": stages,
+            });
+            if let Some(loader) = loader_of_a_build(fits) {
+                question["loaders"] = json!([loader]);
+            }
+            if let Some(game) = &fits.game {
+                question["game_versions"] = json!([game]);
+            }
+            self.by_hash("version_files/update", question).await
+        })
+    }
+}
+
+/// One entry of a search, or a project that was asked for alone. The two name the ID differently.
+#[derive(Deserialize)]
+struct SentProject {
+    #[serde(alias = "project_id")]
+    id: String,
+    slug: String,
+    title: String,
+    description: String,
+    icon_url: Option<String>,
+    downloads: u64,
+    #[serde(default)]
+    categories: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct SentDetails {
+    #[serde(default)]
+    body: String,
+    game_versions: Vec<String>,
+    updated: String,
+}
+
+#[derive(Deserialize)]
+struct SentPage {
+    hits: Vec<Value>,
+    total_hits: u32,
+}
+
+#[derive(Deserialize)]
+struct SentBuild {
+    id: String,
+    project_id: String,
+    version_number: String,
+    version_type: Stage,
+    date_published: String,
+    game_versions: Vec<String>,
+    files: Vec<SentFile>,
+    #[serde(default)]
+    dependencies: Vec<SentDependency>,
+}
+
+#[derive(Deserialize)]
+struct SentFile {
+    url: String,
+    filename: String,
+    #[serde(default)]
+    primary: bool,
+    size: u64,
+    hashes: SentHashes,
+}
+
+#[derive(Deserialize)]
+struct SentHashes {
+    sha1: String,
+    sha512: String,
+}
+
+#[derive(Deserialize)]
+struct SentDependency {
+    project_id: Option<String>,
+    version_id: Option<String>,
+    dependency_type: SentKind,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum SentKind {
+    Required,
+    Optional,
+    Incompatible,
+    Embedded,
+}
+
+/// What a build says about others. One that names nothing but a file cannot be looked up, and is left out.
+/// With an ID that is none the build is of no use: it may need what it means.
+fn dependencies(sent: Vec<SentDependency>) -> Option<Vec<Dependency>> {
+    let named = |one: &SentDependency| one.project_id.is_some() || one.version_id.is_some();
+    let read = |one: SentDependency| {
+        let mut ids = one.project_id.iter().chain(&one.version_id);
+        let is_safe = ids.all(|id| is_id(id));
+        is_safe.then(|| {
+            let kind = match one.dependency_type {
+                SentKind::Required => DependencyKind::Required,
+                SentKind::Optional => DependencyKind::Optional,
+                SentKind::Incompatible => DependencyKind::Incompatible,
+                SentKind::Embedded => DependencyKind::Embedded,
+            };
+            Dependency {
+                kind,
+                project: one.project_id,
+                build: one.version_id,
+            }
+        })
+    };
+    sent.into_iter().filter(named).map(read).collect()
+}
+
+/// The filters of a search: a project has to fit one of each group.
+fn facets(search: &Search) -> String {
+    let Fits { kind, game, loader } = &search.fits;
+    let of_kind = match kind {
+        Kind::Mod => "mod",
+        Kind::Modpack => "modpack",
+        Kind::ResourcePack => "resourcepack",
+        Kind::ShaderPack => "shader",
+        Kind::DataPack => "datapack",
+    };
+    let mut all = vec![format!("project_type:{of_kind}")];
+    // The other two are found by their kind alone.
+    if matches!(kind, Kind::Mod | Kind::Modpack | Kind::ShaderPack) {
+        let loader = loader_for(*kind, *loader);
+        all.extend(loader.map(|loader| format!("categories:{loader}")));
+    }
+    all.extend(game.as_ref().map(|game| format!("versions:{game}")));
+    let categories = search.categories.iter();
+    all.extend(categories.map(|category| format!("categories:{category}")));
+    let groups: Vec<[String; 1]> = all.into_iter().map(|one| [one]).collect();
+    json!(groups).to_string()
+}
+
+fn index(order: Order) -> &'static str {
+    match order {
+        Order::Relevance => "relevance",
+        Order::Downloads => "downloads",
+        Order::Follows => "follows",
+        Order::Newest => "newest",
+        Order::Updated => "updated",
+    }
+}
+
+fn loader_of_a_build(fits: &Fits) -> Option<&'static str> {
+    loader_for(fits.kind, fits.loader)
+}
+
+/// What Modrinth calls the loader of a build. Packs have one there as well, which tells the builds of a
+/// project apart that is a mod and a data pack at once.
+fn loader_for(kind: Kind, loader: Option<LoaderKind>) -> Option<&'static str> {
+    match kind {
+        Kind::Mod | Kind::Modpack => loader.map(|loader| match loader {
+            LoaderKind::Fabric => "fabric",
+        }),
+        Kind::ResourcePack => Some("minecraft"),
+        Kind::ShaderPack => Some("iris"),
+        Kind::DataPack => Some("datapack"),
+    }
+}
+
+/// Whether a text can be an ID: it becomes a part of an address, and of files that the launcher keeps.
+fn is_id(text: &str) -> bool {
+    let plain = |sign: u8| sign.is_ascii_alphanumeric();
+    (1..=LONGEST_ID).contains(&text.len()) && text.bytes().all(plain)
+}
+
+/// A SHA-512 as 128 hexadecimal digits, in small letters.
+fn sha512(text: &str) -> Option<String> {
+    let fits = text.len() == 128 && text.bytes().all(|digit| digit.is_ascii_hexdigit());
+    fits.then(|| text.to_ascii_lowercase())
+}
+
+/// A moment as seconds since 1970.
+fn seconds(date: &str) -> Option<i64> {
+    let date = OffsetDateTime::parse(date, &Rfc3339).ok()?;
+    Some(date.unix_timestamp())
+}
+
+fn understood<T: DeserializeOwned>(body: &[u8]) -> Result<T> {
+    serde_json::from_slice(body).map_err(|error| unreadable(&error.to_string()))
+}
+
+fn unreadable(fault: &str) -> Error {
+    Error::new(
+        ErrorCode::WrongContent,
+        fill("content.unreadable", &[("service", NAME)]),
+        format!("the answer of {NAME}: {}", cut(fault)),
+    )
+}
+
+#[cfg(test)]
+mod tests;

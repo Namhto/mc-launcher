@@ -1,0 +1,222 @@
+//! What can be put into an instance, and the places on the internet that have it: mods, modpacks, resource
+//! packs, shader packs and data packs. Whoever needs some asks a [`Source`]; Modrinth is the only one so far.
+
+pub mod modrinth;
+mod recent;
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::path::Path;
+use std::pin::Pin;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::Result;
+use crate::loader::LoaderKind;
+use crate::net::{Download, Expected};
+
+/// Where the sources are asked.
+#[derive(Debug, Clone)]
+pub struct Services {
+    pub modrinth: String,
+    /// The servers that files and icons may come from. A build with a file on another one is not used.
+    pub hosts: Vec<String>,
+    /// How long the player waits for an answer.
+    pub patience: Duration,
+}
+
+impl Default for Services {
+    fn default() -> Self {
+        Self {
+            modrinth: "https://api.modrinth.com/v2".into(),
+            hosts: vec!["cdn.modrinth.com".into()],
+            patience: Duration::from_secs(20),
+        }
+    }
+}
+
+/// A source, as files name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SourceId {
+    Modrinth,
+}
+
+/// What a project is, or is wanted as: some are a mod and a data pack at once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Kind {
+    Mod,
+    Modpack,
+    ResourcePack,
+    /// One for Iris.
+    ShaderPack,
+    DataPack,
+}
+
+/// What a build has to be for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fits {
+    pub kind: Kind,
+    /// A version of the game, or any.
+    pub game: Option<String>,
+    /// The loader of the mods, or any. Packs run without one, and nothing is asked about it for them.
+    pub loader: Option<LoaderKind>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Order {
+    /// What fits the words best.
+    #[default]
+    Relevance,
+    Downloads,
+    Follows,
+    Newest,
+    Updated,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Search {
+    pub words: String,
+    pub fits: Fits,
+    /// The names that the source has for them. A project has to be in all of these.
+    pub categories: Vec<String>,
+    pub order: Order,
+    /// How many are passed over, and how many are given, 100 at most.
+    pub skip: u32,
+    pub take: u32,
+}
+
+/// One page of what was found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    pub projects: Vec<Project>,
+    /// How many there are on all pages.
+    pub total: u32,
+}
+
+/// A project as a list shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Project {
+    /// It never changes, unlike the name.
+    pub id: String,
+    /// The name in the address of its page.
+    pub slug: String,
+    pub name: String,
+    /// One line about it.
+    pub summary: String,
+    /// The address of its picture.
+    pub icon: Option<String>,
+    pub downloads: u64,
+    pub categories: Vec<String>,
+}
+
+/// A project with all that is known about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Details {
+    pub project: Project,
+    /// What its authors wrote about it, as Markdown.
+    pub about: String,
+    /// The versions of the game that any of its builds is for.
+    pub games: Vec<String>,
+    /// When it changed last, in seconds since 1970.
+    pub updated: i64,
+}
+
+/// How finished a build is, the least first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Stage {
+    Alpha,
+    Beta,
+    Release,
+}
+
+/// One version of a project, with the file that is installed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Build {
+    pub id: String,
+    /// The ID of its project.
+    pub project: String,
+    /// Its version, in whatever form its authors write one.
+    pub version: String,
+    pub stage: Stage,
+    /// In seconds since 1970.
+    pub published: i64,
+    pub games: Vec<String>,
+    pub file: BuildFile,
+    pub needs: Vec<Dependency>,
+}
+
+/// A file that can be fetched. Its name is safe as the name of a file, and its server is one that the
+/// launcher fetches from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuildFile {
+    pub name: String,
+    pub address: String,
+    pub size: u64,
+    pub sha1: String,
+    pub sha512: String,
+}
+
+impl BuildFile {
+    /// The download into a folder. The file has to have both of its hashes.
+    pub fn into_folder(&self, folder: &Path) -> Result<Download> {
+        Ok(Download {
+            url: self.address.clone(),
+            target: folder.join(&self.name),
+            expected: Expected::both(self.size, &self.sha1, &self.sha512)?,
+        })
+    }
+}
+
+/// What a build says about another project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dependency {
+    pub kind: DependencyKind,
+    /// At least one of the two is there: the project, or one build of it.
+    pub project: Option<String>,
+    pub build: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DependencyKind {
+    Required,
+    Optional,
+    /// It does not run together with it.
+    Incompatible,
+    /// It is in the file already.
+    Embedded,
+}
+
+/// What a source answers, once it is there.
+pub type Answer<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
+
+/// A place that has mods and packs. All of it runs inside a tokio runtime. What a source sends is the
+/// words of somebody else: an implementation gives only IDs, names and addresses that are safe to use,
+/// and leaves out what it cannot read, so that the player still has the rest.
+pub trait Source: Send + Sync {
+    fn id(&self) -> SourceId;
+
+    fn search<'a>(&'a self, search: &'a Search) -> Answer<'a, Found>;
+
+    /// All about a project, by its ID, or nothing when it is gone.
+    fn project<'a>(&'a self, id: &'a str) -> Answer<'a, Option<Details>>;
+
+    /// The builds of a project that fit, the newest first, or nothing when the project is gone.
+    fn builds<'a>(&'a self, project: &'a str, fits: &'a Fits) -> Answer<'a, Option<Vec<Build>>>;
+
+    /// Which builds these files are, by their SHA-512. One that the source does not know is left out.
+    fn builds_of<'a>(&'a self, sha512: &'a [String]) -> Answer<'a, HashMap<String, Build>>;
+
+    /// The newest build that fits, for each of these files, by their SHA-512. It can be the same one. A file
+    /// that the source does not know, or has no such build for, is left out. None is less finished than
+    /// `least`.
+    fn newest_of<'a>(
+        &'a self,
+        sha512: &'a [String],
+        fits: &'a Fits,
+        least: Stage,
+    ) -> Answer<'a, HashMap<String, Build>>;
+}

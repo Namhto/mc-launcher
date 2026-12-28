@@ -7,6 +7,7 @@
 //! one download goes is in `download.rs`.
 
 pub(crate) mod address;
+mod budget;
 mod download;
 mod expected;
 mod host;
@@ -28,6 +29,7 @@ use reqwest::Client;
 use reqwest::redirect::Policy;
 use tokio::task::JoinSet;
 
+pub use budget::Budget;
 pub use download::{Download, Transfer};
 pub use expected::Expected;
 pub use question::{Fetched, Reply};
@@ -239,6 +241,19 @@ impl Net {
         patience: Duration,
     ) -> Result<Vec<u8>> {
         question::described(&self.inner, url, sha1, patience).await
+    }
+
+    /// Asks what a service that everybody may ask knows, such as Modrinth of a mod, with `question` as JSON
+    /// when it does not fit into the address. It is nothing when there is no such thing. A try that fails is
+    /// repeated until `patience` is over, and every try counts in `budget`.
+    pub async fn look_up(
+        &self,
+        url: &str,
+        question: Option<&serde_json::Value>,
+        budget: &Budget,
+        patience: Duration,
+    ) -> Result<Option<Vec<u8>>> {
+        question::look_up(&self.inner, url, question, budget, patience).await
     }
 
     /// Asks for the size of a file that everybody may have, in bytes, without fetching it. A try that
