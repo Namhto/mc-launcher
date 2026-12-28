@@ -314,6 +314,8 @@ export type ForInstance = {
 	/**  The ID of the instance. */
 	id: string,
 	work: InstanceWork,
+	/**  The project of the mod that is added. */
+	project?: string | null,
 };
 
 export type FoundMod = {

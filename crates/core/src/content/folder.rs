@@ -1,7 +1,8 @@
 //! The folder that the loader of an instance reads its mods from.
 
+use std::collections::HashSet;
 use std::fs;
-use std::io::{self, ErrorKind};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, ErrorCode, Result};
@@ -49,27 +50,55 @@ pub(crate) fn mods_in(folder: &Path) -> (Vec<ModFile>, Vec<PathBuf>) {
     (mods, unread)
 }
 
-/// Moves files that wait in `aside` into the folder and turns others on, in this order. A file of the player
-/// is never replaced. When one step fails, those before it are taken back. It blocks.
-pub(crate) fn put(aside: &Path, new: &[String], turn_on: &[PathBuf], folder: &Path) -> Result<()> {
-    let on = turn_on.iter().map(|file| (file.clone(), turned_on(file)));
-    let new = new.iter().map(|name| (aside.join(name), folder.join(name)));
-    let moves: Vec<(PathBuf, PathBuf)> = on.chain(new).collect();
-    if let Some((_, taken)) = moves.iter().find(|(_, to)| is_there(to)) {
-        return Err(is_taken(taken));
+/// What happens to a file in the folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Change {
+    /// One with this name comes in.
+    New(String),
+    /// This one is turned on.
+    On(PathBuf),
+}
+
+/// From where to where a file goes.
+type Move = (PathBuf, PathBuf);
+
+/// The moves that make these changes, with the new files in `aside`. It is refused when one of them would
+/// need the name of a file that is there, or of another one. It blocks.
+pub(crate) fn moves(changes: &[Change], aside: &Path, folder: &Path) -> Result<Vec<Move>> {
+    let mut names = HashSet::new();
+    let mut moves = Vec::new();
+    for change in changes {
+        let (from, to) = match change {
+            Change::New(name) => (aside.join(name), folder.join(name)),
+            Change::On(file) => (file.clone(), turned_on(file)),
+        };
+        if is_there(&to) {
+            return Err(is_taken(&to));
+        }
+        // Windows does not tell large and small letters apart.
+        if !names.insert(to.to_string_lossy().to_lowercase()) {
+            return Err(is_twice(&to));
+        }
+        moves.push((from, to));
     }
+    Ok(moves)
+}
+
+/// Moves files into the folder, in this order. A file of the player is never replaced. When one step fails,
+/// those before it are taken back. It blocks.
+pub(crate) fn put(moves: &[Move], folder: &Path) -> Result<()> {
     fs::create_dir_all(folder).map_err(|error| not_put(folder, &error))?;
     for (done, (from, to)) in moves.iter().enumerate() {
         // Somebody may have put one there just now.
         let moved = match is_there(to) {
-            true => Err(io::Error::from(ErrorKind::AlreadyExists)),
-            false => patiently(|| fs::rename(from, to)),
+            true => Err(is_taken(to)),
+            false => patiently(|| fs::rename(from, to)).map_err(|error| not_put(to, &error)),
         };
         if let Err(error) = moved {
             for (from, to) in moves[..done].iter().rev() {
                 let _ = patiently(|| fs::rename(to, from));
             }
-            return Err(not_put(to, &error));
+            return Err(error);
         }
     }
     Ok(())
@@ -92,6 +121,12 @@ fn is_taken(path: &Path) -> Error {
     Error::new(ErrorCode::Storage, message, path.display().to_string())
 }
 
+fn is_twice(path: &Path) -> Error {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let message = fill("mods.file-twice", &[("file", &name)]);
+    Error::new(ErrorCode::Storage, message, path.display().to_string())
+}
+
 fn not_put(path: &Path, error: &io::Error) -> Error {
     let detail = format!("{}: {error}", path.display());
     Error::new(ErrorCode::Storage, say("mods.not-put"), detail)
@@ -109,6 +144,14 @@ mod tests {
             fs::write(folder.path().join(name), name).unwrap();
         }
         folder
+    }
+
+    fn new(name: &str) -> Change {
+        Change::New(name.to_owned())
+    }
+
+    fn change(changes: &[Change], aside: &Path, folder: &Path) -> Result<()> {
+        put(&moves(changes, aside, folder)?, folder)
     }
 
     fn names(folder: &Path) -> Vec<String> {
@@ -148,14 +191,14 @@ mod tests {
         fs::write(mods.join("lib.JAR.Disabled"), "lib").unwrap();
         let aside = folder(&["new.jar", "other.jar"]);
 
-        let new = ["new.jar".to_owned()];
-        put(aside.path(), &new, &[mods.join("lib.JAR.Disabled")], &mods).unwrap();
+        let on = Change::On(mods.join("lib.JAR.Disabled"));
+        change(&[on, new("new.jar")], aside.path(), &mods).unwrap();
 
         assert_eq!(names(&mods), ["lib.JAR", "new.jar"]);
         assert_eq!(names(aside.path()), ["other.jar"]);
         // The first mod of an instance makes the folder.
         let first = root.path().join("game/mods");
-        put(aside.path(), &["other.jar".to_owned()], &[], &first).unwrap();
+        change(&[new("other.jar")], aside.path(), &first).unwrap();
         assert_eq!(names(&first), ["other.jar"]);
     }
 
@@ -165,9 +208,9 @@ mod tests {
         let aside = folder(&["new.jar"]);
         fs::write(aside.path().join("mine.jar"), "another one").unwrap();
 
-        let new = ["new.jar".to_owned(), "mine.jar".to_owned()];
-        let off = [mods.path().join("lib.jar.disabled")];
-        let error = put(aside.path(), &new, &off, mods.path()).unwrap_err();
+        let on = Change::On(mods.path().join("lib.jar.disabled"));
+        let all = [on, new("new.jar"), new("mine.jar")];
+        let error = change(&all, aside.path(), mods.path()).unwrap_err();
 
         assert_eq!(
             error.message,
@@ -182,13 +225,47 @@ mod tests {
         let mods = folder(&["lib.jar.disabled"]);
         let aside = folder(&["new.jar"]);
 
-        let new = ["new.jar".to_owned(), "not-there.jar".to_owned()];
-        let off = [mods.path().join("lib.jar.disabled")];
-        let error = put(aside.path(), &new, &off, mods.path()).unwrap_err();
+        let on = Change::On(mods.path().join("lib.jar.disabled"));
+        let all = [on, new("new.jar"), new("not-there.jar")];
+        let error = change(&all, aside.path(), mods.path()).unwrap_err();
 
         assert_eq!(error.message, say("mods.not-put"));
         assert_eq!(names(mods.path()), ["lib.jar.disabled"]);
         assert_eq!(names(aside.path()), ["new.jar"]);
+    }
+
+    #[test]
+    fn two_mods_with_one_file_name_are_refused_before_anything_moves() {
+        let mods = folder(&["iris.jar.disabled"]);
+        let on = Change::On(mods.path().join("iris.jar.disabled"));
+
+        for twice in [[on, new("Iris.jar")], [new("a.jar"), new("A.jar")]] {
+            let error = moves(&twice, Path::new("aside"), mods.path()).unwrap_err();
+            let Change::New(name) = &twice[1] else {
+                unreachable!()
+            };
+            assert_eq!(error.message, fill("mods.file-twice", &[("file", name)]));
+        }
+    }
+
+    #[test]
+    fn a_file_that_came_meanwhile_is_not_replaced_either() {
+        let mods = folder(&["lib.jar.disabled"]);
+        let aside = folder(&["iris.jar"]);
+        let changes = [
+            Change::On(mods.path().join("lib.jar.disabled")),
+            new("iris.jar"),
+        ];
+        let moves = moves(&changes, aside.path(), mods.path()).unwrap();
+        fs::write(mods.path().join("iris.jar"), "mine").unwrap();
+
+        let error = put(&moves, mods.path()).unwrap_err();
+
+        let taken = fill("mods.file-taken", &[("file", "iris.jar")]);
+        assert_eq!(error.message, taken);
+        assert_eq!(names(mods.path()), ["iris.jar", "lib.jar.disabled"]);
+        assert_eq!(fs::read(mods.path().join("iris.jar")).unwrap(), b"mine");
+        assert_eq!(names(aside.path()), ["iris.jar"]);
     }
 
     const A_JAR: &str = "67de2ae6fd0ed4cce555da6d518ccca9";

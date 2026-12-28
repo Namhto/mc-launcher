@@ -70,6 +70,7 @@
   "mods.gone": "Modrinth does not have this mod any more.",
   "mods.too-many": "This mod asks for more than 60 other mods. That cannot be right, so nothing was added.",
   "mods.file-taken": "The mods folder has another file with the name {file}. Move it away, then try again.",
+  "mods.file-twice": "Two of these mods have the same file name, {file}. When one of them is in the mods folder already, give its file another name, then try again.",
   "mods.not-put": "MC Launcher could not write into the mods folder of the instance. Check that the disk is not full and that no other program uses its files.",
   "mods.no-loader": "This instance is Vanilla, and mods need Fabric. Add it under More options in the settings of the instance.",
   "fabric.unreadable": "MC Launcher cannot read what Fabric sent. Try again later.",

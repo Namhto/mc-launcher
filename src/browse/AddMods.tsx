@@ -213,7 +213,7 @@ export function AddMods({ id, heading }: Props) {
           {found && found.mods.length > 0 && <p className="browse-note">{say("mods.about-install")}</p>}
         </section>
       </Filtered>
-      {installs.asked && <Question {...installs.asked} onAnswer={installs.answer} />}
+      {installs.asked && <Question key={installs.asked.mod} plan={installs.asked.plan} onAnswer={installs.answer} />}
     </>
   );
 }
@@ -290,7 +290,7 @@ function InstallButton({ name, install: { state, task }, onInstall }: { name: st
   return (
     <Button
       progress={task?.percent ?? null}
-      aria-label={task ? say("task.open-tray", { task: words, name }) : undefined}
+      aria-label={task ? say("task.open-tray", { task: words, name }) : say("mods.looking-which", { name })}
       onClick={() => task && openTray()}
     >
       <span>{words}</span>

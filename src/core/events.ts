@@ -21,10 +21,14 @@ const subscribers = new Set<Subscriber>();
 let listening: ReturnType<typeof events.coreEvent.listen> | undefined;
 
 function listen() {
-  listening ??= events.coreEvent.listen(({ payload }) => {
+  if (listening) return listening;
+  const mine = events.coreEvent.listen(({ payload }) => {
+    // One that is being taken away can still hear something beside the one after it.
+    if (listening !== mine) return;
     for (const subscriber of [...subscribers]) subscriber(payload);
   });
-  return listening;
+  listening = mine;
+  return mine;
 }
 
 /** Stops listening with the last subscriber. In the app there is always one: the task tray. */

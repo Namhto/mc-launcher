@@ -50,4 +50,8 @@ test("the work of an instance is the newest that still goes on", () => {
   expect(goingFor(tasks, "survival")?.id).toBe(2);
   expect(goingFor(tasks.slice(0, 1), "survival")?.id).toBe(1);
   expect(goingFor(tasks, "creative")).toBeUndefined();
+  // Mods go on beside it, and it is what the player waits for.
+  const mods = task("mods", { id: 5 });
+  expect(goingFor([...tasks, mods], "survival")?.id).toBe(2);
+  expect(goingFor([tasks[2]!, mods], "survival")?.id).toBe(5);
 });

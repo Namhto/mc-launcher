@@ -88,6 +88,21 @@ test.skipIf(!inject("testBuild"))("G2-14 A mod comes with the mods it needs", as
   expect(await readdir(path.join(dataFolder, "cache", "mods"))).toEqual([]);
   expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
 
+  // What came of a mod stays in its row when its task leaves the tray.
+  const damaged = () => source.asked.filter(({ pathname }) => pathname.endsWith(`/files/mod0000${MODS.findIndex(({ name }) => name === "Broken")}.jar`)).length;
+  const tries = damaged();
+  await page.getByRole("button", { name: /^Tasks/ }).click();
+  const tray = page.getByRole("region", { name: "Tasks" });
+  await tray.getByRole("button", { name: "Clear finished" }).click();
+  await tray.getByRole("button", { name: /^Dismiss .*Broken/ }).click();
+  await expect.poll(() => tray.count()).toBe(0);
+  for (const name of ["Lamps", "Base", "Candles"]) await row(name).getByText("Installed").waitFor();
+  await install("Broken").click();
+  await expect.poll(damaged, { timeout: 30_000 }).toBeGreaterThan(tries);
+  await row("Broken").getByText(/Nothing was added\.$/).waitFor({ timeout: 30_000 });
+  await install("Broken").waitFor();
+  expect(await files()).toEqual(good);
+
   // The instance has them, and a mod that failed does not stand for its game.
   await main.getByRole("link", { name: "Modded" }).click();
   await main.getByRole("heading", { name: "Modded" }).waitFor();

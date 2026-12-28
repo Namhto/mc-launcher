@@ -332,6 +332,33 @@ test("the check of the game files says what it is doing and what came of it", as
   expect(asked).toEqual([["verify_instance", { instance: "survival" }]]);
 });
 
+test("the game files can be checked while mods are added, and the check is what the buttons show", async () => {
+  await open();
+  const task: Task = {
+    id: 7,
+    title: "Survival: adding Iris",
+    instance: { id: "survival", work: "mods", project: "iris" },
+    state: { type: "running" },
+    stage: "Downloading",
+    percent: 62,
+    doneBytes: null,
+    totalBytes: null,
+    ended: null,
+    ending: null,
+  };
+  const send = (task: Task) => act(() => emit("core-event", { type: "task", data: task }));
+  await send(task);
+  screen.getByRole("button", { name: "Adding mods 62%: Survival. Open tasks" });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: /^Check game files/, hidden: true }));
+    await Promise.resolve();
+  });
+  expect(asked).toEqual([["verify_instance", { instance: "survival" }]]);
+  await send({ ...task, id: 6, instance: { id: "survival", work: "verify" }, percent: 40 });
+  screen.getByRole("button", { name: "Checking 40%: Survival. Open tasks" });
+  screen.getByRole("button", { name: /^Checking 40%\s*Press to see it in the tasks$/, hidden: true });
+});
+
 test("Check game files says nothing of a download that Play began", async () => {
   await open();
   const task: Task = {

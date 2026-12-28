@@ -67,6 +67,7 @@ impl Source for Shelf {
     }
 
     fn build<'a>(&'a self, id: &'a str) -> Answer<'a, Option<Build>> {
+        self.note(format!("build {id}"));
         let build = self.builds.iter().find(|build| build.id == id).cloned();
         Box::pin(async move { Ok(build) })
     }
@@ -153,7 +154,22 @@ async fn planned(shelf: &Arc<Shelf>, wanted: &str, present: Vec<Present>) -> Res
 
 /// The builds that a plan fetches, in its order.
 fn fetched(plan: &Plan) -> Vec<&str> {
-    plan.add.iter().map(|one| one.with.id.as_str()).collect()
+    let steps = plan.steps.iter();
+    let builds = steps.filter_map(|one| match &one.what {
+        What::Fetch(build) => Some(build.id.as_str()),
+        What::TurnOn(_) => None,
+    });
+    builds.collect()
+}
+
+/// The names of the mods that a plan turns on, with their files.
+fn turned_on(plan: &Plan) -> Vec<(&str, &str)> {
+    let steps = plan.steps.iter();
+    let files = steps.filter_map(|one| match &one.what {
+        What::TurnOn(file) => Some((one.name.as_str(), file.to_str().unwrap())),
+        What::Fetch(_) => None,
+    });
+    files.collect()
 }
 
 fn missing(name: &str, needed_by: &str) -> ModProblem {
@@ -194,7 +210,7 @@ async fn the_whole_chain_comes_along_each_mod_once_and_before_what_needs_it() {
 
     let plan = planned(&shelf, "top", vec![]).await.unwrap();
 
-    assert_eq!(fetched(&plan), ["deep-1", "api-1", "middle-1", "top-1"]);
+    assert_eq!(fetched(&plan), ["api-1", "deep-1", "middle-1", "top-1"]);
     let builds = shelf.asked.lock().unwrap().clone();
     let builds = builds.iter().filter(|one| one.starts_with("builds"));
     assert_eq!(builds.count(), 4);
@@ -236,12 +252,7 @@ async fn what_is_there_is_used_again_and_turned_on_when_it_is_off() {
     let plan = planned(&shelf, "top", present).await.unwrap();
 
     assert_eq!(fetched(&plan), ["deep-1", "top-1"]);
-    let on: Vec<_> = plan
-        .turn_on
-        .iter()
-        .map(|one| (&*one.name, &one.with))
-        .collect();
-    assert_eq!(on, [("OFF", &PathBuf::from("mods/off-1.jar"))]);
+    assert_eq!(turned_on(&plan), [("OFF", "mods/off-1.jar")]);
     let shown = plan.for_the_player();
     assert_eq!(
         (shown.brings, shown.turns_on),
@@ -261,7 +272,7 @@ async fn a_mod_that_is_there_brings_nothing_or_is_turned_on() {
     let plan = planned(&shelf, "top", vec![there(old, false)])
         .await
         .unwrap();
-    assert_eq!((plan.add.len(), plan.turn_on.len()), (0, 1));
+    assert_eq!((fetched(&plan).len(), turned_on(&plan).len()), (0, 1));
     let shown = plan.for_the_player();
     assert!(!shown.is_there && shown.turns_on.is_empty());
 }
@@ -389,4 +400,88 @@ async fn a_mod_without_a_build_and_one_that_needs_far_too_much_are_refused() {
         .await
         .unwrap_err();
     assert_eq!(error.message, say("mods.too-many"));
+}
+
+#[tokio::test]
+async fn a_mod_comes_after_what_it_needs_also_when_one_of_the_two_is_turned_on() {
+    let shelf = Shelf::with([
+        release("top-1").needing("api").needing("off"),
+        release("api-1"),
+        release("new-1"),
+    ]);
+    let present = vec![there(release("off-1").needing("new").needing("api"), false)];
+
+    let plan = planned(&shelf, "top", present).await.unwrap();
+
+    let order: Vec<&str> = plan.steps.iter().map(|one| one.project.as_str()).collect();
+    assert_eq!(order, ["api", "new", "off", "top"]);
+}
+
+#[tokio::test]
+async fn what_only_another_build_needed_does_not_come() {
+    use DependencyKind::Required;
+    let shelf = Shelf::with([
+        release("top-1").needing("lib").needing("middle"),
+        release("middle-1").says(Required, Some("lib"), Some("lib-1")),
+        release("lib-1"),
+        // The newest one is taken at first, until the other mod names its own.
+        release("lib-2")
+            .needing("extra")
+            .needing("none")
+            .against("top"),
+        release("extra-1"),
+    ]);
+
+    let plan = planned(&shelf, "top", vec![]).await.unwrap();
+
+    assert_eq!(fetched(&plan), ["lib-1", "middle-1", "top-1"]);
+    assert_eq!(plan.problems, []);
+}
+
+#[tokio::test]
+async fn a_beta_that_a_mod_names_is_no_problem_when_there_is_a_release_too() {
+    use DependencyKind::Required;
+    let shelf = Shelf::with([
+        release("top-1").says(Required, Some("lib"), Some("lib-2")),
+        release("lib-1"),
+        release("lib-2").at_stage(Stage::Beta),
+    ]);
+    let plan = planned(&shelf, "top", vec![]).await.unwrap();
+    assert_eq!(fetched(&plan), ["lib-2", "top-1"]);
+    assert_eq!(plan.problems, []);
+}
+
+#[tokio::test]
+async fn a_mod_that_is_there_has_its_name_when_something_it_needs_is_not() {
+    let shelf = Shelf::with([release("lib-1").at_stage(Stage::Beta)]);
+    let present = vec![there(release("top-1").needing("lib"), true)];
+    let plan = planned(&shelf, "top", present).await.unwrap();
+    let shown = plan.for_the_player();
+    assert_eq!((&*shown.name, shown.problems.len()), ("TOP", 1));
+}
+
+#[tokio::test]
+async fn the_source_is_asked_only_so_much_for_one_mod() {
+    let mut lost = release("top-1");
+    let mut missing = release("top-1");
+    for at in 0..4000 {
+        lost = lost.says(DependencyKind::Required, None, Some(&format!("lost-{at}")));
+        missing = missing.needing(&format!("none{at}"));
+    }
+    for top in [lost, missing] {
+        let shelf = Shelf::with([top]);
+        let error = planned(&shelf, "top", vec![]).await.unwrap_err();
+        assert_eq!(error.message, say("mods.too-many"));
+        // For a mod its name and its builds.
+        assert!(shelf.asked.lock().unwrap().len() <= 2 * MOST);
+    }
+    // What is in the folder is not asked about, however much that is.
+    let mut top = release("top-1");
+    let mut present = Vec::new();
+    for at in 0..100 {
+        top = top.needing(&format!("lib{at}"));
+        present.push(there(release(&format!("lib{at}-1")), true));
+    }
+    let plan = planned(&Shelf::with([top]), "top", present).await.unwrap();
+    assert_eq!(fetched(&plan), ["top-1"]);
 }

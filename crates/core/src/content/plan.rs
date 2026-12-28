@@ -2,7 +2,7 @@
 //! go together. It is worked out from what the source says and from the mods that are there. Nothing is
 //! fetched or changed here.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -14,7 +14,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::signs::on_one_line;
 use crate::text::{fill, say};
 
-/// How many mods one may bring at most. The largest chains there are have about ten.
+/// How many mods the source is asked about for one, at most. The largest chains there are have about ten.
 const MOST: usize = 64;
 
 /// The ending of a file that the loader looks at.
@@ -35,19 +35,27 @@ pub(crate) struct Plan {
     /// The project of the mod that the player chose.
     pub wanted: String,
     pub name: String,
-    /// The mods to fetch. One comes after those that it needs, so the chosen one is the last.
-    pub add: Vec<Step<Build>>,
-    /// The mods that are there and turned off, each with its file, in the same order.
-    pub turn_on: Vec<Step<PathBuf>>,
+    /// What happens, in this order: a mod comes after those that it needs, so the chosen one is the last. Of
+    /// two that need each other, one has to be the first.
+    pub steps: Vec<Step>,
     pub problems: Vec<ModProblem>,
 }
 
 /// One mod that something happens with.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Step<T> {
+pub(crate) struct Step {
     pub project: String,
     pub name: String,
-    pub with: T,
+    pub what: What,
+    /// Its place in the order that the player reads. What the chosen mod needs itself comes first.
+    found: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum What {
+    Fetch(Box<Build>),
+    /// The file that is there and turned off.
+    TurnOn(PathBuf),
 }
 
 /// The same for the player, before anything is done.
@@ -86,23 +94,27 @@ pub enum ModProblem {
 
 impl Plan {
     pub fn is_nothing(&self) -> bool {
-        self.add.is_empty() && self.turn_on.is_empty()
+        self.steps.is_empty()
     }
 
     pub fn for_the_player(self) -> ModPlan {
         ModPlan {
             name: self.name.clone(),
-            brings: self.others(&self.add),
-            turns_on: self.others(&self.turn_on),
+            brings: self.others(|what| matches!(what, What::Fetch(_))),
+            turns_on: self.others(|what| matches!(what, What::TurnOn(_))),
             is_there: self.is_nothing(),
             problems: self.problems,
         }
     }
 
-    /// The names of all but the chosen one. What it needs itself comes first.
-    pub fn others<T>(&self, steps: &[Step<T>]) -> Vec<String> {
-        let others = steps.iter().rev().filter(|one| one.project != self.wanted);
-        others.map(|one| one.name.clone()).collect()
+    /// The names of all but the chosen one that this happens with.
+    pub fn others(&self, is_meant: impl Fn(&What) -> bool) -> Vec<String> {
+        let others = self.steps.iter();
+        let mut others: Vec<&Step> = others
+            .filter(|one| one.project != self.wanted && is_meant(&one.what))
+            .collect();
+        others.sort_by_key(|one| one.found);
+        others.into_iter().map(|one| one.name.clone()).collect()
     }
 }
 
@@ -112,6 +124,83 @@ struct Need {
     build: Option<String>,
     /// The project that needs it. The one that the player chose is needed by nobody.
     by: Option<String>,
+}
+
+impl Need {
+    /// Its project, or nothing when the source does not have the build any more.
+    fn project_in(&self, of_builds: &HashMap<String, Option<String>>) -> Option<String> {
+        let of_build = || of_builds.get(self.build.as_ref()?)?.clone();
+        self.project.clone().or_else(of_build)
+    }
+}
+
+/// What a mod really needs, once it is settled which build of each comes. Another build that was looked at
+/// before may have needed more.
+#[derive(Default)]
+struct Chain {
+    /// One comes after those that it needs.
+    order: Vec<String>,
+    /// The projects that cannot be had, each with the first that needs it.
+    lacks: Vec<(String, String)>,
+    /// Those that need a build which is gone.
+    gone: Vec<String>,
+}
+
+impl Chain {
+    fn of(
+        first: Need,
+        chosen: &HashMap<String, Chosen>,
+        of_builds: &HashMap<String, Option<String>>,
+    ) -> Self {
+        enum Visit {
+            Enter(Need),
+            Leave(String),
+        }
+        let mut chain = Self::default();
+        let mut seen = HashSet::new();
+        let mut next = vec![Visit::Enter(first)];
+        while let Some(visit) = next.pop() {
+            let need = match visit {
+                Visit::Enter(need) => need,
+                Visit::Leave(project) => {
+                    chain.order.push(project);
+                    continue;
+                }
+            };
+            let by = need.by.clone().unwrap_or_default();
+            let Some(project) = need.project_in(of_builds) else {
+                if !chain.gone.contains(&by) {
+                    chain.gone.push(by);
+                }
+                continue;
+            };
+            if !seen.insert(project.clone()) {
+                continue;
+            }
+            let Some(one) = chosen.get(&project) else {
+                chain.lacks.push((project, by));
+                continue;
+            };
+            next.push(Visit::Leave(project));
+            let needs: Vec<Need> = needs_of(&one.build).collect();
+            next.extend(needs.into_iter().rev().map(Visit::Enter));
+        }
+        chain
+    }
+}
+
+/// Counts what the source is asked about, before it is asked.
+fn count(looked_up: &mut usize, wanted: &str) -> Result<()> {
+    *looked_up += 1;
+    if *looked_up <= MOST {
+        return Ok(());
+    }
+    let detail = format!("{wanted:?} needs more than {MOST} mods");
+    Err(Error::new(
+        ErrorCode::WrongContent,
+        say("mods.too-many"),
+        detail,
+    ))
 }
 
 /// A mod that will be there.
@@ -153,25 +242,30 @@ pub(crate) async fn plan(
 
     let mut names: HashMap<String, String> = HashMap::new();
     let mut chosen: HashMap<String, Chosen> = HashMap::new();
-    // The projects as they were found: one comes after the first that needs it.
+    // The projects in the order they were found, which is the one that the player reads them in.
     let mut found: Vec<String> = Vec::new();
-    let mut lacking: Vec<Looked> = Vec::new();
-    let mut gone: Vec<String> = Vec::new();
-    let mut next = vec![Need {
+    // Those that are not there and cannot be had, with the name when the source still has one.
+    let mut lacking: HashMap<String, Option<String>> = HashMap::new();
+    // The projects of the builds that were named alone. One that is gone has none.
+    let mut of_builds: HashMap<String, Option<String>> = HashMap::new();
+    let mut looked_up = 0;
+    let first = || Need {
         project: Some(wanted.to_owned()),
         build: None,
         by: None,
-    }];
+    };
+    let mut next = vec![first()];
     while !next.is_empty() {
         let mut unknown: Vec<(String, Need)> = Vec::new();
         for need in std::mem::take(&mut next) {
-            let project = match (&need.project, &need.build) {
-                (Some(project), _) => Some(project.clone()),
-                (None, Some(build)) => source.build(build).await?.map(|build| build.project),
-                (None, None) => None,
-            };
-            let Some(project) = project else {
-                gone.extend(need.by);
+            if let (None, Some(build)) = (&need.project, &need.build)
+                && !of_builds.contains_key(build)
+            {
+                count(&mut looked_up, wanted)?;
+                let project = source.build(build).await?.map(|build| build.project);
+                of_builds.insert(build.clone(), project);
+            }
+            let Some(project) = need.project_in(&of_builds) else {
                 continue;
             };
             if let Some(chosen) = chosen.get_mut(&project) {
@@ -191,27 +285,17 @@ pub(crate) async fn plan(
                 );
             } else if let Some((_, before)) = unknown.iter_mut().find(|(one, _)| *one == project) {
                 before.build = before.build.take().or(need.build);
-            } else if !lacking.iter().any(|looked| looked.project == project) {
+            } else if !lacking.contains_key(&project) {
+                count(&mut looked_up, wanted)?;
                 unknown.push((project, need));
             }
         }
-        if found.len() + unknown.len() > MOST {
-            let detail = format!("{wanted:?} needs more than {MOST} mods");
-            return Err(Error::new(
-                ErrorCode::WrongContent,
-                say("mods.too-many"),
-                detail,
-            ));
-        }
         for looked in look(&source, fits, unknown).await? {
-            names.extend(
-                looked
-                    .name
-                    .iter()
-                    .map(|name| (looked.project.clone(), name.clone())),
-            );
+            if let Some(name) = &looked.name {
+                names.insert(looked.project.clone(), name.clone());
+            }
             let Some(one) = Chosen::of(&looked) else {
-                lacking.push(looked);
+                lacking.insert(looked.project, looked.name);
                 continue;
             };
             next.extend(needs_of(&one.build));
@@ -219,6 +303,8 @@ pub(crate) async fn plan(
             chosen.insert(looked.project, one);
         }
     }
+    let Chain { order, lacks, gone } = Chain::of(first(), &chosen, &of_builds);
+    chosen.retain(|project, _| order.contains(project));
 
     // What does not go together, of all that will be loaded.
     let mut loaded: HashMap<&str, &Build> = HashMap::new();
@@ -242,12 +328,14 @@ pub(crate) async fn plan(
     }
 
     // Those that were there have no name yet.
-    let turned_on = found.iter().filter(|project| is_new(project));
+    let wanted = wanted.to_owned();
+    let turned_on = order.iter().filter(|project| is_new(project));
     let nameless: BTreeSet<&String> = turned_on
+        .chain([&wanted])
         .chain(against.iter().flat_map(|(one, other)| [one, other]))
-        .chain(lacking.iter().filter_map(|looked| looked.need.by.as_ref()))
+        .chain(lacks.iter().map(|(_, by)| by))
         .chain(&gone)
-        .filter(|project| !names.contains_key(*project))
+        .filter(|project| !project.is_empty() && !names.contains_key(*project))
         .collect();
     let nameless: Vec<String> = nameless.into_iter().cloned().collect();
     let asked = Arc::clone(&source);
@@ -261,9 +349,8 @@ pub(crate) async fn plan(
     }
     let name_of = |project: &String| names.get(project).unwrap_or(project).clone();
 
-    let wanted = wanted.to_owned();
-    if let Some(looked) = lacking.iter().find(|looked| looked.project == wanted) {
-        let message = match &looked.name {
+    if let Some(name) = lacking.get(&wanted) {
+        let message = match name {
             Some(name) => fill("mods.no-build", &[("name", name)]),
             None => say("mods.gone"),
         };
@@ -277,9 +364,9 @@ pub(crate) async fn plan(
             other: name_of(other),
         });
     }
-    for looked in lacking {
-        let needed_by = looked.need.by.as_ref().map(name_of).unwrap_or_default();
-        problems.push(match looked.name {
+    for (project, by) in lacks {
+        let needed_by = name_of(&by);
+        problems.push(match lacking.remove(&project).flatten() {
             Some(name) => ModProblem::Missing { name, needed_by },
             None => ModProblem::Gone { needed_by },
         });
@@ -288,37 +375,36 @@ pub(crate) async fn plan(
         needed_by: name_of(by),
     };
     problems.extend(gone.iter().map(needed_by));
-    let (mut add, mut turn_on) = (Vec::new(), Vec::new());
-    for project in found.iter().rev() {
-        let Some(Chosen { build, from }) = chosen.remove(project) else {
+    let mut steps = Vec::new();
+    for project in order {
+        let Some(Chosen { build, from }) = chosen.remove(&project) else {
             continue;
         };
-        let name = name_of(project);
-        match from {
-            From::Folder(None) => {}
-            From::Folder(Some(file)) => turn_on.push(Step {
-                project: project.clone(),
-                name,
-                with: file,
-            }),
-            From::Source { .. } => {
-                if build.stage < Stage::Release && *project != wanted {
+        let name = name_of(&project);
+        let what = match from {
+            From::Folder(None) => continue,
+            From::Folder(Some(file)) => What::TurnOn(file),
+            From::Source { all, .. } => {
+                // One that a mod names is what its author wants, also when there is a release.
+                let has_release = all.iter().any(|build| build.stage == Stage::Release);
+                if !has_release && project != wanted {
                     let (name, stage) = (name.clone(), build.stage);
                     problems.push(ModProblem::Unfinished { name, stage });
                 }
-                add.push(Step {
-                    project: project.clone(),
-                    name,
-                    with: build,
-                });
+                What::Fetch(Box::new(build))
             }
-        }
+        };
+        steps.push(Step {
+            found: found.iter().position(|one| *one == project).unwrap_or(0),
+            project,
+            name,
+            what,
+        });
     }
     Ok(Plan {
         name: name_of(&wanted),
         wanted,
-        add,
-        turn_on,
+        steps,
         problems,
     })
 }

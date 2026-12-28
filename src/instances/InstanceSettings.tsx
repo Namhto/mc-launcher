@@ -5,7 +5,7 @@ import { InstanceMemory } from "../parts/Memory";
 import { MoreOptions } from "../parts/MoreOptions";
 import { Row, Rows } from "../parts/Rows";
 import { useSettings } from "../settings/useSettings";
-import { goingFor, inShort, openTray, whyNotBegun } from "../tasks/going";
+import { goingFor, inShort, isForMods, openTray, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
 import { say } from "../text/say";
 import { FabricOption } from "./FabricOption";
@@ -118,7 +118,7 @@ function FileCheck({ id, tasks }: { id: string; tasks: Task[] }) {
   const going = goingFor(tasks, id);
   const checking = going?.instance?.work === "verify" ? going : undefined;
   // No check begins while something else runs for the instance, so a press shows what it waits for.
-  const isBusy = !checking && going?.state.type === "running";
+  const isBusy = !checking && going?.state.type === "running" && !isForMods(going);
   const line = isBusy ? "instance.check.busy" : checking ? "instance.check.open" : "instance.check.line";
   const check = async () => {
     const answer = await commands.verifyInstance(id);

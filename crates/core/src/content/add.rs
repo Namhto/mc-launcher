@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use tokio::sync::Mutex;
 
-use super::folder::{self, ModFile};
+use super::folder::{self, Change, ModFile};
 use super::mods::fits_of;
-use super::plan::{ModPlan, Plan, Present, plan};
+use super::plan::{ModPlan, Plan, Present, What, plan};
 use super::{Kind, Source};
 use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
@@ -73,8 +73,7 @@ impl Adder {
                 _ => error.with_state(say("mods.nothing-added")),
             })?;
         self.note(id, &plan);
-        let mut others = plan.others(&plan.add);
-        others.extend(plan.others(&plan.turn_on));
+        let others = plan.others(|_| true);
         Ok(match others.is_empty() {
             true => say("mods.added"),
             false => fill("mods.added-with", &[("names", &others.join(", "))]),
@@ -83,10 +82,22 @@ impl Adder {
 
     async fn bring(&self, plan: &Plan, folder: PathBuf, step: &Step) -> Result<()> {
         let aside = Aside::new(&self.root, MODS);
-        let files = plan.add.iter().map(|one| &one.with.file);
-        let new: Vec<String> = files.clone().map(|file| file.name.clone()).collect();
-        let files: Result<Vec<Download>> =
-            files.map(|file| file.into_folder(aside.path())).collect();
+        let steps = plan.steps.iter();
+        let changes = steps.map(|one| match &one.what {
+            What::Fetch(build) => Change::New(build.file.name.clone()),
+            What::TurnOn(file) => Change::On(file.clone()),
+        });
+        let (changes, place): (Vec<Change>, _) = (changes.collect(), aside.path().to_owned());
+        // Before the download, so that nobody waits for what cannot come in.
+        let moves = on_the_disk(&folder, move |folder| {
+            folder::moves(&changes, &place, folder)
+        })
+        .await?;
+        let files = plan.steps.iter().filter_map(|one| match &one.what {
+            What::Fetch(build) => Some(build.file.into_folder(aside.path())),
+            What::TurnOn(_) => None,
+        });
+        let files: Result<Vec<Download>> = files.collect();
         step.stage(say("mods.downloading"));
         self.net
             .download_all(files?, step.transfer(), step.stop())
@@ -94,9 +105,9 @@ impl Adder {
         if step.stop().is_cancelled() {
             return Err(Error::cancelled());
         }
-        let on: Vec<PathBuf> = plan.turn_on.iter().map(|one| one.with.clone()).collect();
         on_the_disk(&folder, move |folder| {
-            folder::put(aside.path(), &new, &on, folder)
+            let _aside = aside;
+            folder::put(&moves, folder)
         })
         .await
     }
@@ -138,10 +149,11 @@ impl Adder {
 
     fn note(&self, id: &str, plan: &Plan) {
         let name_of = |path: &Path| path.file_name().unwrap_or_default().display().to_string();
-        let new = plan.add.iter().map(|one| one.with.file.name.clone());
-        let on = plan.turn_on.iter();
-        let on = on.map(|one| format!("{} (turned on)", name_of(&one.with)));
-        let files: Vec<String> = new.chain(on).collect();
+        let files = plan.steps.iter().map(|one| match &one.what {
+            What::Fetch(build) => build.file.name.clone(),
+            What::TurnOn(file) => format!("{} (turned on)", name_of(file)),
+        });
+        let files: Vec<String> = files.collect();
         let line = format!("{id:?} has these mods now: {}", files.join(", "));
         self.out.log(LogLevel::Info, line);
     }

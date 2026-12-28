@@ -18,7 +18,7 @@ pub struct ForInstance {
     pub id: String,
     pub work: InstanceWork,
     /// The project of the mod that is added.
-    #[serde(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
 }
 

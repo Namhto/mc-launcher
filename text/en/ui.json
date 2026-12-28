@@ -160,6 +160,7 @@
   "mods.install": "Install",
   "mods.install-which": "Install {name}",
   "mods.looking": "Looking",
+  "mods.looking-which": "Looking: {name}",
   "mods.adding": "Adding",
   "mods.installed": "Installed",
   "mods.brings": "Comes with {names}",
