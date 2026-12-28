@@ -64,7 +64,7 @@ The outline below was read from the board on 24 Dec 2026: 7 milestones, 25 epics
 | `M4` Profile, servers and polish | Skin and cape change from the launcher, several accounts, one server list that shows each server in the instances it fits, modpack updates, presets shared as files, settings, crash help, keyboard and screen-reader access, sensible offline behaviour. |
 | `M5` Safety net and extras | An instance can go back to an earlier set of mods, the launcher finds the mod that breaks the game, game settings stay in step across instances, screenshots of all instances sit in one gallery, the first run offers to bring over worlds and instances from other launchers, and data packs can be part of presets and are added to worlds from the launcher. |
 | `M6` Ship | An instance exports as a pack file and shows when its preset has changed. Signed Windows installer with auto-update, macOS and Linux builds, legal and brand check done, release test matrix passing. |
-| `M7` More loaders and CurseForge | An instance runs with Forge or NeoForge as well as with Fabric, each with the mods made for it. Mods are found and installed from CurseForge as well as from Modrinth. It comes after the release (user decision, 28 Dec 2026). |
+| `M7` More loaders | An instance runs with Forge or NeoForge as well as with Fabric, each with the mods made for it. It comes after the release (user decision, 28 Dec 2026). |
 
 ## Order of work
 
