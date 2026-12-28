@@ -862,6 +862,29 @@ impl Core {
         })
     }
 
+    /// The projects of the mods that are in an instance, on or off. It runs inside a tokio runtime.
+    pub async fn mods_there(&self, id: &str) -> Result<Vec<String>> {
+        self.adder()?.there(id).await
+    }
+
+    /// Brings back the mods that the lockfile of an instance names and that are not there, as a task. An
+    /// instance with nothing but its two files has all of its mods again after that.
+    pub fn restore_mods(&self, id: &str) -> Result<Begun> {
+        let instance = instance::one(self.data.root(), id)?;
+        let adder = self.adder()?;
+        let title = fill("mods.restoring", &[("name", &instance.name)]);
+        let id = id.to_owned();
+        let of = ForInstance {
+            id: id.clone(),
+            work: InstanceWork::Mods,
+            project: None,
+        };
+        self.tasks.start_for(of, title, move |step| {
+            let (adder, id) = (adder.clone(), id.clone());
+            async move { adder.restore(&id, &step).await }
+        })
+    }
+
     fn adder(&self) -> Result<Adder> {
         Ok(Adder {
             source: self.content(SourceId::Modrinth)?,

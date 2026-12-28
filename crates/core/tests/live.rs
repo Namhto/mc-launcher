@@ -15,8 +15,9 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use common::{Asked, Mojang, asked, computers};
+use mc_launcher_core::Core;
 use mc_launcher_core::content::{Fits, Kind as ContentKind, Order, Search, SourceId, Stage};
-use mc_launcher_core::error::ErrorCode;
+use mc_launcher_core::error::{Error, ErrorCode};
 use mc_launcher_core::instance::{Game, NewInstance};
 use mc_launcher_core::loader::LoaderKind;
 use mc_launcher_core::loader::fabric::{FabricVersions, LoaderVersion, LoaderVersions, Support};
@@ -550,10 +551,11 @@ fn g2_12_modrinth_says_what_it_has() {
     assert_eq!(newest.get(&hashes[0]), release);
 }
 
-/// G2-15. A mod that needs another comes from the real Modrinth with it, and both are what it says they are.
+/// G2-15 and G2-3. A mod that needs another comes from the real Modrinth with it, and both are what it says they
+/// are. The lockfile brings them back.
 #[test]
 #[ignore = "asks Modrinth: bash tools/check.sh --live"]
-fn g2_15_iris_brings_sodium() {
+fn g2_15_and_g2_3_iris_brings_sodium_and_the_lockfile_brings_both_back() {
     let mojang = Mojang::new();
     let core = &mojang.core;
     let instance = core.data().root().join("instances/modded");
@@ -578,38 +580,55 @@ fn g2_15_iris_brings_sodium() {
     );
 
     let begun = answer!(core.add_mod("modded", IRIS, false));
-    let task = begun.task().expect("nothing is in the way");
-    let ended = loop {
-        let tasks = core.tasks().list();
-        let task = tasks.into_iter().find(|one| one.id == task);
-        let task = task.expect("it is in the list");
-        if !task.state.is_going() {
-            break task;
-        }
-        sleep(Duration::from_millis(50));
-    };
-    match ended.state {
-        TaskState::Finished => {}
-        TaskState::Failed(error) if error.code == ErrorCode::Network => {
-            return println!("NOT RUN: G2-15: {error}");
-        }
-        other => panic!("{other:?}"),
+    if let Some(error) = not_reached(core, begun.task()) {
+        return println!("NOT RUN: G2-15: {error}");
     }
 
-    let mods = fs::read_dir(instance.join(".minecraft/mods")).expect("the mods");
-    let hashes: Vec<String> = mods
-        .map(|entry| {
-            let content = fs::read(entry.expect("an entry").path()).expect("a mod");
-            let hash = Sha512::digest(content);
-            hash.iter().map(|byte| format!("{byte:02x}")).collect()
-        })
-        .collect();
+    let there = mods_of(&instance);
+    let hashes: Vec<String> = there.iter().map(|(_, hash)| hash.clone()).collect();
     let modrinth = core.content(SourceId::Modrinth).expect("the network");
     let known = answer!(modrinth.builds_of(&hashes));
     let releases = known.values().all(|build| build.stage == Stage::Release);
     assert_eq!((hashes.len(), known.len(), releases), (2, 2, true));
     // Now everything is there.
     assert!(answer!(core.plan_mod("modded", IRIS)).is_there);
+
+    // G2-3. The lockfile alone brings the same files back.
+    fs::remove_dir_all(instance.join(".minecraft")).expect("the game folder goes");
+    let begun = core.restore_mods("modded").expect("it can begin");
+    if let Some(error) = not_reached(core, begun.task()) {
+        return println!("NOT RUN: G2-3: {error}");
+    }
+    assert_eq!(mods_of(&instance), there);
+}
+
+/// Waits for the end of a task. The error, when it did not get to the network.
+fn not_reached(core: &Core, task: Option<u32>) -> Option<Error> {
+    let id = task.expect("nothing is in the way");
+    loop {
+        let tasks = core.tasks().list();
+        let task = tasks.into_iter().find(|one| one.id == id);
+        match task.expect("it is in the list").state {
+            state if state.is_going() => sleep(Duration::from_millis(50)),
+            TaskState::Finished => return None,
+            TaskState::Failed(error) if error.code == ErrorCode::Network => return Some(error),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+/// The mods of an instance: the name of each file and its SHA-512, sorted.
+fn mods_of(instance: &Path) -> Vec<(String, String)> {
+    let mods = fs::read_dir(instance.join(".minecraft/mods")).expect("the mods");
+    let mods = mods.map(|entry| {
+        let path = entry.expect("an entry").path();
+        let hash = Sha512::digest(fs::read(&path).expect("a mod"));
+        let hash = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+        (path.file_name().unwrap().to_string_lossy().into(), hash)
+    });
+    let mut mods: Vec<(String, String)> = mods.collect();
+    mods.sort();
+    mods
 }
 
 /// The ID of Iris Shaders.

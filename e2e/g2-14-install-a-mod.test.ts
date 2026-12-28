@@ -46,7 +46,9 @@ test.skipIf(!inject("testBuild"))("G2-14 A mod comes with the mods it needs", as
 
   // One press brings the whole chain, and uses again what is there.
   await install("Lamps").waitFor();
-  expect(await main.getByRole("button", { name: /^Install / }).count()).toBe(MODS.length);
+  // What is there says so, on or off.
+  for (const name of ["Wires", "Torches"]) await row(name).getByText("Installed").waitFor();
+  expect(await main.getByRole("button", { name: /^Install / }).count()).toBe(MODS.length - 2);
   expect(await filledActions(page)).toEqual([]);
   await main.getByText("Install picks the right build and adds the libraries it needs.").waitFor();
   const before = await row("Glass").boundingBox();
@@ -60,10 +62,24 @@ test.skipIf(!inject("testBuild"))("G2-14 A mod comes with the mods it needs", as
   expect(await readFile(path.join(mods, "mine.jar"), "utf8")).toBe("my own mod");
   expect(source.asked.filter(({ pathname }) => pathname.includes("/files/"))).toHaveLength(3);
 
-  // What came along is there.
+  // What came along is there, and the lockfile says why.
   await page.setViewportSize({ width: 960, height: 600 });
-  await install("Base").click();
-  await row("Base").getByText("Installed").waitFor();
+  for (const name of ["Glass", "Base"]) await row(name).getByText("Installed").waitFor();
+  const locked = async () => {
+    const lock = JSON.parse(await readFile(path.join(folder, "content.lock.json"), "utf8")) as { schema: number; content: Record<string, unknown>[] };
+    return lock.content.map(({ name, file, reason, enabled }) => ({ name, file, reason, enabled }));
+  };
+  const idOf = (name: string) => `mod${String(MODS.findIndex((mod) => mod.name === name)).padStart(5, "0")}`;
+  const listed = await locked();
+  expect(listed).toHaveLength(4);
+  expect(listed).toEqual(
+    expect.arrayContaining([
+      { name: "Lamps", file: "mods/lamps.jar", reason: { type: "user" }, enabled: true },
+      { name: "Glass", file: "mods/glass.jar", reason: { type: "dependency", id: idOf("Lamps") }, enabled: true },
+      { name: "Base", file: "mods/base.jar", reason: { type: "dependency", id: idOf("Glass") }, enabled: true },
+      { name: "Wires", file: "mods/my wires.jar", reason: { type: "user" }, enabled: true },
+    ]),
+  );
 
   // Two mods that do not go together are for the player to decide.
   await install("Candles").click();
@@ -81,10 +97,12 @@ test.skipIf(!inject("testBuild"))("G2-14 A mod comes with the mods it needs", as
 
   // A damaged file keeps all of them out, and the row says so.
   const good = await files();
+  const goodLock = await locked();
   await install("Broken").click();
   await row("Broken").getByText(/Nothing was added\.$/).waitFor({ timeout: 30_000 });
   await install("Broken").waitFor();
   expect(await files()).toEqual(good);
+  expect(await locked()).toEqual(goodLock);
   expect(await readdir(path.join(dataFolder, "cache", "mods"))).toEqual([]);
   expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
 
@@ -102,6 +120,22 @@ test.skipIf(!inject("testBuild"))("G2-14 A mod comes with the mods it needs", as
   await row("Broken").getByText(/Nothing was added\.$/).waitFor({ timeout: 30_000 });
   await install("Broken").waitFor();
   expect(await files()).toEqual(good);
+
+  // The word looks the same whether the mod was there or came just now.
+  const looksOf = async (name: string) =>
+    row(name)
+      .locator(".browse-installed")
+      .evaluate((mark) => [getComputedStyle(mark).color, getComputedStyle(mark).fontSize]);
+  expect(await looksOf("Torches")).toEqual(await looksOf("Lamps"));
+
+  // They are marked when the screen opens anew.
+  await main.getByRole("link", { name: "Modded" }).click();
+  await main.getByRole("heading", { name: "Modded" }).waitFor();
+  await main.getByRole("button", { name: "More", exact: true }).click();
+  await main.getByRole("menuitem", { name: "Add mods" }).click();
+  for (const name of ["Lamps", "Glass", "Base", "Wires", "Candles", "Torches"]) await row(name).getByText("Installed").waitFor();
+  for (const name of ["Broken", "Paper"]) await install(name).waitFor();
+  expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
 
   // The instance has them, and a mod that failed does not stand for its game.
   await main.getByRole("link", { name: "Modded" }).click();

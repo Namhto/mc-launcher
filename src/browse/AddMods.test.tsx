@@ -41,6 +41,9 @@ let begun: [string, boolean][];
 let begins: Begun;
 /** The tasks that there are when the screen opens. */
 let tasks: Task[];
+/** The mods that are in the instance, and how often the core was asked for them. */
+let there: string[] | CoreError | (() => Promise<string[]>);
+let looks: number;
 
 const plan = (name: string, more: Partial<ModPlan> = {}): ModPlan => ({
   name,
@@ -76,10 +79,17 @@ beforeEach(() => {
   planned = plan;
   begun = [];
   tasks = [];
+  there = [];
+  looks = 0;
   begins = { type: "task", data: 7 };
   answer = ({ page }) => ({ mods: [mod(`Mod ${page + 1}`)], total: 4420, leftOut: 0 });
   mockIPC(async (command, args) => {
     if (command === "tasks") return tasks;
+    if (command === "mods_there") {
+      looks++;
+      if (typeof there === "function") return there();
+      return "code" in there ? fail(there) : there;
+    }
     if (command === "plan_mod") {
       const given = planned((args as { project: string }).project);
       return "code" in given ? fail(given) : given;
@@ -379,9 +389,13 @@ test("a mod that is there says so, and one that did not come says why and can be
   const lost: CoreError = { code: "unavailable", message: "Modrinth does not have this mod any more." };
   planned = (name) => (name === "Lost" ? lost : plan(name, { isThere: name === "Here" }));
   open();
+  // The core writes down that the player wants it, also when it is there.
   fireEvent.click(await screen.findByRole("button", { name: "Install Here" }));
-  await screen.findByText("Installed");
-  expect(begun).toEqual([]);
+  await waitFor(() => expect(begun).toEqual([["Here", false]]));
+  await waitFor(async () => {
+    await send({ state: { type: "finished" } }, "Here");
+    expect(screen.getByText("Installed")).toBeTruthy();
+  });
 
   fireEvent.click(button("Install Lost"));
   await screen.findByText(lost.message);
@@ -391,7 +405,7 @@ test("a mod that is there says so, and one that did not come says why and can be
 
   begins = { type: "task", data: 7 };
   fireEvent.click(button("Install Late"));
-  await waitFor(() => expect(begun).toHaveLength(2));
+  await waitFor(() => expect(begun).toHaveLength(3));
   const failed: CoreError = { code: "network", message: "No answer. Nothing was added." };
   await waitFor(async () => {
     await send({ state: { type: "failed", error: failed } }, "Late");
@@ -400,7 +414,7 @@ test("a mod that is there says so, and one that did not come says why and can be
   begins = { type: "task", data: 8 };
   await dismiss();
   fireEvent.click(button("Install Late"));
-  await waitFor(() => expect(begun).toHaveLength(3));
+  await waitFor(() => expect(begun).toHaveLength(4));
   expect(screen.queryByText(failed.message)).toBeNull();
   await waitFor(async () => {
     await send({ id: 8, state: { type: "cancelled" } }, "Late");
@@ -431,4 +445,51 @@ test("two mods that each need a word of the player are asked about one after ano
   button("Install One");
   fireEvent.click(second.getByText("Install anyway"));
   await waitFor(() => expect(begun).toEqual([["Two", true]]));
+});
+
+test("a mod that is in the instance is marked, also one that came along with another", async () => {
+  there = ["Iris"];
+  answer = () => ({ mods: [mod("Iris"), mod("Lamps"), mod("Glass")], total: 3, leftOut: 0 });
+  open();
+  const row = (name: string) => screen.getByText(name).closest<HTMLElement>(".row")!;
+  await screen.findByText("Lamps");
+  await within(row("Iris")).findByText("Installed");
+  expect(screen.getAllByRole("button", { name: /^Install / })).toHaveLength(2);
+  // Nobody pressed it, so a screen reader does not say it.
+  expect(within(row("Iris")).queryByRole("status")).toBeNull();
+
+  there = ["Iris", "Lamps", "Glass"];
+  await send({ state: { type: "finished" } }, "Lamps");
+  expect(within(row("Lamps")).getByRole("status").textContent).toBe("Installed");
+  await within(row("Glass")).findByText("Installed");
+  expect(looks).toBe(2);
+});
+
+test("what is there is looked at again when the player comes back, and a late answer changes nothing", async () => {
+  const answers: ((mods: string[]) => void)[] = [];
+  there = () => new Promise((resolve) => answers.push(resolve));
+  const says = async (look: number, mods: string[]) => {
+    answers[look]!(mods);
+    await act(() => new Promise((resolve) => setTimeout(resolve)));
+  };
+  answer = () => ({ mods: [mod("Iris"), mod("Lamps")], total: 2, leftOut: 0 });
+  open();
+  await screen.findByText("Lamps");
+  act(() => void window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(looks).toBe(2));
+
+  await says(1, ["Lamps"]);
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Install Lamps" })).toBeNull());
+  await says(0, ["Iris"]);
+  expect(button("Install Iris")).toBeTruthy();
+  expect(screen.getAllByText("Installed")).toHaveLength(1);
+});
+
+test("a mod can be installed when nobody can say what is there", async () => {
+  there = busy;
+  open();
+  await screen.findByRole("button", { name: "Install Mod 1" });
+  await waitFor(() => expect(looks).toBe(1));
+  expect(screen.queryByText("Installed")).toBeNull();
+  expect(screen.queryByText(busy.message)).toBeNull();
 });

@@ -527,6 +527,27 @@ async fn files_are_looked_up_by_their_hash_in_one_question() {
 }
 
 #[tokio::test]
+async fn a_build_comes_with_the_very_file_that_was_asked_about() {
+    let trial = Trial::new();
+    let (main, second, none) = ("e4".repeat(64), "ab".repeat(64), "00".repeat(64));
+    let mut build = build();
+    let mut other = build["files"][0].clone();
+    other["primary"] = json!(false);
+    other["filename"] = json!("other.jar");
+    other["hashes"]["sha512"] = json!(second);
+    build["files"].as_array_mut().unwrap().push(other);
+    let known = json!({ &main: build, &second: build, &none: build });
+    trial.says("/v2/version_files", &known);
+
+    let hashes = [main.clone(), second.clone(), none];
+    let builds = trial.modrinth.builds_of(&hashes).await.unwrap();
+
+    assert_eq!(builds.len(), 2);
+    assert_eq!(builds[&main].file.name, FILE);
+    assert_eq!(builds[&second].file.name, "other.jar");
+}
+
+#[tokio::test]
 async fn the_newest_builds_are_no_less_finished_than_asked_for() {
     for (least, stages) in [
         (Stage::Release, json!(["release"])),

@@ -40,8 +40,16 @@ Decided on 28 Dec 2026, built in E12-4 and E12-9 to E12-11. "Importing a world" 
 
 1. The player presses Install on a row of Add mods. The core works out what comes along, through the whole chain, and what of it is there already.
 2. The row says what comes along ("Comes with Fabric API") before anything is fetched. When two mods do not go together, or a needed mod has only a beta, no build that fits, or is gone, a question says so, with "Install anyway" and Cancel. Otherwise nothing is asked.
-3. All files are fetched into a folder in the cache and checked there. Then they move into the mods folder at once. A failure or Cancel leaves the instance as it was.
+3. All files are fetched into a folder in the cache and checked there. Then they move into the mods folder at once, and the lockfile says what came and why. A failure or Cancel leaves the instance as it was.
 4. The button shows how far it is, and says Installed at the end. A failure stands in the row, and Install can be pressed again.
+
+## Bring the mods back from the lockfile
+
+1. Every mod of the lockfile is missing whose file is not there, neither by its hash nor by its name. A file that the player has put in the place of one stays.
+2. The source is asked for the address of each by its SHA-512. When it does not have one of them any more, the task names it and nothing is brought.
+3. They are fetched, checked and moved in as when a mod is added, turned on or off as the lockfile says.
+
+No screen begins this yet. It is there for going back in the history (E20-2) and for the check before a launch (E8-9).
 
 ## Apply a preset to a game version
 

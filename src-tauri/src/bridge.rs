@@ -183,6 +183,13 @@ async fn plan_mod(core: State<'_, Core>, instance: String, project: String) -> R
     core.answer("plan_mod", core.plan_mod(&instance, &project).await)
 }
 
+/// The projects of the mods that are in an instance, on or off. It looks at its folder, and asks Modrinth about
+/// the files that the launcher has not put there.
+#[tauri::command]
+async fn mods_there(core: State<'_, Core>, instance: String) -> Result<Vec<String>> {
+    core.answer("mods_there", core.mods_there(&instance).await)
+}
+
 /// Begins to add a mod to an instance with all that it needs.
 #[tauri::command]
 async fn add_mod(
@@ -397,6 +404,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             fabric_versions,
             loader_too_old,
             find_mods,
+            mods_there,
             plan_mod,
             add_mod,
             instances,

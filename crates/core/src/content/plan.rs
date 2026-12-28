@@ -26,6 +26,8 @@ pub(crate) struct Present {
     pub file: PathBuf,
     /// Whether the loader loads it.
     pub is_on: bool,
+    /// Its name, when it is known without the source.
+    pub name: Option<String>,
     pub build: Build,
 }
 
@@ -46,6 +48,8 @@ pub(crate) struct Plan {
 pub(crate) struct Step {
     pub project: String,
     pub name: String,
+    /// The project that needs it first. The chosen mod has none.
+    pub by: Option<String>,
     pub what: What,
     /// Its place in the order that the player reads. What the chosen mod needs itself comes first.
     found: usize,
@@ -54,8 +58,8 @@ pub(crate) struct Step {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum What {
     Fetch(Box<Build>),
-    /// The file that is there and turned off.
-    TurnOn(PathBuf),
+    /// The file that is there and turned off, and what it is.
+    TurnOn(PathBuf, Box<Build>),
 }
 
 /// The same for the player, before anything is done.
@@ -101,7 +105,7 @@ impl Plan {
         ModPlan {
             name: self.name.clone(),
             brings: self.others(|what| matches!(what, What::Fetch(_))),
-            turns_on: self.others(|what| matches!(what, What::TurnOn(_))),
+            turns_on: self.others(|what| matches!(what, What::TurnOn(..))),
             is_there: self.is_nothing(),
             problems: self.problems,
         }
@@ -138,8 +142,8 @@ impl Need {
 /// before may have needed more.
 #[derive(Default)]
 struct Chain {
-    /// One comes after those that it needs.
-    order: Vec<String>,
+    /// One comes after those that it needs. Each has the first that needs it beside it.
+    order: Vec<(String, Option<String>)>,
     /// The projects that cannot be had, each with the first that needs it.
     lacks: Vec<(String, String)>,
     /// Those that need a build which is gone.
@@ -154,7 +158,7 @@ impl Chain {
     ) -> Self {
         enum Visit {
             Enter(Need),
-            Leave(String),
+            Leave(String, Option<String>),
         }
         let mut chain = Self::default();
         let mut seen = HashSet::new();
@@ -162,8 +166,8 @@ impl Chain {
         while let Some(visit) = next.pop() {
             let need = match visit {
                 Visit::Enter(need) => need,
-                Visit::Leave(project) => {
-                    chain.order.push(project);
+                Visit::Leave(project, by) => {
+                    chain.order.push((project, by));
                     continue;
                 }
             };
@@ -181,7 +185,7 @@ impl Chain {
                 chain.lacks.push((project, by));
                 continue;
             };
-            next.push(Visit::Leave(project));
+            next.push(Visit::Leave(project, need.by));
             let needs: Vec<Need> = needs_of(&one.build).collect();
             next.extend(needs.into_iter().rev().map(Visit::Enter));
         }
@@ -240,7 +244,9 @@ pub(crate) async fn plan(
         }
     }
 
-    let mut names: HashMap<String, String> = HashMap::new();
+    let names = there.iter();
+    let names = names.filter_map(|(project, one)| Some((project.clone(), one.name.clone()?)));
+    let mut names: HashMap<String, String> = names.collect();
     let mut chosen: HashMap<String, Chosen> = HashMap::new();
     // The projects in the order they were found, which is the one that the player reads them in.
     let mut found: Vec<String> = Vec::new();
@@ -304,7 +310,7 @@ pub(crate) async fn plan(
         }
     }
     let Chain { order, lacks, gone } = Chain::of(first(), &chosen, &of_builds);
-    chosen.retain(|project, _| order.contains(project));
+    chosen.retain(|project, _| order.iter().any(|(one, _)| one == project));
 
     // What does not go together, of all that will be loaded.
     let mut loaded: HashMap<&str, &Build> = HashMap::new();
@@ -329,7 +335,8 @@ pub(crate) async fn plan(
 
     // Those that were there have no name yet.
     let wanted = wanted.to_owned();
-    let turned_on = order.iter().filter(|project| is_new(project));
+    let turned_on = order.iter().map(|(project, _)| project);
+    let turned_on = turned_on.filter(|project| is_new(project));
     let nameless: BTreeSet<&String> = turned_on
         .chain([&wanted])
         .chain(against.iter().flat_map(|(one, other)| [one, other]))
@@ -376,14 +383,14 @@ pub(crate) async fn plan(
     };
     problems.extend(gone.iter().map(needed_by));
     let mut steps = Vec::new();
-    for project in order {
+    for (project, by) in order {
         let Some(Chosen { build, from }) = chosen.remove(&project) else {
             continue;
         };
         let name = name_of(&project);
         let what = match from {
             From::Folder(None) => continue,
-            From::Folder(Some(file)) => What::TurnOn(file),
+            From::Folder(Some(file)) => What::TurnOn(file, Box::new(build)),
             From::Source { all, .. } => {
                 // One that a mod names is what its author wants, also when there is a release.
                 let has_release = all.iter().any(|build| build.stage == Stage::Release);
@@ -398,6 +405,7 @@ pub(crate) async fn plan(
             found: found.iter().position(|one| *one == project).unwrap_or(0),
             project,
             name,
+            by,
             what,
         });
     }

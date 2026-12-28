@@ -3,6 +3,7 @@
 
 pub(crate) mod add;
 mod folder;
+mod lock;
 pub mod modrinth;
 pub mod mods;
 pub mod plan;
@@ -219,8 +220,8 @@ pub trait Source: Send + Sync {
     /// One build, by its ID, or nothing when it is gone.
     fn build<'a>(&'a self, id: &'a str) -> Answer<'a, Option<Build>>;
 
-    /// Which builds these files are, by their SHA-512 in small letters. One that the source does not know
-    /// is left out.
+    /// Which builds these files are, by their SHA-512 in small letters, each with that very file. One that the
+    /// source does not know is left out.
     fn builds_of<'a>(&'a self, sha512: &'a [String]) -> Answer<'a, HashMap<String, Build>>;
 
     /// The newest build that fits, for each of these files, by their SHA-512 in small letters. It can be
