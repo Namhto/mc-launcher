@@ -17,26 +17,26 @@ use crate::task::{Task, TaskState};
 use crate::{Core, Outside};
 
 /// A mod that the stand-in for Modrinth has: its project, the content of its file, and what it says of others.
-type Mod = (&'static str, &'static str, Value);
+pub(in crate::content) type Mod = (&'static str, &'static str, Value);
 
 /// A core with an instance "modded" beside a stand-in for Modrinth.
-struct Trial {
-    server: Server,
-    core: Core,
-    root: TempDir,
+pub(in crate::content) struct Trial {
+    pub server: Server,
+    pub core: Core,
+    pub root: TempDir,
     _events: mpsc::Receiver<Event>,
 }
 
-fn hash<D: Digest>(content: &str) -> String {
+pub(in crate::content) fn hash<D: Digest>(content: &str) -> String {
     let hash = D::digest(content.as_bytes());
     hash.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn needs(project: &str) -> Value {
+pub(in crate::content) fn needs(project: &str) -> Value {
     json!([{ "project_id": project, "dependency_type": "required" }])
 }
 
-fn build(server: &Server, (id, content, others): &Mod) -> Value {
+pub(in crate::content) fn build(server: &Server, (id, content, others): &Mod) -> Value {
     let hashes = json!({ "sha1": hash::<Sha1>(content), "sha512": hash::<Sha512>(content) });
     let file = json!({ "url": server.url(&format!("/{id}.jar")), "filename": format!("{id}.jar"),
         "size": content.len(), "hashes": hashes });
@@ -45,13 +45,13 @@ fn build(server: &Server, (id, content, others): &Mod) -> Value {
         "dependencies": others })
 }
 
-fn says(server: &Server, path: &str, answer: Value) {
+pub(in crate::content) fn says(server: &Server, path: &str, answer: Value) {
     server.serve(path, [Answer::status(200).body(answer.to_string())]);
 }
 
 impl Trial {
     /// `there` are the mods in the folder that Modrinth knows, with the names of their files.
-    fn new(mods: &[Mod], there: &[(&str, Mod)]) -> Self {
+    pub fn new(mods: &[Mod], there: &[(&str, Mod)]) -> Self {
         let server = Server::start();
         for one in mods {
             let (id, content, _) = one;
@@ -104,7 +104,7 @@ impl Trial {
     }
 
     /// From now on Modrinth knows the files of these.
-    fn knows(&self, mods: &[Mod]) {
+    pub fn knows(&self, mods: &[Mod]) {
         let known = mods.iter();
         let known = known.map(|one| (hash::<Sha512>(one.1), build(&self.server, one)));
         says(
@@ -114,11 +114,11 @@ impl Trial {
         );
     }
 
-    fn mods(&self) -> PathBuf {
+    pub fn mods(&self) -> PathBuf {
         root_of(self).join(".minecraft/mods")
     }
 
-    fn names(&self) -> Vec<String> {
+    pub fn names(&self) -> Vec<String> {
         let entries = fs::read_dir(self.mods()).unwrap().flatten();
         let names = entries.map(|entry| entry.file_name().into_string().unwrap());
         let mut names: Vec<String> = names.collect();
@@ -136,7 +136,7 @@ impl Trial {
     }
 
     /// Waits for the end of a task.
-    async fn end_of(&self, id: u32) -> Task {
+    pub async fn end_of(&self, id: u32) -> Task {
         let began = Instant::now();
         loop {
             let tasks = self.core.tasks().list();
@@ -149,33 +149,33 @@ impl Trial {
         }
     }
 
-    async fn add(&self, project: &str) -> Task {
+    pub async fn add(&self, project: &str) -> Task {
         let id = self.begin(project, false).await;
         self.end_of(id).await
     }
 
-    fn is_nothing_aside(&self) -> bool {
+    pub fn is_nothing_aside(&self) -> bool {
         let aside = fs::read_dir(self.root.path().join(MODS));
         aside.map_or(true, |mut left| left.next().is_none())
     }
 }
 
-fn root_of(trial: &Trial) -> PathBuf {
+pub(in crate::content) fn root_of(trial: &Trial) -> PathBuf {
     trial.root.path().join("instances/modded")
 }
 
-fn error_of(task: Task) -> Error {
+pub(in crate::content) fn error_of(task: Task) -> Error {
     match task.state {
         TaskState::Failed(error) => error,
         other => panic!("{other:?}"),
     }
 }
 
-fn iris() -> Mod {
+pub(in crate::content) fn iris() -> Mod {
     ("iris", "shaders", needs("sodium"))
 }
 
-fn sodium() -> Mod {
+pub(in crate::content) fn sodium() -> Mod {
     ("sodium", "a mod", json!([]))
 }
 
@@ -349,7 +349,7 @@ async fn a_mod_that_is_cancelled_leaves_nothing() {
 }
 
 /// Which mods the lockfile names: the file, why it is there and whether it is on.
-fn locked(trial: &Trial) -> Vec<(String, Reason, bool)> {
+pub(in crate::content) fn locked(trial: &Trial) -> Vec<(String, Reason, bool)> {
     let lock = Lock::read(&root_of(trial)).unwrap();
     let entries = lock.content.into_iter();
     entries
@@ -357,7 +357,7 @@ fn locked(trial: &Trial) -> Vec<(String, Reason, bool)> {
         .collect()
 }
 
-fn needed_by(id: &str) -> Reason {
+pub(in crate::content) fn needed_by(id: &str) -> Reason {
     Reason::Dependency { id: id.into() }
 }
 
@@ -506,7 +506,7 @@ async fn the_mods_that_are_there_are_known_by_their_projects() {
 }
 
 /// Turns a mod off by hand, or gives its file another name.
-fn renamed(trial: &Trial, from: &str, to: &str) {
+pub(in crate::content) fn renamed(trial: &Trial, from: &str, to: &str) {
     fs::rename(trial.mods().join(from), trial.mods().join(to)).unwrap();
 }
 

@@ -1,0 +1,66 @@
+/* The mockup "InstanceMods". The table, the filter and the menus come with E8-6 to E8-8. */
+.instance-mods {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-7);
+}
+
+/* It takes the keyboard from a button that is gone, and is nothing to press. */
+.instance-mods:focus {
+  outline: none;
+}
+
+.instance-mods-tools {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.instance-mods-notice,
+.instance-mods-last {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+}
+
+.instance-mods-notice {
+  padding: var(--space-4) var(--space-6) var(--space-4) var(--space-9);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.instance-mods-notice p,
+.instance-mods-last p,
+.instance-mods-news {
+  margin: 0;
+  max-width: var(--width-text);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.instance-mods-last p {
+  font-size: var(--size-secondary);
+}
+
+.instance-mods .button {
+  flex: none;
+}
+
+.instance-mods-notice strong,
+.instance-mods-newer {
+  color: var(--attention);
+}
+
+.instance-mods-notice strong {
+  font-weight: var(--weight-strong);
+}
+
+.instance-mods-news {
+  color: var(--text);
+}
+
+/* It takes no room, and a screen reader still knows it. */
+.instance-mods-news:empty {
+  position: absolute;
+}

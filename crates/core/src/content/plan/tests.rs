@@ -146,6 +146,7 @@ fn there(build: Build, is_on: bool) -> Present {
         is_on,
         name: None,
         build,
+        is_new: false,
     }
 }
 

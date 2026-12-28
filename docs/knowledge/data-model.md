@@ -36,7 +36,7 @@ On Windows it is `%LOCALAPPDATA%\io.github.namhto.mc-launcher-data`: on this com
    └─ fabric-performance/
       ├─ instance.json
       ├─ content.lock.json
-      ├─ history/         earlier mod sets
+      ├─ history/         earlier mod sets; so far the files that the last update replaced
       ├─ datapacks/       data packs, before they go into worlds
       ├─ backups/         world backups
       ├─ natives/         native code of the launch
@@ -228,5 +228,6 @@ The file has a `schema` number, 1 at first, and the list `content` with an entry
 - `file` is the place in `.minecraft` while the mod is on. With `enabled` false the file has `.disabled` behind its name.
 - `reason` has a `type`, and an `id` where one is needed. Written so far: `user` for a mod that the player chose or put there, `dependency` with the project of the mod that needs it, the first one when several do, and `preset` with the ID of the preset (from E9-5 on). A pack and a local file follow with their stories.
 - A field that the launcher does not know stays when it writes the file. A reason, a source or a kind that it does not know makes the file damaged for it, so the story that adds one to a released launcher raises `schema`. A place outside `mods/` or a hash that is none makes the file damaged.
+- Beside `content` stands `lastUpdate` as long as the player can go back from an update (E8-5): `at` in seconds since 1970, `folder` with the name of the folder in `history/` that has the replaced files, `mods` with the entry from before and the SHA-512 of the new file (`now`) for each updated mod, and `brought` with the SHA-512 of the mods that came along. The next update takes its place.
 
 The reason is what lets the launcher remove a library when nothing needs it any more, and never remove a mod the player added.

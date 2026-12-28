@@ -62,22 +62,6 @@
   }
 }
 
-.browse-problem {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-6);
-}
-
-.browse-problem > .problem:not(:empty) {
-  flex: 1 1 260px;
-}
-
-/* While there is nothing to say. */
-.browse-problem:not(:has(> .problem:not(:empty))) {
-  position: absolute;
-}
-
 .browse-note {
   margin: 0;
   color: var(--muted);

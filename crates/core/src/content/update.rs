@@ -1,0 +1,466 @@
+//! Newer builds for the mods that the launcher has put into an instance. The files that they replace are kept
+//! until the next update, so the player can go back.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::Serialize;
+use specta::Type;
+
+use super::add::{Adder, Places, changes_of, record};
+use super::folder::{self, Change, ModFile};
+use super::lock::{Entry, Lock, Reason, Update, Updated, is_mod_name};
+use super::plan::{self, Present, What, plan};
+use super::{Build, BuildFile, Fits, Kind, Stage};
+use crate::error::{Error, ErrorCode, Result};
+use crate::event::LogLevel;
+use crate::net::sha512_of;
+use crate::store::aside::{Aside, MODS};
+use crate::store::{on_the_disk, patiently};
+use crate::task::Step;
+use crate::text::{Text, fill, say};
+
+/// The mods in the folder of an instance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct InstanceMods {
+    /// By their names.
+    pub mods: Vec<InstanceMod>,
+    /// What the player can go back from.
+    pub last_update: Option<LastUpdate>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct InstanceMod {
+    /// The name of its file.
+    pub file: String,
+    /// Without a project it is the name of the file.
+    pub name: String,
+    /// The ID of its project. The launcher knows it for the mods that it has put there.
+    pub project: Option<String>,
+    pub is_on: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LastUpdate {
+    /// The names of the mods that got another build.
+    pub names: Vec<String>,
+    /// In seconds since 1970.
+    pub at: i64,
+}
+
+/// What is known about the mods of an instance and their newer builds.
+struct Newer {
+    lock: Lock,
+    places: Places,
+    fits: Fits,
+    files: Vec<ModFile>,
+    /// What the files are, by their SHA-512.
+    known: HashMap<String, Build>,
+    /// The newer build of each project that has one.
+    builds: BTreeMap<String, Build>,
+}
+
+/// The updates that go together with everything else.
+struct Settled {
+    builds: BTreeMap<String, Build>,
+    /// What comes with them.
+    steps: Vec<plan::Step>,
+    /// The projects of those that stay as they are.
+    left: BTreeSet<String>,
+}
+
+impl Adder {
+    /// The mods of an instance, without asking anybody.
+    pub async fn mods(&self, id: &str) -> Result<InstanceMods> {
+        let (lock, _, files) = self.see(id).await?;
+        let mut mods: Vec<InstanceMod> = files
+            .iter()
+            .map(|file| {
+                let entry = lock.mod_of(file);
+                let name = file.path.file_name().unwrap_or_default();
+                InstanceMod {
+                    file: name.to_string_lossy().into_owned(),
+                    name: entry.map_or_else(|| file.name.clone(), |entry| entry.name.clone()),
+                    project: entry.map(|entry| entry.project.clone()),
+                    is_on: file.is_on,
+                }
+            })
+            .collect();
+        mods.sort_by_cached_key(|one| (one.name.to_lowercase(), one.file.clone()));
+        Ok(InstanceMods {
+            mods,
+            last_update: lock.last_update.map(|last| LastUpdate {
+                names: names(last.mods.iter().map(|one| &one.before)),
+                at: last.at,
+            }),
+        })
+    }
+
+    /// The projects of the mods that have a newer build for the instance.
+    pub async fn updates(&self, id: &str) -> Result<Vec<String>> {
+        Ok(self.newer(id).await?.builds.into_keys().collect())
+    }
+
+    /// Updates one mod with what it needs, or all of them, as the work of a task. All of it comes, or nothing. An
+    /// update that does not go together with the other mods is left out.
+    pub async fn update(&self, id: &str, project: Option<&str>, step: &Step) -> Result<Text> {
+        let _turn = self.turn(step).await?;
+        let mut newer = step.unless_stopped(self.newer(id)).await?;
+        if let Some(project) = project {
+            let wanted = with_what_it_needs(project, &newer.builds);
+            newer.builds.retain(|project, _| wanted.contains(project));
+        }
+        if newer.builds.is_empty() {
+            return Ok(say("mods.up-to-date"));
+        }
+        let settled = step.unless_stopped(self.settle(&newer)).await?;
+        let of = |project: &String| {
+            let mut mods = newer.lock.mods();
+            mods.find(|entry| entry.project == *project)
+        };
+        let left = names(settled.left.iter().filter_map(of)).join(", ");
+        if settled.builds.is_empty() {
+            let message = fill("mods.update-left", &[("names", &left)]);
+            return Err(Error::new(ErrorCode::Unavailable, message, id));
+        }
+        let updated = names(settled.builds.keys().filter_map(of)).join(", ");
+        let brought: Vec<&str> = settled.steps.iter().map(|one| one.name.as_str()).collect();
+        let line = format!("{id:?} has newer builds now: {updated}; with them came {brought:?}");
+        self.replace(newer, settled, step)
+            .await
+            .map_err(nothing_changed)?;
+        self.out.log(LogLevel::Info, line);
+        Ok(match left.is_empty() {
+            true => fill("mods.updated", &[("names", &updated)]),
+            false => fill(
+                "mods.updated-but",
+                &[("names", &updated), ("others", &left)],
+            ),
+        })
+    }
+
+    /// Puts the builds back that the last update replaced, and takes away what came with it, as the work of a
+    /// task. A mod that the player has removed since stays away, and one that is off stays off.
+    pub async fn go_back(&self, id: &str, step: &Step) -> Result<Text> {
+        let _turn = self.turn(step).await?;
+        let (mut lock, places, files) = step.unless_stopped(self.see(id)).await?;
+        let Some(last) = lock.last_update.take() else {
+            return Ok(say("mods.nothing-to-go-back"));
+        };
+        let aside = Aside::new(&self.root, MODS);
+        let kept = last.place(&places.instance);
+        let file_of = |sha512: &str| files.iter().find(|file| file.sha512 == sha512);
+        let away = |file: &ModFile| {
+            let name = file.path.file_name().unwrap_or_default();
+            Change::Move(file.path.clone(), aside.path().join(name))
+        };
+        let (mut changes, mut back, mut there) = (Vec::new(), Vec::new(), Vec::new());
+        for Updated { mut before, now } in last.mods {
+            let Some(file) = file_of(&now) else {
+                continue;
+            };
+            changes.push(away(file));
+            let from = kept.join(before.name_now());
+            before.enabled = file.is_on;
+            back.push(Change::Move(
+                from.clone(),
+                places.mods.join(before.name_now()),
+            ));
+            there.push((from, before.sha512.clone()));
+            // The player may have asked for a library since.
+            if lock
+                .mod_of(file)
+                .is_some_and(|one| one.reason == Reason::User)
+            {
+                before.reason = Reason::User;
+            }
+            lock.put(before);
+        }
+        for sha512 in &last.brought {
+            if let Some(file) = file_of(sha512) {
+                changes.push(away(file));
+            }
+            lock.content.retain(|one| {
+                one.kind != Kind::Mod || one.sha512 != *sha512 || one.reason == Reason::User
+            });
+        }
+        changes.append(&mut back);
+        let mods = places.mods.clone();
+        let put = on_the_disk(&places.instance, move |instance| {
+            for (file, sha512) in &there {
+                if sha512_of(file).ok().as_ref() != Some(sha512) {
+                    let detail = file.display().to_string();
+                    return Err(Error::new(ErrorCode::Storage, say("mods.not-kept"), detail));
+                }
+            }
+            let moves = folder::moves(&changes, aside.path(), &mods)?;
+            folder::put(&moves, &mods, || lock.write(instance))?;
+            // Behind it is nothing any more that somebody could go back to.
+            let _ = patiently(|| fs::remove_dir_all(&kept));
+            drop(aside);
+            Ok(())
+        });
+        put.await.map_err(nothing_changed)?;
+        let line = format!("{id:?} has the mods from before the last update again");
+        self.out.log(LogLevel::Info, line);
+        Ok(say("mods.gone-back"))
+    }
+
+    /// Asks which mods of the lockfile have a newer build. An unfinished mod may get an unfinished one.
+    async fn newer(&self, id: &str) -> Result<Newer> {
+        let fits = self.fits(id).await?;
+        let (lock, places, files) = self.see(id).await?;
+        let hashes: Vec<String> = files.iter().map(|file| file.sha512.clone()).collect();
+        let known = self.source.builds_of(&hashes).await?;
+        let mut asked: BTreeMap<Stage, Vec<String>> = BTreeMap::new();
+        for file in files.iter().filter(|file| lock.mod_of(file).is_some()) {
+            if let Some(build) = known.get(&file.sha512) {
+                let alike = asked.entry(build.stage).or_default();
+                alike.push(file.sha512.clone());
+            }
+        }
+        let mut builds = BTreeMap::new();
+        for (stage, hashes) in asked {
+            let mut newest = self.source.newest_of(&hashes, &fits, stage).await?;
+            for sha512 in hashes {
+                let (Some(now), Some(build)) = (known.get(&sha512), newest.remove(&sha512)) else {
+                    continue;
+                };
+                let is_newer = build.id != now.id
+                    && build.project == now.project
+                    && build.published > now.published;
+                if is_newer && is_mod_name(&build.file.name) {
+                    builds.insert(build.project.clone(), build);
+                }
+            }
+        }
+        Ok(Newer {
+            lock,
+            places,
+            fits,
+            files,
+            known,
+            builds,
+        })
+    }
+
+    /// Finds out what the newer builds need, and leaves out those that would not work here.
+    async fn settle(&self, newer: &Newer) -> Result<Settled> {
+        let mut builds = newer.builds.clone();
+        let mut left = Vec::new();
+        let mut steps = loop {
+            match self.steps_for(newer, &builds).await? {
+                Ok(steps) => break steps,
+                Err(refused) => {
+                    builds.remove(&refused);
+                    left.push(refused);
+                }
+            }
+        };
+        // Of two that do not go together, the wrong one may have been left out first.
+        let mut out = BTreeSet::new();
+        for project in left {
+            let mut more = builds.clone();
+            more.extend(
+                newer
+                    .builds
+                    .get_key_value(&project)
+                    .map(|(id, build)| (id.clone(), build.clone())),
+            );
+            match self.steps_for(newer, &more).await? {
+                Ok(with_it) => (builds, steps) = (more, with_it),
+                Err(_) => {
+                    out.insert(project);
+                }
+            }
+        }
+        Ok(Settled {
+            builds,
+            steps,
+            left: out,
+        })
+    }
+
+    /// What comes with these builds, or the project of the first one that brings a problem which was not there
+    /// before.
+    async fn steps_for(
+        &self,
+        newer: &Newer,
+        builds: &BTreeMap<String, Build>,
+    ) -> Result<std::result::Result<Vec<plan::Step>, String>> {
+        let mut present = newer.present(builds);
+        let mut steps = Vec::new();
+        for project in builds.keys() {
+            let is_on = |one: &Present| one.is_on && one.build.project == *project;
+            // Nothing of what is off is loaded, so it needs nothing.
+            if !present.iter().any(is_on) {
+                continue;
+            }
+            let source = Arc::clone(&self.source);
+            let plan_of = |present| plan(Arc::clone(&source), &newer.fits, project, present);
+            let plan = plan_of(present.clone()).await?;
+            if !plan.problems.is_empty() {
+                // The player has lived with those that the build of now has as well.
+                let mut now = newer.present(&BTreeMap::new());
+                for one in &mut now {
+                    one.is_new = one.build.project == *project;
+                }
+                let before = plan_of(now).await?.problems;
+                if plan.problems.iter().any(|one| !before.contains(one)) {
+                    let line = format!("{project} does not fit: {:?}", plan.problems);
+                    self.out.log(LogLevel::Info, line);
+                    return Ok(Err(project.clone()));
+                }
+            }
+            // The next one finds there what this one brings.
+            present.extend(plan.steps.iter().map(|one| {
+                let (What::Fetch(build) | What::TurnOn(_, build)) = &one.what;
+                Present {
+                    file: PathBuf::new(),
+                    is_on: true,
+                    name: Some(one.name.clone()),
+                    build: (**build).clone(),
+                    is_new: true,
+                }
+            }));
+            steps.extend(plan.steps);
+        }
+        Ok(Ok(steps))
+    }
+
+    async fn replace(&self, newer: Newer, settled: Settled, step: &Step) -> Result<()> {
+        let Newer {
+            mut lock,
+            places,
+            files,
+            ..
+        } = newer;
+        let Settled { builds, steps, .. } = settled;
+        // One that is off, and that an updated mod needs now, comes in on.
+        let (turned_on, steps): (Vec<_>, Vec<_>) = steps
+            .into_iter()
+            .partition(|one| builds.contains_key(&one.project));
+        let aside = Aside::new(&self.root, MODS);
+        let folder = format!("{:016x}", fastrand::u64(..));
+        let mut last = Update {
+            at: now(),
+            folder,
+            mods: Vec::new(),
+            brought: Vec::new(),
+        };
+        let kept = last.place(&places.instance);
+
+        let (mut away, mut new) = (Vec::new(), Vec::new());
+        let (brought, mut downloads) = changes_of(&steps, aside.path())?;
+        for one in &steps {
+            if let What::Fetch(build) = &one.what {
+                last.brought.push(build.file.sha512.clone());
+            }
+        }
+        record(steps, &mut lock);
+        for file in &files {
+            let Some(before) = lock.mod_of(file).cloned() else {
+                continue;
+            };
+            let Some(build) = builds.get(&before.project) else {
+                continue;
+            };
+            away.push(Change::Move(
+                file.path.clone(),
+                kept.join(before.name_now()),
+            ));
+            let is_on = file.is_on || turned_on.iter().any(|one| one.project == before.project);
+            let name = folder::file_name(&build.file.name, is_on);
+            let download = BuildFile {
+                name: name.clone(),
+                ..build.file.clone()
+            };
+            downloads.push(download.into_folder(aside.path())?);
+            new.push(Change::New(name));
+            let reason = before.reason.clone();
+            let mut entry = Entry::of_mod(build, &before.name, &build.file.name, reason);
+            entry.enabled = is_on;
+            last.mods.push(Updated {
+                before,
+                now: build.file.sha512.clone(),
+            });
+            lock.put(entry);
+        }
+        let changes = away.into_iter().chain(brought).chain(new).collect();
+        let older = lock.last_update.replace(last);
+        let place = kept.clone();
+        let done = self.fetch(aside, changes, downloads, places, step, move |instance| {
+            lock.write(instance)?;
+            if let Some(older) = older {
+                let _ = patiently(|| fs::remove_dir_all(older.place(instance)));
+            }
+            Ok(())
+        });
+        done.await.inspect_err(|_| {
+            // It is empty then.
+            let _ = fs::remove_dir(place);
+        })
+    }
+}
+
+impl Newer {
+    /// The mods as they will be with these builds.
+    fn present(&self, builds: &BTreeMap<String, Build>) -> Vec<Present> {
+        let present = self.files.iter().filter_map(|file| {
+            let entry = self.lock.mod_of(file);
+            let locked = entry.filter(|_| file.is_on).map(Entry::as_build);
+            let now = self.known.get(&file.sha512).cloned().or(locked)?;
+            let new = entry.and_then(|entry| builds.get(&entry.project));
+            Some(Present {
+                file: file.path.clone(),
+                is_on: file.is_on,
+                name: entry.map(|entry| entry.name.clone()),
+                is_new: new.is_some(),
+                build: new.cloned().unwrap_or(now),
+            })
+        });
+        present.collect()
+    }
+}
+
+/// A mod and all that it needs, as far as there is a newer build of it: a newer mod often needs a newer library.
+fn with_what_it_needs(project: &str, builds: &BTreeMap<String, Build>) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    let mut next = vec![project.to_owned()];
+    while let Some(project) = next.pop() {
+        let Some(build) = builds.get(&project) else {
+            continue;
+        };
+        if found.insert(project) {
+            next.extend(plan::projects_needed(build));
+        }
+    }
+    found
+}
+
+fn names<'a>(entries: impl Iterator<Item = &'a Entry>) -> Vec<String> {
+    let mut names: Vec<String> = entries.map(|entry| entry.name.clone()).collect();
+    names.sort_by_cached_key(|name| name.to_lowercase());
+    names
+}
+
+fn now() -> i64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.map_or(0, |now| i64::try_from(now.as_secs()).unwrap_or(i64::MAX))
+}
+
+fn nothing_changed(error: Error) -> Error {
+    match error.code {
+        ErrorCode::Cancelled => error,
+        _ => error.with_state(say("mods.nothing-changed")),
+    }
+}
+
+#[cfg(test)]
+mod tests;

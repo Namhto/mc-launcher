@@ -41,7 +41,7 @@ export const MODDED = `${addressOf(NEW_INSTANCE)}/modded`;
 export const asksForMods = () => window.location.hash === MODDED;
 
 /** What the screen of an instance shows below its head. The first is what a link to the instance opens. */
-const INSTANCE_PARTS = ["settings", "logs"] as const;
+const INSTANCE_PARTS = ["settings", "mods", "logs"] as const;
 
 export type InstancePart = (typeof INSTANCE_PARTS)[number];
 
@@ -49,10 +49,8 @@ export type InstancePart = (typeof INSTANCE_PARTS)[number];
 export const addressOfInstance = (id: string, part: InstancePart = INSTANCE_PARTS[0]) =>
   `${addressOf(INSTANCE)}/${encodeURIComponent(id)}${part === INSTANCE_PARTS[0] ? "" : `/${part}`}`;
 
-/** Opens the mods that an instance can have. */
-export function goToAddMods(id: string) {
-  window.location.hash = `${addressOf(ADD_MODS)}/${encodeURIComponent(id)}`;
-}
+/** Where a link to the mods leads that an instance can have. */
+export const addressOfAddMods = (id: string) => `${addressOf(ADD_MODS)}/${encodeURIComponent(id)}`;
 
 /** The ID in the address of an instance or of what opens from it, or nothing. */
 export function instanceAt(hash: string): string {

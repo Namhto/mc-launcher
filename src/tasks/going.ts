@@ -3,12 +3,12 @@ import { say } from "../text/say";
 
 export const isGoing = (task: Task) => task.state.type === "running" || task.state.type === "cancelling";
 
-/** Whether mods are added. That goes on beside everything else, and says nothing about the game of the instance. */
-export const isForMods = (task: Task) => task.instance?.work === "mods";
+/** Whether mods are added or updated. That says nothing about the game of the instance. */
+export const isForMods = (task: Task) => task.instance?.work === "mods" || task.instance?.work === "update";
 
 /**
  * The work that goes on for an instance now. New work may begin while the one before it is still being cancelled.
- * Mods that are added come last, because the rest is what the player waits for.
+ * Work on mods comes last, because the rest is what the player waits for.
  */
 export function goingFor(tasks: Task[], instance: string): Task | undefined {
   const going = tasks.filter((task) => task.instance?.id === instance && isGoing(task));
@@ -31,6 +31,7 @@ export function inShort({ state, instance, percent, totalBytes }: Task): string 
     install: say("task.downloading"),
     verify: say("task.checking"),
     mods: say("task.adding-mods"),
+    update: say("task.updating"),
     launch: isFetching ? say("task.downloading") : say("task.starting"),
   };
   const word = (instance && words[instance.work]) ?? say("task.running");

@@ -21,6 +21,7 @@ test("a button says in short what goes on, and how far it is", () => {
   expect(inShort(task("install", { percent: 62 }))).toBe("Downloading 62%");
   expect(inShort(task("verify", { percent: 5 }))).toBe("Checking 5%");
   expect(inShort(task("mods", { percent: 5 }))).toBe("Adding mods 5%");
+  expect(inShort(task("update", { percent: 5 }))).toBe("Updating 5%");
   expect(inShort(task(null))).toBe("Working");
   expect(inShort(task("launch", { state: { type: "cancelling" } }))).toBe("Cancelling");
 });

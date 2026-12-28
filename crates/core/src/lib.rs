@@ -48,6 +48,7 @@ use content::add::Adder;
 use content::modrinth::Modrinth;
 use content::mods::{self, FoundMods, ModSearch};
 use content::plan::ModPlan;
+use content::update::InstanceMods;
 use content::{Source, SourceId};
 use credentials::{CredentialStore, InMemory};
 use error::{Error, ErrorCode, Result};
@@ -865,6 +866,52 @@ impl Core {
     /// The projects of the mods that are in an instance, on or off. It runs inside a tokio runtime.
     pub async fn mods_there(&self, id: &str) -> Result<Vec<String>> {
         self.adder()?.there(id).await
+    }
+
+    /// The mods in the folder of an instance, and what the last update has changed. It asks nobody. It runs
+    /// inside a tokio runtime.
+    pub async fn instance_mods(&self, id: &str) -> Result<InstanceMods> {
+        self.adder()?.mods(id).await
+    }
+
+    /// The projects of the mods of an instance that have a newer build for its version of the game and its
+    /// loader. It runs inside a tokio runtime.
+    pub async fn mod_updates(&self, id: &str) -> Result<Vec<String>> {
+        self.adder()?.updates(id).await
+    }
+
+    /// Updates a mod of an instance with what it needs, or all of its mods, as a task.
+    pub fn update_mods(&self, id: &str, project: Option<&str>) -> Result<Begun> {
+        let instance = instance::one(self.data.root(), id)?;
+        let adder = self.adder()?;
+        let title = fill("mods.updating", &[("name", &instance.name)]);
+        let (id, project) = (id.to_owned(), project.map(str::to_owned));
+        let of = ForInstance {
+            id: id.clone(),
+            work: InstanceWork::Update,
+            project: project.clone(),
+        };
+        self.tasks.start_for(of, title, move |step| {
+            let (adder, id, project) = (adder.clone(), id.clone(), project.clone());
+            async move { adder.update(&id, project.as_deref(), &step).await }
+        })
+    }
+
+    /// Puts the mods of an instance back to what they were before the last update, as a task.
+    pub fn undo_update(&self, id: &str) -> Result<Begun> {
+        let instance = instance::one(self.data.root(), id)?;
+        let adder = self.adder()?;
+        let title = fill("mods.going-back", &[("name", &instance.name)]);
+        let id = id.to_owned();
+        let of = ForInstance {
+            id: id.clone(),
+            work: InstanceWork::Update,
+            project: None,
+        };
+        self.tasks.start_for(of, title, move |step| {
+            let (adder, id) = (adder.clone(), id.clone());
+            async move { adder.go_back(&id, &step).await }
+        })
     }
 
     /// Brings back the mods that the lockfile of an instance names and that are not there, as a task. An

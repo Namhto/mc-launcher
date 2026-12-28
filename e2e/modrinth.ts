@@ -13,10 +13,12 @@ export interface Mod {
   against?: string[];
   /** Its file is another one than its build says, and as long. */
   isDamaged?: boolean;
+  /** It has a second build for the same version of the game, which came later. */
+  hasNewer?: boolean;
 }
 
 /** What is in the file of a mod. The files are on the stand-in as well. */
-export const contentOf = (mod: Mod) => `the file of ${mod.name}`;
+export const contentOf = (mod: Mod, isNewer = false) => `the ${isNewer ? "newer " : ""}file of ${mod.name}`;
 const hash = (kind: string, content: string) => createHash(kind).update(content).digest("hex");
 
 /**
@@ -69,40 +71,51 @@ export function modrinth(mods: Mod[]) {
       }));
       return send({ hits, total_hits: found.length });
     }
-    const buildsOf = (at: number, isWanted: (one: { game: string; loader: string }) => boolean) => {
+    const buildsOf = (at: number, isWanted: (one: { game: string; loader: string }) => boolean, isNewer = false) => {
       const mod = mods[at]!;
-      const content = contentOf(mod);
+      const content = contentOf(mod, isNewer);
+      const newer = isNewer ? "-2" : "";
       const others = (names: string[] = [], dependency_type: string) =>
         names.map((name) => ({ project_id: id(mods.findIndex((other) => other.name === name)), dependency_type }));
       return builds(mod)
         .filter(isWanted)
         .map(({ stage, game }, number) => ({
-          id: `build${at}x${number}`,
+          id: `build${at}x${number}${isNewer ? "newer" : ""}`,
           project_id: id(at),
           version_number: `1.${number}`,
           version_type: stage,
-          date_published: "2026-12-01T10:00:00Z",
+          date_published: isNewer ? "2026-12-20T10:00:00Z" : "2026-12-01T10:00:00Z",
           game_versions: [game],
           dependencies: [...others(mod.needs, "required"), ...others(mod.against, "incompatible")],
           files: [
             {
-              url: `http://${request.headers.host}/modrinth/files/${id(at)}.jar`,
-              filename: `${mod.name.toLowerCase().replaceAll(" ", "-")}.jar`,
+              url: `http://${request.headers.host}/modrinth/files/${id(at)}${newer}.jar`,
+              filename: `${mod.name.toLowerCase().replaceAll(" ", "-")}${newer}.jar`,
               size: content.length,
               hashes: { sha1: hash("sha1", content), sha512: hash("sha512", content) },
             },
           ],
         }));
     };
-    if (path === "/version_files") {
+    if (path === "/version_files" || path === "/version_files/update") {
       let question = "";
       request.on("data", (part) => (question += String(part)));
       request.on("end", () => {
         const { hashes } = JSON.parse(question) as { hashes: string[] };
-        const known = mods.map((mod, at) => [hash("sha512", contentOf(mod)), at] as const).filter(([one]) => hashes.includes(one));
-        send(Object.fromEntries(known.map(([one, at]) => [one, buildsOf(at, () => true)[0]])));
+        const isForUpdate = path.endsWith("/update");
+        const known = mods
+          .flatMap((mod, at) => [false, true].map((isNewer) => ({ sha512: hash("sha512", contentOf(mod, isNewer)), at, isNewer })))
+          .filter(({ sha512 }) => hashes.includes(sha512));
+        const answer = ({ at, isNewer }: (typeof known)[number]) => buildsOf(at, () => true, isForUpdate ? mods[at]!.hasNewer : isNewer)[0];
+        send(Object.fromEntries(known.map((one) => [one.sha512, answer(one)])));
       });
       return;
+    }
+    const newerAt = mods.findIndex((_, at) => path === `/files/${id(at)}-2.jar`);
+    if (newerAt >= 0) {
+      const mod = mods[newerAt]!;
+      const content = contentOf(mod, true);
+      return void response.writeHead(200).end(mod.isDamaged ? content.toUpperCase() : content);
     }
     const at = mods.findIndex((_, at) => [`/project/${id(at)}`, `/project/${id(at)}/version`, `/files/${id(at)}.jar`].includes(path));
     if (at < 0) return void response.writeHead(404).end();

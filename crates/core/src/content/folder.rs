@@ -76,28 +76,34 @@ pub(crate) enum Change {
     New(String),
     /// This one is turned on.
     On(PathBuf),
+    /// This one goes from here to there, out of the folder or into it.
+    Move(PathBuf, PathBuf),
 }
 
 /// From where to where a file goes.
 type Move = (PathBuf, PathBuf);
 
 /// The moves that make these changes, with the new files in `aside`. It is refused when one of them would
-/// need the name of a file that is there, or of another one. It blocks.
+/// need the name of a file that is there, or of another one. A name is free once the file that had it has gone
+/// before. It blocks.
 pub(crate) fn moves(changes: &[Change], aside: &Path, folder: &Path) -> Result<Vec<Move>> {
-    let mut names = HashSet::new();
+    let small = |path: &Path| path.to_string_lossy().to_lowercase();
+    // Windows does not tell large and small letters apart.
+    let (mut names, mut left) = (HashSet::new(), HashSet::new());
     let mut moves = Vec::new();
     for change in changes {
         let (from, to) = match change {
             Change::New(name) => (aside.join(name), folder.join(name)),
             Change::On(file) => (file.clone(), turned_on(file)),
+            Change::Move(from, to) => (from.clone(), to.clone()),
         };
-        if is_there(&to) {
+        if is_there(&to) && !left.contains(&small(&to)) {
             return Err(is_taken(&to));
         }
-        // Windows does not tell large and small letters apart.
-        if !names.insert(to.to_string_lossy().to_lowercase()) {
+        if !names.insert(small(&to)) {
             return Err(is_twice(&to));
         }
+        left.insert(small(&from));
         moves.push((from, to));
     }
     Ok(moves)
@@ -111,7 +117,11 @@ pub(crate) fn put(moves: &[Move], folder: &Path, last: impl FnOnce() -> Result<(
             let _ = patiently(|| fs::rename(to, from));
         }
     };
-    fs::create_dir_all(folder).map_err(|error| not_put(folder, &error))?;
+    let places = moves.iter().filter_map(|(_, to)| to.parent());
+    let places: HashSet<&Path> = places.chain([folder]).collect();
+    for place in places {
+        fs::create_dir_all(place).map_err(|error| not_put(place, &error))?;
+    }
     for (done, (from, to)) in moves.iter().enumerate() {
         // Somebody may have put one there just now.
         let moved = match is_there(to) {

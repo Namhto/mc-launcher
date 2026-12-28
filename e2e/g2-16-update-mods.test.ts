@@ -1,0 +1,97 @@
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { expect, inject, test } from "vitest";
+import { startApp } from "./app";
+import { contentOf, type Mod, modrinth } from "./modrinth";
+import { LOADER, mojang } from "./mojang";
+import { filledActions, frameProblems, WIDTHS } from "./screen-rules";
+
+const MODS: Mod[] = [
+  { name: "Lamps", downloads: 900, needs: ["Glass"] },
+  { name: "Glass", downloads: 800 },
+  { name: "Candles", downloads: 500 },
+  { name: "Torches", downloads: 400 },
+];
+
+test.skipIf(!inject("testBuild"))("G2-16 Mods are updated, and the last update can be taken back", async () => {
+  const source = modrinth(MODS);
+  const server = await mojang(source.answers);
+  const app = await startApp(inject("executable"), undefined, { MC_LAUNCHER_TEST_SERVICES: server.address });
+  const { page, dataFolder } = app;
+  const main = page.getByRole("main");
+  const folder = path.join(dataFolder, "instances", "modded");
+  const mods = path.join(folder, ".minecraft", "mods");
+  await mkdir(mods, { recursive: true });
+  const kept = { schema: 1, name: "Modded", game: { version: "1.1", type: "release" }, loader: { kind: "fabric", version: LOADER } };
+  await writeFile(path.join(folder, "instance.json"), JSON.stringify(kept));
+  await writeFile(path.join(mods, "mine.jar"), "my own mod");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const files = async () => (await readdir(mods)).sort();
+  const row = (name: string) => main.locator(".rows .row").filter({ has: page.locator(".row-name", { hasText: new RegExp(`^${name}$`) }) });
+  const button = (name: string) => main.getByRole("button", { name, exact: true });
+  const asked = (end: string) => source.asked.filter(({ pathname }) => pathname.endsWith(end)).length;
+
+  // The mods come from Add mods, which leads back to the tab.
+  await main.getByRole("link", { name: "Manage Modded" }).click();
+  await main.getByRole("link", { name: "Mods", exact: true }).click();
+  await row("mine.jar").getByText("Added by hand").waitFor();
+  await main.getByRole("link", { name: "Add mods" }).click();
+  for (const name of ["Lamps", "Candles", "Torches"]) {
+    await button(`Install ${name}`).click();
+    await row(name).getByText("Installed").waitFor();
+  }
+  expect(await files()).toEqual(["candles.jar", "glass.jar", "lamps.jar", "mine.jar", "torches.jar"]);
+  for (const name of ["Lamps", "Glass", "Candles"]) MODS.find((mod) => mod.name === name)!.hasNewer = true;
+  const before = asked("/version_files/update");
+  await main.getByRole("link", { name: "Modded" }).click();
+
+  // One question finds all of them.
+  await main.getByText("3 updates available.").waitFor();
+  expect(asked("/version_files/update")).toBe(before + 1);
+  for (const name of ["Lamps", "Glass", "Candles"]) await row(name).getByText("Update available").waitFor();
+  await row("Torches").getByText("Up to date").waitFor();
+  expect((await filledActions(page)).length).toBeLessThanOrEqual(1);
+  for (const size of [{ width: 1280, height: 800 }, { width: 960, height: 600 }]) {
+    await page.setViewportSize(size);
+    expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
+  }
+
+  // One mod alone.
+  await button("Update Candles").click();
+  await row("Candles").getByText("Up to date").waitFor();
+  await main.getByText("Updated: Candles", { exact: true }).waitFor();
+  expect(await files()).toEqual(["candles-2.jar", "glass.jar", "lamps.jar", "mine.jar", "torches.jar"]);
+  await main.getByText("2 updates available.").waitFor();
+
+  // A file that is not the right one changes nothing.
+  const good = async () => ({ files: await files(), lock: await readFile(path.join(folder, "content.lock.json"), "utf8"), old: await readdir(path.join(folder, "history")) });
+  const now = await good();
+  const glass = MODS.find((mod) => mod.name === "Glass")!;
+  glass.isDamaged = true;
+  await button("Update all").click();
+  await main.getByText(/Nothing was changed\.$/).waitFor({ timeout: 30_000 });
+  expect(await good()).toEqual(now);
+  expect(await readdir(path.join(dataFolder, "cache", "mods"))).toEqual([]);
+  glass.isDamaged = false;
+
+  // All that are left, and one press back.
+  await button("Update all").click();
+  await main.getByText("Updated: Glass, Lamps", { exact: true }).waitFor({ timeout: 30_000 });
+  await expect.poll(() => main.getByText("Update available").count()).toBe(0);
+  expect(await main.getByText(/available\.$/).count()).toBe(0);
+  expect(await files()).toEqual(["candles-2.jar", "glass-2.jar", "lamps-2.jar", "mine.jar", "torches.jar"]);
+  expect(await readFile(path.join(mods, "glass-2.jar"), "utf8")).toBe(contentOf(glass, true));
+  expect(await readdir(path.join(folder, "history"))).toHaveLength(1);
+  await main.getByText(/^Updated on .*: Glass, Lamps\. The files from before are kept until the next update\.$/).waitFor();
+  expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
+  await button("Go back to the mods from before the update").click();
+  await main.getByText("The mods are as before the update").waitFor();
+  expect(await files()).toEqual(["candles-2.jar", "glass.jar", "lamps.jar", "mine.jar", "torches.jar"]);
+  expect(await readFile(path.join(mods, "glass.jar"), "utf8")).toBe(contentOf(glass));
+  expect(await readFile(path.join(mods, "mine.jar"), "utf8")).toBe("my own mod");
+  expect(await readdir(path.join(folder, "history"))).toEqual([]);
+  await main.getByText("2 updates available.").waitFor();
+  expect(await button("Go back to the mods from before the update").count()).toBe(0);
+  await app.finish();
+});
