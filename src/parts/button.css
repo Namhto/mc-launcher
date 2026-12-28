@@ -66,6 +66,12 @@
   font-weight: var(--weight-strong);
 }
 
+/* A sign alone. */
+.button-square {
+  width: var(--target);
+  padding: 0;
+}
+
 /* Looks like a link. */
 .button-link {
   min-height: var(--target);

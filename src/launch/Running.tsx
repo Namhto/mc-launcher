@@ -1,5 +1,8 @@
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commands, type RunningGame } from "../core/bindings";
+import { Button } from "../parts/Button";
 import { Dialog } from "../parts/Dialog";
+import { Icon } from "../parts/Icon";
 import { useOnce } from "../parts/useOnce";
 import { addressOfLogs } from "../shell/route";
 import { openHere } from "../shell/openHere";
@@ -51,8 +54,55 @@ export function RunsSince({ game }: Props) {
   );
 }
 
+type Heading = RefObject<HTMLHeadingElement | null>;
+
+/** The question before a game is stopped, for a screen that shows these games. */
+export function useStop(games: RunningGame[], heading: Heading) {
+  const [asked, setAsked] = useState<string>();
+  const game = games.find(({ instance }) => instance === asked);
+  // The game has ended, by itself or because the player stopped it. The question must not come back with the
+  // next one, and an Enter that was meant for it must not start the game: the button behind it can be Play.
+  const [unanswered, setUnanswered] = useState(0);
+  if (asked !== undefined && !game) {
+    setAsked(undefined);
+    setUnanswered(unanswered + 1);
+  }
+  useEffect(() => {
+    if (unanswered) heading.current?.focus();
+  }, [unanswered, heading]);
+  return { ask: setAsked, question: game && <StopDialog game={game} onClose={() => setAsked(undefined)} /> };
+}
+
+/** Stops the game of a card, where there is room for a sign alone. It goes away with the game. */
+export function StopSign({ game, heading, onStop }: Props & { heading: Heading; onStop: (instance: string) => void }) {
+  const sign = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const [shown, title] = [sign.current, heading.current];
+    return () => {
+      // Otherwise the keyboard would be nowhere.
+      if (shown?.contains(document.activeElement)) title?.focus();
+    };
+  }, [heading]);
+  return (
+    <span ref={sign} className="running-stop">
+      <Button
+        danger
+        square
+        title={say("stop.do")}
+        aria-label={say("instances.stop-which", { name: game.name })}
+        aria-disabled={game.stopping}
+        onClick={game.stopping ? undefined : () => onStop(game.instance)}
+      >
+        <Icon size={16}>
+          <path d="M6 6h12v12H6z" fill="currentColor" />
+        </Icon>
+      </Button>
+    </span>
+  );
+}
+
 /** Asks before a game ends that did not save. */
-export function StopDialog({ game, onClose }: Props & { onClose: () => void }) {
+function StopDialog({ game, onClose }: Props & { onClose: () => void }) {
   const { problem, isBusy, run } = useOnce(() => commands.stopGame(game.instance), onClose);
   return (
     <Dialog

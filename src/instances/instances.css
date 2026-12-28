@@ -104,12 +104,20 @@
   vertical-align: middle;
 }
 
-.instance-first > .button {
+.instance-first > .instance-actions {
+  margin: 0 0 0 auto;
+}
+
+.instance-first .instance-actions .button {
   height: 52px;
-  margin-left: auto;
   padding: 0 var(--space-14);
   font-size: var(--size-lead);
   font-weight: var(--weight-strong);
+}
+
+.instance-first .instance-actions .button-square {
+  width: 52px;
+  padding: 0;
 }
 
 /* The name can be pressed over the height of a button, and takes only the height of its line. */

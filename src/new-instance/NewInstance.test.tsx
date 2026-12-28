@@ -134,6 +134,42 @@ test("the list is filtered by the sort of version and by what is typed", async (
   expect(ids()).toEqual(["1.8.9"]);
 });
 
+test("the only version that a search finds is chosen", async () => {
+  open();
+  await latest();
+  fireEvent.click(another());
+  const chosen = () => another().parentElement!.parentElement!.textContent;
+
+  search("1");
+  expect(ids().length).toBeGreaterThan(1);
+  expect(chosen()).toBe("Another version Older releases and snapshots");
+
+  search("1.8.9");
+  expect(rows().map((row) => row.checked)).toEqual([true]);
+  expect(chosen()).toBe("Another version 1.8.9 · 9 Dec 2015");
+  screen.getByText("1 version found, and it is chosen");
+
+  // It stays chosen, as after a press on it.
+  search("");
+  expect(chosen()).toBe("Another version 1.8.9 · 9 Dec 2015");
+  screen.getByText("3 versions found");
+
+  // The filter alone chooses nothing, and with a search it does.
+  show("Old versions");
+  screen.getByText("1 version found");
+  expect(chosen()).toBe("Another version 1.8.9 · 9 Dec 2015");
+  show("Releases");
+  search("b1");
+  screen.getByText("0 versions found");
+  show("Old versions");
+  expect(chosen()).toContain("b1.8.1");
+
+  show("Releases");
+  search("rc");
+  fireEvent.click(screen.getByRole("button", { name: "Show 1 of another kind" }));
+  expect(chosen()).toContain("26.4.1-rc-4");
+});
+
 test("a search that finds nothing says where there is more", async () => {
   open();
   await latest();

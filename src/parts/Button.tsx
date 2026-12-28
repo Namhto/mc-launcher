@@ -12,6 +12,8 @@ interface Props extends Omit<ComponentProps<"button">, "className"> {
   link?: boolean;
   /** As large as the filled one, for a button that takes its place. */
   large?: boolean;
+  /** Has a sign alone, so it needs an `aria-label` and a `title`. */
+  square?: boolean;
   /** How far the work is that the button shows, in percent. Nothing when no number is known yet. */
   progress?: number | null;
 }
@@ -25,14 +27,14 @@ export function ButtonLink({ primary = false, ...rest }: Omit<ComponentProps<"a"
 const pressed: { last?: EventTarget } = {};
 
 /** The button of every screen: outlined, or filled for the main action. */
-export function Button({ primary = false, danger = false, accent = false, link = false, large = false, type = "button", progress, children, onKeyDown, onClick, ...rest }: Props) {
+export function Button({ primary = false, danger = false, accent = false, link = false, large = false, square = false, type = "button", progress, children, onKeyDown, onClick, ...rest }: Props) {
   const isWorking = progress !== undefined;
   const looks = { "button-working": isWorking, "button-primary": primary, "button-danger": danger, "button-accent": accent };
   const [look] = Object.entries(looks).find(([, is]) => is) ?? [];
   return (
     <button
       type={type}
-      className={link ? "button-link" : ["button", look, large && "button-large"].filter(Boolean).join(" ")}
+      className={link ? "button-link" : ["button", look, large && "button-large", square && "button-square"].filter(Boolean).join(" ")}
       onKeyDown={(event) => {
         // A key that is held down does not press what has just appeared under it, as Play after "Stop game".
         if (event.repeat && event.key === "Enter") event.preventDefault();

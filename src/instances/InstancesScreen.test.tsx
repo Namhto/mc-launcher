@@ -64,6 +64,10 @@ beforeEach(() => {
   refusal = undefined;
 });
 
+/** The instances whose games were stopped. */
+const stopped: string[] = [];
+const heading = createRef<HTMLHeadingElement>();
+
 /** For what holds in both layouts. */
 const inBoth = test.for(["cards", "list"] as const);
 
@@ -71,8 +75,14 @@ const inBoth = test.for(["cards", "list"] as const);
 async function open(...answers: (Instances | Promise<Instances> | Error)[]) {
   let asked = 0;
   played.length = 0;
+  stopped.length = 0;
+  heading.current = null;
   mockIPC(async (command, args) => {
     if (command === "tasks" || command === "running_games") return [];
+    if (command === "stop_game") {
+      stopped.push((args as { instance: string }).instance);
+      return null;
+    }
     if (command === "play") {
       played.push((args as { instance: string }).instance);
       // eslint-disable-next-line @typescript-eslint/only-throw-error
@@ -95,7 +105,7 @@ async function open(...answers: (Instances | Promise<Instances> | Error)[]) {
     if (!(answer instanceof Error)) return answer;
     return Promise.reject(Object.assign(answer, { code: "storage" }));
   }, { shouldMockEvents: true });
-  render(<InstancesScreen signIn={player} heading={createRef()} />);
+  render(<InstancesScreen signIn={player} heading={heading} />);
   // The screen asks once it hears the events.
   await act(() => new Promise((done) => setTimeout(done)));
 }
@@ -645,6 +655,8 @@ test("the card of a game that runs says since when, and leads to its logs in pla
   button.focus();
 
   await tell([game]);
+  // Only its own card has a Stop.
+  expect(screen.getAllByRole("button", { name: /^Stop game/ }).map((stop) => stop.title)).toEqual(["Stop game"]);
 
   expect(state()).toBe("Running for 12 min");
   expect(button.textContent).toBe("Logs");
@@ -655,8 +667,54 @@ test("the card of a game that runs says since when, and leads to its logs in pla
   expect(played).toEqual([]);
   await tell([{ ...game, stopping: true }]);
   expect(state()).toBe("Stopping");
+  expect(screen.getByRole("button", { name: "Stop game: Survival" }).getAttribute("aria-disabled")).toBe("true");
   await tell([]);
+  expect(screen.queryByRole("button", { name: /^Stop game/ })).toBeNull();
+  expect(document.activeElement).toBe(button);
   expect(state()).toBe(before);
   expect(button.textContent).toBe("Play");
   window.history.replaceState(null, "", "/");
+});
+
+test("a game is stopped from its card after a question", async () => {
+  await open({ all: [survival, pvp], unusable: [] });
+  await act(() => new Promise((done) => setTimeout(done)));
+  const game = { instance: survival.id, name: survival.name, since: 0, stopping: false };
+  const tell = (games: RunningGame[]) => act(() => emit("core-event", { type: "games", data: games }));
+  const stop = () => screen.getByRole("button", { name: "Stop game: Survival" });
+  const answer = (name: string) => press(within(screen.getByRole("dialog")).getByRole("button", { name }));
+  const title = document.createElement("h1");
+  title.tabIndex = -1;
+  document.body.append(title);
+  heading.current = title;
+  await tell([game]);
+
+  await press(stop());
+  screen.getByRole("heading", { name: "Stop the game of Survival?" });
+  await answer("Keep playing");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(stopped).toEqual([]);
+
+  await press(stop());
+  await answer("Stop game");
+  expect(stopped).toEqual(["survival"]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await tell([{ ...game, stopping: true }]);
+  await press(stop());
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  // The Stop goes away with the game, and the keyboard is not lost with it.
+  stop().focus();
+  await tell([]);
+  expect(document.activeElement).toBe(title);
+
+  // The game ends while the question is open. It does not come back with the next game.
+  await tell([game]);
+  await press(stop());
+  await tell([]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(title);
+  await tell([game]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  title.remove();
 });

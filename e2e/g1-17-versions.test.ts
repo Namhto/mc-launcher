@@ -63,6 +63,9 @@ test.skipIf(!inject("testBuild"))("G1-17 The player picks a version, also withou
   await page.keyboard.press("Tab");
   await page.keyboard.type("1.42");
   expect(await rows(page).count()).toBe(1);
+  // The only one that is found is chosen, without a press on it.
+  expect(await rows(page).first().isChecked()).toBe(true);
+  await page.getByText("1 version found, and it is chosen").waitFor();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   const place = () => rows(page).first().boundingBox();

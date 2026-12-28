@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import type { Instance, RunningGame, SignIn, Task, UnusableInstance } from "../core/bindings";
-import { RunsFor } from "../launch/Running";
+import { RunsFor, StopSign, useStop } from "../launch/Running";
 import { useGames } from "../launch/useGames";
 import { hasBroken, useLaunch } from "../launch/useLaunch";
 import { Button, ButtonLink } from "../parts/Button";
@@ -33,6 +33,7 @@ type Shown = "all" | "fabric" | "vanilla";
 export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefined; heading: RefObject<HTMLHeadingElement | null> }) {
   const tasks = useTasks();
   const games = useGames();
+  const stop = useStop(games, heading);
   // A task that ends may have brought the game of an instance.
   const { instances, problem, lookAgain } = useInstances(lastEnding(tasks));
   const { settings, refused, change } = useSettings();
@@ -123,6 +124,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
         )}
       </ScreenHead>
       <Problem>{problem || refused}</Problem>
+      {stop.question}
       {instances && <SignInNotice signIn={signIn} />}
       {hasSome && !first && settings && (
         <div className={isList ? "instances-bar instances-as-list" : "instances-bar"}>
@@ -145,6 +147,8 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
           instance={first}
           task={taskOf(first.id)}
           game={games.find((game) => game.instance === first.id)}
+          onStop={stop.ask}
+          heading={heading}
           isAllowed
         />
       ) : !isKnown ? null : found.length + foundUnusable.length > 0 ? (
@@ -156,6 +160,8 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
               found={worlds}
               task={taskOf(instance.id)}
               game={games.find((game) => game.instance === instance.id)}
+              onStop={stop.ask}
+              heading={heading}
               isAllowed={canPlay(signIn)}
               isMain={instance === all[0]}
             />
@@ -266,12 +272,16 @@ interface CardProps {
   task: Task | undefined;
   /** Its game, while it runs. */
   game: RunningGame | undefined;
+  /** Asks whether to stop it. A row has no room for that. */
+  onStop: (instance: string) => void;
+  /** Gets the keyboard when what has it goes away. */
+  heading: RefObject<HTMLHeadingElement | null>;
   isAllowed: boolean;
   /** The one played last, or the first one of all while none was played. Its Play is the filled one. */
   isMain?: boolean;
 }
 
-function Card({ instance, found, task, game, isAllowed, isMain }: CardProps) {
+function Card({ instance, found, task, game, onStop, heading, isAllowed, isMain }: CardProps) {
   const { id, name } = instance;
   const { facts, state, needsYou } = about(instance, task, hasBroken(useLaunch(id)), found);
   const { refused, play } = usePlay(id, isAllowed);
@@ -310,6 +320,7 @@ function Card({ instance, found, task, game, isAllowed, isMain }: CardProps) {
         >
           {say("instances.manage")}
         </ButtonLink>
+        {game && <StopSign game={game} heading={heading} onStop={onStop} />}
       </div>
     </li>
   );
@@ -360,7 +371,7 @@ function Row({ instance, found, task, game, isAllowed, isMain }: CardProps) {
 }
 
 /** The instance of the first start, which is all there is on the screen. The mockup "FirstStart". */
-function FirstCard({ instance, task, game, isAllowed }: CardProps) {
+function FirstCard({ instance, task, game, onStop, heading, isAllowed }: CardProps) {
   const { id, name, installed, lastPlayed } = instance;
   const { refused, play } = usePlay(id, isAllowed);
   const { state, needsYou } = about(instance, task, hasBroken(useLaunch(id)));
@@ -389,7 +400,10 @@ function FirstCard({ instance, task, game, isAllowed }: CardProps) {
         )}
         <Problem>{refused}</Problem>
       </div>
-      <PlayButton name={name} game={game} task={task && isGoing(task) ? task : undefined} isAllowed={isAllowed} play={play} />
+      <div className="instance-actions">
+        <PlayButton name={name} game={game} task={task && isGoing(task) ? task : undefined} isAllowed={isAllowed} play={play} />
+        {game && <StopSign game={game} heading={heading} onStop={onStop} />}
+      </div>
     </div>
   );
 }
