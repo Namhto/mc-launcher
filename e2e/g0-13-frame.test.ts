@@ -76,17 +76,31 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await main.getByRole("link", { name: "New instance" }).click();
   await main.getByRole("radio").first().waitFor();
   await look("New instance", { width: WIDTHS.form });
+  await main.getByRole("textbox", { name: "Folder name" }).fill("world-1");
+  await main.getByRole("button", { name: "Create instance" }).click();
+  await main.getByText("There is a folder with this name already.").waitFor();
+  await look("New instance, refused", { width: WIDTHS.form });
   await main.getByRole("link", { name: "Instances" }).click();
   await main.getByRole("link", { name: /^Manage Vanilla\+/ }).click();
   await main.getByRole("slider").waitFor();
   await look("Settings of an instance", { width: WIDTHS.form, head: WIDTHS.list });
+  await main.getByRole("button", { name: /^Check game files/ }).click();
+  await page.getByRole("button", { name: /^(Tasks|1 failed|1 task running)/ }).click();
+  await page.locator(".task-tray .task-row").waitFor();
+  await look("Task tray", { width: WIDTHS.form, head: WIDTHS.list });
   await main.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menuitem", { name: "Logs" }).click();
   await main.getByRole("region", { name: "Game log" }).waitFor();
   await look("Logs", { width: WIDTHS.cards, head: WIDTHS.list });
 
+  await page.evaluate(() => (location.hash = "#/instance/gone"));
+  await main.getByText("This instance is not there any more.").waitFor();
+  await look("An instance that is gone", { width: WIDTHS.list });
+  await page.goBack();
+  await main.getByRole("region", { name: "Game log" }).waitFor();
+
   expect(Object.fromEntries(Object.entries(looked).filter(([, problems]) => problems.length > 0))).toEqual({});
-  expect(Object.keys(looked)).toHaveLength(13);
+  expect(Object.keys(looked)).toHaveLength(16);
 
   // What is wrong is noticed: each of these breaks one rule on the screen that is open.
   const wrong: Record<string, [string, string]> = {

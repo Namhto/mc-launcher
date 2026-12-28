@@ -35,6 +35,8 @@
 }
 
 .game-log-said {
+  /* Its line goes from edge to edge of the box. */
+  max-width: none;
   margin: 0;
   padding: var(--space-4) var(--space-8);
   border-top: 1px solid var(--line);

@@ -187,6 +187,7 @@ main p {
 }
 
 .screen-head > div {
+  align-self: flex-start;
   flex: 1 1 320px;
   display: flex;
   flex-direction: column;

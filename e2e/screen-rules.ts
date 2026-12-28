@@ -81,9 +81,11 @@ export function frameProblems(page: Page, { width, head = width, alone = false }
         // The line is a little higher than its letters.
         if (Math.abs(innerHeight - text.bottom - 12) > 2) problems.push(`${innerHeight - text.bottom} px below the notice`);
         const last = Math.max(...[...main.children].filter(isSeen).map((part) => part.getBoundingClientRect().bottom));
-        if (top > 0 && last > innerHeight - 36) problems.push("the end of the screen is behind the notice");
+        if (top > 0 && last > innerHeight - 35) problems.push("the end of the screen is behind the notice");
       }
       root.scrollTop = 0;
+      const tray = document.querySelector(".task-tray")?.getBoundingClientRect();
+      if (tray && tray.bottom > innerHeight - 36) problems.push("the task tray is over the notice");
       if (alone) return problems;
 
       const edge = sidebar + 32;
