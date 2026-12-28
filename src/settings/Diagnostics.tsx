@@ -9,8 +9,7 @@ export function Diagnostics() {
   const { copy, said } = useCopy(() => commands.diagnostics());
 
   return (
-    <Row name={say("diagnostics.title")} line={say("diagnostics.line")}>
-      <span role="status">{said}</span>
+    <Row name={say("diagnostics.title")} line={say("diagnostics.line")} said={said}>
       <Button onClick={copy}>{say("diagnostics.copy")}</Button>
     </Row>
   );

@@ -79,6 +79,12 @@ test.skipIf(!inject("testBuild"))("G1-5 The memory of one instance is that of it
   await slider.waitFor();
   expect(await memory()).toBe(usual);
   await slider.focus();
+  // With the least there is a warning on every computer, and the slider stays under the pointer.
+  const place = await slider.boundingBox();
+  await page.keyboard.press("Home");
+  await main.getByText("The game needs about").waitFor();
+  expect(await slider.boundingBox()).toEqual(place);
+  while ((await memory()) < usual) await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowLeft");
   const kept = async (file: string) => JSON.parse(await readFile(path.join(dataFolder, file), "utf8").catch(() => "{}")) as object;
   await expect.poll(() => kept("launcher.json")).toMatchObject({ java: { memoryMb: usual - 512 } });

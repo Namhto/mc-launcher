@@ -18,9 +18,14 @@ test("G0-11 Copy diagnostics on the Settings screen gives the clipboard the text
   );
   expect(allowed).toBe("granted");
 
+  await app.page.setViewportSize({ width: 960, height: 600 });
   await app.page.getByRole("link", { name: "Settings" }).click();
-  await app.page.getByRole("button", { name: "Copy diagnostics" }).click();
+  const button = app.page.getByRole("button", { name: "Copy diagnostics" });
+  await button.waitFor();
+  const before = await button.boundingBox();
+  await button.click();
   await app.page.getByText("Copied. You can paste it now.").waitFor();
+  expect(await button.boundingBox()).toEqual(before);
 
   const copied = await app.page.evaluate(() => (window as unknown as { copied: string[] }).copied);
   expect(copied).toEqual([expect.stringMatching(/^MC Launcher \d+\.\d+\.\d+\nWindows .*\nJava: none is installed\n/)]);

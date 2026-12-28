@@ -275,7 +275,7 @@
 
   "settings.help": "Help",
   "diagnostics.title": "When something goes wrong",
-  "diagnostics.line": "Copies the versions of MC Launcher, your system and Java and the latest errors, for a problem report. Your user name is taken out.",
+  "diagnostics.line": "For a problem report: the versions of MC Launcher, your system and Java, and the latest errors. Your user name is taken out.",
   "diagnostics.copy": "Copy diagnostics",
 
   "about.title": "About",

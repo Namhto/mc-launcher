@@ -8,7 +8,7 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
-	/** The launcher's name and version. */
+	/** The launcher's name, its version, and the day on which it was released. */
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
 	/**
 	 * Opens a page about the launcher in the player's browser. The system starts a program for it, so this does
@@ -18,8 +18,9 @@ export const commands = {
 	/** Takes a script error of the UI into the launcher log, which is a file. */
 	reportProblem: (text: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("report_problem", { text }, options)),
 	/**
-	 * What a report of a problem needs, as a text to copy: the version of the launcher, the system and
-	 * the last errors of the launcher log. It reads files, so it does not run in the thread of the window.
+	 * What a report of a problem needs, as a text to copy: the version of the launcher, the
+	 * system, the Java that is installed and the last errors of the launcher log. It reads files, so it does
+	 * not run in the thread of the window.
 	 */
 	diagnostics: (options?: InvokeOptions) => __TAURI_INVOKE<string>("diagnostics", undefined, options),
 	/**

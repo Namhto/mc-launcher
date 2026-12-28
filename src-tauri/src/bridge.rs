@@ -38,7 +38,7 @@ const TYPED_ERROR: &str = r#"async function typedError<T, E>(result: Promise<T>)
 #[derive(Debug, Clone, Serialize, Type, tauri_specta::Event)]
 pub struct CoreEvent(pub Event);
 
-/// The launcher's name and version.
+/// The launcher's name, its version, and the day on which it was released.
 #[tauri::command]
 fn app_info() -> AppInfo {
     mc_launcher_core::app_info()
@@ -57,8 +57,9 @@ fn report_problem(core: State<'_, Core>, text: String) -> Result<()> {
     core.answer("report_problem", core.report_problem(&text))
 }
 
-/// What a report of a problem needs, as a text to copy: the version of the launcher, the system and
-/// the last errors of the launcher log. It reads files, so it does not run in the thread of the window.
+/// What a report of a problem needs, as a text to copy: the version of the launcher, the
+/// system, the Java that is installed and the last errors of the launcher log. It reads files, so it does
+/// not run in the thread of the window.
 #[tauri::command(async)]
 fn diagnostics(core: State<'_, Core>) -> String {
     core.diagnostics()
@@ -643,6 +644,13 @@ mod tests {
         }
         // The window cannot name an address of its own.
         assert!(call(&window, "open_page", json!({ "page": "https://a.example" })).is_err());
+        // A core with no browser says that nothing opened.
+        let (none, _events, _folder) = window_with(Outside::default());
+        let refused = call(&none, "open_page", json!({ "page": "website" }));
+        assert_eq!(
+            refused.expect_err("there is no browser")["code"],
+            "unavailable"
+        );
 
         let home = "https://github.com/Namhto/mc-launcher";
         let privacy = format!("{home}#sign-in-game-files-and-privacy");

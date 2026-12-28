@@ -35,7 +35,17 @@ const fn is_a_day(day: &str) -> bool {
         }
         at += 1;
     }
+    // The page would not know what to write for a 13th month.
     day.len() == 10
+        && two_digits(day, 5) >= 1
+        && two_digits(day, 5) <= 12
+        && two_digits(day, 8) >= 1
+        && two_digits(day, 8) <= 31
+}
+
+/// The number of two digits that begins there.
+const fn two_digits(day: &[u8], at: usize) -> u8 {
+    (day[at] - b'0') * 10 + day[at + 1] - b'0'
 }
 
 pub fn app_info() -> AppInfo {
@@ -84,7 +94,17 @@ mod tests {
     #[test]
     fn a_day_of_a_release_is_written_as_one() {
         assert!(is_a_day("2026-12-20"));
-        for other in ["", "20 Dec 2026", "2026-12-2", "2026-12-200", "2026/12/20"] {
+        for other in [
+            "",
+            "20 Dec 2026",
+            "2026-12-2",
+            "2026-12-200",
+            "2026/12/20",
+            "2026-13-01",
+            "2026-00-01",
+            "2026-12-32",
+            "2026-12-00",
+        ] {
             assert!(!is_a_day(other), "{other}");
         }
     }

@@ -1,6 +1,6 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { AppInfo, Page } from "../core/bindings";
 import { About } from "./About";
 
@@ -26,9 +26,14 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => void vi.unstubAllEnvs());
+
 const rows = () => [...document.querySelectorAll(".row")].map((row) => row.textContent);
 
 test("About names the version and the day it was released, wherever the player lives", async () => {
+  // There it is still the evening before.
+  vi.stubEnv("TZ", "America/Los_Angeles");
+  expect(new Date("2026-12-20").getDate()).toBe(19);
   render(<About />);
   await screen.findByText("1.2.3");
 
@@ -62,13 +67,14 @@ test("each link has the core open its page", async () => {
 test("a browser that does not open is said, until the next try", async () => {
   refuse = { code: "unavailable", message: "MC Launcher could not open your browser." };
   render(<About />);
-  const said = () => screen.getByRole("alert").textContent;
+  // Each row has a place for what went wrong with it.
+  const said = () => screen.getAllByRole("alert").map((row) => row.textContent);
 
   fireEvent.click(screen.getByRole("link", { name: "Report an issue" }));
-  await expect.poll(said).toBe("MC Launcher could not open your browser.");
+  await expect.poll(said).toEqual(["", "MC Launcher could not open your browser.", ""]);
   refuse = undefined;
   fireEvent.click(screen.getByRole("link", { name: "Report an issue" }));
 
-  await expect.poll(said).toBe("");
+  await expect.poll(said).toEqual(["", "", ""]);
   await expect.poll(() => opened).toEqual(["issues"]);
 });

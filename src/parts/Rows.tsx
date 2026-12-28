@@ -11,6 +11,12 @@ interface Props {
   children?: ReactNode;
   /** For a line that can become longer: the row has room for two from the beginning, so that nothing moves. */
   isTall?: boolean;
+  /** For a line that can become longer still: the row grows below what the player can do, which stays. */
+  isSteady?: boolean;
+  /** What went wrong with it, in its own words below the line. Empty while nothing has. Such a row is steady. */
+  problem?: string;
+  /** How what the player did there went. It stands below the button and has its room from the beginning. */
+  said?: string;
 }
 
 /** A card of rows with a line between each and the next. */
@@ -38,15 +44,28 @@ export function Group({ title, hint, children }: OfAGroup) {
 }
 
 /** What a row is about, and beside it what the player can do. */
-export function Row({ picture, name, line, children, isTall = false }: Props) {
+export function Row({ picture, name, line, children, isTall = false, isSteady = false, problem, said }: Props) {
+  const kind = ["row", isTall && "row-tall", (isSteady || problem !== undefined) && "row-steady"];
   return (
-    <div className={isTall ? "row row-tall" : "row"}>
+    <div className={kind.filter(Boolean).join(" ")}>
       {picture}
       <div className={picture ? "row-words row-words-large" : "row-words"}>
         <span className="row-name">{name}</span>
         {line && <span className="row-line">{line}</span>}
+        {problem !== undefined && (
+          <span role="alert" className="row-problem">
+            {problem}
+          </span>
+        )}
       </div>
-      <div className="row-control">{children}</div>
+      {said === undefined ? (
+        <div className="row-control">{children}</div>
+      ) : (
+        <div className="row-control row-control-said">
+          {children}
+          <span role="status">{said}</span>
+        </div>
+      )}
     </div>
   );
 }

@@ -15,7 +15,7 @@ let hold: Promise<void> | undefined;
 /** How many changes the core has ended with. */
 let ended: number;
 /** What the slider for the memory goes by. */
-let memory: Memory;
+let memory: Memory | undefined;
 
 /** Fails a command the way Tauri does: with the plain answer, not with an `Error`. */
 function fail(answer: unknown): never {
@@ -44,7 +44,7 @@ beforeEach(() => {
     }
     if (command === "data_folder") return "D:\\Games\\data";
     if (command === "app_info") return { name: "MC Launcher", version: "1.2.3", released: null };
-    if (command === "memory") return memory;
+    if (command === "memory") return memory ?? fail({ code: "unavailable", message: "The memory of this computer cannot be read." });
     if (command !== "change_setting") return null;
     const { change } = args as { change: SettingChange };
     if (change.type === "memory") {
@@ -213,4 +213,26 @@ test("the memory for every game is set by a slider, which begins with what is us
   expect(slider.getAttribute("aria-valuetext")).toBe("6.5 GB");
   // The other settings stay.
   expect((await gameStarts()).textContent).toBe(NAMES.keepOpen);
+});
+
+test("a memory that the computer does not tell is said in its row", async () => {
+  memory = undefined;
+  render(<Settings />);
+
+  const row = (await screen.findByText("The memory of this computer cannot be read.")).closest(".row")!;
+  expect(row.textContent).toBe("Memory for the gameThe memory of this computer cannot be read.");
+  expect(row.querySelector("[role=alert]")).not.toBeNull();
+});
+
+test("an amount that leaves little for the computer, or too little for the game, is warned of", async () => {
+  const { container } = render(<Settings />);
+  const slider = await screen.findByRole("slider", { name: "Memory for the game" });
+  const row = () => container.querySelector(".row:has([role=slider], [type=range])")!.textContent;
+  expect(row()).not.toContain("This leaves little");
+
+  memory!.spareMb = 8192;
+  fireEvent.change(slider, { target: { value: slider.getAttribute("max") } });
+  expect(row()).toContain("This leaves little for Windows and other programs.");
+  fireEvent.change(slider, { target: { value: slider.getAttribute("min") } });
+  expect(row()).toContain("The game needs about 1 GB.");
 });

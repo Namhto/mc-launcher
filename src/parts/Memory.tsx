@@ -175,9 +175,10 @@ export function MemoryRow({ value, onChange }: Line) {
   const { memory, problem } = useMemory("launcher");
   const usual = memory?.inherited.value ?? 0;
   const { shown, slider } = useSlider(memory, value ?? usual, (to) => onChange(to, to === usual));
-  if (!memory) return problem ? <Problem>{problem}</Problem> : null;
+  if (!memory) return problem ? <Row name={say("memory.title")} problem={problem} /> : null;
   return (
     <Row
+      isSteady
       name={say("memory.title")}
       line={
         <>
