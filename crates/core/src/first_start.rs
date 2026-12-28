@@ -106,6 +106,7 @@ impl FirstStart {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::time::{Duration, Instant};
 
     use mc_launcher_test_server::Answer;
 
@@ -184,5 +185,19 @@ mod tests {
 
         bench.mojang_describes(&[bench.game("1.18.2")]);
         assert_eq!(get_ready(&bench).all.len(), 1);
+    }
+
+    #[test]
+    fn a_start_makes_it_for_a_player_who_is_signed_in_from_before() {
+        let bench = Bench::with_a_version().signed_in();
+
+        // The app calls it once at its start.
+        bench.core.renew_sign_in().unwrap();
+
+        let end = Instant::now() + Duration::from_secs(10);
+        while bench.core.instances().unwrap().all.is_empty() {
+            assert!(Instant::now() < end, "it was not made");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 }

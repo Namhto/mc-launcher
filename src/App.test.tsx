@@ -133,6 +133,10 @@ test("after the first sign-in the window goes to the instances by itself, unless
 
   await tell({ type: "signIn", data: state });
   await vi.waitFor(() => expect(title().textContent).toBe("Instances"));
+
+  // The next sign-in is not the first one.
+  await go("#/sign-in");
+  expect(title().textContent).toBe("Signed in");
 });
 
 test("each instance has a screen of its own, also when one leads to the other", async () => {

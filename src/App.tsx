@@ -37,6 +37,8 @@ function Screens() {
   // The one press after the first sign-in is Play. A message about the sign-in stays to be read.
   const isDone = open === SIGN_IN && signIn?.type === "signedIn" && !signIn.problem;
   const [isReady, setIsReady] = useState(false);
+  // Whoever signs in once more later stays where they are.
+  if (isReady && open !== SIGN_IN) setIsReady(false);
   useEffect(() => onCoreEvent("firstInstance", () => setIsReady(true)).stop, []);
   useEffect(() => {
     if (isDone && isReady) goTo("instances");

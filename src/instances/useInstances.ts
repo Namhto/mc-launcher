@@ -26,11 +26,14 @@ export function useInstances(change = 0) {
       if (answer.status === "ok") setInstances(answer.data);
       setProblem(answer.status === "ok" ? "" : answer.error.message);
     };
+    let isOpen = true;
     const onFocus = () => void look();
-    onFocus();
     const made = onCoreEvent("firstInstance", onFocus);
+    // Asked before that, one that is made in between would not be seen.
+    void made.ready.then(() => isOpen && onFocus());
     window.addEventListener("focus", onFocus);
     return () => {
+      isOpen = false;
       last = 0;
       made.stop();
       window.removeEventListener("focus", onFocus);
