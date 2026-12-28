@@ -10,7 +10,7 @@ Epic numbers (E4) and story numbers (E6-3) point at the Trello board, see `roadm
 
 - **Name.** "MC Launcher" (`mc-launcher`) is the working title. A final name comes later and should contain the word "launcher". Mojang's brand rules do not allow Minecraft as the main name of a third-party tool.
 - **Tagline.** Fixed: "The last and only launcher you will ever need for Minecraft: Java Edition". It names the game only in a secondary line, which those rules allow. It is shown on no screen of the launcher (user decision, 27 Dec 2026).
-- **Platforms.** Windows first. macOS and Linux follow in the last milestone.
+- **Platforms.** Windows first. macOS and Linux follow in M6, with the release.
 - **Stack.** Tauri 2 with a Rust core and a React and TypeScript UI. Electron with TypeScript and Kotlin with Compose Multiplatform were considered and not chosen.
 - **Notice.** "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft." stands at the lower edge of the window on every screen, with the same words everywhere (user decision, 27 Dec 2026).
 - **Data folder.** Decided by the user on 25 Dec 2026: it sits outside the folder that the uninstaller can remove, so worlds survive an uninstall. `data-model.md` says where. The message that it cannot be used may show its path.
@@ -66,6 +66,7 @@ Four rules shape every feature below.
 |---|---|---|
 | Worlds belong to an instance | Saves live inside the instance. No screen lists or opens a world from another instance. The launcher reads each world's saved-in version from `level.dat`. | E12 |
 | Upgrading a world | The brief's "upgraded to another world" means taking a world to a newer game version. It always happens on a copy: the launcher backs the world up, copies it into an instance on the newer version, and lets Minecraft convert the copy on first load. The original stays untouched, a world is never converted in place, and a move to an older version is refused. | E12 |
+| Importing a world | A downloaded world, a zip file or a folder, is given to the launcher with a button or by a drop on any screen but those that take files of their own, such as a skin. It finds the version of the world and fills in where the world goes: a vanilla instance with that version, or a new one. Several worlds at once, the mods that a world needs and a newer version of a world imported before are part of it (user decision, 28 Dec 2026). "Importing a world" in `rules.md` has every case. | E12 |
 
 ### Across instances and over time
 
@@ -76,7 +77,7 @@ Four rules shape every feature below.
 | Mod set history | Every change to an instance's mods and packs is a point the instance can go back to. | E20 |
 | Find the broken mod | The launcher first checks what the mods say they need and reads what the log and the crash report say. Only when nothing there names the mod does it turn halves of the mod list off, round by round, until it finds the one that causes the problem (user decision, 27 Dec 2026). | E20 |
 | Screenshots | One gallery for the screenshots of every instance. The files stay where the game put them. | E21 |
-| Import on first run | On the first run after the launcher is installed, right after sign-in, it offers to copy worlds, settings, servers and instances from the official launcher, Prism Launcher, MultiMC and the Modrinth App. The player picks the launchers, not single instances. The offer is made once: "Skipping would not offer again the import." Single worlds and pack files can still be imported later, one at a time. | E22 |
+| Import on first run | On the first run after the launcher is installed, right after sign-in, it offers to copy worlds, settings, servers and instances from the official launcher, Prism Launcher, MultiMC and the Modrinth App. The player picks the launchers, not single instances. The offer is made once: "Skipping would not offer again the import." Worlds and pack files can still be imported later ("Importing a world" in `rules.md`, E13-4). | E22 |
 
 ## Simple by default, part by part
 
@@ -102,9 +103,10 @@ These were considered and decided against. Do not add them unasked.
 - A permanent screen for importing from other launchers.
 - A review step that the player must pass before an imported preset works.
 - Data packs as their own kind of preset.
-- A second content source or a second loader in the first release. Both are prepared for (E24).
+- A second content source or a second loader in the first release. Both are prepared for (E24), and M7 brings them after the release: Forge, NeoForge and CurseForge (user decision, 28 Dec 2026).
 - From the comparison with the Modrinth App: scheduled world backups, an invite file, and sandboxing of the game.
 - A search for new skins inside the launcher (27 Dec 2026). No service fits. Mojang has no search. The rules of MineSkin want a key, which a program that everybody downloads cannot keep secret, and those of laby.net could not be read. Players search on mcprofiles.me in their browser and paste the link (E15-10).
+- Worlds packed as `.rar`, and carrying the inventory of the player into a newer version of an imported world (28 Dec 2026). The player is asked to unpack the file. In a new version of a map their place can be inside a wall, and their things can break its tasks.
 - Realms (28 Dec 2026), neither a list of them nor a Join for one that the player has joined before. The service behind them has no public documentation, and they are in the menu of the game.
 - Finding new servers in the launcher (28 Dec 2026). findmcserver.com, the official list, has no documented public API, and anyserver.pro has servers that are not for children and closes its API to programs in its robots.txt. A player adds a server by its address.
 - A service that tells the status of servers (27 Dec 2026). The launcher asks each server itself: that works for private servers too, and nobody else learns which servers a player has.
@@ -124,6 +126,7 @@ Other stories also wait on the user or on something from outside. Raise each one
 | E26-5, E15-2 to E15-7, E15-9, E15-10 | Profile, skin, cape and a second account: a real account again. |
 | E19-7 | Five people who have never used the launcher, found by the user. |
 | E22-3 | A sample instance of Prism Launcher, MultiMC and the Modrinth App, recorded as test fixtures before the work starts. |
+| E22-5 | Two or three real Bedrock worlds for the trial, and the user's decision after it. |
 | E25-1 | A code signing certificate, which costs money. |
 | E25-3 | A Mac and a Linux machine. Its last criterion still names CI; the user left that for M6. |
 | E25-4 | The final name. "MC Launcher" is a working name. |
