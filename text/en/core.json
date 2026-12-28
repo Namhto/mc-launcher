@@ -103,6 +103,7 @@
   "launch.session.done": "Signed in as {name}",
   "launch.mods": "Checking your mods",
   "launch.mods.done": "Your mods fit",
+  "launch.mods.noted": "Your mods fit, but some are there twice",
   "launch.mods.despite": "Some mods do not fit, and you start the game anyway",
   "launch.mods.do-not-fit": "The game would stop at its start because of its mods. The logs of the instance say which, and what helps.",
   "launch.files": "Checking the game files",

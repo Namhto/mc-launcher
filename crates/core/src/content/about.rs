@@ -1,6 +1,5 @@
 //! What a mod for Fabric says about itself, in the file `fabric.mod.json` of its archive.
 
-use std::collections::HashSet;
 use std::fs::File;
 use std::io::{Cursor, Read, Seek};
 use std::iter;
@@ -10,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 use zip::ZipArchive;
 
+use super::version::Version;
 use crate::signs::{is_unseen, on_one_line};
 
 /// The file in the archive of a mod that describes it.
@@ -56,33 +56,60 @@ pub(crate) struct About {
     jars: Value,
 }
 
-/// The mods that are packed into one, by all their IDs.
+/// A mod has a description, and nobody can read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Unreadable;
+
+/// A mod that is packed into another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Packed {
+    /// All IDs by which others know it.
+    pub ids: Vec<String>,
+    pub name: String,
+    pub version: Option<Version>,
+}
+
+/// The mods that are packed into one.
 #[derive(Debug, Default)]
 pub(crate) struct Inside {
-    pub ids: HashSet<String>,
-    /// Whether all of them could be read.
+    pub mods: Vec<Packed>,
+    /// Whether all of them could be read. The first that could not be ends the look.
     pub is_all: bool,
     read: u64,
-    mods: usize,
+    files: usize,
 }
 
 impl About {
     /// Reads the description of a mod out of its archive, which comes from anybody.
     pub fn read(file: &Path) -> Option<Self> {
+        Self::look(file)?.ok()
+    }
+
+    /// The same, and says when there is a description that cannot be read.
+    pub fn look(file: &Path) -> Option<Result<Self, Unreadable>> {
         Self::of(&mut ZipArchive::new(File::open(file).ok()?).ok()?)
     }
 
-    fn of(archive: &mut ZipArchive<impl Read + Seek>) -> Option<Self> {
+    fn of(archive: &mut ZipArchive<impl Read + Seek>) -> Option<Result<Self, Unreadable>> {
         let mut content = Vec::new();
         let entry = archive.by_name(ABOUT).ok()?;
-        entry.take(LARGEST).read_to_end(&mut content).ok()?;
+        if entry.take(LARGEST).read_to_end(&mut content).is_err() {
+            return Some(Err(Unreadable));
+        }
         // Fabric reads a text that goes over several lines, which JSON does not have.
         for byte in &mut content {
             if byte.is_ascii_control() {
                 *byte = b' ';
             }
         }
-        serde_json::from_slice(&content).ok()
+        // So does it one that begins with a byte order mark.
+        let content = content.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&content);
+        Some(serde_json::from_slice(content).map_err(|_| Unreadable))
+    }
+
+    /// Whether both say that they are the same mod.
+    pub fn is_the_same_as(&self, other: &Self) -> bool {
+        self.id == other.id
     }
 
     /// The IDs by which others know it, as they are written, its own first.
@@ -124,8 +151,8 @@ impl About {
     ) {
         let jars = self.jars.as_array().into_iter().flatten();
         for name in jars.filter_map(|jar| jar["file"].as_str()) {
-            inside.mods += 1;
-            if inside.mods > MOST_MODS_INSIDE || depth > DEEPEST {
+            inside.files += 1;
+            if inside.files > MOST_MODS_INSIDE || depth > DEEPEST {
                 inside.is_all = false;
                 return;
             }
@@ -137,17 +164,28 @@ impl About {
             });
             let Some(read) = read.filter(|read| *read <= room) else {
                 inside.is_all = false;
-                continue;
+                return;
             };
             inside.read += read;
             let Ok(mut archive) = ZipArchive::new(Cursor::new(content)) else {
                 inside.is_all = false;
-                continue;
+                return;
             };
-            // A library that is no mod has no such file.
-            if let Some(about) = Self::of(&mut archive) {
-                inside.ids.extend(about.ids().map(str::to_owned));
-                about.look_inside(&mut archive, depth + 1, inside);
+            match Self::of(&mut archive) {
+                Some(Ok(about)) => {
+                    inside.mods.push(Packed {
+                        ids: about.ids().map(str::to_owned).collect(),
+                        name: about.name().unwrap_or_default(),
+                        version: Version::read(&about.version()),
+                    });
+                    about.look_inside(&mut archive, depth + 1, inside);
+                }
+                Some(Err(Unreadable)) => inside.is_all = false,
+                // A library that is no mod has none.
+                None => {}
+            }
+            if !inside.is_all {
+                return;
             }
         }
     }

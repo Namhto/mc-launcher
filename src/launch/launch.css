@@ -104,6 +104,13 @@
   border-top: 1px solid var(--line);
 }
 
+.findings-not-asked {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
 .findings-fixes {
   display: flex;
   flex-wrap: wrap;
@@ -114,6 +121,7 @@
 .findings .button {
   height: auto;
   min-height: var(--target);
+  padding-block: var(--space-4);
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -156,6 +164,14 @@
     margin-right: calc(0px - var(--bar-part));
     overflow-y: auto;
     scrollbar-gutter: stable;
+  }
+
+  .logs-about-mods > .logs-about {
+    flex: 2 1 0;
+  }
+
+  .logs-about-mods > .game-log {
+    flex: 1 1 0;
   }
 
   .logs-about > .logs-card {

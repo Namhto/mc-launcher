@@ -896,10 +896,10 @@ impl Core {
         self.adder()?.mods(id).await
     }
 
-    /// What about the mods of an instance would keep its game from starting, and what helps. A launch asks the
-    /// same. It runs inside a tokio runtime.
-    pub async fn mod_findings(&self, id: &str) -> Result<Vec<ModFinding>> {
-        self.adder()?.findings(id).await
+    /// What about the mods of an instance does not fit. A launch asks the same. `with_projects` asks Modrinth as
+    /// well which mods can be installed against it. It runs inside a tokio runtime.
+    pub async fn mod_findings(&self, id: &str, with_projects: bool) -> Result<Vec<ModFinding>> {
+        self.adder()?.findings(id, with_projects).await
     }
 
     /// Which mods of an instance have a newer build for its version of the game and its loader. `anew` asks also

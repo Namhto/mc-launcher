@@ -77,19 +77,19 @@ Minecraft reads data packs from `saves/<world>/datapacks` and has no folder shar
 
 ## Mods that do not fit
 
-Checked before each launch of an instance with Fabric (E8-9), for the mods that are on. The Logs screen names each finding in a sentence with buttons, the best help first.
+Checked before each launch of an instance with Fabric (E8-9), for the mods that are on. The Logs screen names each finding in a sentence with buttons, the best help first. Of all mods with the same ID the loader takes one that fits, whether it is a file in the folder or packed into another mod, so something is wrong only when none of them will do.
 
 | What is wrong | How it is known | What the launcher offers |
 |---|---|---|
 | A needed mod is missing | An ID in `depends` that no mod has, provides or has packed into it. All mods that need the same one are one finding. | Install, when its project is known. Turn off the mods that need it. |
 | A needed mod is turned off | The same, and a file that is off has the ID | Turn it on. Turn off the mods that need it. |
-| A needed mod has another version, or Fabric API has no such part | `depends` does not allow the version that is there | Turn off or remove the mod that asks |
-| Two mods do not run together | `breaks` of one names the other | Turn off either |
+| A needed mod has another version, or Fabric API has no such part | `depends` allows none of the versions that are there | Turn off or remove the mod that asks |
+| Two mods do not run together | `breaks` of one names the other, in every version that is there. One that is only packed into another does not count, because the loader leaves it out. | Turn off either |
 | The mod is for another version of Minecraft | `minecraft` in `depends` or `breaks`. For a release only: the versions of snapshots have an order that only the loader knows. | Turn off or remove it |
 | The mod is for another version of Fabric Loader | `fabricloader` in the same two | Turn off or remove it, or choose another version in the settings |
-| A mod is there twice | Two files have the same ID, or one provides that of the other | Remove the older one |
+| A mod is there twice, or one stands for another | Two files have the same ID, or one provides that of the other | Remove the one that does not fit the game or the other mods, else the older one. When nothing tells them apart, either. |
 
-Start anyway is always there, because what a mod says of itself can be wrong. A mod for servers only is passed over, as the loader does.
+The last row does not stop the game: the loader takes one of the two. So the launch goes on, and the step and the finding below it say it. Every other one stops the launch, with Start anyway beside Try again, because what a mod says of itself can be wrong. A mod for servers only is not checked itself, and counts as there for the others. What Fabric Loader 0.20.1 did with 21 sets of mods is a table in the tests of `content/faults.rs`.
 
 ## Importing a world
 

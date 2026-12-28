@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { Launch, LaunchStep, RunningGame, SignIn } from "../core/bindings";
+import type { Launch, LaunchStep, ModFinding, RunningGame, SignIn } from "../core/bindings";
 import { InstanceLogs } from "./InstanceLogs";
 
 const step = (part: LaunchStep["part"], text: string, state: LaunchStep["state"]): LaunchStep => ({ part, text, state });
@@ -19,16 +19,20 @@ const signedIn: SignIn = { type: "signedIn", player: { name: "PixelMarten", face
 /** What the core answers when it is asked for the launch. */
 let kept: Launch | null;
 let running: RunningGame[];
+let findings: ModFinding[];
 let play: ReturnType<typeof vi.fn<() => Promise<void>>>;
 
 beforeEach(() => {
   kept = launch;
   running = [];
+  findings = [];
   play = vi.fn(async () => {});
   mockIPC(
     (command) => {
       if (command === "launch_of") return kept;
       if (command === "running_games") return running;
+      if (command === "mod_findings") return findings;
+      if (command === "mods_there" || command === "tasks") return [];
       return command === "game_log" ? { lines: [], first: 0, next: 0 } : null;
     },
     { shouldMockEvents: true },
@@ -129,4 +133,29 @@ test("what the core told meanwhile is newer than its answer", async () => {
   await wait();
 
   expect(lines()).toHaveLength(4);
+});
+
+test("mods that stop the game are named with what helps, and who is signed out signs in", async () => {
+  const nowIs = await open();
+  findings = [{ problem: "otherGame", other: "26.4.1", mods: [{ file: "a.jar", name: "Lights", version: "1" }], isEither: false, off: null, project: null }];
+  const mods = step("mods", "Checking your mods", { type: "failed", error: { code: "modsDoNotFit", message: "In the tray." } });
+
+  await tell({ ...launch, steps: [...steps.slice(0, 2), mods] });
+  await wait();
+  launchSteps().getByText("Lights is not made for Minecraft 26.4.1.");
+  expect(screen.queryByText("In the tray.")).toBeNull();
+  fireEvent.click(launchSteps().getByRole("button", { name: "Start anyway" }));
+  expect(play).toHaveBeenLastCalledWith(true);
+  fireEvent.click(launchSteps().getByRole("button", { name: "Try again" }));
+  expect(play).toHaveBeenLastCalledWith(false);
+
+  nowIs({ type: "signedOut" });
+  launchSteps().getByRole("link", { name: "Sign in" });
+  expect(launchSteps().queryByRole("button", { name: /Try again|Start anyway/ })).toBeNull();
+
+  // A note has nothing to try again.
+  nowIs(signedIn);
+  await tell({ ...launch, steps: [...steps.slice(0, 2), step("mods", "Some mods do not fit", { type: "noted" })] });
+  launchSteps().getByRole("button", { name: "Turn off Lights" });
+  expect(launchSteps().queryByRole("button", { name: "Try again" })).toBeNull();
 });

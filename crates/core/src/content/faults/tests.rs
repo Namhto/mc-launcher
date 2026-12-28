@@ -6,6 +6,7 @@ use zip::write::{SimpleFileOptions, ZipWriter};
 use super::*;
 use crate::content::about::tests::a_mod;
 use crate::content::add::tests::{Mod, Trial, build, needs, says};
+use crate::error::ErrorCode;
 
 /// A finding as one text: "Missing Lamps: Iris, Sodium".
 fn in_short(finding: &ModFinding) -> String {
@@ -31,13 +32,13 @@ fn packed(about: &Value, inside: &[(&str, Vec<u8>)]) -> Vec<u8> {
     archive.finish().unwrap().into_inner()
 }
 
-fn put(trial: &Trial, file: &str, about: &Value) {
+fn write(trial: &Trial, file: &str, about: &Value) {
     fs::write(trial.mods().join(file), a_mod(&about.to_string())).unwrap();
 }
 
 fn found(trial: &Trial) -> Vec<ModFinding> {
     let instance = instance::one(trial.root.path(), "modded").unwrap();
-    let found = look(&trial.mods(), &instance).into_iter();
+    let found = look(&trial.mods(), &instance, &[]).into_iter();
     found.map(|one| one.finding).collect()
 }
 
@@ -45,7 +46,7 @@ fn found(trial: &Trial) -> Vec<ModFinding> {
 fn among(mods: &[(&str, Value)]) -> Vec<String> {
     let trial = Trial::new(&[], &[]);
     for (file, about) in mods {
-        put(&trial, file, about);
+        write(&trial, file, about);
     }
     found(&trial).iter().map(in_short).collect()
 }
@@ -100,12 +101,8 @@ fn what_is_missing_is_said_once_with_all_that_need_it() {
     let mods = [
         ("a.jar", asks("Iris", &lamps)),
         ("b.jar", asks("Bees", &lamps)),
-        // One that is off needs nothing, and a server's own mod is not loaded.
+        // One that is off needs nothing.
         ("c.jar.disabled", asks("Off", &json!({ "more": "*" }))),
-        (
-            "d.jar",
-            json!({ "id": "lamps", "environment": "server", "depends": { "more": "*" } }),
-        ),
     ];
     assert_eq!(among(&mods), ["Missing lamps: Bees, Iris"]);
 }
@@ -113,13 +110,13 @@ fn what_is_missing_is_said_once_with_all_that_need_it() {
 #[test]
 fn a_missing_mod_that_is_off_is_named_with_its_file() {
     let trial = Trial::new(&[], &[]);
-    put(
+    write(
         &trial,
         "iris.jar",
         &asks("Iris", &json!({ "lamps-api": "*" })),
     );
     let lamps = json!({ "id": "lamps", "name": "Lamps", "provides": ["lamps-api"] });
-    put(&trial, "lamps.jar.disabled", &lamps);
+    write(&trial, "lamps.jar.disabled", &lamps);
 
     let found = found(&trial);
 
@@ -173,37 +170,357 @@ fn mods_that_do_not_run_together_are_found() {
     }
 }
 
-#[test]
-fn of_two_mods_with_one_id_the_older_is_the_one_to_remove() {
+/// Files, and what is found among them.
+fn of_files(files: &[(&str, Vec<u8>)]) -> Vec<ModFinding> {
     let trial = Trial::new(&[], &[]);
-    put(&trial, "a.jar", &is("Lamps", "1.10.0"));
-    put(&trial, "b.jar", &is("Lamps", "1.9.0"));
-    // Another one stands for it, and nothing is said twice.
-    let other =
-        json!({ "id": "lights", "name": "Lights", "provides": ["lamps"], "version": "0.1" });
-    put(&trial, "c.jar", &other);
-    put(&trial, "d.jar.disabled", &is("Lamps", "3"));
-    // Which one is there in the end nobody knows yet.
-    put(
-        &trial,
-        "e.jar",
-        &asks("Iris", &json!({ "lamps": ">=1.10" })),
-    );
+    for (file, content) in files {
+        fs::write(trial.mods().join(file), content).unwrap();
+    }
+    found(&trial)
+}
 
-    let found = found(&trial);
+fn files_of(finding: &ModFinding) -> Vec<&str> {
+    finding.mods.iter().map(|one| one.file.as_str()).collect()
+}
 
-    let short: Vec<_> = found.iter().map(in_short).collect();
+/// What Fabric Loader 0.20.1 itself did with these mods and Minecraft 26.4.1, asked on 28 Dec 2026.
+#[test]
+fn the_game_is_stopped_where_the_loader_stops_it() {
+    let jar = |about: Value| a_mod(&about.to_string());
+    let of = |id: &str, version: &str| jar(is(id, version));
+    let needs = |id: &str, what: Value| jar(asks(id, &what));
+    let host = |id: &str, key: &str, what: Value, inside: Vec<u8>| {
+        let mut about = says_of_itself(id, "1.0.0", key, &what);
+        about["jars"] = json!([{ "file": "in.jar" }]);
+        packed(&about, &[("in.jar", inside)])
+    };
+    let server = |more: Value| {
+        let mut about = says_of_itself("Srv", "1.0.0", "environment", &json!("server"));
+        about["depends"] = more;
+        jar(about)
+    };
+    let with_a_mark = |file: Vec<u8>| [b"\xef\xbb\xbf".to_vec(), file].concat();
+    let marked = String::from_utf8(with_a_mark(is("Cloth", "2.0.0").to_string().into())).unwrap();
+    let for_game = |version: &str, game: &str| {
+        jar(says_of_itself(
+            "Lamps",
+            version,
+            "depends",
+            &json!({ "minecraft": game }),
+        ))
+    };
+    let provides =
+        |name: &str, id: &str| jar(says_of_itself(name, "3.0.0", "provides", &json!([id])));
+    let breaks = |what: Value| jar(says_of_itself("Fire", "1.0.0", "breaks", &what));
+
+    let cases: Vec<(&str, bool, Vec<Vec<u8>>)> = vec![
+        (
+            "missing",
+            false,
+            vec![needs("Iris", json!({ "none": "*" }))],
+        ),
+        (
+            "twice",
+            true,
+            vec![of("Lamps", "1.0.0"), of("Lamps", "2.0.0")],
+        ),
+        (
+            "twice, one fits",
+            true,
+            vec![for_game("1.0.0", "~26.4"), for_game("2.0.0", "~26.5")],
+        ),
+        (
+            "twice, none fits",
+            false,
+            vec![for_game("1.0.0", "~1.21"), for_game("2.0.0", "~26.5")],
+        ),
+        (
+            "the older is needed",
+            true,
+            vec![
+                of("Lamps", "1.0.0"),
+                of("Lamps", "2.0.0"),
+                needs("Iris", json!({ "lamps": "<2" })),
+            ],
+        ),
+        (
+            "the packed one fits",
+            true,
+            vec![
+                of("Cloth", "1.0.0"),
+                host(
+                    "Iris",
+                    "depends",
+                    json!({ "cloth": ">=2" }),
+                    of("Cloth", "2.0.0"),
+                ),
+            ],
+        ),
+        (
+            "the packed one does not fit",
+            false,
+            vec![host(
+                "Iris",
+                "depends",
+                json!({ "cloth": ">=3" }),
+                of("Cloth", "2.0.0"),
+            )],
+        ),
+        (
+            "breaks",
+            false,
+            vec![of("Cloth", "1.0.0"), breaks(json!({ "cloth": "*" }))],
+        ),
+        (
+            "breaks one of two",
+            true,
+            vec![
+                of("Cloth", "1.0.0"),
+                of("Cloth", "2.0.0"),
+                breaks(json!({ "cloth": ">=2" })),
+            ],
+        ),
+        (
+            "breaks the file and not the packed one",
+            true,
+            vec![
+                of("Cloth", "1.0.0"),
+                host(
+                    "Iris",
+                    "breaks",
+                    json!({ "cloth": "<2" }),
+                    of("Cloth", "2.0.0"),
+                ),
+            ],
+        ),
+        (
+            "breaks a packed one",
+            true,
+            vec![
+                host("Iris", "depends", json!({}), of("Cloth", "1.0.0")),
+                breaks(json!({ "cloth": "*" })),
+            ],
+        ),
+        (
+            "needs one for servers",
+            true,
+            vec![needs("Iris", json!({ "srv": "*" })), server(json!({}))],
+        ),
+        (
+            "needs a newer one for servers",
+            false,
+            vec![needs("Iris", json!({ "srv": ">=2" })), server(json!({}))],
+        ),
+        (
+            "one for servers lacks something",
+            true,
+            vec![server(json!({ "none": "*", "minecraft": "1.0" }))],
+        ),
+        (
+            "stands for the other",
+            true,
+            vec![of("Lamps", "1.0.0"), provides("Lights", "lamps")],
+        ),
+        (
+            "is there under another ID",
+            true,
+            vec![
+                provides("Lights", "lamps"),
+                needs("Iris", json!({ "lamps": ">=2" })),
+            ],
+        ),
+        (
+            "a byte order mark",
+            true,
+            vec![a_mod(&marked), needs("Iris", json!({ "cloth": "*" }))],
+        ),
+        (
+            "a byte order mark inside",
+            true,
+            vec![host(
+                "Iris",
+                "depends",
+                json!({ "cloth": "*" }),
+                a_mod(&marked),
+            )],
+        ),
+        (
+            "a packed one lacks something",
+            true,
+            vec![host(
+                "Iris",
+                "depends",
+                json!({}),
+                needs("Cloth", json!({ "none": "*" })),
+            )],
+        ),
+        (
+            "comes with the loader",
+            true,
+            vec![needs("Iris", json!({ "mixinextras": "*" }))],
+        ),
+        (
+            "no ID of the loader",
+            false,
+            vec![needs("Iris", json!({ "fabric-loader": ">=0.15" }))],
+        ),
+    ];
+    for (what, starts, files) in cases {
+        let names: Vec<String> = (0..files.len()).map(|at| format!("{at}.jar")).collect();
+        let files: Vec<_> = names.iter().map(String::as_str).zip(files).collect();
+        let found = of_files(&files);
+        let stops = found.iter().any(|one| one.problem.stops_the_game());
+        let short: Vec<_> = found.iter().map(in_short).collect();
+        assert_eq!(!stops, starts, "{what}: {short:?}");
+    }
+}
+
+#[test]
+fn of_two_files_of_a_mod_the_one_that_fits_worse_is_to_be_removed() {
+    let lamps = |version: &str, game: &str| {
+        let about = says_of_itself("Lamps", version, "depends", &json!({ "minecraft": game }));
+        a_mod(&about.to_string())
+    };
+    for (one, other, files, is_either) in [
+        // The older one.
+        (
+            lamps("1.10.0", "*"),
+            lamps("1.9.0", "*"),
+            ["b.jar", "a.jar"],
+            false,
+        ),
+        // Before that, the one for another version of the game.
+        (
+            lamps("1.0+mc26.4", "~26.4"),
+            lamps("1.0+mc1.21", "~1.21"),
+            ["b.jar", "a.jar"],
+            false,
+        ),
+        (
+            lamps("1.0+mc1.21", "~1.21"),
+            lamps("1.0+mc26.4", "~26.4"),
+            ["a.jar", "b.jar"],
+            false,
+        ),
+        (
+            lamps("1.9", "~26.4"),
+            lamps("2.0", "~26.5"),
+            ["b.jar", "a.jar"],
+            false,
+        ),
+        // Nobody can tell.
+        (
+            lamps("mc1-0.5", "*"),
+            lamps("mc1-0.6", "*"),
+            ["b.jar", "a.jar"],
+            true,
+        ),
+        (
+            lamps("1.0+fast", "*"),
+            lamps("1.0+small", "*"),
+            ["b.jar", "a.jar"],
+            true,
+        ),
+        // One is a copy of the other.
+        (
+            lamps("mc1-0.5", "*"),
+            lamps("mc1-0.5", "*"),
+            ["b.jar", "a.jar"],
+            false,
+        ),
+    ] {
+        let found = of_files(&[("a.jar", one), ("b.jar", other)]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].problem, ModFault::Twice);
+        assert_eq!(
+            (files_of(&found[0]), found[0].is_either),
+            (files.to_vec(), is_either)
+        );
+    }
+}
+
+#[test]
+fn mods_that_stand_for_the_same_one_are_named_once() {
+    let lights = json!({ "id": "lights", "name": "Lights", "provides": ["lamps", "suns"], "version": "0.1" });
+    let mods = [
+        ("a.jar", is("Lamps", "1.0")),
+        ("b.jar", is("Suns", "0.5")),
+        ("c.jar", lights),
+        ("d.jar.disabled", is("Lamps", "3")),
+    ];
     assert_eq!(
-        short,
-        ["Twice Lamps: Lamps, Lamps", "Twice Lamps: Lights, Lamps"]
+        among(&mods),
+        ["SameId Lamps: Suns, Lamps", "SameId Lamps: Lights, Lamps"]
     );
-    let files = found[0]
-        .mods
-        .iter()
-        .map(|one| (one.file.as_str(), one.version.as_str()));
+}
+
+#[test]
+fn two_mods_that_each_name_the_other_are_one_finding() {
+    let breaks =
+        |name: &str, other: &str| says_of_itself(name, "1", "breaks", &json!({ other: "*" }));
+    let mods = [
+        ("a.jar", breaks("Fire", "moss")),
+        ("b.jar", breaks("Moss", "fire")),
+    ];
+    assert_eq!(among(&mods), ["Together Moss: Fire, Moss"]);
+    let loader = says_of_itself("Fire", "1", "breaks", &json!({ "fabricloader": ">=0.20" }));
+    assert_eq!(among(&[("a.jar", loader)]), ["OtherLoader 0.20.1: Fire"]);
+}
+
+#[test]
+fn with_a_mod_that_nobody_can_read_nothing_is_called_missing() {
+    let iris = asks("Iris", &json!({ "lamps": "*", "minecraft": "1.0" }));
+    let iris = a_mod(&iris.to_string());
+    let broken = a_mod("{");
+    let short =
+        |files: &[(&str, Vec<u8>)]| of_files(files).iter().map(in_short).collect::<Vec<_>>();
     assert_eq!(
-        files.collect::<Vec<_>>(),
-        [("b.jar", "1.9.0"), ("a.jar", "1.10.0")]
+        short(&[("a.jar", iris.clone()), ("b.jar", broken.clone())]),
+        ["OtherGame 26.4.1: Iris"]
+    );
+    let host = json!({ "id": "host", "jars": [{ "file": "in.jar" }] });
+    let host = packed(&host, &[("in.jar", broken.clone())]);
+    assert_eq!(
+        short(&[("a.jar", iris.clone()), ("b.jar", host)]),
+        ["OtherGame 26.4.1: Iris"]
+    );
+    // One that is off, or no mod at all, has nothing that counts.
+    let others = [
+        ("a.jar", iris),
+        ("b.jar.disabled", broken),
+        ("c.jar", b"no archive".to_vec()),
+    ];
+    assert_eq!(short(&others).len(), 2);
+}
+
+#[test]
+fn what_waits_for_the_end_of_the_game_counts_as_done() {
+    let trial = Trial::new(&[], &[]);
+    write(&trial, "iris.jar", &asks("Iris", &json!({ "lamps": "*" })));
+    write(&trial, "lamps.jar.disabled", &is("Lamps", "1"));
+    let instance = instance::one(trial.root.path(), "modded").unwrap();
+    let left = |file: &str, change| {
+        let waiting = Waiting {
+            file: file.to_owned(),
+            sha512: String::new(),
+            change,
+        };
+        look(&trial.mods(), &instance, &[waiting]).len()
+    };
+    assert_eq!(left("lamps.jar.disabled", ModChange::TurnOn), 0);
+    assert_eq!(left("iris.jar", ModChange::TurnOff), 0);
+    assert_eq!(left("iris.jar", ModChange::Remove), 0);
+    assert_eq!(left("iris.jar", ModChange::Keep), 1);
+}
+
+#[test]
+fn a_mod_that_asks_for_no_end_of_things_is_not_followed() {
+    let asked: serde_json::Map<String, Value> = (0..5000)
+        .map(|at| (format!("mod{at}"), json!("*")))
+        .collect();
+    assert_eq!(
+        among(&[("a.jar", asks("Iris", &Value::Object(asked)))]).len(),
+        MOST_FOUND
     );
 }
 
@@ -216,19 +533,25 @@ fn a_mod_that_is_packed_into_another_is_there() {
         &json!({ "id": "middle", "jars": jars("deep.jar") }),
         &[("deep.jar", deep)],
     );
-    let library = ("META-INF/library.jar", packed(&json!(7), &[]));
+    let library = (
+        "META-INF/library.jar",
+        ZipWriter::new(Cursor::new(Vec::new()))
+            .finish()
+            .unwrap()
+            .into_inner(),
+    );
     let outer = json!({ "id": "outer", "jars": [{ "file": "META-INF/middle.jar" }, { "file": library.0 }] });
     let outer = packed(&outer, &[("META-INF/middle.jar", middle), library]);
     fs::write(trial.mods().join("outer.jar"), outer).unwrap();
     let asked = json!({ "middle": "*", "deep": "*", "deeper": "*", "deepest": "*" });
-    put(&trial, "a.jar", &asks("Iris", &asked));
+    write(&trial, "a.jar", &asks("Iris", &asked));
 
     let short = || found(&trial).iter().map(in_short).collect::<Vec<_>>();
     assert_eq!(short(), ["Missing deepest: Iris"]);
 
     // What is missing can be in a file that nobody can read.
     let broken = json!({ "id": "broken", "jars": jars("gone.jar") });
-    put(&trial, "b.jar", &broken);
+    write(&trial, "b.jar", &broken);
     assert_eq!(short(), [""; 0]);
 }
 
@@ -260,19 +583,19 @@ fn the_parts_of_fabric_api_are_one_library() {
 #[test]
 fn only_a_release_is_compared_and_only_with_a_loader() {
     let trial = Trial::new(&[], &[]);
-    put(
+    write(
         &trial,
         "a.jar",
         &asks("Iris", &json!({ "minecraft": "1.21" })),
     );
     let mut instance = instance::one(trial.root.path(), "modded").unwrap();
-    assert_eq!(look(&trial.mods(), &instance).len(), 1);
+    assert_eq!(look(&trial.mods(), &instance, &[]).len(), 1);
 
     instance.game.kind = Kind::Snapshot;
-    assert_eq!(look(&trial.mods(), &instance), []);
+    assert_eq!(look(&trial.mods(), &instance, &[]), []);
     instance.game.kind = Kind::Release;
     instance.loader = None;
-    assert_eq!(look(&trial.mods(), &instance), []);
+    assert_eq!(look(&trial.mods(), &instance, &[]), []);
 }
 
 #[test]
@@ -286,23 +609,25 @@ fn a_mod_is_not_looked_into_without_an_end() {
         fs::write(&file, &archive).unwrap();
         let inside = About::read(&file).unwrap().inside(&file);
         assert_eq!(inside.is_all, depth <= 5, "{depth}");
-        assert_eq!(inside.ids.contains("deepest"), depth <= 5, "{depth}");
+        let is_there = inside.mods.iter().any(|one| one.ids == ["deepest"]);
+        assert_eq!(is_there, depth <= 5, "{depth}");
     }
 }
 
-/// From now on Modrinth knows this file as a build of the first project, which needs others.
-fn is_known(trial: &Trial, file: &str, one: &Mod) {
-    let path = trial.mods().join(file);
-    let sha512 = crate::net::sha512_of(&path).unwrap();
-    let mut known = build(&trial.server, one);
-    known["files"][0]["hashes"]["sha512"] = json!(sha512);
+/// From now on Modrinth knows these files as builds of these projects, which need others.
+fn are_known(trial: &Trial, files: &[(&str, &Mod)]) {
     let mut answer = serde_json::Map::new();
-    answer.insert(sha512, known);
+    for (file, one) in files {
+        let sha512 = crate::net::sha512_of(&trial.mods().join(file)).unwrap();
+        let mut known = build(&trial.server, one);
+        known["files"][0]["hashes"]["sha512"] = json!(sha512);
+        answer.insert(sha512, known);
+    }
     says(&trial.server, "/v2/version_files", Value::Object(answer));
 }
 
 async fn projects(trial: &Trial) -> Vec<(String, Option<String>)> {
-    let found = trial.core.mod_findings("modded").await.unwrap();
+    let found = trial.core.mod_findings("modded", true).await.unwrap();
     let found = found.into_iter();
     found.map(|one| (one.other, one.project)).collect()
 }
@@ -338,6 +663,12 @@ async fn what_the_page_of_a_mod_names_can_be_installed() {
             json!({ "lamps": "*" }),
             vec![pair("lamps", None)],
         ),
+        // Which of the two it is nobody can tell.
+        (
+            needs("lamps"),
+            json!({ "lights": "*", "words": "*" }),
+            vec![pair("lights", None), pair("words", None)],
+        ),
         // That one needs no page.
         (
             json!([]),
@@ -346,10 +677,27 @@ async fn what_the_page_of_a_mod_names_can_be_installed() {
         ),
     ] {
         let trial = Trial::new(&[lamps.clone(), bees.clone()], &[]);
-        put(&trial, "iris.jar", &asks("Iris", &asked));
-        is_known(&trial, "iris.jar", &("iris", "", needs));
+        write(&trial, "iris.jar", &asks("Iris", &asked));
+        are_known(&trial, &[("iris.jar", &("iris", "", needs))]);
         assert_eq!(projects(&trial).await, expected, "{asked}");
     }
+}
+
+#[tokio::test]
+async fn a_project_that_is_there_already_is_not_offered() {
+    let trial = Trial::new(&[("lamps", "light", json!([]))], &[]);
+    write(&trial, "iris.jar", &asks("Iris", &json!({ "lights": "*" })));
+    write(&trial, "lamps.jar", &is("Lamps", "1"));
+    let iris: Mod = ("iris", "", needs("lamps"));
+    are_known(
+        &trial,
+        &[
+            ("iris.jar", &iris),
+            ("lamps.jar", &("lamps", "", json!([]))),
+        ],
+    );
+
+    assert_eq!(projects(&trial).await, [pair("lights", None)]);
 }
 
 #[tokio::test]
@@ -359,7 +707,14 @@ async fn without_an_answer_of_modrinth_the_findings_are_there_all_the_same() {
         "/v2/version_files",
         [mc_launcher_test_server::Answer::status(503)],
     );
-    put(&trial, "iris.jar", &asks("Iris", &json!({ "lamps": "*" })));
+    write(&trial, "iris.jar", &asks("Iris", &json!({ "lamps": "*" })));
 
-    assert_eq!(projects(&trial).await, [pair("lamps", None)]);
+    let findings = |projects| trial.core.mod_findings("modded", projects);
+    // Whoever asks for more hears why there is none.
+    assert_eq!(findings(true).await.unwrap_err().code, ErrorCode::Network);
+    let found = findings(false).await.unwrap();
+    assert_eq!(
+        found.iter().map(in_short).collect::<Vec<_>>(),
+        ["Missing lamps: Iris"]
+    );
 }

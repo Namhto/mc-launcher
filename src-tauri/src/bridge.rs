@@ -297,10 +297,14 @@ fn play(core: State<'_, Core>, instance: String, despite: bool) -> Result<Begun>
     core.answer("play", core.play(&instance, despite))
 }
 
-/// What about the mods of an instance would keep its game from starting, and what helps. It can ask Modrinth.
+/// What about the mods of an instance does not fit. With `projects` it asks Modrinth what can be installed.
 #[tauri::command]
-async fn mod_findings(core: State<'_, Core>, instance: String) -> Result<Vec<ModFinding>> {
-    core.answer("mod_findings", core.mod_findings(&instance).await)
+async fn mod_findings(
+    core: State<'_, Core>,
+    instance: String,
+    projects: bool,
+) -> Result<Vec<ModFinding>> {
+    core.answer("mod_findings", core.mod_findings(&instance, projects).await)
 }
 
 /// How the last launch of an instance got on, when there was one since the launcher was started.
@@ -933,7 +937,7 @@ mod tests {
         assert_eq!(changed["loader"], json!(null));
         let asked = json!({ "instance": "survival", "loader": "0.19.3" });
         assert_eq!(call(&window, "loader_too_old", asked).unwrap(), json!(null));
-        let own = json!({ "instance": "survival" });
+        let own = json!({ "instance": "survival", "projects": false });
         assert_eq!(call(&window, "mod_findings", own).unwrap(), json!([]));
         let gone = call(&window, "verify_instance", json!({ "instance": "pvp" })).unwrap_err();
         assert_eq!(gone["code"], "invalidInput");

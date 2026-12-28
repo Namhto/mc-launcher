@@ -82,8 +82,8 @@ export const commands = {
 	modsThere: (instance: string, options?: InvokeOptions) => typedError<string[], CoreError>(__TAURI_INVOKE("mods_there", { instance }, options)),
 	/** The mods in the folder of an instance. */
 	instanceMods: (instance: string, options?: InvokeOptions) => typedError<InstanceMods, CoreError>(__TAURI_INVOKE("instance_mods", { instance }, options)),
-	/** What about the mods of an instance would keep its game from starting, and what helps. It can ask Modrinth. */
-	modFindings: (instance: string, options?: InvokeOptions) => typedError<ModFinding[], CoreError>(__TAURI_INVOKE("mod_findings", { instance }, options)),
+	/** What about the mods of an instance does not fit. With `projects` it asks Modrinth what can be installed. */
+	modFindings: (instance: string, projects: boolean, options?: InvokeOptions) => typedError<ModFinding[], CoreError>(__TAURI_INVOKE("mod_findings", { instance, projects }, options)),
 	/**
 	 * Which mods of an instance have a newer build. It asks Modrinth and waits for the answer. `anew` asks also when
 	 * the last answer is only minutes old.
@@ -713,16 +713,20 @@ export type ModFault =
 "otherGame" | 
 /**  The mod is for another version of the loader than `other`. */
 "otherLoader" | 
-/**  Both of `mods` have the same ID. The first is the older one. */
-"twice";
+/**  Two files of the same mod. The game takes one of them, and starts. */
+"twice" | 
+/**  Two mods of which one stands for the other. The game takes one of them, and starts. */
+"sameId";
 
-/**  Something about the mods of an instance that keeps the game from starting. */
+/**  Something about the mods of an instance that does not fit. */
 export type ModFinding = {
 	problem: ModFault,
 	/**  What the mod does not have or does not run with: the name of a mod, or a version of the game or the loader. */
 	other: string,
 	/**  The mods that it is about. The first is the one to turn off or to remove. */
 	mods: FaultyMod[],
+	/**  Whether any of them would do as well, because nobody can tell which one the player wants. */
+	isEither: boolean,
 	/**  The file of the mod that is missing, when it is there and off. */
 	off?: string | null,
 	/**  The project of the mod that is missing, when the launcher knows where it is. */

@@ -125,21 +125,25 @@ impl Launcher {
     async fn mods(&self, id: &str, despite: bool) -> Result<Passed<()>> {
         let instance = self.instance(id).await?;
         let mods = instance::mods_of(&self.installer.root, id)?;
-        let look = move |mods: &Path| Ok(faults::look(mods, &instance));
+        let look = move |mods: &Path| Ok(faults::look(mods, &instance, &[]));
         let found = on_the_disk(&mods, look).await?;
         if found.is_empty() {
             return Ok(Passed::with((), say("launch.mods.done")));
         }
-        let found: Vec<_> = found.iter().map(|one| &one.finding).collect();
-        let detail = format!("the mods of {id:?}: {found:?}");
-        if !despite {
+        let first: Vec<_> = found.iter().take(5).map(|one| &one.finding).collect();
+        let detail = format!("{} about the mods of {id:?}, first {first:?}", found.len());
+        let stops = found.iter().any(|one| one.finding.problem.stops_the_game());
+        if stops && !despite {
             let message = say("launch.mods.do-not-fit");
             return Err(Error::new(ErrorCode::ModsDoNotFit, message, detail));
         }
         self.installer.out.log(LogLevel::Warning, detail);
         Ok(Passed {
             value: (),
-            text: say("launch.mods.despite"),
+            text: match stops {
+                true => say("launch.mods.despite"),
+                false => say("launch.mods.noted"),
+            },
             is_note: true,
         })
     }

@@ -10,6 +10,7 @@ const finding = (problem: ModFinding["problem"], other: string, mods: FaultyMod[
   problem,
   other,
   mods,
+  isEither: false,
   off: null,
   project: null,
   ...more,
@@ -17,6 +18,8 @@ const finding = (problem: ModFinding["problem"], other: string, mods: FaultyMod[
 
 /** What the core answers, and what it was asked to do. */
 let findings: ModFinding[] | CoreError;
+/** What Modrinth knows about them besides. */
+let known: ModFinding[] | CoreError | Promise<ModFinding[]> | undefined;
 let changed: CoreError | undefined;
 let done: unknown[];
 let removals: number;
@@ -28,13 +31,17 @@ function fail(answer: unknown): never {
 
 beforeEach(() => {
   findings = [];
+  known = undefined;
   changed = undefined;
   done = [];
   removals = 0;
   tryAgain = vi.fn();
   mockIPC(
     (command, asked) => {
-      if (command === "mod_findings") return Array.isArray(findings) ? findings : fail(findings);
+      if (command === "mod_findings") {
+        const answer = ((asked as { projects: boolean }).projects && known) || findings;
+        return "code" in answer ? fail(answer) : answer;
+      }
       if (command === "mod_removal") return { libraries: [], unknown: [] };
       if (command === "mods_there" || command === "tasks") return [];
       if (command === "plan_mod") return { name: "Glass", brings: [], turnsOn: [], problems: [], isThere: false };
@@ -47,9 +54,18 @@ beforeEach(() => {
 });
 
 const wait = () => act(() => new Promise((ready) => setTimeout(ready, 5)));
-async function open(found: ModFinding[] | CoreError) {
+async function open(found: ModFinding[] | CoreError, { hasStopped = true, isRunning = false } = {}) {
   findings = found;
-  render(<ModFindings id="modded" tryAgain={tryAgain} onRemoved={() => (removals += 1)} />);
+  render(
+    <ModFindings id="modded" hasStopped={hasStopped} isRunning={isRunning} onRemoved={() => (removals += 1)}>
+      {(isLeft) => (
+        <>
+          <button onClick={() => tryAgain()}>Try again</button>
+          {isLeft && <button onClick={() => tryAgain(true)}>Start anyway</button>}
+        </>
+      )}
+    </ModFindings>,
+  );
   await wait();
 }
 const press = async (name: string) => {
@@ -74,12 +90,26 @@ test.each<[ModFinding, string, string[]]>([
   [finding("otherGame", "26.4.1", [mod("Lights")]), "Lights is not made for Minecraft 26.4.1.", ["Turn off Lights", "Remove Lights"]],
   [
     finding("otherLoader", "0.20.1", [mod("Lights")]),
-    "Lights does not work with Fabric Loader 0.20.1. You can also choose another one in the settings of the instance.",
+    "Lights does not work with Fabric Loader 0.20.1. You can also choose another version of Fabric Loader in the settings of the instance, under More options.",
     ["Turn off Lights", "Remove Lights"],
   ],
-  [finding("twice", "Lights", [mod("Lights", "1.0"), mod("Lights", "2.0")]), "Lights is there twice, in version 1.0 and in version 2.0.", ["Remove version 1.0"]],
-  [finding("twice", "Lights", [mod("Lights"), mod("Lights")]), "Lights is there twice.", ["Remove Lights"]],
-  [finding("twice", "Lamps", [mod("Lights"), mod("Lamps")]), "Lights and Lamps count as the same mod, and the game takes only one of them.", ["Remove Lights"]],
+  [finding("twice", "Lights", [mod("Lights", "1.0"), mod("Lights", "2.0")]), "Lights is there twice, in version 1.0 and in version 2.0. The game takes only one of them.", ["Remove Lights 1.0"]],
+  [
+    finding("twice", "Lights", [mod("Lights", "fast"), mod("Lights", "small")], { isEither: true }),
+    "Lights is there twice, in version fast and in version small. The game takes only one of them.",
+    ["Remove Lights fast", "Remove Lights small"],
+  ],
+  [finding("twice", "Lights", [mod("Lights"), mod("Lights")]), "Lights is there twice. The game takes only one of them.", ["Remove one copy of Lights"]],
+  [
+    finding("sameId", "Lamps", [mod("Lights"), mod("Lamps")], { isEither: true }),
+    "Lights and Lamps count as the same mod. The game takes only one of them.",
+    ["Remove Lights", "Remove Lamps"],
+  ],
+  [
+    finding("missing", "Glass", [mod("Lights"), mod("Lamps"), mod("Fires")]),
+    "Glass is missing. It is needed by Lights, Lamps, Fires.",
+    ["Turn off these 3 mods: Lights, Lamps, Fires"],
+  ],
 ])("each finding says what is wrong and offers what helps: %#", async (found, words, offered) => {
   await open([found]);
 
@@ -94,7 +124,7 @@ test("what helped takes the finding away, and the keyboard stays with the rest",
   await press("Turn off Lights, Lamps");
 
   expect(done).toEqual([["change_mods", { instance: "modded", files: ["lights-1.0.jar", "lamps-1.0.jar"], change: "turnOff" }]]);
-  screen.getByText("Your mods fit now.");
+  screen.getByText("The game can start with your mods now.");
   expect(document.activeElement).toBe(screen.getByRole("group", { name: "Mods that do not fit" }));
   expect(screen.queryByRole("button", { name: "Start anyway" })).toBeNull();
   await press("Try again");
@@ -127,7 +157,7 @@ test("a library is installed, and the mods are looked at again when it has come"
   await act(() => emit("core-event", { type: "task", data: ended }));
   await wait();
 
-  screen.getByText("Your mods fit now.");
+  screen.getByText("The game can start with your mods now.");
 });
 
 test("the player can start all the same", async () => {
@@ -150,4 +180,63 @@ test("what could not be done is said, and so is a look that did not work", async
   await act(() => window.dispatchEvent(new Event("focus")));
   await wait();
   screen.getByText("The folder cannot be read.");
+});
+
+test("what is in the files is there at once, and what can be installed comes later", async () => {
+  let answer: (all: ModFinding[]) => void = () => {};
+  known = new Promise((ready) => (answer = ready));
+  await open([finding("missing", "glass-lib", [mod("Lights")])]);
+  screen.getByText("glass-lib is missing. It is needed by Lights.");
+  expect(buttons()).toEqual(["Turn off Lights"]);
+
+  const full = [finding("missing", "Glass", [mod("Lights")], { project: "glass" })];
+  answer(full);
+  await wait();
+  expect(buttons()).toEqual(["Install Glass", "Turn off Lights"]);
+
+  // The next look says the same about the files, and nothing goes away meanwhile.
+  known = new Promise(() => {});
+  await act(() => window.dispatchEvent(new Event("focus")));
+  await wait();
+  expect(buttons()).toEqual(["Install Glass", "Turn off Lights"]);
+});
+
+test("without an answer of Modrinth the screen says why nothing can be installed, and asks again", async () => {
+  known = { code: "network", message: "Modrinth does not answer." };
+  await open([finding("missing", "glass-lib", [mod("Lights")])]);
+  screen.getByText("MC Launcher could not find out what can be installed. Modrinth does not answer.");
+
+  known = [finding("missing", "Glass", [mod("Lights")], { project: "glass" })];
+  await press("Ask Modrinth again");
+
+  expect(buttons()).toEqual(["Install Glass", "Turn off Lights"]);
+  expect(screen.queryByRole("button", { name: "Ask Modrinth again" })).toBeNull();
+});
+
+test("one of two files goes after a question that says that the other stays", async () => {
+  await open([finding("twice", "Lights", [mod("Lights", "1.0"), mod("Lights", "2.0")])]);
+  // The game starts with them, so nothing is in the way.
+  screen.getByText("The game can start with your mods now.");
+  expect(screen.queryByRole("alert", { name: "" })?.textContent ?? "").toBe("");
+  expect(screen.queryByRole("button", { name: "Start anyway" })).toBeNull();
+
+  await press("Remove Lights 1.0");
+  const question = within(screen.getByRole("dialog", { name: "Remove Lights 1.0?" }));
+  question.getByText("The other one stays.");
+  fireEvent.click(question.getByRole("button", { name: "Remove" }));
+  await wait();
+
+  expect(done).toEqual([["change_mods", { instance: "modded", files: ["lights-1.0.jar"], change: "remove" }]]);
+});
+
+test("beside a game that started, only what does not fit is said, and nothing when that is gone", async () => {
+  await open([finding("twice", "Lights", [mod("Lights", "1.0"), mod("Lights", "2.0")])], { hasStopped: false, isRunning: true });
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  await press("Remove Lights 1.0");
+  within(screen.getByRole("dialog")).getByText("Its file goes to the recycle bin once the game has ended.");
+
+  findings = [];
+  await act(() => window.dispatchEvent(new Event("focus")));
+  await wait();
+  expect(screen.queryByRole("group", { name: "Mods that do not fit" })).toBeNull();
 });

@@ -1,6 +1,6 @@
 //! What the mods of an instance ask of Fabric's loader. Each mod says in its `fabric.mod.json` which
-//! versions of the loader it runs with. Only what is too old for a mod is looked for here: the game itself
-//! stops with an error when anything else does not fit.
+//! versions of the loader it runs with. Only what is too old for a mod is looked for here: the check before a
+//! launch (`content/faults.rs`) finds what else does not fit.
 
 use std::fs;
 use std::path::Path;

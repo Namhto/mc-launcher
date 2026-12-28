@@ -50,7 +50,7 @@ test.skipIf(!inject("testBuild"))("G2-20 Mods that do not fit are said before th
   await found.getByRole("button", { name: "Install Glass" }).waitFor({ timeout: 20_000 });
   const lines = async () => (await found.getByRole("listitem").allInnerTexts()).map((line) => line.replace(/\s+/g, " ").trim());
   expect(await lines()).toEqual([
-    "Candles is there twice, in version 1.0.0 and in version 2.0.0. Remove version 1.0.0",
+    "Candles is there twice, in version 1.0.0 and in version 2.0.0. The game takes only one of them. Remove Candles 1.0.0",
     "Fires is not made for Minecraft 1.1. Turn off Fires Remove Fires",
     "Glass is missing. It is needed by Lights. Install Turn off Lights",
   ]);
@@ -66,9 +66,9 @@ test.skipIf(!inject("testBuild"))("G2-20 Mods that do not fit are said before th
   await found.getByRole("button", { name: "Turn off Fires" }).press("Enter");
   await expect.poll(async () => (await lines()).length).toBe(1);
   expect(await found.evaluate((one) => one === document.activeElement)).toBe(true);
-  await found.getByRole("button", { name: "Remove version 1.0.0" }).click();
+  await found.getByRole("button", { name: "Remove Candles 1.0.0" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();
-  await found.getByText("Your mods fit now.").waitFor();
+  await found.getByText("The game can start with your mods now.").waitFor();
   expect((await readdir(mods)).sort()).toEqual(["candles-2.jar", "fires.jar.disabled", "glass.jar", "lights.jar"]);
   expect(await found.getByRole("button", { name: "Start anyway" }).count()).toBe(0);
 
@@ -77,6 +77,15 @@ test.skipIf(!inject("testBuild"))("G2-20 Mods that do not fit are said before th
   await steps.getByText("Your mods fit", { exact: false }).waitFor();
   await steps.getByText("The game has ended").waitFor({ timeout: 20_000 });
   expect(fetched).toBe(1);
+
+  // A mod that is there twice stops nothing. The step says it, and what is done about it waits for the game. A newer
+  // library that is packed into a mod counts more than the older one beside it, as Fabric has it.
+  await writeFile(path.join(mods, "candles-1.jar"), aMod("Candles", ANY, { id: "candles", version: "1.0.0" }));
+  await writeFile(path.join(mods, "lamps.jar"), aMod("Lamps", ANY, { id: "lamps", depends: { glass: ">=2" }, inside: aMod("Glass", ANY, { id: "glass", version: "2.0.0" }) }));
+  await main.getByRole("button", { name: "Play Modded" }).click();
+  await steps.getByText("Your mods fit, but some are there twice").waitFor();
+  await steps.getByText("The game has ended").waitFor({ timeout: 20_000 });
+  expect(await lines()).toEqual(["Candles is there twice, in version 1.0.0 and in version 2.0.0. The game takes only one of them. Remove Candles 1.0.0"]);
 
   // What a mod says of itself can be wrong, so the player can start all the same.
   await writeFile(path.join(mods, "more.jar"), aMod("More", ANY, { id: "more", depends: { minecraft: ">=1.21" } }));

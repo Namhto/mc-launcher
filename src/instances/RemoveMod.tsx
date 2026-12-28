@@ -9,6 +9,8 @@ interface Props {
   /** The instance. */
   id: string;
   mod: Pick<InstanceMod, "file" | "name">;
+  /** What else there is to say before it goes. */
+  line?: string;
   /** Whether its game runs. The mod goes when that has ended. */
   isRunning: boolean;
   onClose: () => void;
@@ -19,7 +21,7 @@ interface Props {
 }
 
 /** Asks before a mod goes, and offers to take away what only it needed. */
-export function RemoveMod({ id, mod: { file, name }, isRunning, onClose, onDone, onFailed }: Props) {
+export function RemoveMod({ id, mod: { file, name }, line, isRunning, onClose, onDone, onFailed }: Props) {
   /** Nothing until it is known, and "unknown" when nobody says. */
   const [removal, setRemoval] = useState<ModRemoval | "unknown">();
   /** What the player says about the libraries, once they have. */
@@ -66,6 +68,7 @@ export function RemoveMod({ id, mod: { file, name }, isRunning, onClose, onDone,
       onAction={() => void run()}
       onClose={onClose}
     >
+      {line && <p>{line}</p>}
       <p>{say(isRunning ? "remove-mod.line-later" : "remove-mod.line")}</p>
       {/* It stays, so that a screen reader hears what appears in it. */}
       <p role="status">{!removal ? say("remove-mod.looking") : removal === "unknown" && say("remove-mod.not-known")}</p>
