@@ -25,17 +25,15 @@ interface Frame {
   width: number;
   /** Of the title and the tabs, when they are wider than what is below them. */
   head?: number;
-  /** The sign-in has the window alone until E26-10, and so no left edge and no width. */
-  alone?: boolean;
 }
 
 /**
  * What the screen that is open does against the rules of the frame, in the window as it is now: "Window sizes
  * and hierarchy" in docs/knowledge/ui-conventions.md. Nothing when all is well.
  */
-export function frameProblems(page: Page, { width, head = width, alone = false }: Frame) {
+export function frameProblems(page: Page, { width, head = width }: Frame) {
   return page.evaluate(
-    ({ width, head, alone }) => {
+    ({ width, head }) => {
       const problems: string[] = [];
       const root = document.documentElement;
       // The room of the scrollbar stays free, and the page itself takes the rest.
@@ -90,7 +88,6 @@ export function frameProblems(page: Page, { width, head = width, alone = false }
       root.scrollTop = 0;
       const tray = document.querySelector(".task-tray")?.getBoundingClientRect();
       if (tray && tray.bottom > innerHeight - 36) problems.push("the task tray is over the notice");
-      if (alone) return problems;
 
       const edge = sidebar + 32;
       for (const part of [...main.children].filter(isSeen)) {
@@ -122,8 +119,14 @@ export function frameProblems(page: Page, { width, head = width, alone = false }
       }
       return problems;
     },
-    { width, head, alone },
+    { width, head },
   );
+}
+
+/** Whether a button of the screen that is open can be pressed without scrolling, above the notice. */
+export async function isInView(page: Page, name: string) {
+  const { y, height } = (await page.getByRole("main").getByRole("button", { name }).boundingBox())!;
+  return y >= 0 && y + height <= page.viewportSize()!.height - 36;
 }
 
 /** What the keyboard reaches on the screen that is open and cannot be seen whole above the notice, or above the end of a form. */

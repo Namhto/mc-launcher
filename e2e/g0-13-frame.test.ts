@@ -43,7 +43,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await look("No instance", { width: WIDTHS.cards });
   await items.filter({ hasText: "Not signed in" }).click();
   await page.getByRole("button", { name: "Sign in with Microsoft" }).waitFor();
-  await look("Sign-in", { width: WIDTHS.form, alone: true });
+  await look("Sign-in", { width: WIDTHS.form });
 
   // Enough cards for a screen that scrolls, one of them with a name as long and as wide as it can be.
   for (let at = 1; at <= 12; at++) {
@@ -63,7 +63,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
     await look(name, { width });
     await main.getByRole("searchbox").fill("");
   };
-  await page.getByRole("link", { name: "Not now" }).click();
+  await items.filter({ hasText: "Instances" }).click();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await main.getByRole("heading", { name: "World 12" }).waitFor();
   await look("Nobody signed in", { width: WIDTHS.cards });
@@ -75,7 +75,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await lookForWorld("Found by a world, as a list", WIDTHS.list);
   await items.filter({ hasText: "Not signed in" }).click();
   await signInWithCode(page, microsoft);
-  await look("Signed in", { width: WIDTHS.form, alone: true });
+  await look("Signed in", { width: WIDTHS.form });
   await page.getByRole("button", { name: "Go to your instances" }).click();
   await items.first().waitFor();
 

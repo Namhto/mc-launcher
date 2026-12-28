@@ -1,6 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { App } from "../App";
 import type { SignIn } from "../core/bindings";
@@ -50,6 +50,13 @@ const press = async (name: string) => {
     await Promise.resolve();
   });
 };
+/** What the card says about how far the sign-in is. */
+const card = () => screen.getAllByRole("status")[1]!.textContent;
+/** Leaves the sign-in for Instances. */
+const leave = async () => {
+  fireEvent.click(screen.getByRole("link", { name: "Instances" }));
+  await screen.findByRole("heading", { level: 1, name: "Instances" });
+};
 const open = async () => {
   render(<App />);
   // The state has come once its event would be heard.
@@ -85,15 +92,18 @@ test("the sidebar says when a player who was signed in has to do it again, and l
   expect(screen.getByRole("alert").textContent).toBe("Microsoft wants to see you.");
   // Any other end of a sign-in was in front of the player.
   await now({ type: "signedOut", problem: { code: "signIn", message: "No." }, failed: "xbox" });
-  fireEvent.click(screen.getByRole("link", { name: "Not now" }));
   await screen.findByRole("link", { name: "Account Not signed in" });
 });
 
-test("the sign-in has the window alone, with one button and a way out", async () => {
+test("the sign-in stands beside the sidebar, with one button, and every item leaves it", async () => {
   await open();
 
-  expect(screen.queryByRole("navigation")).toBeNull();
-  expect(screen.getAllByRole("button").map((each) => each.textContent)).toEqual([
+  const account = screen.getByRole("link", { name: "Account Not signed in" });
+  expect(document.querySelectorAll("[aria-current]")).toHaveLength(1);
+  expect(account.getAttribute("aria-current")).toBe("page");
+  expect(screen.queryByRole("link", { name: "Not now" })).toBeNull();
+  expect(screen.queryByText(/only launcher/)).toBeNull();
+  expect(within(screen.getByRole("main")).getAllByRole("button").map((each) => each.textContent)).toEqual([
     "Sign in with Microsoft",
     "Use a code on another device",
   ]);
@@ -101,10 +111,12 @@ test("the sign-in has the window alone, with one button and a way out", async ()
   screen.getByText(/Your password never reaches MC Launcher\./);
   expect(screen.getByRole("alert").textContent).toBe("");
 
-  fireEvent.click(screen.getByRole("link", { name: "Not now" }));
-
-  await screen.findByRole("heading", { level: 1, name: "Instances" });
-  screen.getByRole("link", { name: "Account Not signed in" });
+  // One that goes on is there on coming back.
+  await now({ type: "inBrowser" });
+  await leave();
+  expect(asked).not.toContain("cancel_sign_in");
+  fireEvent.click(screen.getByRole("link", { name: "Account Signing in" }));
+  await screen.findByText("Waiting for your browser");
 });
 
 test("while the browser is open, the page can be opened again and the wait can be cancelled", async () => {
@@ -112,10 +124,10 @@ test("while the browser is open, the page can be opened again and the wait can b
   await press("Sign in with Microsoft");
   await now({ type: "inBrowser" });
 
-  expect(screen.getByRole("status").textContent).toMatch(/^Waiting for your browser/);
-  // A second press starts nothing, and the button keeps its place.
-  expect(button("Sign in with Microsoft").getAttribute("aria-disabled")).toBe("true");
-  await press("Sign in with Microsoft");
+  expect(card()).toMatch(/^Waiting for your browser/);
+  // There is nothing to start a second time.
+  expect(screen.queryByRole("button", { name: "Sign in with Microsoft" })).toBeNull();
+  expect(document.querySelector(".button-primary")).toBeNull();
   await press("Open the page again");
   button("Cancel").focus();
   await press("Cancel");
@@ -124,23 +136,21 @@ test("while the browser is open, the page can be opened again and the wait can b
   expect(asked).toEqual(["start_sign_in", "open_sign_in_page", "cancel_sign_in"]);
   expect(document.activeElement).toBe(button("Sign in with Microsoft"));
   // The player wanted it, so it is told and is no problem.
-  expect(screen.getByRole("status").textContent).toBe("The sign-in was cancelled.");
+  expect(card()).toBe("The sign-in was cancelled.");
   expect(screen.getByRole("alert").textContent).toBe("");
 });
 
 test("the keyboard stays on the screen when the sign-in goes on", async () => {
   await open();
-  const main = button("Sign in with Microsoft");
 
-  // From a button that goes away.
+  // From a button that goes away to the first one that comes.
+  button("Sign in with Microsoft").focus();
   await now({ type: "inBrowser" });
-  button("Open the page again").focus();
+  expect(document.activeElement).toBe(button("Open the page again"));
   // The browser comes to the front: the button is told, and stays the one that has the keyboard here.
   fireEvent.blur(button("Open the page again"));
   await now({ type: "finishing" });
-  expect(document.activeElement).toBe(main);
-
-  // On the main button, which becomes the way on.
+  expect(document.activeElement).toBe(button("Cancel"));
   await now(signedIn);
   expect(document.activeElement).toBe(button("Go to your instances"));
 
@@ -173,7 +183,8 @@ test("how a sign-in ended is said, and is gone with the next one", async () => {
   await now({ type: "signedOut", problem: { code: "signIn", message }, failed: "xbox" });
   expect(screen.getByRole("alert").textContent).toBe(message);
   expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
-  expect(button("Sign in with Microsoft").getAttribute("aria-disabled")).toBe("false");
+  button("Sign in with Microsoft");
+  button("Use a code on another device");
 
   await now({ type: "inBrowser" });
   expect(screen.getByRole("alert").textContent).toBe("");
@@ -185,11 +196,11 @@ test("a sign-in that will not last says so and makes no other promise", async ()
   const promise = "MC Launcher keeps you signed in, also after a restart.";
 
   await now(signedIn);
-  screen.getByText(promise);
+  screen.getByText(promise, { exact: false });
 
   await now({ ...signedIn, problem: { code: "storage", message } });
   expect(screen.getByRole("alert").textContent).toBe(message);
-  expect(screen.queryByText(promise)).toBeNull();
+  expect(screen.queryByText(promise, { exact: false })).toBeNull();
   button("Go to your instances");
 });
 
@@ -239,16 +250,20 @@ test("after the browser the launcher finishes, and the way goes on to the instan
   await open();
 
   await now({ type: "finishing" });
-  expect(screen.getByRole("status").textContent).toMatch(/^Signing you in/);
+  expect(card()).toMatch(/^Signing you in/);
   expect(screen.queryByRole("button", { name: "Open the page again" })).toBeNull();
   button("Cancel");
 
   await now(signedIn);
-  screen.getByRole("heading", { level: 1, name: "Signed in" });
-  expect(screen.getByRole("status").textContent).toBe("Welcome, PixelMartenYour account owns Minecraft: Java Edition.");
+  screen.getByRole("heading", { level: 1, name: "Welcome, PixelMarten" });
+  // A screen reader hears it.
+  expect(screen.getAllByRole("status")[0]!.textContent).toBe(
+    "Welcome, PixelMartenYour account owns Minecraft: Java Edition. MC Launcher keeps you signed in, also after a restart.",
+  );
+  expect(card()).toBe("");
   expect(screen.queryByText(/password/)).toBeNull();
-  expect(screen.queryByRole("link")).toBeNull();
-  expect(screen.getAllByRole("button")).toHaveLength(1);
+  expect(within(screen.getByRole("main")).queryByRole("link")).toBeNull();
+  expect(within(screen.getByRole("main")).getAllByRole("button")).toHaveLength(1);
   fireEvent.click(button("Go to your instances"));
 
   const account = await screen.findByRole("link", { name: "PixelMarten Microsoft account" });
@@ -284,15 +299,11 @@ test("a code for another device is shown with its address, and can be copied", a
   await now({ type: "gettingCode" });
   // The link is gone, and the keyboard is not.
   expect(screen.queryByRole("button", { name: "Use a code on another device" })).toBeNull();
-  const main = button("Sign in with Microsoft");
-  expect(document.activeElement).toBe(main);
-  expect(main.getAttribute("aria-disabled")).toBe("true");
   const cancel = button("Cancel");
-  cancel.focus();
+  expect(document.activeElement).toBe(cancel);
 
   await now({ type: "withCode", code: "ABCD2345", address: "www.microsoft.com/link" });
-  const card = screen.getAllByRole("status")[0]!;
-  expect(card.textContent).toMatch(/open this address and type the code\..*www\.microsoft\.com\/linkABCD2345$/);
+  expect(card()).toMatch(/open this address and type the code\..*www\.microsoft\.com\/linkABCD2345$/);
   expect(document.activeElement).toBe(cancel);
   expect(screen.queryByRole("button", { name: "Open the page again" })).toBeNull();
   await press("Copy the code");
@@ -315,7 +326,7 @@ test("a code can take the place of a browser that does not come back", async () 
 test("the sidebar says that a sign-in with a code goes on", async () => {
   await open();
   await now({ type: "gettingCode" });
-  fireEvent.click(screen.getByRole("link", { name: "Not now" }));
+  await leave();
 
   await screen.findByRole("link", { name: "Account Signing in" });
   await now({ type: "withCode", code: "ABCD2345", address: "www.microsoft.com/link" });
@@ -340,7 +351,10 @@ const pressFold = () =>
     await new Promise((told) => setTimeout(told));
   });
 /** The steps as they are read, each with its line. */
-const listed = () => [...fold().querySelectorAll("li strong")].map((each) => each.textContent.trim());
+const listed = () =>
+  [...fold().querySelectorAll("li")].map((each) =>
+    [".row-name", ".step-word"].flatMap((part) => each.querySelector(part)?.textContent ?? []).join(": "),
+  );
 
 test("the steps are listed when the player asks, and say how far the sign-in is", async () => {
   await open();
@@ -353,7 +367,7 @@ test("the steps are listed when the player asks, and say how far the sign-in is"
   );
   await pressFold();
   expect(fold().open).toBe(true);
-  expect(listed()).toEqual(["Microsoft sign-in · in progress", "Xbox Live", "Minecraft licence", "Profile and skin"]);
+  expect(listed()).toEqual(["Microsoft sign-in: In progress", "Xbox Live", "Minecraft licence", "Profile and skin"]);
   for (const type of ["gettingCode", "finishing"] as const) {
     await now({ type });
     screen.getByText("Step 1 of 4: Microsoft sign-in");
@@ -362,9 +376,9 @@ test("the steps are listed when the player asks, and say how far the sign-in is"
   await now({ type: "askingXbox" });
   screen.getByText("MC Launcher is asking Xbox Live about your account.");
   screen.getByText("Step 2 of 4: Xbox Live");
-  expect(listed().slice(0, 2)).toEqual(["Microsoft sign-in · done", "Xbox Live · in progress"]);
+  expect(listed().slice(0, 2)).toEqual(["Microsoft sign-in: Done", "Xbox Live: In progress"]);
   expect(fold().querySelector("[aria-current=step]")!.textContent).toContain("Xbox Live");
-  screen.getByText("Your sign-in is kept in Windows Credential Manager, never in a file or a log.");
+  screen.getByText("In Windows Credential Manager, never in a file or a log.");
   // Cancel is there to the end.
   button("Cancel");
 
@@ -393,8 +407,8 @@ test("the steps open by themselves when one fails, and can be closed again", asy
   expect(fold().open).toBe(true);
   screen.getByText("Step 2 of 4 did not work: Xbox Live");
   expect(listed()).toEqual([
-    "Microsoft sign-in · done",
-    "Xbox Live · did not work",
+    "Microsoft sign-in: Done",
+    "Xbox Live: Did not work",
     "Minecraft licence",
     "Profile and skin",
   ]);

@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
 import { files, restOfTheWay, standIn, xboxLive } from "./microsoft";
-import { TECHNICAL } from "./screen-rules";
+import { frameProblems, isInView, TECHNICAL, WIDTHS } from "./screen-rules";
 
 test.skipIf(!inject("testBuild"))("G1-13 A sign-in that fails says at which step, and what to do", async () => {
   const microsoft = await standIn();
@@ -11,7 +11,7 @@ test.skipIf(!inject("testBuild"))("G1-13 A sign-in that fails says at which step
   });
   const { page } = app;
   const useCode = page.getByRole("button", { name: "Use a code on another device" });
-  const steps = page.getByRole("listitem");
+  const steps = page.getByRole("main").getByRole("listitem");
   const alert = page.getByRole("alert");
   /** Microsoft knows the player, by a code that is used at once. */
   const microsoftIsDone: [number, object][] = [
@@ -28,27 +28,22 @@ test.skipIf(!inject("testBuild"))("G1-13 A sign-in that fails says at which step
     xboxLive,
     [401, { Identity: "0", XErr: 2148916238, Message: "marked", Redirect: "https://start.ui.xboxlive.com/x" }],
   );
-  // Nothing in the left half moves up or down when the link for the code goes away.
-  await page.setViewportSize({ width: 1280, height: 800 });
-  const place = () => page.getByRole("button", { name: "Sign in with Microsoft" }).boundingBox();
-  const before = await place();
+  await page.setViewportSize({ width: 960, height: 600 });
   await useCode.click();
   await page.getByText("Step 1 of 4: Microsoft sign-in").waitFor();
-  await useCode.waitFor({ state: "detached" });
-  expect(await place()).toEqual(before);
-  await page.setViewportSize({ width: 960, height: 600 });
   expect(await steps.first().isVisible()).toBe(false);
   await page.locator("summary").press("Enter");
-  await page.getByText("in progress").waitFor();
+  await page.getByText("In progress").waitFor();
   expect(await steps.count()).toBe(4);
 
   // A child's account is stopped by Xbox Live.
   await alert.getByText("This account belongs to a child.").waitFor();
   await page.getByText("Step 2 of 4 did not work: Xbox Live").waitFor();
-  expect(await steps.nth(0).innerText()).toContain("done");
-  expect(await steps.nth(1).innerText()).toContain("did not work");
+  expect(await steps.nth(0).innerText()).toContain("Done");
+  expect(await steps.nth(1).innerText()).toContain("Did not work");
   expect(await page.locator("body").innerText()).not.toMatch(TECHNICAL);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth)).toBe(0);
+  expect(await frameProblems(page, { width: WIDTHS.form })).toEqual([]);
+  expect(await isInView(page, "Sign in with Microsoft")).toBe(true);
 
   // The player closes the steps, and the next failure opens them again.
   await page.getByText("What is MC Launcher doing?").click();
@@ -73,7 +68,6 @@ test.skipIf(!inject("testBuild"))("G1-13 A sign-in that fails says at which step
   await page.getByText("Step 4 of 4 did not work: Profile and skin").waitFor();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth)).toBe(0);
   // Neither is signed in.
-  await page.getByRole("link", { name: "Not now" }).click();
   await page.getByRole("link", { name: "Account Not signed in" }).waitFor();
 
   // Nothing of it is in a file of the launcher, although the log says what went wrong.

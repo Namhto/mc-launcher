@@ -7,7 +7,7 @@ import { say } from "../text/say";
 import { Face } from "./Face";
 import { Mark } from "./Mark";
 import { openHere } from "./openHere";
-import { addressOf, type Place, SCREENS, SIGN_IN } from "./route";
+import { addressOf, type Place, SCREENS, SIGN_IN, sidebarOf } from "./route";
 import { ABOUT } from "./screens";
 
 interface Props {
@@ -64,12 +64,15 @@ export function Sidebar({ open, signIn, current, onTrayGone }: Props) {
     watch.observe(part);
     return () => watch.disconnect();
   }, [open]);
-  const link = (screen: Place) => ({
-    href: addressOf(screen),
-    "aria-current": screen === open ? ("page" as const) : undefined,
-    ref: screen === open ? current : undefined,
-    onClick: openHere,
-  });
+  const link = (screen: Place) => {
+    const isOpen = sidebarOf(screen) === open;
+    return {
+      href: addressOf(screen),
+      "aria-current": isOpen ? ("page" as const) : undefined,
+      ref: isOpen ? current : undefined,
+      onClick: openHere,
+    };
+  };
   const player = signIn?.type === "signedIn" ? signIn.player : undefined;
   return (
     <nav aria-label={say("sidebar.name")} className="sidebar">
