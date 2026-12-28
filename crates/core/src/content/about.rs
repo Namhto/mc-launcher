@@ -28,6 +28,8 @@ const LONGEST_LINE: usize = 120;
 /// of them in one step, with 2 MB.
 const MOST_INSIDE: u64 = 256 * 1024 * 1024;
 const MOST_MODS_INSIDE: usize = 1000;
+/// How much of their IDs is kept. A small archive can have very many.
+const MOST_KEPT: usize = 4 * 1024 * 1024;
 const DEEPEST: usize = 5;
 
 /// The words of its authors, who can be anybody. What the player reads of it goes
@@ -76,6 +78,7 @@ pub(crate) struct Inside {
     /// Whether all of them could be read. The first that could not be ends the look.
     pub is_all: bool,
     read: u64,
+    kept: usize,
     files: usize,
 }
 
@@ -107,6 +110,11 @@ impl About {
         Some(serde_json::from_slice(content).map_err(|_| Unreadable))
     }
 
+    /// Its own ID, as it is written. It can be empty.
+    pub fn own_id(&self) -> &str {
+        &self.id
+    }
+
     /// Whether both say that they are the same mod.
     pub fn is_the_same_as(&self, other: &Self) -> bool {
         self.id == other.id
@@ -129,15 +137,16 @@ impl About {
         self.environment.as_str() == Some("server")
     }
 
-    /// The mods that are packed into this one, whose file it is. The loader loads them as well.
-    pub fn inside(&self, file: &Path) -> Inside {
+    /// The mods that are packed into this one, whose file it is. The loader loads them as well, when they are such
+    /// that `runs`.
+    pub fn inside(&self, file: &Path, runs: &dyn Fn(&Self) -> bool) -> Inside {
         let mut inside = Inside {
             is_all: true,
             ..Inside::default()
         };
         let archive = File::open(file).ok();
         match archive.and_then(|file| ZipArchive::new(file).ok()) {
-            Some(mut archive) => self.look_inside(&mut archive, 1, &mut inside),
+            Some(mut archive) => self.look_inside(&mut archive, 1, runs, &mut inside),
             None => inside.is_all = false,
         }
         inside
@@ -147,6 +156,7 @@ impl About {
         &self,
         archive: &mut ZipArchive<impl Read + Seek>,
         depth: usize,
+        runs: &dyn Fn(&Self) -> bool,
         inside: &mut Inside,
     ) {
         let jars = self.jars.as_array().into_iter().flatten();
@@ -173,12 +183,21 @@ impl About {
             };
             match Self::of(&mut archive) {
                 Some(Ok(about)) => {
-                    inside.mods.push(Packed {
-                        ids: about.ids().map(str::to_owned).collect(),
-                        name: about.name().unwrap_or_default(),
-                        version: Version::read(&about.version()),
-                    });
-                    about.look_inside(&mut archive, depth + 1, inside);
+                    let ids: Vec<String> = about.ids().map(str::to_owned).collect();
+                    let kept = ids.iter().map(|id| size_of::<String>() + id.len());
+                    inside.kept += kept.sum::<usize>();
+                    if inside.kept > MOST_KEPT {
+                        inside.is_all = false;
+                        return;
+                    }
+                    if runs(&about) {
+                        inside.mods.push(Packed {
+                            ids,
+                            name: about.name().unwrap_or_default(),
+                            version: Version::read(&about.version()),
+                        });
+                    }
+                    about.look_inside(&mut archive, depth + 1, runs, inside);
                 }
                 Some(Err(Unreadable)) => inside.is_all = false,
                 // A library that is no mod has none.

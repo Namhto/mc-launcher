@@ -130,9 +130,9 @@ impl Launcher {
         if found.is_empty() {
             return Ok(Passed::with((), say("launch.mods.done")));
         }
-        let first: Vec<_> = found.iter().take(5).map(|one| &one.finding).collect();
+        let first: Vec<_> = found.iter().take(5).collect();
         let detail = format!("{} about the mods of {id:?}, first {first:?}", found.len());
-        let stops = found.iter().any(|one| one.finding.problem.stops_the_game());
+        let stops = found.iter().any(|one| one.problem.stops_the_game());
         if stops && !despite {
             let message = say("launch.mods.do-not-fit");
             return Err(Error::new(ErrorCode::ModsDoNotFit, message, detail));

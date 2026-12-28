@@ -6,8 +6,16 @@ import { say } from "../text/say";
 import "./browse.css";
 import type { Install } from "./useInstalls";
 
+interface Props {
+  name: string;
+  install: Install;
+  onInstall: () => void;
+  /** Why it cannot be installed, in the place of the word on the button. */
+  not?: string;
+}
+
 /** The button of a mod. It is one button until the mod is there, so that it keeps the keyboard. */
-export function InstallButton({ name, install: { state, task }, onInstall }: { name: string; install: Install; onInstall: () => void }) {
+export function InstallButton({ name, install: { state, task }, onInstall, not }: Props) {
   const mark = useRef<HTMLSpanElement>(null);
   const isDone = state === "done" || state === "there";
   useLayoutEffect(() => {
@@ -25,6 +33,7 @@ export function InstallButton({ name, install: { state, task }, onInstall }: { n
       </span>
     );
   }
+  if (not) return <Button aria-disabled="true">{not}</Button>;
   if (state === "none") {
     return (
       <Button aria-label={say("mods.install-which", { name })} onClick={onInstall}>

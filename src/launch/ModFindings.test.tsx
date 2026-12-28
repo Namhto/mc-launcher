@@ -9,6 +9,7 @@ const mod = (name: string, version = "1.0"): FaultyMod => ({ file: `${name.toLow
 const finding = (problem: ModFinding["problem"], other: string, mods: FaultyMod[], more: Partial<ModFinding> = {}): ModFinding => ({
   problem,
   other,
+  needs: problem === "missing" ? "glass-lib" : "",
   mods,
   isEither: false,
   off: null,
@@ -78,7 +79,7 @@ const line = () => screen.getByRole("listitem");
 const buttons = () => within(line()).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent);
 
 test.each<[ModFinding, string, string[]]>([
-  [finding("missing", "Glass", [mod("Lights")]), "Glass is missing. It is needed by Lights.", ["Turn off Lights"]],
+  [finding("missing", "Glass", [mod("Lights")]), "Glass is missing. It is needed by Lights.", ["Not found on Modrinth", "Turn off Lights"]],
   [
     finding("missing", "Glass", [mod("Lights"), mod("Lamps")], { project: "glass" }),
     "Glass is missing. It is needed by Lights, Lamps.",
@@ -108,7 +109,7 @@ test.each<[ModFinding, string, string[]]>([
   [
     finding("missing", "Glass", [mod("Lights"), mod("Lamps"), mod("Fires")]),
     "Glass is missing. It is needed by Lights, Lamps, Fires.",
-    ["Turn off these 3 mods: Lights, Lamps, Fires"],
+    ["Not found on Modrinth", "Turn off these 3 mods: Lights, Lamps, Fires"],
   ],
 ])("each finding says what is wrong and offers what helps: %#", async (found, words, offered) => {
   await open([found]);
@@ -187,12 +188,16 @@ test("what is in the files is there at once, and what can be installed comes lat
   known = new Promise((ready) => (answer = ready));
   await open([finding("missing", "glass-lib", [mod("Lights")])]);
   screen.getByText("glass-lib is missing. It is needed by Lights.");
-  expect(buttons()).toEqual(["Turn off Lights"]);
+  // The place for Install is there from the start, and the keyboard stays where it is.
+  expect(buttons()).toEqual(["Looking: glass-lib", "Turn off Lights"]);
+  const turnOff = screen.getByRole("button", { name: "Turn off Lights" });
+  turnOff.focus();
 
   const full = [finding("missing", "Glass", [mod("Lights")], { project: "glass" })];
   answer(full);
   await wait();
   expect(buttons()).toEqual(["Install Glass", "Turn off Lights"]);
+  expect(document.activeElement).toBe(turnOff);
 
   // The next look says the same about the files, and nothing goes away meanwhile.
   known = new Promise(() => {});
@@ -205,9 +210,19 @@ test("without an answer of Modrinth the screen says why nothing can be installed
   known = { code: "network", message: "Modrinth does not answer." };
   await open([finding("missing", "glass-lib", [mod("Lights")])]);
   screen.getByText("MC Launcher could not find out what can be installed. Modrinth does not answer.");
+  expect(buttons()).toEqual(["Install", "Turn off Lights"]);
+  await press("Install");
+  expect(done).toEqual([]);
 
-  known = [finding("missing", "Glass", [mod("Lights")], { project: "glass" })];
+  let answer: (all: ModFinding[]) => void = () => {};
+  known = new Promise((ready) => (answer = ready));
   await press("Ask Modrinth again");
+  // The same button says that it goes on.
+  expect(document.activeElement?.textContent).toBe("Looking");
+  expect(buttons()).toEqual(["Looking: glass-lib", "Turn off Lights"]);
+  answer([finding("missing", "Glass", [mod("Lights")], { project: "glass" })]);
+  await wait();
+  expect(document.activeElement).toBe(screen.getByRole("group", { name: "Mods that do not fit" }));
 
   expect(buttons()).toEqual(["Install Glass", "Turn off Lights"]);
   expect(screen.queryByRole("button", { name: "Ask Modrinth again" })).toBeNull();
@@ -229,7 +244,7 @@ test("one of two files goes after a question that says that the other stays", as
   expect(done).toEqual([["change_mods", { instance: "modded", files: ["lights-1.0.jar"], change: "remove" }]]);
 });
 
-test("beside a game that started, only what does not fit is said, and nothing when that is gone", async () => {
+test("beside a game that started, only what does not fit is said, and that it is gone", async () => {
   await open([finding("twice", "Lights", [mod("Lights", "1.0"), mod("Lights", "2.0")])], { hasStopped: false, isRunning: true });
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   await press("Remove Lights 1.0");
@@ -238,5 +253,50 @@ test("beside a game that started, only what does not fit is said, and nothing wh
   findings = [];
   await act(() => window.dispatchEvent(new Event("focus")));
   await wait();
-  expect(screen.queryByRole("group", { name: "Mods that do not fit" })).toBeNull();
+  screen.getByText("No mod is there twice any more.");
+  expect(screen.queryByRole("listitem")).toBeNull();
+});
+
+test("a copy without a version is known by its file, and the keyboard stays when the last one is gone", async () => {
+  const [one, other] = [{ ...mod("Lights", ""), file: "lights.jar" }, mod("Lights", "2.0")];
+  await open([finding("twice", "Lights", [one, other], { isEither: true })], { hasStopped: false });
+  screen.getByText("Lights is there twice. The game takes only one of them.");
+  expect(buttons()).toEqual(["Remove Lights lights.jar", "Remove Lights 2.0"]);
+
+  await press("Remove Lights 2.0");
+  findings = [];
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
+  await wait();
+  expect(document.activeElement).toBe(screen.getByRole("group", { name: "Mods that do not fit" }));
+});
+
+test("an answer of Modrinth that comes after a newer look says nothing any more", async () => {
+  let answer: (all: ModFinding[]) => void = () => {};
+  known = new Promise((ready) => (answer = ready));
+  await open([finding("missing", "glass-lib", [mod("Lights")])]);
+  findings = [];
+  await act(() => window.dispatchEvent(new Event("focus")));
+  await wait();
+
+  answer([finding("missing", "Glass", [mod("Lights")], { project: "glass" })]);
+  await wait();
+  expect(screen.queryByRole("listitem")).toBeNull();
+});
+
+test("when the game has ended the mods are looked at again", async () => {
+  const twice = [finding("twice", "Lights", [mod("Lights", "1.0"), mod("Lights", "2.0")])];
+  findings = twice;
+  const shown = (isRunning: boolean) => (
+    <ModFindings id="modded" hasStopped={false} isRunning={isRunning} onRemoved={() => {}}>
+      {() => null}
+    </ModFindings>
+  );
+  const { rerender } = render(shown(true));
+  await wait();
+  screen.getByRole("listitem");
+
+  findings = [];
+  rerender(shown(false));
+  await wait();
+  expect(screen.queryByRole("listitem")).toBeNull();
 });

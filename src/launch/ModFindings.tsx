@@ -7,7 +7,7 @@ import { RemoveMod } from "../instances/RemoveMod";
 import { Button } from "../parts/Button";
 import { Problem } from "../parts/Problem";
 import { say } from "../text/say";
-import { useModFindings } from "./useModFindings";
+import { canBeAsked, useModFindings } from "./useModFindings";
 
 interface Props {
   /** The instance. */
@@ -30,24 +30,20 @@ const isDouble = ({ problem }: ModFinding) => problem === "twice" || problem ===
 
 /** What does not fit about the mods of an instance, and for each finding what helps. */
 export function ModFindings({ id, hasStopped, isRunning, onRemoved, children }: Props) {
-  const { findings, problem, notAsked, answers, look, fix } = useModFindings(id, String(isRunning));
+  const { findings, problem, isAsking, notAsked, look, fix } = useModFindings(id, String(isRunning));
   const installs = useInstalls(id);
   /** The mod that the question is about, how it is called there, and whether another copy of it stays. */
   const [asked, setAsked] = useState<{ mod: FaultyMod; name: string; isDouble: boolean }>();
   const part = useRef<HTMLDivElement>(null);
-  const wasPressed = useRef(false);
+  /** What has the keyboard. */
+  const focused = useRef<Element>(undefined);
 
-  // The button that was pressed goes away with what it helped against.
+  // A button goes away with what it helped against, and the keyboard stays here.
   useLayoutEffect(() => {
-    if (!wasPressed.current) return;
-    if (document.activeElement === document.body) part.current?.focus();
-    wasPressed.current = false;
-  }, [answers]);
+    if (focused.current && !focused.current.isConnected && document.activeElement === document.body) part.current?.focus();
+  });
 
-  const change = (files: string[], how: "turnOn" | "turnOff") => {
-    wasPressed.current = true;
-    fix(() => commands.changeMods(id, files, how));
-  };
+  const change = (files: string[], how: "turnOn" | "turnOff") => fix(() => commands.changeMods(id, files, how));
   const turnOff = (mods: FaultyMod[]) => {
     const files = mods.map(({ file }) => file);
     const names = namesOf(mods);
@@ -65,22 +61,24 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, children }: 
   );
 
   /** What helps, the best first. */
-  const fixes = ({ problem, other, mods, isEither, off, project }: ModFinding) => {
+  const fixes = (finding: ModFinding) => {
+    const { problem, other, mods, isEither, off, project } = finding;
     const [first] = mods;
     switch (problem) {
       case "missing":
         return (
           <>
             {off && <Button onClick={() => change([off], "turnOn")}>{say("findings.turn-on", { name: other })}</Button>}
-            {project && (
-              <InstallButton
-                name={other}
-                install={installs.of(project)}
-                onInstall={() => {
-                  wasPressed.current = true;
-                  installs.install(project);
-                }}
-              />
+            {/* Its place is there from the start, so that the other buttons stay where they are. */}
+            {(project || canBeAsked(finding)) && (
+              <span className="findings-install">
+                <InstallButton
+                  name={other}
+                  install={project ? installs.of(project) : { state: "looking", problem: "" }}
+                  not={project || isAsking ? undefined : say(notAsked ? "mods.install" : "findings.not-found")}
+                  onInstall={() => project && installs.install(project)}
+                />
+              </span>
             )}
             {turnOff(mods)}
           </>
@@ -89,7 +87,8 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, children }: 
         return mods.map((mod) => turnOff([mod]));
       case "twice": {
         const isCopy = first!.version === mods[1]?.version;
-        const nameOf = ({ name, version }: FaultyMod) => (isCopy ? say("findings.one-copy", { name }) : say("findings.copy", { name, version }));
+        const nameOf = ({ name, version, file }: FaultyMod) =>
+          isCopy ? say("findings.one-copy", { name }) : say("findings.copy", { name, version: version || file });
         return (isEither ? mods : [first!]).map((mod) => remove(mod, nameOf(mod), true));
       }
       case "sameId":
@@ -107,22 +106,30 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, children }: 
   };
 
   const isLeft = !findings || findings.some((finding) => !isDouble(finding));
-  // After a launch that went on, what is dealt with needs no word.
-  if (!hasStopped && findings?.length === 0 && !problem) return null;
+  const done = hasStopped ? !isLeft && say("findings.none") : findings?.length === 0 && say("findings.none-twice");
   return (
-    <div ref={part} tabIndex={-1} role="group" aria-label={say("findings.title")} className="findings">
+    <div
+      ref={part}
+      tabIndex={-1}
+      role="group"
+      aria-label={say("findings.title")}
+      className="findings"
+      onFocus={(event) => (focused.current = event.target)}
+      // What goes away does not say so, and only the player leaves something that is there.
+      onBlur={() => (focused.current = undefined)}
+    >
       {hasStopped && isLeft && (
         <p className="launch-why" role="alert">
           {say("findings.line")}
         </p>
       )}
       {/* It stays, so that a screen reader hears what appears in it. */}
-      <p role="status">{!findings && !problem ? say("findings.looking") : hasStopped && !isLeft ? say("findings.none") : ""}</p>
+      <p role="status">{!findings && !problem ? say("findings.looking") : done || ""}</p>
       <Problem toView>{problem}</Problem>
       {findings && findings.length > 0 && (
         <ul>
           {findings.map((finding) => (
-            <li key={JSON.stringify([finding.problem, finding.other, finding.mods])}>
+            <li key={keyOf(finding)}>
               <p>{inWords(finding)}</p>
               {finding.project && installs.of(finding.project).problem && <p className="launch-why">{installs.of(finding.project).problem}</p>}
               <div className="findings-fixes">{fixes(finding)}</div>
@@ -135,7 +142,9 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, children }: 
           <p className="launch-why">
             {say("findings.not-asked")} {notAsked}
           </p>
-          <Button onClick={look}>{say("findings.ask-again")}</Button>
+          <Button progress={isAsking ? null : undefined} onClick={() => !isAsking && look()}>
+            {say(isAsking ? "mods.looking" : "findings.ask-again")}
+          </Button>
         </div>
       )}
       {hasStopped && <div className="findings-fixes">{children(isLeft)}</div>}
@@ -153,7 +162,6 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, children }: 
             look();
           }}
           onDone={() => {
-            wasPressed.current = true;
             setAsked(undefined);
             onRemoved();
             look();
@@ -163,6 +171,9 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, children }: 
     </div>
   );
 }
+
+/** The name of what is missing can change when Modrinth answers, and the row stays the same one. */
+const keyOf = ({ problem, other, needs, mods }: ModFinding) => JSON.stringify(needs ? [problem, needs] : [problem, other, mods.map(({ file }) => file)]);
 
 const namesOf = (mods: FaultyMod[]) => mods.map(({ name }) => name).join(", ");
 

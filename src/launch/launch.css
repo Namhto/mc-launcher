@@ -104,6 +104,16 @@
   border-top: 1px solid var(--line);
 }
 
+/* As wide as the longest word that can be on it, so that what is beside it stays where it is. */
+.findings-install {
+  display: flex;
+  min-width: 13rem;
+}
+
+.findings-install > .button {
+  flex: 1;
+}
+
 .findings-not-asked {
   display: flex;
   flex-direction: column;
