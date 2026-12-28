@@ -62,6 +62,37 @@
   --block-red-side: #7a3a40;
   --block-red-dots: #5c2b30;
 
+  /* The squares of the easter egg. "none" is what only the light theme shows. */
+  --egg-wood: #8a5a36;
+  --egg-wood-shade: #6b4528;
+  --egg-skin: #c99a72;
+  --egg-copper: #e39a62;
+  --egg-glow: #e2c55a;
+  --egg-pale: #eceae4;
+  --egg-ink: #17122b;
+  --egg-accent-light: #b197f7;
+  --egg-accent: #5b4a9e;
+  --egg-accent-shade: #44377a;
+  --egg-grey-light: #aeb2be;
+  --egg-grey: #8c92a0;
+  --egg-grey-shade: #5a6070;
+  --egg-ground-edge: #4a4f5c;
+  --egg-ground: #343846;
+  --egg-ground-shade: #2a2d37;
+  --egg-hollow: #343846;
+  --egg-star: #8c92a0;
+  --egg-star-faint: #5a6070;
+  --egg-moon-or-sun: #aeb2be;
+  --egg-sunlight: none;
+  --egg-cloud: none;
+  --egg-sand-edge: none;
+  --egg-sand: none;
+  --egg-sand-shade: none;
+  --egg-long-shadow: none;
+  --egg-beam: #4f4935;
+  --egg-beam-mid: #3b382f;
+  --egg-beam-far: #2d2d2c;
+
   /* Type. The fonts come with the app, see src/main.tsx. */
   --font: "Inter Variable", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", Consolas, monospace;
@@ -73,6 +104,8 @@
   --size-lead: 16px;
   --size-heading: 20px;
   --size-brand: 25px;
+  --size-egg: 21px;
+  --size-egg-large: 29px;
   --size-code: 32px;
   --size-title: 36px;
   --weight-normal: 400;
@@ -124,4 +157,37 @@
   --width-list: 1080px;
   --width-cards: 1600px;
   --width-text: 600px;
+}
+
+/* The light theme is not designed yet and nothing sets it. These are provisional, and all it has so far. */
+:root[data-theme="light"] {
+  --egg-wood: #8a5a36;
+  --egg-wood-shade: #5e3a20;
+  --egg-skin: #b9835a;
+  --egg-copper: #bd6326;
+  --egg-glow: #d9a514;
+  --egg-pale: #ffffff;
+  --egg-ink: #17122b;
+  --egg-accent-light: #8a6fe0;
+  --egg-accent: #5b3fc4;
+  --egg-accent-shade: #43309a;
+  --egg-grey-light: #858b9d;
+  --egg-grey: #6b7183;
+  --egg-grey-shade: #50566a;
+  --egg-ground-edge: #8f95a8;
+  --egg-ground: #b4b9c9;
+  --egg-ground-shade: #c6cad7;
+  --egg-hollow: #7d8398;
+  --egg-star: #858b9d;
+  --egg-star-faint: none;
+  --egg-moon-or-sun: #d98a1f;
+  --egg-sunlight: #d98a1f;
+  --egg-cloud: #c6cad7;
+  --egg-sand-edge: #a9855c;
+  --egg-sand: #dcc3a1;
+  --egg-sand-shade: #cdae86;
+  --egg-long-shadow: #9a8bd0;
+  --egg-beam: none;
+  --egg-beam-mid: none;
+  --egg-beam-far: none;
 }

@@ -269,6 +269,7 @@
   "settings.game-defaults.line": "Each instance can set its own.",
   "settings.more-options": "The search for worlds, and the data folder",
   "settings.data-folder": "Data folder",
+  "settings.egg": "You don't need all this space",
   "settings.search-worlds": "Search in world names",
   "settings.search-worlds.line": "The search of the Instances screen finds an instance by its worlds too.",
 
