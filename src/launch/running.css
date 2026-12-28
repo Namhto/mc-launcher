@@ -1,5 +1,6 @@
 /* A game that runs: in the sidebar and on the cards of the mockup "Main", and at the top of "Logs". */
 .running-game {
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);

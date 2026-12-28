@@ -25,6 +25,13 @@ if (typeof HTMLElement !== "undefined") {
     this.style.display = "block";
   };
   HTMLElement.prototype.scrollIntoView = () => undefined;
+  // Nothing has a size here, so nothing changes it. One that watches is told once, as in a browser.
+  window.ResizeObserver = class {
+    constructor(private readonly onChange: ResizeObserverCallback) {}
+    observe = () => this.onChange([], this);
+    unobserve = () => undefined;
+    disconnect = () => undefined;
+  };
   HTMLElement.prototype.hidePopover = function () {
     this.style.display = "";
   };

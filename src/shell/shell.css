@@ -5,21 +5,20 @@
   min-height: 100vh;
 }
 
-/* Stays in place while a long screen scrolls, and scrolls by itself when the window is too low. It is
+/* As high as the window, and it stays in place while a long screen scrolls. It is
    above the screen beside it, because the task tray opens out of it and over that screen. */
 .sidebar {
   position: sticky;
   top: 0;
   z-index: 1;
   flex: 0 0 var(--sidebar-width);
+  /* A long name of a game or a player does not make it wider. */
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-10);
   height: 100vh;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-  /* The room of the scrollbar is the one at the right. */
-  padding: var(--space-10) 0 var(--space-8) var(--space-6);
+  padding: var(--space-10) var(--space-6) var(--space-6);
   border-right: 1px solid var(--tile);
   background: var(--sidebar);
 }
@@ -43,11 +42,40 @@
   fill: var(--accent);
 }
 
+/* When not all fits, only this scrolls. The room of its scrollbar is the padding of the sidebar at the right. */
+.sidebar-middle {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  margin-right: calc(0px - var(--space-6));
+}
+
+/* Inside, because the part that scrolls cuts off what is beside it. */
+.sidebar-middle a:focus-visible {
+  outline-offset: calc(0px - var(--space-1));
+}
+
+.sidebar-low {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
 .sidebar-screens {
   flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+}
+
+/* The games stand apart from the screens, and close to each other. */
+.sidebar-screens + .running-game {
+  margin-top: var(--space-6);
 }
 
 .sidebar-screen {
@@ -113,12 +141,19 @@
 .sidebar-account-name {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: var(--weight-strong);
 }
 
 .sidebar-account-line {
   color: var(--muted);
   font-size: var(--size-label);
+}
+
+/* Only the player can put it right. */
+.sidebar-account-needs {
+  color: var(--attention);
+  font-weight: var(--weight-strong);
 }
 
 /* What a screen lays over itself stays inside it, and below the task tray. */
