@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { Locator } from "playwright-core";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
 import { signInWithCode, standIn } from "./microsoft";
@@ -63,6 +64,18 @@ test.skipIf(!inject("testBuild"))("G1-24 The log of a game is live, and long one
     return line.y >= around.y && line.y + line.height <= around.y + around.height + 1;
   };
   await expect.poll(isInView).toBe(true);
+  // Also beside a command as long as a real one, and without scrolling the screen.
+  const command = main.locator(".launch-command");
+  await command.evaluate((command) => command.append(" -Dan.option=as.long.as.others".repeat(60)));
+  for (const [width, height] of [[1280, 800], [1920, 1000], [2560, 1360]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(isInView).toBe(true);
+    const lowest = async (part: Locator) => { const box = (await part.boundingBox())!; return box.y + box.height; };
+    const notice = (await page.locator(".notice").boundingBox())!.y;
+    expect(await lowest(pane)).toBeLessThan(notice);
+    expect(await lowest(command)).toBeLessThan(notice);
+    expect(await page.evaluate(() => [scrollY, document.documentElement.scrollHeight - innerHeight])).toEqual([0, 0]);
+  }
   expect(await log.locator(".game-log-line").count()).toBe(MANY + 4);
   expect(await longest()).toBeLessThan(FROZEN);
 

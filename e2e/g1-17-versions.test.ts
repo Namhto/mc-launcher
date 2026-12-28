@@ -112,7 +112,7 @@ test.skipIf(!inject("testBuild"))("G1-17 The player picks a version, also withou
   await page.getByText("The list of versions is up to date.").waitFor();
   expect(await latest(page).isChecked()).toBe(true);
   await page.getByText("1.101 · 25 Dec 2026").waitFor();
-  await page.getByText("Older releases, snapshots and old versions, with search.").waitFor();
+  await page.getByText("Older releases and snapshots").waitFor();
   await first.finish();
 
   // Days later and without a network, the list is there and says how old it is.

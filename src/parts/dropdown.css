@@ -54,7 +54,6 @@
   position-anchor: --dropdown;
   position-area: bottom span-left;
   position-try-fallbacks: flip-block, --dropdown-low, --dropdown-low flip-block;
-  position-try-order: most-height;
   inset: auto;
   box-sizing: border-box;
   width: max-content;
@@ -76,8 +75,9 @@
   box-shadow: var(--shadow-menu);
 }
 
+/* It needs half of what the button leaves, so it fits only on the larger side. */
 @position-try --dropdown-low {
-  min-height: 240px;
+  min-height: calc((100vh - var(--target)) / 2 - 2 * var(--space-2));
   max-height: calc(100% - 2 * var(--space-2));
 }
 

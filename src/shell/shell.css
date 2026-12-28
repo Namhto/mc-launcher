@@ -232,6 +232,10 @@ main p {
 }
 
 .screen-head h1 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   margin: 0;
   /* The name of an instance can be one long word. */
   overflow-wrap: anywhere;

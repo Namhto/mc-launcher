@@ -116,6 +116,7 @@ test("the screen of an instance says what it is and begins with its settings", a
   expect(document.querySelector(".screen-head .instance-tags")!.textContent).toBe("26.4.1 Vanilla");
   // The memory comes first and is the only group with a heading.
   expect(screen.getAllByRole("heading", { level: 2 }).map((title) => title.textContent)).toEqual(["Memory for the game"]);
+  expect(document.querySelector(".instance-settings")!.firstElementChild).toBe(screen.getByRole("region", { name: "Memory for the game" }));
   const names = [...document.querySelectorAll(".instance-settings > .rows .row-name")].map((name) => name.textContent);
   expect(names).toEqual(["Name", "Game window"]);
   expect(screen.queryByText("Game version")).toBeNull();

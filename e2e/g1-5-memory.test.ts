@@ -30,7 +30,8 @@ test.skipIf(!inject("testBuild"))("G1-5 The memory of one instance is that of it
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await main.getByRole("link", { name: "Manage Large" }).click();
   await slider.waitFor();
-  expect(await main.getByRole("heading", { level: 2 }).first().innerText()).toBe("Memory for the game");
+  const nameField = (await main.getByRole("textbox", { name: "Name" }).boundingBox())!;
+  expect((await slider.boundingBox())!.y).toBeLessThan(nameField.y);
   await main.getByText(/^This computer has [\d.]+\s?GB, so [\d.]+\s?GB are left for Windows /).waitFor();
   const usual = await memory();
   const top = async () => (await slider.boundingBox())!.y;

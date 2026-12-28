@@ -1,6 +1,5 @@
 /* The log on the mockup "Logs", the file Console. */
 .game-log {
-  align-self: stretch;
   display: flex;
   flex: 999 1 480px;
   flex-direction: column;
@@ -8,7 +7,7 @@
   min-width: 0;
 }
 
-/* It is as high as what is left of the window, whatever is said in it. */
+/* It is as high as what is left of the window, whatever is said in it or stands beside it. */
 .game-log-box {
   flex: 1 0 345px;
   display: flex;

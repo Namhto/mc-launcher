@@ -51,11 +51,12 @@ export function frameProblems(page: Page, { width, head = width, alone = false }
       for (const part of seen) {
         const { left, right } = part.getBoundingClientRect();
         if (left < -0.5 || right > room + 0.5) problems.push(`outside of the window: ${named(part)}`);
-        const { overflowX, overflowY, textOverflow, display } = getComputedStyle(part);
+        const { overflowX, overflowY, textOverflow, display, webkitLineClamp } = getComputedStyle(part);
         if (display === "inline" || part.closest("svg") || part.matches("input, select")) continue;
         // Dots say that there is more, and what scrolls up and down shows it.
         if (textOverflow !== "ellipsis" && part.scrollWidth > part.clientWidth + 1) problems.push(`cut off at the side: ${named(part)}`);
-        if (["hidden", "clip"].includes(overflowY) && part.scrollHeight > part.clientHeight + 1) problems.push(`cut off below: ${named(part)}`);
+        const hasDots = webkitLineClamp !== "none";
+        if (!hasDots && ["hidden", "clip"].includes(overflowY) && part.scrollHeight > part.clientHeight + 1) problems.push(`cut off below: ${named(part)}`);
         if (overflowX === "scroll") problems.push(`scrolls sideways: ${named(part)}`);
       }
 

@@ -2,7 +2,6 @@
 .logs {
   flex: 1 1 auto;
   display: flex;
-  align-items: flex-start;
   gap: var(--space-10);
 }
 
@@ -113,18 +112,32 @@
   overflow-wrap: anywhere;
 }
 
+/* Beside the log the command does not count for the height. It has what the log leaves, and scrolls. */
+@media (min-width: 1181px) {
+  .logs-card ~ .logs-card {
+    flex: 1 0 auto;
+  }
+
+  .launch-command {
+    contain: size;
+    flex: 1 0 72px;
+    margin-right: calc(0px - var(--bar-part));
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+}
+
 /* Without room beside each other, the log comes before the command, which few players read. */
 @media (max-width: 1180px) {
   .logs {
     flex-direction: column;
-    align-items: stretch;
   }
 
   .logs-about {
     display: contents;
   }
 
-  .game-log {
+  .logs > .game-log {
     flex: 1 0 auto;
     order: 1;
   }
