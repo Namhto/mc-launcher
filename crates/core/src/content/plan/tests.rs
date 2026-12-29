@@ -510,23 +510,25 @@ fn a_problem_is_the_same_one_when_it_is_about_the_same_projects() {
     assert!(!against.is_the_same_as(&two(called("b", "Twin"))));
 
     let twin = || called("a", "Twin");
-    let gone = |project: &str| ModProblem::Gone {
+    let gone = |project: &str, by: &str| ModProblem::Gone {
         project: Some(project.into()),
-        needed_by: named("top"),
+        needed_by: named(by),
+    };
+    let missing = |by: &str| ModProblem::Missing {
+        needed: twin(),
+        needed_by: named(by),
     };
     let unfinished = |stage| ModProblem::Unfinished {
         needed: twin(),
         stage,
     };
-    let missing = ModProblem::Missing {
-        needed: twin(),
-        needed_by: named("top"),
-    };
     let all = [
         against,
-        gone("a"),
-        gone("b"),
-        missing,
+        gone("a", "top"),
+        gone("b", "top"),
+        gone("a", "other"),
+        missing("top"),
+        missing("other"),
         unfinished(Stage::Beta),
         unfinished(Stage::Alpha),
     ];

@@ -882,6 +882,30 @@ async fn a_new_conflict_with_a_mod_of_the_same_name_keeps_the_update_back() {
 }
 
 #[tokio::test]
+async fn a_newer_build_that_needs_itself_what_its_library_lacks_stays_out() {
+    // Once it has no build that fits, and once it is gone from the source.
+    for is_gone in [false, true] {
+        let all: [Mod; 2] = [("a", "mod a", needs("z")), ("d", "mod d", needs("a"))];
+        let trial = Trial::new(&all, &[]);
+        if !is_gone {
+            let about = json!({ "id": "z", "slug": "z", "title": "Z", "description": "", "downloads": 1,
+                "game_versions": [], "updated": "2026-12-01T00:00:00Z" });
+            says(&trial.server, "/v2/project/z", about);
+            says(&trial.server, "/v2/project/z/version", json!([]));
+        }
+        let begun = trial.core.add_mod("modded", "d", true).await;
+        end(&trial, begun).await;
+        let both = ["z", "a"].map(|id| json!({ "project_id": id, "dependency_type": "required" }));
+        has_newer(&trial, &all, &[("d", "new mod d", json!(both))]);
+
+        let error = error_of(update(&trial, Some("d")).await);
+
+        assert_eq!(error.code, ErrorCode::Unavailable, "{is_gone}");
+        assert_eq!(trial.names(), ["a.jar", "d.jar"], "{is_gone}");
+    }
+}
+
+#[tokio::test]
 async fn an_old_conflict_of_two_others_keeps_no_mod_back() {
     let against = json!([{ "project_id": "d", "dependency_type": "incompatible" }]);
     let all: [Mod; 3] = [

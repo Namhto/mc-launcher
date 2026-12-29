@@ -299,6 +299,34 @@ async fn what_the_source_says_against_a_version_waits_for_the_word_of_the_player
 }
 
 #[tokio::test]
+async fn a_mod_that_lacks_one_more_thing_with_the_version_is_a_doubt() {
+    let mut all = lamps();
+    let about = json!({ "schemaVersion": 1, "id": "lamps", "version": "0.2.0", "name": "LAMPS", "provides": ["lens"] });
+    all[2].content = a_mod(&about.to_string());
+    all.push(version(
+        "moss",
+        "moss1",
+        1,
+        json!({ "lens": "*", "ghost": "*" }),
+    ));
+    let trial = trial(&all, &["lamps2", "moss1"]);
+    newer(&trial, &all).await;
+
+    let doubts = trial
+        .core
+        .version_doubts("modded", "lamps", "lamps1")
+        .await
+        .unwrap();
+
+    let seen: Vec<_> = doubts
+        .findings
+        .iter()
+        .map(|one| (one.problem, one.needs.join(", ")))
+        .collect();
+    assert_eq!(seen, [(ModFault::Missing, "lens".to_owned())]);
+}
+
+#[tokio::test]
 async fn what_the_files_say_is_a_doubt_when_it_was_not_so_before() {
     let mut all = lamps();
     // The authors say this in the file only.

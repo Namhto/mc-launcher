@@ -1340,3 +1340,23 @@ fn a_mod_of_the_same_name_is_another_one() {
     assert!(!one.covers(&two) && !two.covers(&one));
     assert!(both.covers(&one) && both.covers(&two) && !one.covers(&both));
 }
+
+#[test]
+fn a_mod_that_lacks_something_else_now_is_a_new_finding() {
+    let trial = Trial::new(&[], &[]);
+    let lacking = |id: &str| {
+        write(&trial, "moss.jar", &asks("Moss", &json!({ id: "*" })));
+        let [finding] = found(&trial).try_into().unwrap();
+        finding
+    };
+    let (lens, ghost) = (lacking("lens"), lacking("ghost"));
+    assert_eq!(lens.problem, ModFault::Missing);
+    assert!(lens.covers(&lens) && !lens.covers(&ghost));
+
+    // The parts of Fabric API are in one file, and an old one may lack any of them.
+    let api = json!({ "id": "fabric-api", "name": "Fabric API", "version": "0.1.0" });
+    write(&trial, "api.jar", &api);
+    let parts = ["fabric-rendering-v1", "fabric-item-v1"].map(lacking);
+    assert_eq!(in_short(&parts[0]), "OtherBuild Fabric API: Moss");
+    assert!(parts[0].covers(&parts[0]) && !parts[0].covers(&parts[1]));
+}
