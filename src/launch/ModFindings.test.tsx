@@ -395,8 +395,8 @@ test("another version of a library can be chosen, and why it did not come is sai
   await act(() => emit("core-event", { type: "task", data: { ...task, percent: 40, ended: null, ending: null, state: { type: "running" } } satisfies Task }));
   // The button that was pressed says how far it is.
   expect(buttons()).toEqual(["Updating 40%: Glass. Open tasks", "Turn off Lights", "Remove Lights"]);
-  // And it is as wide as before.
-  expect(screen.getByText("Updating 40%").dataset.held).toBe("Choose another version of Glass");
+  // And it is as large as before.
+  expect(screen.getByText("Updating 40%").parentElement!.dataset.held).toBe("Choose another version of Glass");
   await act(() => emit("core-event", { type: "task", data: { ...task, state: { type: "failed", error } } satisfies Task }));
   expect(buttons()[0]).toBe("Choose another version of Glass");
   await wait();

@@ -7,7 +7,7 @@ use sha1::{Digest, Sha1};
 use sha2::Sha512;
 
 use super::super::about::tests::a_mod;
-use super::super::add::tests::{Trial, error_of, needs, renamed, root_of, says};
+use super::super::add::tests::{Trial, error_of, named, needs, renamed, root_of, says};
 use super::super::faults::ModFault;
 use super::*;
 use crate::busy::{Begun, InstanceWork};
@@ -276,8 +276,8 @@ async fn what_the_source_says_against_a_version_waits_for_the_word_of_the_player
         .await
         .unwrap();
     let problem = ModProblem::Incompatible {
-        one: "CANDLES".into(),
-        other: "LAMPS".into(),
+        one: named("candles"),
+        other: named("lamps"),
     };
     assert_eq!(doubts.problems, [problem]);
     assert_eq!(doubts.findings, []);

@@ -64,9 +64,9 @@ pub(super) enum Wrong<'a> {
     Loader,
     /// None of the mods with this ID is there.
     Lacks(&'a str),
-    /// None of them has a version that will do. This is the name of one of them, and its file unless it is packed into
-    /// another one.
-    Build(String, Option<&'a There>),
+    /// None of those with this ID has a version that will do. Then the name of one of them, and its file unless it is
+    /// packed into another one.
+    Build(&'a str, String, Option<&'a There>),
     Together(&'a There),
     /// Both have the same ID, and each has another that nothing else has.
     SameId(&'a There),
@@ -439,7 +439,7 @@ impl<'a> Among<'a> {
         };
         let mut versions = versions.into_iter();
         let is_none = versions.all(|version| is_wrong(asked, version));
-        is_none.then(|| Wrong::Build(name.to_owned(), file))
+        is_none.then(|| Wrong::Build(id, name.to_owned(), file))
     }
 
     fn breaks(&self, at: usize, id: &str, asked: &Value, fates: &[Fate]) -> Option<Wrong<'a>> {

@@ -519,7 +519,8 @@ impl Adder {
                 }
                 let before = self.plan_for(newer, project, now).await?;
                 let before = before.map(|plan| plan.problems).unwrap_or_default();
-                plan.problems.retain(|one| !before.contains(one));
+                plan.problems
+                    .retain(|one| !before.iter().any(|old| old.is_the_same_as(one)));
             }
             if !plan.problems.is_empty() {
                 let line = format!("{project} does not fit: {:?}", plan.problems);

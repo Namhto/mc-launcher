@@ -1313,3 +1313,30 @@ fn a_finding_covers_only_one_about_the_same_files() {
     assert!(!of("a.jar").covers(&of("b.jar")));
     assert!(both.covers(&of("b.jar")) && !of("b.jar").covers(&both));
 }
+
+#[test]
+fn a_mod_of_the_same_name_is_another_one() {
+    // The two with one name are packed into a third, so they have no file of their own.
+    let trial = Trial::new(&[], &[]);
+    let twin = |id: &str| {
+        let about = json!({ "id": id, "name": "Twin", "version": "1.0.0" });
+        a_mod(&about.to_string())
+    };
+    let jars = json!([{ "file": "one.jar" }, { "file": "two.jar" }]);
+    let box_of = says_of_itself("Box", "1.0.0", "jars", &jars);
+    let inside = [("one.jar", twin("one")), ("two.jar", twin("two"))];
+    fs::write(trial.mods().join("box.jar"), packed(&box_of, &inside)).unwrap();
+    let asking = |depends: Value| {
+        write(&trial, "moss.jar", &asks("Moss", &depends));
+        let [finding] = found(&trial).try_into().unwrap();
+        assert_eq!(in_short(&finding), "OtherBuild Twin: Moss");
+        finding
+    };
+    let one = asking(json!({ "one": ">=2" }));
+    let two = asking(json!({ "two": ">=2" }));
+    // The player reads one line about both.
+    let both = asking(json!({ "one": ">=2", "two": ">=2" }));
+
+    assert!(!one.covers(&two) && !two.covers(&one));
+    assert!(both.covers(&one) && both.covers(&two) && !one.covers(&both));
+}

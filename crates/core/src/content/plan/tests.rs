@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
 use super::*;
+use crate::content::add::tests::named;
 use crate::content::{
     Answer, BuildFile, Dependency, Details, Found, Kind, Project, Search, SourceId,
 };
@@ -180,8 +181,8 @@ fn turned_on(plan: &Plan) -> Vec<(&str, &str)> {
 
 fn missing(name: &str, needed_by: &str) -> ModProblem {
     ModProblem::Missing {
-        name: name.into(),
-        needed_by: needed_by.into(),
+        needed: named(name),
+        needed_by: named(needed_by),
     }
 }
 
@@ -337,10 +338,10 @@ async fn mods_that_do_not_go_together_are_reported_whoever_of_them_says_so() {
     let plan = planned(&shelf, "top", present).await.unwrap();
 
     let two = |one: &str, other: &str| ModProblem::Incompatible {
-        one: one.into(),
-        other: other.into(),
+        one: named(one),
+        other: named(other),
     };
-    let expected = [two("ENEMY", "TOP"), two("LIB", "QUIET"), two("LIB", "TOP")];
+    let expected = [two("enemy", "top"), two("lib", "quiet"), two("lib", "top")];
     assert_eq!(plan.problems, expected);
 }
 
@@ -371,14 +372,16 @@ async fn what_is_needed_and_not_there_is_said() {
 
     let plan = planned(&shelf, "top", vec![]).await.unwrap();
 
+    let gone = |project: Option<&str>| ModProblem::Gone {
+        project: project.map(Into::into),
+        needed_by: named("top"),
+    };
     let expected = [
-        missing("NONE", "TOP"),
-        ModProblem::Gone {
-            needed_by: "TOP".into(),
-        },
-        missing("ZIP", "TOP"),
+        missing("none", "top"),
+        gone(Some("gone")),
+        missing("zip", "top"),
         ModProblem::Unfinished {
-            name: "BETA".into(),
+            needed: named("beta"),
             stage: Stage::Beta,
         },
     ];
@@ -389,7 +392,7 @@ async fn what_is_needed_and_not_there_is_said() {
     let plan = planned(&Shelf::with([needing]), "top", vec![])
         .await
         .unwrap();
-    assert_eq!(plan.problems, expected[1..2]);
+    assert_eq!(plan.problems, [gone(None)]);
 }
 
 #[tokio::test]
@@ -490,4 +493,46 @@ async fn the_source_is_asked_only_so_much_for_one_mod() {
     }
     let plan = planned(&Shelf::with([top]), "top", present).await.unwrap();
     assert_eq!(fetched(&plan), ["top-1"]);
+}
+
+#[test]
+fn a_problem_is_the_same_one_when_it_is_about_the_same_projects() {
+    let called = |project: &str, name: &str| NamedMod {
+        project: project.into(),
+        name: name.into(),
+    };
+    let two = |other| ModProblem::Incompatible {
+        one: named("top"),
+        other,
+    };
+    let against = two(called("a", "Twin"));
+    assert!(against.is_the_same_as(&two(called("a", "Another name"))));
+    assert!(!against.is_the_same_as(&two(called("b", "Twin"))));
+
+    let twin = || called("a", "Twin");
+    let gone = |project: &str| ModProblem::Gone {
+        project: Some(project.into()),
+        needed_by: named("top"),
+    };
+    let unfinished = |stage| ModProblem::Unfinished {
+        needed: twin(),
+        stage,
+    };
+    let missing = ModProblem::Missing {
+        needed: twin(),
+        needed_by: named("top"),
+    };
+    let all = [
+        against,
+        gone("a"),
+        gone("b"),
+        missing,
+        unfinished(Stage::Beta),
+        unfinished(Stage::Alpha),
+    ];
+    for (at, one) in all.iter().enumerate() {
+        for (place, other) in all.iter().enumerate() {
+            assert_eq!(one.is_the_same_as(other), at == place, "{one:?} {other:?}");
+        }
+    }
 }

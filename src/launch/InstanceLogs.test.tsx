@@ -240,7 +240,7 @@ test.each(["is open", "is being looked for"])("a question about installing a mod
   const running = { ...withNote(), hasStarted: true };
   kept = running;
   findings = [{ ...findings[0]!, problem: "missing", other: "Glass", project: "glass" }];
-  const plan: ModPlan = { name: "Glass", brings: [], turnsOn: [], problems: [{ type: "gone", data: { neededBy: "Glass" } }], isThere: false };
+  const plan: ModPlan = { name: "Glass", brings: [], turnsOn: [], problems: [{ type: "gone", data: { project: null, neededBy: { project: "glass", name: "Glass" } } }], isThere: false };
   let answer = () => {};
   planned = new Promise((done) => (answer = () => done(plan)));
   await open();

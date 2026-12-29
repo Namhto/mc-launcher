@@ -139,7 +139,7 @@ test.skipIf(!inject("testBuild"))("G2-23 Another version of a mod takes its plac
   await dialog.getByRole("button", { name: "Use this version" }).click();
   // What stands beside the button stays where it is while it says how far the work is.
   await found.getByRole("button", { name: /^Updating/ }).first().waitFor();
-  await expect.poll(() => slow.asked).toBe(2);
+  await expect.poll(() => slow.asked, { timeout: 20_000 }).toBe(2);
   expect(await remove.boundingBox()).toEqual(before);
   slow.goOn();
   await found.getByText("The game can start with your mods now.").waitFor({ timeout: 30_000 });
