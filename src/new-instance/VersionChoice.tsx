@@ -117,6 +117,16 @@ function VersionList({ versions, value, onChange }: Omit<Props, "versions"> & { 
             {say("versions.search-all", { count: found.length })}
           </Button>
         )}
+        {versions.length > 0 && found.length === 0 && (
+          <Button
+            onClick={() => {
+              look("", shown);
+              search.current?.focus();
+            }}
+          >
+            {say("versions.clear")}
+          </Button>
+        )}
       </div>
       {list.length > 0 && (
         <div className="versions-list" role="radiogroup" aria-label={say("versions.list")}>

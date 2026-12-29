@@ -412,6 +412,7 @@
   "versions.found": { "one": "{count} version found", "other": "{count} versions found" },
   "versions.found-chosen": "1 version found, and it is chosen",
   "versions.search-all": { "one": "Show {count} of another kind", "other": "Show {count} of other kinds" },
+  "versions.clear": "Clear the search",
   "versions.list": "Versions",
   "versions.kind.snapshot": "Snapshot",
   "versions.kind.old": "Old version",
