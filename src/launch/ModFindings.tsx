@@ -206,13 +206,17 @@ const isUpdateOf = ({ instance }: Task, id: string, project: string) => instance
 /** Leads to the versions of a library. While the chosen one is on its way it says how far that is. */
 function ChooseButton({ name, task, onChoose }: { name: string; task: Task | undefined; onChoose: () => void }) {
   const progress = task && inShort(task);
+  const words = say("findings.choose-version", { name });
   return (
     <Button
       progress={task ? (task.percent ?? null) : undefined}
       aria-label={progress && say("task.open-tray", { task: progress, name })}
       onClick={progress ? openTray : onChoose}
     >
-      {progress ?? say("findings.choose-version", { name })}
+      {/* It keeps the width of its own words, so that the buttons beside it stay where they are. */}
+      <span className="findings-held" data-held={words}>
+        {progress ?? words}
+      </span>
     </Button>
   );
 }

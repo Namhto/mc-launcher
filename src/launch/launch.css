@@ -139,6 +139,15 @@
   flex: 1;
 }
 
+/* The words are there a second time, unseen and without a height, so the button is never narrower than they are. */
+.findings-held::after {
+  content: attr(data-held);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
 .findings-not-asked {
   display: flex;
   flex-direction: column;

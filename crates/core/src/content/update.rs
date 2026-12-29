@@ -542,7 +542,8 @@ impl Adder {
         Ok(Ok(steps))
     }
 
-    /// What the build of a project among these mods needs beside them, and what may not work. Nothing for a mod that is off: it is not loaded, so it needs nothing.
+    /// What the build of a project among these mods needs beside them, and what may not work. Nothing for a mod that is
+    /// off: it is not loaded, so it needs nothing.
     pub(super) async fn plan_for(
         &self,
         newer: &Newer,

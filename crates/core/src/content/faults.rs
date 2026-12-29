@@ -97,16 +97,12 @@ impl ModFinding {
 
     /// Whether the player has this one already, when they had `self`.
     pub(super) fn covers(&self, other: &Self) -> bool {
-        let names = |one: &Self| {
-            one.mods
-                .iter()
-                .map(|one| one.name.clone())
-                .collect::<HashSet<_>>()
-        };
+        let has = |file: &str| self.mods.iter().any(|one| one.file == file);
         self.problem == other.problem
             && self.other == other.other
+            && self.file == other.file
             && self.needs == other.needs
-            && names(self).is_superset(&names(other))
+            && other.mods.iter().all(|one| has(&one.file))
     }
 
     /// Whether the mod with this file has a part in it.
