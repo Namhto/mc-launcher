@@ -37,7 +37,7 @@ test.skipIf(!inject("testBuild"))("G2-19 The Mods tab says what each mod is, and
 
   // A link to the instance opens its mods. Without any, the folder is there for the player all the same.
   await main.getByRole("link", { name: "Manage Modded" }).click();
-  await main.getByText("No mods here yet.").waitFor();
+  await main.getByText("No mods yet.").waitFor();
   await choose("Mods", "Open the mods folder");
   await expect.poll(opened).toEqual([mods]);
 

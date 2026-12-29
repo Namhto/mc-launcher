@@ -8,6 +8,8 @@ import { OPEN_TRAY } from "../tasks/going";
 import { useTasks } from "../tasks/useTasks";
 import { InstanceMods } from "./InstanceMods";
 
+const NONE = /^No mods yet\./;
+
 const busy: CoreError = { code: "network", message: "Modrinth is busy. Try again later." };
 
 /** What the core answers, and what it was asked to begin. */
@@ -103,7 +105,7 @@ beforeEach(() => {
   }, { shouldMockEvents: true });
 });
 
-const Tab = () => <InstanceMods id="modded" tasks={useTasks()} game={game} onRemoved={() => removals++} />;
+const Tab = () => <InstanceMods id="modded" tasks={useTasks()} game={game} count={1} takesKeyboard={false} onRemoved={() => removals++} />;
 const open = async () => {
   render(<Tab />);
   // The events are heard once the tasks were asked for.
@@ -499,7 +501,7 @@ test("the list has the keyboard when its last mod is gone", async () => {
   const dialog = await menu("Jade");
   mods = { mods: [], lastUpdate: null };
   await click(dialog.getByRole("button", { name: "Remove" }));
-  await screen.findByText("No mods here yet.");
+  await screen.findByText(NONE);
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Mods" }));
 });
 
@@ -545,7 +547,7 @@ test("an update that did not fit the others is not offered with them again", asy
 test("without mods the folder can still be opened", async () => {
   mods = { mods: [], lastUpdate: null };
   await open();
-  screen.getByText("No mods here yet.");
+  screen.getByText(NONE);
   expect(screen.queryByRole("searchbox")).toBeNull();
   expect(await entries("Mods")).toEqual(["Open the mods folder"]);
 });

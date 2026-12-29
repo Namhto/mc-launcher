@@ -295,8 +295,17 @@ main p {
   text-decoration: underline;
 }
 
-.not-here-yet p {
+.not-here-yet :is(h2, p) {
   margin: 0;
+}
+
+.not-here-yet h2 {
+  color: var(--text);
+  font-size: var(--size-lead);
+}
+
+.not-here-yet h2 + p {
+  max-width: 460px;
 }
 
 /* The frame of an empty list on the mockup "Empty lists". */

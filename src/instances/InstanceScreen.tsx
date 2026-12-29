@@ -3,7 +3,7 @@ import type { SignIn } from "../core/bindings";
 import { MoreMenu } from "../parts/MoreMenu";
 import { Problem } from "../parts/Problem";
 import { openHere } from "../shell/openHere";
-import { addressOf, addressOfInstance, goTo, goToLogs, settingsInstead, useInstancePart } from "../shell/route";
+import { addressOf, addressOfInstance, goTo, goToLogs, nameThePart, useInstancePart } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { goingFor } from "../tasks/going";
@@ -19,6 +19,7 @@ import { useGames } from "../launch/useGames";
 import { InstanceMods } from "./InstanceMods";
 import { InstanceSettings } from "./InstanceSettings";
 import "./instances.css";
+import { NoFabric } from "./NoFabric";
 import { canPlay, PlayButton, SignInNotice, Tags, usePlay } from "./play";
 import { useInstance } from "./useInstance";
 
@@ -37,13 +38,15 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
   /** How often mods were removed here. The tab says how many there are. */
   const [removals, setRemovals] = useState(0);
   const { instance, problem, change, ask } = useInstance(id, `${lastEnding(tasks)} ${removals} ${game?.since}`);
-  // A Vanilla instance loads no mods.
-  const isWithoutMods = instance !== undefined && !instance.loader;
-  const part = named === "mods" && isWithoutMods ? "settings" : named;
+  // A Vanilla instance loads no mods, so its settings say more.
+  const suits = instance && (instance.loader ? "mods" : "settings");
+  const part = named ?? suits;
   // Else the player would be taken to the mods the moment they add Fabric in the settings.
   useEffect(() => {
-    if (named === "mods" && isWithoutMods) settingsInstead(id);
-  }, [id, named, isWithoutMods]);
+    if (!named && suits) nameThePart(id, suits);
+  }, [id, named, suits]);
+  /** Whether the player has pressed the button in the Mods tab that adds Fabric. */
+  const [isOffered, setOffered] = useState(false);
   const stop = useStop(games, heading);
   const isAllowed = canPlay(signIn);
   const { refused, play } = usePlay(id, isAllowed);
@@ -86,17 +89,15 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
         <>
           <SignInNotice signIn={signIn} />
           <nav className="tabs" aria-label={say("instance.parts")}>
-            {instance.loader && (
-              <a href={addressOfInstance(id, "mods")} aria-current={part === "mods" ? "page" : undefined} onClick={openHere}>
-                {say("instance-mods.title")}
-                {instance.mods > 0 && (
-                  <>
-                    {" "}
-                    <span className="tab-count">{number(instance.mods)}</span>
-                  </>
-                )}
-              </a>
-            )}
+            <a href={addressOfInstance(id, "mods")} aria-current={part === "mods" ? "page" : undefined} onClick={openHere}>
+              {say("instance-mods.title")}
+              {instance.mods > 0 && (
+                <>
+                  {" "}
+                  <span className="tab-count">{number(instance.mods)}</span>
+                </>
+              )}
+            </a>
             <a href={addressOfInstance(id, "settings")} aria-current={part === "settings" ? "page" : undefined} onClick={openHere}>
               {say("instance.settings")}
             </a>
@@ -114,8 +115,17 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
           {asked === "delete" && <DeleteDialog {...answers} />}
           {part === "logs" ? (
             <InstanceLogs id={id} signIn={signIn} play={play} onRemoved={() => setRemovals((before) => before + 1)} />
+          ) : part === "mods" && !instance.loader ? (
+            <NoFabric instance={instance} ask={ask} onAdd={() => setOffered(true)} />
           ) : part === "mods" ? (
-            <InstanceMods id={id} tasks={tasks} game={game} onRemoved={() => setRemovals((before) => before + 1)} />
+            <InstanceMods
+              id={id}
+              tasks={tasks}
+              game={game}
+              count={instance.mods}
+              takesKeyboard={isOffered}
+              onRemoved={() => setRemovals((before) => before + 1)}
+            />
           ) : (
             <InstanceSettings instance={instance} tasks={tasks} change={change} ask={ask} />
           )}

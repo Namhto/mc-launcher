@@ -1,0 +1,82 @@
+import { act, renderHook } from "@testing-library/react";
+import { beforeEach, expect, test } from "vitest";
+import { makeKept } from "./useKept";
+
+const REFUSED = "refused";
+/** What is on the disk, what was saved in which order, and how a save that waits is let go. */
+let disk: string;
+let begun: string[];
+let letGo: (() => void)[];
+let useKept: ReturnType<typeof makeKept<string, string, string>>["useKept"];
+
+beforeEach(() => {
+  disk = "old";
+  begun = [];
+  letGo = [];
+  ({ useKept } = makeKept<string, string, string>({
+    read: () => Promise.resolve({ state: disk }),
+    save: async (_, change) => {
+      begun.push(change);
+      await new Promise<void>((done) => letGo.push(done));
+      if (change === REFUSED) return "It was refused.";
+      disk = change;
+      return "";
+    },
+    changed: (_, change) => change,
+  }));
+});
+
+const wait = () => act(() => new Promise((done) => setTimeout(done)));
+const open = async () => {
+  const hook = renderHook(() => useKept("one"));
+  await wait();
+  return hook;
+};
+/** Lets the save go that has waited longest. */
+const save = async () => {
+  letGo.shift()!();
+  await wait();
+};
+
+test("ask waits for the changes before it, and is seen only when it is saved", async () => {
+  const { result } = await open();
+  let why: string | undefined;
+  act(() => {
+    result.current.change("first");
+    void result.current.ask("asked", () => true).then((answer) => (why = answer));
+  });
+  await wait();
+  expect(begun).toEqual(["first"]);
+  expect(result.current.state).toBe("first");
+
+  await save();
+  expect(begun).toEqual(["first", "asked"]);
+  expect([result.current.state, why]).toEqual(["first", undefined]);
+  await save();
+  expect([result.current.state, why]).toEqual(["asked", ""]);
+});
+
+test("whoever asked says why it was refused, and the screen says it when they are gone", async () => {
+  const { result, unmount } = await open();
+  let why = "";
+  const ask = (isThere: boolean) => act(() => void result.current.ask(REFUSED, () => isThere).then((answer) => (why = answer)));
+  ask(true);
+  await wait();
+  await save();
+  expect([why, result.current.refused, result.current.state]).toEqual(["It was refused.", "", "old"]);
+
+  ask(false);
+  await wait();
+  await save();
+  expect(result.current.refused).toBe("It was refused.");
+
+  // The whole screen can be gone. It says it once, when it is opened again.
+  ask(false);
+  await wait();
+  unmount();
+  await save();
+  const again = await open();
+  expect(again.result.current.refused).toBe("It was refused.");
+  again.unmount();
+  expect((await open()).result.current.refused).toBe("");
+});

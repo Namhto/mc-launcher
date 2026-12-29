@@ -25,21 +25,13 @@ test.skipIf(!inject("testBuild"))("G2-13 Add mods shows the mods that have a bui
   const app = await startApp(inject("executable"), undefined, { MC_LAUNCHER_TEST_SERVICES: server.address });
   const { page, dataFolder } = app;
   const main = page.getByRole("main");
-  for (const [id, loader] of [["Modded", { kind: "fabric", version: LOADER }], ["Plain", null]] as const) {
-    const folder = path.join(dataFolder, "instances", id.toLowerCase());
-    await mkdir(folder, { recursive: true });
-    await writeFile(path.join(folder, "instance.json"), JSON.stringify({ schema: 1, name: id, game: { version: "1.1", type: "release" }, loader }));
-  }
+  const folder = path.join(dataFolder, "instances", "modded");
+  await mkdir(folder, { recursive: true });
+  const instance = { schema: 1, name: "Modded", game: { version: "1.1", type: "release" }, loader: { kind: "fabric", version: LOADER } };
+  await writeFile(path.join(folder, "instance.json"), JSON.stringify(instance));
   await page.setViewportSize({ width: 960, height: 600 });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
-  // Vanilla loads no mods.
-  await main.getByRole("link", { name: "Manage Plain" }).click();
-  await main.getByRole("button", { name: "More", exact: true }).click();
-  await main.getByRole("menuitem", { name: "Logs" }).waitFor();
-  expect(await main.getByRole("link", { name: /^Mods/ }).count()).toBe(0);
-  await page.keyboard.press("Escape");
-  await main.getByRole("link", { name: "Instances" }).click();
   await main.getByRole("link", { name: "Manage Modded" }).click();
   await main.getByRole("link", { name: "Add mods" }).click();
 

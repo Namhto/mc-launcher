@@ -25,6 +25,10 @@ interface Props {
   tasks: Task[];
   /** Its game, while it runs. */
   game: RunningGame | undefined;
+  /** How many mods it has, as far as the screen knows. */
+  count: number;
+  /** The button that the player pressed made room for this. */
+  takesKeyboard: boolean;
   /** There are fewer mods now. */
   onRemoved: () => void;
 }
@@ -43,7 +47,7 @@ const columns = (hasDetails: boolean): Column[] => [
 ];
 
 /** The mods of one instance: what each does, whether it is current, and whether it is on. */
-export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
+export function InstanceMods({ id, tasks, game, count, takesKeyboard, onRemoved }: Props) {
   // What the player has done while the game ran is done when it has ended.
   const looked = useInstanceMods(id, `${lastEnding(tasks)} ${game?.since}`);
   const { mods, updates, isChecked, problem, notChecked, switched, lookAgain, checkNow, lookAtTheMods, turn } = looked;
@@ -59,7 +63,7 @@ export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
   const [asked, setAsked] = useState<InstanceMod>();
   const [removed, setRemoved] = useState("");
   const part = useRef<HTMLElement>(null);
-  const wasPressed = useRef(false);
+  const wasPressed = useRef(takesKeyboard);
 
   /** The mods that get the keyboard when a row is gone or has other buttons: itself, those after it, those before. */
   const around = useRef<string[]>([]);
@@ -86,6 +90,7 @@ export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
   const failed = last?.state.type === "failed" ? lineOf(last) : "";
   const news = last && !isGoing(last) && !failed ? lineOf(last) : "";
   const all = mods?.mods ?? [];
+  const isEmpty = mods ? all.length === 0 : count === 0;
   /** By the file and not by the project, because a strange lockfile can call two files the same. */
   const knownOf = ({ sha512 }: InstanceMod): Known =>
     notChecked ? "notAsked" : updates?.known.includes(sha512) ? "yes" : updates?.unknown.includes(sha512) ? "no" : "asking";
@@ -132,6 +137,15 @@ export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
     if (saidBack) answer.current?.scrollIntoView({ block: "nearest" });
   }, [saidBack, newer.length]);
 
+  const addMods = (
+    <ButtonLink href={addressOfAddMods(id)} onClick={openHere}>
+      <Icon size={16} strokeWidth={2.5}>
+        <path d="M12 5v14M5 12h14" />
+      </Icon>
+      {say("mods.title")}
+    </ButtonLink>
+  );
+
   return (
     <section ref={part} tabIndex={-1} aria-label={say("instance-mods.title")} className="instance-mods">
       <div className="instance-mods-tools">
@@ -146,12 +160,7 @@ export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
             ],
           ]}
         />
-        <ButtonLink href={addressOfAddMods(id)} onClick={openHere}>
-          <Icon size={16} strokeWidth={2.5}>
-            <path d="M12 5v14M5 12h14" />
-          </Icon>
-          {say("mods.title")}
-        </ButtonLink>
+        {!isEmpty && addMods}
       </div>
       <Problem toView>{refused || failed}</Problem>
       {/* Without an answer about updates the mods are there all the same. */}
@@ -187,7 +196,12 @@ export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
       <p role="status" className="instance-mods-news">
         {removed || (!started?.isBack && news) || (isChecked && newer.length === 0 && noneNewer())}
       </p>
-      {mods && all.length === 0 && <p className="not-here-yet">{say("instance-mods.none")}</p>}
+      {isEmpty && (
+        <div className="not-here-yet">
+          <p>{say("instance-mods.none")}</p>
+          {addMods}
+        </div>
+      )}
       {all.length > 0 && listed.length === 0 && (
         <div className="not-here-yet">
           <p>{say("instance-mods.no-match")}</p>

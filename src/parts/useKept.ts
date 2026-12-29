@@ -75,14 +75,16 @@ export function makeKept<Of, State, Change>({ read, save, changed }: Kept<Of, St
 
     /**
      * Saves a change for the part of the screen that asks for it, which says itself how that went: the change
-     * is seen when it is saved, and the answer says why it was refused, or nothing.
+     * is seen when it is saved, and the answer says why it was refused, or nothing. When that part is gone by then
+     * (`isThere`), the screen says it, now or when it is opened again.
      */
-    const ask = async (change: Change) => {
+    const ask = async (change: Change, isThere: () => boolean) => {
       let why = "";
       const number = ++changes;
       saving = whenSaved().then(async () => {
         why = await save(of, change);
-        if (!why && !refusalOf(of)) setRefused("");
+        if (why && !isThere()) refusal = { of, why };
+        else if (!why && !refusalOf(of)) setRefused("");
         if (number === changes) await show.current();
       });
       await saving;

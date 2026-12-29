@@ -1,13 +1,14 @@
 import { useState } from "react";
-import { commands, type Instance, type Loader } from "../core/bindings";
+import type { Instance } from "../core/bindings";
 import { Dialog } from "../parts/Dialog";
 import { useFabric } from "../parts/useFabric";
+import { useIsThere } from "../parts/useIsThere";
 import { say } from "../text/say";
+import type { Ask, Change } from "./useInstance";
 
 interface Props {
   instance: Instance;
-  /** Saves the loader, and says why it was refused, or nothing. */
-  ask: (loader: Loader | null) => Promise<string>;
+  ask: Ask;
 }
 
 /** Adds Fabric to an instance, or removes it. It is one button, so that the keyboard stays on it after either. */
@@ -19,30 +20,22 @@ export function FabricOption({ instance, ask }: Props) {
   const [news, setNews] = useState("");
   const [refused, setRefused] = useState("");
   const [isBusy, setBusy] = useState(false);
+  const isThere = useIsThere();
   const { version } = game;
 
   /** Does one of the two, and says that it is done only when it was saved. */
-  const run = async (work: () => Promise<string>, done: string) => {
+  const run = async (change: Change, done: string) => {
     if (isBusy) return;
     setBusy(true);
     setNews("");
     setRefused("");
-    const why = await work().finally(() => setBusy(false));
+    const why = await ask(change, isThere).finally(() => setBusy(false));
     if (why) return setRefused(why);
     setAsked(false);
     setNews(done);
   };
-  const add = () =>
-    run(async () => {
-      // Fabric is asked again when there was no answer, and otherwise the core still knows it.
-      const answer = await commands.fabricVersions(version);
-      if (answer.status === "error") return answer.error.message;
-      const { support, problem } = answer.data;
-      if (support.type === "supported") return ask({ kind: "fabric", version: support.data.usual });
-      // What Fabric said some time ago is no reason to give up.
-      return problem?.message ?? say("new-instance.modded.not-for", { version });
-    }, say("fabric.added"));
-  const remove = () => run(() => ask(null), say("fabric.removed"));
+  const add = () => run({ type: "addFabric" }, say("fabric.added"));
+  const remove = () => run({ type: "loader", data: null }, say("fabric.removed"));
   const leave = () => {
     setAsked(false);
     setRefused("");

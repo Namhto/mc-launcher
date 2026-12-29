@@ -10,13 +10,14 @@ import { lineOf } from "../tasks/lineOf";
 import { say } from "../text/say";
 import { FabricOption } from "./FabricOption";
 import { LoaderVersion } from "./LoaderVersion";
+import type { Ask } from "./useInstance";
 
 interface Props {
   instance: Instance;
   tasks: Task[];
   change: (change: InstanceChange) => void;
   /** Saves a change, and says why it was refused, or nothing. */
-  ask: (change: InstanceChange) => Promise<string>;
+  ask: Ask;
 }
 
 /** The settings of one instance. A story that brings another one adds it here. */
@@ -31,7 +32,7 @@ export function InstanceSettings({ instance, tasks, change, ask }: Props) {
       </Rows>
       <MoreOptions rows hint={say(loader ? "instance.more.fabric" : "instance.more")}>
         {/* It comes first, so that it stays where it is when the row of the loader comes and goes. */}
-        <FabricOption instance={instance} ask={(data) => ask({ type: "loader", data })} />
+        <FabricOption instance={instance} ask={ask} />
         {loader && (
           <LoaderVersion instance={instance} loader={loader} onChange={(data) => change({ type: "loader", data })} />
         )}

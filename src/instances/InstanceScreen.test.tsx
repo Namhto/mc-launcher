@@ -99,6 +99,15 @@ beforeEach(() => {
     if (command === "verify_instance") return noCheck ? fail(noCheck) : begun;
     if (command === "play") fail(refusal);
     if (command === "stop_game" && stopRefusal) fail({ code: "unavailable", message: stopRefusal });
+    if (command === "add_fabric") {
+      await new Promise((done) => setTimeout(done, 20));
+      if ("code" in fabric) fail(fabric);
+      const { support, problem } = fabric;
+      if (support.type === "notSupported") fail(problem);
+      if (isReadOnly) fail(notSaved);
+      saved = saved.map((instance) => ({ ...instance, loader: { kind: "fabric", version: support.data.usual } }));
+      return saved[0];
+    }
     if (command !== "change_instance") return null;
     const { change } = args as { change: InstanceChange };
     // The first change takes longer than those after it.
@@ -603,8 +612,7 @@ test("Fabric is added with one press, and the keyboard stays where it was", asyn
   expect(button.previousElementSibling).toBeNull();
   expect(button.compareDocumentPosition(loader())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   // The second press did nothing.
-  const data = { kind: "fabric", version: "0.20.1" };
-  expect(asked).toEqual([["change_instance", { instance: "survival", change: { type: "loader", data } }]]);
+  expect(asked).toEqual([["add_fabric", { instance: "survival" }]]);
 });
 
 test("Fabric is removed after a question that says what happens to the mods and the worlds", async () => {
@@ -672,7 +680,7 @@ test("without an answer of Fabric nothing is added, until it answers", async () 
   fireEvent.click(button);
   expect(button.textContent).toBe("Add FabricAsking Fabric about 26.4.1.");
   await waitFor(() => expect(newsBelow(button)).toBe("MC Launcher cannot reach Fabric."));
-  expect(asked).toEqual([]);
+  expect(saved[0]!.loader).toBeNull();
 
   fabric = known;
   fireEvent.click(button);
@@ -690,7 +698,7 @@ test("an old list of Fabric without the game is no reason to say that Fabric doe
   fireEvent.click(button);
   await waitFor(() => expect(newsBelow(button)).toBe("MC Launcher cannot reach Fabric."));
   expect(screen.queryByText("Fabric does not support 26.4.1.")).toBeNull();
-  expect(asked).toEqual([]);
+  expect(saved[0]!.loader).toBeNull();
 });
 
 test("Fabric that could not be added is not said to be there", async () => {
@@ -841,14 +849,14 @@ test("a player who leaves a Vanilla instance is not taken back to its settings",
 test("an instance with Fabric opens with its mods, and a Vanilla one with its settings", async () => {
   window.location.hash = addressOfInstance("survival");
   await open();
-  expect(screen.queryByRole("link", { name: "Mods" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Mods" }).getAttribute("aria-current")).toBeNull();
   expect(screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
   expect(name().value).toBe("Survival");
   // The address says it as well, so adding Fabric there does not take the player to the mods.
   await waitFor(() => expect(window.location.hash).toBe("#/instance/survival/settings"));
   saved = [{ ...saved[0]!, loader: { kind: "fabric", version: "0.20.1" } }];
   fireEvent.focus(window);
-  await screen.findByRole("link", { name: "Mods" });
+  await waitFor(() => expect(document.querySelector(".screen-head .instance-tags")!.textContent).toBe("26.4.1 Fabric"));
   expect(name().value).toBe("Survival");
   cleanup();
   window.location.hash = addressOfInstance("survival");
@@ -857,18 +865,92 @@ test("an instance with Fabric opens with its mods, and a Vanilla one with its se
   await open();
   const tabs = within(screen.getByRole("navigation", { name: "Parts of this instance" }));
   expect(tabs.getAllByRole("link").map((tab) => tab.textContent)).toEqual(["Mods", "Settings"]);
-  const add = await screen.findByRole("link", { name: "Add mods" });
+  await screen.findByRole("link", { name: "Add mods" });
   fireEvent.click(tabs.getByRole("link", { name: "Settings" }));
   await waitFor(() => expect(name().value).toBe("Survival"));
   fireEvent.click(tabs.getByRole("link", { name: "Mods" }));
   await screen.findByRole("link", { name: "Add mods" });
-  expect(window.location.hash).toBe("#/instance/survival");
+  expect(window.location.hash).toBe("#/instance/survival/mods");
   expect(tabs.getByRole("link", { name: "Mods" }).getAttribute("aria-current")).toBe("page");
   expect(tabs.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBeNull();
-  await screen.findByText("No mods here yet.");
-  expect(add.getAttribute("href")).toBe("#/add-mods/survival");
+  // Without any there is one sentence and one button.
+  await screen.findByText("No mods yet. They change how the game looks and plays, or add things to it.");
+  expect(screen.getByRole("link", { name: "Add mods" }).getAttribute("href")).toBe("#/add-mods/survival");
   // The tab says how many there are.
   saved = [{ ...saved[0]!, mods: 14 }];
   fireEvent.focus(window);
   await tabs.findByRole("link", { name: "Mods 14" });
+});
+
+/** Opens the Mods tab of the instance, which is Vanilla. */
+const openMods = async (mods = 0) => {
+  saved = [{ ...saved[0]!, mods }];
+  window.location.hash = addressOfInstance("survival", "mods");
+  await open();
+};
+
+test("the Mods tab of a Vanilla instance adds Fabric with one press, and goes on to the mods", async () => {
+  await openMods();
+  screen.getByRole("heading", { name: "No mods yet" });
+  screen.getByText(/^Mods need Fabric, a small add-on that loads them\. MC Launcher adds it to this instance in one step\./);
+  const add = screen.getByRole("button", { name: "Add Fabric and choose mods" });
+  fireEvent.click(add);
+  fireEvent.click(add);
+  expect(add.textContent).toBe("Adding Fabric");
+  await waitFor(() => expect(window.location.hash).toBe("#/add-mods/survival"));
+  expect(asked).toEqual([["add_fabric", { instance: "survival" }]]);
+  expect(saved[0]!.loader).toEqual({ kind: "fabric", version: "0.20.1" });
+});
+
+test("mods that were there before Fabric are in the tab after it, which has the keyboard", async () => {
+  await openMods(2);
+  screen.getByRole("heading", { name: "2 mods do not load" });
+  const add = screen.getByRole("button", { name: "Add Fabric" });
+  add.focus();
+  fireEvent.click(add);
+  await screen.findByRole("button", { name: "More for Mods" });
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Mods" }));
+  expect(window.location.hash).toBe("#/instance/survival/mods");
+});
+
+test("the Mods tab says why Fabric was not added, and it can be tried again", async () => {
+  const known = fabric;
+  fabric = { code: "network", message: "MC Launcher cannot reach Fabric." };
+  await openMods();
+  const add = screen.getByRole("button", { name: "Add Fabric and choose mods" });
+  add.focus();
+  fireEvent.click(add);
+  await screen.findByText("MC Launcher cannot reach Fabric.");
+  expect(document.activeElement).toBe(add);
+  expect(window.location.hash).toBe("#/instance/survival/mods");
+  fabric = known;
+  fireEvent.click(add);
+  await waitFor(() => expect(window.location.hash).toBe("#/add-mods/survival"));
+});
+
+test("where Fabric does not support the game, the way to mods is a new instance", async () => {
+  fabric = { support: { type: "notSupported" }, problem: null };
+  await openMods();
+  await screen.findByText(/Fabric does not support 26\.4\.1\./);
+  expect(screen.queryByRole("button", { name: /Fabric/ })).toBeNull();
+  expect(screen.getByRole("link", { name: "New instance with mods" }).getAttribute("href")).toBe("#/new-instance/modded");
+});
+
+test("a player who goes to another tab while Fabric is added stays there, and hears when it was refused", async () => {
+  await openMods();
+  fireEvent.click(screen.getByRole("button", { name: "Add Fabric and choose mods" }));
+  act(() => void (window.location.hash = addressOfInstance("survival", "settings")));
+  await waitFor(() => expect(saved[0]!.loader).not.toBeNull());
+  await waitFor(() => expect(option("Remove Fabric")).toBeTruthy());
+  expect(window.location.hash).toBe("#/instance/survival/settings");
+
+  // The other way round: from the settings to the mods.
+  saved = [{ ...saved[0]!, loader: null }];
+  fireEvent.focus(window);
+  await waitFor(() => expect(option("Add Fabric")).toBeTruthy());
+  isReadOnly = true;
+  fireEvent.click(option("Add Fabric"));
+  act(() => void (window.location.hash = addressOfInstance("survival", "mods")));
+  await screen.findByText(notSaved.message);
+  screen.getByRole("button", { name: "Add Fabric and choose mods" });
 });
