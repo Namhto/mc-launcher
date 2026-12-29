@@ -1533,6 +1533,24 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn an_answer_that_waits_is_logged_the_same_way_also_after_a_mistake() {
+        let (core, events) = core();
+        let careless = async || -> Result<()> { panic!("token=abc") };
+
+        let error = core.answer_async("rename", careless()).await.unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::Internal);
+        let line = format!(
+            "rename: Internal: {} (work in the launcher panicked)",
+            error.message
+        );
+        assert_eq!(events.try_recv().unwrap(), error_line(&line));
+        let fine = core.answer_async("rename", async { Ok(5) });
+        assert_eq!(fine.await, Ok(5));
+        assert!(events.try_recv().is_err());
+    }
+
     #[test]
     fn a_report_without_text_is_refused_and_not_logged() {
         let (core, events) = core();
