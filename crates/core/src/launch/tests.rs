@@ -1461,19 +1461,21 @@ fn what_java_wrote_goes_although_another_program_looks_at_it() {
         options.open(file).unwrap()
     };
     let last = folder.join(JAVA_CRASH);
-    for (file, looked_at, open) in [
-        (&raw, &raw, held as fn(&Path) -> fs::File),
-        (&ours, &ours, held),
-        (&raw, &raw, read_only),
-        (&ours, &ours, read_only),
+    for (file, looked_at, open, ms) in [
+        (&raw, &raw, held as fn(&Path) -> fs::File, 80),
+        (&ours, &ours, held, 80),
+        (&raw, &raw, read_only, 80),
+        (&ours, &ours, read_only, 80),
+        // On a busy computer it takes longer than a file of the launcher is waited for.
+        (&raw, &raw, read_only, 900),
         // What is left of the crash before.
-        (&raw, &last, held),
+        (&raw, &last, held, 80),
     ] {
         // It lets go after a moment.
         fs::write(file, format!("{RAW_JAVA_CRASH} --accessToken {TOKEN}")).unwrap();
         let open = open(looked_at);
         let scanner = std::thread::spawn(move || {
-            sleep(Duration::from_millis(80));
+            sleep(Duration::from_millis(ms));
             drop(open);
         });
         super::crash_file::see_to(folder, Some(4711), &out);

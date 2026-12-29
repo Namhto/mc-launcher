@@ -3,18 +3,22 @@
 //! the launcher, and only what the filter leaves of it stays.
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use std::{fs, io};
 
 use crate::Outlet;
 use crate::event::LogLevel;
 use crate::instance::GAME;
-use crate::store::patiently;
+use crate::store::{in_use, patiently};
 
 /// As Java writes it, in the folder of the instance. It is there until the launcher has seen to it.
 pub(crate) const RAW: &str = "java-crash.raw";
 
 /// The same without secrets, from the last crash.
 pub(crate) const FILE: &str = "java-crash.log";
+
+/// How long it tries at least, while another program holds the file.
+const PATIENCE: Duration = Duration::from_secs(3);
 
 /// The option that tells Java the place. In it `%p` would be the number of the process.
 pub(super) fn option(raw: &Path) -> String {
@@ -33,7 +37,7 @@ pub(super) fn see_to(folder: &Path, process: Option<u32>, out: &Outlet) {
     let elsewhere = process.map(|number| self::elsewhere(folder, number));
     see_to_one(folder, &place(folder), out);
     for file in elsewhere.into_iter().flatten() {
-        match patiently(|| fs::read(&file)) {
+        match persistently(|| fs::read(&file)) {
             // Another program can have had the number.
             Ok(bytes) if !String::from_utf8_lossy(&bytes).contains(RAW) => {}
             Ok(_) => see_to_one(folder, &file, out),
@@ -51,12 +55,24 @@ pub(super) fn elsewhere(folder: &Path, process: u32) -> [PathBuf; 2] {
         .map(|place| place.join(format!("hs_err_pid{process}.log")))
 }
 
+/// Another program can hold a new file for longer than usual, as a virus scanner on a busy computer. The launcher waits
+/// longer for this one than for others, because of the token in it.
+fn persistently<T>(action: impl Fn() -> io::Result<T>) -> io::Result<T> {
+    let began = Instant::now();
+    loop {
+        match patiently(&action) {
+            Err(error) if in_use(&error) && began.elapsed() < PATIENCE => {}
+            done => return done,
+        }
+    }
+}
+
 fn see_to_one(folder: &Path, raw: &Path, out: &Outlet) {
-    let kept = match patiently(|| fs::read(raw)) {
+    let kept = match persistently(|| fs::read(raw)) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return,
         read => read.and_then(|bytes| {
             let text = without_the_user(&out.clean(&String::from_utf8_lossy(&bytes)));
-            patiently(|| fs::write(folder.join(FILE), &text))
+            persistently(|| fs::write(folder.join(FILE), &text))
         }),
     };
     let line = match kept {
@@ -65,7 +81,7 @@ fn see_to_one(folder: &Path, raw: &Path, out: &Outlet) {
     };
     out.log(LogLevel::Warning, line);
     // With the token in it, it does not stay, whatever became of the rest.
-    if let Err(error) = patiently(|| fs::remove_file(raw)) {
+    if let Err(error) = persistently(|| fs::remove_file(raw)) {
         let line = format!("launch: {} is still there: {error}", raw.display());
         out.log(LogLevel::Error, line);
     }
