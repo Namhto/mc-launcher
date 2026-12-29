@@ -1,7 +1,8 @@
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { LaunchStep, SignIn } from "../core/bindings";
 import { canPlay } from "../instances/play";
 import { Button, ButtonLink } from "../parts/Button";
+import { Fold } from "../parts/Fold";
 import { Icon } from "../parts/Icon";
 import { openHere } from "../shell/openHere";
 import { addressOf, SIGN_IN } from "../shell/route";
@@ -20,11 +21,23 @@ interface Props {
   onRemoved: () => void;
 }
 
-/** What the last launch of an instance did, and beside it the log of its game. */
+/**
+ * The log of the game of an instance. While a launch goes on or after one that failed, its steps stand beside it. Once
+ * the game runs, the log has all the room, and what a step had to say stands above it in short.
+ */
 export function InstanceLogs({ id, signIn, play, onRemoved }: Props) {
   const launch = useLaunch(id);
   const isRunning = useGames().some((game) => game.instance === id);
   const heading = useRef<HTMLHeadingElement>(null);
+  const log = useRef<HTMLElement>(null);
+  /** The steps have the keyboard. What goes away does not say so. */
+  const hadKeyboard = useRef(false);
+  const steps = launch?.steps ?? [];
+  const hasSteps = launch != null && (!launch.hasStarted || steps.some(({ state }) => state.type === "failed"));
+  useLayoutEffect(() => {
+    if (!hasSteps && hadKeyboard.current && document.activeElement === document.body) log.current?.focus();
+    hadKeyboard.current &&= hasSteps;
+  }, [hasSteps]);
   const tryAgain = (despite = false) => {
     // The button goes away with the step that failed, and the keyboard waits at the top of the steps.
     heading.current?.focus();
@@ -33,33 +46,55 @@ export function InstanceLogs({ id, signIn, play, onRemoved }: Props) {
   // Before the core has answered, nothing is claimed.
   if (launch === undefined) return null;
   // What helps with the mods needs more room than the log of a game that has not started.
-  const isAboutMods = launch?.steps.some(({ part, state }) => part === "mods" && state.type === "failed") ?? false;
+  const isAboutMods = steps.some(({ part, state }) => part === "mods" && state.type === "failed");
+  const notes = steps.filter(({ state }) => state.type === "noted");
+  const command = launch?.command && (
+    <section className="logs-card" aria-labelledby="launch-command">
+      <h2 id="launch-command">{say("launch.command")}</h2>
+      <code className="launch-command">{launch.command}</code>
+      <p>{say("launch.command.line")}</p>
+    </section>
+  );
   return (
-    <div className={isAboutMods ? "logs logs-about-mods" : "logs"}>
-      <div className="logs-about">
-        <section className="logs-card" aria-labelledby="launch-steps">
-          <h2 id="launch-steps" ref={heading} tabIndex={-1}>
-            {say("launch.steps")}
-          </h2>
-          {launch ? (
+    <div className={!hasSteps ? "logs logs-alone" : isAboutMods ? "logs logs-about-mods" : "logs"}>
+      {hasSteps ? (
+        <div
+          className="logs-about"
+          onFocus={() => void (hadKeyboard.current = true)}
+          onBlur={({ target }) => void (hadKeyboard.current = document.activeElement === target)}
+        >
+          <section className="logs-card" aria-labelledby="launch-steps">
+            <h2 id="launch-steps" ref={heading} tabIndex={-1}>
+              {say("launch.steps")}
+            </h2>
             <ol className="launch-steps">
-              {launch.steps.map((step) => (
+              {steps.map((step) => (
                 <Step key={step.part} id={id} isRunning={isRunning} step={step} signIn={signIn} tryAgain={tryAgain} onRemoved={onRemoved} />
               ))}
             </ol>
-          ) : (
-            <p>{say(isRunning ? "launch.none-running" : "launch.none")}</p>
-          )}
-        </section>
-        {launch?.command && (
-          <section className="logs-card" aria-labelledby="launch-command">
-            <h2 id="launch-command">{say("launch.command")}</h2>
-            <code className="launch-command">{launch.command}</code>
-            <p>{say("launch.command.line")}</p>
           </section>
-        )}
-      </div>
-      <GameLog id={id} />
+          {command}
+        </div>
+      ) : (
+        notes.length > 0 && (
+          <div className="launch-notes">
+            {notes.map(({ part, text }) =>
+              part === "mods" ? (
+                <Fold key={part} title={text} hint={say("launch.note.mods")}>
+                  <ModFindings id={id} hasStopped={false} isRunning={isRunning} onRemoved={onRemoved}>
+                    {() => null}
+                  </ModFindings>
+                </Fold>
+              ) : (
+                <p key={part}>{text}</p>
+              ),
+            )}
+          </div>
+        )
+      )}
+      {/* Always the same one, so that a search in it and its place stay. */}
+      <GameLog id={id} ref={log} />
+      {!hasSteps && command}
     </div>
   );
 }

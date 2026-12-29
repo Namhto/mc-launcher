@@ -3,6 +3,7 @@ import type { ServerResponse } from "node:http";
 import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
+import { stepsOf } from "./launch";
 import { signInWithCode, standIn } from "./microsoft";
 import { mojang } from "./mojang";
 import { filledActions } from "./screen-rules";
@@ -61,13 +62,16 @@ test.skipIf(!inject("testBuild"))("G1-22 The checks before a launch are on the L
   server.client = whole;
   await steps.getByRole("button", { name: "Try again" }).press("Enter");
   expect(await steps.getByRole("heading").evaluate((one) => one === document.activeElement)).toBe(true);
-  await expect.poll(lines, { timeout: 20_000 }).toEqual([
+  await expect.poll(() => stepsOf(page, "pvp"), { timeout: 20_000 }).toEqual([
     "The game is not running yet (done)",
     `Signed in as ${player} (done)`,
     "Game files downloaded and checked (done)",
     "Java 8 is ready (done)",
     "The game has ended (done)",
   ]);
+  // The game ran, so the log has all the room, and the keyboard went there with it.
+  await expect.poll(() => steps.count()).toBe(0);
+  expect(await main.getByRole("region", { name: "Game log" }).evaluate((one) => one === document.activeElement)).toBe(true);
   const command = main.getByRole("region", { name: "Launch command" });
   expect(await command.innerText()).toMatch(/java .*-cp \.\.\. net\.minecraft\.client\.main\.Main --username /);
   expect(await main.innerText()).not.toContain(dataFolder);
@@ -79,6 +83,7 @@ test.skipIf(!inject("testBuild"))("G1-22 The checks before a launch are on the L
   await main.getByRole("textbox", { name: "Name" }).waitFor();
   await main.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menuitem", { name: "Logs" }).click();
-  await expect.poll(() => steps.getByRole("listitem").count()).toBe(5);
+  await command.waitFor();
+  expect(await steps.count()).toBe(0);
   await app.finish();
 });

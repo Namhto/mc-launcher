@@ -1,4 +1,4 @@
-import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, type Ref, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { commands, type GameLogLine, type LogLevel } from "../core/bindings";
 import { Button } from "../parts/Button";
 import { Filter } from "../parts/Filter";
@@ -46,7 +46,7 @@ function inBlocks(lines: GameLogLine[]): GameLogLine[][] {
 }
 
 /** The log of the game of an instance: live while it runs, and that of the last one after it. */
-export function GameLog({ id }: { id: string }) {
+export function GameLog({ id, ref }: { id: string; ref?: Ref<HTMLElement> }) {
   const { lines, problem } = useGameLog(id);
   const [shown, setShown] = useState<ReadonlySet<LogLevel>>(new Set(LEVELS));
   const [typed, setTyped] = useState("");
@@ -100,7 +100,7 @@ export function GameLog({ id }: { id: string }) {
     setRefused(answer.status === "ok" ? "" : answer.error.message);
   };
   return (
-    <section className="game-log" aria-label={say("log.name")}>
+    <section ref={ref} tabIndex={-1} className="game-log" aria-label={say("log.name")}>
       <Problem>{problem || refused}</Problem>
       <div className="game-log-box">
         <div className="game-log-tools">

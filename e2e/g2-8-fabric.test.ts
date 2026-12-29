@@ -61,7 +61,6 @@ test.skipIf(!inject("testBuild"))("G2-8 An instance with Fabric is made with one
   await writeFile(path.join(instance, ".minecraft", "stand-in-java.txt"), "wait\n");
   await play.click();
   await card.getByRole("button", { name: "Logs: Fabric 1.1" }).click({ timeout: 20_000 });
-  await page.getByText("The game is running").waitFor();
   const command = await page.getByRole("region", { name: "Launch command" }).innerText();
   expect(command).toContain("net.fabricmc.loader.impl.launch.knot.KnotClient");
   expect(command).toContain(`--version ${ID}`);

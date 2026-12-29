@@ -207,6 +207,7 @@ fn a_game_that_runs_is_not_started_again() {
     assert_eq!(states(&launch), ["failed", "waiting", "waiting", "waiting"]);
     assert_eq!(seen(&launch)[0].2, *refused.message);
     assert_eq!(launch.command, None);
+    assert!(!launch.has_started);
     assert_eq!(bench.server.requests().len(), 0);
 
     // Retry looks again.
@@ -653,6 +654,7 @@ fn the_exit_code_of_a_game_that_breaks_is_recorded() {
     let launch = bench.until_the_game_has_ended();
 
     assert_eq!(launch.exit_code, Some(3));
+    assert!(launch.has_started);
     let message = "The game ended with an error (number 3). Try again. If it ends like this again, check the game files in the settings of the instance.";
     assert_eq!(
         seen(&launch)[4],

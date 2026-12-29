@@ -64,7 +64,8 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
   await page.getByRole("dialog", { name: "Stop the game of PvP?" }).getByRole("button", { name: "Keep playing" }).click();
   await page.getByRole("main").getByRole("button", { name: "Cards" }).click();
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Running PvP" }).click();
-  await page.getByText("The game is running").waitFor();
+  await page.getByRole("region", { name: "Launch command" }).waitFor();
+  expect(await page.getByRole("region", { name: "Launch steps" }).count()).toBe(0);
   const running = JSON.parse(await eventually(path.join(instance, "running.json"))) as { process: number };
   const child = Number(await eventually(path.join(game, "child.txt")));
   expect([running.process, child].map(runs)).toEqual([true, true]);
@@ -79,7 +80,6 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
   expect(runs(running.process)).toBe(true);
   await page.getByRole("button", { name: "Stop game" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Stop game" }).click();
-  await page.getByText("The game has ended (stopped by you)").waitFor();
   await expect.poll(() => [running.process, child].map(runs)).toEqual([false, false]);
   await page.getByRole("button", { name: "Play PvP" }).waitFor();
   expect(await page.getByRole("link", { name: /Running/ }).count()).toBe(0);

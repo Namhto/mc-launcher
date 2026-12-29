@@ -580,6 +580,8 @@ export type Launch = {
 	steps: LaunchStep[],
 	/**  The command that starts the game, without the token. There is one once the checks have passed. */
 	command?: string | null,
+	/**  Whether every step is behind it and the game itself runs or ran. */
+	hasStarted: boolean,
 	/**  What the game ended with, once it has ended and the launcher was told. */
 	exitCode?: number | null,
 };
