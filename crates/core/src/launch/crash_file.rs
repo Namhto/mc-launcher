@@ -17,7 +17,8 @@ pub(crate) const RAW: &str = "java-crash.raw";
 /// The same without secrets, from the last crash.
 pub(crate) const FILE: &str = "java-crash.log";
 
-/// How long it tries at least, while another program holds the file.
+/// How long it tries at least, while another program holds a file. All files of a game share this time, because the
+/// launcher reports the end of the game after it.
 const PATIENCE: Duration = Duration::from_secs(3);
 
 /// The option that tells Java the place. In it `%p` would be the number of the process.
@@ -35,12 +36,17 @@ pub(super) fn see_to(folder: &Path, process: Option<u32>, out: &Outlet) {
     // Java goes on to these when it cannot write to the place it was given, as below a folder whose name has
     // letters that it does not know.
     let elsewhere = process.map(|number| self::elsewhere(folder, number));
-    see_to_one(folder, &place(folder), out);
-    for file in elsewhere.into_iter().flatten() {
-        match persistently(|| fs::read(&file)) {
+    let until = Instant::now() + PATIENCE;
+    see_to_one(folder, &place(folder), until, out);
+    for file in elsewhere
+        .into_iter()
+        .flatten()
+        .filter(|file| !is_something_else(file))
+    {
+        match persistently(until, || fs::read(&file)) {
             // Another program can have had the number.
             Ok(bytes) if !String::from_utf8_lossy(&bytes).contains(RAW) => {}
-            Ok(_) => see_to_one(folder, &file, out),
+            Ok(_) => see_to_one(folder, &file, until, out),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => {
                 let line = format!("launch: {} cannot be read: {error}", file.display());
@@ -57,22 +63,30 @@ pub(super) fn elsewhere(folder: &Path, process: u32) -> [PathBuf; 2] {
 
 /// Another program can hold a new file for longer than usual, as a virus scanner on a busy computer. The launcher waits
 /// longer for this one than for others, because of the token in it.
-fn persistently<T>(action: impl Fn() -> io::Result<T>) -> io::Result<T> {
-    let began = Instant::now();
+fn persistently<T>(until: Instant, action: impl Fn() -> io::Result<T>) -> io::Result<T> {
     loop {
         match patiently(&action) {
-            Err(error) if in_use(&error) && began.elapsed() < PATIENCE => {}
+            Err(error) if in_use(&error) && Instant::now() < until => {}
             done => return done,
         }
     }
 }
 
-fn see_to_one(folder: &Path, raw: &Path, out: &Outlet) {
-    let kept = match persistently(|| fs::read(raw)) {
+/// Whether a folder or a link has the name. Java writes neither, but an instance can come from somebody else. To wait
+/// for a folder would hold up each start of the launcher, and a link could lead to a file of the player.
+fn is_something_else(file: &Path) -> bool {
+    fs::symlink_metadata(file).is_ok_and(|about| !about.is_file())
+}
+
+fn see_to_one(folder: &Path, raw: &Path, until: Instant, out: &Outlet) {
+    if is_something_else(raw) {
+        return;
+    }
+    let kept = match persistently(until, || fs::read(raw)) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return,
         read => read.and_then(|bytes| {
             let text = without_the_user(&out.clean(&String::from_utf8_lossy(&bytes)));
-            persistently(|| fs::write(folder.join(FILE), &text))
+            persistently(until, || fs::write(folder.join(FILE), &text))
         }),
     };
     let line = match kept {
@@ -81,7 +95,7 @@ fn see_to_one(folder: &Path, raw: &Path, out: &Outlet) {
     };
     out.log(LogLevel::Warning, line);
     // With the token in it, it does not stay, whatever became of the rest.
-    if let Err(error) = persistently(|| fs::remove_file(raw)) {
+    if let Err(error) = persistently(until, || fs::remove_file(raw)) {
         let line = format!("launch: {} is still there: {error}", raw.display());
         out.log(LogLevel::Error, line);
     }

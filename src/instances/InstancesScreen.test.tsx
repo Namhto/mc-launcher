@@ -699,6 +699,8 @@ test("a card follows the download of its game", async () => {
   expect(needsYou()).toBe(0);
   await send({ ...task, id: 2, instance: launch, state: { type: "failed", error }, ended: 2, ending: 1 });
   expect(state()).toEqual(["The game did not start. The logs say why.", "Ready to play"]);
+  const toLogs = screen.getAllByRole("link", { name: /^The logs say why\. Open the logs of/ })[0]!;
+  expect(toLogs.getAttribute("href")).toMatch(/^#\/instance\/.+\/logs$/);
   expect(needsYou()).toBe(1);
   const check = { id: task.instance!.id, work: "verify" as const };
   await send({ ...task, id: 3, instance: check, percent: 40 });

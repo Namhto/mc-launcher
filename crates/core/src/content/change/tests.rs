@@ -10,6 +10,7 @@ use super::ModChange::*;
 use super::*;
 use crate::busy::Held;
 use crate::content::about::tests::a_mod;
+use crate::content::faults::tests::packed;
 use crate::instance::InstanceCopy;
 
 async fn change(trial: &Trial, files: &[&str], change: ModChange) -> Result<()> {
@@ -315,12 +316,12 @@ async fn the_mods_that_need_it_are_named() {
     assert!(needed_by("light.jar").await.is_empty());
     change(&trial, &["moss.jar"], Keep).await.unwrap();
     ends(&trial, game);
-    // Another file of the same mod stays.
-    write(
-        &trial,
-        "light-2.jar",
-        &json!({ "id": "light", "name": "Light" }),
-    );
+    // Another file of the same mod stays, first one that does not stand for as much.
+    let mut light = json!({ "id": "light", "name": "Light" });
+    write(&trial, "light-2.jar", &light);
+    assert_eq!(needed_by("light.jar").await, ["moss"]);
+    light["provides"] = json!(["lamps"]);
+    write(&trial, "light-2.jar", &light);
     assert!(needed_by("light.jar").await.is_empty());
     fs::remove_file(trial.mods().join("light-2.jar")).unwrap();
     change(&trial, &["light.jar"], TurnOff).await.unwrap();
@@ -345,6 +346,63 @@ async fn without_an_answer_no_library_is_offered() {
         .server
         .serve("/v2/version_files", [Answer::status(500)]);
     assert!(trial.core.mod_removal("modded", "iris.jar").await.is_err());
+}
+
+#[tokio::test]
+async fn a_mod_that_finds_it_elsewhere_too_does_not_need_it() {
+    let trial = both().await;
+    let on = |id: &str| json!({ "id": id, "name": id, "depends": { "fabric-rendering-v1": "*", "lamps": "*" } });
+    let part = |id: &str| a_mod(&json!({ "id": id }).to_string());
+    let mut api = json!({ "id": "fabric-api", "name": "Fabric API" });
+    api["jars"] = json!([{ "file": "a.jar" }]);
+    let inside = [("a.jar", part("fabric-rendering-v1"))];
+    fs::write(trial.mods().join("api.jar"), packed(&api, &inside)).unwrap();
+    write(
+        &trial,
+        "lamps.jar",
+        &json!({ "id": "lamps", "name": "Lamps" }),
+    );
+    write(&trial, "plain.jar", &on("plain"));
+    // It has both packed into it, so what others ask for is there as well.
+    let mut own = on("own");
+    own["jars"] = json!([{ "file": "a.jar" }, { "file": "b.jar" }]);
+    let inside = [
+        ("a.jar", part("fabric-rendering-v1")),
+        ("b.jar", part("lamps")),
+    ];
+    let own_file = trial.mods().join("own.jar");
+    fs::write(&own_file, packed(&own, &inside)).unwrap();
+    let needed_by = async |file: &str| removal(&trial, file).await.needed_by;
+    assert!(needed_by("api.jar").await.is_empty());
+    assert!(needed_by("lamps.jar").await.is_empty());
+    // What it brings is there without it too.
+    assert_eq!(needed_by("own.jar").await, Vec::<String>::new());
+
+    // Nobody has them any more. The loader passes over a mod for servers.
+    fs::remove_file(own_file).unwrap();
+    let mut server = on("server");
+    server["environment"] = json!("server");
+    write(&trial, "server.jar", &server);
+    assert_eq!(needed_by("api.jar").await, ["plain"]);
+    assert_eq!(needed_by("lamps.jar").await, ["plain"]);
+
+    // Another one stands for it.
+    write(
+        &trial,
+        "suns.jar",
+        &json!({ "id": "suns", "name": "Suns", "provides": ["lamps"] }),
+    );
+    assert!(needed_by("lamps.jar").await.is_empty());
+    assert!(needed_by("suns.jar").await.is_empty());
+
+    // What it lacks already is not lacking because of this one.
+    fs::remove_file(trial.mods().join("api.jar")).unwrap();
+    fs::remove_file(trial.mods().join("suns.jar")).unwrap();
+    assert_eq!(needed_by("lamps.jar").await, ["plain"]);
+    let game = game(&trial);
+    change(&trial, &["lamps.jar"], TurnOff).await.unwrap();
+    assert!(needed_by("lamps.jar").await.is_empty());
+    ends(&trial, game);
 }
 
 #[tokio::test]

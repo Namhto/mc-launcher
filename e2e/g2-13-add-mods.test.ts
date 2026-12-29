@@ -96,6 +96,16 @@ test.skipIf(!inject("testBuild"))("G2-13 Add mods shows the mods that have a bui
   await main.getByText("No mod fits what you are looking for.").waitFor();
   await main.getByRole("button", { name: "Show all mods" }).click();
   await expect.poll(() => line.innerText()).toBe("1 to 10 of 44");
+  // With words, what is left out may be what the player looks for, so that is said first.
+  const betasToo = main.getByRole("checkbox", { name: "Betas and alphas too" });
+  await betasToo.uncheck();
+  await search.fill("lamps");
+  await expect.poll(() => shown.allInnerTexts()).toEqual(["Lamps"]);
+  const [said, found] = await Promise.all([leftOut.boundingBox(), main.locator(".rows").boundingBox()]);
+  expect(said!.y + said!.height).toBeLessThanOrEqual(found!.y);
+  await search.fill("");
+  await betasToo.check();
+  await expect.poll(() => line.innerText()).toBe("1 to 10 of 44");
   await toALaterPage();
   await choose(main.getByRole("combobox", { name: "Sort by" }), "Recently updated");
   await expect.poll(() => line.innerText()).toBe("1 to 10 of 44");

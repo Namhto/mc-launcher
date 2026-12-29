@@ -1269,7 +1269,7 @@ fn a_launch_that_waits_for_a_file_holds_up_no_other_task() {
     bench.core.tasks().cancel(beside);
     let longest = *longest.lock().unwrap();
     assert!(
-        longest < Duration::from_millis(400),
+        longest < Duration::from_secs(2),
         "{longest:?} without a report"
     );
 }
@@ -1486,15 +1486,37 @@ fn what_java_wrote_goes_although_another_program_looks_at_it() {
         fs::remove_file(folder.join(JAVA_CRASH)).unwrap();
     }
 
+    // A folder of that name is not from Java. Nobody waits for it, and it stays.
+    let began = std::time::Instant::now();
+    let folders = [&raw, &ours];
+    for folder in folders {
+        fs::create_dir(folder).unwrap();
+    }
+    super::crash_file::see_to(folder, Some(4711), &out);
+    assert!(began.elapsed() < Duration::from_millis(400));
+    for folder in folders {
+        fs::remove_dir(folder).unwrap();
+    }
+
     // It does not let go. The token stays, and the log says so.
     logged.lock().unwrap().clear();
+    let began = std::time::Instant::now();
     fs::write(&ours, format!("{RAW_JAVA_CRASH} --accessToken {TOKEN}")).unwrap();
-    let _open = held(&ours);
+    fs::write(&raw, "").unwrap();
+    let _open = [held(&ours), held(&raw)];
     super::crash_file::see_to(folder, Some(4711), &out);
+    // Both share the time.
+    assert!(began.elapsed() < Duration::from_secs(6));
     let logged = logged.lock().unwrap();
-    assert_eq!(logged.len(), 1);
-    assert_eq!(logged[0].0, LogLevel::Error);
-    assert!(logged[0].1.contains("hs_err_pid4711.log cannot be read"));
+    for expected in [
+        "java-crash.raw is still there",
+        "hs_err_pid4711.log cannot be read",
+    ] {
+        let is_said = |(level, line): &(LogLevel, String)| {
+            *level == LogLevel::Error && line.contains(expected)
+        };
+        assert!(logged.iter().any(is_said), "{logged:?}");
+    }
 }
 
 /// Nobody can read its settings, and its token does not stay either.

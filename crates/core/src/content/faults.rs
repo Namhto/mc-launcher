@@ -236,6 +236,35 @@ pub(super) fn judged(files: Vec<(PathBuf, bool)>, instance: &Instance) -> Vec<Mo
     in_words(&judged, &on, &off, versions)
 }
 
+/// The files of the mods that lack something as soon as `gone` is away, and do not lack it before. What another mod
+/// has, stands for or has packed into it is not lacking. It blocks.
+pub(super) fn lacking_without(
+    gone: &Path,
+    files: Vec<(PathBuf, bool)>,
+    instance: &Instance,
+) -> HashSet<String> {
+    let mut rest = files.clone();
+    rest.retain(|(path, _)| path != gone);
+    let before = judged(files, instance);
+    let is_new = |one: &ModFinding, file: &str| {
+        let same = |other: &ModFinding| {
+            other.problem == one.problem
+                && other.needs == one.needs
+                && one.asks.iter().all(|id| other.asks.contains(id))
+                && other.mods.iter().any(|there| there.file == file)
+        };
+        !before.iter().any(same)
+    };
+    let mut lacking = HashSet::new();
+    for one in judged(rest, instance) {
+        if matches!(one.problem, ModFault::Missing | ModFault::OtherBuild) {
+            let files = one.mods.iter().map(|there| there.file.clone());
+            lacking.extend(files.filter(|file| is_new(&one, file)));
+        }
+    }
+    lacking
+}
+
 /// The mods in the folder, and whether each will be on.
 pub(super) fn files_in(folder: &Path, waiting: &[Waiting]) -> Vec<(PathBuf, bool)> {
     let files = fs::read_dir(folder).into_iter().flatten().flatten();
@@ -379,12 +408,6 @@ fn missing(id: &str, one: &There, on: &[There], off: &[There]) -> ModFinding {
     finding
 }
 
-/// Whether a mod with these IDs is what somebody asks for with this one.
-pub(super) fn stands_for(ids: &[String], asked: &str) -> bool {
-    let has = |id: &str| ids.iter().any(|own| own == id);
-    has(asked) || is_of_the_api(asked) && has(FABRIC_API)
-}
-
 /// Whether an ID is Fabric API or one of its parts: "fabric-rendering-v1".
 fn is_of_the_api(id: &str) -> bool {
     let is_numbered = |id: &str| {
@@ -526,4 +549,4 @@ impl Adder {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

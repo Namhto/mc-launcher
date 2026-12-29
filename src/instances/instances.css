@@ -62,8 +62,8 @@
 .instance-to-logs {
   position: relative;
   display: inline-block;
-  padding: var(--space-6) 0;
-  margin: calc(0px - var(--space-6)) 0;
+  padding: var(--space-7) 0;
+  margin: calc(0px - var(--space-7)) 0;
   color: var(--accent);
 }
 
@@ -146,12 +146,14 @@
   text-decoration: none;
 }
 
-/* The ring of the keyboard goes around the line, so that it does not cut through what stands below. */
-.instance h2 a:focus-visible {
+/* The ring of the keyboard goes around the words, so that it does not cut through what stands beside them. */
+.instance h2 a:focus-visible,
+.instance-to-logs:focus-visible {
   outline: none;
 }
 
-.instance h2 a:focus-visible > span {
+.instance h2 a:focus-visible > span,
+.instance-to-logs:focus-visible > span {
   outline: var(--focus-ring);
   outline-offset: var(--space-1);
 }

@@ -118,8 +118,11 @@ test.skipIf(!inject("testBuild"))("G2-23 Another version of a mod takes its plac
   // One entry lets it be updated again.
   await older();
   await row("Lamps").getByText("Not updated").waitFor({ timeout: 30_000 });
+  const stays = main.getByText(/stays until you let it be updated again/);
+  await stays.waitFor();
   await from("Lamps", "Let it be updated again");
   await main.getByText("1 update available.").waitFor();
+  expect(await stays.count()).toBe(0);
 
   // Where the mods stop the game, the version that fits is one choice away.
   await main.getByRole("button", { name: "Play Modded" }).click();

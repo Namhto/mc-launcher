@@ -269,7 +269,7 @@ const WhyInLogs = ({ of: { id, name }, children }: { of: Instance; children: str
   <>
     {children}{" "}
     <a className="instance-to-logs" href={addressOfLogs(id)} aria-label={say("instances.logs-say-why-which", { name })} onClick={openHere}>
-      {say("instances.logs-say-why")}
+      <span>{say("instances.logs-say-why")}</span>
     </a>
   </>
 );

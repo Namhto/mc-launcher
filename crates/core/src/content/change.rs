@@ -10,7 +10,7 @@ use specta::Type;
 
 use super::about::About;
 use super::add::{Adder, keeps_what_came, name_of, what_they_say};
-use super::faults::stands_for;
+use super::faults::lacking_without;
 use super::folder::{self, Change, ModFile};
 use super::lock::{Entry, Lock, Reason, Waiting};
 use super::plan::projects_needed;
@@ -21,6 +21,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::instance::{self, Recycler};
 use crate::signs::on_one_line;
+use crate::store::on_the_disk;
 use crate::text::{fill, say};
 
 /// What the player does with a mod that is there.
@@ -366,7 +367,22 @@ impl Adder {
             .map(|one| name_of(one, &lock, &says))
             .collect();
         unknown.sort_by_cached_key(|name| name.to_lowercase());
-        // What the loader will miss, by the files themselves, and what the source says of them.
+        // What the loader will miss, by the files themselves.
+        let is_leaving = |one: &ModFile| lock.waits_for(one) == Some(ModChange::Remove);
+        let there = files.iter().filter(|one| !is_leaving(one));
+        let there: Vec<_> = there
+            .map(|one| (one.path.clone(), lock.will_be_on(one)))
+            .collect();
+        let (this_id, gone) = (id.to_owned(), this.path.clone());
+        let lacking = on_the_disk(&self.root, move |root| {
+            Ok(lacking_without(
+                &gone,
+                there,
+                &instance::one(root, &this_id)?,
+            ))
+        });
+        let lacking = lacking.await?;
+        // And what the source says of them. The loader does not load a mod for servers.
         let project = project_of(this, &known);
         let ids = says.get(&this.path).map(About::ids).unwrap_or_default();
         let is_the_same = |one: &ModFile| {
@@ -375,17 +391,16 @@ impl Adder {
             is_it || project.is_some() && project_of(one, &known) == project
         };
         let asks_for_it = |one: &ModFile| {
-            let about = says.get(&one.path);
-            let mut depends = about.into_iter().flat_map(|about| about.depends.keys());
             let projects = known.get(&one.sha512).into_iter();
             let mut projects = projects.flat_map(|build| projects_needed(build, known.values()));
-            depends.any(|id| stands_for(&ids, id))
-                || projects.any(|needed| needed.is_some() && needed.as_ref() == project)
+            let is_loaded = !says.get(&one.path).is_some_and(About::is_for_a_server);
+            is_loaded && projects.any(|needed| needed.is_some() && needed.as_ref() == project)
         };
         let on = || others.iter().filter(|one| lock.will_be_on(one));
         // Another file of the same mod does what this one did, and one that is off is missed already.
         let is_missed = lock.will_be_on(this) && !on().any(|one| is_the_same(one));
-        let needing = on().filter(|one| is_missed && asks_for_it(one));
+        let needing =
+            on().filter(|one| lacking.contains(&one.name_now()) || is_missed && asks_for_it(one));
         let mut needed_by: Vec<String> = needing.map(|one| name_of(one, &lock, &says)).collect();
         needed_by.sort_by_cached_key(|name| name.to_lowercase());
         Ok(ModRemoval {
