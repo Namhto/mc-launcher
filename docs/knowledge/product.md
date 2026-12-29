@@ -122,7 +122,7 @@ Some stories wait on the user or on something from outside. Raise each one in go
 
 | Stories | What is needed |
 |---|---|
-| E3-1 to E3-6, E6-9 | Real sign-in needs the user's own Microsoft account. They are built and tested against a local stand-in. The user signed in and played for real on 29 Dec 2026 (G1-1 and G1-7 of the gold set). An account with Game Pass has not been tried. |
+| E3-1 to E3-6, E6-9 | Real sign-in needs the user's own Microsoft account. They are built and tested against a local stand-in. The user signed in and played for real on 29 Dec 2026 (G1-7 of the gold set). A first sign-in on an empty data folder and an account with Game Pass have not been tried (G1-1). |
 | E26-5, E15-2 to E15-7, E15-9, E15-10 | Profile, skin, cape and a second account: a real account again. |
 | E19-7 | Five people who have never used the launcher, found by the user. |
 | E22-3 | A sample instance of Prism Launcher, MultiMC and the Modrinth App, recorded as test fixtures before the work starts. |
