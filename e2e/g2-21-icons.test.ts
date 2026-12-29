@@ -48,6 +48,8 @@ test.skipIf(!inject("testBuild"))("G2-21 A mod has the same icon in every list, 
   // The place is there before the icon is, so nothing moves.
   expect((await icons()).map(([name, , room]) => [name, room])).toEqual([["Lamps", "36 x 36"], ["Candles", "36 x 36"], ["Giants", "36 x 36"]]);
   await expect.poll(() => icons()).toEqual([["Lamps", address(RED), "36 x 36"], ["Candles", "cube", "36 x 36"], ["Giants", "cube", "36 x 36"]]);
+  // The answer to the search had their addresses.
+  expect(source.asked.filter(({ pathname }) => pathname.endsWith("/projects"))).toEqual([]);
   // A screen reader hears the name alone.
   expect(await main.getByRole("img").count()).toBe(0);
 

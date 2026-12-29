@@ -6,8 +6,8 @@
 
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use reqwest::Url;
 use serde::Deserialize;
@@ -58,7 +58,11 @@ pub struct Modrinth {
     out: Arc<Outlet>,
     budget: Budget,
     recent: Recent,
+    /// The projects of all these answers, by their IDs, and when Modrinth sent each.
+    seen: Mutex<Seen>,
 }
+
+type Seen = HashMap<String, (Instant, Project)>;
 
 impl Modrinth {
     pub(crate) fn new(services: Services, net: Net, out: Arc<Outlet>) -> Self {
@@ -68,7 +72,29 @@ impl Modrinth {
             out,
             budget: Budget::new(PER_MINUTE, Duration::from_secs(60)),
             recent: Recent::new(FRESH, KEPT),
+            seen: Mutex::default(),
         }
+    }
+
+    /// The projects that an answer from a moment ago had. The answer to a search has the same name and icon of each as
+    /// the one to a question about it, but its categories have the loaders among them.
+    fn seen(&self) -> MutexGuard<'_, Seen> {
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        seen.retain(|_, (when, _)| when.elapsed() < FRESH);
+        seen
+    }
+
+    /// Reads the projects of an answer that came then, and remembers them.
+    fn projects_in(&self, sent: Vec<Value>, when: Instant) -> Vec<Project> {
+        let projects = self.usable("projects", sent, |one| self.project_of(one));
+        let mut seen = self.seen();
+        for project in &projects {
+            // An answer that is read again from memory does not take the place of a newer one.
+            if seen.get(&project.id).is_none_or(|(known, _)| *known < when) {
+                seen.insert(project.id.clone(), (when, project.clone()));
+            }
+        }
+        projects
     }
 
     /// What Modrinth answers. `read` gets nothing when Modrinth has no such thing. Only what it understands
@@ -79,12 +105,23 @@ impl Modrinth {
         question: Option<&Value>,
         read: impl Fn(Option<&[u8]>) -> Result<T>,
     ) -> Result<T> {
+        let (answer, _) = self.asked_when(address, question, read).await?;
+        Ok(answer)
+    }
+
+    /// The same, and when Modrinth sent it.
+    async fn asked_when<T>(
+        &self,
+        address: &str,
+        question: Option<&Value>,
+        read: impl Fn(Option<&[u8]>) -> Result<T>,
+    ) -> Result<(T, Instant)> {
         let name = match question {
             None => address.to_owned(),
             Some(question) => format!("{address} {question}"),
         };
-        if let Some(body) = self.recent.get(&name) {
-            return read(body.as_ref().map(|body| &body[..]));
+        if let Some((when, body)) = self.recent.get(&name) {
+            return Ok((read(body.as_ref().map(|body| &body[..]))?, when));
         }
         let patience = self.services.patience;
         let body = self
@@ -92,8 +129,9 @@ impl Modrinth {
             .look_up(address, question, &self.budget, patience)
             .await?;
         let answer = read(body.as_deref())?;
-        self.recent.keep(name, body.map(Arc::new));
-        Ok(answer)
+        let when = Instant::now();
+        self.recent.keep(name, body.map(Arc::new), when);
+        Ok((answer, when))
     }
 
     /// The pieces of an answer that can be used. The log says how many could not.
@@ -187,6 +225,7 @@ impl Source for Modrinth {
 
     fn forget(&self) {
         self.recent.forget();
+        self.seen().clear();
     }
 
     fn search<'a>(&'a self, search: &'a Search) -> Answer<'a, Found> {
@@ -205,12 +244,11 @@ impl Source for Modrinth {
             let read = |body: Option<&[u8]>| {
                 understood::<SentPage>(body.ok_or_else(|| no_answer_at("search"))?)
             };
-            let mut sent = self.asked(address.as_str(), None, read).await?;
+            let (mut sent, when) = self.asked_when(address.as_str(), None, read).await?;
             // Whoever asked may have questions about each of them.
             sent.hits.truncate(take as usize);
-            let projects = self.usable("projects", sent.hits, |hit| self.project_of(hit));
             Ok(Found {
-                projects,
+                projects: self.projects_in(sent.hits, when),
                 total: sent.total_hits,
             })
         })
@@ -243,15 +281,21 @@ impl Source for Modrinth {
     fn projects_of<'a>(&'a self, projects: &'a [String]) -> Answer<'a, HashMap<String, Project>> {
         Box::pin(async move {
             let mut known = HashMap::new();
-            let ids: Vec<&String> = projects.iter().filter(|id| is_id(id)).collect();
+            {
+                let seen = self.seen();
+                let there = projects.iter().filter_map(|id| seen.get(id));
+                known.extend(there.map(|(_, one)| (one.id.clone(), one.clone())));
+            }
+            let missing = |id: &&String| is_id(id) && !known.contains_key(*id);
+            let ids: Vec<&String> = projects.iter().filter(missing).collect();
             for ids in ids.chunks(MOST_PROJECTS) {
                 let address = format!("{}/projects", self.services.modrinth);
                 let address = with_query(&address, &[("ids", &json!(ids).to_string())]);
                 let read = |body: Option<&[u8]>| {
                     understood::<Vec<Value>>(body.ok_or_else(|| no_answer_at("projects"))?)
                 };
-                let sent = self.asked(address.as_str(), None, read).await?;
-                let found = self.usable("projects", sent, |one| self.project_of(one));
+                let (sent, when) = self.asked_when(address.as_str(), None, read).await?;
+                let found = self.projects_in(sent, when);
                 known.extend(found.into_iter().map(|one| (one.id.clone(), one)));
             }
             Ok(known)
