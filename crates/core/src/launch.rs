@@ -142,10 +142,7 @@ impl fmt::Display for Command {
 
 /// What a launch asks of the description, for a window like this one.
 pub(crate) fn features(window: GameWindow, is_demo: bool) -> Vec<Feature> {
-    let size = match window {
-        GameWindow::Size { .. } => Some(Feature::CustomResolution),
-        GameWindow::FullScreen => None,
-    };
+    let size = window.size().map(|_| Feature::CustomResolution);
     size.into_iter()
         .chain(is_demo.then_some(Feature::DemoUser))
         .collect()
@@ -236,7 +233,7 @@ impl Values {
         open("assets_root", spelled(&places.assets));
         open("assets_index_name", resolved.asset_index.id.clone());
         open("game_assets", spelled(&places.game_assets));
-        if let GameWindow::Size { width, height } = window {
+        if let Some((width, height)) = window.size() {
             open("resolution_width", width.to_string());
             open("resolution_height", height.to_string());
         }
@@ -501,6 +498,15 @@ mod command_tests {
                 "{id}"
             );
             assert!(!start(GameWindow::FullScreen).contains("--width"), "{id}");
+            // Nothing can ask the game itself for this one.
+            assert!(
+                start(GameWindow::Maximised).ends_with(" --width 1280 --height 720"),
+                "{id}"
+            );
+            assert!(
+                !start(GameWindow::Maximised).contains("--fullscreen"),
+                "{id}"
+            );
         }
     }
 

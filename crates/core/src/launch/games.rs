@@ -93,8 +93,8 @@ impl Games {
         held.map_err(|in_the_way| in_the_way.is_in_the_way(instance))
     }
 
-    /// Starts the game of an instance and follows it until it ends. It blocks, and runs inside a tokio
-    /// runtime.
+    /// Starts the game of an instance and follows it until it ends. There is no answer when it has ended already.
+    /// It blocks, and runs inside a tokio runtime.
     pub fn start(
         self: &Arc<Self>,
         command: &Command,
@@ -102,7 +102,7 @@ impl Games {
         folder: PathBuf,
         held: Held,
         token: Option<Secret>,
-    ) -> Result<()> {
+    ) -> Result<Option<Running>> {
         let mut program = Program::new(&command.program);
         program
             .args(command.arguments.iter().map(|one| one.expose()))
@@ -133,7 +133,7 @@ impl Games {
             // Only of a game that was not entered.
             drop(held);
         });
-        Ok(())
+        Ok(running)
     }
 
     /// Takes in the games that an earlier launcher started and that still run.
@@ -223,7 +223,7 @@ impl Games {
         self.out.send(Event::Games(games_of(all)));
     }
 
-    async fn still_runs(&self, running: Running) -> bool {
+    pub(super) async fn still_runs(&self, running: Running) -> bool {
         let look = move || Running::look(running.process) == Some(running);
         // It fails only when the runtime ends.
         spawn_blocking(look).await.unwrap_or(false)

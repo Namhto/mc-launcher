@@ -16,6 +16,8 @@ export interface HiddenProgram {
   /** The title of the visible window, or an empty string when there is none. */
   title(): Promise<string>;
   isMinimized(): Promise<boolean>;
+  /** Whether the visible window of another program on the same desktop is maximised. */
+  isMaximized(process: number): Promise<boolean>;
   minimize(): void;
   /** Starts the program a second time, on the same desktop, and gives its exit code when it ends. */
   startAgain(): Promise<number>;
@@ -51,11 +53,11 @@ export function startHidden(executable: string, env: NodeJS.ProcessEnv): HiddenP
   const noAnswer = (word: string) =>
     program.error ?? new Error(`The helper of the app has ended and cannot answer "${word}"`);
   const tell = (word: string) => void helper.stdin.write(`${word}\n`);
-  const ask = (word: string) =>
+  const ask = (word: string, about = "") =>
     new Promise<string>((resolve, reject) => {
       if (gone) return reject(noAnswer(word));
       questions.push({ word, resolve, reject });
-      tell(word);
+      tell(word + about);
     });
 
   const program: HiddenProgram = {
@@ -65,6 +67,7 @@ export function startHidden(executable: string, env: NodeJS.ProcessEnv): HiddenP
     error: null,
     title: () => ask("title"),
     isMinimized: async () => (await ask("state")) === "minimized",
+    isMaximized: async (process) => (await ask("maximized", ` ${process}`)) === "yes",
     minimize: () => tell("minimize"),
     startAgain: async () => Number(await ask("again")),
     close: () => tell("close"),

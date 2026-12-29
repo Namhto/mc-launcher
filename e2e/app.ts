@@ -44,6 +44,8 @@ export interface App {
   /** The title of the visible window, or an empty string when there is none. */
   windowTitle(): Promise<string>;
   isMinimized(): Promise<boolean>;
+  /** Whether the window of a game with this process is maximised. */
+  isMaximized(process: number): Promise<boolean>;
   minimize(): void;
   /** Starts the app a second time, as a double click would, and gives its exit code when it ends. */
   startAgain(): Promise<number>;
@@ -117,6 +119,7 @@ export async function startApp(
     credentials,
     windowTitle: () => program.title(),
     isMinimized: () => program.isMinimized(),
+    isMaximized: (process) => program.isMaximized(process),
     minimize: () => program.minimize(),
     startAgain: () => program.startAgain(),
     askToClose: () => program.close(),

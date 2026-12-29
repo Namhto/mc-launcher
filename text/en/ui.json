@@ -275,7 +275,7 @@
   "instance.settings": "Settings",
   "instance.logs": "Logs",
   "instance.window": "Game window",
-  "instance.window.usual": "As usual, {size}",
+  "instance.window.usual": "As usual: {size}",
   "instance.name": "Name",
   "instance.more": "Fabric for mods and a check of the game files",
   "instance.more.fabric": "Fabric, its version and a check of the game files",
@@ -365,6 +365,7 @@
   "memory.little": "The game needs about {size}. With less it may not start, or it may stop in a world.",
   "memory.range": "With mods, 4 to 8\u00a0GB is usual.",
   "memory.untouched": "The usual amount, until you move it.",
+  "game-window.maximised": "Maximised",
   "game-window.full-screen": "Full screen",
   "game-window.size": "{width} x {height}",
 

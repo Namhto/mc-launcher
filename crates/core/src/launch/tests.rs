@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 use std::process::id;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -88,6 +88,17 @@ impl Bench {
                 return launch;
             }
             assert!(began.elapsed() < Duration::from_secs(20), "{launch:?}");
+            sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn waits_until(&self, mut is_so: impl FnMut() -> bool) {
+        let began = Instant::now();
+        while !is_so() {
+            assert!(
+                began.elapsed() < Duration::from_secs(20),
+                "it takes too long"
+            );
             sleep(Duration::from_millis(5));
         }
     }
@@ -900,20 +911,20 @@ fn a_launch_knows_whether_somebody_elses_work_goes_on() {
         .start_for(of("first"), "Its own launch", launch)
         .unwrap();
     let launch = given.recv_timeout(Duration::from_secs(20)).unwrap();
-    assert!(!launch.is_beside_others("first"));
+    assert!(!launch.is_beside_others());
 
     let other = tasks
         .start_for(of("second"), "A download", waits)
         .unwrap()
         .task();
-    assert!(launch.is_beside_others("first"));
+    assert!(launch.is_beside_others());
     tasks.cancel(other.unwrap());
     bench.ended(other.unwrap());
-    assert!(!launch.is_beside_others("first"));
+    assert!(!launch.is_beside_others());
 
     // A copy belongs to no instance.
     tasks.start("A copy", waits).unwrap();
-    assert!(launch.is_beside_others("first"));
+    assert!(launch.is_beside_others());
 }
 
 #[test]
@@ -925,7 +936,12 @@ fn a_game_closes_the_launcher_unless_another_task_would_end_with_it() {
     let play = || {
         assert_eq!(bench.play().0.state, TaskState::Finished);
         bench.until_the_game_has_ended();
-        bench.windows()
+        let mut windows = Vec::new();
+        bench.waits_until(|| {
+            windows.extend(bench.windows());
+            !windows.is_empty()
+        });
+        windows
     };
 
     assert_eq!(play(), [WindowForAGame::Closes]);
@@ -935,6 +951,75 @@ fn a_game_closes_the_launcher_unless_another_task_would_end_with_it() {
     };
     bench.core.tasks().start("A download", downloads).unwrap();
     assert_eq!(play(), [WindowForAGame::GoesDown]);
+}
+
+/// Counts how often the window of a game is looked for, and has one from the given time on.
+fn has_a_window_after(bench: &mut Bench, times: usize) -> Arc<Mutex<Vec<u32>>> {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let looks = Arc::clone(&asked);
+    bench.core.maximise = Arc::new(move |process| {
+        let mut looks = looks.lock().unwrap();
+        looks.push(process);
+        looks.len() > times
+    });
+    asked
+}
+
+#[test]
+fn the_window_of_a_game_is_maximised_as_soon_as_it_is_there() {
+    let mut bench = Bench::with_an_instance().signed_in();
+    let asked = has_a_window_after(&mut bench, 2);
+    bench.game_does("wait");
+
+    assert_eq!(bench.play().0.state, TaskState::Finished);
+
+    let game = Running::of(&bench.first()).unwrap();
+    bench.waits_until(|| asked.lock().unwrap().len() == 3);
+    // Afterwards it belongs to the player.
+    sleep(Duration::from_millis(600));
+    assert_eq!(*asked.lock().unwrap(), [game.process; 3]);
+    bench.core.stop_game("first").unwrap();
+    bench.until_the_game_has_ended();
+
+    // Whoever chose another window gets that one.
+    let size = GameWindow::Size {
+        width: 1280,
+        height: 720,
+    };
+    let window = InstanceChange::Window(Some(size));
+    bench.core.change_instance("first", window).unwrap();
+    assert_eq!(bench.play().0.state, TaskState::Finished);
+    sleep(Duration::from_millis(600));
+    assert_eq!(asked.lock().unwrap().len(), 3);
+    bench.core.stop_game("first").unwrap();
+}
+
+#[test]
+fn the_launcher_closes_when_the_game_has_its_window_and_not_when_it_ended_before() {
+    use crate::settings::{SettingChange, WhenGameStarts};
+    let mut bench = Bench::with_an_instance().signed_in();
+    let close = SettingChange::WhenGameStarts(WhenGameStarts::Close);
+    bench.core.change_setting(close).unwrap();
+    let asked = has_a_window_after(&mut bench, usize::MAX);
+    bench.game_does("wait");
+
+    bench.play();
+    bench.waits_until(|| asked.lock().unwrap().len() >= 2);
+    bench.core.stop_game("first").unwrap();
+    bench.until_the_game_has_ended();
+    sleep(Duration::from_millis(600));
+    assert_eq!(bench.windows(), []);
+
+    let asked = has_a_window_after(&mut bench, 1);
+    bench.play();
+    bench.waits_until(|| asked.lock().unwrap().len() == 2);
+    let mut windows = Vec::new();
+    bench.waits_until(|| {
+        windows.extend(bench.windows());
+        !windows.is_empty()
+    });
+    assert_eq!(windows, [WindowForAGame::Closes]);
+    bench.core.stop_game("first").unwrap();
 }
 
 /// A file that no other program can read or replace while the answer is there, as a virus scanner has it.

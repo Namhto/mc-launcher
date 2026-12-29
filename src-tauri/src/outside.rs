@@ -36,6 +36,7 @@ pub fn outside() -> Outside {
         credentials: credentials::of_the_system(CREDENTIALS),
         recycle: Box::new(system::put_into_the_recycle_bin),
         show_folder: Box::new(system::show_folder),
+        maximise: std::sync::Arc::new(system::maximise),
         ..Outside::default()
     };
     #[cfg(debug_assertions)]

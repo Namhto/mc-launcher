@@ -41,15 +41,18 @@ export function InstanceSettings({ instance, tasks, change, ask }: Props) {
   );
 }
 
-/** The sizes to choose from, as on the mockup. */
+/** The sizes to choose from. */
 const SIZES: GameWindow[] = [
+  "maximised",
   { size: { width: 1280, height: 720 } },
   { size: { width: 1920, height: 1080 } },
   "fullScreen",
 ];
 
-const inWords = (window: GameWindow) =>
-  window === "fullScreen" ? say("game-window.full-screen") : say("game-window.size", { ...window.size });
+function inWords(window: GameWindow) {
+  if (window === "maximised") return say("game-window.maximised");
+  return window === "fullScreen" ? say("game-window.full-screen") : say("game-window.size", { ...window.size });
+}
 
 /** Stands for the size that the launcher gives every game. */
 const USUAL = "usual";

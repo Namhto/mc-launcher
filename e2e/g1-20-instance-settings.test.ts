@@ -29,7 +29,7 @@ test.skipIf(!inject("testBuild"))("G1-20 The settings of one instance leave the 
   // The memory, the name and the window come first, and the rest is closed.
   const name = main.getByRole("textbox", { name: "Name" });
   const size = main.getByRole("combobox", { name: "Game window" });
-  await expect.poll(() => size.innerText(), { timeout: 10_000 }).toBe("As usual, 1280 x 720");
+  await expect.poll(() => size.innerText(), { timeout: 10_000 }).toBe("As usual: Maximised");
   const check = main.getByRole("button", { name: /^Check game files/ });
   expect(await check.isVisible()).toBe(false);
   // Nobody is signed in, so Play cannot be pressed.
@@ -47,7 +47,7 @@ test.skipIf(!inject("testBuild"))("G1-20 The settings of one instance leave the 
   expect(await hasLine()).toBe(false);
   await tab.click();
   await page.emulateMedia({ forcedColors: "none" });
-  await expect.poll(() => size.innerText()).toBe("As usual, 1280 x 720");
+  await expect.poll(() => size.innerText()).toBe("As usual: Maximised");
 
   await name.fill("Long-term survival");
   await name.press("Enter");
@@ -61,7 +61,7 @@ test.skipIf(!inject("testBuild"))("G1-20 The settings of one instance leave the 
   await name.press("Tab");
   await main.getByText("Give the instance a name.").waitFor();
   expect(await name.inputValue()).toBe("Long-term survival");
-  await choose(size, "As usual, 1280 x 720");
+  await choose(size, "As usual: Maximised");
   await expect.poll(() => kept("survival")).toEqual({ ...survival, name: "Long-term survival" });
 
   // The check brings what is missing, here all of it, and then finds nothing to do.

@@ -69,7 +69,7 @@ beforeEach(() => {
     },
   ];
   asked = [];
-  usual = { size: { width: 1280, height: 720 } };
+  usual = "maximised";
   noCheck = undefined;
   begun = { type: "task", data: 7 };
   readingTakes = 0;
@@ -268,16 +268,17 @@ test("the list of the instances waits for a name that is being saved", async () 
 test("the size of the game window is the usual one until the player chooses another", async () => {
   await open();
 
-  expect(size().textContent).toBe("As usual, 1280 x 720");
+  expect(size().textContent).toBe("As usual: Maximised");
   expect(entriesOf(size())).toEqual([
-    "As usual, 1280 x 720",
+    "As usual: Maximised",
+    "Maximised",
     "1280 x 720",
     "1920 x 1080",
     "Full screen",
   ]);
   choose(size(), "1920 x 1080");
   await waitFor(() => expect(saved[0]!.window).toEqual({ size: { width: 1920, height: 1080 } }));
-  choose(size(), "As usual, 1280 x 720");
+  choose(size(), "As usual: Maximised");
   await waitFor(() => expect(saved[0]!.window).toBeNull());
 });
 
@@ -285,7 +286,7 @@ test("the usual size is the one that the settings of the launcher say", async ()
   usual = "fullScreen";
   await open();
 
-  expect(size().textContent).toBe("As usual, Full screen");
+  expect(size().textContent).toBe("As usual: Full screen");
 });
 
 test("a size that the player wrote into the file is shown as it is", async () => {

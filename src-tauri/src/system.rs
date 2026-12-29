@@ -2,11 +2,16 @@
 //! Windows only so far; macOS and Linux come with story E25-3.
 
 #[cfg(windows)]
-pub use self::windows::{bring_to_front, open_in_browser, show_error, show_folder};
+pub use self::windows::{bring_to_front, maximise, open_in_browser, show_error, show_folder};
 
 #[cfg(not(windows))]
 pub fn bring_to_front(_process: u32) -> bool {
     false
+}
+
+#[cfg(not(windows))]
+pub fn maximise(_process: u32) -> bool {
+    true
 }
 
 #[cfg(not(windows))]
@@ -47,9 +52,10 @@ mod windows {
     };
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-        MB_ICONERROR, MB_OK, MessageBoxW, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow,
-        ShowWindow,
+        EnumWindows, GWL_STYLE, GetWindowLongW, GetWindowTextLengthW, GetWindowThreadProcessId,
+        IsIconic, IsWindowVisible, IsZoomed, MB_ICONERROR, MB_OK, MessageBoxW, SW_MAXIMIZE,
+        SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow, ShowWindowAsync,
+        WS_MAXIMIZEBOX,
     };
     use windows_sys::core::BOOL;
 
@@ -60,7 +66,39 @@ mod windows {
         if !is_launcher(process) {
             return false;
         }
+        let Some(window) = window_of(process) else {
+            return false;
+        };
+        // SAFETY: these calls accept a window that is already gone.
+        unsafe {
+            if IsIconic(window) != 0 {
+                ShowWindow(window, SW_RESTORE);
+            }
+            SetForegroundWindow(window);
+        }
+        true
+    }
 
+    /// Maximises the window of a game, and says whether nothing is left to do. The game does it when it takes its
+    /// next messages, and while it loads that can take some seconds, so whoever calls this asks again.
+    pub fn maximise(process: u32) -> bool {
+        let Some(window) = window_of(process) else {
+            return false;
+        };
+        // SAFETY: these calls accept a window that is already gone. The last one does not wait for the game.
+        unsafe {
+            // A game in full screen has no such button.
+            let has_button = GetWindowLongW(window, GWL_STYLE) as u32 & WS_MAXIMIZEBOX != 0;
+            if !has_button || IsZoomed(window) != 0 {
+                return true;
+            }
+            ShowWindowAsync(window, SW_MAXIMIZE);
+        }
+        false
+    }
+
+    /// The window of a process that the user can see.
+    fn window_of(process: u32) -> Option<HWND> {
         struct Search {
             process: u32,
             window: HWND,
@@ -76,7 +114,7 @@ mod windows {
                 GetWindowThreadProcessId(window, &mut process);
                 process == search.process
                     && IsWindowVisible(window) != 0
-                    // The app has other windows, without a title, that nobody sees.
+                    // The launcher has other windows, without a title, that nobody sees.
                     && GetWindowTextLengthW(window) > 0
             };
             if is_it {
@@ -91,17 +129,7 @@ mod windows {
         };
         // SAFETY: `look` has the expected signature, and `search` outlives the call.
         unsafe { EnumWindows(Some(look), &raw mut search as LPARAM) };
-        if search.window.is_null() {
-            return false;
-        }
-        // SAFETY: these calls accept a window that is already gone.
-        unsafe {
-            if IsIconic(search.window) != 0 {
-                ShowWindow(search.window, SW_RESTORE);
-            }
-            SetForegroundWindow(search.window);
-        }
-        true
+        (!search.window.is_null()).then_some(search.window)
     }
 
     /// Whether the process runs an executable with the name of this one. The folder may differ,
@@ -283,6 +311,12 @@ mod windows {
         #[test]
         fn a_launcher_without_a_window_cannot_be_shown() {
             assert!(!bring_to_front(std::process::id()));
+        }
+
+        /// What it does with a window is in the scenario G1-23, on a desktop that nobody sees.
+        #[test]
+        fn a_game_without_a_window_is_not_maximised_yet() {
+            assert!(!maximise(std::process::id()));
         }
     }
 }
