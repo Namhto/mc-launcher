@@ -540,14 +540,14 @@ pub(crate) fn page_of(project: &str) -> Option<String> {
 }
 
 /// Whether a text can be an ID: it becomes a part of an address, and of files that the launcher keeps.
-fn is_id(text: &str) -> bool {
+pub(crate) fn is_id(text: &str) -> bool {
     let plain = |sign: u8| sign.is_ascii_alphanumeric();
     (1..=LONGEST_ID).contains(&text.len()) && text.bytes().all(plain)
 }
 
 /// Whether a text can be the name in the address of a page. Modrinth allows a few more signs, which mean
 /// something else in an address.
-fn is_slug(text: &str) -> bool {
+pub(crate) fn is_slug(text: &str) -> bool {
     let plain = |sign: u8| sign.is_ascii_alphanumeric() || matches!(sign, b'-' | b'_');
     (1..=LONGEST_ID).contains(&text.len()) && text.bytes().all(plain)
 }

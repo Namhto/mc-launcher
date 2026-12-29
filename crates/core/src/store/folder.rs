@@ -17,7 +17,7 @@ const LAYOUT: [&str; 9] = [
     "shared/java",
     "cache",
     crate::log::FOLDER,
-    "presets",
+    crate::preset::FOLDER,
     crate::instance::FOLDER,
 ];
 
