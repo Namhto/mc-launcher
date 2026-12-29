@@ -295,7 +295,7 @@ test("everything is filled in, and the instance is made with one press", async (
   // The second press of a double click.
   press();
 
-  await waitFor(() => expect(window.location.hash).toBe("#/instances"));
+  await waitFor(() => expect(window.location.hash).toBe("#/instances/made"));
   expect(wanted).toEqual([
     { name: "Vanilla 26.4.1", game: { version: "26.4.1", type: "release" }, loader: null, folder: null, memoryMb: null },
   ]);
@@ -321,7 +321,7 @@ test("the name and the folder follow the version until the player types their ow
   expect(field("Folder name").value).toBe("my-pvp");
   fireEvent.submit(field("Name").form!);
 
-  await waitFor(() => expect(window.location.hash).toBe("#/instances"));
+  await waitFor(() => expect(window.location.hash).toBe("#/instances/made"));
   expect(wanted).toEqual([{ name: "PvP", game: { version: "26.4.1-rc-4", type: "snapshot" }, loader: null, folder: "my-pvp", memoryMb: null }]);
 });
 
@@ -373,7 +373,7 @@ test("what the core refuses is said, and the player can go on", async () => {
   type("Name", "Mine");
   expect(alerts()).toBe("");
   press();
-  await waitFor(() => expect(window.location.hash).toBe("#/instances"));
+  await waitFor(() => expect(window.location.hash).toBe("#/instances/made"));
   expect(wanted.map(({ name }) => name)).toEqual(["", "Mine"]);
 });
 

@@ -74,7 +74,9 @@ test.skipIf(!inject("testBuild"))("G2-20 Mods that do not fit are said before th
   await found.getByRole("button", { name: "Remove Candles 1.0.0" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();
   await found.getByText("The game can start with your mods now.").waitFor();
-  expect((await readdir(mods)).sort()).toEqual(["candles-2.jar", "fires.jar.disabled", "glass.jar", "lights.jar"]);
+  // That sentence is there before: a mod that is there twice stops no game.
+  await expect.poll(async () => (await readdir(mods)).sort(), { timeout: 5000 }).toEqual(["candles-2.jar", "fires.jar.disabled", "glass.jar", "lights.jar"]);
+  await expect.poll(async () => (await lines()).length).toBe(0);
   expect(await found.getByRole("button", { name: "Start anyway" }).count()).toBe(0);
 
   await found.getByRole("button", { name: "Try again" }).click();

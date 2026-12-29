@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { problemsOf, startApp } from "./app";
 
@@ -58,16 +60,16 @@ test("the page gets answers, errors and events from the core, and nothing it may
 
   expect(await problemsOf(app.page)).toEqual([]);
 
-  // An error in the page goes to the core by itself and comes back as a line of the log.
+  // The second line of defence behind the content security policy: a script cannot change what all objects have.
+  expect(await app.page.evaluate(() => Object.isFrozen(Object.prototype))).toBe(true);
+
+  // An error in the page goes to the core by itself and into the log, of which nothing comes back.
   await app.page.evaluate(() => {
     setTimeout(() => {
       throw new Error("planted");
     });
   });
-  const received = () => app.page.evaluate(() => (window as unknown as TauriWindow).received);
-  await expect.poll(received).toHaveLength(2);
-  expect(await received()).toEqual([
-    { type: "log", data: { level: "error", text: expect.stringMatching(/^report_problem: /) as string } },
-    { type: "log", data: { level: "error", text: expect.stringMatching(/^UI: Error: planted/) as string } },
-  ]);
+  const log = () => readFile(path.join(app.dataFolder, "logs", "launcher.log"), "utf8");
+  await expect.poll(log).toMatch(/ report_problem: (.|\n)* UI: Error: planted/);
+  expect(await app.page.evaluate(() => (window as unknown as TauriWindow).received)).toEqual([]);
 });

@@ -100,3 +100,10 @@
 .browse-along {
   color: var(--text);
 }
+
+/* The sign that leads to its page stands behind the name, which ends in dots before it. */
+.browse-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}

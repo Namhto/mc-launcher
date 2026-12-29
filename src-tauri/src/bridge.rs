@@ -437,6 +437,20 @@ fn show_log_folder(core: State<'_, Core>, instance: String) -> Result<()> {
     core.answer("show_log_folder", || core.show_log_folder(&instance))
 }
 
+/// Shows the player the folder of an instance.
+#[tauri::command(async)]
+fn show_instance_folder(core: State<'_, Core>, instance: String) -> Result<()> {
+    core.answer("show_instance_folder", || {
+        core.show_instance_folder(&instance)
+    })
+}
+
+/// Shows the player the folder with the log of the launcher.
+#[tauri::command(async)]
+fn show_launcher_log(core: State<'_, Core>) -> Result<()> {
+    core.answer("show_launcher_log", || core.show_launcher_log())
+}
+
 /// Changes one setting of an instance.
 #[tauri::command(async)]
 fn change_instance(
@@ -619,6 +633,8 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             stop_game,
             game_log,
             show_log_folder,
+            show_instance_folder,
+            show_launcher_log,
             change_instance,
             memory,
             verify_instance,
@@ -658,8 +674,11 @@ pub fn connect<R: Runtime>(
             definition.mount_events(app)?;
             let handle = app.handle().clone();
             let core = Core::with_outside(data, outside, move |event| {
-                if let Event::Window(window) = &event {
-                    make_way(&handle, *window);
+                match &event {
+                    // No screen shows the log of the launcher. It is in its file.
+                    Event::Log(_) => return,
+                    Event::Window(window) => make_way(&handle, *window),
+                    _ => {}
                 }
                 // This fails only while the app ends, when nobody listens any more.
                 let _ = CoreEvent(event).emit(&handle);
@@ -840,7 +859,7 @@ mod tests {
 
     #[test]
     fn a_command_that_fails_gives_the_ui_a_typed_error_and_the_log_its_detail() {
-        let (window, events, _folder) = window();
+        let (window, events, folder) = window();
 
         let answer = call(&window, "report_problem", json!({ "text": " " }));
 
@@ -848,12 +867,12 @@ mod tests {
             answer,
             Err(json!({ "code": "invalidInput", "message": "There is nothing to report." }))
         );
-        let logged = events.try_recv().expect("the error is logged");
-        assert_eq!(logged["type"], "log");
-        assert_eq!(logged["data"]["level"], "error");
-        let text = logged["data"]["text"].as_str().expect("a line has a text");
-        assert!(text.starts_with("report_problem: InvalidInput"), "{text}");
-        assert!(text.contains("without a text"), "{text}");
+        let log = fs::read_to_string(folder.path().join("logs/launcher.log")).unwrap();
+        let line = log.lines().last().expect("the error is logged");
+        assert!(line.contains("report_problem: InvalidInput"), "{line}");
+        assert!(line.contains("without a text"), "{line}");
+        // The page gets nothing of the log.
+        assert_eq!(events.try_iter().count(), 0);
     }
 
     /// Tauri gives the page no answer when a command panics, and the page would wait for ever.
@@ -863,7 +882,7 @@ mod tests {
             recycle: Box::new(|_| panic!("token=abc")),
             ..Outside::default()
         };
-        let (window, events, folder) = window_with(outside);
+        let (window, _events, folder) = window_with(outside);
         let first = folder.path().join("instances/first");
         fs::create_dir_all(&first).unwrap();
         let content = r#"{ "schema": 1, "name": "First", "game": { "version": "26.4.1", "type": "release" } }"#;
@@ -874,11 +893,9 @@ mod tests {
 
         assert_eq!(broken["code"], "internal");
         assert!(!broken.to_string().contains("token"), "{broken}");
-        let is_its_line = |event: &Value| {
-            let text = event["data"]["text"].as_str().unwrap_or_default();
-            text.starts_with("delete_instance: Internal") && !text.contains("token")
-        };
-        assert!(events.try_iter().any(|event| is_its_line(&event)));
+        let log = fs::read_to_string(folder.path().join("logs/launcher.log")).unwrap();
+        assert!(log.contains("delete_instance: Internal"), "{log}");
+        assert!(!log.contains("token"), "{log}");
         // What the command held does not keep the next one out.
         let change = json!({ "instance": "first", "change": { "type": "name", "data": "Second" } });
         let changed = call(&window, "change_instance", change).unwrap();
@@ -889,7 +906,8 @@ mod tests {
     /// the launcher becomes an answer.
     #[test]
     fn every_command_but_those_that_only_look_into_the_memory_answers_also_after_a_mistake() {
-        const IN_MEMORY: [&str; 8] = [
+        // The last one does it in a function that the closing by the window calls as well.
+        const WITHOUT: [&str; 9] = [
             "app_info",
             "data_folder",
             "launch_of",
@@ -898,11 +916,13 @@ mod tests {
             "cancel_task",
             "dismiss_task",
             "clear_finished_tasks",
+            "close_launcher",
         ];
         let (commands, _) = include_str!("bridge.rs").split_once("mod tests {").unwrap();
         let mut commands = commands.split("\n#[tauri::command");
         commands.next();
         let without: Vec<&str> = commands
+            .map(|command| command.split("\n}\n").next().unwrap())
             .filter(|command| !command.contains("core.answer"))
             .map(|command| {
                 let (_, name) = command.split_once("fn ").unwrap();
@@ -910,7 +930,7 @@ mod tests {
             })
             .collect();
 
-        assert_eq!(without, IN_MEMORY);
+        assert_eq!(without, WITHOUT);
     }
 
     #[test]
@@ -950,7 +970,7 @@ mod tests {
     }
 
     #[test]
-    fn every_kind_of_event_reaches_the_ui() {
+    fn the_events_reach_the_ui_and_the_lines_of_the_log_do_not() {
         let (window, events, _folder) = window();
         let core = window.state::<Core>();
 
@@ -982,8 +1002,8 @@ mod tests {
             ..task
         }));
         core.send(Event::TasksGone(vec![7, 8]));
-        core.send(Event::CloseAsked);
         core.log(LogLevel::Info, "hello");
+        core.send(Event::CloseAsked);
 
         let running = json!({
             "id": 7, "title": "Getting the game",
@@ -1002,7 +1022,6 @@ mod tests {
                 json!({ "type": "task", "data": failed }),
                 json!({ "type": "tasksGone", "data": [7, 8] }),
                 json!({ "type": "closeAsked" }),
-                json!({ "type": "log", "data": { "level": "info", "text": "hello" } }),
             ]
         );
     }

@@ -145,5 +145,25 @@ test.skipIf(!inject("testBuild"))("G1-19 The cards of the instances say how each
   const { width, height } = (await list.last().boundingBox())!;
   await list.last().click({ position: { x: width / 2, y: height - 4 } });
   await again.page.getByRole("heading", { name: "Summer", level: 1 }).waitFor();
+
+  // After Create the new one is in view and has the keyboard, however many there are.
+  for (let at = 1; at <= 9; at++) {
+    await make(`more-${at}`, { name: `More ${at}`, game: { version: "1.1", type: "release" }, lastPlayed: 1_700_000_000 + at });
+  }
+  await again.page.setViewportSize({ width: 960, height: 600 });
+  const sidebar = again.page.getByRole("navigation").getByRole("link", { name: "Instances" });
+  for (const [layout, name] of [["List", "As a row"], ["Cards", "As a card"]] as const) {
+    await sidebar.click();
+    await again.page.getByRole("button", { name: layout }).click();
+    await again.page.getByRole("main").getByRole("link", { name: "New instance" }).click();
+    await again.page.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+    await again.page.getByRole("button", { name: "Create instance" }).click();
+    const made = again.page.getByRole("link", { name, exact: true });
+    await expect.poll(() => made.evaluate((link) => link === document.activeElement).catch(() => false), { timeout: 10_000 }).toBe(true);
+    const seen = (await list.filter({ has: made }).boundingBox())!;
+    const notice = (await again.page.getByText("Not an official Minecraft product").boundingBox())!;
+    expect(seen.y).toBeGreaterThanOrEqual(0);
+    expect(seen.y + seen.height).toBeLessThanOrEqual(notice.y);
+  }
   await again.finish();
 });

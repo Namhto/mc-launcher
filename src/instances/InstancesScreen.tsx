@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
-import type { Instance, RunningGame, SignIn, Task, UnusableInstance } from "../core/bindings";
+import { commands, type Instance, type RunningGame, type SignIn, type Task, type UnusableInstance } from "../core/bindings";
 import { RunsFor, StopSign, useStop } from "../launch/Running";
 import { useGames } from "../launch/useGames";
 import { hasBroken, useLaunch } from "../launch/useLaunch";
@@ -11,7 +11,7 @@ import { Group, LinkRow } from "../parts/Rows";
 import { Search } from "../parts/Search";
 import { useSettings } from "../settings/useSettings";
 import { openHere } from "../shell/openHere";
-import { addressOf, addressOfInstance, MODDED, NEW_INSTANCE } from "../shell/route";
+import { addressOf, addressOfInstance, addressOfLogs, MODDED, NEW_INSTANCE, useNewInstanceId } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { goingFor, isFetching, isForMods } from "../tasks/going";
@@ -58,6 +58,19 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
   const all = instances?.all ?? [];
   const unusable = instances?.unusable ?? [];
   const count = all.length + unusable.length;
+  /** The one that the player has just made. Its card can be far down, and the keyboard goes on from there. */
+  const made = useNewInstanceId();
+  const list = useRef<HTMLUListElement>(null);
+  const isShown = useRef(false);
+  useEffect(() => {
+    if (!isKnown || !made || isShown.current) return;
+    isShown.current = true;
+    const names = list.current?.querySelectorAll<HTMLElement>("h2 > a") ?? [];
+    const name = [...names].find((each) => each.getAttribute("href") === addressOfInstance(made));
+    name?.focus({ preventScroll: true });
+    name?.closest("li")?.scrollIntoView({ block: "center" });
+  }, [isKnown, made]);
+
   // While nobody knows, or the folders cannot be read, the screen counts nothing. The player can still
   // begin one.
   const isEmpty = instances !== undefined && count === 0;
@@ -162,7 +175,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
           </Group>
         </>
       ) : !isKnown ? null : found.length + foundUnusable.length > 0 ? (
-        <ul className={isList ? "instance-list" : "instances"}>
+        <ul ref={list} className={isList ? "instance-list" : "instances"}>
           {found.map(({ instance, worlds }) => (
             <One
               key={instance.id}
@@ -216,7 +229,7 @@ interface About {
   /** What it is and what is in it. */
   facts: ReactNode[];
   /** How it stands. */
-  state: string;
+  state: ReactNode;
   /** Something went wrong, and the player can do something about it. */
   needsYou?: boolean;
 }
@@ -242,14 +255,24 @@ function about(instance: Instance, { task, going }: Pick<CardProps, "task" | "go
     return { facts, state: say(isFetching(going) ? "instances.getting-it" : "instances.starting") };
   }
   if (task?.state.type === "failed") {
-    if (task.instance?.work === "launch") return { facts, state: say("instances.not-started"), needsYou: true };
+    if (task.instance?.work === "launch") return { facts, state: <WhyInLogs of={instance}>{say("instances.not-started")}</WhyInLogs>, needsYou: true };
     if (!installed) return { facts, state: say("instances.not-got"), needsYou: true };
   }
-  if (installed && isBroken) return { facts, state: say("instances.broke"), needsYou: true };
+  if (installed && isBroken) return { facts, state: <WhyInLogs of={instance}>{say("instances.broke")}</WhyInLogs>, needsYou: true };
   if (installed && lastPlayed != null) return { facts, state: played(lastPlayed) };
   if (going) return { facts, state: say("instances.changing-mods") };
   return { facts, state: say(installed ? "instances.ready" : "instances.gets-it-first") };
 }
+
+/** What went wrong, and the way to the logs, which say more. */
+const WhyInLogs = ({ of: { id, name }, children }: { of: Instance; children: string }) => (
+  <>
+    {children}{" "}
+    <a className="instance-to-logs" href={addressOfLogs(id)} aria-label={say("instances.logs-say-why-which", { name })} onClick={openHere}>
+      <span>{say("instances.logs-say-why")}</span>
+    </a>
+  </>
+);
 
 /** The world that the search has found an instance by, and how many more there are. */
 function FoundBy({ worlds: [world, ...others] }: { worlds: string[] }) {
@@ -437,10 +460,22 @@ interface UnusableProps {
 function Unusable({ instance, isRow, onGone }: UnusableProps) {
   const { id, problem } = instance;
   const [isAsked, setAsked] = useState(false);
-  const button = (
-    <Button danger aria-label={say("instances.delete-which", { name: id })} onClick={() => setAsked(true)}>
-      {say("delete.menu")}
-    </Button>
+  /** Why its folder did not open. */
+  const [refused, setRefused] = useState("");
+  const openFolder = async () => {
+    setRefused("");
+    const answer = await commands.showInstanceFolder(id);
+    if (answer.status === "error") setRefused(answer.error.message);
+  };
+  const buttons = (
+    <>
+      <Button aria-label={say("instances.open-folder-which", { name: id })} onClick={() => void openFolder()}>
+        {say("instances.open-folder")}
+      </Button>
+      <Button danger aria-label={say("instances.delete-which", { name: id })} onClick={() => setAsked(true)}>
+        {say("delete.menu")}
+      </Button>
+    </>
   );
   return (
     <li className={isRow ? "instance-row" : "instance instance-unusable"}>
@@ -457,13 +492,15 @@ function Unusable({ instance, isRow, onGone }: UnusableProps) {
             </h2>
             <p className="instance-needs-you">{problem.message}</p>
           </div>
-          {button}
+          {buttons}
+          <Problem>{refused}</Problem>
         </>
       ) : (
         <>
           <h2 title={id}>{id}</h2>
           <p>{problem.message}</p>
-          <div className="instance-actions">{button}</div>
+          <Problem>{refused}</Problem>
+          <div className="instance-actions">{buttons}</div>
         </>
       )}
       {isAsked && (

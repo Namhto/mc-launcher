@@ -21,7 +21,7 @@ fn in_short(finding: &ModFinding) -> String {
 }
 
 /// A mod with packed ones.
-fn packed(about: &Value, inside: &[(&str, Vec<u8>)]) -> Vec<u8> {
+pub(in crate::content) fn packed(about: &Value, inside: &[(&str, Vec<u8>)]) -> Vec<u8> {
     let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
     let about = about.to_string().into_bytes();
     let files = [("fabric.mod.json", about)];

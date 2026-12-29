@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use super::about::About;
 use super::add::{Adder, keeps_what_came, name_of, what_they_say};
+use super::faults::{is_there, lacking_without};
 use super::folder::{self, Change, ModFile};
 use super::lock::{Entry, Lock, Reason, Waiting};
 use super::plan::projects_needed;
@@ -19,6 +21,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::instance::{self, Recycler};
 use crate::signs::on_one_line;
+use crate::store::on_the_disk;
 use crate::text::{fill, say};
 
 /// What the player does with a mod that is there.
@@ -43,6 +46,8 @@ pub struct ModRemoval {
     pub libraries: Vec<Library>,
     /// The names of the other mods of which nobody can say all that they need.
     pub unknown: Vec<String>,
+    /// The names of the other mods that need it at the next start. It is empty when another file of it stays.
+    pub needed_by: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -362,7 +367,56 @@ impl Adder {
             .map(|one| name_of(one, &lock, &says))
             .collect();
         unknown.sort_by_cached_key(|name| name.to_lowercase());
-        Ok(ModRemoval { libraries, unknown })
+        // What the loader will miss, by the files themselves.
+        let there: Vec<_> = files
+            .iter()
+            .map(|one| (one.path.clone(), lock.will_be_on(one)))
+            .collect();
+        let mut rest = there.clone();
+        rest.retain(|(path, _)| *path != this.path);
+        let (this_id, gone) = (id.to_owned(), this.path.clone());
+        let lacking = on_the_disk(&self.root, move |root| {
+            let instance = instance::one(root, &this_id)?;
+            Ok(lacking_without(&gone, there, &instance))
+        });
+        let lacking = lacking.await?;
+        // And what the source says of them. The loader does not load a mod for servers.
+        let project = project_of(this, &known);
+        let ids = says.get(&this.path).map(About::ids).unwrap_or_default();
+        let is_the_same = |one: &ModFile| {
+            let own = says.get(&one.path).map(About::ids).unwrap_or_default();
+            let is_it = own.first().is_some_and(|id| ids.contains(id));
+            is_it || project.is_some() && project_of(one, &known) == project
+        };
+        let asks_for_it = |one: &ModFile| {
+            let projects = known.get(&one.sha512).into_iter();
+            let mut projects = projects.flat_map(|build| projects_needed(build, known.values()));
+            let is_loaded = !says.get(&one.path).is_some_and(About::is_for_a_server);
+            is_loaded && projects.any(|needed| needed.is_some() && needed.as_ref() == project)
+        };
+        let on = || others.iter().filter(|one| lock.will_be_on(one));
+        // Another file of the same mod does what this one did, and one that is off is missed already.
+        let mut is_missed = lock.will_be_on(this) && !on().any(|one| is_the_same(one));
+        let lacks = |one: &ModFile| lacking.contains(&one.name_now());
+        // Nor is it missed when it is packed into one that stays, or when another stands for it.
+        if is_missed
+            && on().any(|one| !lacks(one) && asks_for_it(one))
+            && let Some(own) = ids.first().cloned()
+        {
+            let this_id = id.to_owned();
+            let is_there = on_the_disk(&self.root, move |root| {
+                Ok(is_there(&own, rest, &instance::one(root, &this_id)?))
+            });
+            is_missed = !is_there.await?;
+        }
+        let needing = on().filter(|one| lacks(one) || is_missed && asks_for_it(one));
+        let mut needed_by: Vec<String> = needing.map(|one| name_of(one, &lock, &says)).collect();
+        needed_by.sort_by_cached_key(|name| name.to_lowercase());
+        Ok(ModRemoval {
+            libraries,
+            unknown,
+            needed_by,
+        })
     }
 }
 

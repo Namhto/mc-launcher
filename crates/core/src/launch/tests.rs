@@ -1461,19 +1461,21 @@ fn what_java_wrote_goes_although_another_program_looks_at_it() {
         options.open(file).unwrap()
     };
     let last = folder.join(JAVA_CRASH);
-    for (file, looked_at, open) in [
-        (&raw, &raw, held as fn(&Path) -> fs::File),
-        (&ours, &ours, held),
-        (&raw, &raw, read_only),
-        (&ours, &ours, read_only),
+    for (file, looked_at, open, ms) in [
+        (&raw, &raw, held as fn(&Path) -> fs::File, 80),
+        (&ours, &ours, held, 80),
+        (&raw, &raw, read_only, 80),
+        (&ours, &ours, read_only, 80),
+        // On a busy computer it takes longer than a file of the launcher is waited for.
+        (&raw, &raw, read_only, 900),
         // What is left of the crash before.
-        (&raw, &last, held),
+        (&raw, &last, held, 80),
     ] {
         // It lets go after a moment.
         fs::write(file, format!("{RAW_JAVA_CRASH} --accessToken {TOKEN}")).unwrap();
         let open = open(looked_at);
         let scanner = std::thread::spawn(move || {
-            sleep(Duration::from_millis(80));
+            sleep(Duration::from_millis(ms));
             drop(open);
         });
         super::crash_file::see_to(folder, Some(4711), &out);
@@ -1484,15 +1486,49 @@ fn what_java_wrote_goes_although_another_program_looks_at_it() {
         fs::remove_file(folder.join(JAVA_CRASH)).unwrap();
     }
 
+    // A folder of that name is not from Java. Nobody waits for it, and it stays.
+    let began = std::time::Instant::now();
+    let folders = [&raw, &ours];
+    for folder in folders {
+        fs::create_dir(folder).unwrap();
+    }
+    super::crash_file::see_to(folder, Some(4711), &out);
+    assert!(began.elapsed() < Duration::from_secs(2));
+    for folder in folders {
+        fs::remove_dir(folder).unwrap();
+    }
+
+    // A link does not stay, because Java would write to where it leads. What is there does.
+    let elsewhere = folder.join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    fs::write(elsewhere.join("mine.txt"), "mine").unwrap();
+    crate::store::link_to(&elsewhere, &raw);
+    super::crash_file::see_to(folder, None, &out);
+    assert!(fs::symlink_metadata(&raw).is_err());
+    assert_eq!(
+        fs::read_to_string(elsewhere.join("mine.txt")).unwrap(),
+        "mine"
+    );
+
     // It does not let go. The token stays, and the log says so.
     logged.lock().unwrap().clear();
+    let began = std::time::Instant::now();
     fs::write(&ours, format!("{RAW_JAVA_CRASH} --accessToken {TOKEN}")).unwrap();
-    let _open = held(&ours);
+    fs::write(&raw, "").unwrap();
+    let _open = [held(&ours), held(&raw)];
     super::crash_file::see_to(folder, Some(4711), &out);
+    // Both share the time.
+    assert!(began.elapsed() < Duration::from_secs(6));
     let logged = logged.lock().unwrap();
-    assert_eq!(logged.len(), 1);
-    assert_eq!(logged[0].0, LogLevel::Error);
-    assert!(logged[0].1.contains("hs_err_pid4711.log cannot be read"));
+    for expected in [
+        "java-crash.raw is still there",
+        "hs_err_pid4711.log cannot be read",
+    ] {
+        let is_said = |(level, line): &(LogLevel, String)| {
+            *level == LogLevel::Error && line.contains(expected)
+        };
+        assert!(logged.iter().any(is_said), "{logged:?}");
+    }
 }
 
 /// Nobody can read its settings, and its token does not stay either.
@@ -1578,6 +1614,18 @@ fn the_folder_of_the_logs_is_shown() {
 
     let game = bench.first().join(".minecraft");
     assert_eq!(*shown.lock().unwrap(), [game.clone(), game.join("logs")]);
+    shown.lock().unwrap().clear();
+
+    // The folder of an instance of which nothing can be read opens as well.
+    fs::write(bench.first().join("instance.json"), "{").unwrap();
+    bench.core.show_instance_folder("first").unwrap();
+    bench.core.show_launcher_log().unwrap();
+    let logs = bench.core.data.root().join("logs");
+    assert_eq!(*shown.lock().unwrap(), [bench.first(), logs]);
+    for outside in ["", "..", "../logs", "first/.."] {
+        let refused = bench.core.show_instance_folder(outside).unwrap_err();
+        assert_eq!(refused.code, crate::ErrorCode::InvalidInput, "{outside}");
+    }
 }
 
 #[cfg(debug_assertions)]

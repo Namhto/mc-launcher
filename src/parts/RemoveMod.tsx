@@ -20,7 +20,7 @@ interface Props {
   onFailed: () => void;
 }
 
-/** Asks before a mod goes, and offers to take away what only it needed. */
+/** Asks before a mod goes, says which others need it, and offers to take away what only it needed. */
 export function RemoveMod({ id, mod: { file, name }, line, isRunning, onClose, onDone, onFailed }: Props) {
   /** Nothing until it is known, and "unknown" when nobody says. */
   const [removal, setRemoval] = useState<ModRemoval | "unknown">();
@@ -39,7 +39,13 @@ export function RemoveMod({ id, mod: { file, name }, line, isRunning, onClose, o
     };
   }, [id, file]);
 
-  const { libraries, unknown: others } = removal && removal !== "unknown" ? removal : { libraries: [], unknown: [] };
+  const { libraries, unknown: others, neededBy } = removal && removal !== "unknown" ? removal : { libraries: [], unknown: [], neededBy: [] };
+  const news = () => {
+    if (!removal) return say("remove-mod.looking");
+    if (removal === "unknown") return say("remove-mod.not-known");
+    if (neededBy.length > 1) return say("remove-mod.needed-by-more", { names: someOf(neededBy) });
+    return neededBy[0] && say("remove-mod.needed-by-one", { name: neededBy[0] });
+  };
   const unknown = libraries.length > 0 ? others : [];
   const isOffered = libraries.length > 0;
   // A question begins at its first field, and this one comes a moment later. Whoever has moved on is left alone.
@@ -71,7 +77,7 @@ export function RemoveMod({ id, mod: { file, name }, line, isRunning, onClose, o
       {line && <p>{line}</p>}
       <p>{say(isRunning ? "remove-mod.line-later" : "remove-mod.line")}</p>
       {/* It stays, so that a screen reader hears what appears in it. */}
-      <p role="status">{!removal ? say("remove-mod.looking") : removal === "unknown" && say("remove-mod.not-known")}</p>
+      <p role="status">{news()}</p>
       {isOffered && (
         <label className="dialog-check">
           <input ref={box} type="checkbox" aria-describedby={unknownLine} checked={isWithLibraries} onChange={(event) => setChosen(event.target.checked)}

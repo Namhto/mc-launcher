@@ -10,6 +10,7 @@ import { Switch } from "../parts/Switch";
 import { say } from "../text/say";
 import { About } from "./About";
 import { Diagnostics } from "./Diagnostics";
+import { LauncherLog } from "./LauncherLog";
 import "./settings.css";
 import { useSettings } from "./useSettings";
 
@@ -50,6 +51,7 @@ export function Settings() {
       </Group>
       <Group title={say("settings.help")}>
         <Diagnostics />
+        <LauncherLog />
       </Group>
       <MoreOptions rows hint={say("settings.more-options")} changed={settings?.searchWorldNames === false}>
         {settings && (

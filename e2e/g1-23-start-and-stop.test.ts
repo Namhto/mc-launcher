@@ -8,7 +8,7 @@ import { choose } from "./dropdown";
 import { signInWithCode, standIn } from "./microsoft";
 import { mojang } from "./mojang";
 import { runs } from "./processes";
-import { filledActions } from "./screen-rules";
+import { filledActions, frameProblems, WIDTHS } from "./screen-rules";
 
 /** Reads a file that a program writes sooner or later. */
 async function eventually(file: string) {
@@ -108,6 +108,14 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
   await page.getByText("The game ended with an error (number 7). Try again.").waitFor();
   await page.getByRole("link", { name: "Instances" }).first().click();
   await card(app).getByText("The game ended with an error. The logs say why.").waitFor();
+  // Both sentences lead somewhere: this one to the logs, on a card and in a row, where all the rest opens the instance.
+  for (const layout of ["List", "Cards"]) {
+    await page.getByRole("button", { name: layout }).click();
+    expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
+    await card(app).getByRole("link", { name: "The logs say why. Open the logs of PvP" }).filter({ visible: true }).click();
+    await page.getByRole("button", { name: "Open log folder" }).waitFor();
+    await page.getByRole("link", { name: "Instances" }).first().click();
+  }
   await rm(goOn);
 
   // Java itself crashes: what it wrote is kept, and the token is in no file, also when a virus scanner looks

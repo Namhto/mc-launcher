@@ -78,7 +78,7 @@ beforeEach(() => {
   begun = [];
   game = undefined;
   removals = 0;
-  removal = { libraries: [], unknown: [] };
+  removal = { libraries: [], unknown: [], neededBy: [] };
   versions = [version("3.0", { stage: "beta" }), version("2.0"), version("1.0", { isThere: true })];
   doubts = { problems: [], findings: [] };
   changes = () => Promise.resolve(null);
@@ -639,7 +639,7 @@ test("the mods are looked at again when the game has ended", async () => {
 });
 
 test("Remove offers what nothing else needs, and the next row gets the keyboard", async () => {
-  removal = { libraries: [{ file: "glass.jar", name: "Glass" }, { file: "wax.jar", name: "Wax" }], unknown: [] };
+  removal = { libraries: [{ file: "glass.jar", name: "Glass" }, { file: "wax.jar", name: "Wax" }], unknown: [], neededBy: [] };
   await open();
   const dialog = await menu("Jade");
   dialog.getByText("Its file goes to the recycle bin. You can get it back from there.");
@@ -657,7 +657,7 @@ test("Remove offers what nothing else needs, and the next row gets the keyboard"
 });
 
 test("the libraries stay when the player says so, and when nobody knows what else needs them", async () => {
-  removal = { libraries: [{ file: "glass.jar", name: "Glass" }], unknown: ["mine.jar"] };
+  removal = { libraries: [{ file: "glass.jar", name: "Glass" }], unknown: ["mine.jar"], neededBy: [] };
   await open();
   const dialog = await menu("Jade");
   dialog.getByText("MC Launcher cannot tell what these other mods need: mine.jar.");
@@ -675,13 +675,26 @@ test("the libraries stay when the player says so, and when nobody knows what els
   expect(begun).toEqual([["change_mods", { instance: "modded", files: ["Jade.jar"], change: "remove" }]]);
 });
 
+test("the question names the mods that need it", async () => {
+  await open();
+  for (const [neededBy, words] of [
+    [["Iris"], "Iris needs it and will not work without it."],
+    [["A", "B", "C", "D", "E"], "A, B, C and 2 more need it and will not work without it."],
+  ] as const) {
+    removal = { libraries: [], unknown: [], neededBy: [...neededBy] };
+    const dialog = await menu("Jade");
+    expect(dialog.getByText(words).getAttribute("role")).toBe("status");
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+  }
+});
+
 test("without libraries, or without an answer about them, only the mod goes", async () => {
   await open();
-  for (const answer of [{ libraries: [], unknown: ["mine.jar"] }, busy]) {
+  for (const answer of [{ libraries: [], unknown: ["mine.jar"], neededBy: [] }, busy]) {
     removal = answer;
     const dialog = await menu("Jade");
     expect(dialog.queryByRole("checkbox")).toBeNull();
-    expect(dialog.queryAllByText("MC Launcher cannot tell now which libraries only this mod needs. They stay.").length).toBe(answer === busy ? 1 : 0);
+    expect(dialog.queryAllByText("MC Launcher cannot tell now which mods need it, and which libraries only it needs. The libraries stay.").length).toBe(answer === busy ? 1 : 0);
     expect(dialog.queryByText(/other mods/)).toBeNull();
     fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
   }
@@ -779,6 +792,24 @@ test("one entry lets a mod be updated again, and the updates are looked at anew"
   expect(begun).toEqual([["let_mod_update", { instance: "modded", project: "Jade" }]]);
   expect(line("Jade")).toBe("Update available");
   expect(below("Jade")).toBe("What Jade does");
+});
+
+test("what the change to another version said is gone when the mod may be updated again", async () => {
+  updates = [];
+  await open();
+  await choose("Jade", "Choose another version");
+  await settle();
+  pick(/^2\.0/);
+  await pressed("Use this version");
+  mods = { mods: [mod("Jade", { isPinned: true })], lastUpdate: null };
+  await send({ state: { type: "finished" }, stage: "Jade 2.0 is there. It stays on this version.", ended: 1, ending: 1 }, "Jade");
+  await settle();
+  expect(said()).toEqual(["Jade 2.0 is there. It stays on this version."]);
+
+  mods = { mods: [mod("Jade")], lastUpdate: null };
+  await choose("Jade", "Let it be updated again");
+  await settle();
+  expect(said()).toEqual([]);
 });
 
 test("nobody says that there is nothing newer of a mod that stays", async () => {

@@ -193,31 +193,61 @@ pub(crate) fn look(folder: &Path, instance: &Instance, waiting: &[Waiting]) -> V
     }
 }
 
+/// What the files of a folder say.
+struct Read {
+    on: Vec<There>,
+    /// Those that are on and for servers only.
+    servers: Vec<There>,
+    off: Vec<There>,
+    /// Whether each that is on could be read.
+    is_all: bool,
+}
+
+impl Read {
+    fn of(files: Vec<(PathBuf, bool)>) -> Self {
+        let (mut on, mut off, mut is_all) = (Vec::new(), Vec::new(), true);
+        for (path, is_on) in files {
+            match There::read(path) {
+                Some(Ok(one)) if is_on => on.push(one),
+                Some(Ok(one)) => off.push(one),
+                // It has IDs that nobody knows.
+                Some(Err(Unreadable)) => is_all &= !is_on,
+                None => {}
+            }
+        }
+        on.sort_by_cached_key(|one| (one.this.name.to_lowercase(), one.this.file.clone()));
+        // The loader reads a mod for servers and does not load it: what it asks for does not matter.
+        let (servers, on) = on.into_iter().partition(|one| one.about.is_for_a_server());
+        Self {
+            on,
+            servers,
+            off,
+            is_all,
+        }
+    }
+}
+
+/// The versions of the game and of the loader. Those of a snapshot have an order that only the loader knows.
+fn versions_of(instance: &Instance) -> [Option<Version>; 2] {
+    let is_release = instance.game.kind == Kind::Release;
+    let game = is_release.then(|| Version::read(&instance.game.version));
+    let loader = instance.loader.as_ref();
+    let loader = loader.and_then(|loader| Version::read(&loader.version));
+    [game.flatten(), loader]
+}
+
 /// The same for these files, of which each is on or off. It blocks.
 pub(super) fn judged(files: Vec<(PathBuf, bool)>, instance: &Instance) -> Vec<ModFinding> {
     let Some(loader) = &instance.loader else {
         return Vec::new();
     };
-    let (mut on, mut off, mut is_all) = (Vec::new(), Vec::new(), true);
-    for (path, is_on) in files {
-        match There::read(path) {
-            Some(Ok(one)) if is_on => on.push(one),
-            Some(Ok(one)) => off.push(one),
-            // It has IDs that nobody knows.
-            Some(Err(Unreadable)) => is_all &= !is_on,
-            None => {}
-        }
-    }
-    on.sort_by_cached_key(|one| (one.this.name.to_lowercase(), one.this.file.clone()));
-    // The loader reads a mod for servers and does not load it: what it asks for does not matter.
-    let (servers, on): (Vec<There>, Vec<There>) =
-        on.into_iter().partition(|one| one.about.is_for_a_server());
-    // The versions of a snapshot have an order that only the loader knows.
-    let game = instance.game.kind == Kind::Release;
-    let game = game
-        .then(|| Version::read(&instance.game.version))
-        .flatten();
-    let mut among = Among::of(&on, &servers, [game, Version::read(&loader.version)]);
+    let Read {
+        on,
+        servers,
+        off,
+        mut is_all,
+    } = Read::of(files);
+    let mut among = Among::of(&on, &servers, versions_of(instance));
     let began = Instant::now();
     let mut judged = among.judge(began + LONGEST_SEARCH);
     let left = LONGEST_SEARCH.saturating_sub(began.elapsed());
@@ -234,6 +264,43 @@ pub(super) fn judged(files: Vec<(PathBuf, bool)>, instance: &Instance) -> Vec<Mo
     }
     let versions = [&instance.game.version, &loader.version];
     in_words(&judged, &on, &off, versions)
+}
+
+/// The files of the mods that lack something as soon as `gone` is away, and do not lack it before. What another mod
+/// has, stands for or has packed into it is not lacking. It blocks.
+pub(super) fn lacking_without(
+    gone: &Path,
+    files: Vec<(PathBuf, bool)>,
+    instance: &Instance,
+) -> HashSet<String> {
+    let mut rest = files.clone();
+    rest.retain(|(path, _)| path != gone);
+    let before = judged(files, instance);
+    let is_new = |one: &ModFinding, file: &str| {
+        let same = |other: &ModFinding| {
+            other.problem == one.problem
+                && other.needs == one.needs
+                && one.asks.iter().all(|id| other.asks.contains(id))
+                && other.mods.iter().any(|there| there.file == file)
+        };
+        !before.iter().any(same)
+    };
+    let mut lacking = HashSet::new();
+    for one in judged(rest, instance) {
+        if matches!(one.problem, ModFault::Missing | ModFault::OtherBuild) {
+            let files = one.mods.iter().map(|there| there.file.clone());
+            lacking.extend(files.filter(|file| is_new(&one, file)));
+        }
+    }
+    lacking
+}
+
+/// Whether one of these files that is on has a mod with this ID, stands for it or has it packed into it. It blocks.
+pub(super) fn is_there(id: &str, files: Vec<(PathBuf, bool)>, instance: &Instance) -> bool {
+    let Read { on, servers, .. } = Read::of(files);
+    let mut among = Among::of(&on, &servers, versions_of(instance));
+    among.look_inside();
+    among.has(id)
 }
 
 /// The mods in the folder, and whether each will be on.
@@ -520,4 +587,4 @@ impl Adder {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

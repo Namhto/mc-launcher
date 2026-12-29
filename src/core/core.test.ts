@@ -49,16 +49,16 @@ test("a failure that does not come from the core is thrown", async () => {
 test("a subscriber gets the events of its type until it stops", async () => {
   mockCore();
   const lines: string[] = [];
-  const { ready, stop } = onCoreEvent("log", (line) => lines.push(`${line.level}: ${line.text}`));
+  const { ready, stop } = onCoreEvent("gameLog", (id) => lines.push(id));
   await ready;
 
-  await send({ type: "log", data: { level: "info", text: "one" } });
+  await send({ type: "gameLog", data: "one" });
   await send({ type: "tasksGone", data: [1] });
-  await send({ type: "log", data: { level: "error", text: "two" } });
+  await send({ type: "gameLog", data: "two" });
   stop();
-  await send({ type: "log", data: { level: "info", text: "three" } });
+  await send({ type: "gameLog", data: "three" });
 
-  expect(lines).toEqual(["info: one", "error: two"]);
+  expect(lines).toEqual(["one", "two"]);
 });
 
 test("a subscriber that stops leaves no listener, even when it stops at once", async () => {
@@ -68,7 +68,7 @@ test("a subscriber that stops leaves no listener, even when it stops at once", a
     return 5;
   });
 
-  onCoreEvent("log", vi.fn()).stop();
+  onCoreEvent("gameLog", vi.fn()).stop();
 
   await vi.waitFor(() =>
     expect(calls).toEqual([
@@ -85,11 +85,11 @@ test("all subscribers share one listener, which goes with the last of them", asy
     return 5;
   });
 
-  const [first, second] = [onCoreEvent("log", vi.fn()), onCoreEvent("tasksGone", vi.fn())];
+  const [first, second] = [onCoreEvent("gameLog", vi.fn()), onCoreEvent("tasksGone", vi.fn())];
   await Promise.all([first.ready, second.ready]);
   first.stop();
   first.stop();
-  const third = onCoreEvent("log", vi.fn());
+  const third = onCoreEvent("gameLog", vi.fn());
   await third.ready;
   second.stop();
   expect(calls).toEqual(["plugin:event|listen"]);
@@ -102,8 +102,8 @@ test("a subscriber that stopped before it was ready gets nothing", async () => {
   mockCore();
   const handler = vi.fn();
 
-  onCoreEvent("log", handler).stop();
-  await send({ type: "log", data: { level: "info", text: "one" } });
+  onCoreEvent("gameLog", handler).stop();
+  await send({ type: "gameLog", data: "one" });
 
   expect(handler).not.toHaveBeenCalled();
 });
@@ -113,7 +113,7 @@ test("a subscriber is ready only when the core knows of it", async () => {
   mockIPC(() => new Promise<number>((resolve) => (answer = resolve)));
   const isReady = vi.fn();
 
-  const { ready, stop } = onCoreEvent("log", vi.fn());
+  const { ready, stop } = onCoreEvent("gameLog", vi.fn());
   cleanups.push(stop);
   void ready.then(isReady);
   await new Promise((resolve) => setTimeout(resolve, 10));
@@ -130,14 +130,14 @@ test("an error in a subscriber is reported and the next subscriber still gets th
   cleanups.push(() => window.removeEventListener("error", onError));
   const error = new Error("a broken screen");
   const next = vi.fn();
-  const first = onCoreEvent("log", () => {
+  const first = onCoreEvent("gameLog", () => {
     throw error;
   });
-  const second = onCoreEvent("log", next);
+  const second = onCoreEvent("gameLog", next);
   cleanups.push(first.stop, second.stop);
   await Promise.all([first.ready, second.ready]);
 
-  await send({ type: "log", data: { level: "info", text: "one" } });
+  await send({ type: "gameLog", data: "one" });
 
   expect(onError.mock.lastCall?.[0].error).toBe(error);
   expect(next).toHaveBeenCalledTimes(1);

@@ -672,6 +672,23 @@ impl Core {
         self.busy.look_for_games()
     }
 
+    /// Shows the player the folder of an instance, also of one whose file is of no use.
+    pub fn show_instance_folder(&self, id: &str) -> Result<()> {
+        let folder = instance::folder_of(self.data.root(), id)?;
+        (self.show_folder)(&folder).map_err(|error| {
+            let detail = format!("the folder of {id:?}: {error}");
+            Error::new(ErrorCode::Unavailable, say("log.folder-not-shown"), detail)
+        })
+    }
+
+    /// Shows the player the folder with the log of the launcher.
+    pub fn show_launcher_log(&self) -> Result<()> {
+        (self.show_folder)(&self.data.root().join(log::FOLDER)).map_err(|error| {
+            let detail = format!("the folder of the launcher log: {error}");
+            Error::new(ErrorCode::Unavailable, say("log.folder-not-shown"), detail)
+        })
+    }
+
     /// Looks for games that an earlier launcher started and that still run. The app calls it once, as it
     /// starts. It reads every instance, and does what has waited for the end of a game.
     pub fn find_running_games(&self) -> Result<()> {
@@ -1514,6 +1531,24 @@ mod tests {
             events.try_recv().unwrap(),
             error_line("rename: InvalidInput: Type a name. (name was empty)")
         );
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_waits_is_logged_the_same_way_also_after_a_mistake() {
+        let (core, events) = core();
+        let careless = async || -> Result<()> { panic!("token=abc") };
+
+        let error = core.answer_async("rename", careless()).await.unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::Internal);
+        let line = format!(
+            "rename: Internal: {} (work in the launcher panicked)",
+            error.message
+        );
+        assert_eq!(events.try_recv().unwrap(), error_line(&line));
+        let fine = core.answer_async("rename", async { Ok(5) });
+        assert_eq!(fine.await, Ok(5));
+        assert!(events.try_recv().is_err());
     }
 
     #[test]

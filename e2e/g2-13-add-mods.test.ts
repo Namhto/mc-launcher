@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
@@ -65,6 +65,10 @@ test.skipIf(!inject("testBuild"))("G2-13 Add mods shows the mods that have a bui
   ]);
   expect(lastFilter!.y + lastFilter!.height).toBeLessThanOrEqual(notice!.y);
 
+  // Each mod leads to its page.
+  await main.getByRole("link", { name: "Open the page of Lamps on Modrinth" }).click();
+  await expect.poll(() => readFile(app.browserFile, "utf8").catch(() => "")).toMatch(/^https:\/\/modrinth\.com\/mod\/\S+\s*$/);
+
   // The pages.
   await main.getByRole("button", { name: "Page 5" }).click();
   await expect.poll(() => line.innerText()).toBe("41 to 44 of 44");
@@ -91,6 +95,16 @@ test.skipIf(!inject("testBuild"))("G2-13 Add mods shows the mods that have a bui
   await search.fill("no such mod");
   await main.getByText("No mod fits what you are looking for.").waitFor();
   await main.getByRole("button", { name: "Show all mods" }).click();
+  await expect.poll(() => line.innerText()).toBe("1 to 10 of 44");
+  // With words, what is left out may be what the player looks for, so that is said first.
+  const betasToo = main.getByRole("checkbox", { name: "Betas and alphas too" });
+  await betasToo.uncheck();
+  await search.fill("lamps");
+  await expect.poll(() => shown.allInnerTexts()).toEqual(["Lamps"]);
+  const [said, found] = await Promise.all([leftOut.boundingBox(), main.locator(".rows").boundingBox()]);
+  expect(said!.y + said!.height).toBeLessThanOrEqual(found!.y);
+  await search.fill("");
+  await betasToo.check();
   await expect.poll(() => line.innerText()).toBe("1 to 10 of 44");
   await toALaterPage();
   await choose(main.getByRole("combobox", { name: "Sort by" }), "Recently updated");

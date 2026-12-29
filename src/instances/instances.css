@@ -57,6 +57,20 @@
   border-color: var(--attention-line);
 }
 
+/* The link in the sentence about what went wrong. It can be pressed over the height of a button, takes only that of its
+   line, and lies above the link of a row. */
+.instance-to-logs {
+  position: relative;
+  display: inline-block;
+  padding: var(--space-7) 0;
+  margin: calc(0px - var(--space-7)) 0;
+  color: var(--accent);
+}
+
+.instance-to-logs:hover {
+  color: var(--accent-hover);
+}
+
 .instance-unusable p,
 .instance .instance-needs-you {
   color: var(--attention);
@@ -132,12 +146,14 @@
   text-decoration: none;
 }
 
-/* The ring of the keyboard goes around the line, so that it does not cut through what stands below. */
-.instance h2 a:focus-visible {
+/* The ring of the keyboard goes around the words, so that it does not cut through what stands beside them. */
+.instance h2 a:focus-visible,
+.instance-to-logs:focus-visible {
   outline: none;
 }
 
-.instance h2 a:focus-visible > span {
+.instance h2 a:focus-visible > span,
+.instance-to-logs:focus-visible > span {
   outline: var(--focus-ring);
   outline-offset: var(--space-1);
 }
