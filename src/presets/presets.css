@@ -1,0 +1,171 @@
+/* The mockup "Presets": the list on the left, and beside it the one that is chosen. */
+.presets {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-10);
+}
+
+.presets-list {
+  flex: 0 0 230px;
+  min-width: 0;
+}
+
+.presets-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: 68px;
+  padding: var(--space-5) var(--space-8);
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.presets-choice + .presets-choice {
+  border-top-color: var(--line);
+}
+
+.presets-choice:hover {
+  background: var(--hover);
+}
+
+/* The card has no edge of its own that cuts, so its corners are those of the first and the last one. */
+.presets-choice:first-child {
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+}
+
+.presets-choice:last-child {
+  border-bottom-right-radius: inherit;
+  border-bottom-left-radius: inherit;
+}
+
+.presets-choice[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.presets-choice:focus-visible {
+  outline-offset: calc(0px - var(--space-1));
+}
+
+.presets-choice .row-name-short {
+  max-width: 100%;
+  font-weight: var(--weight-strong);
+}
+
+.presets-line,
+.preset-head p {
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+.presets-broken {
+  color: var(--attention);
+}
+
+.preset {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+/* Both take the keyboard when something is gone or new, and are nothing to press. */
+.preset:focus,
+.preset-name:focus {
+  outline: none;
+}
+
+.preset-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+.preset-head > div:first-child {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--target);
+}
+
+.preset-name {
+  max-width: var(--width-text);
+  margin: 0;
+  font-size: var(--size-heading);
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+}
+
+.preset-head p {
+  margin: 0;
+  max-width: var(--width-text);
+  overflow-wrap: anywhere;
+}
+
+.preset-actions {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.preset-news {
+  margin: 0;
+}
+
+/* It takes no room, and a screen reader still knows it. */
+.preset-news:empty {
+  position: absolute;
+}
+
+.preset-entry {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.preset-entry > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.preset-entry .row-name-short {
+  font-weight: var(--weight-strong);
+}
+
+.preset .mod-picture {
+  flex-basis: 28px;
+  height: 28px;
+}
+
+.preset-of-menu {
+  width: 60px;
+}
+
+.preset .table td:last-child {
+  padding-inline: var(--space-4);
+}
+
+/* In a small window the list stands above the one that is chosen. */
+@media (max-width: 1100px) {
+  .presets {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .presets-list,
+  .preset {
+    flex: none;
+  }
+}

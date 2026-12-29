@@ -100,6 +100,12 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await page.getByRole("button", { name: "Go to your instances" }).click();
   await items.first().waitFor();
 
+  // A preset with a name and a description as long and as wide as they can be, and a file that cannot be used.
+  const presets = path.join(dataFolder, "presets");
+  const entries = Array.from({ length: 12 }, (_, at) => ({ source: "modrinth", project: `mod${String(at).padStart(5, "0")}`, slug: "w".repeat(at ? 20 : 64) }));
+  await writeFile(path.join(presets, "long.json"), JSON.stringify({ schema: 1, name: "W".repeat(60), loader: "fabric", description: "W".repeat(300), entries }));
+  await writeFile(path.join(presets, `${"w".repeat(80)}.json`), "{");
+
   for (const name of await items.allInnerTexts()) {
     const isAccount = name.includes("PixelMarten");
     const title = isAccount ? "Account" : name;
@@ -107,6 +113,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
     await expect.poll(() => page.getByRole("heading", { level: 1 }).innerText()).toBe(title);
     expect(Object.keys(SIDEBAR)).toContain(title);
     if (name === "Settings") await main.getByRole("combobox").first().waitFor();
+    if (name === "Presets") await main.getByRole("row", { name: /^w+/ }).first().waitFor();
     // The list stays chosen, so the cards come after it.
     if (title === "Instances") {
       await main.getByRole("listitem").first().waitFor();

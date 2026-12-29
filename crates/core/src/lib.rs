@@ -70,14 +70,16 @@ use instance::{
 };
 use java::{JavaSettings, Layers, Memory, MemoryOf};
 use launch::{GameLog, Games, Launch, Launcher, Launches, RunningGame, folder_of_the_logs};
-use loader::Played;
 use loader::demand::LoaderTooOld;
 use loader::fabric::{self, FabricVersions};
+use loader::{LoaderKind, Played};
 use log::LogFile;
 use meta::description::kept::Sources;
 use meta::{Computer, Described, Description, GameVersions, Resolved, versions};
 use net::Net;
+use preset::{Entry, PresetChange, PresetSeen, PresetsSeen};
 use settings::{CurrentSettings, SettingChange, SettingsFile};
+use signs::on_one_line;
 use store::DataFolder;
 use task::{Task, TaskState, Tasks};
 use text::{Text, fill, say};
@@ -926,8 +928,13 @@ impl Core {
         }
     }
 
-    /// A page of the mods that an instance can have. It runs inside a tokio runtime.
-    pub async fn find_mods(&self, id: &str, wanted: ModSearch) -> Result<FoundMods> {
+    /// A page of the mods that an instance can have, or those for every version of the game, for a preset. It runs
+    /// inside a tokio runtime.
+    pub async fn find_mods(&self, id: Option<&str>, wanted: ModSearch) -> Result<FoundMods> {
+        let Some(id) = id else {
+            let source = self.content(SourceId::Modrinth)?;
+            return mods::find_any(source, LoaderKind::Fabric, wanted).await;
+        };
         let instance = instance::one(self.data.root(), id)?;
         mods::find(
             self.content(SourceId::Modrinth)?,
@@ -935,6 +942,64 @@ impl Core {
             wanted,
         )
         .await
+    }
+
+    /// The names of these mods at Modrinth, in the same order, and nothing for one that is gone. It runs inside a
+    /// tokio runtime.
+    pub async fn mod_names(&self, projects: Vec<String>) -> Result<Vec<Option<String>>> {
+        let source = self.content(SourceId::Modrinth)?;
+        let known = source.projects_of(&projects).await?;
+        let name = |id: &String| known.get(id).map(|one| on_one_line(&one.name));
+        Ok(projects.iter().map(name).collect())
+    }
+
+    /// The presets, in the order of their names.
+    pub fn presets(&self) -> Result<PresetsSeen> {
+        preset::find(self.data.root()).map(PresetsSeen::from)
+    }
+
+    /// A new preset with nothing in it.
+    pub fn create_preset(&self, name: &str) -> Result<PresetSeen> {
+        preset::begin(self.data.root(), name).map(PresetSeen::from)
+    }
+
+    /// A copy of a preset, under another name.
+    pub fn duplicate_preset(&self, id: &str, name: &str) -> Result<PresetSeen> {
+        preset::duplicate(self.data.root(), id, name).map(PresetSeen::from)
+    }
+
+    /// Changes one thing about a preset.
+    pub fn change_preset(&self, id: &str, change: PresetChange) -> Result<PresetSeen> {
+        preset::change_one(self.data.root(), id, change).map(PresetSeen::from)
+    }
+
+    /// Puts a preset into the recycle bin of the system. Instances keep what they have from it.
+    pub fn delete_preset(&self, id: &str) -> Result<()> {
+        preset::delete(self.data.root(), id, &self.recycle)
+    }
+
+    /// Adds a mod of Modrinth to a preset. It runs inside a tokio runtime.
+    pub async fn add_to_preset(&self, id: &str, project: &str) -> Result<PresetSeen> {
+        let mut entry = Entry::new(SourceId::Modrinth, project);
+        // The name of its page is for a person who reads the file, so the mod is added without it as well.
+        let known = self.content(SourceId::Modrinth)?;
+        let known = known.projects_of(&[project.to_owned()]).await;
+        entry.slug = known
+            .ok()
+            .and_then(|mut all| Some(all.remove(project)?.slug));
+        let id = id.to_owned();
+        let work = move |root: &Path| preset::add(root, &id, entry);
+        let saved = store::on_the_disk(self.data.root(), work).await?;
+        Ok(saved.into())
+    }
+
+    /// Shows the player the folder with the presets.
+    pub fn show_presets_folder(&self) -> Result<()> {
+        let folder = self.data.root().join(preset::FOLDER);
+        (self.show_folder)(&folder).map_err(|error| {
+            let detail = format!("the folder of the presets: {error}");
+            Error::new(ErrorCode::Unavailable, say("log.folder-not-shown"), detail)
+        })
     }
 
     /// What comes into an instance with a mod, before anything is fetched. It runs inside a tokio runtime.

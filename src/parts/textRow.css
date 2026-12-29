@@ -1,0 +1,9 @@
+.text-row {
+  width: 380px;
+}
+
+/* In a small window the name gives way, so that it stays beside what it is about. */
+.row-control:has(> .text-row) {
+  flex: 0 1 auto;
+  min-width: 0;
+}

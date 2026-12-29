@@ -7,9 +7,11 @@ import { useFailedLaunch } from "./launch/useLaunch";
 import { InstancesScreen } from "./instances/InstancesScreen";
 import { NewInstance } from "./new-instance/NewInstance";
 import { Icon } from "./parts/Icon";
+import { AddToPreset } from "./presets/AddToPreset";
+import { PresetsScreen } from "./presets/PresetsScreen";
 import { EasterEgg } from "./settings/egg/EasterEgg";
 import { Settings } from "./settings/Settings";
-import { ADD_MODS, goTo, INSTANCE, NEW_INSTANCE, sidebarOf, SIGN_IN, useInstanceId, useScreen } from "./shell/route";
+import { ADD_MODS, ADD_TO_PRESET, goTo, INSTANCE, NEW_INSTANCE, sidebarOf, SIGN_IN, useShownId, useScreen } from "./shell/route";
 import { ScreenHead } from "./shell/ScreenHead";
 import { ABOUT } from "./shell/screens";
 import "./shell/shell.css";
@@ -33,11 +35,11 @@ export function App() {
 /** The sidebar, and beside it the screen that is open. */
 function Screens() {
   const open = useScreen();
-  const instance = useInstanceId();
+  const shownId = useShownId();
   const signIn = useSignIn();
   // Where the Play of that instance is. A player who has gone elsewhere is not taken away from there: the tray
   // has it as well.
-  useFailedLaunch((failed) => open === "instances" || (open === INSTANCE && instance === failed));
+  useFailedLaunch((failed) => open === "instances" || (open === INSTANCE && shownId === failed));
   // The one press after the first sign-in is Play. A message about the sign-in stays to be read.
   const isDone = open === SIGN_IN && signIn?.type === "signedIn" && !signIn.problem;
   const [isReady, setIsReady] = useState(false);
@@ -52,7 +54,8 @@ function Screens() {
 
   // A new screen begins at its top, and the keyboard and a screen reader go on from its title. The
   // first screen leaves both where the window puts them.
-  const place = `${open}/${instance}`;
+  // To choose another preset is not to open another screen.
+  const place = open === "presets" ? open : `${open}/${shownId}`;
   const shown = useRef(place);
   useEffect(() => {
     if (shown.current === place) return;
@@ -70,9 +73,13 @@ function Screens() {
         {open === NEW_INSTANCE ? (
           <NewInstance heading={heading} />
         ) : open === INSTANCE ? (
-          <InstanceScreen key={instance} id={instance} signIn={signIn} heading={heading} />
+          <InstanceScreen key={shownId} id={shownId} signIn={signIn} heading={heading} />
         ) : open === ADD_MODS ? (
-          <AddMods key={instance} id={instance} heading={heading} />
+          <AddMods key={shownId} id={shownId} heading={heading} />
+        ) : open === ADD_TO_PRESET ? (
+          <AddToPreset key={shownId} id={shownId} heading={heading} />
+        ) : open === "presets" ? (
+          <PresetsScreen heading={heading} />
         ) : open === "instances" ? (
           <InstancesScreen signIn={signIn} heading={heading} />
         ) : open === SIGN_IN ? (

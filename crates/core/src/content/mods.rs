@@ -8,7 +8,7 @@ use specta::Type;
 
 use super::{Fits, Found, Kind, Order, Project, Search, Source, Stage, side_by_side};
 use crate::error::{Error, ErrorCode, Result};
-use crate::loader::Played;
+use crate::loader::{LoaderKind, Played};
 use crate::signs::on_one_line;
 use crate::text::say;
 
@@ -79,8 +79,28 @@ pub struct FoundMod {
     pub downloads: u64,
     /// Those that the launcher knows.
     pub categories: Vec<ModCategory>,
-    /// How finished its best build for the instance is.
-    pub stage: Stage,
+    /// How finished its best build for the instance is. Without an instance nobody has looked.
+    pub stage: Option<Stage>,
+}
+
+/// The mods that a preset can have: a preset is for every version of the game, so no build is looked at.
+pub(crate) async fn find_any(
+    source: Arc<dyn Source>,
+    loader: LoaderKind,
+    wanted: ModSearch,
+) -> Result<FoundMods> {
+    let fits = Fits {
+        kind: Kind::Mod,
+        game: None,
+        loader: Some(loader),
+    };
+    let Found { projects, total } = source.search(&search_of(&wanted, fits)).await?;
+    let mods = projects.into_iter().map(|project| found(project, None));
+    Ok(FoundMods {
+        mods: mods.collect(),
+        total,
+        left_out: 0,
+    })
 }
 
 /// The mods for an instance. A search of Modrinth knows for which versions and which loaders a project has
@@ -92,14 +112,7 @@ pub(crate) async fn find(
     wanted: ModSearch,
 ) -> Result<FoundMods> {
     let fits = fits_of(played)?;
-    let search = Search {
-        words: wanted.words.trim().chars().take(LONGEST_WORDS).collect(),
-        fits: fits.clone(),
-        categories: wanted.categories.iter().map(name_of).collect(),
-        order: wanted.order,
-        skip: wanted.page.saturating_mul(MODS_ON_A_PAGE),
-        take: MODS_ON_A_PAGE,
-    };
+    let search = search_of(&wanted, fits.clone());
     let Found { projects, total } = source.search(&search).await?;
     let stages = stages(source, &projects, fits).await?;
 
@@ -112,13 +125,24 @@ pub(crate) async fn find(
     let mods = projects.into_iter().zip(stages);
     let mods = mods.filter_map(|(project, stage)| {
         let stage = stage.filter(|stage| *stage >= least)?;
-        Some(found(project, stage))
+        Some(found(project, Some(stage)))
     });
     Ok(FoundMods {
         mods: mods.collect(),
         total,
         left_out,
     })
+}
+
+fn search_of(wanted: &ModSearch, fits: Fits) -> Search {
+    Search {
+        words: wanted.words.trim().chars().take(LONGEST_WORDS).collect(),
+        fits,
+        categories: wanted.categories.iter().map(name_of).collect(),
+        order: wanted.order,
+        skip: wanted.page.saturating_mul(MODS_ON_A_PAGE),
+        take: MODS_ON_A_PAGE,
+    }
 }
 
 /// What a mod for an instance has to be for. Without a loader there is none.
@@ -151,7 +175,7 @@ async fn stages(
     .await
 }
 
-fn found(project: Project, stage: Stage) -> FoundMod {
+fn found(project: Project, stage: Option<Stage>) -> FoundMod {
     let known = |name: &String| serde_json::from_value(name.as_str().into()).ok();
     FoundMod {
         categories: project.categories.iter().filter_map(known).collect(),

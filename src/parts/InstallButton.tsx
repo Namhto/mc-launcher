@@ -12,12 +12,14 @@ interface Props {
   onInstall: () => void;
   /** Nobody knows at the moment whether it can be installed. */
   isOff?: boolean;
+  /** It goes into a preset, which holds no files. */
+  isForPreset?: boolean;
   /** It cannot be installed, and this is why. It stands in the place of the button. */
   note?: string;
 }
 
 /** The button of a mod. It is one button until the mod is there, so that it keeps the keyboard. */
-export function InstallButton({ name, install: { state, task }, onInstall, isOff = false, note }: Props) {
+export function InstallButton({ name, install: { state, task }, onInstall, isOff = false, isForPreset = false, note }: Props) {
   const mark = useRef<HTMLSpanElement>(null);
   /** The button had the keyboard until it went away. What goes away does not say so. */
   const hadKeyboard = useRef(false);
@@ -44,17 +46,17 @@ export function InstallButton({ name, install: { state, task }, onInstall, isOff
         <Icon size={16} strokeWidth={3}>
           <path d="m5 12 5 5 9-10" />
         </Icon>
-        {say("mods.installed")}
+        {say(isForPreset ? "presets.added" : "mods.installed")}
       </span>
     );
   }
   if (state === "none") {
     return (
-      <Button {...watched} aria-label={say("mods.install-which", { name })} aria-disabled={isOff || undefined} onClick={() => !isOff && onInstall()}>
+      <Button {...watched} aria-label={say(isForPreset ? "presets.add-which" : "mods.install-which", { name })} aria-disabled={isOff || undefined} onClick={() => !isOff && onInstall()}>
         <Icon size={16}>
-          <path d="M12 4v11M7 11l5 5 5-5M5 20h14" />
+          <path d={isForPreset ? "M12 5v14M5 12h14" : "M12 4v11M7 11l5 5 5-5M5 20h14"} />
         </Icon>
-        <span>{say("mods.install")}</span>
+        <span>{say(isForPreset ? "presets.add" : "mods.install")}</span>
       </Button>
     );
   }

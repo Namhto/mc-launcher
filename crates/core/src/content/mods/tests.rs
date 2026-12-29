@@ -144,7 +144,8 @@ fn shelf() -> Arc<Shelf> {
 
 fn seen(found: &FoundMods) -> Vec<(&str, Stage)> {
     let mods = found.mods.iter();
-    mods.map(|one| (one.id.as_str(), one.stage)).collect()
+    mods.map(|one| (one.id.as_str(), one.stage.unwrap()))
+        .collect()
 }
 
 #[tokio::test]
@@ -237,4 +238,40 @@ async fn a_page_is_whole_or_an_error_and_a_vanilla_instance_has_none() {
     let error = find(shelf.clone(), &vanilla, wanted()).await;
     assert_eq!(error.unwrap_err().message, say("mods.no-loader"));
     assert!(shelf.searched.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn without_an_instance_no_build_is_looked_at() {
+    let shelf = Arc::new(Shelf {
+        projects: vec![("sodium", vec![]), ("iris", vec![Stage::Alpha])],
+        ..Shelf::default()
+    });
+    let wanted = ModSearch {
+        words: " light ".into(),
+        categories: vec![ModCategory::GameMechanics],
+        order: Order::Updated,
+        page: 2,
+        unfinished: false,
+    };
+    let source = Arc::clone(&shelf) as Arc<dyn Source>;
+    let found = find_any(source, LoaderKind::Fabric, wanted).await.unwrap();
+    let mods: Vec<_> = found.mods.iter().map(|one| (&*one.id, one.stage)).collect();
+    assert_eq!(mods, [("sodium", None), ("iris", None)]);
+    assert_eq!(found.left_out, 0);
+    assert!(shelf.looked_at.lock().unwrap().is_empty());
+    let searched = shelf.searched.lock().unwrap();
+    let fits = Fits {
+        kind: Kind::Mod,
+        game: None,
+        loader: Some(LoaderKind::Fabric),
+    };
+    let search = Search {
+        words: "light".into(),
+        fits,
+        categories: vec!["game-mechanics".into()],
+        order: Order::Updated,
+        skip: 20,
+        take: 10,
+    };
+    assert_eq!(*searched, [search]);
 }

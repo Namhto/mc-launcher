@@ -1,0 +1,161 @@
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { commands, type PresetSeen, type UnusablePreset } from "../core/bindings";
+import { Button } from "../parts/Button";
+import { Icon } from "../parts/Icon";
+import { Problem } from "../parts/Problem";
+import { goToPreset, useShownId } from "../shell/route";
+import { ScreenHead } from "../shell/ScreenHead";
+import { ABOUT } from "../shell/screens";
+import { say } from "../text/say";
+import { DeletePreset, DuplicatePreset, NewPreset } from "./PresetDialogs";
+import { PresetPart } from "./PresetPart";
+import "./presets.css";
+import { usePresets } from "./usePresets";
+
+/** What the player is asked. */
+type Asked = { about: "new" } | { about: "copy" | "delete"; preset: { id: string; name: string } };
+
+/** The presets of the player, and beside them the one that is chosen. */
+export function PresetsScreen({ heading }: { heading: RefObject<HTMLHeadingElement | null> }) {
+  const { presets, problem, look } = usePresets();
+  const wanted = useShownId();
+  const [asked, setAsked] = useState<Asked>();
+  const { name, line, drawing } = ABOUT.presets;
+  const all = presets?.all ?? [];
+  const unusable = presets?.unusable ?? [];
+  const ids = [...all, ...unusable].map(({ id }) => id);
+  const shown = ids.includes(wanted) ? wanted : ids[0];
+  const preset = all.find(({ id }) => id === shown);
+  const broken = unusable.find(({ id }) => id === shown);
+
+  /** The preset that was just made or deleted. The keyboard goes on from the new one, or from the one that is shown then. */
+  const moves = useRef<{ made?: string; deleted?: string }>({});
+  const title = useRef<HTMLHeadingElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const { made, deleted } = moves.current;
+    if (made && shown === made) title.current?.focus();
+    else if (!deleted || !presets || ids.includes(deleted)) return;
+    else (list.current?.querySelector<HTMLElement>("[aria-pressed=true]") ?? heading.current)?.focus();
+    moves.current = {};
+  });
+
+  const isMade = (id: string) => {
+    setAsked(undefined);
+    moves.current = { made: id };
+    goToPreset(id);
+    void look();
+  };
+  const isDeleted = (id: string) => {
+    setAsked(undefined);
+    moves.current = { deleted: id };
+    // The one after it is shown, or the one before it.
+    const at = ids.indexOf(id);
+    const next = ids[at + 1] ?? ids[at - 1];
+    if (next) goToPreset(next);
+    void look();
+  };
+
+  const isEmpty = presets !== undefined && ids.length === 0;
+  const newPreset = (
+    <Button primary={isEmpty} onClick={() => setAsked({ about: "new" })}>
+      {!isEmpty && (
+        <Icon size={16} strokeWidth={2.5}>
+          <path d="M12 5v14M5 12h14" />
+        </Icon>
+      )}
+      {say("presets.new")}
+    </Button>
+  );
+  return (
+    <>
+      <ScreenHead name={say(name)} line={line && say(line)} heading={heading}>
+        {!isEmpty && newPreset}
+      </ScreenHead>
+      <Problem>{problem}</Problem>
+      {isEmpty && !problem && (
+        <div className="not-here-yet">
+          <Icon size={26}>{drawing}</Icon>
+          <p>{say("presets.none")}</p>
+          {newPreset}
+        </div>
+      )}
+      {ids.length > 0 && (
+        <div className="presets">
+          <div ref={list} role="group" aria-label={say("presets.list")} className="rows presets-list">
+            {all.map((one) => (
+              <Choice key={one.id} id={one.id} name={one.name} line={whatIsIn(one)} isShown={one.id === shown} />
+            ))}
+            {unusable.map(({ id }) => (
+              <Choice key={id} id={id} name={id} line={say("presets.unusable")} isBroken isShown={id === shown} />
+            ))}
+          </div>
+          {preset && (
+            <PresetPart
+              key={preset.id}
+              preset={preset}
+              title={title}
+              onChanged={look}
+              onDuplicate={() => setAsked({ about: "copy", preset })}
+              onDelete={() => setAsked({ about: "delete", preset })}
+            />
+          )}
+          {broken && <Broken key={broken.id} preset={broken} onDelete={() => setAsked({ about: "delete", preset: { id: broken.id, name: broken.id } })} />}
+        </div>
+      )}
+      {asked?.about === "new" && <NewPreset onClose={() => setAsked(undefined)} onDone={isMade} />}
+      {asked?.about === "copy" && <DuplicatePreset preset={asked.preset} onClose={() => setAsked(undefined)} onDone={isMade} />}
+      {asked?.about === "delete" && (
+        <DeletePreset preset={asked.preset} onClose={() => setAsked(undefined)} onDone={() => isDeleted(asked.preset.id)} />
+      )}
+    </>
+  );
+}
+
+/** How many of each it has. */
+function whatIsIn({ entries }: PresetSeen): string {
+  const packs = entries.filter(({ kind }) => kind === "datapack").length;
+  const mods = entries.length - packs;
+  const counted = [...(mods ? [say("presets.mods", { count: mods })] : []), ...(packs ? [say("presets.packs", { count: packs })] : [])];
+  return counted.join(", ") || say("presets.no-entries");
+}
+
+interface OfAChoice {
+  id: string;
+  name: string;
+  line: string;
+  isShown: boolean;
+  isBroken?: boolean;
+}
+
+/** One preset of the list. */
+const Choice = ({ id, name, line, isShown, isBroken = false }: OfAChoice) => (
+  <button type="button" className="presets-choice" aria-pressed={isShown} onClick={() => goToPreset(id)}>
+    <span className="row-name-short" title={name}>
+      {name}
+    </span>{" "}
+    <span className={isBroken ? "presets-line presets-broken" : "presets-line"}>{line}</span>
+  </button>
+);
+
+/** A file that cannot be used, and the two things that can be done about it. */
+function Broken({ preset: { id, problem }, onDelete }: { preset: UnusablePreset; onDelete: () => void }) {
+  const [notShown, setNotShown] = useState("");
+  const openFolder = async () => {
+    const answer = await commands.showPresetsFolder();
+    setNotShown(answer.status === "ok" ? "" : answer.error.message);
+  };
+  return (
+    <section className="preset" aria-label={id}>
+      <h2 className="preset-name">{id}</h2>
+      <Problem>{problem.message}</Problem>
+      <div className="preset-actions">
+        <Button onClick={() => void openFolder()}>{say("instances.open-folder")}</Button>
+        <Button danger onClick={onDelete}>
+          {say("delete.do")}
+        </Button>
+      </div>
+      <Problem>{notShown}</Problem>
+    </section>
+  );
+}
