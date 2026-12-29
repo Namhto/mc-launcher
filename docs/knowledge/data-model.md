@@ -197,7 +197,7 @@ In `java`, a missing or null value means "follow the preset, then the launcher d
     { "source": "modrinth", "project": "P7dR8mSH",
       "slug": "fabric-api" },
     { "source": "modrinth", "project": "AANobbMI",
-      "slug": "sodium" },
+      "slug": "sodium", "version": "Q5eO2uNw" },
     { "source": "modrinth", "project": "YL57xq9U",
       "slug": "iris", "optional": true },
     { "source": "modrinth", "project": "OCf6QSF2",
@@ -206,7 +206,15 @@ In `java`, a missing or null value means "follow the preset, then the launcher d
 }
 ```
 
-A preset names projects and holds no files or versions. An entry can be optional, or pinned to one version. An entry is a mod unless it says `"kind": "datapack"`. Files name the kinds `mod`, `modpack`, `resourcepack`, `shaderpack` and `datapack`. The `java` block is optional too.
+A preset names projects and holds no files (`crates/core/src/preset.rs`). The name of the file without its ending is the ID of the preset. It is made of the name like the folder of an instance, and it stays when the player gives another name.
+
+- `builds` is the least finished build that is taken without a question: `release`, `beta` or `alpha`. Without it, it is `release`.
+- `project` is the ID at the source. `slug` is the name in the address of its page, for a person who reads the file; the launcher goes by the ID, and the field can be missing.
+- `optional` is `true` when the player decides about the entry each time the preset is applied. Otherwise it is missing.
+- `version` is the ID of one build at the source, to which the entry is pinned. Without it the newest build that fits is taken.
+- An entry is a mod unless it says `"kind": "datapack"`. A preset has no other kinds. Files name the kinds `mod`, `modpack`, `resourcepack`, `shaderpack` and `datapack`.
+- `name` has 60 characters at most and `description` 300, each on one line; the rest is cut off. `description` is optional, and so is the `java` block, which nothing reads until E10-4.
+- A field that the launcher does not know stays when it writes the file, and so does `java`. A source, a loader or a kind that it does not know, or an ID that could not be one, makes the file damaged for it. A project that is there twice as the same kind counts once, as it stands there first.
 
 ## content.lock.json, one entry
 
