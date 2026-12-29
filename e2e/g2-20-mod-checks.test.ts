@@ -50,9 +50,9 @@ test.skipIf(!inject("testBuild"))("G2-20 Mods that do not fit are said before th
   await found.getByRole("button", { name: "Install Glass" }).waitFor({ timeout: 20_000 });
   const lines = async () => (await found.getByRole("listitem").allInnerTexts()).map((line) => line.replace(/\s+/g, " ").trim());
   expect(await lines()).toEqual([
-    "Candles is there twice, in version 1.0.0 and in version 2.0.0. The game takes only one of them. Remove Candles 1.0.0",
     "Fires is not made for Minecraft 1.1. Turn off Fires Remove Fires",
     "Glass is missing. It is needed by Lights. Install Turn off Lights",
+    "Candles is there twice, in version 1.0.0 and in version 2.0.0. The game takes only one of them. Remove Candles 1.0.0",
   ]);
   expect(fetched).toBe(0);
   expect(await found.innerText()).not.toMatch(TECHNICAL);
