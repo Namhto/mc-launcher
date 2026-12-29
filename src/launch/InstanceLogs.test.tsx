@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { Launch, LaunchStep, ModFinding, RunningGame, SignIn } from "../core/bindings";
+import type { Launch, LaunchStep, ModFinding, ModPlan, RunningGame, SignIn } from "../core/bindings";
 import { InstanceLogs } from "./InstanceLogs";
 
 const step = (part: LaunchStep["part"], text: string, state: LaunchStep["state"]): LaunchStep => ({ part, text, state });
@@ -19,6 +19,8 @@ const signedIn: SignIn = { type: "signedIn", player: { name: "PixelMarten", face
 /** What the core answers when it is asked for the launch. */
 let kept: Launch | null;
 let findings: ModFinding[];
+/** What the look at a mod to install comes to. */
+let planned: Promise<ModPlan>;
 let play: ReturnType<typeof vi.fn<() => Promise<void>>>;
 
 beforeEach(() => {
@@ -30,6 +32,7 @@ beforeEach(() => {
       if (command === "launch_of") return kept;
       if (command === "running_games") return [] satisfies RunningGame[];
       if (command === "mod_findings") return findings;
+      if (command === "plan_mod") return planned;
       if (command === "mods_there" || command === "tasks") return [];
       return command === "game_log" ? { lines: [], first: 0, next: 0 } : null;
     },
@@ -231,4 +234,27 @@ test("the keyboard goes from the notes to the steps when the game breaks", async
   withFocus(screen.getByText("Some mods do not fit").closest("summary")!);
   await tell({ ...running, steps: [...running.steps, step("game", "The game", { type: "failed", error: { code: "gameFailed", message: "It broke." } })] });
   expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Launch steps" }));
+});
+
+test.each(["is open", "is being looked for"])("a question about installing a mod that %s stays when the game breaks", async (state) => {
+  const running = { ...withNote(), hasStarted: true };
+  kept = running;
+  findings = [{ ...findings[0]!, problem: "missing", other: "Glass", project: "glass" }];
+  const plan: ModPlan = { name: "Glass", brings: [], turnsOn: [], problems: [{ type: "gone", data: { neededBy: "Glass" } }], isThere: false };
+  let answer = () => {};
+  planned = new Promise((done) => (answer = () => done(plan)));
+  await open();
+  screen.getByText("Some mods do not fit").closest("details")!.open = true;
+  fireEvent.click(await screen.findByRole("button", { name: "Install Glass" }));
+  const isOpen = state === "is open";
+  if (isOpen) answer();
+  await wait();
+
+  await tell({ ...running, steps: [...running.steps, step("game", "The game", { type: "failed", error: { code: "gameFailed", message: "It broke." } })] });
+  expect(screen.queryByRole("region", { name: "Launch steps" })).toBeNull();
+  answer();
+  await wait();
+  cancel();
+  await wait();
+  launchSteps();
 });
