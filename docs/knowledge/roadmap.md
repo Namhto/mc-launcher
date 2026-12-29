@@ -4,7 +4,7 @@
 
 The backlog is kept on the Trello board [mc-launcher](https://trello.com/b/PGuyKfqV/mc-launcher) and nowhere else (user decision, 24 Dec 2026). Every story, its status, size, dependencies and acceptance criteria are on its card. **Do not keep a copy of the stories or their status in this repository.** This file holds only the outline that changes rarely: milestones, epics and the order of work.
 
-Read and update the board with `tools/trello-backlog.pl`. Its commands change the status of a story, its ticks and its comments; they never change what a story asks for. One command adds a card: `debt`, for a tech debt ticket from the architecture review of an epic.
+Read and update the board with `tools/trello-backlog.pl`. Its commands change the status of a story, its ticks and its comments; they never change what a story asks for. Two commands add a card: `debt`, for a tech debt ticket from an architecture review or an audit, and `story`, for a story that the user has decided.
 
 ```
 perl tools/trello-backlog.pl summary          cards per list; stories, sizes and days per milestone
@@ -24,6 +24,7 @@ perl tools/trello-backlog.pl review E1-2      moves the card to In review; refus
 perl tools/trello-backlog.pl done E1-2        moves the card to the top of Done, then moves to Ready the stories that were waiting for it
 perl tools/trello-backlog.pl note E1-2 "text" adds a comment to the card
 perl tools/trello-backlog.pl debt E4 S "title" "goal" "criterion"   adds a ticket for what the architecture review of an epic found
+perl tools/trello-backlog.pl story E19 S "title" "goal" "criterion"  adds a story that the user has decided
 perl tools/trello-backlog.pl label            puts the red label on every ticket for tech debt that lacks it
 perl tools/trello-backlog.pl sort             puts the cards of every list in their order
 ```

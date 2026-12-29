@@ -102,6 +102,18 @@ User decision, 25 Dec 2026. A reviewer of a pull request sees one change. The `a
 
 Only one architecture review runs at a time. When two epics end close together, one run looks at both, and the tickets go into the later one.
 
+## What a late finding teaches
+
+User decision, 29 Dec 2026. An audit of the whole project found small defects that every review of a pull request had passed ([audit-2026-12-29.md](../audits/audit-2026-12-29.md)). Whatever is found after its pull request was merged, by an audit, by the user or by chance, shows a gap in how the work is checked. Its fix closes the gap as well, in the same pull request, with the first of these that can hold it:
+
+1. **A guard that runs by itself:** a test, a lint rule, or a step of `tools/check.sh`.
+2. **A rule where the next one who builds such a thing reads it:** in `docs/knowledge/`, beside the part that it is about.
+3. **A line in the file of the reviewer** who should have seen it (`.claude/agents/`), as a question that can be answered with yes or no.
+
+The pull request says which one it was. A finding that comes from one slip and would not come again needs none, and the pull request says that.
+
+**Small tickets of the same part are one ticket.** Each pull request costs a round of reviewers, so what an audit or an architecture review finds in one part of the launcher goes into one ticket with several criteria, as long as it can be read in one sitting (user decision, 29 Dec 2026).
+
 ## Tests
 
 - **Unit tests come with the code, in the same branch.** Every piece of new or changed logic has tests that would fail if the logic were wrong. Core logic is tested in Rust without the UI; UI logic and components in TypeScript.
@@ -109,7 +121,7 @@ Only one architecture review runs at a time. When two epics end close together, 
 - **The check enforces the rule.** It fails when a branch changes code and no test (for Rust, where tests sit next to the code: no line changed in the test part of any changed file), when the Rust workspace has no test at all, or when the UI lacks its `lint`, `typecheck` and `test` scripts. `ALLOW_NO_TESTS=1` exists for a change with no logic (a rename, a colour token); the pull request then says why, and QA confirms it.
 - **A test is never weakened to pass.** No skipped tests, no removed assertions, no raised timeouts to hide a failure. If a test is wrong, fix the test and say so in the pull request.
 - **A defect gets a test first.** A bug fix starts with a test that fails because of the bug.
-- **End-to-end tests** are the gold set, in `e2e-gold-set.md`.
+- **End-to-end tests** are the gold set, in `e2e-gold-set.md`. They run in one group with one app open at a time, and two groups never run side by side: many apps at once slow the computer down for the user, who works on it meanwhile, and can bring its graphics driver down.
 - **Running the app never disturbs the user** (user decision, 24 Dec 2026). They work in other programs meanwhile, so no window may appear in front of them or take the focus. Sessions and reviewers start the app only through the end-to-end harness, which keeps it on a desktop of its own; to look at a screen, take a screenshot through it. Starting the executable directly or `npm run tauri dev` is for when the user asks to see the app.
 - **When the real thing cannot be used.** Some criteria need what an automated run cannot have. Where it is a real Microsoft account, the criterion is ticked on tests against a local stand-in that gives the documented answers, error cases included. Where it is a person's eye (shaders look right, a skin shows in the game), it is ticked on what the run can observe: the files, the log, the process. In both cases a comment on the card says what was not seen for real, and that part goes on the list of things the user tries on the milestone build. A stand-in is never a reason to skip the test.
 

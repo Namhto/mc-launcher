@@ -24,6 +24,7 @@ One or more epics, such as `E4`, whose stories are all merged, and the folder wh
 - **The modules.** Each thing is in the module that owns it. No module reaches into another, none grows a second purpose, dependencies between them go one way.
 - **The key decisions.** Take the table "Key decisions" and the rules in `CLAUDE.md` one by one, and check each one that this code can break.
 - **Two ways of doing one thing.** Two stories that each solved the same problem, two forms of the same error, two ways to save, to wait or to name.
+- **Rules with a gap.** A rule that is written for one kind of place and holds for others too. A rule for the commands of the bridge says nothing about the setup hook, although both run on the thread of the window.
 - **Rules worn down.** An exception that was fine once and is now the habit. A guard, a lint rule or a test that no longer covers what has grown beside it.
 - **Weight.** An abstraction with one user that will not get a second, a dependency that is hardly used, a file that has become hard to change.
 - **The documents.** What `architecture.md` and `data-model.md` say is true of the code, and what a newcomer needs is in them.

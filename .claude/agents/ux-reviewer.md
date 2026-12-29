@@ -22,6 +22,9 @@ You review the interface of the MC Launcher repository. The player this launcher
 - **The shared parts are reused.** Rows for mods and packs, switches, More options sections, More menus, plan lines and status words come from the shared components, not from a copy.
 - **Match with the mockup.** Layout, order of elements, sizes and spacing. Colours, type and corners come from the token file, not from literal values.
 - **Window sizes and hierarchy.** The section of that name in `ui-conventions.md`. Look at each changed screen in its four windows, or work the widths out from the style sheets and say that you did. Name the first thing the eye finds, and check the widest line of text, the way from a name to its control, a long name and a long path, whether the main action is in view, and whether anything on the screen has its home elsewhere already. Report as a note, never as a reason for CHANGES NEEDED, what a screen that is built already does differently because its story of the epic E26 is not done yet. Something cut off, or scrolling sideways, is a finding as before.
+- **After the press.** Do what the change adds, and look at the screen that follows. Is what was made or changed in view, also with a dozen instances or mods and in the smallest window? Is a message from before gone when it is no longer true?
+- **The way on.** A sentence that names another place ("The logs say why.") leads there. A thing that has a page elsewhere, such as a mod on Modrinth, has a link to it.
+- **Before something goes.** The question before something is removed names what depends on it.
 - **States.** Empty, loading, error and offline states exist. An empty list has one sentence and one button. Nothing spins forever.
 - **Access.** Every control is a real button, link or labelled input with a name. Everything works with the keyboard and shows focus. Targets are at least 44px. Text contrast is at least 4.5 to 1. Status is never shown by colour alone.
 
