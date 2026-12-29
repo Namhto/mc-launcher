@@ -30,3 +30,8 @@ packages_outdated() {
   local installed=node_modules/.package-lock.json
   [ ! -f "$installed" ] || [ package-lock.json -nt "$installed" ] || [ package.json -nt "$installed" ]
 }
+
+# Whether a folder is empty. If not, it says what is in it.
+nothing_left_in() {
+  local left; left=$(find "$1" -mindepth 1 | head -10); [ -z "$left" ] || { printf '%s\n' "$left"; return 1; }
+}

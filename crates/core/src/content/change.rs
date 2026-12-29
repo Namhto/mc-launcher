@@ -67,7 +67,7 @@ pub(crate) struct Changer {
 impl Changer {
     /// Makes a change to these files of an instance, or writes it down while its game runs. It blocks.
     pub fn change(&self, id: &str, files: &[String], change: ModChange) -> Result<()> {
-        let _turn = self.turn();
+        let _turn = self.turn_after_the_look();
         let held = self.busy.begin(id, InstanceWork::Change);
         let _held = held.map_err(|in_the_way| in_the_way.is_in_the_way(id))?;
         let instance = instance::folder_of(&self.root, id)?;
@@ -116,7 +116,7 @@ impl Changer {
         new: &[(String, Build)],
         names: &HashMap<String, String>,
     ) -> Result<Option<Lock>> {
-        let _turn = self.turn();
+        let _turn = self.turn_after_the_look();
         let Ok(_held) = self.busy.begin(id, InstanceWork::Change) else {
             return Ok(None);
         };
@@ -162,7 +162,7 @@ impl Changer {
 
     /// Lets a mod be updated again whose version the player had chosen. It blocks.
     pub fn let_update(&self, id: &str, project: &str) -> Result<()> {
-        let _turn = self.turn();
+        let _turn = self.turn_after_the_look();
         let held = self.busy.begin(id, InstanceWork::Change);
         let _held = held.map_err(|in_the_way| in_the_way.is_in_the_way(id))?;
         let instance = instance::folder_of(&self.root, id)?;
@@ -194,7 +194,7 @@ impl Changer {
     /// The same once an instance has been copied, unless something else goes on now that reads its mods. It
     /// blocks.
     pub fn settle_after_a_copy(&self, id: &str) {
-        let _turn = self.turn();
+        let _turn = self.turn_after_the_look();
         let Ok(_held) = self.busy.begin(id, InstanceWork::Change) else {
             return;
         };
@@ -299,6 +299,13 @@ impl Changer {
             }
             read => read,
         }
+    }
+
+    /// For what a player begins. At the start of the launcher the look for games that still run takes turns as well, so
+    /// it has to be done before: whoever had the turn and waited for the look would wait for ever.
+    fn turn_after_the_look(&self) -> MutexGuard<'_, ()> {
+        self.busy.knows_the_games();
+        self.turn()
     }
 
     fn turn(&self) -> MutexGuard<'_, ()> {

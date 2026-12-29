@@ -94,7 +94,9 @@ export async function startApp(
     MC_LAUNCHER_DATA: dataFolder,
     WEBVIEW2_USER_DATA_FOLDER: folder,
     // Port 0 lets the system pick a free one. The web view writes it to a file in its profile.
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=0",
+    // The graphics card is left to the programs of whoever works on this computer meanwhile: many web views that
+    // come and go on a hidden desktop can bring its driver down.
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=0 --disable-gpu",
   });
   cleanups.push(() => program.end());
   const stillRunning = () => {

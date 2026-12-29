@@ -52,7 +52,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some([folder, "report", text]) => with_core(folder, |core| {
-            core.answer("report_problem", core.report_problem(text))
+            core.answer("report_problem", || core.report_problem(text))
         }),
         Some([folder, "diagnostics"]) => with_core(folder, |core| Ok(core.diagnostics())),
         Some([folder, "rewrite"]) => with_core(folder, |core| -> Result<()> {
@@ -63,7 +63,7 @@ fn main() -> ExitCode {
                 return wrong_call();
             };
             with_core(folder, |core| {
-                core.answer("fetch", fetch(core, address, size, sha1, file))
+                core.answer("fetch", || fetch(core, address, size, sha1, file))
             })
         }
         Some([folder, "task", "fetch", address, size, sha1, file]) => {
@@ -73,20 +73,20 @@ fn main() -> ExitCode {
             with_core(folder, |core| {
                 // What goes wrong before there is a task is logged like the error of any command. The
                 // failure of the task itself is logged by the task.
-                let begun = begin(core, address, size, sha1, file);
+                let begun = || begin(core, address, size, sha1, file);
                 follow(core, core.answer("task fetch", begun)?)
             })
         }
         Some([folder, "install", version]) => with_core(folder, |core| {
             follow(
                 core,
-                core.answer("install", core.install_version(version, version))?,
+                core.answer("install", || core.install_version(version, version))?,
             )
         }),
         Some([folder, "verify", version]) => with_core(folder, |core| {
             follow(
                 core,
-                core.answer("verify", core.verify_files(version, version))?,
+                core.answer("verify", || core.verify_files(version, version))?,
             )
         }),
         _ => wrong_call(),
@@ -208,7 +208,7 @@ fn follow(core: &Core, id: u32) -> Result<Task> {
         match lines.recv_timeout(Duration::from_millis(10)) {
             Ok(line) if line.trim() == "cancel" => core.tasks().cancel(id),
             Ok(line) if line.trim() == "retry" => {
-                core.answer("task retry", core.tasks().retry(id))?;
+                core.answer("task retry", || core.tasks().retry(id))?;
             }
             Ok(_) | Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => {

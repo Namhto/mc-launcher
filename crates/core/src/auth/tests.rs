@@ -1478,7 +1478,7 @@ fn a_mistake_in_the_launcher_ends_the_sign_in_and_the_next_one_works() {
         "Something went wrong inside MC Launcher. Try again."
     );
     // The words of the panic can hold a piece of a token, so they are nowhere.
-    assert_eq!(problem.detail, "the sign-in panicked");
+    assert_eq!(problem.detail, "work on a thread of its own panicked");
     assert!(!trial.log.iter().any(|line| line.contains("SendError")));
     trial.gives_a_code(900, [Answer::status(200).body(GIVEN)]);
     trial.core.start_sign_in_with_code().unwrap();

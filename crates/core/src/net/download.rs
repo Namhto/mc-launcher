@@ -24,7 +24,7 @@ use super::host::Host;
 use super::{Inner, retry, words};
 use crate::error::{Error, ErrorCode};
 use crate::event::LogLevel;
-use crate::store::{allow_to_replace, in_use, patiently};
+use crate::store::{allow_to_replace, apart, in_use, patiently};
 use crate::text::say;
 
 /// One file to fetch.
@@ -157,10 +157,8 @@ struct Job<'a> {
 /// Removes an unfinished file. When that does not work, the log says so.
 async fn discard(net: &Inner, address: &Address, partial: &Path) {
     let file = partial.to_owned();
-    let removed = tokio::task::spawn_blocking(move || patiently(|| fs::remove_file(&file)))
-        .await
-        .expect("removing a file does not panic");
-    match removed {
+    let removed = apart(move || patiently(|| fs::remove_file(&file))).await;
+    match removed.unwrap_or_else(|error| Err(io::Error::other(error.detail))) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => (net.notes)(
@@ -305,9 +303,8 @@ impl Job<'_> {
     /// file: what is wrong with its place shows when the new one is moved there.
     async fn is_in_place(&self) -> bool {
         let (target, expected) = (self.file.target.clone(), self.file.expected.clone());
-        tokio::task::spawn_blocking(move || expected.fits(&target).unwrap_or(false))
-            .await
-            .expect("checking a file does not panic")
+        let look = apart(move || expected.fits(&target).unwrap_or(false));
+        look.await.unwrap_or(false)
     }
 
     /// Sends one request and writes what comes to the end of the unfinished file, which has
@@ -405,7 +402,7 @@ impl Job<'_> {
         };
 
         let partial = self.partial.clone();
-        let opened = tokio::task::spawn_blocking(move || {
+        let opened = apart(move || {
             let mut options = File::options();
             if from == 0 {
                 options.write(true).create(true).truncate(true);
@@ -416,7 +413,7 @@ impl Job<'_> {
             patiently(|| options.open(&partial))
         })
         .await
-        .expect("opening a file does not panic");
+        .map_err(Stopped::Failed)?;
         let file = opened.map_err(|error| self.not_saved(&self.partial, error))?;
         let mut file = tokio::fs::File::from_std(file);
         self.one_answer = from == 0;
@@ -498,7 +495,7 @@ impl Job<'_> {
     async fn place(&self) -> Result<Option<String>, Stopped> {
         let (partial, target) = (self.partial.clone(), self.file.target.clone());
         let expected = self.file.expected.clone();
-        let placed = tokio::task::spawn_blocking(move || -> io::Result<Option<String>> {
+        let placed = apart(move || -> io::Result<Option<String>> {
             // Opened for writing as well, because Windows only flushes a file for a writer. An
             // empty file is complete before a byte has come, so there may be no file yet.
             create_folder_of(&partial)?;
@@ -523,7 +520,7 @@ impl Job<'_> {
             Ok(None)
         })
         .await
-        .expect("checking a file does not panic");
+        .map_err(Stopped::Failed)?;
         placed.map_err(|error| self.not_saved(&self.file.target, error))
     }
 

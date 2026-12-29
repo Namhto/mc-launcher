@@ -40,6 +40,7 @@ use crate::event::{Event, LogLevel};
 use crate::net::{Net, address};
 use crate::profile::{self, Player};
 use crate::secret::Secret;
+use crate::store::apart;
 use crate::text::{fill, say};
 use chain::Minecraft;
 use code::Standing;
@@ -469,15 +470,6 @@ fn signs_out(out: &Outlet, now: &mut Now, problem: Option<Error>, left: Option<E
     out.show(now, SignIn::SignedOut { problem, failed });
 }
 
-/// Does work that waits for the credential store or for a file, or for the state, which is held while
-/// somebody else does such work. It gets a thread of its own, because the tasks share the few that the
-/// sign-in runs on.
-async fn apart<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(|_| broken())
-}
-
 fn lock(now: &Mutex<Now>) -> MutexGuard<'_, Now> {
     now.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -611,9 +603,7 @@ impl Attempt {
         let page = self.page(&back, &state, &verifier);
 
         let (browser, opened) = (Arc::clone(&self.browser), page.clone());
-        tokio::task::spawn_blocking(move || browser.open(&opened))
-            .await
-            .expect("opening the browser does not panic")?;
+        apart(move || browser.open(&opened)).await??;
         self.now_mine(|now| now.page = Some(page));
         self.out
             .log(LogLevel::Info, "Sign-in: the browser was opened".into());
@@ -733,7 +723,8 @@ impl Attempt {
         }
     }
 
-    /// Does work of this sign-in as [`apart`] does.
+    /// Does work of this sign-in as [`apart`] does: the state is held while somebody waits for the credential
+    /// store or for a file.
     async fn apart<T: Send + 'static>(
         self: &Arc<Self>,
         work: impl FnOnce(&Self) -> T + Send + 'static,
@@ -783,14 +774,8 @@ impl Attempt {
     }
 }
 
-/// The words of a panic can hold a piece of what the program was reading, which may be a token. So they
-/// are not part of the error.
 fn broken() -> Error {
-    Error::new(
-        ErrorCode::Internal,
-        say("task.broken"),
-        "the sign-in panicked",
-    )
+    crate::panic::broken("the sign-in panicked")
 }
 
 fn too_late(patience: Duration) -> Error {

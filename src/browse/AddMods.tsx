@@ -1,5 +1,5 @@
 import { type RefObject, useRef, useState } from "react";
-import type { FoundMod, ModCategory, ModPlan, ModSearch, Order } from "../core/bindings";
+import { type FoundMod, type ModCategory, type ModPlan, type ModSearch, MODS_ON_A_PAGE, type Order } from "../core/bindings";
 import { Tags } from "../instances/play";
 import { useInstance } from "../instances/useInstance";
 import { Button } from "../parts/Button";
@@ -19,9 +19,6 @@ import { InstallButton } from "../parts/InstallButton";
 import { InstallQuestion } from "../parts/InstallQuestion";
 import { type Install, useInstalls } from "../parts/useInstalls";
 import { useMods } from "./useMods";
-
-/** How many mods the core gives for a page. */
-const PAGE = 10;
 
 /** The categories to choose from: the few that most players look for, and not all that Modrinth has. */
 const CATEGORIES: ModCategory[] = ["optimization", "utility", "library", "decoration", "adventure"];
@@ -200,7 +197,7 @@ export function AddMods({ id, heading }: Props) {
               page={shown}
               asked={page}
               canTurn={isOfThisList}
-              size={PAGE}
+              size={MODS_ON_A_PAGE}
               total={found.total}
               onPage={(page) => {
                 setPage(page);

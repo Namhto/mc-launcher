@@ -107,8 +107,9 @@ pub(crate) fn java_files(version: &str) -> Vec<(String, Vec<u8>)> {
 
 pub(crate) struct Bench {
     pub server: Server,
-    pub folder: TempDir,
+    /// It goes before the folder, into which it could write otherwise.
     pub core: Core,
+    pub folder: TempDir,
     tasks: Mutex<Receiver<Task>>,
     launches: Mutex<Receiver<Launch>>,
     windows: Mutex<Receiver<WindowForAGame>>,

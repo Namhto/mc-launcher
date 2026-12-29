@@ -255,3 +255,16 @@ test("the search in world names is switched off and on under More options", asyn
     expect(screen.queryAllByText("Changed")).toHaveLength(isOn ? 0 : 1);
   }
 });
+
+test("the screen says why there are no settings to show", async () => {
+  const message = "Something went wrong inside MC Launcher. Try again.";
+  mockIPC((command) => {
+    if (command === "settings") fail({ code: "internal", message });
+    if (command === "data_folder") return "D:\\Games\\data";
+    return null;
+  });
+  render(<Settings />);
+
+  const words = await screen.findByText(message);
+  expect(words.closest("[role=alert]")).not.toBeNull();
+});

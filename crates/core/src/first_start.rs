@@ -6,14 +6,15 @@ use std::sync::Arc;
 
 use crate::Outlet;
 use crate::auth::{Auth, SignIn};
-use crate::error::{Error, ErrorCode, Result};
+use crate::error::Result;
 use crate::event::{Event, LogLevel};
 use crate::instance::{self, Game, NewInstance};
 use crate::meta::Services;
 use crate::meta::versions::{self, Kind};
 use crate::net::Net;
 use crate::settings::SettingsFile;
-use crate::text::{fill, say};
+use crate::store;
+use crate::text::fill;
 
 pub(crate) struct FirstStart {
     /// The data folder.
@@ -54,11 +55,7 @@ impl FirstStart {
         W: FnOnce(&Self) -> Result<T> + Send + 'static,
     {
         let this = Arc::clone(self);
-        let done = tokio::task::spawn_blocking(move || work(&this)).await;
-        done.unwrap_or_else(|error| {
-            let detail = error.to_string();
-            Err(Error::new(ErrorCode::Internal, say("task.broken"), detail))
-        })
+        store::apart(move || work(&this)).await?
     }
 
     /// Whoever has instances already needs none, also not after they have deleted them.

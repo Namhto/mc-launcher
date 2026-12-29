@@ -111,17 +111,19 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
   await rm(goOn);
 
   // Java itself crashes: what it wrote is kept, and the token is in no file, also when a virus scanner looks
-  // at that file in the same moment.
+  // at that file in the same moment. It lets go by itself: the end of its process can take longer than the launcher waits.
   await writeFile(path.join(game, "stand-in-java.txt"), "scanned-crash\n");
   const looks = `$file = '${path.join(instance, "java-crash.raw").replaceAll("'", "''")}'
     while (-not $open) { try { $open = [IO.File]::Open($file, 'Open', 'Read', 'Read') } catch { Start-Sleep -Milliseconds 10 } }
-    Start-Sleep -Milliseconds 200`;
+    Start-Sleep -Milliseconds 200
+    $open.Close()`;
   const scanner = spawn("powershell", ["-NoProfile", "-Command", looks], { stdio: "ignore", windowsHide: true });
   onTestFinished(() => void scanner.kill());
   await card(app).getByRole("button", { name: "Play PvP" }).click();
   expect(await eventually(path.join(instance, "java-crash.log"))).toContain("[removed]");
   await page.getByText("The game ended with an error (number 1). Try again.").waitFor();
-  expect(await readdir(instance)).not.toContain("java-crash.raw");
+  const told = await readFile(path.join(dataFolder, "logs/launcher.log"), "utf8");
+  expect(await readdir(instance), told).not.toContain("java-crash.raw");
   const files = await readdir(dataFolder, { recursive: true, withFileTypes: true });
   // Nobody else can read the lock while the launcher runs. It is empty.
   const ours = files.filter((file) => file.isFile() && file.name !== "launcher.lock");

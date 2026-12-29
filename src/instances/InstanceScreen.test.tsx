@@ -87,8 +87,14 @@ beforeEach(() => {
       return { settings: { whenGameStarts: "keepOpen", gameWindow: usual }, problem: null };
     }
     // Without a timer when there is nothing to wait for: on a busy computer it can come after those of the test.
-    if (command === "instances" && readingTakes) await new Promise((done) => setTimeout(done, readingTakes));
-    if (command === "instances") return { all: structuredClone(saved), unusable: [{ id: "broken", worlds: 0, problem: { ...refusal, message: "Damaged." } }] };
+    if (command === "instance" && readingTakes) await new Promise((done) => setTimeout(done, readingTakes));
+    if (command === "instances") return { all: structuredClone(saved), unusable: [] };
+    if (command === "instance") {
+      const { id } = args as { id: string };
+      const there = saved.find((one) => one.id === id);
+      if (there) return structuredClone(there);
+      fail({ ...refusal, message: id === "broken" ? "Damaged." : "This instance is not there any more." });
+    }
     if (command === "fabric_versions") return "code" in fabric ? fail(fabric) : fabric;
     if (command === "loader_too_old") {
       const { loader } = args as { loader: string };

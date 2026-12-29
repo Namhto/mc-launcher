@@ -622,6 +622,11 @@ impl Drop for Tasks {
         // A runtime may not be dropped where async code runs, as in a test. Its threads are left
         // to end by themselves: what a task was fetching stays in the cache for the next run.
         if let Some(Ok(runtime)) = self.runtime.take() {
+            // A test removes its folder next, and nobody may write into it then.
+            #[cfg(test)]
+            if tokio::runtime::Handle::try_current().is_err() {
+                return runtime.shutdown_timeout(Duration::from_secs(10));
+            }
             runtime.shutdown_background();
         }
     }

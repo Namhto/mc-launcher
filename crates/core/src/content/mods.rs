@@ -12,8 +12,8 @@ use crate::loader::Played;
 use crate::signs::on_one_line;
 use crate::text::say;
 
-/// How many a page has at most.
-const PAGE: u32 = 10;
+/// How many a page has at most. The UI has it from the bindings.
+pub const MODS_ON_A_PAGE: u32 = 10;
 
 /// How much of what the player types is looked for. An address has no room for a whole book.
 const LONGEST_WORDS: usize = 100;
@@ -97,8 +97,8 @@ pub(crate) async fn find(
         fits: fits.clone(),
         categories: wanted.categories.iter().map(name_of).collect(),
         order: wanted.order,
-        skip: wanted.page.saturating_mul(PAGE),
-        take: PAGE,
+        skip: wanted.page.saturating_mul(MODS_ON_A_PAGE),
+        take: MODS_ON_A_PAGE,
     };
     let Found { projects, total } = source.search(&search).await?;
     let stages = stages(source, &projects, fits).await?;
