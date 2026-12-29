@@ -25,8 +25,11 @@ export const INSTANCE = "instance";
 /** The mods that an instance can have. Its address goes on with the ID of the instance. */
 export const ADD_MODS = "add-mods";
 
+/** The mods that a preset can have. Its address goes on with the ID of the preset. */
+export const ADD_TO_PRESET = "add-to-preset";
+
 /** What opens from a screen of the sidebar, whose item stays the current one, and which screen that is. */
-const OPENS_FROM = { [NEW_INSTANCE]: "instances", [INSTANCE]: "instances", [ADD_MODS]: "instances", [SIGN_IN]: "account" } as const;
+const OPENS_FROM = { [NEW_INSTANCE]: "instances", [INSTANCE]: "instances", [ADD_MODS]: "instances", [ADD_TO_PRESET]: "presets", [SIGN_IN]: "account" } as const;
 
 /** What the window can show. */
 export type Place = Screen | keyof typeof OPENS_FROM;
@@ -53,8 +56,19 @@ export const addressOfInstance = (id: string, part?: InstancePart) =>
 /** Where a link to the mods leads that an instance can have. */
 export const addressOfAddMods = (id: string) => `${addressOf(ADD_MODS)}/${encodeURIComponent(id)}`;
 
-/** The ID in the address of an instance, of what opens from it or of the instances with a new one, or nothing. */
-export function instanceAt(hash: string): string {
+/** Where a link to one of the presets leads. */
+export const addressOfPreset = (id: string) => `${addressOf("presets")}/${encodeURIComponent(id)}`;
+
+/** Where a link to the mods leads that a preset can have. */
+export const addressOfAddToPreset = (id: string) => `${addressOf(ADD_TO_PRESET)}/${encodeURIComponent(id)}`;
+
+/** Shows another preset. Back leads to the screen before and not from one preset to the next. */
+export function goToPreset(id: string) {
+  window.location.replace(addressOfPreset(id));
+}
+
+/** The ID in the address of an instance or a preset, of what opens from it or of the instances with a new one, or nothing. */
+export function idAt(hash: string): string {
   try {
     return decodeURIComponent(hash.split("/")[2] ?? "");
   } catch {
@@ -111,14 +125,14 @@ function onMove(moved: () => void) {
   return () => window.removeEventListener("hashchange", moved);
 }
 
-/** The ID of the instance that the open screen is about, or nothing. */
-export function useInstanceId(): string {
-  return useSyncExternalStore(onMove, () => instanceAt(window.location.hash));
+/** The ID of the instance or the preset that the open screen is about, or nothing. */
+export function useShownId(): string {
+  return useSyncExternalStore(onMove, () => idAt(window.location.hash));
 }
 
 /** The ID of the instance that was just made, while the instances are open for it. */
 export function useNewInstanceId(): string {
-  return useSyncExternalStore(onMove, () => (screenAt(window.location.hash) === "instances" ? instanceAt(window.location.hash) : ""));
+  return useSyncExternalStore(onMove, () => (screenAt(window.location.hash) === "instances" ? idAt(window.location.hash) : ""));
 }
 
 /** The part of an instance that is open now. */

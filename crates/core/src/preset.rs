@@ -11,17 +11,18 @@ use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use specta::Type;
 
 use crate::content::modrinth::{is_id, is_slug};
 use crate::content::{Kind, SourceId, Stage};
 use crate::error::{Error, ErrorCode, Result};
 use crate::ids::ids;
-use crate::instance::LONGEST_NAME;
+use crate::instance::{LONGEST_NAME, Recycler, checked_or};
 use crate::loader::LoaderKind;
 use crate::meta::description::is_file_name;
 use crate::signs::on_one_line;
 use crate::store::{self, Document};
-use crate::text::say;
+use crate::text::{fill, say};
 
 /// Where the presets are, inside the data folder.
 pub(crate) const FOLDER: &str = "presets";
@@ -33,6 +34,8 @@ const UNNAMED: &str = "preset";
 
 /// How many signs of a description are kept: a few lines on a screen.
 const LONGEST_DESCRIPTION: usize = 300;
+/// How many entries a preset has at most. A file with more would keep a screen and Modrinth busy for minutes.
+const MOST_ENTRIES: usize = 1000;
 
 /// The content of the file of a preset.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -85,7 +88,7 @@ pub struct Saved {
 }
 
 /// A file among the presets that cannot be used.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct UnusablePreset {
     /// The name of its file without the ending, which is all that is known about it.
     pub id: String,
@@ -97,6 +100,74 @@ pub struct UnusablePreset {
 pub struct Presets {
     pub all: Vec<Saved>,
     pub unusable: Vec<UnusablePreset>,
+}
+
+/// What a screen shows of a preset.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct PresetSeen {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub builds: Stage,
+    pub entries: Vec<EntrySeen>,
+}
+
+/// What a screen shows of an entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct EntrySeen {
+    pub project: String,
+    pub kind: Kind,
+    /// What it is called as long as nobody has asked the source: the name of its page, when the file has it.
+    pub short: Option<String>,
+}
+
+/// The presets as a screen lists them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Type)]
+pub struct PresetsSeen {
+    pub all: Vec<PresetSeen>,
+    pub unusable: Vec<UnusablePreset>,
+}
+
+impl From<Saved> for PresetSeen {
+    fn from(Saved { id, preset }: Saved) -> Self {
+        let entries = preset.entries.into_iter().map(|one| EntrySeen {
+            short: one.slug,
+            project: one.project,
+            kind: one.kind,
+        });
+        Self {
+            id,
+            name: preset.name,
+            description: preset.description,
+            builds: preset.builds,
+            entries: entries.collect(),
+        }
+    }
+}
+
+impl From<Presets> for PresetsSeen {
+    fn from(Presets { all, unusable }: Presets) -> Self {
+        Self {
+            all: all.into_iter().map(PresetSeen::from).collect(),
+            unusable,
+        }
+    }
+}
+
+/// One change that the player makes to a preset.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Type)]
+#[serde(tag = "type", content = "data", rename_all = "camelCase")]
+pub enum PresetChange {
+    Name(String),
+    Description(String),
+    /// The least finished builds that are taken without a question.
+    Builds(Stage),
+    /// Takes an entry out.
+    #[serde(rename_all = "camelCase")]
+    Remove {
+        project: String,
+        kind: Kind,
+    },
 }
 
 fn releases() -> Stage {
@@ -118,6 +189,10 @@ impl Document for Preset {
 impl Preset {
     /// As it is kept, or what is wrong with it. A preset can come from somebody else.
     fn checked(mut self, id: &str) -> std::result::Result<Self, String> {
+        let count = self.entries.len();
+        if count > MOST_ENTRIES {
+            return Err(format!("{count} entries, and {MOST_ENTRIES} is the most"));
+        }
         if let Some(fault) = self.entries.iter().find_map(Entry::fault) {
             return Err(fault);
         }
@@ -260,6 +335,88 @@ pub fn change(root: &Path, id: &str, change: impl FnOnce(&mut Preset)) -> Result
     let mut preset = one(root, id)?;
     change(&mut preset);
     save(root, id, preset)
+}
+
+/// Saves a new preset with this name and nothing in it. It blocks.
+pub fn begin(root: &Path, name: &str) -> Result<Saved> {
+    create(root, Preset::new(checked_name(name)?, LoaderKind::Fabric))
+}
+
+/// Saves a copy of a preset under another name, with all that is in its file. It blocks.
+pub fn duplicate(root: &Path, id: &str, name: &str) -> Result<Saved> {
+    let name = checked_name(name)?;
+    let preset = one(root, id)?;
+    create(root, Preset { name, ..preset })
+}
+
+/// Makes one change of the player. It blocks.
+pub fn change_one(root: &Path, id: &str, wanted: PresetChange) -> Result<Saved> {
+    // What is too long is refused here, and not cut like that of a file.
+    let wanted = match wanted {
+        PresetChange::Name(name) => PresetChange::Name(checked_name(&name)?),
+        PresetChange::Description(text) => PresetChange::Description(checked_description(&text)?),
+        other => other,
+    };
+    let preset = change(root, id, |preset| match wanted {
+        PresetChange::Name(name) => preset.name = name,
+        PresetChange::Description(text) => preset.description = text,
+        PresetChange::Builds(stage) => preset.builds = stage,
+        PresetChange::Remove { project, kind } => preset
+            .entries
+            .retain(|one| one.kind != kind || one.project != project),
+    })?;
+    Ok(Saved {
+        id: id.to_owned(),
+        preset,
+    })
+}
+
+/// Adds an entry at the end. One that is there already stays as it is. It blocks.
+pub fn add(root: &Path, id: &str, entry: Entry) -> Result<Saved> {
+    let mut is_full = false;
+    let preset = change(root, id, |preset| {
+        is_full = preset.entries.len() >= MOST_ENTRIES;
+        if !is_full {
+            preset.entries.push(entry);
+        }
+    })?;
+    if is_full {
+        let message = fill("preset.full", &[("most", &MOST_ENTRIES.to_string())]);
+        return Err(Error::new(ErrorCode::InvalidInput, message, id));
+    }
+    Ok(Saved {
+        id: id.to_owned(),
+        preset,
+    })
+}
+
+/// Puts the file of a preset into the recycle bin, also when it cannot be used. It blocks.
+pub(crate) fn delete(root: &Path, id: &str, recycle: &Recycler) -> Result<()> {
+    let _alone = alone();
+    let file = file_of(root, id)?;
+    if !file.is_file() {
+        return Err(gone(id));
+    }
+    recycle(&file).map_err(|error| {
+        let detail = format!("{}: {error}", file.display());
+        Error::new(ErrorCode::Storage, say("preset.not-deleted"), detail)
+    })
+}
+
+fn checked_name(name: &str) -> Result<String> {
+    checked_or(name, say("preset.no-name"))
+}
+
+fn checked_description(text: &str) -> Result<String> {
+    let text = on_one_line(text);
+    let length = text.chars().count();
+    if length > LONGEST_DESCRIPTION {
+        let most = LONGEST_DESCRIPTION.to_string();
+        let message = fill("preset.long-description", &[("most", &most)]);
+        let detail = format!("a description of {length} characters");
+        return Err(Error::new(ErrorCode::InvalidInput, message, detail));
+    }
+    Ok(text)
 }
 
 /// A change reads the file and writes it again, and a new preset looks for a free name. Nothing may come in
@@ -634,5 +791,153 @@ mod tests {
             assert_eq!(change(root.path(), id, |_| {}).unwrap_err(), gone(id));
         }
         assert_eq!(find(root.path()).unwrap(), Presets::default());
+    }
+
+    fn seen(saved: Saved) -> PresetSeen {
+        saved.into()
+    }
+
+    #[test]
+    fn a_preset_has_so_many_entries_and_no_more() {
+        let full = |count: usize| {
+            let entry = |at| json!({ "source": "modrinth", "project": format!("mod{at:05}") });
+            let entries: Vec<_> = (0..count).map(entry).collect();
+            json!({ "schema": 1, "name": "A", "loader": "fabric", "entries": entries }).to_string()
+        };
+        let root = with(&[
+            ("full.json", &full(MOST_ENTRIES)),
+            ("more.json", &full(MOST_ENTRIES + 1)),
+        ]);
+        let found = find(root.path()).unwrap();
+        assert_eq!(found.all[0].preset.entries.len(), MOST_ENTRIES);
+        assert_eq!(found.unusable[0].id, "more");
+
+        let another = Entry::new(SourceId::Modrinth, "AANobbMI");
+        let refused = add(root.path(), "full", another.clone()).unwrap_err();
+        assert!(refused.message.to_string().contains("1000"), "{refused:?}");
+        let out = PresetChange::Remove {
+            project: "mod00000".into(),
+            kind: Kind::Mod,
+        };
+        change_one(root.path(), "full", out).unwrap();
+        let entries = add(root.path(), "full", another).unwrap().preset.entries;
+        assert_eq!(entries.last().unwrap().project, "AANobbMI");
+    }
+
+    #[test]
+    fn the_player_begins_a_preset_and_changes_it() {
+        let root = with(&[]);
+        let root_of = root.path();
+        let made = begin(root_of, "  My mods ").unwrap();
+        assert_eq!((&*made.id, &*made.preset.name), ("my-mods", "My mods"));
+        let change = |wanted| change_one(root_of, "my-mods", wanted).map(seen);
+
+        change(PresetChange::Name("Building".into())).unwrap();
+        change(PresetChange::Description(" For\nhouses ".into())).unwrap();
+        change(PresetChange::Builds(Stage::Beta)).unwrap();
+        let mut sodium = Entry::new(SourceId::Modrinth, "AANobbMI");
+        sodium.slug = Some("sodium".into());
+        add(root_of, "my-mods", sodium.clone()).unwrap();
+        add(root_of, "my-mods", sodium).unwrap();
+        let added = add(
+            root_of,
+            "my-mods",
+            Entry::new(SourceId::Modrinth, "gvQqBUqZ"),
+        );
+        let entry = |project: &str, short: Option<&str>| EntrySeen {
+            project: project.into(),
+            kind: Kind::Mod,
+            short: short.map(Into::into),
+        };
+        let expected = PresetSeen {
+            id: "my-mods".into(),
+            name: "Building".into(),
+            description: "For houses".into(),
+            builds: Stage::Beta,
+            entries: vec![entry("AANobbMI", Some("sodium")), entry("gvQqBUqZ", None)],
+        };
+        assert_eq!(seen(added.unwrap()), expected);
+        assert_eq!(PresetsSeen::from(find(root_of).unwrap()).all, [expected]);
+
+        // A text that is too long is refused, and not cut.
+        for wanted in [
+            PresetChange::Name(" ".into()),
+            PresetChange::Name("a".repeat(LONGEST_NAME + 1)),
+            PresetChange::Description("a".repeat(LONGEST_DESCRIPTION + 1)),
+        ] {
+            let error = change(wanted).unwrap_err();
+            assert_eq!(error.code, ErrorCode::InvalidInput);
+        }
+        change(PresetChange::Description("a".repeat(LONGEST_DESCRIPTION))).unwrap();
+        change(PresetChange::Description(String::new())).unwrap();
+        assert_eq!(file(&root, "my-mods.json").get("description"), None);
+        assert_eq!(file(&root, "my-mods.json")["name"], "Building");
+        for name in ["", "\u{200b}"] {
+            assert!(begin(root_of, name).is_err());
+            assert!(duplicate(root_of, "my-mods", name).is_err());
+        }
+        assert_eq!(find(root_of).unwrap().all.len(), 1);
+    }
+
+    #[test]
+    fn a_mod_and_a_data_pack_of_the_same_project_are_taken_out_one_by_one() {
+        let project = "OCf6QSF2";
+        let mut written = written();
+        written["entries"] = json!([
+            { "source": "modrinth", "project": project },
+            { "source": "modrinth", "project": project, "kind": "datapack" },
+            { "source": "modrinth", "project": "AANobbMI" },
+        ]);
+        let root = with(&[("mine.json", &written.to_string())]);
+        let without = |kind| {
+            let project = project.to_owned();
+            let changed = change_one(root.path(), "mine", PresetChange::Remove { project, kind });
+            let entries = changed.unwrap().preset.entries.into_iter();
+            entries
+                .map(|one| (one.project, one.kind))
+                .collect::<Vec<_>>()
+        };
+        let other = ("AANobbMI".to_owned(), Kind::Mod);
+        let pack = (project.to_owned(), Kind::DataPack);
+        assert_eq!(without(Kind::Mod), [pack, other.clone()]);
+        assert_eq!(without(Kind::DataPack), [other]);
+    }
+
+    #[test]
+    fn a_copy_has_all_that_the_file_says_and_the_other_stays() {
+        let root = with(&[("mine.json", &written().to_string())]);
+        let copy = duplicate(root.path(), "mine", "Mine copy").unwrap();
+        assert_eq!(copy.id, "mine-copy");
+        let mut expected = file(&root, "mine.json");
+        expected["name"] = json!("Mine copy");
+        assert_eq!(file(&root, "mine-copy.json"), expected);
+        assert_eq!(file(&root, "mine.json")["name"], written()["name"]);
+        let error = duplicate(root.path(), "nobody", "Mine").unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn a_deleted_preset_goes_into_the_recycle_bin_also_when_it_is_damaged() {
+        let root = with(&[("mine.json", &written().to_string()), ("bad.json", "{")]);
+        let bin: Recycler = Box::new(|file| fs::remove_file(file));
+        let full: Recycler = Box::new(|_| Err(io::Error::other("the bin is full")));
+        let error = delete(root.path(), "mine", &full).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Storage);
+        for id in ["mine", "bad"] {
+            assert!(
+                root.path()
+                    .join(FOLDER)
+                    .join(format!("{id}.json"))
+                    .is_file()
+            );
+            delete(root.path(), id, &bin).unwrap();
+        }
+        assert_eq!(find(root.path()).unwrap(), Presets::default());
+        fs::write(root.path().join("settings.json"), "{}").unwrap();
+        for id in ["mine", "../settings", ""] {
+            let error = delete(root.path(), id, &bin).unwrap_err();
+            assert_eq!(error.code, ErrorCode::InvalidInput, "{id}");
+        }
+        assert!(root.path().join("settings.json").is_file());
     }
 }

@@ -1,9 +1,10 @@
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { commands, type GameWindow, type Instance, type InstanceChange, type Task } from "../core/bindings";
 import { Dropdown } from "../parts/Dropdown";
 import { InstanceMemory } from "../parts/Memory";
 import { MoreOptions } from "../parts/MoreOptions";
 import { Row, Rows } from "../parts/Rows";
+import { TextRow } from "../parts/TextRow";
 import { useSettings } from "../settings/useSettings";
 import { goingFor, inShort, isForMods, openTray, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
@@ -27,7 +28,7 @@ export function InstanceSettings({ instance, tasks, change, ask }: Props) {
     <div className="instance-settings as-form">
       <InstanceMemory id={instance.id} java={instance.java} onChange={(data) => change({ type: "memory", data })} />
       <Rows>
-        <Name value={instance.name} onChange={(data) => change({ type: "name", data })} />
+        <TextRow name={say("instance.name")} value={instance.name} onChange={(data) => change({ type: "name", data })} />
         <WindowSize value={instance.window ?? null} onChange={(data) => change({ type: "window", data })} />
       </Rows>
       <MoreOptions rows hint={say(loader ? "instance.more.fabric" : "instance.more")}>
@@ -74,40 +75,6 @@ function WindowSize({ value, onChange }: { value: GameWindow | null; onChange: (
         }}
         value={value ? JSON.stringify(value) : USUAL}
         onChange={(key) => onChange(sizes.get(key) ?? null)}
-      />
-    </Row>
-  );
-}
-
-/** The name is saved when the player leaves the field or the screen, or presses Enter. */
-function Name({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  /** Nothing while the player does not type. */
-  const [typed, setTyped] = useState<string>();
-  const save = () => {
-    if (typed !== undefined && typed.trim() !== value) onChange(typed.trim());
-    setTyped(undefined);
-  };
-  // The way back through the history takes the field away without leaving it first.
-  const atTheEnd = useRef(save);
-  useEffect(() => {
-    atTheEnd.current = save;
-  });
-  useEffect(() => () => atTheEnd.current(), []);
-  const id = useId();
-  return (
-    <Row name={<label htmlFor={id}>{say("instance.name")}</label>}>
-      <input
-        id={id}
-        className="instance-name"
-        type="text"
-        value={typed ?? value}
-        spellCheck={false}
-        autoComplete="off"
-        onChange={(event) => setTyped(event.target.value)}
-        onBlur={save}
-        onKeyDown={(event: KeyboardEvent) => {
-          if (event.key === "Enter") save();
-        }}
       />
     </Row>
   );

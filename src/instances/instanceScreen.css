@@ -71,16 +71,6 @@
   gap: var(--space-10);
 }
 
-.instance-name {
-  width: 380px;
-}
-
-/* In a small window the name gives way, so that it stays beside what it is about. */
-.row-control:has(> .instance-name) {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-
 .option:not(:first-child),
 .option-news + .row {
   border-top: 1px solid var(--line);

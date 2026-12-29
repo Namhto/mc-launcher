@@ -75,8 +75,27 @@ export const commands = {
 	addFabric: (instance: string, options?: InvokeOptions) => typedError<Instance, CoreError>(__TAURI_INVOKE("add_fabric", { instance }, options)),
 	/** The mods of an instance that would need a newer version of the loader than this one. It opens each mod. */
 	loaderTooOld: (instance: string, loader: string, options?: InvokeOptions) => typedError<LoaderTooOld | null, CoreError>(__TAURI_INVOKE("loader_too_old", { instance, loader }, options)),
-	/** A page of the mods that an instance can have. It asks Modrinth and waits for the answer. */
-	findMods: (instance: string, wanted: ModSearch, options?: InvokeOptions) => typedError<FoundMods, CoreError>(__TAURI_INVOKE("find_mods", { instance, wanted }, options)),
+	/**
+	 * A page of the mods that an instance can have, or without one of those for every version of the game. It asks
+	 * Modrinth and waits for the answer.
+	 */
+	findMods: (instance: string | null, wanted: ModSearch, options?: InvokeOptions) => typedError<FoundMods, CoreError>(__TAURI_INVOKE("find_mods", { instance, wanted }, options)),
+	/** The names of these mods, in the same order. It asks Modrinth and waits for the answer. */
+	modNames: (projects: string[], options?: InvokeOptions) => typedError<(string | null)[], CoreError>(__TAURI_INVOKE("mod_names", { projects }, options)),
+	/** The presets of the player, and the files among them that cannot be used. */
+	presets: (options?: InvokeOptions) => typedError<PresetsSeen, CoreError>(__TAURI_INVOKE("presets", undefined, options)),
+	/** Makes a new preset. */
+	createPreset: (name: string, options?: InvokeOptions) => typedError<PresetSeen, CoreError>(__TAURI_INVOKE("create_preset", { name }, options)),
+	/** Makes a copy of a preset. */
+	duplicatePreset: (preset: string, name: string, options?: InvokeOptions) => typedError<PresetSeen, CoreError>(__TAURI_INVOKE("duplicate_preset", { preset, name }, options)),
+	/** Changes one thing about a preset. */
+	changePreset: (preset: string, change: PresetChange, options?: InvokeOptions) => typedError<PresetSeen, CoreError>(__TAURI_INVOKE("change_preset", { preset, change }, options)),
+	/** Puts a preset into the recycle bin. */
+	deletePreset: (preset: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("delete_preset", { preset }, options)),
+	/** Adds a mod to a preset. It can ask Modrinth for the name of its page. */
+	addToPreset: (preset: string, project: string, options?: InvokeOptions) => typedError<PresetSeen, CoreError>(__TAURI_INVOKE("add_to_preset", { preset, project }, options)),
+	/** Shows the player the folder with the presets. */
+	showPresetsFolder: (options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("show_presets_folder", undefined, options)),
 	/**
 	 * The projects of the mods that are in an instance, on or off. It looks at its folder, and asks Modrinth about
 	 * the files that the launcher has not put there.
@@ -253,6 +272,14 @@ export type Collector =
 /**  In the order in which new instances get them. */
 export type Colour = "violet" | "green" | "blue" | "yellow" | "copper" | "red" | "grey";
 
+/**
+ *  What a project is, or is wanted as: some are a mod and a data pack at once. Files name it as in
+ *  `data-model.md`.
+ */
+export type ContentKind = "mod" | "modpack" | "resourcepack" | 
+/**  One for Iris. */
+"shaderpack" | "datapack";
+
 /**  Why something did not work. */
 export type CoreError = {
 	code: ErrorCode,
@@ -268,6 +295,14 @@ export type CurrentSettings = {
 	settings: Settings,
 	/**  Why these are the usual settings and not the ones of the player: their file cannot be used. */
 	problem?: CoreError | null,
+};
+
+/**  What a screen shows of an entry. */
+export type EntrySeen = {
+	project: string,
+	kind: ContentKind,
+	/**  What it is called as long as nobody has asked the source: the name of its page, when the file has it. */
+	short?: string | null,
 };
 
 /**  What kind of failure it is. The UI decides by this what to offer, never by the wording. */
@@ -388,8 +423,8 @@ export type FoundMod = {
 	downloads: number,
 	/**  Those that the launcher knows. */
 	categories: ModCategory[],
-	/**  How finished its best build for the instance is. */
-	stage: Stage,
+	/**  How finished its best build for the instance is. Without an instance nobody has looked. */
+	stage?: Stage | null,
 };
 
 /**  One page of mods. */
@@ -934,6 +969,31 @@ export type Player = {
 	face?: string[] | null,
 };
 
+/**  One change that the player makes to a preset. */
+export type PresetChange = { type: "name"; data: string } | { type: "description"; data: string } | 
+/**  The least finished builds that are taken without a question. */
+{ type: "builds"; data: Stage } | 
+/**  Takes an entry out. */
+{ type: "remove"; data: {
+	project: string,
+	kind: ContentKind,
+} };
+
+/**  What a screen shows of a preset. */
+export type PresetSeen = {
+	id: string,
+	name: string,
+	description: string,
+	builds: Stage,
+	entries: EntrySeen[],
+};
+
+/**  The presets as a screen lists them. */
+export type PresetsSeen = {
+	all: PresetSeen[],
+	unusable: UnusablePreset[],
+};
+
 /**  The game of an instance, while it runs. */
 export type RunningGame = {
 	/**  The ID of the instance. */
@@ -1052,6 +1112,13 @@ export type UnusableInstance = {
 	id: string,
 	/**  How many worlds are in it, which nobody should lose with it. */
 	worlds: number,
+	problem: CoreError,
+};
+
+/**  A file among the presets that cannot be used. */
+export type UnusablePreset = {
+	/**  The name of its file without the ending, which is all that is known about it. */
+	id: string,
 	problem: CoreError,
 };
 

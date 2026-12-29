@@ -27,6 +27,7 @@ use mc_launcher_core::launch::{GameLog, Launch, RunningGame, WindowForAGame};
 use mc_launcher_core::loader::demand::LoaderTooOld;
 use mc_launcher_core::loader::fabric::FabricVersions;
 use mc_launcher_core::meta::GameVersions;
+use mc_launcher_core::preset::{PresetChange, PresetSeen, PresetsSeen};
 use mc_launcher_core::settings::{CurrentSettings, SettingChange};
 use mc_launcher_core::store::DataFolder;
 use mc_launcher_core::task::Task;
@@ -187,15 +188,74 @@ fn loader_too_old(
     core.answer("loader_too_old", || core.loader_too_old(&instance, &loader))
 }
 
-/// A page of the mods that an instance can have. It asks Modrinth and waits for the answer.
+/// A page of the mods that an instance can have, or without one of those for every version of the game. It asks
+/// Modrinth and waits for the answer.
 #[tauri::command]
 async fn find_mods(
     core: State<'_, Core>,
-    instance: String,
+    instance: Option<String>,
     wanted: ModSearch,
 ) -> Result<FoundMods> {
-    core.answer_async("find_mods", core.find_mods(&instance, wanted))
+    core.answer_async("find_mods", core.find_mods(instance.as_deref(), wanted))
         .await
+}
+
+/// The names of these mods, in the same order. It asks Modrinth and waits for the answer.
+#[tauri::command]
+async fn mod_names(core: State<'_, Core>, projects: Vec<String>) -> Result<Vec<Option<String>>> {
+    core.answer_async("mod_names", core.mod_names(projects))
+        .await
+}
+
+/// The presets of the player, and the files among them that cannot be used.
+#[tauri::command(async)]
+fn presets(core: State<'_, Core>) -> Result<PresetsSeen> {
+    core.answer("presets", || core.presets())
+}
+
+/// Makes a new preset.
+#[tauri::command(async)]
+fn create_preset(core: State<'_, Core>, name: String) -> Result<PresetSeen> {
+    core.answer("create_preset", || core.create_preset(&name))
+}
+
+/// Makes a copy of a preset.
+#[tauri::command(async)]
+fn duplicate_preset(core: State<'_, Core>, preset: String, name: String) -> Result<PresetSeen> {
+    core.answer("duplicate_preset", || core.duplicate_preset(&preset, &name))
+}
+
+/// Changes one thing about a preset.
+#[tauri::command(async)]
+fn change_preset(
+    core: State<'_, Core>,
+    preset: String,
+    change: PresetChange,
+) -> Result<PresetSeen> {
+    core.answer("change_preset", || core.change_preset(&preset, change))
+}
+
+/// Puts a preset into the recycle bin.
+#[tauri::command(async)]
+fn delete_preset(core: State<'_, Core>, preset: String) -> Result<()> {
+    core.answer("delete_preset", || core.delete_preset(&preset))
+}
+
+/// Adds a mod to a preset. It can ask Modrinth for the name of its page.
+#[tauri::command]
+async fn add_to_preset(
+    core: State<'_, Core>,
+    preset: String,
+    project: String,
+) -> Result<PresetSeen> {
+    core.answer_async("add_to_preset", core.add_to_preset(&preset, &project))
+        .await
+}
+
+/// Shows the player the folder with the presets.
+#[tauri::command(async)]
+fn show_presets_folder(core: State<'_, Core>) -> Result<()> {
+    core.answer("show_presets_folder", || core.show_presets_folder())
 }
 
 /// What comes into an instance with a mod. It asks Modrinth and waits for the answer.
@@ -604,6 +664,14 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             add_fabric,
             loader_too_old,
             find_mods,
+            mod_names,
+            presets,
+            create_preset,
+            duplicate_preset,
+            change_preset,
+            delete_preset,
+            add_to_preset,
+            show_presets_folder,
             mods_there,
             icons,
             fetch_icons,
@@ -1260,6 +1328,73 @@ mod tests {
         let play = json!({ "instance": "survival", "despite": false });
         let refused = call(&window, "play", play).unwrap_err();
         assert_eq!(refused["code"], "signIn");
+    }
+
+    #[test]
+    fn the_ui_makes_a_preset_changes_it_and_deletes_it() {
+        let server = mc_launcher_test_server::Server::start();
+        let (shown, shows) = mpsc::channel();
+        let mut outside = Outside {
+            recycle: Box::new(|file| fs::remove_file(file)),
+            show_folder: Box::new(move |folder| {
+                shown.send(folder.to_owned()).unwrap();
+                Ok(())
+            }),
+            ..Outside::default()
+        };
+        outside.net.http_to_this_computer = true;
+        outside.net.tries = 1;
+        outside.content.modrinth = server.url("/v2");
+        let sodium = json!({ "id": "AANobbMI", "slug": "sodium", "title": "Sodium", "description": "",
+            "downloads": 9, "game_versions": [], "updated": "2026-12-01T00:00:00Z" });
+        let answer = json!([sodium]).to_string();
+        let answer = mc_launcher_test_server::Answer::status(200).body(answer);
+        server.serve("/v2/projects", [answer]);
+        let (window, _events, folder) = window_with(outside);
+        let ask = |command: &str, arguments: Value| call(&window, command, arguments);
+
+        let none = json!({ "all": [], "unusable": [] });
+        assert_eq!(ask("presets", json!({})), Ok(none.clone()));
+        let made = json!({ "id": "mine", "name": "Mine", "description": "", "builds": "release", "entries": [] });
+        assert_eq!(
+            ask("create_preset", json!({ "name": "Mine" })),
+            Ok(made.clone())
+        );
+        let entry = json!({ "project": "AANobbMI", "kind": "mod", "short": "sodium" });
+        let mut with_sodium = made.clone();
+        with_sodium["entries"] = json!([entry]);
+        let add = |project: &str| {
+            let arguments = json!({ "preset": "mine", "project": project });
+            ask("add_to_preset", arguments)
+        };
+        assert_eq!(add("AANobbMI"), Ok(with_sodium.clone()));
+        assert_eq!(add("../x").unwrap_err()["code"], "invalidInput");
+        let names = ask("mod_names", json!({ "projects": ["gvQqBUqZ", "AANobbMI"] }));
+        assert_eq!(names, Ok(json!([null, "Sodium"])));
+
+        let mut copy = with_sodium;
+        copy["id"] = json!("mine-copy");
+        copy["name"] = json!("Mine copy");
+        let wanted = json!({ "preset": "mine", "name": "Mine copy" });
+        assert_eq!(ask("duplicate_preset", wanted), Ok(copy.clone()));
+        let out = json!({ "type": "remove", "data": { "project": "AANobbMI", "kind": "mod" } });
+        let changed = ask("change_preset", json!({ "preset": "mine", "change": out }));
+        assert_eq!(changed, Ok(made));
+        assert_eq!(
+            ask("delete_preset", json!({ "preset": "mine" })),
+            Ok(Value::Null)
+        );
+        let left = json!({ "all": [copy], "unusable": [] });
+        assert_eq!(ask("presets", json!({})), Ok(left));
+
+        // Without an answer from Modrinth the mod goes in all the same.
+        let added = json!({ "preset": "mine-copy", "project": "gvQqBUqZ" });
+        let added = ask("add_to_preset", added).unwrap();
+        let entry = json!({ "project": "gvQqBUqZ", "kind": "mod", "short": null });
+        assert_eq!(added["entries"][1], entry);
+
+        assert_eq!(ask("show_presets_folder", json!({})), Ok(Value::Null));
+        assert_eq!(shows.recv().unwrap(), folder.path().join("presets"));
     }
 
     #[test]

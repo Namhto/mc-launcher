@@ -34,7 +34,7 @@ use crate::meta::description::is_device;
 use crate::settings::GameWindow;
 use crate::signs::is_unseen;
 use crate::store::{self, Document, patiently};
-use crate::text::{fill, say};
+use crate::text::{Text, fill, say};
 
 pub use copy::InstanceCopy;
 pub(crate) use copy::duplicate;
@@ -445,6 +445,11 @@ pub(crate) fn create(root: &Path, wanted: NewInstance) -> Result<Instance> {
 /// The name without spaces and unseen signs around it, when it can be one. A name of nothing else would
 /// look like none.
 pub(crate) fn checked(name: &str) -> Result<String> {
+    checked_or(name, say("instance.no-name"))
+}
+
+/// The same for a name of something else. `unnamed` is what the player reads about one that is empty.
+pub(crate) fn checked_or(name: &str, unnamed: Text) -> Result<String> {
     let name = name.trim_matches(|sign: char| sign.is_whitespace() || is_unseen(sign));
     let refused = |message| {
         Err(Error::new(
@@ -454,7 +459,7 @@ pub(crate) fn checked(name: &str) -> Result<String> {
         ))
     };
     if name.is_empty() {
-        return refused(say("instance.no-name"));
+        return refused(unnamed);
     }
     if name.chars().count() > LONGEST_NAME {
         let most = LONGEST_NAME.to_string();

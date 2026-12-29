@@ -62,8 +62,8 @@ pub enum SourceId {
 
 /// What a project is, or is wanted as: some are a mod and a data pack at once. Files name it as in
 /// `data-model.md`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase", rename = "ContentKind")]
 pub enum Kind {
     Mod,
     Modpack,

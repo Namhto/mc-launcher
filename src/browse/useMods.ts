@@ -18,8 +18,8 @@ interface Answer {
 const areOneList = (one: ModSearch, other: ModSearch) =>
   JSON.stringify({ ...one, page: 0 }) === JSON.stringify({ ...other, page: 0 });
 
-/** A page of the mods for an instance. While another one is asked for, the one from before is still there. */
-export function useMods(instance: string, wanted: ModSearch) {
+/** A page of the mods for an instance, or without one of those for any version of the game. While another one is asked for, the one from before is still there. */
+export function useMods(instance: string | null, wanted: ModSearch) {
   const [answer, setAnswer] = useState<Answer>();
   const [times, setTimes] = useState(0);
   const words = useRef(wanted.words);
@@ -27,7 +27,7 @@ export function useMods(instance: string, wanted: ModSearch) {
 
   useEffect(() => {
     let active = true;
-    const [instance, wanted] = JSON.parse(question) as [string, ModSearch, number];
+    const [instance, wanted] = JSON.parse(question) as [string | null, ModSearch, number];
     const isTyped = words.current !== wanted.words;
     words.current = wanted.words;
     const ask = async () => {
