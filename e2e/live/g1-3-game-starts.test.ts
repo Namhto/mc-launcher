@@ -24,6 +24,8 @@ test.skipIf(!inject("testBuild"))("G1-3 The newest release and an old one start,
 
     // Nobody reads what it writes once the launcher is closed, and it goes on all the same.
     const game = await processOf(app, name.toLowerCase());
+    // It is as large as the screen, without a setting of the player.
+    await expect.poll(() => app.isMaximized(game), { timeout: 30_000 }).toBe(true);
     await app.finish();
     await sleep(ALONE);
     expect(runs(game)).toBe(true);

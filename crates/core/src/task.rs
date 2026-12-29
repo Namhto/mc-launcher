@@ -133,12 +133,11 @@ impl Step {
         });
     }
 
-    /// Whether a task goes on that does not belong to this instance.
-    pub(crate) fn is_beside_others(&self, instance: &str) -> bool {
+    /// Whether another task goes on.
+    pub(crate) fn is_beside_others(&self) -> bool {
         let entries = self.list.entries();
-        let is_other = |task: &Task| task.instance.as_ref().is_none_or(|of| of.id != instance);
         let mut tasks = entries.all.iter().map(|entry| &entry.task);
-        tasks.any(|task| is_other(task) && task.state.is_going())
+        tasks.any(|task| task.id != self.id && task.state.is_going())
     }
 
     /// Counts the bytes of this task. The network takes it with every download.

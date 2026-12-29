@@ -674,8 +674,7 @@ mod tests {
     fn the_ui_reads_and_changes_the_settings() {
         let (window, _events, folder) = window();
         let settings = |value: &str| {
-            let window = json!({ "size": { "width": 1280, "height": 720 } });
-            let settings = json!({ "whenGameStarts": value, "gameWindow": window, "java": {},
+            let settings = json!({ "whenGameStarts": value, "gameWindow": "maximised", "java": {},
                 "layout": "cards", "searchWorldNames": true });
             Ok(json!({ "settings": settings, "problem": null }))
         };

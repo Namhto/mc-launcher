@@ -5,11 +5,12 @@ use std::io;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use tokio::process::Command as Program;
 use tokio::task::spawn_blocking;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
 use super::checks::{Checks, LaunchPart, Launches, Passed};
 use super::games::Games;
@@ -17,6 +18,7 @@ use super::running::Running;
 use super::{
     Command, Places, command, crash_file, features, owned, window_for_a_game, without_a_window,
 };
+use crate::Maximiser;
 use crate::auth::{Auth, ForAGame};
 use crate::content::change::Changer;
 use crate::content::faults;
@@ -26,7 +28,7 @@ use crate::install::{self, Installer};
 use crate::instance::{self, Instance};
 use crate::java::{self, Layers};
 use crate::meta::{Computer, Resolved};
-use crate::settings::{GameWindow, Settings, SettingsFile};
+use crate::settings::{GameWindow, Settings, SettingsFile, WhenGameStarts};
 use crate::store::on_the_disk;
 use crate::task::Step;
 use crate::text::{Text, fill, say};
@@ -36,6 +38,28 @@ const PATIENCE_WITH_JAVA: Duration = Duration::from_secs(60);
 
 /// How much of what Java says goes into the log.
 const MOST_OF_JAVA: usize = 1000;
+
+/// How often the window of a game is looked for that has to be maximised.
+const LOOK_FOR_THE_WINDOW: Duration = Duration::from_millis(250);
+
+/// How long. With many mods it can take a minute until it is there.
+const LONGEST_LOOK: Duration = Duration::from_secs(180);
+
+/// Says until it is dropped that the launcher looks for the window of a game.
+struct Look(Arc<AtomicUsize>);
+
+impl Look {
+    fn begin(looks: &Arc<AtomicUsize>) -> Self {
+        looks.fetch_add(1, Ordering::AcqRel);
+        Self(Arc::clone(looks))
+    }
+}
+
+impl Drop for Look {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 /// Java is a program of the console, and none may appear.
 #[cfg(windows)]
@@ -49,6 +73,7 @@ pub(crate) struct Launcher {
     pub launches: Arc<Launches>,
     pub games: Arc<Games>,
     pub changer: Arc<Changer>,
+    pub maximise: Maximiser,
     /// Starts the demo of the game, which needs no account. Only a test build can ask for it.
     pub is_demo: bool,
     pub computer_memory_mb: u32,
@@ -81,14 +106,60 @@ impl Launcher {
         let files = self.files(id, task);
         checks.take(LaunchPart::Files, files).await?;
         checks.take(LaunchPart::Java, self.java(id)).await?;
-        checks.hand_over(self.start(id, &player, &checks)).await?;
-        // Decided before it is sent: whoever takes an event asks the core for nothing.
+        let (game, is_maximised) = checks.hand_over(self.start(id, &player, &checks)).await?;
         let wish = self.settings().await?.when_game_starts;
-        self.installer.out.send(Event::GameStarted {
-            instance: id.to_owned(),
-            window: window_for_a_game(wish, task.is_beside_others(id)),
-        });
+        let (out, task) = (Arc::clone(&self.installer.out), task.clone());
+        let (instance, looks) = (id.to_owned(), Arc::clone(&self.games.looks));
+        let tell = move || {
+            // Decided before it is sent: whoever takes an event asks the core for nothing.
+            let others_go_on = task.is_beside_others() || looks.load(Ordering::Acquire) > 0;
+            let window = window_for_a_game(wish, others_go_on);
+            out.send(Event::GameStarted { instance, window });
+        };
+        match game {
+            _ if !is_maximised => tell(),
+            // It has ended already, and the launcher says why.
+            None if wish == WhenGameStarts::Close => {}
+            None => tell(),
+            // The window of the game needs the launcher until it is maximised.
+            Some(game) if wish == WhenGameStarts::Close => {
+                let look = self.maximise_window_of(game);
+                tokio::spawn(async move {
+                    // Of a game that has ended before, the launcher says why.
+                    if look.await {
+                        tell();
+                    }
+                });
+            }
+            Some(game) => {
+                tell();
+                tokio::spawn(self.maximise_window_of(game));
+            }
+        }
         Ok(say("launch.started"))
+    }
+
+    /// Maximises the window of a game as soon as it has one. The answer is whether the game still runs.
+    fn maximise_window_of(&self, game: Running) -> impl Future<Output = bool> + Send + use<> {
+        let (games, maximise) = (Arc::clone(&self.games), Arc::clone(&self.maximise));
+        let look = Look::begin(&games.looks);
+        async move {
+            let _look = look;
+            let began = Instant::now();
+            while began.elapsed() < LONGEST_LOOK {
+                let maximise = Arc::clone(&maximise);
+                let look = spawn_blocking(move || maximise(game.process));
+                // It fails only when the runtime ends.
+                if look.await.unwrap_or(true) {
+                    return true;
+                }
+                sleep(LOOK_FOR_THE_WINDOW).await;
+                if !games.still_runs(game).await {
+                    return false;
+                }
+            }
+            true
+        }
     }
 
     async fn is_not_running(&self, id: &str) -> Result<Passed<()>> {
@@ -197,19 +268,26 @@ impl Launcher {
         Err(does_not_start(java, &format!("-version: {said}")))
     }
 
-    async fn start(&self, id: &str, player: &ForAGame, checks: &Checks<'_>) -> Result<()> {
+    /// Gives the game, if it has not ended already, and whether the launcher has to maximise its window.
+    async fn start(
+        &self,
+        id: &str,
+        player: &ForAGame,
+        checks: &Checks<'_>,
+    ) -> Result<(Option<Running>, bool)> {
         // A launch that was cancelled too late can have started it meanwhile. The native code is made anew
         // for each launch, and a game that runs has it open.
         let held = self.games.hold(id)?;
         let command = self.command(id, player).await?;
         checks.show(&command.to_string());
+        let is_maximised = self.window_of(id).await? == GameWindow::Maximised;
         // Stopped meanwhile: from here on the player stops the game and not the launch.
         checks.go_on()?;
         let instance = self.instance(id).await?;
         let folder = instance::folder_of(&self.installer.root, id)?;
         let token = player.token.clone();
         let games = Arc::clone(&self.games);
-        on_the_disk(&folder, move |folder| {
+        let running = on_the_disk(&folder, move |folder| {
             games.start(&command, &instance, folder.to_owned(), held, token)
         })
         .await?;
@@ -222,7 +300,7 @@ impl Launcher {
             let line = format!("launch: {error}");
             self.installer.out.log(LogLevel::Error, line);
         }
-        Ok(())
+        Ok((running, is_maximised))
     }
 
     async fn window_of(&self, id: &str) -> Result<GameWindow> {

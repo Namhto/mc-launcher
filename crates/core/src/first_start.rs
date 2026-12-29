@@ -174,7 +174,7 @@ mod tests {
         let bench = bench.signed_in();
         // A newer launcher wrote the settings, and what it says of the first sign-in is not known.
         let settings = bench.folder.path().join("data/launcher.json");
-        fs::write(&settings, r#"{ "schema": 2 }"#).unwrap();
+        fs::write(&settings, r#"{ "schema": 3 }"#).unwrap();
         assert!(get_ready(&bench).all.is_empty());
         fs::remove_file(&settings).unwrap();
 

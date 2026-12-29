@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 use specta::Type;
 
 use crate::error::{Error, ErrorCode, Result};
@@ -59,24 +60,42 @@ pub struct FirstSignIn {
 }
 
 /// How large the window of the game is when it starts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum GameWindow {
+    /// As large as the screen, with its title bar and beside the taskbar. No game can be asked for that, so the
+    /// launcher does it once the window is there.
+    #[default]
+    Maximised,
     FullScreen,
-    Size { width: u16, height: u16 },
+    Size {
+        width: u16,
+        height: u16,
+    },
 }
 
-impl Default for GameWindow {
-    fn default() -> Self {
-        Self::Size {
-            width: 1280,
-            height: 720,
+impl GameWindow {
+    /// The width and the height to ask the game for. A maximised one has them when the player makes it smaller.
+    pub(crate) fn size(self) -> Option<(u16, u16)> {
+        match self {
+            Self::Maximised => Some((1280, 720)),
+            Self::FullScreen => None,
+            Self::Size { width, height } => Some((width, height)),
         }
     }
 }
 
 impl Document for Settings {
-    const SCHEMA: u32 = 1;
+    const SCHEMA: u32 = 2;
+
+    fn migrate(from: u32, content: &mut Map<String, Value>) -> std::result::Result<(), String> {
+        // Until then every file got this size, and no screen could change it.
+        let usual = json!({ "size": { "width": 1280, "height": 720 } });
+        if from == 1 && content.get("gameWindow") == Some(&usual) {
+            content.remove("gameWindow");
+        }
+        Ok(())
+    }
 }
 
 /// What the window of the launcher does when a game starts.
@@ -216,12 +235,35 @@ mod tests {
 
         assert_eq!(
             fs::read_to_string(&file.path).unwrap(),
-            "{\n  \"schema\": 1,\n  \"whenGameStarts\": \"close\",\n  \"gameWindow\": {\n    \"size\": {\n      \
-             \"width\": 1280,\n      \"height\": 720\n    }\n  },\n  \"java\": {},\n  \"layout\": \"cards\",\n  \"searchWorldNames\": true\n}\n"
+            "{\n  \"schema\": 2,\n  \"whenGameStarts\": \"close\",\n  \"gameWindow\": \"maximised\",\n  \"java\": {},\n  \
+             \"layout\": \"cards\",\n  \"searchWorldNames\": true\n}\n"
         );
         let after = SettingsFile::at(file.path.clone()).current();
         assert_eq!(after.settings.when_game_starts, WhenGameStarts::Close);
         assert_eq!(after.problem, None);
+    }
+
+    #[test]
+    fn a_window_that_nobody_chose_is_maximised_and_any_other_stays() {
+        let window = |schema: u32, window: &str| {
+            let content = format!(
+                r#"{{ "schema": {schema}, "whenGameStarts": "close", "gameWindow": {window} }}"#
+            );
+            let (_folder, file) = file(Some(&content));
+            let now = file.current();
+            assert_eq!(now.problem, None);
+            assert_eq!(now.settings.when_game_starts, WhenGameStarts::Close);
+            now.settings.game_window
+        };
+        let of = |width, height| GameWindow::Size { width, height };
+        let usual = r#"{ "size": { "width": 1280, "height": 720 } }"#;
+
+        assert_eq!(window(1, usual), GameWindow::Maximised);
+        // From now on somebody has chosen it.
+        assert_eq!(window(2, usual), of(1280, 720));
+        assert_eq!(window(1, r#""fullScreen""#), GameWindow::FullScreen);
+        let other = r#"{ "size": { "width": 1280, "height": 800 } }"#;
+        assert_eq!(window(1, other), of(1280, 800));
     }
 
     #[test]
@@ -329,7 +371,7 @@ mod tests {
 
     #[test]
     fn a_file_of_a_newer_launcher_is_said_and_stays() {
-        let newer = r#"{ "schema": 2, "whenGameStarts": "close" }"#;
+        let newer = r#"{ "schema": 3, "whenGameStarts": "close" }"#;
         let (_folder, file) = file(Some(newer));
 
         assert_eq!(file.current().problem.unwrap().code, ErrorCode::NewerFile);

@@ -426,7 +426,12 @@ export type GameVersions = {
 };
 
 /**  How large the window of the game is when it starts. */
-export type GameWindow = "fullScreen" | { size: {
+export type GameWindow = 
+/**
+ *  As large as the screen, with its title bar and beside the taskbar. No game can be asked for that, so the
+ *  launcher does it once the window is there.
+ */
+"maximised" | "fullScreen" | { size: {
 	width: number,
 	height: number,
 } };

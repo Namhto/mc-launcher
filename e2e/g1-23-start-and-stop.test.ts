@@ -30,8 +30,8 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
   await mkdir(game, { recursive: true });
   const content = { schema: 1, name: "PvP", game: { version: "1.1", type: "release" } };
   await writeFile(path.join(instance, "instance.json"), JSON.stringify(content));
-  // What the stand-in for the game does: it starts another process, and both wait.
-  await writeFile(path.join(game, "stand-in-java.txt"), "child\nwait\n");
+  // What the stand-in for the game does: it opens a window, starts another process, and both wait.
+  await writeFile(path.join(game, "stand-in-java.txt"), "window\nchild\nwait\n");
   await page.getByRole("link", { name: /^Account/ }).click();
   await signInWithCode(page, microsoft);
   await page.getByRole("button", { name: "Go to your instances" }).click();
@@ -68,6 +68,7 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
   const running = JSON.parse(await eventually(path.join(instance, "running.json"))) as { process: number };
   const child = Number(await eventually(path.join(game, "child.txt")));
   expect([running.process, child].map(runs)).toEqual([true, true]);
+  await expect.poll(() => app.isMaximized(running.process), { timeout: 10_000 }).toBe(true);
   await page.setViewportSize({ width: 960, height: 600 });
   const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth);
   expect(await sideways()).toBe(0);
@@ -113,13 +114,14 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
   expect(texts.length).toBeGreaterThan(5);
   expect(texts.filter((text) => text.includes("marked-minecraft"))).toEqual([]);
 
-  // It closes, and the game goes on.
+  // It closes once the window of the game is there and maximised, and the game goes on.
   await whenGameStarts(app, "Close MC Launcher");
-  await writeFile(path.join(game, "stand-in-java.txt"), "wait\n");
+  await writeFile(path.join(game, "stand-in-java.txt"), "window\nwait\n");
   await card(app).getByRole("button", { name: "Play PvP" }).click();
   await app.ended();
   const alone = JSON.parse(await readFile(path.join(instance, "running.json"), "utf8")) as { process: number };
   expect(runs(alone.process)).toBe(true);
+  expect(await app.isMaximized(alone.process)).toBe(true);
 
   // The next start of the launcher finds it, and can stop it as well.
   const again = await startApp(inject("executable"), dataFolder, more);
@@ -135,6 +137,12 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
   await again.page.getByRole("button", { name: "Stop game" }).click();
   await again.page.getByRole("dialog").getByRole("button", { name: "Stop game" }).click();
   await expect.poll(() => runs(alone.process)).toBe(false);
-  await again.page.getByRole("button", { name: "Play PvP" }).waitFor();
-  await again.finish();
+
+  // A game that opens in full screen by its own options is left as it is, and the launcher closes all the same.
+  await writeFile(path.join(game, "stand-in-java.txt"), "full-screen\nwait\n");
+  await again.page.getByRole("button", { name: "Play PvP" }).click();
+  await again.ended();
+  const full = JSON.parse(await readFile(path.join(instance, "running.json"), "utf8")) as { process: number };
+  expect(runs(full.process)).toBe(true);
+  expect(await again.isMaximized(full.process)).toBe(false);
 });

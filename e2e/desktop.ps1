@@ -5,6 +5,7 @@
 #   out  started <process id>     the program runs
 #   in   title                    out  title <title of the visible window, or nothing>
 #   in   state                    out  state <minimized or normal>, of the visible window
+#   in   maximized <process id>   out  maximized <yes or no>, of the visible window of a program on this desktop
 #   in   minimize                 minimizes the window
 #   in   again                    starts the program a second time;  out  again <exit code> when that one ends
 #   in   close                    asks the window to close, as its close button does
@@ -47,6 +48,7 @@ public static class HiddenDesktop
     [DllImport("user32.dll")] static extern bool EnumDesktopWindows(IntPtr desktop, WindowCallback callback, IntPtr data);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr window);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr window, StringBuilder text, int size);
@@ -102,9 +104,10 @@ public static class HiddenDesktop
         {
             if (line == "title") Console.WriteLine("title " + Title());
             if (line == "state") Console.WriteLine("state " + (Minimized() ? "minimized" : "normal"));
-            if (line == "minimize") EachWindow((window, title) => ShowWindow(window, Minimize));
+            if (line.StartsWith("maximized ")) Console.WriteLine("maximized " + (Maximized(uint.Parse(line.Substring(10))) ? "yes" : "no"));
+            if (line == "minimize") EachWindow(processId, (window, title) => ShowWindow(window, Minimize));
             if (line == "again") Watch(Launch(executable, name, job).process, "again");
-            if (line == "close") EachWindow((window, title) => PostMessageW(window, CloseMessage, IntPtr.Zero, IntPtr.Zero));
+            if (line == "close") EachWindow(processId, (window, title) => PostMessageW(window, CloseMessage, IntPtr.Zero, IntPtr.Zero));
         }
 
         TerminateJobObject(job, 1);
@@ -146,27 +149,34 @@ public static class HiddenDesktop
     static bool Minimized()
     {
         bool minimized = false;
-        EachWindow((window, title) => { minimized = minimized || IsIconic(window); });
+        EachWindow(processId, (window, title) => { minimized = minimized || IsIconic(window); });
         return minimized;
+    }
+
+    static bool Maximized(uint process)
+    {
+        bool maximized = false;
+        EachWindow(process, (window, title) => { maximized = maximized || IsZoomed(window); });
+        return maximized;
     }
 
     static string Title()
     {
         string found = "";
-        EachWindow((window, title) => { if (found == "") found = title; });
+        EachWindow(processId, (window, title) => { if (found == "") found = title; });
         return found;
     }
 
     // The visible windows with a title. The app also has windows without one that are inner parts of its event loop and its
     // web view: asked to close, they are gone and the app no longer reacts.
-    static void EachWindow(Action<IntPtr, string> action)
+    static void EachWindow(uint process, Action<IntPtr, string> action)
     {
         EnumDesktopWindows(desktop, (window, data) =>
         {
             uint owner;
             GetWindowThreadProcessId(window, out owner);
             var title = new StringBuilder(512);
-            if (owner == processId && IsWindowVisible(window) && GetWindowTextW(window, title, title.Capacity) > 0) action(window, title.ToString());
+            if (owner == process && IsWindowVisible(window) && GetWindowTextW(window, title, title.Capacity) > 0) action(window, title.ToString());
             return true;
         }, IntPtr.Zero);
     }

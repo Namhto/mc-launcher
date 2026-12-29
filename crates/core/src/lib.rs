@@ -202,6 +202,10 @@ impl Outlet {
     }
 }
 
+/// Maximises the window of the game with this process, and says whether there is nothing more to do. A game has
+/// no window for its first seconds.
+pub type Maximiser = Arc<dyn Fn(u32) -> bool + Send + Sync>;
+
 /// Shows a folder of the data folder to the player.
 pub type FolderShower = Box<dyn Fn(&Path) -> std::io::Result<()> + Send + Sync>;
 
@@ -218,6 +222,8 @@ pub struct Outside {
     pub recycle: Recycler,
     /// Shows a folder to the player, in the Explorer of Windows.
     pub show_folder: FolderShower,
+    /// Maximises the window of a game.
+    pub maximise: Maximiser,
     /// How much memory the computer has.
     pub memory_mb: u32,
     /// Starts the demo of the game, without an account. A release build has no such thing.
@@ -237,6 +243,7 @@ impl Default for Outside {
             credentials: Arc::new(InMemory::default()),
             recycle: Box::new(|_| Err(std::io::Error::other("this core has no recycle bin"))),
             show_folder: Box::new(|_| Err(std::io::Error::other("this core shows no folders"))),
+            maximise: Arc::new(|_| true),
             memory_mb: memory_of_this_computer(),
             #[cfg(debug_assertions)]
             demo: false,
@@ -267,6 +274,7 @@ pub struct Core {
     recycle: Arc<Recycler>,
     busy: Busy,
     show_folder: FolderShower,
+    maximise: Maximiser,
     is_demo: bool,
     memory_mb: u32,
     settings: Arc<SettingsFile>,
@@ -320,6 +328,7 @@ impl Core {
             credentials,
             recycle,
             show_folder,
+            maximise,
             memory_mb,
             #[cfg(debug_assertions)]
                 demo: is_demo,
@@ -379,6 +388,7 @@ impl Core {
             recycle,
             busy,
             show_folder,
+            maximise,
             is_demo,
             memory_mb,
             settings_problem: Mutex::default(),
@@ -1056,6 +1066,7 @@ impl Core {
             launches: Arc::clone(&self.launches),
             games: Arc::clone(&self.games),
             changer: Arc::clone(&self.changer),
+            maximise: Arc::clone(&self.maximise),
             is_demo: self.is_demo,
             computer_memory_mb: self.memory_mb,
         })

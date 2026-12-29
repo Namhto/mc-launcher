@@ -221,7 +221,8 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   };
   for (const [problem, [part, style]] of Object.entries(inForm)) {
     await set(part, style);
-    expect((await frameProblems(page, { width: WIDTHS.form })).filter((each) => each.includes(problem))).not.toEqual([]);
+    // What the section shows can still be on its way.
+    await expect.poll(async () => (await frameProblems(page, { width: WIDTHS.form })).join("; ")).toContain(problem);
     await set(part, "");
   }
   await set("html", "scroll-padding-bottom: 44px");

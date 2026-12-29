@@ -95,9 +95,9 @@ The settings of the launcher as a whole (`crates/core/src/settings.rs`).
 
 ```
 {
-  "schema": 1,
+  "schema": 2,
   "whenGameStarts": "keepOpen",
-  "gameWindow": { "size": { "width": 1280, "height": 720 } },
+  "gameWindow": "maximised",
   "java": { "memoryMb": 4096 },
   "layout": "cards",
   "searchWorldNames": true,
@@ -106,7 +106,7 @@ The settings of the launcher as a whole (`crates/core/src/settings.rs`).
 ```
 
 - `whenGameStarts` is `keepOpen`, `minimise` or `close`. The game start of story E6-3 follows it.
-- `gameWindow` is the window of every game whose instance sets none of its own: `fullScreen`, or a `size`. The Settings screen gets a control for it with E19-1.
+- `gameWindow` is the window of every game whose instance sets none of its own: `maximised`, which is the usual one (user decision, 29 Dec 2026), `fullScreen`, or a `size` such as `{ "size": { "width": 1280, "height": 720 } }`. Up to schema 1 the usual one was 1280 x 720, and every file had it without a choice of the player, so it is dropped when such a file is read. The Settings screen gets a control for it with E19-1.
 - `java` is what holds for every instance that sets nothing else, with the same values as `java` in `instance.json`. The Settings screen sets `memoryMb` (E6-7).
 - `layout` is `cards` or `list`: how the Instances screen shows the instances (E26-8).
 - `searchWorldNames` is whether the search of that screen looks at the names of the worlds too (E26-9). It is `true` without a value.

@@ -8,6 +8,8 @@
 //! - `log <level> <text>` writes an entry of a log, as the game does, and `many <count>` that many of them.
 //! - `write <file> <text>` writes a file, as the game does with its options and worlds.
 //! - `child` starts another process that waits, and writes its number into `child.txt`.
+//! - `window` opens a window as large as the command line asks, which is there as long as the program, and
+//!   `full-screen` one without a frame, as a game in full screen has it.
 //! - `wait` waits until there is a file `go-on.txt`, two minutes at most.
 //! - `crash` ends it as a crash of Java itself does, with the command line in the file of `-XX:ErrorFile`.
 //! - `scanned-crash` does the same, and ends only when another program has that file open, as a virus scanner
@@ -71,6 +73,8 @@ fn play() {
                 let number = child.expect("the child starts").id();
                 fs::write("child.txt", number.to_string()).expect("the folder can be written to");
             }
+            ("window", _) => window::open(false),
+            ("full-screen", _) => window::open(true),
             ("wait", _) => wait(),
             ("crash", _) => {
                 crash();
@@ -130,4 +134,99 @@ fn wait() {
     while !Path::new("go-on.txt").exists() && began.elapsed() < Duration::from_secs(120) {
         sleep(Duration::from_millis(20));
     }
+}
+
+/// The build script compiles this file alone, without the packages that know Windows.
+#[cfg(windows)]
+mod window {
+    use std::env;
+    use std::ffi::c_void;
+    use std::ptr::{null, null_mut};
+    use std::thread;
+    use std::time::Duration;
+
+    type Handle = *mut c_void;
+
+    /// With a title bar, its buttons and a border to drag, and shown.
+    const STYLE: u32 = 0x00CF_0000 | 0x1000_0000;
+    /// Without a frame and its buttons, and visible.
+    const NO_FRAME: u32 = 0x8000_0000 | 0x1000_0000;
+    const REMOVE: u32 = 1;
+
+    #[repr(C)]
+    struct Message {
+        window: Handle,
+        kind: u32,
+        first: usize,
+        second: isize,
+        time: u32,
+        place: [i32; 2],
+        private: u32,
+    }
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn CreateWindowExW(
+            more: u32,
+            class: *const u16,
+            title: *const u16,
+            style: u32,
+            left: i32,
+            top: i32,
+            width: i32,
+            height: i32,
+            parent: Handle,
+            menu: Handle,
+            program: Handle,
+            own: *const c_void,
+        ) -> Handle;
+        fn PeekMessageW(to: *mut Message, of: Handle, from: u32, until: u32, what: u32) -> i32;
+        fn DispatchMessageW(message: *const Message) -> isize;
+    }
+
+    pub fn open(is_full_screen: bool) {
+        let number = |name: &str| {
+            let after = env::args().skip_while(|word| word != name).nth(1);
+            after.and_then(|word| word.parse().ok()).expect("a size")
+        };
+        let (width, height) = (number("--width"), number("--height"));
+        // A window belongs to the thread that made it.
+        thread::spawn(move || {
+            let text = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+            let (class, title) = (text("STATIC"), text("The game"));
+            // SAFETY: the texts end with a zero and live until the call returns, and nothing else is given.
+            let window = unsafe {
+                CreateWindowExW(
+                    0,
+                    class.as_ptr(),
+                    title.as_ptr(),
+                    if is_full_screen { NO_FRAME } else { STYLE },
+                    0,
+                    0,
+                    width,
+                    height,
+                    null_mut(),
+                    null_mut(),
+                    null_mut(),
+                    null(),
+                )
+            };
+            assert!(!window.is_null(), "the window opens");
+            loop {
+                // SAFETY: zeros are a valid message, which Windows fills in.
+                unsafe {
+                    let mut message: Message = std::mem::zeroed();
+                    while PeekMessageW(&mut message, null_mut(), 0, 0, REMOVE) != 0 {
+                        DispatchMessageW(&message);
+                    }
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+        });
+    }
+}
+
+#[cfg(not(windows))]
+mod window {
+    pub fn open(_is_full_screen: bool) {}
 }

@@ -235,10 +235,10 @@ impl Checks<'_> {
     }
 
     /// Takes the last step, which goes on when the work is done: from then on it is the game that runs.
-    pub async fn hand_over(&self, work: impl Future<Output = Result<()>>) -> Result<()> {
+    pub async fn hand_over<T>(&self, work: impl Future<Output = Result<T>>) -> Result<T> {
         self.begins(LaunchPart::Game);
         let done = work.await;
-        done.inspect_err(|error| self.fails(LaunchPart::Game, error))?;
+        let done = done.inspect_err(|error| self.fails(LaunchPart::Game, error))?;
         self.is_handed_over.store(true, Ordering::Release);
         self.change(LaunchPart::Game, |step| {
             // It may have ended already.
@@ -246,7 +246,7 @@ impl Checks<'_> {
                 step.text = say("launch.game.running");
             }
         });
-        Ok(())
+        Ok(done)
     }
 
     fn begins(&self, part: LaunchPart) {
