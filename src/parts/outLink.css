@@ -20,3 +20,10 @@
 .out-link:hover {
   color: var(--accent-hover);
 }
+
+/* It can be pressed over the size of a button, and takes only the height of the line beside it. */
+.out-sign {
+  flex: none;
+  justify-content: center;
+  margin: calc(0px - var(--space-6)) 0;
+}

@@ -1578,6 +1578,18 @@ fn the_folder_of_the_logs_is_shown() {
 
     let game = bench.first().join(".minecraft");
     assert_eq!(*shown.lock().unwrap(), [game.clone(), game.join("logs")]);
+    shown.lock().unwrap().clear();
+
+    // The folder of an instance of which nothing can be read opens as well.
+    fs::write(bench.first().join("instance.json"), "{").unwrap();
+    bench.core.show_instance_folder("first").unwrap();
+    bench.core.show_launcher_log().unwrap();
+    let logs = bench.core.data.root().join("logs");
+    assert_eq!(*shown.lock().unwrap(), [bench.first(), logs]);
+    for outside in ["", "..", "../logs", "first/.."] {
+        let refused = bench.core.show_instance_folder(outside).unwrap_err();
+        assert_eq!(refused.code, crate::ErrorCode::InvalidInput, "{outside}");
+    }
 }
 
 #[cfg(debug_assertions)]

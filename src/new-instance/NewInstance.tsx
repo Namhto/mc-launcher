@@ -9,7 +9,7 @@ import { Problem } from "../parts/Problem";
 import { Tile, Tiles } from "../parts/Tile";
 import { Row } from "../parts/Rows";
 import { openHere } from "../shell/openHere";
-import { addressOf, asksForMods, goTo } from "../shell/route";
+import { addressOf, asksForMods, goToNew } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { day } from "../text/day";
@@ -129,7 +129,7 @@ function Choices({ versions }: { versions: GameVersions }) {
     // The player may have gone elsewhere meanwhile, and stays there.
     if (!isOpen.current) return;
     if (answer.status === "ok") {
-      goTo("instances");
+      goToNew(answer.data.id);
       return;
     }
     setProblem(answer.error.message);

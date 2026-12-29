@@ -74,6 +74,9 @@ test.skipIf(!inject("testBuild"))("G2-17 A mod is turned off, on and removed, al
   expect(await libraries.isChecked()).toBe(false);
   await dialog.getByText("MC Launcher cannot tell what these other mods need: mine.jar.").waitFor();
   await dialog.getByRole("button", { name: "Cancel" }).click();
+  dialog = await remove("Sand");
+  await dialog.getByText("Candles needs it and will not work without it.").waitFor();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
   dialog = await remove("mine.jar");
   await dialog.getByRole("button", { name: "Remove" }).click();
   await main.getByText("Removed: mine.jar").waitFor();

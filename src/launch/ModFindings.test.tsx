@@ -44,7 +44,7 @@ beforeEach(() => {
         const answer = ((asked as { projects: boolean }).projects && known) || findings;
         return "code" in answer ? fail(answer) : answer;
       }
-      if (command === "mod_removal") return { libraries: [], unknown: [] };
+      if (command === "mod_removal") return { libraries: [], unknown: [], neededBy: [] };
       if (command === "mod_versions") return [{ id: "glass2", version: "2.0", stage: "release", published: 1_798_000_000, isThere: false }];
       if (command === "version_doubts") return { problems: [], findings: [] };
       if (command === "mods_there" || command === "tasks") return [];

@@ -1,11 +1,12 @@
 import { type RefObject, useRef, useState } from "react";
-import { type FoundMod, type ModCategory, type ModPlan, type ModSearch, MODS_ON_A_PAGE, type Order } from "../core/bindings";
+import { commands, type FoundMod, type ModCategory, type ModPlan, type ModSearch, MODS_ON_A_PAGE, type Order } from "../core/bindings";
 import { Tags } from "../instances/play";
 import { useInstance } from "../instances/useInstance";
 import { Button } from "../parts/Button";
 import { Choice } from "../parts/Choice";
 import { Filtered, Ticks } from "../parts/FilterCard";
 import { ModName, ModPicture } from "../parts/ModLooks";
+import { OutSign } from "../parts/OutLink";
 import { Pages } from "../parts/Pages";
 import { Problem } from "../parts/Problem";
 import { Row, Rows } from "../parts/Rows";
@@ -85,6 +86,17 @@ export function AddMods({ id, heading }: Props) {
     results.current?.focus({ preventScroll: true });
   };
 
+  const leftOut = found && found.mods.length > 0 && found.leftOut > 0 && (
+    <p className="browse-note browse-left-out">
+      {say("mods.left-out", { count: found.leftOut })}
+      <Button link onClick={showLeftOut}>
+        {say("mods.show-left-out")}
+      </Button>
+    </p>
+  );
+  // Whoever looks for one mod by its name wants to know first that it is not in the list.
+  const isAbove = wanted.words !== "";
+
   return (
     <>
       <ScreenHead
@@ -149,6 +161,7 @@ export function AddMods({ id, heading }: Props) {
               </Button>
             )}
           </div>
+          {isAbove && leftOut}
           {found && found.mods.length > 0 && (
             <Rows>
               {found.mods.map((mod) => (
@@ -184,14 +197,7 @@ export function AddMods({ id, heading }: Props) {
               )}
             </div>
           )}
-          {found && found.mods.length > 0 && found.leftOut > 0 && (
-            <p className="browse-note browse-left-out">
-              {say("mods.left-out", { count: found.leftOut })}
-              <Button link onClick={showLeftOut}>
-                {say("mods.show-left-out")}
-              </Button>
-            </p>
-          )}
+          {!isAbove && leftOut}
           {found && (
             <Pages
               page={shown}
@@ -225,15 +231,27 @@ function alongWith({ brings, turnsOn }: ModPlan): string[] {
 
 /** What there is to know about a mod, in one row, and the button that installs it. */
 function ModRow({ mod, install, onInstall }: { mod: FoundMod; install: Install; onInstall: () => void }) {
+  /** Why its page did not open. */
+  const [notOpened, setNotOpened] = useState("");
+  const openPage = async () => {
+    setNotOpened("");
+    const answer = await commands.openModPage(mod.id);
+    if (answer.status === "error") setNotOpened(answer.error.message);
+  };
   const downloads = say("browse.downloads", { count: inShort(mod.downloads) });
   const along = install.plan ? alongWith(install.plan) : [];
   // It takes the place of what helped to choose, so nothing moves.
   const about = along.length > 0 ? along : [downloads, ...mod.categories.map((category) => say(NAMES[category]))];
   return (
     <Row
-      problem={install.problem}
+      problem={install.problem || notOpened}
       picture={<ModPicture of={{ project: mod.id }} />}
-      name={<ModName name={mod.name} stage={mod.stage} />}
+      name={
+        <span className="browse-name">
+          <ModName name={mod.name} stage={mod.stage} />
+          <OutSign label={say("mods.open-page", { name: mod.name })} onClick={() => void openPage()} />
+        </span>
+      }
       line={
         <>
           <span className="browse-summary">{mod.summary}</span> <span className={along.length > 0 ? "browse-along" : undefined}>{about.join(" · ")}</span>

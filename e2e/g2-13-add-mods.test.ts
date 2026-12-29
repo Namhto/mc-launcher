@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
@@ -64,6 +64,10 @@ test.skipIf(!inject("testBuild"))("G2-13 Add mods shows the mods that have a bui
     page.getByText("Not an official Minecraft product").boundingBox(),
   ]);
   expect(lastFilter!.y + lastFilter!.height).toBeLessThanOrEqual(notice!.y);
+
+  // Each mod leads to its page.
+  await main.getByRole("link", { name: "Open the page of Lamps on Modrinth" }).click();
+  await expect.poll(() => readFile(app.browserFile, "utf8").catch(() => "")).toMatch(/^https:\/\/modrinth\.com\/mod\/\S+\s*$/);
 
   // The pages.
   await main.getByRole("button", { name: "Page 5" }).click();

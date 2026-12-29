@@ -53,7 +53,7 @@ export const addressOfInstance = (id: string, part?: InstancePart) =>
 /** Where a link to the mods leads that an instance can have. */
 export const addressOfAddMods = (id: string) => `${addressOf(ADD_MODS)}/${encodeURIComponent(id)}`;
 
-/** The ID in the address of an instance or of what opens from it, or nothing. */
+/** The ID in the address of an instance, of what opens from it or of the instances with a new one, or nothing. */
 export function instanceAt(hash: string): string {
   try {
     return decodeURIComponent(hash.split("/")[2] ?? "");
@@ -83,6 +83,11 @@ export function goTo(screen: Place) {
   window.location.hash = addressOf(screen);
 }
 
+/** Opens the instances, where the one that was just made gets the keyboard. */
+export function goToNew(id: string) {
+  window.location.hash = `${addressOf("instances")}/${encodeURIComponent(id)}`;
+}
+
 /** Opens a screen in the place of the one that is open, which Back does not lead to any more. */
 export function goInstead(screen: Place) {
   window.location.replace(addressOf(screen));
@@ -106,9 +111,14 @@ function onMove(moved: () => void) {
   return () => window.removeEventListener("hashchange", moved);
 }
 
-/** The ID of the instance whose screen is open now, or nothing. */
+/** The ID of the instance that the open screen is about, or nothing. */
 export function useInstanceId(): string {
   return useSyncExternalStore(onMove, () => instanceAt(window.location.hash));
+}
+
+/** The ID of the instance that was just made, while the instances are open for it. */
+export function useNewInstanceId(): string {
+  return useSyncExternalStore(onMove, () => (screenAt(window.location.hash) === "instances" ? instanceAt(window.location.hash) : ""));
 }
 
 /** The part of an instance that is open now. */

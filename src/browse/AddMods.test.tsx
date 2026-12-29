@@ -76,6 +76,10 @@ function fail(answer: unknown): never {
   throw answer;
 }
 
+/** The mods whose pages were opened, and what the core answers. */
+let opened: string[];
+let opens: () => null;
+
 beforeEach(() => {
   asked = [];
   planned = plan;
@@ -83,6 +87,8 @@ beforeEach(() => {
   tasks = [];
   there = [];
   looks = 0;
+  opened = [];
+  opens = () => null;
   begins = { type: "task", data: 7 };
   answer = ({ page }) => ({ mods: [mod(`Mod ${page + 1}`)], total: 4420, leftOut: 0 });
   icons = iconsInTests();
@@ -102,6 +108,10 @@ beforeEach(() => {
       const { project, despite } = args as { project: string; despite: boolean };
       begun.push([project, despite]);
       return begins;
+    }
+    if (command === "open_mod_page") {
+      opened.push((args as { project: string }).project);
+      return opens();
     }
     if (command === "instance") return instance;
     if (command !== "find_mods") return null;
@@ -245,6 +255,30 @@ test("what was left out is shown with a button, on the same page", async () => {
   fireEvent.change(field(), { target: { value: "lamps" } });
   fireEvent.click(await screen.findByRole("button", { name: "Show all mods" }));
   await waitFor(() => expect(last()).toMatchObject({ words: "" }));
+});
+
+test("what was left out is said above the list while the player searches by words", async () => {
+  answer = () => ({ mods: [mod("Lamps")], total: 30, leftOut: 1 });
+  open();
+  const line = await screen.findByText("1 mod on this page has only a beta or an alpha.");
+  const isAbove = () => Boolean(screen.getByText(/has only a beta/).compareDocumentPosition(screen.getByText("Lamps")) & Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(line).toBeTruthy();
+  expect(isAbove()).toBe(false);
+  fireEvent.change(field(), { target: { value: "lamps" } });
+  expect(isAbove()).toBe(true);
+  expect(screen.getAllByText(/has only a beta/)).toHaveLength(1);
+});
+
+test("each mod has a link to its page, and why that does not open is said in its row", async () => {
+  open();
+  const link = await screen.findByRole("link", { name: "Open the page of Mod 1 on Modrinth" });
+  fireEvent.click(link);
+  const problem = "The browser did not open.";
+  await waitFor(() => expect(opened).toEqual([mod("Mod 1").id]));
+  expect(screen.queryByText(problem)).toBeNull();
+  opens = () => fail({ code: "unavailable", message: problem });
+  fireEvent.click(link);
+  expect((await screen.findByText(problem)).closest(".row")).toBe(link.closest(".row"));
 });
 
 test("a game version without any mods says so, and leads back to the instance", async () => {

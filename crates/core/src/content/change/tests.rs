@@ -9,6 +9,7 @@ use super::super::update::InstanceMod;
 use super::ModChange::*;
 use super::*;
 use crate::busy::Held;
+use crate::content::about::tests::a_mod;
 use crate::instance::InstanceCopy;
 
 async fn change(trial: &Trial, files: &[&str], change: ModChange) -> Result<()> {
@@ -265,6 +266,65 @@ async fn the_libraries_that_nothing_else_needs_are_offered() {
     // The player wants it for itself.
     trial.add("mid").await;
     assert_eq!(removal(&trial, "top.jar").await.libraries, []);
+}
+
+/// Writes a mod that says this about itself.
+fn write(trial: &Trial, file: &str, about: &Value) {
+    fs::write(trial.mods().join(file), a_mod(&about.to_string())).unwrap();
+}
+
+#[tokio::test]
+async fn the_mods_that_need_it_are_named() {
+    // Only Modrinth says it of these.
+    let trial = both().await;
+    assert_eq!(removal(&trial, "sodium.jar").await.needed_by, ["IRIS"]);
+    assert!(removal(&trial, "iris.jar").await.needed_by.is_empty());
+
+    // And only their files say it of these.
+    write(
+        &trial,
+        "api.jar",
+        &json!({ "id": "fabric-api", "name": "Fabric API" }),
+    );
+    write(
+        &trial,
+        "light.jar",
+        &json!({ "id": "light", "name": "Light", "provides": ["lamps"] }),
+    );
+    let needs = json!({ "fabric-rendering-v1": "*", "lamps": "*", "minecraft": "*" });
+    write(
+        &trial,
+        "moss.jar",
+        &json!({ "id": "moss", "name": "moss", "depends": needs }),
+    );
+    write(
+        &trial,
+        "Shades.jar",
+        &json!({ "id": "shades", "name": "Shades", "depends": { "light": "*" } }),
+    );
+    let needed_by = async |file: &str| removal(&trial, file).await.needed_by;
+    assert_eq!(needed_by("api.jar").await, ["moss"]);
+    assert_eq!(needed_by("light.jar").await, ["moss", "Shades"]);
+    assert!(needed_by("moss.jar").await.is_empty());
+
+    // One that is off, or will be, misses nothing. One that is off itself is missed already.
+    change(&trial, &["Shades.jar"], TurnOff).await.unwrap();
+    assert_eq!(needed_by("light.jar").await, ["moss"]);
+    let game = game(&trial);
+    change(&trial, &["moss.jar"], TurnOff).await.unwrap();
+    assert!(needed_by("light.jar").await.is_empty());
+    change(&trial, &["moss.jar"], Keep).await.unwrap();
+    ends(&trial, game);
+    // Another file of the same mod stays.
+    write(
+        &trial,
+        "light-2.jar",
+        &json!({ "id": "light", "name": "Light" }),
+    );
+    assert!(needed_by("light.jar").await.is_empty());
+    fs::remove_file(trial.mods().join("light-2.jar")).unwrap();
+    change(&trial, &["light.jar"], TurnOff).await.unwrap();
+    assert!(needed_by("light.jar.disabled").await.is_empty());
 }
 
 #[tokio::test]

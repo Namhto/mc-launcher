@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use super::about::About;
 use super::add::{Adder, keeps_what_came, name_of, what_they_say};
+use super::faults::stands_for;
 use super::folder::{self, Change, ModFile};
 use super::lock::{Entry, Lock, Reason, Waiting};
 use super::plan::projects_needed;
@@ -43,6 +45,8 @@ pub struct ModRemoval {
     pub libraries: Vec<Library>,
     /// The names of the other mods of which nobody can say all that they need.
     pub unknown: Vec<String>,
+    /// The names of the other mods that need it at the next start. It is empty when another file of it stays.
+    pub needed_by: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -362,7 +366,33 @@ impl Adder {
             .map(|one| name_of(one, &lock, &says))
             .collect();
         unknown.sort_by_cached_key(|name| name.to_lowercase());
-        Ok(ModRemoval { libraries, unknown })
+        // What the loader will miss, by the files themselves, and what the source says of them.
+        let project = project_of(this, &known);
+        let ids = says.get(&this.path).map(About::ids).unwrap_or_default();
+        let is_the_same = |one: &ModFile| {
+            let own = says.get(&one.path).map(About::ids).unwrap_or_default();
+            let is_it = own.first().is_some_and(|id| ids.contains(id));
+            is_it || project.is_some() && project_of(one, &known) == project
+        };
+        let asks_for_it = |one: &ModFile| {
+            let about = says.get(&one.path);
+            let mut depends = about.into_iter().flat_map(|about| about.depends.keys());
+            let projects = known.get(&one.sha512).into_iter();
+            let mut projects = projects.flat_map(|build| projects_needed(build, known.values()));
+            depends.any(|id| stands_for(&ids, id))
+                || projects.any(|needed| needed.is_some() && needed.as_ref() == project)
+        };
+        let on = || others.iter().filter(|one| lock.will_be_on(one));
+        // Another file of the same mod does what this one did, and one that is off is missed already.
+        let is_missed = lock.will_be_on(this) && !on().any(|one| is_the_same(one));
+        let needing = on().filter(|one| is_missed && asks_for_it(one));
+        let mut needed_by: Vec<String> = needing.map(|one| name_of(one, &lock, &says)).collect();
+        needed_by.sort_by_cached_key(|name| name.to_lowercase());
+        Ok(ModRemoval {
+            libraries,
+            unknown,
+            needed_by,
+        })
     }
 }
 

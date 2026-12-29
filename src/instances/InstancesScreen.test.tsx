@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { CoreError, Instance, Instances, InstanceWork, Layout, RunningGame, SettingChange, SignIn, Task, WorldNames } from "../core/bindings";
 import { OPEN_TRAY } from "../tasks/going";
 import { InstancesScreen } from "./InstancesScreen";
@@ -64,6 +64,8 @@ beforeEach(() => {
   refusal = undefined;
 });
 
+/** The instances whose folders were opened. */
+const shownFolders: string[] = [];
 /** The instances whose games were stopped. */
 const stopped: string[] = [];
 const heading = createRef<HTMLHeadingElement>();
@@ -76,9 +78,16 @@ async function open(...answers: (Instances | Promise<Instances> | Error)[]) {
   let asked = 0;
   played.length = 0;
   stopped.length = 0;
+  shownFolders.length = 0;
   heading.current = null;
   mockIPC(async (command, args) => {
     if (command === "tasks" || command === "running_games") return [];
+    if (command === "show_instance_folder") {
+      shownFolders.push((args as { instance: string }).instance);
+      // eslint-disable-next-line @typescript-eslint/only-throw-error
+      if (refusal) throw refusal;
+      return null;
+    }
     if (command === "stop_game") {
       stopped.push((args as { instance: string }).instance);
       return null;
@@ -207,6 +216,40 @@ test("a folder that cannot be used says so and is never hidden", async () => {
   expect(names()).toEqual(["old-worlds"]);
   screen.getByText("The file instance.json is damaged.");
   expect(screen.queryByText(/^You have no instance yet\./)).toBeNull();
+});
+
+inBoth("the folder of an instance that cannot be used opens with a button: %s", async (way) => {
+  layout = way;
+  const problem = { code: "damagedFile" as const, message: "The file instance.json is damaged." };
+  await open({ all: [], unusable: [{ id: "old-worlds", worlds: 0, problem }] });
+
+  const button = screen.getByRole("button", { name: "Open folder of old-worlds" });
+  await press(button);
+  expect(shownFolders).toEqual(["old-worlds"]);
+  refusal = { code: "unavailable", message: "The folder could not be opened. Try again." };
+  await press(button);
+  screen.getByText(refusal.message);
+  refusal = undefined;
+  await press(button);
+  expect(screen.queryByText(/could not be opened/)).toBeNull();
+});
+
+inBoth("the one that was just made is in view and has the keyboard, once: %s", async (way) => {
+  layout = way;
+  window.location.hash = "#/instances/pvp-1-8-9";
+  onTestFinished(() => window.history.replaceState(null, "", "/"));
+  const scrolled = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+  await open({ all: [performance, pvp, survival], unusable: [] });
+
+  expect(document.activeElement).toBe(screen.getByRole("link", { name: "PvP 1.8.9" }));
+  expect(scrolled.mock.contexts).toEqual([cards()[1]]);
+  // The player goes on, and a later look at the folders leaves the keyboard where it is.
+  play("Survival").focus();
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((done) => setTimeout(done, 5));
+  });
+  expect(document.activeElement).toBe(play("Survival"));
 });
 
 test("a folder that cannot be used can be deleted, and is gone from the screen then", async () => {
@@ -407,8 +450,8 @@ test("the same instances as a list have one line each, and the choice stays", as
     "Ready to play",
     undefined,
   ]);
-  // One button for each, and the name leads into the instance.
-  expect(cards().map((row) => within(row).getAllByRole("button").length)).toEqual([1, 1, 1, 1]);
+  // One button for each, two for the damaged one, and the name leads into the instance.
+  expect(cards().map((row) => within(row).getAllByRole("button").length)).toEqual([1, 1, 1, 2]);
   expect(screen.queryByRole("link", { name: /^Manage/ })).toBeNull();
   expect(screen.getByRole("link", { name: "Survival" }).getAttribute("href")).toBe("#/instance/survival");
   await press(play("Survival"));
@@ -467,7 +510,11 @@ inBoth("an instance says that its last game ended with an error: %s", async (way
   /** A row has it twice, and a style shows one of the two. */
   const looks = (text: string) => new Set(within(second!).getAllByText(text).map((words) => words.className));
   expect(first!.textContent).toContain("Ready to play");
-  expect(looks("The game ended with an error. The logs say why.")).toEqual(new Set(["instance-needs-you"]));
+  expect(looks("The game ended with an error.")).toEqual(new Set(["instance-needs-you"]));
+  expect(second!.textContent).toContain("The game ended with an error. The logs say why.");
+  const [toLogs] = within(second!).getAllByRole("link", { name: "The logs say why. Open the logs of Survival" });
+  expect(toLogs!.textContent).toBe("The logs say why.");
+  expect(toLogs!.getAttribute("href")).toBe("#/instance/survival/logs");
 
   // The check that the message advises goes on.
   const check = { ...task, instance: { id: "survival", work: "verify" } };

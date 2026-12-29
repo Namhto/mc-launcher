@@ -121,11 +121,14 @@ export function InstanceMods({ id, tasks, game, count, takesKeyboard, onRemoved 
     setRefused(whyNotBegun(answer));
     if (answer.status === "ok" && answer.data.type === "task") setStarted({ id: answer.data.data, isBack });
   };
-  const check = () => {
-    // What was said before is not the answer to this. A task that goes on will still say how it went.
+  /** What was said before is not the answer to what comes now. A task that goes on will still say how it went. */
+  const forgetTheLast = () => {
     setRemoved("");
     setRefused("");
     if (last && !isGoing(last)) setStarted(undefined);
+  };
+  const check = () => {
+    forgetTheLast();
     checkNow();
   };
   const noneNewer = () =>
@@ -254,7 +257,7 @@ export function InstanceMods({ id, tasks, game, count, takesKeyboard, onRemoved 
               onUpdate={() => void begin(() => commands.updateMods(id, mod.project ?? null))}
               onChoose={() => setChoosing(mod)}
               onLetUpdate={() => {
-                setRemoved("");
+                forgetTheLast();
                 void commands.letModUpdate(id, mod.project!).then((answer) => {
                   sayHow(answer);
                   lookAgain();

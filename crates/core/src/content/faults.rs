@@ -379,6 +379,12 @@ fn missing(id: &str, one: &There, on: &[There], off: &[There]) -> ModFinding {
     finding
 }
 
+/// Whether a mod with these IDs is what somebody asks for with this one.
+pub(super) fn stands_for(ids: &[String], asked: &str) -> bool {
+    let has = |id: &str| ids.iter().any(|own| own == id);
+    has(asked) || is_of_the_api(asked) && has(FABRIC_API)
+}
+
 /// Whether an ID is Fabric API or one of its parts: "fabric-rendering-v1".
 fn is_of_the_api(id: &str) -> bool {
     let is_numbered = |id: &str| {

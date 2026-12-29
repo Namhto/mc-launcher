@@ -25,7 +25,8 @@ pub enum Event {
     Games(Vec<RunningGame>),
     /// The game of the instance with this ID has written more into its log.
     GameLog(String),
-    /// A line was added to the launcher log.
+    /// A line was added to the launcher log. The app keeps it from the page, so the bindings do not have it.
+    #[specta(skip)]
     Log(LogLine),
     /// The instance for the first start was made.
     FirstInstance,

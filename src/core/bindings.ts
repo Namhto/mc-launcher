@@ -150,6 +150,10 @@ export const commands = {
 	gameLog: (instance: string, after: number, options?: InvokeOptions) => typedError<GameLog, CoreError>(__TAURI_INVOKE("game_log", { instance, after }, options)),
 	/** Shows the player the folder where the game of an instance keeps its logs. */
 	showLogFolder: (instance: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("show_log_folder", { instance }, options)),
+	/** Shows the player the folder of an instance. */
+	showInstanceFolder: (instance: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("show_instance_folder", { instance }, options)),
+	/** Shows the player the folder with the log of the launcher. */
+	showLauncherLog: (options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("show_launcher_log", undefined, options)),
 	/** Changes one setting of an instance. */
 	changeInstance: (instance: string, change: InstanceChange, options?: InvokeOptions) => typedError<Instance, CoreError>(__TAURI_INVOKE("change_instance", { instance, change }, options)),
 	/** What a slider for the memory goes by. */
@@ -337,8 +341,6 @@ export type Event =
 { type: "games"; data: RunningGame[] } | 
 /**  The game of the instance with this ID has written more into its log. */
 { type: "gameLog"; data: string } | 
-/**  A line was added to the launcher log. */
-{ type: "log"; data: LogLine } | 
 /**  The instance for the first start was made. */
 { type: "firstInstance" } | 
 /**  The player wants to close the launcher while tasks run, so the UI asks what they want. */
@@ -708,11 +710,6 @@ export type LoaderVersions = {
 
 export type LogLevel = "info" | "warning" | "error";
 
-export type LogLine = {
-	level: LogLevel,
-	text: string,
-};
-
 /**  What the slider for the memory goes by, in megabytes. */
 export type Memory = {
 	/**  What the computer has. */
@@ -835,6 +832,8 @@ export type ModRemoval = {
 	libraries: Library[],
 	/**  The names of the other mods of which nobody can say all that they need. */
 	unknown: string[],
+	/**  The names of the other mods that need it at the next start. It is empty when another file of it stays. */
+	neededBy: string[],
 };
 
 /**  What the file of a mod says about itself. Anybody can have written it, and either can be empty. */
