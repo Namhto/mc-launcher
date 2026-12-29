@@ -1,5 +1,5 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { beforeEach, expect, test } from "vitest";
 import type { CoreError, FoundMod, ModSearch, PresetSeen } from "../core/bindings";
@@ -86,6 +86,15 @@ test("into a preset that is gone nothing can be added", async () => {
   await screen.findByText("This preset is not there any more.");
   await add("Lamps");
   expect(added).toEqual([]);
+});
+
+test("a preset that goes meanwhile is said to be gone once", async () => {
+  await open();
+  presets = [];
+  refusal = { code: "invalidInput", message: "This preset is not there any more." };
+  await add("Lamps");
+  await waitFor(() => expect(screen.getAllByText("This preset is not there any more.")).toHaveLength(1));
+  expect(added).toHaveLength(1);
 });
 
 test("a search without a match does not speak of an instance", async () => {

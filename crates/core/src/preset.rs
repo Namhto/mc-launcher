@@ -34,6 +34,8 @@ const UNNAMED: &str = "preset";
 
 /// How many signs of a description are kept: a few lines on a screen.
 const LONGEST_DESCRIPTION: usize = 300;
+/// How many entries a preset has at most. A file with more would keep a screen and Modrinth busy for minutes.
+const MOST_ENTRIES: usize = 1000;
 
 /// The content of the file of a preset.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -115,8 +117,8 @@ pub struct PresetSeen {
 pub struct EntrySeen {
     pub project: String,
     pub kind: Kind,
-    /// What it is called as long as nobody has asked the source: the name of its page, or its ID.
-    pub short: String,
+    /// What it is called as long as nobody has asked the source: the name of its page, when the file has it.
+    pub short: Option<String>,
 }
 
 /// The presets as a screen lists them.
@@ -129,7 +131,7 @@ pub struct PresetsSeen {
 impl From<Saved> for PresetSeen {
     fn from(Saved { id, preset }: Saved) -> Self {
         let entries = preset.entries.into_iter().map(|one| EntrySeen {
-            short: one.slug.unwrap_or_else(|| one.project.clone()),
+            short: one.slug,
             project: one.project,
             kind: one.kind,
         });
@@ -187,6 +189,10 @@ impl Document for Preset {
 impl Preset {
     /// As it is kept, or what is wrong with it. A preset can come from somebody else.
     fn checked(mut self, id: &str) -> std::result::Result<Self, String> {
+        let count = self.entries.len();
+        if count > MOST_ENTRIES {
+            return Err(format!("{count} entries, and {MOST_ENTRIES} is the most"));
+        }
         if let Some(fault) = self.entries.iter().find_map(Entry::fault) {
             return Err(fault);
         }
@@ -367,7 +373,17 @@ pub fn change_one(root: &Path, id: &str, wanted: PresetChange) -> Result<Saved> 
 
 /// Adds an entry at the end. One that is there already stays as it is. It blocks.
 pub fn add(root: &Path, id: &str, entry: Entry) -> Result<Saved> {
-    let preset = change(root, id, |preset| preset.entries.push(entry))?;
+    let mut is_full = false;
+    let preset = change(root, id, |preset| {
+        is_full = preset.entries.len() >= MOST_ENTRIES;
+        if !is_full {
+            preset.entries.push(entry);
+        }
+    })?;
+    if is_full {
+        let message = fill("preset.full", &[("most", &MOST_ENTRIES.to_string())]);
+        return Err(Error::new(ErrorCode::InvalidInput, message, id));
+    }
     Ok(Saved {
         id: id.to_owned(),
         preset,
@@ -782,6 +798,33 @@ mod tests {
     }
 
     #[test]
+    fn a_preset_has_so_many_entries_and_no_more() {
+        let full = |count: usize| {
+            let entry = |at| json!({ "source": "modrinth", "project": format!("mod{at:05}") });
+            let entries: Vec<_> = (0..count).map(entry).collect();
+            json!({ "schema": 1, "name": "A", "loader": "fabric", "entries": entries }).to_string()
+        };
+        let root = with(&[
+            ("full.json", &full(MOST_ENTRIES)),
+            ("more.json", &full(MOST_ENTRIES + 1)),
+        ]);
+        let found = find(root.path()).unwrap();
+        assert_eq!(found.all[0].preset.entries.len(), MOST_ENTRIES);
+        assert_eq!(found.unusable[0].id, "more");
+
+        let another = Entry::new(SourceId::Modrinth, "AANobbMI");
+        let refused = add(root.path(), "full", another.clone()).unwrap_err();
+        assert!(refused.message.to_string().contains("1000"), "{refused:?}");
+        let out = PresetChange::Remove {
+            project: "mod00000".into(),
+            kind: Kind::Mod,
+        };
+        change_one(root.path(), "full", out).unwrap();
+        let entries = add(root.path(), "full", another).unwrap().preset.entries;
+        assert_eq!(entries.last().unwrap().project, "AANobbMI");
+    }
+
+    #[test]
     fn the_player_begins_a_preset_and_changes_it() {
         let root = with(&[]);
         let root_of = root.path();
@@ -790,12 +833,7 @@ mod tests {
         let change = |wanted| change_one(root_of, "my-mods", wanted).map(seen);
 
         change(PresetChange::Name("Building".into())).unwrap();
-        change(PresetChange::Description(
-            " For
-houses "
-                .into(),
-        ))
-        .unwrap();
+        change(PresetChange::Description(" For\nhouses ".into())).unwrap();
         change(PresetChange::Builds(Stage::Beta)).unwrap();
         let mut sodium = Entry::new(SourceId::Modrinth, "AANobbMI");
         sodium.slug = Some("sodium".into());
@@ -806,17 +844,17 @@ houses "
             "my-mods",
             Entry::new(SourceId::Modrinth, "gvQqBUqZ"),
         );
-        let entry = |project: &str, short: &str| EntrySeen {
+        let entry = |project: &str, short: Option<&str>| EntrySeen {
             project: project.into(),
             kind: Kind::Mod,
-            short: short.into(),
+            short: short.map(Into::into),
         };
         let expected = PresetSeen {
             id: "my-mods".into(),
             name: "Building".into(),
             description: "For houses".into(),
             builds: Stage::Beta,
-            entries: vec![entry("AANobbMI", "sodium"), entry("gvQqBUqZ", "gvQqBUqZ")],
+            entries: vec![entry("AANobbMI", Some("sodium")), entry("gvQqBUqZ", None)],
         };
         assert_eq!(seen(added.unwrap()), expected);
         assert_eq!(PresetsSeen::from(find(root_of).unwrap()).all, [expected]);

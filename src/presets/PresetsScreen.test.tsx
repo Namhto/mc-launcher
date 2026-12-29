@@ -46,7 +46,7 @@ beforeEach(() => {
   mockIPC((command, args) => {
     const given = args as { preset: string; name: string; change: PresetChange; projects: string[] };
     if (command === "icons") return icons.answer(args);
-    if (command === "presets") return unreadable ? fail(unreadable) : there;
+    if (command === "presets") return unreadable ? fail(unreadable) : { ...there, all: there.all.toSorted((one, other) => one.name.localeCompare(other.name)) };
     if (command === "mod_names") {
       const answer = names(given.projects);
       return "code" in answer ? fail(answer) : answer;
@@ -178,9 +178,9 @@ test("a mod goes at once, and the keyboard goes to the next one", async () => {
 
   // One that cannot be saved stays, and the reason is there.
   refusal = wrong("The disk is full.");
-  await settled(() => fireEvent.click(screen.getAllByRole("button", { name: "More for Mod 2" })[1]!));
+  await press("More for Mod 2");
   await settled(() => fireEvent.click(screen.getByRole("menuitem", { name: "Remove" })));
-  screen.getByText("The disk is full.");
+  screen.getByText("Name of a was not changed. The disk is full.");
   expect(rows()).toHaveLength(2);
   expect(screen.queryByText(/^Removed/)).toBeNull();
 });
@@ -296,4 +296,65 @@ test("the folder is read again when the player comes back to the window", async 
   await comeBack();
   expect(shown()).toBe("Name of a");
   expect(screen.queryByText("The folder cannot be read.")).toBeNull();
+});
+
+test("a preset with another name stays the one that is shown", async () => {
+  there.all = [preset("a"), preset("b")];
+  open();
+  await screen.findByRole("group", { name: "Your presets" });
+  expect(shown()).toBe("Name of a");
+  // The core sorts them by their names.
+  fireEvent.change(field("Name"), { target: { value: "Zeta" } });
+  await settled(() => fireEvent.keyDown(field("Name"), { key: "Enter" }));
+  await waitFor(() => expect(list().map((one) => one.textContent)).toEqual(["Name of b Nothing in it yet", "Zeta Nothing in it yet"]));
+  expect(shown()).toBe("Zeta");
+
+  // The same when a file comes that sorts before it.
+  there.all = [...there.all, preset("c", { name: "Aardvark" })];
+  await comeBack();
+  await waitFor(() => expect(list()).toHaveLength(3));
+  expect(shown()).toBe("Zeta");
+});
+
+test("a text that is refused after the player went to another preset says so", async () => {
+  there.all = [preset("a"), preset("b")];
+  open();
+  await screen.findByRole("group", { name: "Your presets" });
+  refusal = wrong("This description is too long.");
+  fireEvent.change(field("Description"), { target: { value: "a".repeat(301) } });
+  // The browser takes the keyboard from the field before the press.
+  fireEvent.blur(field("Description"));
+  await press(/^Name of b/);
+
+  await screen.findByText("Name of a was not changed. This description is too long.");
+  await waitFor(() => expect(shown()).toBe("Name of b"));
+});
+
+test("what was said about one preset is not said about the next", async () => {
+  there.all = [preset("a", { entries: [entry("1")] }), preset("b", { entries: [entry("1")] })];
+  open();
+  await screen.findByRole("rowheader", { name: "Mod 1" });
+  await pick("More for Mod 1", "Remove");
+  screen.getByText("Removed: Mod 1");
+  await press(/^Name of b/);
+  await waitFor(() => expect(shown()).toBe("Name of b"));
+  expect(screen.queryByText("Removed: Mod 1")).toBeNull();
+});
+
+test("each mod has its own name, also when some of the names are known already", async () => {
+  there.all = [preset("a", { entries: [entry("1")] })];
+  const { unmount } = open();
+  await screen.findByRole("rowheader", { name: "Mod 1" });
+  unmount();
+
+  there.all = [preset("a", { entries: [entry("1"), entry("2"), entry("3")] })];
+  open();
+  await waitFor(() => expect(rows()).toEqual(["Mod 1", "Mod 2", "Mod 3"]));
+});
+
+test("without any name there is no ID in its place", async () => {
+  there.all = [preset("a", { entries: [entry("AANobbMI", { short: null }), entry("OCf6QSF2", { short: null, kind: "datapack" })] })];
+  names = (projects) => projects.map(() => null);
+  open();
+  await waitFor(() => expect(rows()).toEqual(["Unknown mod", "Unknown data packData pack"]));
 });

@@ -257,6 +257,7 @@ async fn without_an_instance_no_build_is_looked_at() {
     let found = find_any(source, LoaderKind::Fabric, wanted).await.unwrap();
     let mods: Vec<_> = found.mods.iter().map(|one| (&*one.id, one.stage)).collect();
     assert_eq!(mods, [("sodium", None), ("iris", None)]);
+    assert_eq!(found.total, 42);
     assert_eq!(found.left_out, 0);
     assert!(shelf.looked_at.lock().unwrap().is_empty());
     let searched = shelf.searched.lock().unwrap();

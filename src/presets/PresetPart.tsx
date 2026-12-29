@@ -1,5 +1,5 @@
 import { type Ref, useId, useLayoutEffect, useRef, useState } from "react";
-import { commands, type CoreError, type EntrySeen, type PresetChange, type PresetSeen, type Stage } from "../core/bindings";
+import { commands, type EntrySeen, type PresetChange, type PresetSeen, type Stage } from "../core/bindings";
 import { ButtonLink } from "../parts/Button";
 import { Dropdown } from "../parts/Dropdown";
 import { ModPicture } from "../parts/ModLooks";
@@ -13,14 +13,15 @@ import { openHere } from "../shell/openHere";
 import { addressOfAddToPreset } from "../shell/route";
 import { say, type TextKey } from "../text/say";
 import { useModNames } from "./useModNames";
-import { savePreset } from "./usePresets";
 
 interface Props {
   preset: PresetSeen;
   /** Gets the keyboard when the preset was just made. */
   title: Ref<HTMLHeadingElement>;
-  /** Something about it is different now. */
-  onChanged: () => Promise<void>;
+  /** Changes it, which is seen at once. */
+  onChange: (change: PresetChange) => void;
+  /** Changes it, and says why that was refused, or nothing. It is seen when it is saved. */
+  onAsk: (change: PresetChange) => Promise<string>;
   onDuplicate: () => void;
   onDelete: () => void;
 }
@@ -32,12 +33,12 @@ const BUILDS: Record<Stage, { name: TextKey; line: TextKey }> = {
 };
 
 /** One preset: what is in it, and what can be done with it. */
-export function PresetPart({ preset, title, onChanged, onDuplicate, onDelete }: Props) {
+export function PresetPart({ preset, title, onChange, onAsk, onDuplicate, onDelete }: Props) {
   const { id, name, description, builds, entries } = preset;
-  const nameOf = useModNames(entries.map(({ project }) => project));
-  const [refused, setRefused] = useState("");
+  const known = useModNames(entries.map(({ project }) => project));
+  const nameOf = ({ project, kind, short }: EntrySeen) => known(project) ?? short ?? say(kind === "datapack" ? "presets.unknown-pack" : "presets.unknown-mod");
+  const [notOpened, setNotOpened] = useState("");
   const [removed, setRemoved] = useState("");
-  const sayHow = (answer: { status: "ok" } | { status: "error"; error: CoreError }) => setRefused(answer.status === "ok" ? "" : answer.error.message);
 
   /** The rows that get the keyboard when one is gone: those after it, then those before. */
   const around = useRef<string[]>([]);
@@ -50,21 +51,19 @@ export function PresetPart({ preset, title, onChanged, onDuplicate, onDelete }: 
     (next ?? part.current)?.focus();
   });
 
-  const change = async (wanted: PresetChange) => {
-    const answer = await savePreset(() => commands.changePreset(id, wanted));
-    sayHow(answer);
-    await onChanged();
-    return answer.status === "ok";
-  };
   const remove = async (entry: EntrySeen) => {
     const keys = entries.map(keyOf);
     const at = keys.indexOf(keyOf(entry));
     const { project, kind } = entry;
     setRemoved("");
     around.current = [...keys.slice(at + 1), ...keys.slice(0, at).reverse(), "none"];
-    const isGone = await change({ type: "remove", data: { project, kind } });
-    if (isGone) setRemoved(say("remove-mod.done", { names: nameOf(project) ?? entry.short }));
-    else around.current = [];
+    const refused = await onAsk({ type: "remove", data: { project, kind } });
+    if (refused) around.current = [];
+    else setRemoved(say("remove-mod.done", { names: nameOf(entry) }));
+  };
+  const openPage = async (project: string) => {
+    const answer = await commands.openModPage(project);
+    setNotOpened(answer.status === "ok" ? "" : answer.error.message);
   };
   const addMods = say("mods.title");
   const openAddMods = () => (window.location.hash = addressOfAddToPreset(id));
@@ -73,7 +72,7 @@ export function PresetPart({ preset, title, onChanged, onDuplicate, onDelete }: 
     <section ref={part} tabIndex={-1} aria-label={name} className="preset">
       <div className="preset-head">
         <div>
-          <h2 ref={title} tabIndex={-1} className="preset-name">
+          <h2 ref={title} tabIndex={-1} className="preset-name" title={name}>
             {name}
           </h2>
           {description && <p>{description}</p>}
@@ -84,7 +83,7 @@ export function PresetPart({ preset, title, onChanged, onDuplicate, onDelete }: 
           danger={[{ name: say("delete.menu"), onChoose: onDelete }]}
         />
       </div>
-      <Problem toView>{refused}</Problem>
+      <Problem toView>{notOpened}</Problem>
       {/* It stays, so that a screen reader hears what appears in it. */}
       <p role="status" className="preset-news">
         {removed}
@@ -99,10 +98,12 @@ export function PresetPart({ preset, title, onChanged, onDuplicate, onDelete }: 
       ) : (
         <Table label={say("presets.entries")} columns={[{ name: say("presets.mod") }, { name: say("more-menu.title"), width: "preset-of-menu", isQuiet: true }]}>
           {entries.map((entry) => {
-            const { project, kind, short } = entry;
-            const called = nameOf(project) ?? short;
+            const { project, kind } = entry;
+            const called = nameOf(entry);
+            // A project can be there as both.
+            const inFull = kind === "datapack" ? say("presets.data-pack-named", { name: called }) : called;
             return (
-              <tr key={keyOf(entry)} data-row={keyOf(entry)} tabIndex={-1} aria-label={called}>
+              <tr key={keyOf(entry)} data-row={keyOf(entry)} tabIndex={-1} aria-label={inFull}>
                 <th scope="row">
                   <div className="preset-entry">
                     <ModPicture of={{ project }} />
@@ -116,8 +117,8 @@ export function PresetPart({ preset, title, onChanged, onDuplicate, onDelete }: 
                 </th>
                 <td>
                   <MoreMenu
-                    of={called}
-                    groups={[[{ name: say("instance-mods.open-page"), onChoose: () => void commands.openModPage(project).then(sayHow) }]]}
+                    of={inFull}
+                    groups={[[{ name: say("instance-mods.open-page"), onChoose: () => void openPage(project) }]]}
                     danger={[{ name: say("remove-mod.do"), onChoose: () => void remove(entry) }]}
                   />
                 </td>
@@ -127,9 +128,9 @@ export function PresetPart({ preset, title, onChanged, onDuplicate, onDelete }: 
         </Table>
       )}
       <MoreOptions rows hint={say("presets.more")} changed={builds !== "release"}>
-        <TextRow name={say("presets.name")} value={name} onChange={(data) => void change({ type: "name", data })} />
-        <TextRow name={say("presets.description")} value={description} onChange={(data) => void change({ type: "description", data })} />
-        <Builds value={builds} onChange={(data) => void change({ type: "builds", data })} />
+        <TextRow name={say("presets.name")} value={name} onChange={(data) => onChange({ type: "name", data })} />
+        <TextRow name={say("presets.description")} value={description} onChange={(data) => onChange({ type: "description", data })} />
+        <Builds value={builds} onChange={(data) => onChange({ type: "builds", data })} />
       </MoreOptions>
     </section>
   );

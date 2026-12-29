@@ -5,9 +5,14 @@
   gap: var(--space-10);
 }
 
+/* It stays beside a preset that is longer than the window, and scrolls in itself when there are many. */
 .presets-list {
+  position: sticky;
+  top: var(--space-12);
   flex: 0 0 230px;
   min-width: 0;
+  max-height: calc(100vh - 180px);
+  overflow-y: auto;
 }
 
 .presets-choice {
@@ -49,6 +54,21 @@
 .presets-choice[aria-pressed="true"] {
   border-color: var(--accent);
   background: var(--accent-soft);
+}
+
+/* A high contrast mode takes the ground away, and would put a dark one behind each word. */
+@media (forced-colors: active) {
+  .presets-choice[aria-pressed="true"] {
+    forced-color-adjust: none;
+    border-color: SelectedItem;
+    outline-color: CanvasText;
+    background: SelectedItem;
+    color: SelectedItemText;
+  }
+
+  .presets-choice[aria-pressed="true"] > .presets-line {
+    color: inherit;
+  }
 }
 
 .presets-choice:focus-visible {
@@ -101,6 +121,10 @@
 }
 
 .preset-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   max-width: var(--width-text);
   margin: 0;
   font-size: var(--size-heading);
@@ -167,5 +191,11 @@
   .presets-list,
   .preset {
     flex: none;
+  }
+
+  /* Three and a half, so that one sees that there are more, and the chosen one below them is in view. */
+  .presets-list {
+    position: static;
+    max-height: 238px;
   }
 }

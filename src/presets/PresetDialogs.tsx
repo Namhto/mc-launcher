@@ -4,7 +4,7 @@ import { Dialog } from "../parts/Dialog";
 import { nameOfCopy } from "../parts/nameOfCopy";
 import { useOnce } from "../parts/useOnce";
 import { say } from "../text/say";
-import { savePreset } from "./usePresets";
+import { afterChanges } from "./usePresets";
 
 type Of = { id: string; name: string };
 
@@ -28,7 +28,7 @@ function NameDialog({ title, action, label, begin = "", make, onClose, onDone, c
   const made = useRef("");
   const { problem, run } = useOnce(
     async () => {
-      const answer = await savePreset(() => make(name));
+      const answer = await afterChanges(() => make(name));
       if (answer.status === "ok") made.current = answer.data.id;
       return answer;
     },
@@ -66,7 +66,7 @@ export const DuplicatePreset = ({ preset, ...events }: { preset: Of } & Pick<Ask
 
 /** Asks before a preset goes. */
 export function DeletePreset({ preset, onClose, onDone }: { preset: Of; onClose: () => void; onDone: () => void }) {
-  const { problem, run } = useOnce(() => savePreset(() => commands.deletePreset(preset.id)), onDone);
+  const { problem, run } = useOnce(() => afterChanges(() => commands.deletePreset(preset.id)), onDone);
   return (
     <Dialog title={say("delete.title", { name: preset.name })} action={say("delete.do")} danger problem={problem} onAction={() => void run()} onClose={onClose}>
       <p>{say("presets.delete.line")}</p>

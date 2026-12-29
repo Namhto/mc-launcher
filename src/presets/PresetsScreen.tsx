@@ -1,4 +1,4 @@
-import { type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commands, type PresetSeen, type UnusablePreset } from "../core/bindings";
 import { Button } from "../parts/Button";
 import { Icon } from "../parts/Icon";
@@ -17,7 +17,7 @@ type Asked = { about: "new" } | { about: "copy" | "delete"; preset: { id: string
 
 /** The presets of the player, and beside them the one that is chosen. */
 export function PresetsScreen({ heading }: { heading: RefObject<HTMLHeadingElement | null> }) {
-  const { presets, problem, look } = usePresets();
+  const { presets, problem, change, ask, look } = usePresets();
   const wanted = useShownId();
   const [asked, setAsked] = useState<Asked>();
   const { name, line, drawing } = ABOUT.presets;
@@ -28,10 +28,17 @@ export function PresetsScreen({ heading }: { heading: RefObject<HTMLHeadingEleme
   const preset = all.find(({ id }) => id === shown);
   const broken = unusable.find(({ id }) => id === shown);
 
+  const list = useRef<HTMLDivElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (!shown) return;
+    list.current?.querySelector("[aria-pressed=true]")?.scrollIntoView({ block: "nearest" });
+    // After one that was longer than the window, the next one is seen from its beginning.
+    if (title.current && title.current.getBoundingClientRect().top < 0) document.documentElement.scrollTop = 0;
+  }, [shown]);
+
   /** The preset that was just made or deleted. The keyboard goes on from the new one, or from the one that is shown then. */
   const moves = useRef<{ made?: string; deleted?: string }>({});
-  const title = useRef<HTMLHeadingElement>(null);
-  const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const { made, deleted } = moves.current;
     if (made && shown === made) title.current?.focus();
@@ -39,12 +46,16 @@ export function PresetsScreen({ heading }: { heading: RefObject<HTMLHeadingEleme
     else (list.current?.querySelector<HTMLElement>("[aria-pressed=true]") ?? heading.current)?.focus();
     moves.current = {};
   });
+  // The address says which one is shown. Else a new name, or another file, would put another one in its place.
+  useEffect(() => {
+    if (shown && shown !== wanted && moves.current.made !== wanted) goToPreset(shown);
+  }, [shown, wanted]);
 
   const isMade = (id: string) => {
     setAsked(undefined);
     moves.current = { made: id };
     goToPreset(id);
-    void look();
+    look();
   };
   const isDeleted = (id: string) => {
     setAsked(undefined);
@@ -53,7 +64,7 @@ export function PresetsScreen({ heading }: { heading: RefObject<HTMLHeadingEleme
     const at = ids.indexOf(id);
     const next = ids[at + 1] ?? ids[at - 1];
     if (next) goToPreset(next);
-    void look();
+    look();
   };
 
   const isEmpty = presets !== undefined && ids.length === 0;
@@ -72,8 +83,8 @@ export function PresetsScreen({ heading }: { heading: RefObject<HTMLHeadingEleme
       <ScreenHead name={say(name)} line={line && say(line)} heading={heading}>
         {!isEmpty && newPreset}
       </ScreenHead>
-      <Problem>{problem}</Problem>
-      {isEmpty && !problem && (
+      <Problem toView>{problem}</Problem>
+      {isEmpty && (
         <div className="not-here-yet">
           <Icon size={26}>{drawing}</Icon>
           <p>{say("presets.none")}</p>
@@ -95,7 +106,9 @@ export function PresetsScreen({ heading }: { heading: RefObject<HTMLHeadingEleme
               key={preset.id}
               preset={preset}
               title={title}
-              onChanged={look}
+              onChange={(wanted) => change({ preset: preset.id, name: preset.name, change: wanted })}
+              // The screen says why it was refused, because the part may be gone by then.
+              onAsk={(wanted) => ask({ preset: preset.id, name: preset.name, change: wanted }, () => false)}
               onDuplicate={() => setAsked({ about: "copy", preset })}
               onDelete={() => setAsked({ about: "delete", preset })}
             />
@@ -147,7 +160,9 @@ function Broken({ preset: { id, problem }, onDelete }: { preset: UnusablePreset;
   };
   return (
     <section className="preset" aria-label={id}>
-      <h2 className="preset-name">{id}</h2>
+      <h2 className="preset-name" title={id}>
+        {id}
+      </h2>
       <Problem>{problem.message}</Problem>
       <div className="preset-actions">
         <Button onClick={() => void openFolder()}>{say("instances.open-folder")}</Button>

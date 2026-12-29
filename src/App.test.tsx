@@ -27,6 +27,7 @@ async function openWindow(tasks: Task[] = []) {
       asked ||= command === "tasks";
       if (command === "settings") return { settings: { whenGameStarts: "keepOpen", java: {}, layout: "cards" }, problem: null };
       if (command === "data_folder") return "";
+      if (command === "presets") return { all: ["a", "b"].map((id) => ({ id, name: id, description: "", builds: "release", entries: [] })), unusable: [] };
       if (command === "instances") return { all: [], unusable: [] };
       if (command === "game_versions") return { latest: "26.4.1", versions: [], updated: 0, problem: null };
       if (command === "sign_in_state") return { type: "signedOut", problem: null, failed: null };
@@ -102,6 +103,21 @@ test("each link opens its screen, whose title takes the keyboard", async () => {
   expect(title().textContent).toBe("Sign in to play");
   expect(document.activeElement).toBe(title());
   expect(current()).toEqual([links()[6]]);
+});
+
+test("to choose another preset is not to open another screen", async () => {
+  await openWindow();
+  await go("#/presets");
+  const second = await screen.findByRole("button", { name: /^b/ });
+  second.focus();
+  await act(async () => {
+    const moved = new Promise((done) => window.addEventListener("hashchange", done, { once: true }));
+    fireEvent.click(second);
+    await moved;
+  });
+
+  expect(second.getAttribute("aria-pressed")).toBe("true");
+  expect(document.activeElement).toBe(second);
 });
 
 test("a click opens the screen here, whatever key is held", async () => {

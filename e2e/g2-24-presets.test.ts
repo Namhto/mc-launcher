@@ -1,4 +1,4 @@
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
@@ -13,6 +13,7 @@ const MODS: Mod[] = [
   { name: "Early Lamps", downloads: 800, builds: [{ stage: "beta", game: "1.0" }] },
   { name: "Another Loader", downloads: 700, builds: [{ loader: "forge" }] },
   { name: "W".repeat(90), downloads: 1 },
+  { name: "Late Lamps", downloads: 0 },
 ];
 
 test.skipIf(!inject("testBuild"))("G2-24 A preset is made, filled and changed, and is the same after a restart", async () => {
@@ -59,7 +60,7 @@ test.skipIf(!inject("testBuild"))("G2-24 A preset is made, filled and changed, a
   // Mods for any version of the game, with nothing said about builds.
   await main.getByRole("link", { name: "Add mods" }).click();
   const found = main.locator(".rows .row-name");
-  await expect.poll(() => found.allInnerTexts()).toEqual(["Lamps", "Early Lamps", "W".repeat(90)]);
+  await expect.poll(() => found.allInnerTexts()).toEqual(["Lamps", "Early Lamps", "W".repeat(90), "Late Lamps"]);
   expect(await main.getByText("Betas and alphas too").count()).toBe(0);
   for (const name of ["Lamps", "Early Lamps", "W".repeat(90)]) await main.getByRole("button", { name: `Add ${name}`, exact: true }).click();
   await expect.poll(() => main.getByText("Added", { exact: true }).count()).toBe(3);
@@ -71,6 +72,15 @@ test.skipIf(!inject("testBuild"))("G2-24 A preset is made, filled and changed, a
   await expect.poll(names).toEqual(["Lamps", "Early Lamps", "W".repeat(90)]);
   await main.getByRole("button", { name: "My mods 3 mods" }).waitFor();
   await looks("mods");
+
+  // One more comes when the names of the others are known, and each keeps its own.
+  await more("More for My mods", "Add mods");
+  await main.getByRole("button", { name: "Add Late Lamps" }).click();
+  await expect.poll(() => main.getByText("Added", { exact: true }).count()).toBe(4);
+  await main.getByRole("link", { name: "My mods" }).click();
+  await expect.poll(names).toEqual(["Lamps", "Early Lamps", "W".repeat(90), "Late Lamps"]);
+  await more("More for Late Lamps", "Remove");
+  await main.getByText("Removed: Late Lamps").waitFor();
 
   // One goes, and the keyboard is on the one after it.
   await more("More for Lamps", "Remove");
@@ -117,4 +127,75 @@ test.skipIf(!inject("testBuild"))("G2-24 A preset is made, filled and changed, a
   await main.getByRole("heading", { name: "Building" }).waitFor();
   expect(await readdir(folder)).toEqual(["my-mods.json"]);
   await second.finish();
+});
+
+test.skipIf(!inject("testBuild"))("G2-24 The chosen preset is in view, also with a dozen of them in the smallest window", async () => {
+  const server = await mojang(modrinth(MODS).answers);
+  const app = await startApp(inject("executable"), undefined, { MC_LAUNCHER_TEST_SERVICES: server.address });
+  const { page, dataFolder } = app;
+  const main = page.getByRole("main");
+  const folder = path.join(dataFolder, "presets");
+  await mkdir(folder, { recursive: true });
+  const letters = [..."ABCDEFGHIJKL"];
+  // The last one is longer than any window.
+  const entries = Array.from({ length: 40 }, (_, at) => ({ source: "modrinth", project: `other${String(at).padStart(3, "0")}`, slug: `other-${at}` }));
+  for (const letter of letters) {
+    const preset = { schema: 1, name: `Preset ${letter}`, loader: "fabric", entries: letter === "L" ? entries : [] };
+    await writeFile(path.join(folder, `${letter.toLowerCase()}.json`), JSON.stringify(preset));
+  }
+  const title = (name: string) => main.getByRole("heading", { level: 2, name, exact: true });
+  /** Whether all of it stands in the window, above the notice. */
+  const isInView = async (part: ReturnType<typeof title>) => {
+    const [box, notice] = await Promise.all([part, page.getByText("Not an official Minecraft product")].map((one) => one.boundingBox()));
+    return box!.y >= 0 && box!.y + box!.height <= notice!.y;
+  };
+  const choose = (name: string) => main.getByRole("button", { name: new RegExp(`^${name}`) });
+
+  await page.getByRole("link", { name: "Presets" }).click();
+  for (const size of WINDOWS) {
+    await page.setViewportSize(size);
+    for (const letter of ["L", "F", "A"]) {
+      const name = `Preset ${letter}`;
+      await choose(name).focus();
+      await page.keyboard.press("Enter");
+      await title(name).waitFor();
+      // The keyboard stays in the list, for the next one.
+      await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("aria-pressed"))).toBe("true");
+      expect(await isInView(title(name)), `${name} ${size.width}`).toBe(true);
+      expect(await isInView(choose(name)), `${name} in the list ${size.width}`).toBe(true);
+      expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
+      if (letter === "A") expect(await isInView(main.getByRole("link", { name: "Add mods" })), `Add mods ${size.width}`).toBe(true);
+    }
+  }
+
+  // From the end of a long one to the beginning of the next.
+  await page.setViewportSize(WINDOWS[1]!);
+  await choose("Preset L").click();
+  await title("Preset L").waitFor();
+  await page.evaluate(() => (document.documentElement.scrollTop = 1000));
+  await choose("Preset K").click();
+  await title("Preset K").waitFor();
+  expect(await isInView(title("Preset K"))).toBe(true);
+
+  // A new one, and what there is to do with it.
+  await page.setViewportSize(WINDOWS[0]!);
+  await main.getByRole("button", { name: "New preset" }).click();
+  await page.getByRole("dialog").getByRole("textbox").fill("Preset M");
+  await page.keyboard.press("Enter");
+  await title("Preset M").waitFor();
+  await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe("Preset M");
+  for (const part of [title("Preset M"), choose("Preset M"), main.getByRole("link", { name: "Add mods" })]) expect(await isInView(part)).toBe(true);
+  await main.getByRole("link", { name: "Add mods" }).click();
+  await main.getByRole("button", { name: "Add Lamps" }).click();
+  await main.getByRole("link", { name: "Preset M" }).click();
+  await title("Preset M").waitFor();
+  expect(await isInView(title("Preset M"))).toBe(true);
+  expect(await isInView(choose("Preset M"))).toBe(true);
+
+  // A text that is too long says so, also when the player goes on to another one at once.
+  await main.getByText("More options").click();
+  await main.getByRole("textbox", { name: "Description" }).fill("a".repeat(301));
+  await choose("Preset J").click();
+  await main.getByText("Preset M was not changed. This description is too long.").waitFor();
+  await app.finish();
 });

@@ -10,6 +10,7 @@
   "preset.gone": "This preset is not there any more.",
   "preset.no-name": "Give the preset a name.",
   "preset.long-description": "This description is too long. It has {most} characters at most.",
+  "preset.full": "This preset is full. It has {most} mods at most.",
   "preset.not-deleted": "MC Launcher cannot move this preset to the recycle bin.",
   "preset.not-kept": "MC Launcher cannot save this preset, because one of its entries is not valid.",
   "file.unreadable": "MC Launcher cannot read the file {file}.",

@@ -1387,6 +1387,12 @@ mod tests {
         let left = json!({ "all": [copy], "unusable": [] });
         assert_eq!(ask("presets", json!({})), Ok(left));
 
+        // Without an answer from Modrinth the mod goes in all the same.
+        let added = json!({ "preset": "mine-copy", "project": "gvQqBUqZ" });
+        let added = ask("add_to_preset", added).unwrap();
+        let entry = json!({ "project": "gvQqBUqZ", "kind": "mod", "short": null });
+        assert_eq!(added["entries"][1], entry);
+
         assert_eq!(ask("show_presets_folder", json!({})), Ok(Value::Null));
         assert_eq!(shows.recv().unwrap(), folder.path().join("presets"));
     }

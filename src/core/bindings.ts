@@ -301,8 +301,8 @@ export type CurrentSettings = {
 export type EntrySeen = {
 	project: string,
 	kind: ContentKind,
-	/**  What it is called as long as nobody has asked the source: the name of its page, or its ID. */
-	short: string,
+	/**  What it is called as long as nobody has asked the source: the name of its page, when the file has it. */
+	short?: string | null,
 };
 
 /**  What kind of failure it is. The UI decides by this what to offer, never by the wording. */
