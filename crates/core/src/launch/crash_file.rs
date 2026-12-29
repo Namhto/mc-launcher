@@ -37,6 +37,7 @@ pub(super) fn see_to(folder: &Path, process: Option<u32>, out: &Outlet) {
     // letters that it does not know.
     let elsewhere = process.map(|number| self::elsewhere(folder, number));
     let until = Instant::now() + PATIENCE;
+    without_a_link(&place(folder), out);
     see_to_one(folder, &place(folder), until, out);
     for file in elsewhere
         .into_iter()
@@ -69,6 +70,19 @@ fn persistently<T>(until: Instant, action: impl Fn() -> io::Result<T>) -> io::Re
             Err(error) if in_use(&error) && Instant::now() < until => {}
             done => return done,
         }
+    }
+}
+
+/// Java would write through a link in its place, to wherever the link leads. Its target stays as it is.
+fn without_a_link(raw: &Path, out: &Outlet) {
+    if fs::symlink_metadata(raw).is_ok_and(|about| about.is_symlink()) {
+        // Windows takes a link to a folder for a folder.
+        let gone = fs::remove_file(raw).or_else(|_| fs::remove_dir(raw));
+        let line = format!(
+            "launch: {} was a link and is removed: {gone:?}",
+            raw.display()
+        );
+        out.log(LogLevel::Warning, line);
     }
 }
 

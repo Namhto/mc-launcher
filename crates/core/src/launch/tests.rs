@@ -1498,6 +1498,18 @@ fn what_java_wrote_goes_although_another_program_looks_at_it() {
         fs::remove_dir(folder).unwrap();
     }
 
+    // A link does not stay, because Java would write to where it leads. What is there does.
+    let elsewhere = folder.join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    fs::write(elsewhere.join("mine.txt"), "mine").unwrap();
+    crate::store::link_to(&elsewhere, &raw);
+    super::crash_file::see_to(folder, None, &out);
+    assert!(fs::symlink_metadata(&raw).is_err());
+    assert_eq!(
+        fs::read_to_string(elsewhere.join("mine.txt")).unwrap(),
+        "mine"
+    );
+
     // It does not let go. The token stays, and the log says so.
     logged.lock().unwrap().clear();
     let began = std::time::Instant::now();
