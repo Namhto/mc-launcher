@@ -9,28 +9,33 @@ import { say } from "../text/say";
 import "./launch.css";
 import { useGames } from "./useGames";
 import { GameLog } from "./GameLog";
+import { ModFindings } from "./ModFindings";
 import { useLaunch } from "./useLaunch";
 
 interface Props {
   id: string;
   signIn: SignIn | undefined;
-  play: () => Promise<void>;
+  play: (despite?: boolean) => Promise<void>;
+  /** There are fewer mods now. */
+  onRemoved: () => void;
 }
 
 /** What the last launch of an instance did, and beside it the log of its game. */
-export function InstanceLogs({ id, signIn, play }: Props) {
+export function InstanceLogs({ id, signIn, play, onRemoved }: Props) {
   const launch = useLaunch(id);
   const isRunning = useGames().some((game) => game.instance === id);
   const heading = useRef<HTMLHeadingElement>(null);
-  const tryAgain = () => {
+  const tryAgain = (despite = false) => {
     // The button goes away with the step that failed, and the keyboard waits at the top of the steps.
     heading.current?.focus();
-    void play();
+    void play(despite);
   };
   // Before the core has answered, nothing is claimed.
   if (launch === undefined) return null;
+  // What helps with the mods needs more room than the log of a game that has not started.
+  const isAboutMods = launch?.steps.some(({ part, state }) => part === "mods" && state.type === "failed") ?? false;
   return (
-    <div className="logs as-cards">
+    <div className={isAboutMods ? "logs logs-about-mods as-cards" : "logs as-cards"}>
       <div className="logs-about">
         <section className="logs-card" aria-labelledby="launch-steps">
           <h2 id="launch-steps" ref={heading} tabIndex={-1}>
@@ -39,7 +44,7 @@ export function InstanceLogs({ id, signIn, play }: Props) {
           {launch ? (
             <ol className="launch-steps">
               {launch.steps.map((step) => (
-                <Step key={step.part} step={step} signIn={signIn} tryAgain={tryAgain} />
+                <Step key={step.part} id={id} isRunning={isRunning} step={step} signIn={signIn} tryAgain={tryAgain} onRemoved={onRemoved} />
               ))}
             </ol>
           ) : (
@@ -77,14 +82,35 @@ const SIGNS = {
 };
 
 interface StepProps {
+  /** The instance, and whether its game runs. */
+  id: string;
+  isRunning: boolean;
   step: LaunchStep;
   signIn: SignIn | undefined;
-  tryAgain: () => void;
+  tryAgain: (despite?: boolean) => void;
+  onRemoved: () => void;
 }
 
-function Step({ step: { state, text }, signIn, tryAgain }: StepProps) {
+function Step({ id, isRunning, step: { part, state, text }, signIn, tryAgain, onRemoved }: StepProps) {
   const word = WORDS[state.type];
   const failed = state.type === "failed" ? state.error : undefined;
+  const hasFindings = part === "mods" && (failed ? failed.code === "modsDoNotFit" : state.type === "noted");
+  const goOn = (isAnywayOffered: boolean) =>
+    // Nobody who is signed out can try again, and whoever has signed in since then can.
+    signIn && !canPlay(signIn) ? (
+      <ButtonLink href={addressOf(SIGN_IN)} onClick={openHere}>
+        {say("launch.sign-in")}
+      </ButtonLink>
+    ) : (
+      <>
+        <Button onClick={() => tryAgain()}>{say("launch.try-again")}</Button>
+        {isAnywayOffered && (
+          <Button link onClick={() => tryAgain(true)}>
+            {say("findings.start-anyway")}
+          </Button>
+        )}
+      </>
+    );
   return (
     <li className={`launch-step launch-step-${state.type}`} aria-current={state.type === "going" ? "step" : undefined}>
       {state.type === "waiting" || state.type === "going" ? (
@@ -98,19 +124,17 @@ function Step({ step: { state, text }, signIn, tryAgain }: StepProps) {
         <p>
           {text} {word && <span className="launch-word">({say(word)})</span>}
         </p>
-        {failed && (
+        {hasFindings && (
+          <ModFindings id={id} hasStopped={failed !== undefined} isRunning={isRunning} onRemoved={onRemoved}>
+            {goOn}
+          </ModFindings>
+        )}
+        {failed && !hasFindings && (
           <>
             <p className="launch-why" role="alert">
               {failed.message}
             </p>
-            {/* Nobody who is signed out can try again, and whoever has signed in since then can. */}
-            {signIn && !canPlay(signIn) ? (
-              <ButtonLink href={addressOf(SIGN_IN)} onClick={openHere}>
-                {say("launch.sign-in")}
-              </ButtonLink>
-            ) : (
-              <Button onClick={tryAgain}>{say("launch.try-again")}</Button>
-            )}
+            {goOn(false)}
           </>
         )}
       </div>

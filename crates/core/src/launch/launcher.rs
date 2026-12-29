@@ -19,6 +19,7 @@ use super::{
 };
 use crate::auth::{Auth, ForAGame};
 use crate::content::change::Changer;
+use crate::content::faults;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
 use crate::install::{self, Installer};
@@ -54,9 +55,15 @@ pub(crate) struct Launcher {
 }
 
 impl Launcher {
-    /// Launches an instance. What was not there of its game is fetched on the way.
-    pub async fn launch(&self, id: &str, task: &Step) -> Result<Text> {
-        let checks = self.launches.begin(id, task);
+    /// Launches an instance. What was not there of its game is fetched on the way. `despite` says that the
+    /// player wants to start it although its mods do not fit.
+    pub async fn launch(&self, id: &str, despite: bool, task: &Step) -> Result<Text> {
+        // An instance that cannot be read fails in the steps.
+        let has_mods = self
+            .instance(id)
+            .await
+            .is_ok_and(|one| one.loader.is_some());
+        let checks = self.launches.begin(id, has_mods, task);
         let (changer, instance) = (Arc::clone(&self.changer), id.to_owned());
         // In a copy of an instance whose game ran, it has waited for this.
         let settle = move |_: &Path| {
@@ -67,6 +74,10 @@ impl Launcher {
         let not_running = self.is_not_running(id);
         checks.take(LaunchPart::NotRunning, not_running).await?;
         let player = checks.take(LaunchPart::Session, self.session()).await?;
+        if has_mods {
+            let mods = self.mods(id, despite);
+            checks.take(LaunchPart::Mods, mods).await?;
+        }
         let files = self.files(id, task);
         checks.take(LaunchPart::Files, files).await?;
         checks.take(LaunchPart::Java, self.java(id)).await?;
@@ -107,6 +118,33 @@ impl Launcher {
                 let text = fill("launch.session.done", &[("name", &player.name)]);
                 Passed::with(player, text)
             }
+        })
+    }
+
+    /// Comes before anything is fetched. What the mods say of themselves can be wrong, so the player can go on.
+    async fn mods(&self, id: &str, despite: bool) -> Result<Passed<()>> {
+        let instance = self.instance(id).await?;
+        let mods = instance::mods_of(&self.installer.root, id)?;
+        let look = move |mods: &Path| Ok(faults::look(mods, &instance, &[]));
+        let found = on_the_disk(&mods, look).await?;
+        if found.is_empty() {
+            return Ok(Passed::with((), say("launch.mods.done")));
+        }
+        let first: Vec<_> = found.iter().take(5).collect();
+        let detail = format!("{} about the mods of {id:?}, first {first:?}", found.len());
+        let stops = found.iter().any(|one| one.stops_the_game);
+        if stops && !despite {
+            let message = say("launch.mods.do-not-fit");
+            return Err(Error::new(ErrorCode::ModsDoNotFit, message, detail));
+        }
+        self.installer.out.log(LogLevel::Warning, detail);
+        Ok(Passed {
+            value: (),
+            text: match stops {
+                true => say("launch.mods.despite"),
+                false => say("launch.mods.noted"),
+            },
+            is_note: true,
         })
     }
 

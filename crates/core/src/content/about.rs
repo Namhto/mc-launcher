@@ -1,13 +1,16 @@
 //! What a mod for Fabric says about itself, in the file `fabric.mod.json` of its archive.
 
+use std::collections::HashSet;
 use std::fs::File;
-use std::io::Read;
+use std::io::{Cursor, Read, Seek};
+use std::iter;
 use std::path::Path;
 
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use zip::ZipArchive;
 
+use super::version::Version;
 use crate::signs::{is_unseen, on_one_line};
 
 /// The file in the archive of a mod that describes it.
@@ -22,6 +25,16 @@ pub(crate) const LONGEST_NAME: usize = 60;
 /// How many letters of what it does.
 const LONGEST_LINE: usize = 120;
 
+/// How many IDs a mod has at most, and how many bytes one has. The IDs of Fabric have 64 letters at most.
+const MOST_IDS: usize = 100;
+pub(crate) const LONGEST_ID: usize = 256;
+
+/// How much of the mods that are packed into a mod is read, and how deep they are packed. Fabric API has some 50
+/// of them in one step, with 2 MB.
+const MOST_INSIDE: u64 = 256 * 1024 * 1024;
+const MOST_MODS_INSIDE: usize = 1000;
+const DEEPEST: usize = 5;
+
 /// The words of its authors, who can be anybody. What the player reads of it goes
 /// through [`shown`] or [`on_one_line`].
 #[derive(Deserialize)]
@@ -35,22 +48,167 @@ pub(crate) struct About {
     description: Value,
     #[serde(default)]
     pub depends: Map<String, Value>,
+    /// The mods that it does not run with, and in which versions.
+    #[serde(default)]
+    breaks: Value,
+    /// The other IDs that it stands for.
+    #[serde(default)]
+    provides: Value,
+    #[serde(default)]
+    environment: Value,
+    /// The mods that are packed into it.
+    #[serde(default)]
+    jars: Value,
+    /// How many bytes the description has.
+    #[serde(skip)]
+    size: u64,
+}
+
+/// A mod has a description, and nobody can read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Unreadable;
+
+/// A mod that is packed into another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Packed {
+    /// All IDs by which others know it.
+    pub ids: Vec<String>,
+    pub name: String,
+    pub version: Option<Version>,
+}
+
+/// The mods that are packed into one.
+#[derive(Debug, Default)]
+pub(crate) struct Inside {
+    pub mods: Vec<Packed>,
+    /// Whether all of them could be read. The first that could not be ends the look.
+    pub is_all: bool,
+    read: u64,
+    files: usize,
 }
 
 impl About {
     /// Reads the description of a mod out of its archive, which comes from anybody.
     pub fn read(file: &Path) -> Option<Self> {
-        let mut archive = ZipArchive::new(File::open(file).ok()?).ok()?;
+        Self::look(file)?.ok()
+    }
+
+    /// The same, and says when there is a description that cannot be read.
+    pub fn look(file: &Path) -> Option<Result<Self, Unreadable>> {
+        Self::of(&mut ZipArchive::new(File::open(file).ok()?).ok()?)
+    }
+
+    fn of(archive: &mut ZipArchive<impl Read + Seek>) -> Option<Result<Self, Unreadable>> {
         let mut content = Vec::new();
         let entry = archive.by_name(ABOUT).ok()?;
-        entry.take(LARGEST).read_to_end(&mut content).ok()?;
+        if entry.take(LARGEST).read_to_end(&mut content).is_err() {
+            return Some(Err(Unreadable));
+        }
         // Fabric reads a text that goes over several lines, which JSON does not have.
         for byte in &mut content {
             if byte.is_ascii_control() {
                 *byte = b' ';
             }
         }
-        serde_json::from_slice(&content).ok()
+        // So does it one that begins with a byte order mark.
+        let content = content.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&content);
+        let about = serde_json::from_slice(content).map(|about| Self {
+            size: content.len() as u64,
+            ..about
+        });
+        Some(about.map_err(|_| Unreadable))
+    }
+
+    /// The IDs by which others know it, as they are written, its own first. Without one of its own it has none.
+    pub fn ids(&self) -> Vec<String> {
+        let others = self.provides.as_array().into_iter().flatten();
+        let ids = iter::once(self.id.as_str()).chain(others.filter_map(Value::as_str));
+        let mut seen = HashSet::new();
+        let ids = ids.filter(|id| id.len() <= LONGEST_ID && seen.insert(*id));
+        match self.id.is_empty() || self.id.len() > LONGEST_ID {
+            true => Vec::new(),
+            false => ids.take(MOST_IDS).map(str::to_owned).collect(),
+        }
+    }
+
+    /// What it does not run with, and in which versions.
+    pub fn breaks(&self) -> impl Iterator<Item = (&String, &Value)> {
+        self.breaks.as_object().into_iter().flatten()
+    }
+
+    /// Whether the loader passes it over in the game of a player.
+    pub fn is_for_a_server(&self) -> bool {
+        self.environment.as_str() == Some("server")
+    }
+
+    /// The mods that are packed into this one, whose file it is. The loader loads them as well, when they are such
+    /// that `runs`.
+    pub fn inside(&self, file: &Path, runs: &dyn Fn(&Self) -> bool) -> Inside {
+        let mut inside = Inside {
+            is_all: true,
+            ..Inside::default()
+        };
+        let archive = File::open(file).ok();
+        match archive.and_then(|file| ZipArchive::new(file).ok()) {
+            Some(mut archive) => self.look_inside(&mut archive, 1, runs, &mut inside),
+            None => inside.is_all = false,
+        }
+        inside
+    }
+
+    fn look_inside(
+        &self,
+        archive: &mut ZipArchive<impl Read + Seek>,
+        depth: usize,
+        runs: &dyn Fn(&Self) -> bool,
+        inside: &mut Inside,
+    ) {
+        let jars = self.jars.as_array().into_iter().flatten();
+        // One that is named again is the same.
+        let mut seen = HashSet::new();
+        let jars = jars.filter_map(|jar| jar["file"].as_str());
+        for name in jars.filter(|name| seen.insert(*name)) {
+            inside.files += 1;
+            if inside.files > MOST_MODS_INSIDE || depth > DEEPEST {
+                inside.is_all = false;
+                return;
+            }
+            let mut content = Vec::new();
+            let room = MOST_INSIDE.saturating_sub(inside.read);
+            let read = archive.by_name(name).ok().and_then(|entry| {
+                let read = entry.take(room + 1).read_to_end(&mut content).ok()?;
+                u64::try_from(read).ok()
+            });
+            let Some(read) = read.filter(|read| *read <= room) else {
+                inside.is_all = false;
+                return;
+            };
+            inside.read += read;
+            let Ok(mut archive) = ZipArchive::new(Cursor::new(content)) else {
+                inside.is_all = false;
+                return;
+            };
+            match Self::of(&mut archive) {
+                Some(Ok(about)) => {
+                    inside.read += about.size;
+                    // Without it those that are packed into it are not there either.
+                    if runs(&about) {
+                        inside.mods.push(Packed {
+                            ids: about.ids(),
+                            name: about.name().unwrap_or_default(),
+                            version: Version::read(&about.version()),
+                        });
+                        about.look_inside(&mut archive, depth + 1, runs, inside);
+                    }
+                }
+                Some(Err(Unreadable)) => inside.is_all = false,
+                // A library that is no mod has none.
+                None => {}
+            }
+            if !inside.is_all {
+                return;
+            }
+        }
     }
 
     /// Its ID, for the player to read. It can be empty.
@@ -77,6 +235,12 @@ impl About {
     pub fn name(&self) -> Option<String> {
         let names = [shown(self.name.as_deref().unwrap_or_default()), self.id()];
         names.into_iter().find(|name| !name.is_empty())
+    }
+
+    /// What the player reads for a mod, in a sentence with others. One without a name has that of its file.
+    pub fn name_in(&self, file: &Path) -> String {
+        let file = file.file_name().unwrap_or_default().to_string_lossy();
+        self.name().unwrap_or_else(|| shown(&file))
     }
 }
 

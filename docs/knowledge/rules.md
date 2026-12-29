@@ -75,6 +75,22 @@ Everything is copied and the other launcher's folder is never changed. Default l
 
 Minecraft reads data packs from `saves/<world>/datapacks` and has no folder shared by all worlds. A broken pack makes the game offer Safe Mode, which turns every data pack off. Read on 24 Dec 2026: Modrinth lists 1,162 data pack projects for 26.4.1, and Terralith 3.0.0 ships there both as a data pack and as a Fabric file.
 
+## Mods that do not fit
+
+Checked before each launch of an instance with Fabric (E8-9), for the mods that are on. The Logs screen names each finding in a sentence with buttons, the best help first. Of all mods with the same ID the loader takes one that fits, whether it is a file in the folder or packed into another mod, so something is wrong only when none of them will do. Each ID of a file in the folder, its own or one that it stands for (`provides`), has to come from exactly one mod that is taken, and one that is packed is there only with its host. So a file with an ID that nothing else has is always taken, the others with one of its IDs go, and what is wrong with it stops the game. The check tries the choices until nothing is wrong with one, 500 steps at most.
+
+| What is wrong | How it is known | What the launcher offers |
+|---|---|---|
+| A needed mod is missing | An ID in `depends` that no mod has, provides or has packed into it. All mods that need the same one are one finding. | Install, when its project is known. Turn off the mods that need it. |
+| A needed mod is turned off | The same, and a file that is off has the ID | Turn it on. Turn off the mods that need it. |
+| A needed mod has another version, or Fabric API has no such part | `depends` allows none of the versions that are there | Turn off or remove the mod that asks |
+| Two mods do not run together | `breaks` of one names the other, in every version that is there. One that is only packed into another does not count, because the loader leaves it out. Or both have the same ID, and neither can be left out. | Turn off either |
+| The mod is for another version of Minecraft | `minecraft` in `depends` or `breaks`. For a release only: the versions of snapshots have an order that only the loader knows. | Turn off or remove it |
+| The mod is for another version of Fabric Loader | `fabricloader` in the same two | Turn off or remove it, or choose another version in the settings |
+| A mod is there twice, or one stands for another | Two files have the same ID, or one provides that of the other | Remove the one that does not fit the game or the other mods, else the older one. When nothing tells them apart, either. |
+
+The last row does not stop the game as a rule: the loader takes one of the two. It does when each of two files of a mod has an ID that the other does not have. So the launch goes on, and the step and the finding below it say it. Every other one stops the launch, with Start anyway beside Try again, because what a mod says of itself can be wrong. A mod for servers only is not checked itself, and counts as there for the others. What Fabric Loader 0.20.1 did with 45 sets of mods is a table in the tests of `content/faults.rs`, and with 420 random ones the check agreed in all but three. Two cases that stop the game are not found: two mods that need versions of one library that rule each other out, and a packed library that is needed and has something wrong with it other than the version of the game or the loader.
+
 ## Importing a world
 
 User decision, 28 Dec 2026. Built in E12-9, unless a row names another story.

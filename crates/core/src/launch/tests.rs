@@ -13,6 +13,7 @@ use serde_json::json;
 use super::running::Running;
 use super::*;
 use crate::busy::{Begun, Busy, InstanceWork};
+use crate::content::about::tests::a_mod;
 use crate::content::change::ModChange;
 use crate::error::ErrorCode;
 use crate::event::LogLevel;
@@ -69,7 +70,7 @@ impl Bench {
 
     /// Presses Play and waits for what comes of it.
     fn play(&self) -> (Task, Launch) {
-        self.core.play("first").unwrap();
+        self.core.play("first", false).unwrap();
         let task = self.core.tasks().list().pop().unwrap();
         let ended = match task.ended {
             Some(_) => task,
@@ -83,7 +84,7 @@ impl Bench {
         let began = Instant::now();
         loop {
             let launch = self.core.launch_of("first").unwrap();
-            if !matches!(seen(&launch)[4].1, "going" | "waiting") {
+            if !matches!(seen(&launch).last().unwrap().1, "going" | "waiting") {
                 return launch;
             }
             assert!(began.elapsed() < Duration::from_secs(20), "{launch:?}");
@@ -117,9 +118,9 @@ fn play_checks_everything_and_fetches_the_game_first() {
     let slow = Answer::file(CLIENT).after(Duration::from_millis(200));
     bench.server.serve("/client.jar", [slow]);
 
-    bench.core.play("first").unwrap();
+    bench.core.play("first", false).unwrap();
     // A second press while it goes on begins nothing.
-    bench.core.play("first").unwrap();
+    bench.core.play("first", false).unwrap();
 
     let tasks = bench.core.tasks().list();
     assert_eq!(tasks.len(), 1);
@@ -175,7 +176,7 @@ fn only_an_instance_that_is_there_can_be_played() {
     let bench = Bench::with_an_instance().signed_in();
 
     for gone in ["second", "../instances/first", ""] {
-        let error = bench.core.play(gone).unwrap_err();
+        let error = bench.core.play(gone, false).unwrap_err();
         assert_eq!(error.message, "This instance is not there any more.");
     }
     assert_eq!(bench.core.tasks().list(), []);
@@ -221,7 +222,7 @@ fn a_session_that_was_not_renewed_is_said_and_one_that_is_gone_ends_the_launch()
     bench.until_the_game_has_ended();
     // The player signs out between the press and the check.
     auth.sign_out().unwrap();
-    bench.core.play_signed_in("first").unwrap();
+    bench.core.play_signed_in("first", false).unwrap();
     let task = bench.core.tasks().list().pop().unwrap();
     let task = bench.ended(task.id);
 
@@ -293,7 +294,7 @@ fn a_launch_that_is_stopped_says_where_and_the_next_one_begins_anew() {
     let bench = Bench::with_an_instance().signed_in();
     let never = Answer::file(CLIENT).stall_after(4);
     bench.server.serve("/client.jar", [never]);
-    bench.core.play("first").unwrap();
+    bench.core.play("first", false).unwrap();
     let task = bench.core.tasks().list()[0].id;
     let at_the_files = |launch: &Launch| states(launch)[2] == "going";
     while !bench.launches().iter().any(at_the_files) {
@@ -378,7 +379,7 @@ fn g1_4_two_instances_share_nothing_a_player_can_change() {
         r#"{ "schema": 1, "name": "Second", "game": { "version": "1.5.1", "type": "release" } }"#;
     fs::write(second.join("instance.json"), content).unwrap();
     let play = |id: &str| {
-        bench.core.play(id).unwrap();
+        bench.core.play(id, false).unwrap();
         let task = bench.core.tasks().list().pop().unwrap().id;
         assert_eq!(bench.ended(task).state, TaskState::Finished);
     };
@@ -554,7 +555,7 @@ fn a_game_that_another_launch_started_meanwhile_is_not_started_again() {
     let client = Answer::file(CLIENT).once(&is_started);
     bench.server.serve("/client.jar", [client]);
 
-    bench.core.play("first").unwrap();
+    bench.core.play("first", false).unwrap();
     let began = Instant::now();
     let at_the_files = |launch: Launch| states(&launch)[2] == "going";
     while !bench.core.launch_of("first").is_some_and(at_the_files) {
@@ -613,7 +614,7 @@ fn a_game_is_followed_from_its_start_to_its_end() {
     let after = crate::instance::one(bench.core.data().root(), "first").unwrap();
     assert!(after.last_played.unwrap().abs_diff(kept.started as i64) < 60);
     // It is not started twice, and not deleted under the game.
-    let again = bench.core.play("first").unwrap();
+    let again = bench.core.play("first", false).unwrap();
     assert_eq!(again, Begun::InTheWay(InstanceWork::Game));
     let kept_from_it = bench.core.delete_instance("first", "").unwrap_err();
     assert_eq!(kept_from_it.code, ErrorCode::GameRunning);
@@ -627,8 +628,8 @@ fn a_game_is_followed_from_its_start_to_its_end() {
     while !log.contains(&"the game of \"first\" has ended: exit code 0".to_owned()) {
         log.extend(bench.log());
     }
-    // The press on Play meanwhile began no launch of its own.
-    let launch = bench.core.launch_of("first").unwrap();
+    // The press on Play meanwhile began no launch of its own. The log says the end a moment before the steps do.
+    let launch = bench.until_the_game_has_ended();
     assert_eq!((seen(&launch)[4].1, launch.exit_code), ("done", Some(0)));
 }
 
@@ -726,7 +727,7 @@ fn every_text_of_a_launch_is_filtered() {
     };
     let (these, step_done) = (Arc::clone(&launches), std::sync::mpsc::channel());
     let work = move |step: crate::task::Step| {
-        drop(these.begin("first", &step));
+        drop(these.begin("first", false, &step));
         these.change("first", |launch| {
             launch.command = Some("java token=abc".to_owned());
             launch.steps[0].text = "text token=abc".into();
@@ -974,7 +975,7 @@ fn a_launch_that_waits_for_a_file_holds_up_no_other_task() {
     ];
     let began = Instant::now();
 
-    let instance = bench.core.play("first").unwrap();
+    let instance = bench.core.play("first", false).unwrap();
     let launch = bench.ended(instance.task().unwrap());
 
     assert_eq!(launch.state, TaskState::Finished);
@@ -1373,6 +1374,49 @@ fn play_fetches_fabric_when_it_is_not_there() {
     assert_eq!(task.state, TaskState::Finished, "{launch:?}");
     let command = launch.command.unwrap();
     assert!(command.contains("KnotClient"), "{command}");
+}
+
+#[test]
+fn mods_that_do_not_fit_are_said_before_anything_is_fetched() {
+    let bench = Bench::with_an_instance().signed_in();
+    gets_fabric(&bench);
+    let mods = bench.first().join(".minecraft/mods");
+    fs::create_dir_all(&mods).unwrap();
+    let iris = json!({ "id": "iris", "name": "Iris", "depends": { "minecraft": "1.21" } });
+    fs::write(mods.join("iris.jar"), a_mod(&iris.to_string())).unwrap();
+
+    let (task, launch) = bench.play();
+
+    let error = failure(&task);
+    assert_eq!(error.code, ErrorCode::ModsDoNotFit);
+    let as_expected = ["done", "done", "failed", "waiting", "waiting"];
+    assert_eq!(states(&launch), as_expected);
+    assert_eq!(launch.steps[2].part, LaunchPart::Mods);
+    assert!(
+        !bench
+            .server
+            .requests()
+            .iter()
+            .any(|one| one.path.contains("client.jar"))
+    );
+
+    // The player knows better.
+    let begun = bench.core.play("first", true).unwrap();
+    let task = bench.ended(begun.task().unwrap());
+    assert_eq!(task.state, TaskState::Finished);
+    let launch = bench.core.launch_of("first").unwrap();
+    assert_eq!(states(&launch), ["done", "done", "noted", "done", "done"]);
+
+    // A mod that is off is not checked.
+    let ended = Instant::now();
+    while !bench.core.running_games().is_empty() {
+        assert!(ended.elapsed() < Duration::from_secs(20));
+        sleep(Duration::from_millis(5));
+    }
+    fs::rename(mods.join("iris.jar"), mods.join("iris.jar.disabled")).unwrap();
+    let (task, launch) = bench.play();
+    assert_eq!(task.state, TaskState::Finished);
+    assert_eq!(states(&launch), ["done"; 5]);
 }
 
 #[test]

@@ -83,6 +83,60 @@
   color: var(--attention);
 }
 
+/* Below the step of the mods: what is wrong with them, each with what helps. */
+.findings,
+.findings ul,
+.findings li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.logs-card .findings > [role="status"]:empty {
+  position: absolute;
+}
+
+.findings li {
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+}
+
+/* As wide as the longest word that can be there, so that what is beside it stays where it is. The narrow column of
+   the steps has room for it. */
+.findings-install {
+  display: flex;
+  min-width: min(10.5rem, 100%);
+}
+
+.findings-install > .button {
+  flex: 1;
+}
+
+.findings-not-asked {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.findings-fixes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-6);
+}
+
+/* The names of mods can be longer than the column is wide. */
+.findings .button {
+  height: auto;
+  min-height: var(--target);
+  padding-block: var(--space-4);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .launch-step-stopped > svg {
   color: var(--muted);
 }
@@ -121,6 +175,14 @@
     margin-right: calc(0px - var(--bar-part));
     overflow-y: auto;
     scrollbar-gutter: stable;
+  }
+
+  .logs-about-mods > .logs-about {
+    flex: 2 1 0;
+  }
+
+  .logs-about-mods > .game-log {
+    flex: 1 1 0;
   }
 
   .logs-about > .logs-card {

@@ -32,7 +32,7 @@ Decided on 28 Dec 2026, built in E12-4 and E12-9 to E12-11. "Importing a world" 
 1. **Resolve.** For an instance with Fabric, make its version in the shared store when it is missing or damaged. Read the version description, layer the one of Fabric over it when there is one, and evaluate its rules for this OS and architecture.
 2. **Plan.** List the client jar, libraries, assets, log configuration and Java runtime. Skip every file already present with the right hash.
 3. **Download and verify.** Fetch in parallel. A file enters the shared store only after its hash matches.
-4. **Check.** Instance not already running, session fresh, game files whole (steps 1 to 3 again, which fetch what is missing), Java starts. From M2 on also: mods folder matches the lockfile, dependencies present. The Logs screen shows each check as a step.
+4. **Check.** Instance not already running, session fresh, the mods fit each other, the game and the loader (`rules.md`, "Mods that do not fit"), game files whole (steps 1 to 3 again, which fetch what is missing), Java starts. A file that the player took out of the mods folder by hand is no finding by itself, only when another mod needs it. The Logs screen shows each check as a step.
 5. **Compose.** Build the class path and the Java and game options, with `--gameDir` set to the instance's `.minecraft` folder (`Launcher::command`). A version from before 13w49a (so 1.7.2 and older) gets its assets laid out under their names first (`Core::lay_out_assets`).
 6. **Run and watch.** Start Java, stream the log to the Logs screen with the token removed, record the exit code and point to the crash report when there is one. The window of the launcher stays, goes down or closes, as the setting says, and the game goes on without it. Stop ends the game with all its processes after a question.
 
@@ -73,7 +73,7 @@ While the game of the instance runs nothing happens to the files. The row says "
 2. The source is asked for the address of each by its SHA-512. When it does not have one of them any more, the task names it and nothing is brought.
 3. They are fetched, checked and moved in as when a mod is added, turned on or off as the lockfile says.
 
-No screen begins this yet. It is there for going back in the history (E20-2) and for the check before a launch (E8-9).
+No screen begins this yet. It is there for going back in the history (E20-2).
 
 ## Apply a preset to a game version
 
