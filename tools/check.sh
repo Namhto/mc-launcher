@@ -34,7 +34,10 @@ fi
 for f in .claude/agents/*.md; do [ -e "$f" ] || continue
   reviewer_file_ok "$f" || bad "agent file without name and description, or without exactly one model line that says 'model: opus' ('model: fable' for the architecture reviewer): $f"
 done
-bash tools/test.sh || bad "tools/test.sh"
+# They take over a minute and use little of the computer, so they run beside what follows. "Tests of the tools" waits for them.
+tools_said=$(mktemp) || exit 1
+bash tools/test.sh > "$tools_said" 2>&1 & tools_tests=$!
+trap 'kill $tools_tests 2>/dev/null; rm -f "$tools_said"' EXIT
 echo "tools and settings read"
 
 step "Documents"
@@ -64,6 +67,10 @@ if [ ! -f package.json ]; then bad "no package.json: the UI part did not run"; e
     else bad "package.json has no \"$s\" script"; fi
   done
 fi
+
+step "Tests of the tools"
+wait $tools_tests || bad "tools/test.sh"
+cat "$tools_said"
 
 step "Tests come with the code"
 branch=$(git symbolic-ref --short -q HEAD || true)

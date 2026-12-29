@@ -12,7 +12,7 @@
 #                                             review of the backlog before a new story reads
 #   perl trello-backlog.pl json               everything as JSON on standard output
 #
-# Commands that change the board. They change status, ticks and comments only, never what a story asks for. debt adds a card:
+# Commands that change the board. They change status, ticks and comments only, never what a story asks for. debt and story add a card:
 #   perl trello-backlog.pl start E1-2         moves the card to In progress. Refused while a story it depends on is not Done, and until
 #                                             --backlog-reviewed is added, which says that the remaining stories were read just before. --force does not lift that.
 #   perl trello-backlog.pl tick E1-2 1 3      ticks acceptance criteria 1 and 3 (or: all). untick takes them back.
@@ -26,6 +26,8 @@
 #   perl trello-backlog.pl debt E4 S "title" "goal" "criterion" ["criterion" ...]
 #                                             adds the ticket "Tech debt: title" to an epic, as its next story, in Ready. Only for what the architecture
 #                                             review of an epic found: the user allowed these tickets on 25 Dec 2026, any other new card is theirs to decide.
+#   perl trello-backlog.pl story E19 S "title" "goal" "criterion" ["criterion" ...]
+#                                             adds a story that the user has decided to an epic, as its next one, in Backlog
 #   perl trello-backlog.pl label              puts the label "Tech debt" on every ticket for tech debt that lacks it
 #   perl trello-backlog.pl sort               puts the cards of every list in the order below. The other commands keep that order as they move a card.
 #   --force overrides a refusal, except the one of start that --backlog-reviewed lifts
@@ -354,20 +356,20 @@ elsif ($cmd eq 'sort') {
       $s->{pos} = $pos; $moved++; }
     print "$l->{name}: put in order, $moved of ", scalar(@w), " cards moved\n"; }
 }
-elsif ($cmd eq 'debt') {
+elsif ($cmd eq 'debt' || $cmd eq 'story') {
   my ($epic, $size, $title, $goal, @ac) = map { Encode::decode('UTF-8', $_) } @rest;
-  die "debt needs an epic, a size, a title, a goal and at least one criterion, for example: debt E4 S \"One way to save\" \"As the team, ...\" \"...\"\n" unless @ac && !grep { !/\S/ } $title, $goal, @ac;
+  die "$cmd needs an epic, a size, a title, a goal and at least one criterion, for example: $cmd E4 S \"One way to save\" \"As the team, ...\" \"...\"\n" unless @ac && !grep { !/\S/ } $title, $goal, @ac;
   die "the size is S, M or L\n" unless $size =~ /^[SML]\z/;
-  my @in = grep { "E$_->{e}" eq $epic } @S or die "$epic is not an epic on the board\n"; die "the board has no list Ready\n" unless $listid{Ready};
+  my @in = grep { "E$_->{e}" eq $epic } @S or die "$epic is not an epic on the board\n"; my ($list, $is) = $cmd eq 'debt' ? ('Ready', "$DEBT: ") : ('Backlog', ''); die "the board has no list $list\n" unless $listid{$list};
   # The labels, milestone first, are the ones of the epic's other stories.
   my %label = reverse %labelname; my @labels = map { $label{$_} // () } @{$in[-1]{ms_labels}}, @{$in[-1]{epic_labels}};
-  die "$in[-1]{id} has not one milestone and one epic label, so the ticket would have none either\n" unless @labels == 2;
-  my ($n) = sort { $b <=> $a } map { $_ + 1 } $in[-1]{n}, map { /^\Q$epic\E-(\d+)\z/ ? $1 : () } keys %NOW; my $id = "$epic-$n"; my $name = "$id $DEBT: $title";
-  my $card = call('POST', '/cards', idList => $listid{Ready}, idLabels => join(',', @labels, debt_label()), name => $name, desc => "$goal\n\n**Size:** $size\n");
-  eval { move_card({ id => $id, ms => $in[-1]{ms}, e => $in[-1]{e}, n => $n, cid => $card->{id} }, 'Ready');
-    my $list = call('POST', '/checklists', idCard => $card->{id}, name => 'Acceptance criteria');
-    call('POST', "/checklists/$list->{id}/checkItems", name => $_, pos => 'bottom') for @ac; 1 } or die $@ . "The card $id is on the board, but not complete. Finish it by hand: $card->{shortUrl}\n";
-  print "$name -> Ready\n";
+  die "$in[-1]{id} has not one milestone and one epic label, so the new card would have none either\n" unless @labels == 2;
+  my ($n) = sort { $b <=> $a } map { $_ + 1 } $in[-1]{n}, map { /^\Q$epic\E-(\d+)\z/ ? $1 : () } keys %NOW; my $id = "$epic-$n"; my $name = "$id $is$title";
+  my $card = call('POST', '/cards', idList => $listid{$list}, idLabels => join(',', @labels, $is ? debt_label() : ()), name => $name, desc => "$goal\n\n**Size:** $size\n");
+  eval { move_card({ id => $id, ms => $in[-1]{ms}, e => $in[-1]{e}, n => $n, cid => $card->{id} }, $list);
+    my $checks = call('POST', '/checklists', idCard => $card->{id}, name => 'Acceptance criteria');
+    call('POST', "/checklists/$checks->{id}/checkItems", name => $_, pos => 'bottom') for @ac; 1 } or die $@ . "The card $id is on the board, but not complete. Finish it by hand: $card->{shortUrl}\n";
+  print "$name -> $list\n";
 }
 elsif ($cmd eq 'label') {
   my @bare = grep { $_->{debt} && !$_->{marked} } @S;
@@ -379,4 +381,4 @@ elsif ($cmd eq 'note') {
   my $text = join(' ', @rest); die "note needs a text\n" unless length $text;
   call('POST', "/cards/$s->{cid}/actions/comments", text => Encode::decode('UTF-8', $text)); print "$id: comment added\n"; go_on('', $id) if $id =~ /^M/;
 }
-else { die "unknown command $cmd. Use summary, status, milestone, show, find, check, remaining, json, start, tick, untick, review, done, ready, backlog, note, debt, label or sort.\n"; }
+else { die "unknown command $cmd. Use summary, status, milestone, show, find, check, remaining, json, start, tick, untick, review, done, ready, backlog, note, debt, story, label or sort.\n"; }

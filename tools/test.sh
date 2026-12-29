@@ -337,6 +337,17 @@ board debt E2 S t g c; [ $rc -ne 0 ] && [ -z "$calls" ]; ok $? "an epic whose st
 MILESTONES=1 REFUSE=cnew board debt E2 S t g c; [ $rc -ne 0 ]; ok $? "a ticket that Trello takes only in part is a failure: $out"
 has "and says what to do" "The card E2-2 is on the board, but not complete. Finish it by hand: u"
 
+# ---------------------------------------------------------------- a story that the user decided
+MILESTONES=1 board story E2 S "A window that stays" "As a player, I size it once." "The size is kept."; ok $rc "story answers: $out"
+expected="POST /cards desc=As a player, I size it once.\\n\\n**Size:** S\\n idLabels=m1,e2 idList=b name=E2-2 A window that stays
+PUT /cards/cnew idList=b pos=65537
+POST /checklists idCard=cnew name=Acceptance criteria
+POST /checklists/lnew/checkItems name=The size is kept. pos=bottom"
+[ "$calls" = "$expected" ];                   ok $? "it is the next story of its epic, in Backlog and without the label of a ticket. Changed: $calls"
+has "and is named" "E2-2 A window that stays -> Backlog"
+MILESTONES=1 board story E2 S t g; [ $rc -ne 0 ] && [ -z "$calls" ]; ok $? "a story without a criterion is refused: $out"
+has "with its own example" "story E4 S"
+
 # ---------------------------------------------------------------- the review before a story, and going on after one
 # Copies of the scripts in the trial repository, on the project's own board, so that the note is where it really lives.
 cp "$repo/tools/trello-backlog.pl" "$repo/tools/keep-going.sh" "$tmp/m/tools/"; left="$tmp/m/.git/next-story"
