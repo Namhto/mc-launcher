@@ -213,9 +213,9 @@ function ChooseButton({ name, task, onChoose }: { name: string; task: Task | und
       aria-label={progress && say("task.open-tray", { task: progress, name })}
       onClick={progress ? openTray : onChoose}
     >
-      {/* It keeps the width of its own words, so that the buttons beside it stay where they are. */}
+      {/* It keeps the size of its own words, so that the buttons around it stay where they are. */}
       <span className="findings-held" data-held={words}>
-        {progress ?? words}
+        <span>{progress ?? words}</span>
       </span>
     </Button>
   );

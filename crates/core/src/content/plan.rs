@@ -3,6 +3,7 @@
 //! fetched or changed here.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::mem::discriminant;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -78,10 +79,19 @@ pub struct ModPlan {
     pub is_there: bool,
 }
 
-/// Why a mod may not work once it is added. Every name is one that the player reads. `Incompatible`: one of the
-/// two says that it does not run with the other. `Unfinished`: a mod that is needed has only a beta or an
-/// alpha. `Missing`: it has no build that fits. `Gone`: it is gone from the source, which does not say its
-/// name either.
+/// A mod as a problem names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct NamedMod {
+    /// By this the launcher tells it apart.
+    pub project: String,
+    /// This is for the player alone: two mods can have the same.
+    pub name: String,
+}
+
+/// Why a mod may not work once it is added. `Incompatible`: one of the two says that it does not run with the
+/// other. `Unfinished`: a mod that is needed has only a beta or an alpha. `Missing`: it has no build that fits.
+/// `Gone`: it is gone from the source, which does not say its name either, and its project only when the mod that
+/// needs it does.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(
     tag = "type",
@@ -90,10 +100,42 @@ pub struct ModPlan {
     rename_all_fields = "camelCase"
 )]
 pub enum ModProblem {
-    Incompatible { one: String, other: String },
-    Unfinished { name: String, stage: Stage },
-    Missing { name: String, needed_by: String },
-    Gone { needed_by: String },
+    Incompatible {
+        one: NamedMod,
+        other: NamedMod,
+    },
+    Unfinished {
+        needed: NamedMod,
+        stage: Stage,
+    },
+    Missing {
+        needed: NamedMod,
+        needed_by: NamedMod,
+    },
+    Gone {
+        project: Option<String>,
+        needed_by: NamedMod,
+    },
+}
+
+impl ModProblem {
+    /// Whether both say the same about the same projects, whatever they are called.
+    pub fn is_the_same_as(&self, other: &Self) -> bool {
+        discriminant(self) == discriminant(other) && self.is_about() == other.is_about()
+    }
+
+    fn is_about(&self) -> ([Option<&str>; 2], Option<Stage>) {
+        match self {
+            Self::Incompatible { one, other } => ([Some(&one.project), Some(&other.project)], None),
+            Self::Unfinished { needed, stage } => ([Some(&needed.project), None], Some(*stage)),
+            Self::Missing { needed, needed_by } => {
+                ([Some(&needed.project), Some(&needed_by.project)], None)
+            }
+            Self::Gone { project, needed_by } => {
+                ([project.as_deref(), Some(&needed_by.project)], None)
+            }
+        }
+    }
 }
 
 impl Plan {
@@ -358,6 +400,10 @@ pub(crate) async fn plan(
         names.insert(project.clone(), name.unwrap_or(project));
     }
     let name_of = |project: &String| names.get(project).unwrap_or(project).clone();
+    let named = |project: &String| NamedMod {
+        project: project.clone(),
+        name: name_of(project),
+    };
 
     if let Some(name) = lacking.get(&wanted) {
         let message = match name {
@@ -370,19 +416,26 @@ pub(crate) async fn plan(
     let mut problems = Vec::new();
     for (one, other) in &against {
         problems.push(ModProblem::Incompatible {
-            one: name_of(one),
-            other: name_of(other),
+            one: named(one),
+            other: named(other),
         });
     }
     for (project, by) in lacks {
-        let needed_by = name_of(&by);
+        let needed_by = named(&by);
         problems.push(match lacking.remove(&project).flatten() {
-            Some(name) => ModProblem::Missing { name, needed_by },
-            None => ModProblem::Gone { needed_by },
+            Some(name) => ModProblem::Missing {
+                needed: NamedMod { project, name },
+                needed_by,
+            },
+            None => ModProblem::Gone {
+                project: Some(project),
+                needed_by,
+            },
         });
     }
     let needed_by = |by: &String| ModProblem::Gone {
-        needed_by: name_of(by),
+        project: None,
+        needed_by: named(by),
     };
     problems.extend(gone.iter().map(needed_by));
     let mut steps = Vec::new();
@@ -398,8 +451,8 @@ pub(crate) async fn plan(
                 // One that a mod names is what its author wants, also when there is a release.
                 let has_release = all.iter().any(|build| build.stage == Stage::Release);
                 if !has_release && project != wanted {
-                    let (name, stage) = (name.clone(), build.stage);
-                    problems.push(ModProblem::Unfinished { name, stage });
+                    let (needed, stage) = (named(&project), build.stage);
+                    problems.push(ModProblem::Unfinished { needed, stage });
                 }
                 What::Fetch(Box::new(build))
             }

@@ -372,14 +372,16 @@ test("one press installs a mod, and says before it begins what comes along", asy
   await screen.findByText("Installed");
 });
 
+const named = (name: string) => ({ project: name.toLowerCase(), name });
+
 test("the player decides about a mod that may not work", async () => {
   planned = (name) =>
     plan(name, {
       problems: [
-        { type: "incompatible", data: { one: "Iris", other: "OptiFabric" } },
-        { type: "unfinished", data: { name: "Text API", stage: "beta" } },
-        { type: "missing", data: { name: "Zoomify", neededBy: "Iris" } },
-        { type: "gone", data: { neededBy: "Iris" } },
+        { type: "incompatible", data: { one: named("Iris"), other: named("OptiFabric") } },
+        { type: "unfinished", data: { needed: named("Text API"), stage: "beta" } },
+        { type: "missing", data: { needed: named("Zoomify"), neededBy: named("Iris") } },
+        { type: "gone", data: { project: null, neededBy: named("Iris") } },
       ],
     });
   open();
@@ -442,7 +444,7 @@ test("a mod that is there says so, and one that did not come says why and can be
 });
 
 test("a mod that is there is written down without a question, also when something is wrong with it", async () => {
-  planned = (name) => plan(name, { isThere: true, problems: [{ type: "gone", data: { neededBy: name } }] });
+  planned = (name) => plan(name, { isThere: true, problems: [{ type: "gone", data: { project: null, neededBy: named(name) } }] });
   open();
   fireEvent.click(await screen.findByRole("button", { name: "Install Mod 1" }));
   await waitFor(() => expect(begun).toEqual([["Mod 1", false]]));
@@ -486,7 +488,7 @@ test("a mod that is still being added says so when the player comes back to the 
 
 test("two mods that each need a word of the player are asked about one after another", async () => {
   answer = () => ({ mods: [mod("One"), mod("Two")], total: 2, leftOut: 0 });
-  planned = (name) => plan(name, { problems: [{ type: "gone", data: { neededBy: name } }] });
+  planned = (name) => plan(name, { problems: [{ type: "gone", data: { project: null, neededBy: named(name) } }] });
   open();
   fireEvent.click(await screen.findByRole("button", { name: "Install One" }));
   fireEvent.click(button("Install Two"));

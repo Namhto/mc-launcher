@@ -59,6 +59,9 @@ pub struct ModFinding {
     /// The name of the file of `other`, when that is there in another version.
     #[serde(skip)]
     pub(super) file: Option<String>,
+    /// The IDs by which the mod asks for `other`, when that is there in another version.
+    #[serde(skip)]
+    asks: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Type)]
@@ -92,16 +95,17 @@ impl ModFinding {
             off: None,
             project: None,
             file: None,
+            asks: Vec::new(),
         }
     }
 
-    /// Whether the player has this one already, when they had `self`.
+    /// Whether the player has this one already, when they had `self`. `other` is only a name, and two mods can have
+    /// the same.
     pub(super) fn covers(&self, other: &Self) -> bool {
         let has = |file: &str| self.mods.iter().any(|one| one.file == file);
         self.problem == other.problem
-            && self.other == other.other
-            && self.file == other.file
             && self.needs == other.needs
+            && other.asks.iter().all(|id| self.asks.contains(id))
             && other.mods.iter().all(|one| has(&one.file))
     }
 
@@ -120,6 +124,11 @@ impl ModFinding {
         for id in other.needs {
             if !self.needs.contains(&id) {
                 self.needs.push(id);
+            }
+        }
+        for id in other.asks {
+            if !self.asks.contains(&id) {
+                self.asks.push(id);
             }
         }
     }
@@ -277,8 +286,9 @@ fn in_words(
                         ModFinding::of(ModFault::OtherLoader, loader, one()),
                     );
                 }
-                Wrong::Build(name, file) => {
+                Wrong::Build(id, name, file) => {
                     let mut finding = ModFinding::of(ModFault::OtherBuild, name, one());
+                    finding.asks = vec![(*id).to_owned()];
                     finding.file = file.map(|host| host.this.file.clone());
                     put(&mut all, finding);
                 }
@@ -320,12 +330,17 @@ fn same([worse, better]: [&There; 2]) -> ModFinding {
     ModFinding::of(problem, &better.this.name, mods)
 }
 
-/// Adds a finding, unless it is there. All mods that lack the same are one.
+/// Adds a finding, unless it is there. All mods that lack the same are one, and so is what one mod says of
+/// another by several of its IDs: the player would read the same twice.
 fn put(all: &mut Vec<ModFinding>, finding: ModFinding) {
     let is_missing = finding.problem == ModFault::Missing;
     let same = |other: &&mut ModFinding| match is_missing {
         true => other.problem == ModFault::Missing && other.needs == finding.needs,
-        false => **other == finding,
+        false => {
+            let mut one = finding.clone();
+            one.asks.clone_from(&other.asks);
+            **other == one
+        }
     };
     let is_full = all.len() >= MOST_FOUND;
     match all.iter_mut().find(same) {
@@ -345,6 +360,7 @@ fn missing(id: &str, one: &There, on: &[There], off: &[There]) -> ModFinding {
         // It is there, and is too old or too new to have this part.
         let mut finding = ModFinding::of(ModFault::OtherBuild, &host.this.name, mods);
         finding.file = Some(host.this.file.clone());
+        finding.asks = vec![id.to_owned()];
         return finding;
     }
     let turned_off = off.iter().find(|host| host.has(whole));

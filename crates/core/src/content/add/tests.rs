@@ -10,7 +10,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::busy::{Begun, InstanceWork};
-use crate::content::plan::ModProblem;
+use crate::content::plan::{ModProblem, NamedMod};
 use crate::event::Event;
 use crate::store::DataFolder;
 use crate::task::{Task, TaskState};
@@ -194,6 +194,14 @@ pub(in crate::content) fn sodium() -> Mod {
     ("sodium", "a mod", json!([]))
 }
 
+/// A mod as a problem names it. The name is the ID in large letters.
+pub(crate) fn named(project: &str) -> NamedMod {
+    NamedMod {
+        project: project.to_owned(),
+        name: project.to_uppercase(),
+    }
+}
+
 #[tokio::test]
 async fn a_mod_comes_with_what_it_needs() {
     let trial = Trial::new(&[iris(), sodium()], &[]);
@@ -266,8 +274,8 @@ async fn a_problem_waits_for_the_word_of_the_player() {
 
     let plan = trial.plan("top").await.unwrap();
     let problem = ModProblem::Incompatible {
-        one: "ENEMY".into(),
-        other: "TOP".into(),
+        one: named("enemy"),
+        other: named("top"),
     };
     assert_eq!(plan.problems, [problem]);
     let error = error_of(trial.add("top").await);

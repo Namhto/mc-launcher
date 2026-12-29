@@ -792,7 +792,7 @@ test("nobody says that there is nothing newer of a mod that stays", async () => 
 
 test("why a version may not work is said before it comes, and the player can take another one", async () => {
   doubts = {
-    problems: [{ type: "incompatible", data: { one: "Jade", other: "Sodium" } }],
+    problems: [{ type: "incompatible", data: { one: { project: "jade", name: "Jade" }, other: { project: "sodium", name: "Sodium" } } }],
     findings: [{ problem: "otherBuild", stopsTheGame: true, other: "Jade", needs: [], mods: [{ file: "Sodium.jar", name: "Sodium", version: "1" }], isEither: false, off: null, project: null }],
   };
   await open();

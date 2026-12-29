@@ -23,12 +23,12 @@ export function InstallQuestion({ plan, onAnswer }: { plan: ModPlan; onAnswer: (
 export function problemInWords({ type, data }: ModProblem): string {
   switch (type) {
     case "incompatible":
-      return say("mods.ask.incompatible", data);
+      return say("mods.ask.incompatible", { one: data.one.name, other: data.other.name });
     case "unfinished":
-      return say(data.stage === "beta" ? "mods.ask.beta" : "mods.ask.alpha", { name: data.name });
+      return say(data.stage === "beta" ? "mods.ask.beta" : "mods.ask.alpha", { name: data.needed.name });
     case "missing":
-      return say("mods.ask.missing", { by: data.neededBy, name: data.name });
+      return say("mods.ask.missing", { by: data.neededBy.name, name: data.needed.name });
     case "gone":
-      return say("mods.ask.gone", { by: data.neededBy });
+      return say("mods.ask.gone", { by: data.neededBy.name });
   }
 }

@@ -800,22 +800,23 @@ export type ModPlan = {
 };
 
 /**
- *  Why a mod may not work once it is added. Every name is one that the player reads. `Incompatible`: one of the
- *  two says that it does not run with the other. `Unfinished`: a mod that is needed has only a beta or an
- *  alpha. `Missing`: it has no build that fits. `Gone`: it is gone from the source, which does not say its
- *  name either.
+ *  Why a mod may not work once it is added. `Incompatible`: one of the two says that it does not run with the
+ *  other. `Unfinished`: a mod that is needed has only a beta or an alpha. `Missing`: it has no build that fits.
+ *  `Gone`: it is gone from the source, which does not say its name either, and its project only when the mod that
+ *  needs it does.
  */
 export type ModProblem = { type: "incompatible"; data: {
-	one: string,
-	other: string,
+	one: NamedMod,
+	other: NamedMod,
 } } | { type: "unfinished"; data: {
-	name: string,
+	needed: NamedMod,
 	stage: Stage,
 } } | { type: "missing"; data: {
-	name: string,
-	neededBy: string,
+	needed: NamedMod,
+	neededBy: NamedMod,
 } } | { type: "gone"; data: {
-	neededBy: string,
+	project?: string | null,
+	neededBy: NamedMod,
 } };
 
 /**  What the player decides about when they remove a mod. */
@@ -873,6 +874,14 @@ export type ModVersion = {
 	published: number,
 	/**  It is the one in the instance. */
 	isThere: boolean,
+};
+
+/**  A mod as a problem names it. */
+export type NamedMod = {
+	/**  By this the launcher tells it apart. */
+	project: string,
+	/**  This is for the player alone: two mods can have the same. */
+	name: string,
 };
 
 /**  What the player chose for a new instance. */

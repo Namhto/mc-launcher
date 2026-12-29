@@ -139,14 +139,21 @@
   flex: 1;
 }
 
-/* The words are there a second time, unseen and without a height, so the button is never narrower than they are. */
+/* The words are there a second time, unseen and in the same place, so the button is never smaller than they are. */
+.findings-held {
+  display: grid;
+  place-items: center;
+}
+
 .findings-held::after {
   content: attr(data-held);
-  display: block;
-  height: 0;
-  overflow: hidden;
   font-weight: var(--weight-medium);
   visibility: hidden;
+}
+
+.findings-held > *,
+.findings-held::after {
+  grid-area: 1 / 1;
 }
 
 /* While it works it has the measures that it has otherwise. */

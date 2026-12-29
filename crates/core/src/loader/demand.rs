@@ -21,8 +21,9 @@ pub struct LoaderTooOld {
     pub needed: String,
 }
 
-/// Looks into the mods of a folder that are turned on. The loader does not load one for servers, so it asks for nothing. One that cannot be read says nothing, and neither
-/// does a version that is written in a way nobody knows. It blocks.
+/// Looks into the mods of a folder that are turned on. The loader does not load one for servers, so it asks for
+/// nothing. One that cannot be read says nothing, and neither does a version that is written in a way nobody
+/// knows. It blocks.
 pub(crate) fn too_old(mods: &Path, loader: &str) -> Option<LoaderTooOld> {
     let loader = Version::read(loader)?;
     let files = fs::read_dir(mods).ok()?.flatten().map(|entry| entry.path());
