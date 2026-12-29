@@ -67,7 +67,7 @@ test.skipIf(!inject("testBuild"))("G2-17 A mod is turned off, on and removed, al
     expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
   }
 
-  // Only Lamps needs Glass, and Candles needs Sand as well. Nobody knows what the file of the player needs.
+  // Only Lamps needs Glass. Glass and Candles need Sand. Nobody knows what the file of the player needs.
   let dialog = await remove("Lamps");
   const libraries = dialog.getByRole("checkbox", { name: "Also remove what nothing else needs: Glass" });
   await libraries.waitFor();
@@ -75,7 +75,7 @@ test.skipIf(!inject("testBuild"))("G2-17 A mod is turned off, on and removed, al
   await dialog.getByText("MC Launcher cannot tell what these other mods need: mine.jar.").waitFor();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   dialog = await remove("Sand");
-  await dialog.getByText("Candles needs it and will not work without it.").waitFor();
+  await dialog.getByText("Candles, Glass need it and will not work without it.").waitFor();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   dialog = await remove("mine.jar");
   await dialog.getByRole("button", { name: "Remove" }).click();
