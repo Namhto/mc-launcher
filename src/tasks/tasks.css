@@ -3,6 +3,7 @@
 .task-tray-button {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: var(--space-3);
   width: 100%;
   min-height: var(--target);

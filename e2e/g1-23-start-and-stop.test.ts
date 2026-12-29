@@ -54,6 +54,15 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
   expect(await actions.evaluate((all) => all.scrollWidth - all.clientWidth)).toBe(0);
   await card(app).getByRole("button", { name: "Stop game: PvP" }).click();
   await page.getByRole("dialog", { name: "Stop the game of PvP?" }).getByRole("button", { name: "Keep playing" }).click();
+  // As a row of the list it has a Stop as well, on the left of its logs.
+  await page.getByRole("main").getByRole("button", { name: "List" }).click();
+  const stop = card(app).getByRole("button", { name: "Stop game: PvP" });
+  const [ofStop, ofLogs] = [(await stop.boundingBox())!, (await card(app).getByRole("button", { name: "Logs: PvP" }).boundingBox())!];
+  expect(ofStop.x + ofStop.width).toBeLessThan(ofLogs.x);
+  expect(ofStop.y).toBe(ofLogs.y);
+  await stop.click();
+  await page.getByRole("dialog", { name: "Stop the game of PvP?" }).getByRole("button", { name: "Keep playing" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Cards" }).click();
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Running PvP" }).click();
   await page.getByText("The game is running").waitFor();
   const running = JSON.parse(await eventually(path.join(instance, "running.json"))) as { process: number };

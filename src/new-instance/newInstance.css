@@ -54,6 +54,11 @@
   border: 0;
 }
 
+/* As far from the tiles as one part of the screen from the next. */
+.versions-find {
+  margin-top: var(--space-5);
+}
+
 .versions legend,
 .new-instance-part legend {
   padding: 0 0 var(--space-5);

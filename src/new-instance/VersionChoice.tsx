@@ -78,7 +78,8 @@ function VersionList({ versions, value, onChange }: Omit<Props, "versions"> & { 
   const isOnlyOneChosen = typed.trim() !== "" && list.length === 1 && list[0]!.id === value;
 
   return (
-    <>
+    <fieldset className="versions versions-find">
+      <legend>{say("versions.find")}</legend>
       <div className="versions-filter">
         <label className="versions-search">
           {say("versions.search")}
@@ -138,6 +139,6 @@ function VersionList({ versions, value, onChange }: Omit<Props, "versions"> & { 
           ))}
         </div>
       )}
-    </>
+    </fieldset>
   );
 }

@@ -35,7 +35,7 @@ export function InstanceLogs({ id, signIn, play, onRemoved }: Props) {
   // What helps with the mods needs more room than the log of a game that has not started.
   const isAboutMods = launch?.steps.some(({ part, state }) => part === "mods" && state.type === "failed") ?? false;
   return (
-    <div className={isAboutMods ? "logs logs-about-mods as-cards" : "logs as-cards"}>
+    <div className={isAboutMods ? "logs logs-about-mods" : "logs"}>
       <div className="logs-about">
         <section className="logs-card" aria-labelledby="launch-steps">
           <h2 id="launch-steps" ref={heading} tabIndex={-1}>

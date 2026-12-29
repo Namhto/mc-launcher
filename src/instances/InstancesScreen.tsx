@@ -14,7 +14,7 @@ import { openHere } from "../shell/openHere";
 import { addressOf, addressOfInstance, MODDED, NEW_INSTANCE } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
-import { goingFor, isForMods, isGoing } from "../tasks/going";
+import { goingFor, isFetching, isForMods } from "../tasks/going";
 import { lastEnding, useTasks } from "../tasks/useTasks";
 import { say, sayAround } from "../text/say";
 import { Block } from "./Block";
@@ -131,7 +131,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
       {stop.question}
       {instances && <SignInNotice signIn={signIn} />}
       {hasSome && !first && settings && (
-        <div className={isList ? "instances-bar instances-as-list" : "instances-bar"}>
+        <div className="instances-bar">
           <Filter
             label={say("instances.show")}
             choices={[
@@ -222,7 +222,7 @@ interface About {
 }
 
 /** What there is to say of an instance. */
-function about(instance: Instance, task: Task | undefined, isBroken: boolean, found: string[] = []): About {
+function about(instance: Instance, { task, going }: Pick<CardProps, "task" | "going">, isBroken: boolean, found: string[] = []): About {
   const { game, loader, worlds, mods, installed, lastPlayed } = instance;
   const kind = kindOf(game) ? [kindOf(game)] : [];
   const counted: ReactNode[] = [
@@ -235,18 +235,20 @@ function about(instance: Instance, task: Task | undefined, isBroken: boolean, fo
       say("instances.no-worlds")
     ),
   ];
-  const notStarted = task?.instance?.work === "launch" && task.state.type === "failed";
-  if (!installed) {
-    const facts = [...kind, say("instances.not-installed"), ...(worlds + mods > 0 ? counted : [])];
-    if (notStarted) return { facts, state: say("instances.not-started"), needsYou: true };
-    if (task?.state.type === "failed") return { facts, state: say("instances.not-got"), needsYou: true };
-    return { facts, state: say(task && isGoing(task) ? "instances.getting-it" : "instances.gets-it-first") };
+  const facts = installed ? [...kind, ...counted] : [...kind, say("instances.not-installed"), ...(worlds + mods > 0 ? counted : [])];
+  // The button shows it too, and nothing can be played meanwhile.
+  if (going && !isForMods(going)) {
+    if (going.instance?.work === "verify") return { facts, state: say("instances.being-checked") };
+    return { facts, state: say(isFetching(going) ? "instances.getting-it" : "instances.starting") };
   }
-  const facts = [...kind, ...counted];
-  if (task?.instance?.work === "verify" && isGoing(task)) return { facts, state: say("instances.being-checked") };
-  if (notStarted) return { facts, state: say("instances.not-started"), needsYou: true };
-  if (isBroken) return { facts, state: say("instances.broke"), needsYou: true };
-  return { facts, state: lastPlayed == null ? say("instances.ready") : played(lastPlayed) };
+  if (task?.state.type === "failed") {
+    if (task.instance?.work === "launch") return { facts, state: say("instances.not-started"), needsYou: true };
+    if (!installed) return { facts, state: say("instances.not-got"), needsYou: true };
+  }
+  if (installed && isBroken) return { facts, state: say("instances.broke"), needsYou: true };
+  if (installed && lastPlayed != null) return { facts, state: played(lastPlayed) };
+  if (going) return { facts, state: say("instances.changing-mods") };
+  return { facts, state: say(installed ? "instances.ready" : "instances.gets-it-first") };
 }
 
 /** The world that the search has found an instance by, and how many more there are. */
@@ -285,7 +287,7 @@ interface CardProps {
   going: Task | undefined;
   /** Its game, while it runs. */
   game: RunningGame | undefined;
-  /** Asks whether to stop it. A row has no room for that. */
+  /** Asks whether to stop it. */
   onStop: (instance: string) => void;
   /** Gets the keyboard when what has it goes away. */
   heading: RefObject<HTMLHeadingElement | null>;
@@ -296,7 +298,7 @@ interface CardProps {
 
 function Card({ instance, found, task, going, game, onStop, heading, isAllowed, isMain }: CardProps) {
   const { id, name } = instance;
-  const { facts, state, needsYou } = about(instance, task, hasBroken(useLaunch(id)), found);
+  const { facts, state, needsYou } = about(instance, { task, going }, hasBroken(useLaunch(id)), found);
   const { refused, play } = usePlay(id, isAllowed);
 
   return (
@@ -340,9 +342,9 @@ function Card({ instance, found, task, going, game, onStop, heading, isAllowed, 
 }
 
 /** One line of the list. It leads into the instance as a whole, so it has no Manage. */
-function Row({ instance, found, task, going, game, isAllowed, isMain }: CardProps) {
+function Row({ instance, found, task, going, game, onStop, heading, isAllowed, isMain }: CardProps) {
   const { id, name, loader } = instance;
-  const { facts, state, needsYou } = about(instance, task, hasBroken(useLaunch(id)), found);
+  const { facts, state, needsYou } = about(instance, { task, going }, hasBroken(useLaunch(id)), found);
   const { refused, play } = usePlay(id, isAllowed);
   const stands = game ? <RunsFor game={game} /> : <span className={needsYou ? "instance-needs-you" : undefined}>{state}</span>;
 
@@ -370,6 +372,8 @@ function Row({ instance, found, task, going, game, isAllowed, isMain }: CardProp
       </div>
       {/* The same words once more, and a style shows one of the two. */}
       <div className="instance-row-state">{stands}</div>
+      {/* On the left, so that a second press on Play finds the logs under the pointer and not Stop. */}
+      {game && <StopSign game={game} heading={heading} onStop={onStop} />}
       <PlayButton
         name={name}
         game={game}
@@ -387,7 +391,7 @@ function Row({ instance, found, task, going, game, isAllowed, isMain }: CardProp
 function FirstCard({ instance, task, going, game, onStop, heading, isAllowed }: CardProps) {
   const { id, name, installed, lastPlayed } = instance;
   const { refused, play } = usePlay(id, isAllowed);
-  const { state, needsYou } = about(instance, task, hasBroken(useLaunch(id)));
+  const { state, needsYou } = about(instance, { task, going }, hasBroken(useLaunch(id)));
   return (
     <div className={game ? "instance instance-first instance-running" : "instance instance-first"}>
       <Block colour={instance.colour} size={88} />

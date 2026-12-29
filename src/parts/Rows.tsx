@@ -16,7 +16,7 @@ interface Props {
   isSteady?: boolean;
   /** What went wrong with it, in its own words below the line. Empty while nothing has. Such a row is steady. */
   problem?: string;
-  /** How what the player did there went. It stands below the button and has its room from the beginning. */
+  /** How what the player did there went. It stands below the button, where the row has room, so that nothing moves. */
   said?: string;
 }
 

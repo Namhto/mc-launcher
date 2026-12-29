@@ -65,7 +65,7 @@
   text-decoration: none;
 }
 
-/* All of the row leads into the instance, and the button lies above that. */
+/* All of the row leads into the instance, and the buttons lie above that. */
 .instance-row h2 > a::after {
   content: "";
   position: absolute;
@@ -85,9 +85,13 @@
   outline-offset: calc(0px - var(--space-1));
 }
 
-.instance-row > .button {
+.instance-row > .button,
+.instance-row > span {
   position: relative;
   flex: none;
+}
+
+.instance-row > .button {
   min-width: 104px;
 }
 

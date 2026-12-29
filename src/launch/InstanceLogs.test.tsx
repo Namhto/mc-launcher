@@ -137,7 +137,7 @@ test("what the core told meanwhile is newer than its answer", async () => {
 
 test("mods that stop the game are named with what helps, and who is signed out signs in", async () => {
   const nowIs = await open();
-  findings = [{ problem: "otherGame", stopsTheGame: true, other: "26.4.1", needs: "", mods: [{ file: "a.jar", name: "Lights", version: "1" }], isEither: false, off: null, project: null }];
+  findings = [{ problem: "otherGame", stopsTheGame: true, other: "26.4.1", needs: [], mods: [{ file: "a.jar", name: "Lights", version: "1" }], isEither: false, off: null, project: null }];
   const mods = step("mods", "Checking your mods", { type: "failed", error: { code: "modsDoNotFit", message: "In the tray." } });
 
   await tell({ ...launch, steps: [...steps.slice(0, 2), mods] });

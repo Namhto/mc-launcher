@@ -7,7 +7,7 @@ interface State {
   findings?: ModFinding[];
   /** Why the mods could not be looked at, or a change not made. */
   problem: string;
-  /** What Modrinth is asked about, by what the mods need, as long as nothing is known about it. */
+  /** What Modrinth is asked about, by the ID that the mods need, as long as nothing is known about it. */
   asking: string[];
   /** Why nobody knows what can be installed. It stays until there is another answer. */
   notAsked: string;
@@ -15,6 +15,22 @@ interface State {
 
 /** Whether Modrinth can know what is missing. */
 export const canBeAsked = ({ problem, off, project }: ModFinding) => problem === "missing" && !off && !project;
+
+/** Several IDs can be in one project. They are one finding then, as in the answer of Modrinth. */
+function byProject(all: ModFinding[]) {
+  const found: ModFinding[] = [];
+  for (const one of all) {
+    const at = found.findIndex(({ project }) => project && project === one.project);
+    const same = found[at];
+    if (!same) {
+      found.push(one);
+      continue;
+    }
+    const more = one.mods.filter(({ file }) => !same.mods.some((mod) => mod.file === file));
+    found[at] = { ...same, needs: [...same.needs, ...one.needs], mods: [...same.mods, ...more] };
+  }
+  return found;
+}
 
 /**
  * What about the mods of an instance does not fit. It is looked at again when work for the instance ends, when the
@@ -34,13 +50,15 @@ export function useModFindings(instance: string, ending: string) {
     const files = await commands.modFindings(instance, false);
     if (mine !== last.current) return;
     if (files.status === "error") return say({ problem: failed || files.error.message, asking: [] });
-    const known = (one: ModFinding) => canBeAsked(one) && answered.current.find((other) => other.problem === "missing" && other.needs === one.needs);
-    const findings = files.data.map((one) => {
-      const { other, project } = known(one) || one;
-      return { ...one, other, project };
-    });
+    const known = (one: ModFinding) => canBeAsked(one) && answered.current.find((other) => other.needs.some((id) => one.needs.includes(id)));
+    const findings = byProject(
+      files.data.map((one) => {
+        const { other, project } = known(one) || one;
+        return { ...one, other, project };
+      }),
+    );
     const open = files.data.filter(canBeAsked);
-    const asking = open.filter((one) => !known(one)).map(({ needs }) => needs);
+    const asking = open.filter((one) => !known(one)).flatMap(({ needs }) => needs);
     say({ problem: failed, findings, asking, ...(open.length > 0 ? {} : { notAsked: "" }) });
     if (open.length === 0) return;
     const all = await commands.modFindings(instance, true);

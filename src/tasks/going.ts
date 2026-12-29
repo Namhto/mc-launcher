@@ -22,21 +22,25 @@ export const whyNotBegun = (answer: { status: "ok"; data: Begun } | { status: "e
   return say(answer.data.data === "game" ? "task.game-in-the-way" : "task.in-the-way");
 };
 
+/** Whether the files of a game are on their way. A launch fetches what is missing first. */
+export const isFetching = ({ instance, percent, totalBytes }: Task) =>
+  instance?.work === "install" || (instance?.work === "launch" && totalBytes != null && percent !== 100);
+
 /** What a button says in place of its name while the work that it started goes on: "Downloading 62%". */
-export function inShort({ state, instance, percent, totalBytes }: Task): string {
+export function inShort(task: Task): string {
+  const { state, instance, percent } = task;
   if (state.type === "cancelling") return say("task.cancelling");
-  // A launch fetches what is missing first. After that nobody knows how long the start takes.
-  const isFetching = totalBytes != null && percent !== 100;
   const words: Partial<Record<InstanceWork, string>> = {
     install: say("task.downloading"),
     verify: say("task.checking"),
     mods: say("task.adding-mods"),
     update: say("task.updating"),
     undo: say("task.going-back"),
-    launch: isFetching ? say("task.downloading") : say("task.starting"),
+    launch: isFetching(task) ? say("task.downloading") : say("task.starting"),
   };
   const word = (instance && words[instance.work]) ?? say("task.running");
-  const isCounted = percent != null && (instance?.work !== "launch" || isFetching);
+  // Nobody knows how long the start takes.
+  const isCounted = percent != null && (instance?.work !== "launch" || isFetching(task));
   return isCounted ? say("task.so-far", { task: word, percent }) : word;
 }
 

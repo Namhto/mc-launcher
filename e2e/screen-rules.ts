@@ -17,8 +17,8 @@ export const WINDOWS = [
   { width: 2560, height: 1360 },
 ];
 
-/** How wide the content of a screen may be: settings and forms, lists and tables, cards and pictures. */
-export const WIDTHS = { form: 720, list: 1080, cards: 1600 };
+/** How wide the content of a screen may be: settings and forms, and everything else. */
+export const WIDTHS = { form: 720, list: 1080 };
 
 interface Frame {
   /** Of the content. */
@@ -56,6 +56,15 @@ export function frameProblems(page: Page, { width, head = width }: Frame) {
         const hasDots = webkitLineClamp !== "none";
         if (!hasDots && ["hidden", "clip"].includes(overflowY) && part.scrollHeight > part.clientHeight + 1) problems.push(`cut off below: ${named(part)}`);
         if (overflowX === "scroll") problems.push(`scrolls sideways: ${named(part)}`);
+      }
+
+      // An empty field has its name inside, and a name that is too long ends without a sign.
+      const pen = document.createElement("canvas").getContext("2d")!;
+      for (const field of seen.filter((part) => part.matches("input:placeholder-shown")) as HTMLInputElement[]) {
+        const { font, paddingLeft, paddingRight } = getComputedStyle(field);
+        pen.font = font;
+        const room = field.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+        if (pen.measureText(field.placeholder).width > room + 1) problems.push(`its name is cut off: "${field.placeholder}"`);
       }
 
       for (const control of seen.filter((part) => part.matches("a, button, input, select, textarea, summary, [role=button]"))) {
@@ -106,11 +115,31 @@ export function frameProblems(page: Page, { width, head = width }: Frame) {
         if (line.getBoundingClientRect().bottom > title.top) problems.push(`goes into the title: ${above.textContent}`);
       }
 
+      // The line under the title is one line, so that what is below it is as high as on every other screen.
+      for (const about of [...main.querySelectorAll(".screen-head p")].filter(isSeen)) {
+        const lines = about.getBoundingClientRect().height / parseFloat(getComputedStyle(about).lineHeight);
+        if (Math.round(lines) !== 1) problems.push(`takes ${Math.round(lines)} lines: ${named(about)}`);
+      }
+      for (const words of [...main.querySelectorAll(".row-words")].filter(isSeen)) {
+        const boxes = [...words.children].filter(isSeen).map((part) => part.getBoundingClientRect()).filter(({ height }) => height > 0);
+        if (boxes.some((box, at) => at > 0 && box.top < boxes[at - 1]!.bottom - 0.5)) problems.push(`one text is over another: ${named(words)}`);
+      }
+      const middle = ({ top, bottom }: DOMRect) => (top + bottom) / 2;
+      for (const control of [...main.querySelectorAll(".row:not(.row-steady) > .row-control > :not([role=status])")].filter(isSeen)) {
+        const off = middle(control.getBoundingClientRect()) - middle(control.closest(".row")!.getBoundingClientRect());
+        if (Math.abs(off) > 1) problems.push(`${off} px from the middle of its row: ${named(control)}`);
+      }
+      const tasks = document.querySelector(".task-tray-button");
+      if (tasks) {
+        const [box, first, last] = [tasks, tasks.firstElementChild!, tasks.lastElementChild!].map((part) => part.getBoundingClientRect());
+        if (Math.abs(first!.top - box!.top - (box!.bottom - last!.bottom)) > 1) problems.push("the button of the tasks has its words not in the middle");
+      }
+
       // The log of a game keeps its lines, and the command is no sentence.
       const texts = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
       while (texts.nextNode()) {
         const around = texts.currentNode.parentElement!;
-        if (!isSeen(around) || around.closest("h1, .game-log-lines, code")) continue;
+        if (!isSeen(around) || around.closest("h1, .screen-head p, .game-log-lines, code")) continue;
         // What ends in dots is as wide as its part.
         if (getComputedStyle(around).textOverflow === "ellipsis") continue;
         const line = document.createRange();
