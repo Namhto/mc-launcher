@@ -1,6 +1,6 @@
 # Registering the launcher with Microsoft
 
-**Status:** the app was registered and the review form sent on 24 Dec 2026. The client ID is in `.cargo/config.toml`. Microsoft's sign-in service knows it, accepts `http://localhost` with any port and allows the code for another device. The answer to the review is still to come. The steps below stay as the record of how it was done.
+**Status:** the app was registered and the review form sent on 24 Dec 2026. The client ID is in `.cargo/config.toml`. Microsoft's sign-in service knows it, accepts `http://localhost` with any port and allows the code for another device. Mojang approved the app ID by email on 29 Dec 2026, five days after the form, and the sign-in with a real account goes through to the end. Nothing is left to do. The steps below stay as the record of how it was done, in the words of 24 Dec 2026.
 
 This is story E1-9, and it is the one part of the project only you can do: it needs your Microsoft account and your agreement to Microsoft's terms. Do it now. The approval at the end is manual and has no promised turnaround, and real sign-in cannot be tested until it arrives.
 

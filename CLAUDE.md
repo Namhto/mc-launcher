@@ -84,4 +84,4 @@ To open the app while developing, run `npm run tauri dev` (after `npm ci` on a f
 
 Never open a window that takes the focus: the user works in other programs meanwhile (user decision, 24 Dec 2026). Start the app only through the end-to-end harness, which keeps it on a desktop of its own, unless the user asks to see it.
 
-The Microsoft app registration (story E1-9) is the user's task; the steps are in `docs/microsoft-app-registration.md`. Until the client ID and the approval exist, real sign-in cannot be tested end to end.
+The Microsoft app is registered, and Mojang approved it on 29 Dec 2026 (story E1-9, `docs/microsoft-app-registration.md`). Real sign-in works, with the user's own account: only they try it. Automated tests use the stand-in and never a real account.
