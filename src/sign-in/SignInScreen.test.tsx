@@ -14,16 +14,21 @@ let asked: string[];
 let hold: Promise<void> | undefined;
 /** What a command answers in place of nothing. */
 let refusal: object | undefined;
+/** The core cannot say how far the sign-in is. */
+let isBroken: object | undefined;
 
 beforeEach(() => {
   state = signedOut;
   asked = [];
   refusal = undefined;
+  isBroken = undefined;
   hold = undefined;
   window.history.replaceState(null, "", "#/sign-in");
   mockIPC(
     async (command) => {
       if (command === "sign_in_state") {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error
+        if (isBroken) throw isBroken;
         const answer = state;
         await hold;
         return answer;
@@ -93,6 +98,14 @@ test("the sidebar says when a player who was signed in has to do it again, and l
   // Any other end of a sign-in was in front of the player.
   await now({ type: "signedOut", problem: { code: "signIn", message: "No." }, failed: "xbox" });
   await screen.findByRole("link", { name: "Account Not signed in" });
+});
+
+test("a core that cannot say how far the sign-in is does not leave the screen waiting", async () => {
+  isBroken = { code: "internal", message: "Something went wrong inside MC Launcher. Try again." };
+  await open();
+
+  expect((await screen.findByRole("alert")).textContent).toBe("Something went wrong inside MC Launcher. Try again.");
+  button("Sign in with Microsoft");
 });
 
 test("the sign-in stands beside the sidebar, with one button, and every item leaves it", async () => {

@@ -274,9 +274,12 @@ impl Checks<'_> {
         });
     }
 
+    /// The player who stopped the launch has no use for what went wrong with it a moment before.
     fn fails(&self, part: LaunchPart, error: &Error) {
+        let is_stopped = self.task.stop().is_cancelled();
         self.change(part, |step| {
             step.state = match error.code {
+                _ if is_stopped => LaunchStepState::Stopped,
                 ErrorCode::Cancelled => LaunchStepState::Stopped,
                 _ => LaunchStepState::Failed(error.clone()),
             };

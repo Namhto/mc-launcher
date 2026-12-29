@@ -348,6 +348,39 @@ fn a_launch_that_is_stopped_says_where_and_the_next_one_begins_anew() {
     assert_eq!(states(&bench.play().1), ["done"; 4]);
 }
 
+/// A download that failed just before Cancel says so when the launch is stopped already.
+#[test]
+fn a_step_that_fails_when_the_launch_is_stopped_is_shown_as_stopped() {
+    let bench = Bench::with_an_instance();
+    let launches = Arc::clone(&bench.core.launches);
+    let launch = move |step: crate::task::Step| {
+        let launches = Arc::clone(&launches);
+        async move {
+            let checks = launches.begin("first", false, &step);
+            let fails = async {
+                step.stop().cancelled().await;
+                Err::<checks::Passed<()>, _>(crate::error::Error::new(
+                    ErrorCode::Network,
+                    say("task.broken"),
+                    "the connection broke",
+                ))
+            };
+            checks
+                .take_to_its_end(LaunchPart::Files, fails)
+                .await
+                .map(|()| say("task.broken"))
+        }
+    };
+    let task = bench.core.tasks().start("A launch", launch).unwrap();
+
+    bench.core.tasks().cancel(task);
+
+    assert_eq!(bench.ended(task).state, TaskState::Cancelled);
+    let launch = bench.core.launch_of("first").unwrap();
+    assert!(states(&launch).contains(&"stopped"), "{launch:?}");
+    assert!(!states(&launch).contains(&"failed"), "{launch:?}");
+}
+
 /// The loader of the other choice is not there, so a step that went by it would fail.
 #[test]
 fn a_launch_starts_what_was_set_when_play_was_pressed() {

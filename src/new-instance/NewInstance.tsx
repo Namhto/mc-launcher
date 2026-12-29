@@ -246,7 +246,8 @@ function useFolder(name: string): string {
   useEffect(() => {
     let active = true;
     void commands.instanceFolder(name).then((free) => {
-      if (active) setFolder(free);
+      // Create says why, when there is something to say.
+      if (active) setFolder(free.status === "ok" ? free.data : "");
     });
     return () => {
       active = false;

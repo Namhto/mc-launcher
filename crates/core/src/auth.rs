@@ -774,14 +774,8 @@ impl Attempt {
     }
 }
 
-/// The words of a panic can hold a piece of what the program was reading, which may be a token. So they
-/// are not part of the error.
 fn broken() -> Error {
-    Error::new(
-        ErrorCode::Internal,
-        say("task.broken"),
-        "the sign-in panicked",
-    )
+    crate::panic::broken("the sign-in panicked")
 }
 
 fn too_late(patience: Duration) -> Error {

@@ -24,6 +24,7 @@ pub mod loader;
 mod log;
 pub mod meta;
 pub mod net;
+mod panic;
 pub mod profile;
 mod secret;
 pub mod settings;
@@ -1220,9 +1221,24 @@ impl Core {
             .await
     }
 
-    /// Prepares the result of a command for whoever called it. The answer leaves out the detail of an
-    /// error, so the detail is logged here. Every command that can fail ends with this.
-    pub fn answer<T>(&self, command: &str, result: Result<T>) -> Result<T> {
+    /// Does the work of a command, and prepares its result for whoever called it. The answer leaves out the detail
+    /// of an error, so the detail is logged here. A mistake in the launcher is an error as well: Tauri gives the page
+    /// no answer at all when a command panics. So every command that reads a file, asks somebody or waits does it in
+    /// here or in `answer_async`.
+    pub fn answer<T>(&self, command: &str, work: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.logged(command, panic::caught(work).flatten())
+    }
+
+    /// The same for work that waits in between.
+    pub async fn answer_async<T>(
+        &self,
+        command: &str,
+        work: impl Future<Output = Result<T>>,
+    ) -> Result<T> {
+        self.logged(command, panic::caught_async(work).await.flatten())
+    }
+
+    fn logged<T>(&self, command: &str, result: Result<T>) -> Result<T> {
         if let Err(error) = &result {
             self.log(LogLevel::Error, format!("{command}: {error}"));
         }
@@ -1476,7 +1492,7 @@ mod tests {
         let (core, events) = core();
 
         for _ in 0..100 {
-            let _ = core.answer("report_problem", core.report_problem(""));
+            let _ = core.answer("report_problem", || core.report_problem(""));
         }
 
         assert_eq!(events.try_iter().count(), REPORTS_PER_MINUTE as usize + 1);
@@ -1487,10 +1503,13 @@ mod tests {
         let (core, events) = core();
         let error = Error::new(ErrorCode::InvalidInput, "Type a name.", "name was empty");
 
-        assert_eq!(core.answer("rename", Ok(5)), Ok(5));
+        assert_eq!(core.answer("rename", || Ok(5)), Ok(5));
         assert!(events.try_recv().is_err());
 
-        assert_eq!(core.answer::<()>("rename", Err(error.clone())), Err(error));
+        assert_eq!(
+            core.answer::<()>("rename", || Err(error.clone())),
+            Err(error)
+        );
         assert_eq!(
             events.try_recv().unwrap(),
             error_line("rename: InvalidInput: Type a name. (name was empty)")
@@ -1886,7 +1905,6 @@ mod tests {
         assert!(!survival.exists());
     }
 
-    /// Work that writes into the folder, and goes on doing so for a while after it was told to stop.
     /// The screen of an instance asks each time the player comes back to the window.
     #[test]
     fn one_instance_is_read_alone_and_the_log_has_its_problem_once() {
@@ -1914,6 +1932,7 @@ mod tests {
         assert_eq!(said.try_iter().count(), 0);
     }
 
+    /// Work that writes into the folder, and goes on doing so for a while after it was told to stop.
     #[test]
     fn an_instance_is_deleted_only_when_its_work_has_come_to_rest() {
         let folder = with_survival();

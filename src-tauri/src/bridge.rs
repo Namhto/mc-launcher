@@ -1,8 +1,10 @@
 //! The bridge between the UI and the core: the commands the UI may call, and the core's events.
 //!
 //! There is no launcher logic here. A command hands its arguments to the core and gives back the
-//! answer. `src/core/bindings.ts` is generated from this file and the core's types; after a change
-//! run `npm run bindings` and look at the difference.
+//! answer. One that reads a file, asks somebody or waits does that inside `Core::answer` or
+//! `Core::answer_async`, because Tauri gives the page no answer at all when a command panics.
+//! `src/core/bindings.ts` is generated from this file and the core's types; after a change run
+//! `npm run bindings` and look at the difference.
 
 use std::thread;
 
@@ -59,35 +61,35 @@ fn app_info() -> AppInfo {
 /// not run in the thread of the window.
 #[tauri::command(async)]
 fn open_page(core: State<'_, Core>, page: Page) -> Result<()> {
-    core.answer("open_page", core.open_page(page))
+    core.answer("open_page", || core.open_page(page))
 }
 
 /// Takes a script error of the UI into the launcher log, which is a file.
 #[tauri::command(async)]
 fn report_problem(core: State<'_, Core>, text: String) -> Result<()> {
-    core.answer("report_problem", core.report_problem(&text))
+    core.answer("report_problem", || core.report_problem(&text))
 }
 
 /// What a report of a problem needs, as a text to copy: the version of the launcher, the
 /// system, the Java that is installed and the last errors of the launcher log. It reads files, so it does
 /// not run in the thread of the window.
 #[tauri::command(async)]
-fn diagnostics(core: State<'_, Core>) -> String {
-    core.diagnostics()
+fn diagnostics(core: State<'_, Core>) -> Result<String> {
+    core.answer("diagnostics", || Ok(core.diagnostics()))
 }
 
 /// The settings of the launcher. They are read from their file, so this does not run in the thread of
 /// the window.
 #[tauri::command(async)]
-fn settings(core: State<'_, Core>) -> CurrentSettings {
-    core.settings()
+fn settings(core: State<'_, Core>) -> Result<CurrentSettings> {
+    core.answer("settings", || Ok(core.settings()))
 }
 
 /// Saves one setting. Two changes at the same time can end in either order, so the UI waits for the
 /// first before it sends the second.
 #[tauri::command(async)]
 fn change_setting(core: State<'_, Core>, change: SettingChange) -> Result<()> {
-    core.answer("change_setting", core.change_setting(change))
+    core.answer("change_setting", || core.change_setting(change))
 }
 
 /// The full path of the data folder.
@@ -99,8 +101,8 @@ fn data_folder(core: State<'_, Core>) -> String {
 /// How far the sign-in of the player is. It waits while the sign-in is being kept or deleted, so it
 /// does not run in the thread of the window.
 #[tauri::command(async)]
-fn sign_in_state(core: State<'_, Core>) -> SignIn {
-    core.sign_in_state()
+fn sign_in_state(core: State<'_, Core>) -> Result<SignIn> {
+    core.answer("sign_in_state", || Ok(core.sign_in_state()))
 }
 
 /// Opens Microsoft's page in the player's browser and waits for them. How it goes on comes as events.
@@ -108,64 +110,71 @@ fn sign_in_state(core: State<'_, Core>) -> SignIn {
 /// window.
 #[tauri::command(async)]
 fn start_sign_in(core: State<'_, Core>) -> Result<()> {
-    core.answer("start_sign_in", core.start_sign_in())
+    core.answer("start_sign_in", || core.start_sign_in())
 }
 
 /// Asks Microsoft for a code that the player can type on another device, and waits until it was used.
 /// The code comes with an event. This makes the network ready, like `start_sign_in`.
 #[tauri::command(async)]
 fn start_sign_in_with_code(core: State<'_, Core>) -> Result<()> {
-    core.answer("start_sign_in_with_code", core.start_sign_in_with_code())
+    core.answer("start_sign_in_with_code", || core.start_sign_in_with_code())
 }
 
 /// Opens that page once more. The system can take a moment for it, so this does not run in the thread
 /// of the window.
 #[tauri::command(async)]
 fn open_sign_in_page(core: State<'_, Core>) -> Result<()> {
-    core.answer("open_sign_in_page", core.open_sign_in_page())
+    core.answer("open_sign_in_page", || core.open_sign_in_page())
 }
 
 /// Stops waiting for the player. It writes into the launcher log, which is a file.
 #[tauri::command(async)]
-fn cancel_sign_in(core: State<'_, Core>) {
-    core.cancel_sign_in();
+fn cancel_sign_in(core: State<'_, Core>) -> Result<()> {
+    core.answer("cancel_sign_in", || {
+        core.cancel_sign_in();
+        Ok(())
+    })
 }
 
 /// Signs the player out. It changes the credential store of the system and a file.
 #[tauri::command(async)]
 fn sign_out(core: State<'_, Core>) -> Result<()> {
-    core.answer("sign_out", core.sign_out())
+    core.answer("sign_out", || core.sign_out())
 }
 
 /// Asks the services anew who the player is. A new name or skin comes with an event.
 #[tauri::command]
 async fn refresh_profile(core: State<'_, Core>) -> Result<()> {
-    core.answer("refresh_profile", core.refresh_profile().await)
+    core.answer_async("refresh_profile", core.refresh_profile())
+        .await
 }
 
 /// The ID of the player, to be copied. It can wait for the state of the sign-in, so it does not run in the
 /// thread of the window.
 #[tauri::command(async)]
-fn player_id(core: State<'_, Core>) -> Option<String> {
-    core.player_id()
+fn player_id(core: State<'_, Core>) -> Result<Option<String>> {
+    core.answer("player_id", || Ok(core.player_id()))
 }
 
 /// Every version of the game, for the player to choose from. It asks Mojang and waits for the answer.
 #[tauri::command]
 async fn game_versions(core: State<'_, Core>) -> Result<GameVersions> {
-    core.answer("game_versions", core.game_versions().await)
+    core.answer_async("game_versions", core.game_versions())
+        .await
 }
 
 /// What Fabric has for a version of the game. It can ask Fabric and wait for the answer.
 #[tauri::command]
 async fn fabric_versions(core: State<'_, Core>, game: String) -> Result<FabricVersions> {
-    core.answer("fabric_versions", core.fabric_versions(&game).await)
+    core.answer_async("fabric_versions", core.fabric_versions(&game))
+        .await
 }
 
 /// Adds Fabric to a Vanilla instance, with the recommended loader. It asks Fabric and waits for the answer.
 #[tauri::command]
 async fn add_fabric(core: State<'_, Core>, instance: String) -> Result<Instance> {
-    core.answer("add_fabric", core.add_fabric(&instance).await)
+    core.answer_async("add_fabric", core.add_fabric(&instance))
+        .await
 }
 
 /// The mods of an instance that would need a newer version of the loader than this one. It opens each mod.
@@ -175,7 +184,7 @@ fn loader_too_old(
     instance: String,
     loader: String,
 ) -> Result<Option<LoaderTooOld>> {
-    core.answer("loader_too_old", core.loader_too_old(&instance, &loader))
+    core.answer("loader_too_old", || core.loader_too_old(&instance, &loader))
 }
 
 /// A page of the mods that an instance can have. It asks Modrinth and waits for the answer.
@@ -185,57 +194,64 @@ async fn find_mods(
     instance: String,
     wanted: ModSearch,
 ) -> Result<FoundMods> {
-    core.answer("find_mods", core.find_mods(&instance, wanted).await)
+    core.answer_async("find_mods", core.find_mods(&instance, wanted))
+        .await
 }
 
 /// What comes into an instance with a mod. It asks Modrinth and waits for the answer.
 #[tauri::command]
 async fn plan_mod(core: State<'_, Core>, instance: String, project: String) -> Result<ModPlan> {
-    core.answer("plan_mod", core.plan_mod(&instance, &project).await)
+    core.answer_async("plan_mod", core.plan_mod(&instance, &project))
+        .await
 }
 
 /// The projects of the mods that are in an instance, on or off. It looks at its folder, and asks Modrinth about
 /// the files that the launcher has not put there.
 #[tauri::command]
 async fn mods_there(core: State<'_, Core>, instance: String) -> Result<Vec<String>> {
-    core.answer("mods_there", core.mods_there(&instance).await)
+    core.answer_async("mods_there", core.mods_there(&instance))
+        .await
 }
 
 /// The icons of mods and packs that the launcher has, in the same order. It asks nobody.
 #[tauri::command]
 async fn icons(core: State<'_, Core>, of: Vec<IconOf>) -> Result<Vec<Icon>> {
-    Ok(core.icons(of).await)
+    core.answer_async("icons", async { Ok(core.icons(of).await) })
+        .await
 }
 
 /// Fetches the icons of projects, and gives what each has then. It asks Modrinth and waits for the answer.
 #[tauri::command]
 async fn fetch_icons(core: State<'_, Core>, projects: Vec<String>) -> Result<Vec<Option<String>>> {
-    core.answer("fetch_icons", core.fetch_icons(projects).await)
+    core.answer_async("fetch_icons", core.fetch_icons(projects))
+        .await
 }
 
 /// The mods in the folder of an instance.
 #[tauri::command]
 async fn instance_mods(core: State<'_, Core>, instance: String) -> Result<InstanceMods> {
-    core.answer("instance_mods", core.instance_mods(&instance).await)
+    core.answer_async("instance_mods", core.instance_mods(&instance))
+        .await
 }
 
 /// Which mods of an instance have a newer build. It asks Modrinth and waits for the answer. `anew` asks also when
 /// the last answer is only minutes old.
 #[tauri::command]
 async fn mod_updates(core: State<'_, Core>, instance: String, anew: bool) -> Result<ModUpdates> {
-    core.answer("mod_updates", core.mod_updates(&instance, anew).await)
+    core.answer_async("mod_updates", core.mod_updates(&instance, anew))
+        .await
 }
 
 /// Opens the page of a mod in the player's browser.
 #[tauri::command(async)]
 fn open_mod_page(core: State<'_, Core>, project: String) -> Result<()> {
-    core.answer("open_mod_page", core.open_mod_page(&project))
+    core.answer("open_mod_page", || core.open_mod_page(&project))
 }
 
 /// Shows the player the folder with the mods of an instance.
 #[tauri::command(async)]
 fn show_mods_folder(core: State<'_, Core>, instance: String) -> Result<()> {
-    core.answer("show_mods_folder", core.show_mods_folder(&instance))
+    core.answer("show_mods_folder", || core.show_mods_folder(&instance))
 }
 
 /// Turns mods of an instance on or off, or removes them. While its game runs, that waits for the end.
@@ -246,14 +262,15 @@ async fn change_mods(
     files: Vec<String>,
     change: ModChange,
 ) -> Result<()> {
-    let changed = core.change_mods(&instance, files, change).await;
-    core.answer("change_mods", changed)
+    let changed = core.change_mods(&instance, files, change);
+    core.answer_async("change_mods", changed).await
 }
 
 /// The libraries that nothing needs without a mod. It asks Modrinth and waits for the answer.
 #[tauri::command]
 async fn mod_removal(core: State<'_, Core>, instance: String, file: String) -> Result<ModRemoval> {
-    core.answer("mod_removal", core.mod_removal(&instance, &file).await)
+    core.answer_async("mod_removal", core.mod_removal(&instance, &file))
+        .await
 }
 
 /// Begins to update a mod of an instance, or all of them when none is named.
@@ -263,8 +280,9 @@ async fn update_mods(
     instance: String,
     project: Option<String>,
 ) -> Result<Begun> {
-    let begun = core.update_mods(&instance, project.as_deref());
-    core.answer("update_mods", begun)
+    core.answer("update_mods", || {
+        core.update_mods(&instance, project.as_deref())
+    })
 }
 
 /// The versions of a mod that fit an instance, the newest first. It asks Modrinth and waits for the answer.
@@ -274,7 +292,8 @@ async fn mod_versions(
     instance: String,
     project: String,
 ) -> Result<Vec<ModVersion>> {
-    core.answer("mod_versions", core.mod_versions(&instance, &project).await)
+    core.answer_async("mod_versions", core.mod_versions(&instance, &project))
+        .await
 }
 
 /// Why a version of a mod may not work in an instance. It fetches the files of the version to see what they say.
@@ -285,15 +304,17 @@ async fn version_doubts(
     project: String,
     version: String,
 ) -> Result<VersionDoubts> {
-    let doubts = core.version_doubts(&instance, &project, &version).await;
-    core.answer("version_doubts", doubts)
+    let doubts = core.version_doubts(&instance, &project, &version);
+    core.answer_async("version_doubts", doubts).await
 }
 
 /// Ends the look at a version, when the player does not wait for it any more.
 #[tauri::command]
 async fn stop_version_doubts(core: State<'_, Core>) -> Result<()> {
-    core.stop_version_doubts();
-    Ok(())
+    core.answer("stop_version_doubts", || {
+        core.stop_version_doubts();
+        Ok(())
+    })
 }
 
 /// Begins to put another version of a mod into an instance, on which the mod stays.
@@ -305,23 +326,22 @@ async fn choose_version(
     version: String,
     despite: bool,
 ) -> Result<Begun> {
-    let begun = core.choose_version(&instance, &project, &version, despite);
-    core.answer("choose_version", begun)
+    core.answer("choose_version", || {
+        core.choose_version(&instance, &project, &version, despite)
+    })
 }
 
 /// Lets a mod be updated again whose version the player had chosen.
 #[tauri::command]
 async fn let_mod_update(core: State<'_, Core>, instance: String, project: String) -> Result<()> {
-    core.answer(
-        "let_mod_update",
-        core.let_mod_update(&instance, &project).await,
-    )
+    core.answer_async("let_mod_update", core.let_mod_update(&instance, &project))
+        .await
 }
 
 /// Begins to put the mods of an instance back to what they were before the last update.
 #[tauri::command]
 async fn undo_update(core: State<'_, Core>, instance: String) -> Result<Begun> {
-    core.answer("undo_update", core.undo_update(&instance))
+    core.answer("undo_update", || core.undo_update(&instance))
 }
 
 /// Begins to add a mod to an instance with all that it needs.
@@ -332,47 +352,48 @@ async fn add_mod(
     project: String,
     despite: bool,
 ) -> Result<Begun> {
-    let begun = core.add_mod(&instance, &project, despite).await;
-    core.answer("add_mod", begun)
+    let begun = core.add_mod(&instance, &project, despite);
+    core.answer_async("add_mod", begun).await
 }
 
 /// One instance. It reads its file. That it is gone is an answer and nothing for the log, and the core logs a file
 /// that is of no use.
 #[tauri::command(async)]
 fn instance(core: State<'_, Core>, id: String) -> Result<Instance> {
-    core.instance(&id)
+    // Only a mistake in the launcher is an error of the outer answer.
+    core.answer("instance", || Ok(core.instance(&id)))?
 }
 
 /// The instances that have a folder now. It reads the folders, so it does not run in the thread of the
 /// window.
 #[tauri::command(async)]
 fn instances(core: State<'_, Core>) -> Result<Instances> {
-    core.answer("instances", core.instances())
+    core.answer("instances", || core.instances())
 }
 
 /// The names of the worlds of every instance. It reads a file of each world.
 #[tauri::command(async)]
 fn world_names(core: State<'_, Core>) -> Result<Vec<WorldNames>> {
-    core.answer("world_names", core.world_names())
+    core.answer("world_names", || core.world_names())
 }
 
 /// Makes a new instance and begins to fetch the game for it, which is a task. The first request of the
 /// launcher makes the network ready, so this does not run in the thread of the window.
 #[tauri::command(async)]
 fn create_instance(core: State<'_, Core>, wanted: NewInstance) -> Result<Instance> {
-    core.answer("create_instance", core.create_instance(wanted))
+    core.answer("create_instance", || core.create_instance(wanted))
 }
 
 /// The name of the folder that a new instance of this name would get now. It looks at the folders.
 #[tauri::command(async)]
-fn instance_folder(core: State<'_, Core>, name: String) -> String {
-    core.instance_folder(&name)
+fn instance_folder(core: State<'_, Core>, name: String) -> Result<String> {
+    core.answer("instance_folder", || Ok(core.instance_folder(&name)))
 }
 
 /// Plays an instance, as a task: checks what the game needs, and gets what is not there.
 #[tauri::command(async)]
 fn play(core: State<'_, Core>, instance: String, despite: bool) -> Result<Begun> {
-    core.answer("play", core.play(&instance, despite))
+    core.answer("play", || core.play(&instance, despite))
 }
 
 /// What about the mods of an instance does not fit. With `projects` it asks Modrinth what can be installed.
@@ -382,7 +403,8 @@ async fn mod_findings(
     instance: String,
     projects: bool,
 ) -> Result<Vec<ModFinding>> {
-    core.answer("mod_findings", core.mod_findings(&instance, projects).await)
+    core.answer_async("mod_findings", core.mod_findings(&instance, projects))
+        .await
 }
 
 /// How the last launch of an instance got on, when there was one since the launcher was started.
@@ -400,19 +422,19 @@ fn running_games(core: State<'_, Core>) -> Vec<RunningGame> {
 /// Ends the game of an instance, whatever it has not saved.
 #[tauri::command(async)]
 fn stop_game(core: State<'_, Core>, instance: String) -> Result<()> {
-    core.answer("stop_game", core.stop_game(&instance))
+    core.answer("stop_game", || core.stop_game(&instance))
 }
 
 /// What the game of an instance has written, from the line with the number `after` on.
 #[tauri::command(async)]
 fn game_log(core: State<'_, Core>, instance: String, after: u32) -> Result<GameLog> {
-    core.answer("game_log", core.game_log(&instance, after))
+    core.answer("game_log", || core.game_log(&instance, after))
 }
 
 /// Shows the player the folder where the game of an instance keeps its logs.
 #[tauri::command(async)]
 fn show_log_folder(core: State<'_, Core>, instance: String) -> Result<()> {
-    core.answer("show_log_folder", core.show_log_folder(&instance))
+    core.answer("show_log_folder", || core.show_log_folder(&instance))
 }
 
 /// Changes one setting of an instance.
@@ -422,19 +444,21 @@ fn change_instance(
     instance: String,
     change: InstanceChange,
 ) -> Result<Instance> {
-    core.answer("change_instance", core.change_instance(&instance, change))
+    core.answer("change_instance", || {
+        core.change_instance(&instance, change)
+    })
 }
 
 /// What a slider for the memory goes by.
 #[tauri::command(async)]
 fn memory(core: State<'_, Core>, of: MemoryOf) -> Result<Memory> {
-    core.answer("memory", core.memory(&of))
+    core.answer("memory", || core.memory(&of))
 }
 
 /// Checks the game files of an instance, as a task.
 #[tauri::command(async)]
 fn verify_instance(core: State<'_, Core>, instance: String) -> Result<Begun> {
-    core.answer("verify_instance", core.verify_instance(&instance))
+    core.answer("verify_instance", || core.verify_instance(&instance))
 }
 
 /// Copies an instance under another name, as a task whose number is the answer.
@@ -444,17 +468,18 @@ fn duplicate_instance(
     instance: String,
     wanted: InstanceCopy,
 ) -> Result<u32> {
-    core.answer(
-        "duplicate_instance",
-        core.duplicate_instance(&instance, wanted),
-    )
+    core.answer("duplicate_instance", || {
+        core.duplicate_instance(&instance, wanted)
+    })
 }
 
 /// Puts an instance into the recycle bin, which can take the system a while. `typed` is its name as the
 /// player typed it, for one with worlds.
 #[tauri::command(async)]
 fn delete_instance(core: State<'_, Core>, instance: String, typed: String) -> Result<()> {
-    core.answer("delete_instance", core.delete_instance(&instance, &typed))
+    core.answer("delete_instance", || {
+        core.delete_instance(&instance, &typed)
+    })
 }
 
 /// The long work of the launcher as it is now: what runs, what failed and what has finished.
@@ -472,7 +497,7 @@ fn cancel_task(core: State<'_, Core>, task: u32) {
 /// Runs a failed task again. When that does not work, a line goes into the launcher log, which is a file.
 #[tauri::command(async)]
 fn retry_task(core: State<'_, Core>, task: u32) -> Result<()> {
-    core.answer("retry_task", core.tasks().retry(task))
+    core.answer("retry_task", || core.tasks().retry(task))
 }
 
 /// Takes a task that has ended out of the list.
@@ -497,7 +522,11 @@ fn close_launcher(core: State<'_, Core>, closer: State<'_, Closer>) {
 }
 
 fn end_and_close(core: &Core, closer: &Closer) {
-    core.end();
+    // It is logged, and the window closes all the same.
+    let _ = core.answer("close_launcher", || {
+        core.end();
+        Ok(())
+    });
     (closer.0)();
 }
 
@@ -642,10 +671,10 @@ pub fn connect<R: Runtime>(
             thread::spawn(move || {
                 let core = handle.state::<Core>();
                 // It is logged, and an instance whose game is not found says so at the next Play.
-                let _ = core.answer("find_running_games", core.find_running_games());
+                let _ = core.answer("find_running_games", || core.find_running_games());
                 drop(look);
                 // Without a new session the player is told so, and the app starts all the same.
-                let _ = core.answer("renew_sign_in", core.renew_sign_in());
+                let _ = core.answer("renew_sign_in", || core.renew_sign_in());
             });
             let handle = app.handle().clone();
             app.manage(Closer(Box::new(move || {
@@ -742,6 +771,35 @@ mod tests {
         assert_eq!(kept, "Java has crashed");
     }
 
+    /// A game of an earlier launcher may still run in the same worlds. Until that is known nothing begins, however long
+    /// the start takes. Here it waits for a file that somebody else has.
+    #[cfg(windows)]
+    #[test]
+    fn what_a_player_begins_at_the_start_waits_until_the_games_are_known() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let folder = tempfile::tempdir().expect("there is a temporary folder");
+        let first = folder.path().join("instances/first");
+        fs::create_dir_all(&first).unwrap();
+        fs::write(first.join("instance.json"), "{").unwrap();
+        let raw = first.join("java-crash.raw");
+        fs::write(&raw, "Java has crashed").unwrap();
+        let held = fs::File::options().read(true).share_mode(0).open(&raw);
+        let is_free = AtomicBool::new(false);
+        let (window, _events) = open(Outside::default(), folder.path());
+
+        thread::scope(|threads| {
+            threads.spawn(|| {
+                thread::sleep(Duration::from_millis(300));
+                is_free.store(true, Ordering::SeqCst);
+                drop(held);
+            });
+            let arguments = json!({ "instance": "first", "typed": "" });
+            let _ = call(&window, "delete_instance", arguments);
+            assert!(is_free.load(Ordering::SeqCst), "it did not wait");
+        });
+    }
+
     /// Calls a command the way the web view does.
     fn call(
         window: &WebviewWindow<MockRuntime>,
@@ -796,6 +854,63 @@ mod tests {
         let text = logged["data"]["text"].as_str().expect("a line has a text");
         assert!(text.starts_with("report_problem: InvalidInput"), "{text}");
         assert!(text.contains("without a text"), "{text}");
+    }
+
+    /// Tauri gives the page no answer when a command panics, and the page would wait for ever.
+    #[test]
+    fn a_command_with_a_mistake_answers_that_it_is_broken_and_the_launcher_goes_on() {
+        let outside = Outside {
+            recycle: Box::new(|_| panic!("token=abc")),
+            ..Outside::default()
+        };
+        let (window, events, folder) = window_with(outside);
+        let first = folder.path().join("instances/first");
+        fs::create_dir_all(&first).unwrap();
+        let content = r#"{ "schema": 1, "name": "First", "game": { "version": "26.4.1", "type": "release" } }"#;
+        fs::write(first.join("instance.json"), content).unwrap();
+
+        let arguments = json!({ "instance": "first", "typed": "" });
+        let broken = call(&window, "delete_instance", arguments).unwrap_err();
+
+        assert_eq!(broken["code"], "internal");
+        assert!(!broken.to_string().contains("token"), "{broken}");
+        let is_its_line = |event: &Value| {
+            let text = event["data"]["text"].as_str().unwrap_or_default();
+            text.starts_with("delete_instance: Internal") && !text.contains("token")
+        };
+        assert!(events.try_iter().any(|event| is_its_line(&event)));
+        // What the command held does not keep the next one out.
+        let change = json!({ "instance": "first", "change": { "type": "name", "data": "Second" } });
+        let changed = call(&window, "change_instance", change).unwrap();
+        assert_eq!(changed["name"], "Second");
+    }
+
+    /// A command that is not among these does its work in `Core::answer` or `Core::answer_async`, where a mistake in
+    /// the launcher becomes an answer.
+    #[test]
+    fn every_command_but_those_that_only_look_into_the_memory_answers_also_after_a_mistake() {
+        const IN_MEMORY: [&str; 8] = [
+            "app_info",
+            "data_folder",
+            "launch_of",
+            "running_games",
+            "tasks",
+            "cancel_task",
+            "dismiss_task",
+            "clear_finished_tasks",
+        ];
+        let (commands, _) = include_str!("bridge.rs").split_once("mod tests {").unwrap();
+        let mut commands = commands.split("\n#[tauri::command");
+        commands.next();
+        let without: Vec<&str> = commands
+            .filter(|command| !command.contains("core.answer"))
+            .map(|command| {
+                let (_, name) = command.split_once("fn ").unwrap();
+                name.split('(').next().unwrap()
+            })
+            .collect();
+
+        assert_eq!(without, IN_MEMORY);
     }
 
     #[test]

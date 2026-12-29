@@ -22,12 +22,12 @@ export const commands = {
 	 * system, the Java that is installed and the last errors of the launcher log. It reads files, so it does
 	 * not run in the thread of the window.
 	 */
-	diagnostics: (options?: InvokeOptions) => __TAURI_INVOKE<string>("diagnostics", undefined, options),
+	diagnostics: (options?: InvokeOptions) => typedError<string, CoreError>(__TAURI_INVOKE("diagnostics", undefined, options)),
 	/**
 	 * The settings of the launcher. They are read from their file, so this does not run in the thread of
 	 * the window.
 	 */
-	settings: (options?: InvokeOptions) => __TAURI_INVOKE<CurrentSettings>("settings", undefined, options),
+	settings: (options?: InvokeOptions) => typedError<CurrentSettings, CoreError>(__TAURI_INVOKE("settings", undefined, options)),
 	/**
 	 * Saves one setting. Two changes at the same time can end in either order, so the UI waits for the
 	 * first before it sends the second.
@@ -39,7 +39,7 @@ export const commands = {
 	 * How far the sign-in of the player is. It waits while the sign-in is being kept or deleted, so it
 	 * does not run in the thread of the window.
 	 */
-	signInState: (options?: InvokeOptions) => __TAURI_INVOKE<SignIn>("sign_in_state", undefined, options),
+	signInState: (options?: InvokeOptions) => typedError<SignIn, CoreError>(__TAURI_INVOKE("sign_in_state", undefined, options)),
 	/**
 	 * Opens Microsoft's page in the player's browser and waits for them. How it goes on comes as events.
 	 * The first request of the launcher makes the network ready, so this does not run in the thread of the
@@ -57,7 +57,7 @@ export const commands = {
 	 */
 	openSignInPage: (options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("open_sign_in_page", undefined, options)),
 	/** Stops waiting for the player. It writes into the launcher log, which is a file. */
-	cancelSignIn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_sign_in", undefined, options),
+	cancelSignIn: (options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("cancel_sign_in", undefined, options)),
 	/** Signs the player out. It changes the credential store of the system and a file. */
 	signOut: (options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("sign_out", undefined, options)),
 	/** Asks the services anew who the player is. A new name or skin comes with an event. */
@@ -66,7 +66,7 @@ export const commands = {
 	 * The ID of the player, to be copied. It can wait for the state of the sign-in, so it does not run in the
 	 * thread of the window.
 	 */
-	playerId: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("player_id", undefined, options),
+	playerId: (options?: InvokeOptions) => typedError<string | null, CoreError>(__TAURI_INVOKE("player_id", undefined, options)),
 	/** Every version of the game, for the player to choose from. It asks Mojang and waits for the answer. */
 	gameVersions: (options?: InvokeOptions) => typedError<GameVersions, CoreError>(__TAURI_INVOKE("game_versions", undefined, options)),
 	/** What Fabric has for a version of the game. It can ask Fabric and wait for the answer. */
@@ -164,7 +164,7 @@ export const commands = {
 	 */
 	deleteInstance: (instance: string, typed: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("delete_instance", { instance, typed }, options)),
 	/** The name of the folder that a new instance of this name would get now. It looks at the folders. */
-	instanceFolder: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("instance_folder", { name }, options),
+	instanceFolder: (name: string, options?: InvokeOptions) => typedError<string, CoreError>(__TAURI_INVOKE("instance_folder", { name }, options)),
 	/** The long work of the launcher as it is now: what runs, what failed and what has finished. */
 	tasks: (options?: InvokeOptions) => __TAURI_INVOKE<Task[]>("tasks", undefined, options),
 	/** Stops a running task. */

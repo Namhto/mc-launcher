@@ -1,4 +1,5 @@
 use std::fs;
+use std::time::Duration;
 
 use mc_launcher_test_server::Answer;
 use serde_json::{Value, json};
@@ -62,6 +63,37 @@ async fn both() -> Trial {
     trial.add("iris").await;
     trial.knows(&[iris(), sodium()]);
     trial
+}
+
+/// The look takes turns with whoever changes mods. One that had the turn and waited for the look would hold it up for
+/// ever, and with it all that a player begins.
+#[test]
+fn whoever_changes_mods_while_the_launcher_looks_for_games_leaves_the_turn_to_the_look() {
+    let changes: [fn(&Changer); 4] = [
+        |changer| drop(changer.change("modded", &["iris.jar".to_owned()], TurnOff)),
+        |changer| drop(changer.join("modded", &[], &HashMap::new())),
+        |changer| drop(changer.let_update("modded", "iris")),
+        |changer| changer.settle_after_a_copy("modded"),
+    ];
+    for (number, change) in changes.into_iter().enumerate() {
+        let trial = Trial::new(&[], &[]);
+        let look = trial.core.busy.look_for_games();
+        let changer = &trial.core.changer;
+        std::thread::scope(|threads| {
+            let player = threads.spawn(|| change(changer));
+            for _ in 0..20 {
+                std::thread::sleep(Duration::from_millis(5));
+                let is_free = changer.turn.try_lock().is_ok();
+                if !is_free {
+                    // Otherwise the thread would never end, and the test neither.
+                    drop(trial.core.busy.look_for_games());
+                    panic!("change {number} has the turn");
+                }
+            }
+            assert!(!player.is_finished(), "change {number} did not wait");
+            drop(look);
+        });
+    }
 }
 
 #[tokio::test]

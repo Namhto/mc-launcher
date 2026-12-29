@@ -72,3 +72,17 @@ test("a core that does not answer is a copy that fails", async () => {
   await expect.poll(said).toBe("It could not be copied. Try again.");
   expect(write).not.toHaveBeenCalled();
 });
+
+test("an error of the core does not go to the clipboard", async () => {
+  mockIPC(() => {
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- a refusal of the core is a plain object
+    throw { code: "internal", message: "Something went wrong inside MC Launcher. Try again." };
+  });
+  const write = clipboard(() => Promise.resolve());
+  render(<Diagnostics />);
+
+  press();
+
+  await expect.poll(said).toBe("It could not be copied. Try again.");
+  expect(write).not.toHaveBeenCalled();
+});

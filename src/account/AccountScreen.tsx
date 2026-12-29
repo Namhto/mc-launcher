@@ -34,9 +34,10 @@ function sessionLine(problem: Extract<SignIn, { type: "signedIn" }>["problem"]) 
 }
 
 async function playerId() {
-  const id = await commands.playerId();
-  if (id === null) throw new Error("nobody is signed in");
-  return id;
+  const answer = await commands.playerId();
+  if (answer.status === "error") throw new Error(answer.error.message);
+  if (answer.data === null) throw new Error("nobody is signed in");
+  return answer.data;
 }
 
 function Account({ signIn: { player, problem } }: { signIn: Extract<SignIn, { type: "signedIn" }> }) {

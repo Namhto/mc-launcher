@@ -6,8 +6,8 @@ mod json;
 
 use std::path::Path;
 
-use crate::error::{Error, ErrorCode, Result};
-use crate::text::say;
+use crate::error::Result;
+use crate::panic::broken;
 
 pub use folder::DataFolder;
 #[cfg(test)]
@@ -18,18 +18,13 @@ pub(crate) use json::{
 };
 
 /// Does work that waits for the disk, for the system or for a lock on a thread where that holds up nobody. This is
-/// the one place that does so, for what becomes of a mistake in the launcher: whoever waits gets an answer. Tauri gives
-/// the page none when a command panics. The words of a panic can hold a piece of what the program was reading,
-/// which may be a token, so the error does not have them.
+/// the one place that does so, for what becomes of a mistake in the launcher: whoever waits gets an answer.
 #[expect(clippy::disallowed_methods, reason = "everybody else comes by here")]
 pub(crate) async fn apart<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T> {
     let done = tokio::task::spawn_blocking(work).await;
-    done.map_err(|_| {
-        let detail = "work on a thread of its own panicked";
-        Error::new(ErrorCode::Internal, say("task.broken"), detail)
-    })
+    done.map_err(|_| broken("work on a thread of its own panicked"))
 }
 
 /// Work with a file blocks, so it runs where that holds up nobody. `path` is the file or the folder that
@@ -61,6 +56,7 @@ pub(crate) fn link_to(folder: &std::path::Path, link: &std::path::Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::ErrorCode;
 
     #[tokio::test]
     async fn work_that_panics_ends_with_an_error_that_does_not_have_its_words() {

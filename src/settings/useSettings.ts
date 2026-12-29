@@ -6,7 +6,9 @@ type AllSettings = Required<Settings>;
 
 const { useKept } = makeKept<undefined, AllSettings, SettingChange>({
   read: async () => {
-    const { settings, problem } = await commands.settings();
+    const answer = await commands.settings();
+    if (answer.status === "error") return { problem: answer.error.message };
+    const { settings, problem } = answer.data;
     return { state: settings as AllSettings, problem: problem?.message };
   },
   save: async (_, change) => {
