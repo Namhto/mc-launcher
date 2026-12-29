@@ -553,6 +553,8 @@ fn g2_12_modrinth_says_what_it_has() {
     assert_eq!(known.len(), 1);
     assert_eq!(&known[&hashes[0]], oldest);
     let projects = [sodium.id.clone(), "gone0000".to_owned()];
+    // Else it would be the answer to the search above.
+    modrinth.forget();
     let known = answer!(modrinth.projects_of(&projects));
     assert_eq!(known.len(), 1);
     assert_eq!(known[&sodium.id].name, sodium.name);

@@ -258,6 +258,34 @@ async fn a_project_that_a_search_has_found_is_not_asked_for_again() {
 }
 
 #[tokio::test]
+async fn a_project_is_known_as_long_as_the_newest_answer_that_has_it() {
+    let trial = Trial::new();
+    let now = Instant::now();
+    let named = |name: &str| {
+        let mut hit = hit();
+        hit["title"] = json!(name);
+        vec![hit]
+    };
+    let kept = || {
+        let seen = trial.modrinth.seen();
+        seen.get(SODIUM).map(|(_, project)| project.name.clone())
+    };
+    let ago = |seconds| now.checked_sub(Duration::from_secs(seconds)).unwrap();
+
+    trial.modrinth.projects_in(named("Old"), ago(299));
+    assert_eq!(kept().as_deref(), Some("Old"));
+    trial.modrinth.projects_in(named("New"), ago(60));
+    assert_eq!(kept().as_deref(), Some("New"));
+    // The older answer is read again.
+    trial.modrinth.projects_in(named("Old"), ago(299));
+    assert_eq!(kept().as_deref(), Some("New"));
+
+    trial.modrinth.forget();
+    trial.modrinth.projects_in(named("Old"), ago(300));
+    assert_eq!(kept(), None);
+}
+
+#[tokio::test]
 async fn a_project_comes_with_all_about_it_and_one_that_is_gone_is_nothing() {
     let trial = Trial::new();
     let mut sent = hit();
