@@ -14,6 +14,7 @@ import { lastEnding } from "../tasks/useTasks";
 import { day } from "../text/day";
 import { say } from "../text/say";
 import "./instanceMods.css";
+import { ChooseVersion } from "./ChooseVersion";
 import { ModDetails } from "./ModDetails";
 import { type Known, ModRow } from "./ModRow";
 import { RemoveMod } from "./RemoveMod";
@@ -55,6 +56,8 @@ export function InstanceMods({ id, tasks, game, count, takesKeyboard, onRemoved 
   const [hasDetails, setHasDetails] = useState(false);
   /** The mod whose details are open. */
   const [shown, setShown] = useState<InstanceMod>();
+  /** The mod whose version the player chooses. */
+  const [choosing, setChoosing] = useState<InstanceMod>();
   const search = useRef<HTMLInputElement>(null);
   /** The number of the task that the player began here last, and whether it goes back. */
   const [started, setStarted] = useState<{ id: number; isBack: boolean }>();
@@ -125,7 +128,8 @@ export function InstanceMods({ id, tasks, game, count, takesKeyboard, onRemoved 
     if (last && !isGoing(last)) setStarted(undefined);
     checkNow();
   };
-  const noneNewer = () => say(all.some(isNewer) ? "instance-mods.none-fits" : "instance-mods.none-newer");
+  const noneNewer = () =>
+    say(all.some(isNewer) ? "instance-mods.none-fits" : all.some((mod) => mod.isPinned) ? "instance-mods.none-newer-but" : "instance-mods.none-newer");
   const lastUpdate = mods?.lastUpdate;
   /** The same mod can be there twice, once on and once off. */
   const isAlone = ({ base }: InstanceMod) => all.filter((mod) => mod.base === base).length === 1;
@@ -248,13 +252,21 @@ export function InstanceMods({ id, tasks, game, count, takesKeyboard, onRemoved 
               task={going.find((task) => task.instance?.project && task.instance.project === mod.project)}
               isWaiting={going.length > 0}
               onUpdate={() => void begin(() => commands.updateMods(id, mod.project ?? null))}
+              onChoose={() => setChoosing(mod)}
+              onLetUpdate={() => {
+                setRemoved("");
+                void commands.letModUpdate(id, mod.project!).then((answer) => {
+                  sayHow(answer);
+                  lookAgain();
+                });
+              }}
             />
           ))}
         </Table>
       )}
       {lastUpdate && (
         <div className="instance-mods-last">
-          <p>{say("instance-mods.last", { day: day(lastUpdate.at), names: someOf(lastUpdate.names) })}</p>
+          <p>{say(lastUpdate.isChosen ? "instance-mods.last-chosen" : "instance-mods.last", { day: day(lastUpdate.at), names: someOf(lastUpdate.names) })}</p>
           <UpdateButton
             words={say("instance-mods.go-back")}
             label={say("instance-mods.go-back-which")}
@@ -270,6 +282,21 @@ export function InstanceMods({ id, tasks, game, count, takesKeyboard, onRemoved 
         {saidBack}
       </p>
       {shown && <ModDetails mod={shown} known={knownOf(shown)} onClose={() => setShown(undefined)} />}
+      {choosing && (
+        <ChooseVersion
+          id={id}
+          project={choosing.project!}
+          name={choosing.name}
+          isPinned={choosing.isPinned}
+          onClose={() => setChoosing(undefined)}
+          onBegun={(task) => {
+            setChoosing(undefined);
+            setRemoved("");
+            setRefused("");
+            setStarted({ id: task, isBack: false });
+          }}
+        />
+      )}
       {asked && (
         <RemoveMod
           id={id}

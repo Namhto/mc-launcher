@@ -3,10 +3,12 @@ import { InstallButton } from "../browse/InstallButton";
 import { InstallQuestion } from "../browse/InstallQuestion";
 import { useInstalls } from "../browse/useInstalls";
 import { commands, type FaultyMod, type ModFinding } from "../core/bindings";
+import { ChooseVersion } from "../instances/ChooseVersion";
 import { RemoveMod } from "../instances/RemoveMod";
 import { Button } from "../parts/Button";
 import { Problem } from "../parts/Problem";
 import { say } from "../text/say";
+import { findingInWords, namesOf } from "./findingInWords";
 import { canBeAsked, useModFindings } from "./useModFindings";
 
 interface Props {
@@ -34,7 +36,9 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, onAsking, ch
   /** The mod that the question is about, how it is called there, and whether another copy of it stays. */
   const [asked, setAsked] = useState<{ mod: FaultyMod; name: string; isDouble: boolean }>();
   const part = useRef<HTMLDivElement>(null);
-  const isOpen = asked !== undefined || installs.isAsking;
+  /** The library whose version the player chooses. */
+  const [choosing, setChoosing] = useState<{ project: string; name: string }>();
+  const isOpen = asked !== undefined || choosing !== undefined || installs.isAsking;
   const tell = useEffectEvent(onAsking);
   useEffect(() => {
     if (!isOpen) return;
@@ -55,7 +59,7 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, onAsking, ch
     const names = namesOf(mods);
     const words = mods.length > NAMED ? say("findings.turn-off-all", { count: mods.length }) : say("findings.turn-off", { names });
     return (
-      <Button key={files[0]} aria-label={mods.length > NAMED ? `${words}: ${names}` : undefined} onClick={() => change(files, "turnOff")}>
+      <Button key={`off ${files[0]}`} aria-label={mods.length > NAMED ? `${words}: ${names}` : undefined} onClick={() => change(files, "turnOff")}>
         {words}
       </Button>
     );
@@ -107,6 +111,9 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, onAsking, ch
       case "otherLoader":
         return (
           <>
+            {problem === "otherBuild" && project && (
+              <Button onClick={() => setChoosing({ project, name: other })}>{say("findings.choose-version", { name: other })}</Button>
+            )}
             {turnOff(mods)}
             {remove(first!)}
           </>
@@ -140,7 +147,7 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, onAsking, ch
         <ul>
           {findings.map((finding) => (
             <li key={keyOf(finding)}>
-              <p>{inWords(finding)}</p>
+              <p>{findingInWords(finding)}</p>
               {finding.project && installs.of(finding.project).problem && <p className="launch-why">{installs.of(finding.project).problem}</p>}
               <div className="findings-fixes">{fixes(finding)}</div>
             </li>
@@ -159,6 +166,15 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, onAsking, ch
       )}
       {hasStopped && <div className="findings-fixes">{children(isLeft)}</div>}
       {installs.asked && <InstallQuestion key={installs.asked.mod} plan={installs.asked.plan} onAnswer={installs.answer} />}
+      {choosing && (
+        <ChooseVersion
+          id={id}
+          {...choosing}
+          isPinned={false}
+          onClose={() => setChoosing(undefined)}
+          onBegun={() => setChoosing(undefined)}
+        />
+      )}
       {asked && (
         <RemoveMod
           id={id}
@@ -184,27 +200,3 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, onAsking, ch
 
 /** The name of what is missing can change when Modrinth answers, and the row stays the same one. */
 const keyOf = ({ problem, other, needs, mods }: ModFinding) => JSON.stringify(needs.length > 0 ? [problem, needs[0]] : [problem, other, mods.map(({ file }) => file)]);
-
-const namesOf = (mods: FaultyMod[]) => mods.map(({ name }) => name).join(", ");
-
-function inWords({ problem, other, mods, off }: ModFinding): string {
-  const [first, second] = mods;
-  const name = first?.name ?? "";
-  switch (problem) {
-    case "missing":
-      return say(off ? "findings.off" : "findings.missing", { name: other, names: namesOf(mods) });
-    case "otherBuild":
-      return say("findings.other-build", { name, other });
-    case "together":
-      return say("findings.together", { name, other });
-    case "otherGame":
-      return say("findings.other-game", { name, version: other });
-    case "otherLoader":
-      return say("findings.other-loader", { name, version: other });
-    case "sameId":
-      return say("findings.same", { name, other });
-    case "twice":
-      if (!first?.version || !second?.version || first.version === second.version) return say("findings.twice", { name });
-      return say("findings.twice-versions", { name, version: first.version, other: second.version });
-  }
-}

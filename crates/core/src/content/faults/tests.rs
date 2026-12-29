@@ -1214,3 +1214,37 @@ async fn without_an_answer_of_modrinth_the_findings_are_there_all_the_same() {
         ["Missing lamps: Iris"]
     );
 }
+
+#[tokio::test]
+async fn of_a_library_in_another_version_the_project_is_known_from_the_lockfile() {
+    let trial = Trial::new(&[], &[]);
+    write(
+        &trial,
+        "iris.jar",
+        &asks("Iris", &json!({ "lamps": ">=2" })),
+    );
+    write(
+        &trial,
+        "moss.jar",
+        &asks("Moss", &json!({ "lamps": ">=3" })),
+    );
+    write(&trial, "lamps.jar", &is("Lamps", "1.0.0"));
+    assert_eq!(
+        projects(&trial).await,
+        [pair("Lamps", None), pair("Lamps", None)]
+    );
+
+    let lamps: Mod = ("lamps", "", json!([]));
+    are_known(&trial, &[("lamps.jar", &lamps)]);
+    let about = json!([{ "id": "lamps", "slug": "lamps", "title": "Lamps", "description": "", "downloads": 1 }]);
+    says(&trial.server, "/v2/projects", about);
+    says(&trial.server, "/v2/version_files/update", json!({}));
+    assert!(trial.core.mod_updates("modded", true).await.unwrap().joined);
+
+    // Each stays a finding of its own, because each mod can want another version.
+    let known = pair("Lamps", Some("lamps"));
+    assert_eq!(projects(&trial).await, [known.clone(), known]);
+
+    write(&trial, "lamps.jar", &is("Lamps", "1.5.0"));
+    assert_eq!(projects(&trial).await[0], pair("Lamps", None));
+}

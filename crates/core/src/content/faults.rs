@@ -53,8 +53,12 @@ pub struct ModFinding {
     pub is_either: bool,
     /// The file of the mod that is missing, when it is there and off.
     pub off: Option<String>,
-    /// The project of the mod that is missing, when the launcher knows where it is.
+    /// The project of `other`, when the launcher knows where it is: of a mod that is missing, or of one that is there
+    /// in another version.
     pub project: Option<String>,
+    /// The name of the file of `other`, when that is there in another version.
+    #[serde(skip)]
+    pub(super) file: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Type)]
@@ -87,7 +91,22 @@ impl ModFinding {
             is_either: false,
             off: None,
             project: None,
+            file: None,
         }
+    }
+
+    /// Whether the player has this one already, when they had `self`.
+    pub(super) fn covers(&self, other: &Self) -> bool {
+        let names = |one: &Self| {
+            one.mods
+                .iter()
+                .map(|one| one.name.clone())
+                .collect::<HashSet<_>>()
+        };
+        self.problem == other.problem
+            && self.other == other.other
+            && self.needs == other.needs
+            && names(self).is_superset(&names(other))
     }
 
     /// Takes what another finding is about.
@@ -158,10 +177,17 @@ impl There {
 /// Looks at the mods of an instance as they will be at the next start of its game: `waiting` is what happens to
 /// them when a game that runs has ended. Without a loader nothing reads them. It blocks.
 pub(crate) fn look(folder: &Path, instance: &Instance, waiting: &[Waiting]) -> Vec<ModFinding> {
+    match instance.loader {
+        Some(_) => judged(files_in(folder, waiting), instance),
+        None => Vec::new(),
+    }
+}
+
+/// The same for these files, of which each is on or off. It blocks.
+pub(super) fn judged(files: Vec<(PathBuf, bool)>, instance: &Instance) -> Vec<ModFinding> {
     let Some(loader) = &instance.loader else {
         return Vec::new();
     };
-    let files = files_in(folder, waiting);
     let (mut on, mut off, mut is_all) = (Vec::new(), Vec::new(), true);
     for (path, is_on) in files {
         match There::read(path) {
@@ -201,7 +227,7 @@ pub(crate) fn look(folder: &Path, instance: &Instance, waiting: &[Waiting]) -> V
 }
 
 /// The mods in the folder, and whether each will be on.
-fn files_in(folder: &Path, waiting: &[Waiting]) -> Vec<(PathBuf, bool)> {
+pub(super) fn files_in(folder: &Path, waiting: &[Waiting]) -> Vec<(PathBuf, bool)> {
     let files = fs::read_dir(folder).into_iter().flatten().flatten();
     let files = files
         .map(|entry| entry.path())
@@ -251,7 +277,10 @@ fn in_words(
                     );
                 }
                 Wrong::Build(name) => {
-                    put(&mut all, ModFinding::of(ModFault::OtherBuild, name, one()));
+                    let mut finding = ModFinding::of(ModFault::OtherBuild, name, one());
+                    let host = on.iter().find(|host| host.this.name == *name);
+                    finding.file = host.map(|host| host.this.file.clone());
+                    put(&mut all, finding);
                 }
                 Wrong::Together(other) | Wrong::SameId(other) => {
                     // Each can say it of the other.
@@ -314,7 +343,9 @@ fn missing(id: &str, one: &There, on: &[There], off: &[There]) -> ModFinding {
     let mods = vec![one.this.clone()];
     if let Some(host) = on.iter().find(|host| is_of_the_api && host.has(whole)) {
         // It is there, and is too old or too new to have this part.
-        return ModFinding::of(ModFault::OtherBuild, &host.this.name, mods);
+        let mut finding = ModFinding::of(ModFault::OtherBuild, &host.this.name, mods);
+        finding.file = Some(host.this.file.clone());
+        return finding;
     }
     let turned_off = off.iter().find(|host| host.has(whole));
     let name = match (turned_off, is_of_the_api) {
@@ -365,11 +396,18 @@ impl Adder {
             let instance = instance::one(root, &this)?;
             // With a lockfile that is damaged nothing waits.
             let lock = Lock::read(&instance::folder_of(root, &this)?).unwrap_or_default();
-            Ok(look(
-                &instance::mods_of(root, &this)?,
-                &instance,
-                &lock.waiting,
-            ))
+            let mods = instance::mods_of(root, &this)?;
+            let mut found = look(&mods, &instance, &lock.waiting);
+            for one in &mut found {
+                // Of a file that somebody has put in its place nobody knows other versions.
+                let file = one.file.as_ref().map(|name| folder::one(&mods, name));
+                let file = file.and_then(|file| file.ok().flatten());
+                let entry = file.as_ref().and_then(|file| lock.mod_of(file));
+                one.project = entry
+                    .map(|entry| entry.project.clone())
+                    .or(one.project.take());
+            }
+            Ok(found)
         };
         let mut found = on_the_disk(&self.root, look).await?;
         if with_projects {
@@ -378,7 +416,9 @@ impl Adder {
         let mut all: Vec<ModFinding> = Vec::new();
         for finding in found {
             let is_same = |other: &&mut ModFinding| {
-                finding.project.is_some() && other.project == finding.project
+                finding.project.is_some()
+                    && other.project == finding.project
+                    && [finding.problem, other.problem] == [ModFault::Missing; 2]
             };
             // Two IDs can be in one file.
             match all.iter_mut().find(is_same) {

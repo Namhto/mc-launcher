@@ -9,6 +9,7 @@ use std::thread;
 use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::busy::Begun;
 use mc_launcher_core::content::change::{ModChange, ModRemoval};
+use mc_launcher_core::content::choose::{ModVersion, VersionDoubts};
 use mc_launcher_core::content::faults::ModFinding;
 use mc_launcher_core::content::icons::{Icon, IconOf};
 use mc_launcher_core::content::mods::{FoundMods, ModSearch};
@@ -266,6 +267,50 @@ async fn update_mods(
     core.answer("update_mods", begun)
 }
 
+/// The versions of a mod that fit an instance, the newest first. It asks Modrinth and waits for the answer.
+#[tauri::command]
+async fn mod_versions(
+    core: State<'_, Core>,
+    instance: String,
+    project: String,
+) -> Result<Vec<ModVersion>> {
+    core.answer("mod_versions", core.mod_versions(&instance, &project).await)
+}
+
+/// Why a version of a mod may not work in an instance. It fetches the files of the version to see what they say.
+#[tauri::command]
+async fn version_doubts(
+    core: State<'_, Core>,
+    instance: String,
+    project: String,
+    version: String,
+) -> Result<VersionDoubts> {
+    let doubts = core.version_doubts(&instance, &project, &version).await;
+    core.answer("version_doubts", doubts)
+}
+
+/// Begins to put another version of a mod into an instance, on which the mod stays.
+#[tauri::command]
+async fn choose_version(
+    core: State<'_, Core>,
+    instance: String,
+    project: String,
+    version: String,
+    despite: bool,
+) -> Result<Begun> {
+    let begun = core.choose_version(&instance, &project, &version, despite);
+    core.answer("choose_version", begun)
+}
+
+/// Lets a mod be updated again whose version the player had chosen.
+#[tauri::command]
+async fn let_mod_update(core: State<'_, Core>, instance: String, project: String) -> Result<()> {
+    core.answer(
+        "let_mod_update",
+        core.let_mod_update(&instance, &project).await,
+    )
+}
+
 /// Begins to put the mods of an instance back to what they were before the last update.
 #[tauri::command]
 async fn undo_update(core: State<'_, Core>, instance: String) -> Result<Begun> {
@@ -514,6 +559,10 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             mod_removal,
             update_mods,
             undo_update,
+            mod_versions,
+            version_doubts,
+            choose_version,
+            let_mod_update,
             plan_mod,
             add_mod,
             instances,

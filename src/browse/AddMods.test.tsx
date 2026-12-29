@@ -233,6 +233,13 @@ test("what was left out is shown with a button, on the same page", async () => {
   fireEvent.click(button("Next"));
   await screen.findByText("No mod on this page has a build for this instance.");
 
+  // With finished builds only, the way to the others is the one button.
+  fireEvent.click(screen.getByRole("checkbox", { name: "Betas and alphas too" }));
+  answer = () => ({ mods: [], total: 1, leftOut: 1 });
+  fireEvent.change(field(), { target: { value: "beta" } });
+  await screen.findByRole("button", { name: "Show betas and alphas" });
+  expect(within(screen.getByRole("region", { name: "Mods" })).getAllByRole("button")).toHaveLength(1);
+
   // What was searched for is there and does not fit, and there is no other page.
   answer = ({ words }) => ({ mods: [], total: words ? 1 : 30, leftOut: 0 });
   fireEvent.change(field(), { target: { value: "lamps" } });

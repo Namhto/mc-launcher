@@ -1,8 +1,8 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
-import type { Begun, CoreError, InstanceMod, InstanceMods as Mods, ModRemoval, ModUpdates, RunningGame, Task } from "../core/bindings";
+import type { Begun, CoreError, InstanceMod, InstanceMods as Mods, ModRemoval, ModUpdates, ModVersion, RunningGame, Task, VersionDoubts } from "../core/bindings";
 import { iconsInTests } from "../parts/icons-in-tests";
 import { OPEN_TRAY } from "../tasks/going";
 import { useTasks } from "../tasks/useTasks";
@@ -33,6 +33,9 @@ let begun: unknown[];
 let game: RunningGame | undefined;
 let removals: number;
 let removal: ModRemoval | CoreError;
+/** The versions of a mod, and why one may not work. */
+let versions: ModVersion[] | CoreError;
+let doubts: VersionDoubts | CoreError | Promise<VersionDoubts>;
 /** What the core says to a change of a mod. */
 let changes: () => Promise<null>;
 /** What it says when it opens something. */
@@ -43,7 +46,8 @@ function fail(answer: unknown): never {
   throw answer;
 }
 
-const mod = (name: string, more: Partial<InstanceMod> = {}): InstanceMod => ({ file: `${name}.jar`, shownFile: more.file ?? `${name}.jar`, sha512: `hash of ${(more.file ?? `${name}.jar`).replace(/\.disabled$/, "")}`, name, project: name, isOn: true, base: (more.file ?? `${name}.jar`).replace(/\.disabled$/, ""), waiting: null, description: `What ${name} does`, version: "1.0", says: { id: name.toLowerCase(), version: "1.0" }, ...more });
+const mod = (name: string, more: Partial<InstanceMod> = {}): InstanceMod => ({ file: `${name}.jar`, shownFile: more.file ?? `${name}.jar`, sha512: `hash of ${(more.file ?? `${name}.jar`).replace(/\.disabled$/, "")}`, name, project: name, isOn: true, base: (more.file ?? `${name}.jar`).replace(/\.disabled$/, ""), isPinned: false, waiting: null, description: `What ${name} does`, version: "1.0", says: { id: name.toLowerCase(), version: "1.0" }, ...more });
+const version = (name: string, more: Partial<ModVersion> = {}): ModVersion => ({ id: `id of ${name}`, version: name, stage: "release", published: 1_798_000_000, isThere: false, ...more });
 const task = (more: Partial<Task> = {}, project: string | null = null): Task => ({
   id: 7,
   title: "Fabric Performance: updating mods",
@@ -73,6 +77,8 @@ beforeEach(() => {
   game = undefined;
   removals = 0;
   removal = { libraries: [], unknown: [] };
+  versions = [version("3.0", { stage: "beta" }), version("2.0"), version("1.0", { isThere: true })];
+  doubts = { problems: [], findings: [] };
   changes = () => Promise.resolve(null);
   opening = () => null;
   icons = iconsInTests();
@@ -98,6 +104,8 @@ beforeEach(() => {
       return "code" in updates ? fail(updates) : of(updates);
     }
     if (command === "mod_removal") return "code" in removal ? fail(removal) : removal;
+    if (command === "mod_versions") return "code" in versions ? fail(versions) : versions;
+    if (command === "version_doubts") return "code" in doubts ? fail(doubts) : doubts;
     begun.push([command, args]);
     if (command === "change_mods") return changes();
     if (command === "open_mod_page" || command === "show_mods_folder") return opening();
@@ -151,8 +159,8 @@ test("the tab says which mods have an update", async () => {
   expect(line("Old")).toBe("Turned off");
   expect(line("Sodium")).toBe("Up to date");
   expect(screen.getByText("2 updates available.").parentElement!.textContent).toBe("2 updates available. Fabric API, Jade");
-  expect(await entries("Jade")).toEqual(["Update this mod", "Details", "Open its page on Modrinth", "Remove"]);
-  expect(await entries("Sodium")).toEqual(["Details", "Open its page on Modrinth", "Remove"]);
+  expect(await entries("Jade")).toEqual(["Update this mod", "Choose another version", "Details", "Open its page on Modrinth", "Remove"]);
+  expect(await entries("Sodium")).toEqual(["Choose another version", "Details", "Open its page on Modrinth", "Remove"]);
   // Modrinth has no page of these as far as anybody knows.
   for (const name of ["mine.jar", "Strange"]) expect(await entries(name)).toEqual(["Details", "Remove"]);
 });
@@ -193,7 +201,7 @@ test("an update that is known before the files is not lost with the file from be
 
 test("many names are cut short", async () => {
   const names = ["A", "B", "C", "D", "E"];
-  mods = { mods: names.map((name) => mod(name)), lastUpdate: { names, at: 1_798_000_000 } };
+  mods = { mods: names.map((name) => mod(name)), lastUpdate: { names, isChosen: false, at: 1_798_000_000 } };
   updates = names;
   await open();
   expect(screen.getByText("5 updates available.").parentElement!.textContent).toContain("A, B, C and 2 more");
@@ -241,7 +249,7 @@ test("one mod is updated from its menu, and its row says how far that is", async
   expect(await entries("Fabric API")).toEqual(["Details", "Open its page on Modrinth", "Remove"]);
   expect(begun).toHaveLength(1);
 
-  mods = { mods: [mod("Fabric API"), mod("Jade", { file: "jade-2.jar" }), mod("Sodium")], lastUpdate: { names: ["Jade"], at: 1_798_000_000 } };
+  mods = { mods: [mod("Fabric API"), mod("Jade", { file: "jade-2.jar" }), mod("Sodium")], lastUpdate: { names: ["Jade"], isChosen: false, at: 1_798_000_000 } };
   // What is known of the others stays while the core asks again.
   updates = () => new Promise(() => {});
   await send({ state: { type: "finished" }, stage: "Updated: Jade", ended: 1, ending: 1 }, "Jade");
@@ -262,7 +270,7 @@ test("all are updated with one press, and one press goes back", async () => {
   fireEvent.click(button("Updating 40%: Mods. Open tasks"));
   expect(opened).toBe(1);
   expect(await entries("Jade")).not.toContain("Update this mod");
-  mods = { mods: [mod("Fabric API", { file: "api-2.jar" }), mod("Jade", { file: "jade-2.jar" })], lastUpdate: { names: ["Fabric API", "Jade"], at: 1_798_000_000 } };
+  mods = { mods: [mod("Fabric API", { file: "api-2.jar" }), mod("Jade", { file: "jade-2.jar" })], lastUpdate: { names: ["Fabric API", "Jade"], isChosen: false, at: 1_798_000_000 } };
   updates = ["Fabric API"];
   await send({ state: { type: "finished" }, stage: "Updated: Fabric API, Jade", ended: 1, ending: 1 });
 
@@ -714,4 +722,159 @@ test("a mod has the icon of its project, and a file that Modrinth does not know 
   expect(icons.asked).toContainEqual({ type: "project", data: "Jade" });
   expect(icons.asked).toContainEqual(file("Lamps"));
   expect(icons.asked).not.toContainEqual(file("Jade"));
+});
+
+/** The rows of the list of versions, and the one that is chosen. */
+const listed = () => screen.getAllByRole<HTMLInputElement>("radio").map((radio) => `${radio.checked ? "* " : ""}${radio.closest("label")!.textContent.replace(/\s+/g, " ")}`);
+const settle = () => act(() => new Promise((done) => setTimeout(done, 5)));
+const pick = (name: RegExp) => fireEvent.click(screen.getByRole("radio", { name }));
+const pressed = async (name: string) => {
+  await press(name);
+  await settle();
+};
+
+test("another version takes the place of a mod, and the row says that it stays", async () => {
+  updates = [];
+  await open();
+  await choose("Jade", "Choose another version");
+  const dialog = screen.getByRole("dialog", { name: "Choose a version of Jade" });
+  await settle();
+  const day = /(\d+ \w+ 2026)/.exec(listed()[0]!)![1];
+  expect(listed()).toEqual([`3.0 Beta ${day}`, `2.0 ${day}`, `* 1.0 Installed ${day}`]);
+  // The keyboard is on the one that is there.
+  expect(document.activeElement).toBe(screen.getAllByRole("radio")[2]);
+  within(dialog).getByText("The mod stays on the version you choose until you let it be updated again.");
+  expect(within(dialog).getByRole("button", { name: "Stay on this version" })).toBeTruthy();
+
+  pick(/^2\.0/);
+  await pressed("Use this version");
+  expect(begun).toEqual([["choose_version", { instance: "modded", project: "Jade", version: "id of 2.0", despite: false }]]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await send({}, "Jade");
+  expect(line("Jade")).toBe("Updating 40%");
+
+  mods = { mods: [mod("Fabric API"), mod("Jade", { sha512: "another", isPinned: true }), mod("Sodium")], lastUpdate: { names: ["Jade"], isChosen: true, at: 1_798_000_000 } };
+  await send({ state: { type: "finished" }, stage: "Jade 2.0 is there", ended: 1, ending: 1 }, "Jade");
+  await settle();
+  expect(line("Jade")).toBe("Not updated");
+  expect(below("Jade")).toBe("Stays on the version that you chose");
+  expect(said()).toContain("Jade 2.0 is there");
+  screen.getByText(/^Changed on \d+ Dec 2026: Jade\. The files from before are kept until the next update\.$/);
+  expect(await entries("Jade")).toEqual(["Let it be updated again", "Choose another version", "Details", "Open its page on Modrinth", "Remove"]);
+});
+
+test("one entry lets a mod be updated again, and the updates are looked at anew", async () => {
+  updates = [];
+  mods = { mods: [mod("Jade", { isPinned: true })], lastUpdate: null };
+  await open();
+  mods = { mods: [mod("Jade")], lastUpdate: null };
+  updates = ["Jade"];
+  await choose("Jade", "Let it be updated again");
+  await settle();
+  expect(begun).toEqual([["let_mod_update", { instance: "modded", project: "Jade" }]]);
+  expect(line("Jade")).toBe("Update available");
+  expect(below("Jade")).toBe("What Jade does");
+});
+
+test("nobody says that there is nothing newer of a mod that stays", async () => {
+  updates = [];
+  mods = { mods: [mod("Jade", { isPinned: true })], lastUpdate: null };
+  await open();
+  await choose("Mods", "Check for updates now");
+  await settle();
+  expect(said()).toEqual(["No newer versions found. A mod that stays on a chosen version is not looked at."]);
+});
+
+test("why a version may not work is said before it comes, and the player can take another one", async () => {
+  doubts = {
+    problems: [{ type: "incompatible", data: { one: "Jade", other: "Sodium" } }],
+    findings: [{ problem: "otherBuild", stopsTheGame: true, other: "Jade", needs: [], mods: [{ file: "Sodium.jar", name: "Sodium", version: "1" }], isEither: false, off: null, project: null }],
+  };
+  await open();
+  await choose("Jade", "Choose another version");
+  await settle();
+  pick(/^3\.0/);
+  await pressed("Use this version");
+  const question = screen.getByRole("dialog", { name: "Use Jade 3.0 all the same?" });
+  within(question).getByText("Jade and Sodium do not work together. The game may not start with both.");
+  within(question).getByText("Sodium needs another version of Jade.");
+  expect(begun).toEqual([]);
+
+  await pressed("Choose another version");
+  // What the player had chosen is still chosen.
+  expect(listed()[0]).toMatch(/^\* 3\.0/);
+  await pressed("Use this version");
+  begins = { type: "inTheWay", data: "game" };
+  await pressed("Use it anyway");
+  within(screen.getByRole("dialog")).getByText("The game of this instance is running. Stop it first, then try again.");
+  begins = { type: "task", data: 7 };
+  await pressed("Use it anyway");
+  expect(begun.at(-1)).toEqual(["choose_version", { instance: "modded", project: "Jade", version: "id of 3.0", despite: true }]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("whoever leaves while a version is checked gets no other version", async () => {
+  let answer: (doubts: VersionDoubts) => void = () => {};
+  doubts = new Promise((done) => (answer = done));
+  await open();
+  await choose("Jade", "Choose another version");
+  await settle();
+  pick(/^2\.0/);
+  await pressed("Use this version");
+  within(screen.getByRole("dialog")).getByText("Checking whether it fits your other mods");
+  await press("Cancel");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  answer({ problems: [], findings: [] });
+  await settle();
+  expect(begun).toEqual([]);
+});
+
+test("the version that is there can stay, and nothing happens when it does already", async () => {
+  await open();
+  await choose("Jade", "Choose another version");
+  await settle();
+  await pressed("Stay on this version");
+  expect(begun).toEqual([["choose_version", { instance: "modded", project: "Jade", version: "id of 1.0", despite: false }]]);
+
+  cleanup();
+  begun = [];
+  mods = { mods: [mod("Jade", { isPinned: true })], lastUpdate: null };
+  await open();
+  await choose("Jade", "Choose another version");
+  await settle();
+  await pressed("Stay on this version");
+  expect(begun).toEqual([]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("without the versions the dialog says why, and asks again", async () => {
+  const known = versions;
+  versions = busy;
+  await open();
+  await choose("Jade", "Choose another version");
+  await settle();
+  within(screen.getByRole("dialog")).getByText("Modrinth is busy. Try again later.");
+  // One that is for another version of the game is not in the list. The newest finished one is the choice then.
+  versions = (known as ModVersion[]).slice(0, 2);
+  await pressed("Try again");
+  expect(listed()[1]).toMatch(/^\* 2\.0/);
+
+  cleanup();
+  versions = [];
+  await open();
+  await choose("Jade", "Choose another version");
+  await settle();
+  within(screen.getByRole("dialog")).getByText("Modrinth has no version of this mod for this instance.");
+  expect(screen.queryByRole("button", { name: "Use this version" })).toBeNull();
+});
+
+test("a version that cannot be checked does not come", async () => {
+  doubts = busy;
+  await open();
+  await choose("Jade", "Choose another version");
+  await settle();
+  pick(/^2\.0/);
+  await pressed("Use this version");
+  within(screen.getByRole("dialog")).getByText("Modrinth is busy. Try again later.");
+  expect(begun).toEqual([]);
 });

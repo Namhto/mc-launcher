@@ -21,12 +21,14 @@ export interface Mod {
   icon?: Buffer;
   /** It has a second build for the same version of the game, which came later. */
   hasNewer?: boolean;
+  /** What the file of that build is, when it is a real mod. */
+  newerJar?: Buffer;
 }
 
 /** What is in the file of a mod. The files are on the stand-in as well. */
 export const contentOf = (mod: Mod, isNewer = false) => `the ${isNewer ? "newer " : ""}file of ${mod.name}`;
 /** The same, or the real mod. */
-const fileOf = (mod: Mod, isNewer = false) => mod.jar ?? Buffer.from(contentOf(mod, isNewer));
+const fileOf = (mod: Mod, isNewer = false) => (isNewer && mod.newerJar) || mod.jar || Buffer.from(contentOf(mod, isNewer));
 const damaged = (file: Buffer) => file.toString().toUpperCase();
 const hash = (kind: string, content: Buffer) => createHash(kind).update(content).digest("hex");
 
@@ -93,7 +95,7 @@ export function modrinth(mods: Mod[]) {
         .map(({ stage, game }, number) => ({
           id: `build${at}x${number}${isNewer ? "newer" : ""}`,
           project_id: id(at),
-          version_number: `1.${number}`,
+          version_number: `${isNewer ? 2 : 1}.${number}`,
           version_type: stage,
           date_published: isNewer ? "2026-12-20T10:00:00Z" : "2026-12-01T10:00:00Z",
           game_versions: [game],
@@ -143,7 +145,8 @@ export function modrinth(mods: Mod[]) {
       return send({ id: id(at), slug: id(at), title: name, description: "", downloads, game_versions: [], updated: "2026-12-01T10:00:00Z" });
     }
     const wanted = (name: string) => JSON.parse(url.searchParams.get(name)!) as string[];
-    send(buildsOf(at, ({ game, loader }) => wanted("game_versions").includes(game) && wanted("loaders").includes(loader)));
+    const isWanted = ({ game, loader }: { game: string; loader: string }) => wanted("game_versions").includes(game) && wanted("loaders").includes(loader);
+    send([...(mods[at]!.hasNewer ? buildsOf(at, isWanted, true) : []), ...buildsOf(at, isWanted)]);
   };
   return { answers, asked, busy: (seconds: number) => void (quiet = seconds) };
 }

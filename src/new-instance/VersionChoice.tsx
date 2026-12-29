@@ -3,6 +3,7 @@ import type { GameVersion, GameVersions, Kind } from "../core/bindings";
 import { Button } from "../parts/Button";
 import { Choice } from "../parts/Choice";
 import { Tile, Tiles } from "../parts/Tile";
+import { VersionRows } from "../parts/VersionRows";
 import { day } from "../text/day";
 import { say } from "../text/say";
 import { fits } from "./search";
@@ -129,25 +130,18 @@ function VersionList({ versions, value, onChange }: Omit<Props, "versions"> & { 
         )}
       </div>
       {list.length > 0 && (
-        <div className="versions-list" role="radiogroup" aria-label={say("versions.list")}>
-          {list.map((version) => (
-            <label key={version.id} className="version">
-              <input
-                type="radio"
-                name="version"
-                checked={version.id === value}
-                onChange={() => onChange(version.id)}
-              />
-              <span className="version-id">{version.id}</span>{" "}
-              {version.kind !== "release" && (
-                <span className="version-kind">
-                  {say(version.kind === "old" ? "versions.kind.old" : "versions.kind.snapshot")}
-                </span>
-              )}{" "}
-              <span className="version-day">{day(version.released)}</span>
-            </label>
-          ))}
-        </div>
+        <VersionRows
+          name={say("versions.list")}
+          versions={list.map(({ id, kind, released }) => ({
+            id,
+            released,
+            about: kind !== "release" && (
+              <span className="version-kind">{say(kind === "old" ? "versions.kind.old" : "versions.kind.snapshot")}</span>
+            ),
+          }))}
+          value={value ?? ""}
+          onChange={onChange}
+        />
       )}
     </fieldset>
   );

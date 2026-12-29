@@ -90,36 +90,6 @@
   width: 220px;
 }
 
-.version-kind,
-.version-day {
-  color: var(--muted);
-  font-size: var(--size-secondary);
-}
-
-.version-id {
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: var(--size-label);
-}
-
-.version input {
-  flex: 0 0 16px;
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  accent-color: var(--accent);
-}
-
-/* The whole row can be pressed, so it shows the keyboard and not the small circle. */
-.version:has(:focus-visible) {
-  outline: var(--focus-ring);
-  outline-offset: var(--space-1);
-}
-
-.version input:focus-visible {
-  outline-color: transparent;
-}
-
 .versions-filter {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -156,45 +126,4 @@
   margin: 0;
   color: var(--muted);
   font-size: var(--size-secondary);
-}
-
-.versions-list {
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-  max-height: 266px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-}
-
-.version {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  min-height: var(--target);
-  padding: 0 calc(var(--space-7) - var(--bar-part)) 0 var(--space-7);
-  border-bottom: 1px solid var(--line);
-  cursor: pointer;
-}
-
-.version:last-child {
-  border-bottom: 0;
-}
-
-.version:hover {
-  background: var(--hover);
-}
-
-.version:has(:checked) {
-  background: var(--accent-soft);
-}
-
-/* Inside the row, because the list cuts off what is beside it. */
-.version:has(:focus-visible) {
-  outline-offset: calc(var(--space-1) - var(--space-2));
-}
-
-.version-day {
-  margin-left: auto;
-  padding-right: var(--space-2);
 }

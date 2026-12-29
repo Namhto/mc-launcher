@@ -71,6 +71,9 @@ pub(crate) struct Entry {
     pub sha512: String,
     pub reason: Reason,
     pub enabled: bool,
+    /// The player has chosen this version, so no update takes its place.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
     #[serde(flatten)]
     rest: Map<String, Value>,
 }
@@ -89,6 +92,9 @@ pub(crate) struct Update {
     /// The SHA-512 of the mods that were off and that an updated one needs, as they are now.
     #[serde(default)]
     pub turned_on: Vec<String>,
+    /// The player has chosen a version, which can be an older one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chosen: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -266,6 +272,7 @@ impl Entry {
             sha512: build.file.sha512.clone(),
             reason,
             enabled: true,
+            pinned: false,
             rest: Map::new(),
         }
     }

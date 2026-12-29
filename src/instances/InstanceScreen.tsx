@@ -118,7 +118,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
           {part === "logs" ? (
             <InstanceLogs id={id} signIn={signIn} play={play} onRemoved={() => setRemovals((before) => before + 1)} />
           ) : part === "mods" && !instance.loader ? (
-            <NoFabric instance={instance} ask={ask} isInQuestion={asked !== undefined} onAdd={() => setOffered(true)} />
+            <NoFabric instance={instance} ask={ask} isInQuestion={asked !== undefined || !!stop.question} onAdd={() => setOffered(true)} />
           ) : part === "mods" ? (
             <InstanceMods
               id={id}
