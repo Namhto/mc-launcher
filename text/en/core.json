@@ -8,6 +8,7 @@
 
   "presets.unreadable": "MC Launcher cannot read the folder of the presets.",
   "preset.gone": "This preset is not there any more.",
+  "preset.not-kept": "MC Launcher cannot save this preset, because one of its entries is not valid.",
   "file.unreadable": "MC Launcher cannot read the file {file}.",
   "file.newer": "The file {file} comes from a newer version of MC Launcher. Update MC Launcher to use it.",
   "file.not-written": "MC Launcher could not save the file {file}.",

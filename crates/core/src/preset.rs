@@ -16,6 +16,7 @@ use crate::content::modrinth::{is_id, is_slug};
 use crate::content::{Kind, SourceId, Stage};
 use crate::error::{Error, ErrorCode, Result};
 use crate::ids::ids;
+use crate::instance::LONGEST_NAME;
 use crate::loader::LoaderKind;
 use crate::meta::description::is_file_name;
 use crate::signs::on_one_line;
@@ -29,6 +30,9 @@ const ENDING: &str = ".json";
 
 /// The ID of a preset whose name has nothing that could go into one.
 const UNNAMED: &str = "preset";
+
+/// How many signs of a description are kept: a few lines on a screen.
+const LONGEST_DESCRIPTION: usize = 300;
 
 /// The content of the file of a preset.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -112,6 +116,23 @@ impl Document for Preset {
 }
 
 impl Preset {
+    /// As it is kept, or what is wrong with it. A preset can come from somebody else.
+    fn checked(mut self, id: &str) -> std::result::Result<Self, String> {
+        if let Some(fault) = self.entries.iter().find_map(Entry::fault) {
+            return Err(fault);
+        }
+        // A project that somebody wrote down twice is wanted once, as it stands there first.
+        let mut seen = HashSet::new();
+        let entries = &mut self.entries;
+        entries.retain(|one| seen.insert((one.source, one.kind, one.project.clone())));
+        self.name = short(&self.name, LONGEST_NAME);
+        self.description = short(&self.description, LONGEST_DESCRIPTION);
+        if self.name.is_empty() {
+            id.clone_into(&mut self.name);
+        }
+        Ok(self)
+    }
+
     /// One without entries, for the newest finished builds.
     pub fn new(name: impl Into<String>, loader: LoaderKind) -> Self {
         Self {
@@ -123,6 +144,12 @@ impl Preset {
             rest: Map::new(),
         }
     }
+}
+
+/// A text on one line that a screen has room for.
+fn short(text: &str, most: usize) -> String {
+    let begins: String = on_one_line(text).chars().take(most).collect();
+    begins.trim_end().to_owned()
 }
 
 impl Entry {
@@ -139,7 +166,7 @@ impl Entry {
         }
     }
 
-    /// What is wrong with it. A preset can come from somebody else, and the IDs go into addresses.
+    /// What is wrong with it. The IDs go into addresses.
     fn fault(&self) -> Option<String> {
         if !matches!(self.kind, Kind::Mod | Kind::DataPack) {
             return Some(format!("a preset has no {:?}", self.kind));
@@ -175,8 +202,10 @@ pub fn find(root: &Path) -> Result<Presets> {
             continue;
         }
         let id = id.to_owned();
-        match one(root, &id) {
-            Ok(preset) => found.all.push(Saved { id, preset }),
+        match look(root, &id) {
+            // It went meanwhile.
+            Ok(None) => {}
+            Ok(Some(preset)) => found.all.push(Saved { id, preset }),
             Err(problem) => found.unusable.push(UnusablePreset { id, problem }),
         }
     }
@@ -188,21 +217,22 @@ pub fn find(root: &Path) -> Result<Presets> {
 
 /// One preset, by its ID. It blocks.
 pub fn one(root: &Path, id: &str) -> Result<Preset> {
+    look(root, id)?.ok_or_else(|| gone(id))
+}
+
+fn look(root: &Path, id: &str) -> Result<Option<Preset>> {
     let path = file_of(root, id)?;
-    let mut preset: Preset = store::read(&path)?.ok_or_else(|| gone(id))?;
-    if let Some(fault) = preset.entries.iter().find_map(Entry::fault) {
-        return Err(store::damaged(&path, fault));
-    }
-    // A project that somebody wrote down twice is wanted once, as it stands there first.
-    let mut seen = HashSet::new();
-    let entries = &mut preset.entries;
-    entries.retain(|one| seen.insert((one.source, one.kind, one.project.clone())));
-    preset.name = on_one_line(&preset.name);
-    preset.description = on_one_line(&preset.description);
-    // Only a file that was changed by hand has no name.
-    if preset.name.is_empty() {
-        id.clone_into(&mut preset.name);
-    }
+    let preset: Option<Preset> = store::read(&path)?;
+    let preset = preset.map(|preset| preset.checked(id)).transpose();
+    preset.map_err(|fault| store::damaged(&path, fault))
+}
+
+/// Writes a preset as the next read gives it. One that no read would take is refused, and nothing changes.
+fn save(root: &Path, id: &str, preset: Preset) -> Result<Preset> {
+    let refused =
+        |fault: String| Error::new(ErrorCode::InvalidInput, say("preset.not-kept"), fault);
+    let preset = preset.checked(id).map_err(refused)?;
+    store::write(&file_of(root, id)?, &preset)?;
     Ok(preset)
 }
 
@@ -215,8 +245,8 @@ pub fn create(root: &Path, preset: Preset) -> Result<Saved> {
     for id in ids(&preset.name, UNNAMED) {
         let path = file_of(root, &id)?;
         // A link that leads nowhere has the name too.
-        if fs::symlink_metadata(&path).is_err() {
-            store::write(&path, &preset)?;
+        if fs::symlink_metadata(&path).is_err_and(|error| error.kind() == io::ErrorKind::NotFound) {
+            let preset = save(root, &id, preset)?;
             return Ok(Saved { id, preset });
         }
     }
@@ -229,8 +259,7 @@ pub fn change(root: &Path, id: &str, change: impl FnOnce(&mut Preset)) -> Result
     let _alone = alone();
     let mut preset = one(root, id)?;
     change(&mut preset);
-    store::write(&file_of(root, id)?, &preset)?;
-    Ok(preset)
+    save(root, id, preset)
 }
 
 /// A change reads the file and writes it again, and a new preset looks for a free name. Nothing may come in
@@ -394,6 +423,52 @@ mod tests {
     }
 
     #[test]
+    fn presets_made_at_the_same_time_get_files_of_their_own() {
+        let root = with(&[]);
+        for round in 1..=10 {
+            std::thread::scope(|scope| {
+                for _ in 0..8 {
+                    scope.spawn(|| {
+                        create(root.path(), Preset::new("A", LoaderKind::Fabric)).unwrap()
+                    });
+                }
+            });
+            assert_eq!(find(root.path()).unwrap().all.len(), 8 * round);
+        }
+    }
+
+    #[test]
+    fn two_changes_at_the_same_time_are_both_kept() {
+        let root = with(&[]);
+        create(root.path(), Preset::new("A", LoaderKind::Fabric)).unwrap();
+        for round in 0..20 {
+            let text = round.to_string();
+            std::thread::scope(|scope| {
+                scope.spawn(|| change(root.path(), "a", |one| one.name.clone_from(&text)).unwrap());
+                scope.spawn(|| {
+                    change(root.path(), "a", |one| one.description.clone_from(&text)).unwrap()
+                });
+            });
+            let now = one(root.path(), "a").unwrap();
+            assert_eq!((&now.name, &now.description), (&text, &text));
+        }
+    }
+
+    #[test]
+    fn a_link_that_leads_nowhere_has_its_name_too() {
+        let root = with(&[]);
+        let elsewhere = tempfile::tempdir().unwrap();
+        let link = root.path().join(FOLDER).join("a.json");
+        store::link_to(elsewhere.path(), &link);
+        drop(elsewhere);
+
+        let made = create(root.path(), Preset::new("A", LoaderKind::Fabric));
+
+        assert_eq!(made.unwrap().id, "a-2");
+        assert!(fs::symlink_metadata(&link).is_ok());
+    }
+
+    #[test]
     fn a_new_preset_brings_back_the_folder_that_is_gone() {
         let root = tempfile::tempdir().unwrap();
         assert_eq!(find(root.path()).unwrap(), Presets::default());
@@ -475,6 +550,53 @@ mod tests {
             assert_eq!(error.code, ErrorCode::DamagedFile, "{field} {value}");
             assert_eq!(fs::read_to_string(&path).unwrap(), content);
         }
+    }
+
+    #[test]
+    fn a_preset_that_no_read_would_take_is_not_written() {
+        let entry = json!({ "source": "modrinth", "project": "AANobbMI" });
+        let root = with(&[("a.json", &with_entry(&entry))]);
+        let wrong = Entry {
+            version: Some(String::new()),
+            ..Entry::new(SourceId::Modrinth, "AANobbMI")
+        };
+        let mut preset = Preset::new("New", LoaderKind::Fabric);
+        preset.entries = vec![wrong.clone()];
+
+        let error = create(root.path(), preset).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+        assert_eq!(fs::read_dir(root.path().join(FOLDER)).unwrap().count(), 1);
+
+        let before = file(&root, "a.json");
+        let error = change(root.path(), "a", |preset| preset.entries = vec![wrong]).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+        assert_eq!(file(&root, "a.json"), before);
+    }
+
+    #[test]
+    fn what_was_written_is_what_the_next_read_gives() {
+        let root = with(&[]);
+        let iris = Entry::new(SourceId::Modrinth, "YL57xq9U");
+        let mut preset = Preset::new(" \n", LoaderKind::Fabric);
+        preset.description = format!("two\nlines {}", "é".repeat(400));
+        preset.entries = vec![iris.clone(), iris.clone()];
+
+        let saved = create(root.path(), preset).unwrap();
+        assert_eq!((&*saved.id, &*saved.preset.name), ("preset", "preset"));
+        assert_eq!(
+            saved.preset.description.chars().count(),
+            LONGEST_DESCRIPTION
+        );
+        assert!(saved.preset.description.starts_with("two lines é"));
+        assert_eq!(saved.preset.entries, [iris]);
+        assert_eq!(one(root.path(), "preset").unwrap(), saved.preset);
+
+        let changed = change(root.path(), "preset", |preset| {
+            preset.name = "a ".repeat(50)
+        });
+        let changed = changed.unwrap();
+        assert_eq!(changed.name.chars().count(), LONGEST_NAME - 1);
+        assert_eq!(one(root.path(), "preset").unwrap(), changed);
     }
 
     #[test]

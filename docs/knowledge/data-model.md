@@ -213,7 +213,7 @@ A preset names projects and holds no files (`crates/core/src/preset.rs`). The na
 - `optional` is `true` when the player decides about the entry each time the preset is applied. Otherwise it is missing.
 - `version` is the ID of one build at the source, to which the entry is pinned. Without it the newest build that fits is taken.
 - An entry is a mod unless it says `"kind": "datapack"`. A preset has no other kinds. Files name the kinds `mod`, `modpack`, `resourcepack`, `shaderpack` and `datapack`.
-- `description` is optional, and so is the `java` block, which nothing reads until E10-4.
+- `name` has 60 characters at most and `description` 300, each on one line; the rest is cut off. `description` is optional, and so is the `java` block, which nothing reads until E10-4.
 - A field that the launcher does not know stays when it writes the file, and so does `java`. A source, a loader or a kind that it does not know, or an ID that could not be one, makes the file damaged for it. A project that is there twice as the same kind counts once, as it stands there first.
 
 ## content.lock.json, one entry
