@@ -116,14 +116,13 @@ These were considered and decided against. Do not add them unasked.
 
 ## Needs the user
 
-A newly registered Microsoft app ID has to be approved through the Minecraft API review form before the Minecraft sign-in step accepts it. Story E1-9 requests that on day one, while the rest of M0 is built. Only the user can do it; the steps are in `docs/microsoft-app-registration.md`.
+The app ID is registered, and Mojang has approved it for the Minecraft API (E1-9; the user got the answer on 29 Dec 2026, five days after the form was sent). The sign-in with their real account goes through to the end. How it was done is in `docs/microsoft-app-registration.md`.
 
-Other stories also wait on the user or on something from outside. Raise each one in good time:
+Some stories wait on the user or on something from outside. Raise each one in good time:
 
 | Stories | What is needed |
 |---|---|
-| E1-9 | The user registers the app, sends the review form and hands over the client ID. M0 does not close without it. |
-| E3-1 to E3-6, E6-9 | Real sign-in needs the user's own Microsoft account and, for the Minecraft step, the approval of the app ID. They are built and tested against a local stand-in; the user tries the real thing on the M1 build. |
+| E3-1 to E3-6, E6-9 | Real sign-in needs the user's own Microsoft account. They are built and tested against a local stand-in. The user has signed in for real on 29 Dec 2026; G1-1 and G1-7 of the gold set say what else they try. |
 | E26-5, E15-2 to E15-7, E15-9, E15-10 | Profile, skin, cape and a second account: a real account again. |
 | E19-7 | Five people who have never used the launcher, found by the user. |
 | E22-3 | A sample instance of Prism Launcher, MultiMC and the Modrinth App, recorded as test fixtures before the work starts. |

@@ -402,7 +402,7 @@ The Windows installer is NSIS only and installs per user. On a computer without 
 
 | Risk | Response |
 |---|---|
-| The app ID approval has no promised turnaround | Request it in M0 (E1-9). Install and launch are built against the development demo launch (E6-5) meanwhile. |
+| Mojang can take back the approval of the app ID (given on 29 Dec 2026) | Keep to the terms: only accounts that own the game, few requests, no game files of our own. Should it happen, the sign-in fails at step 3 and says that the account is not the reason (G1-13). |
 | Mojang changes formats again, as in 26.1 | Parse defensively, keep fixtures per era, read the newest snapshot from Mojang at every milestone (the live scenario G1-8, `bash tools/check.sh --live`). |
 | Mods lag behind new game versions | The resolver reports gaps and the launcher offers to add a mod when its build appears. |
 | Very old versions behave differently | Vanilla from 1.8.9 is in scope. Anything older is best effort and clearly marked. |

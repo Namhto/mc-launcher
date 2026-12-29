@@ -14,7 +14,7 @@ Measured by hand on 28 Dec 2026, for the code of commit `8a51dd1`. Lines of test
 <!-- end of pills -->
 
 > [!IMPORTANT]
-> **This project is under development.** There is no release to download. The launcher installs vanilla Minecraft and starts it, so far only in test builds: playing with a real account waits for Mojang's approval. Mods from Modrinth can be added in a first form. Presets, packs and the care for worlds are designed and not built yet. [Where the project stands](#where-the-project-stands) says what works.
+> **This project is under development.** There is no release to download. The launcher signs a player in with their Microsoft account, installs Minecraft and starts it, with or without Fabric, and adds mods from Modrinth. Presets, packs and the care for worlds are designed and not built yet. [Where the project stands](#where-the-project-stands) says what works.
 >
 > **"MC Launcher" is not the final name.** It is a working title and will be replaced before the first public release.
 
@@ -34,7 +34,7 @@ Windows comes first. macOS and Linux are planned for later.
 
 ## Mockups
 
-These are pictures of the design, not of the app. Instances, New instance, the settings of an instance and the sign-in are built in a first form, without what the pictures show of mods, packs, worlds, colours and Java options. Presets and moving up are not built. The instances, versions and numbers on the pictures are example data, and the app may look different when it is finished.
+These are pictures of the design, not of the app. The sign-in is built as it is drawn. Instances, New instance and the settings of an instance are built without what the pictures show of presets, packs, the list and the import of worlds, game settings, the choice of a colour, Java options and the hint on a card that its mods have updates. Presets and moving up are not built. The instances, versions and numbers on the pictures are example data, and the app may look different when it is finished.
 
 | Instances | New instance |
 |---|---|
@@ -62,7 +62,7 @@ The full rules are in [Security and compliance](docs/knowledge/architecture.md#s
 
 ![The parts of the launcher: a window that sends commands to a core library and gets events back, the modules of the core with the milestone each arrives in, and below them the internet services, the credential store, the data folder and the running game](docs/images/architecture.svg)
 
-The window talks only to the core. The core is the only part that reaches the internet, the credential store and the disk. A running game reads the shared files and writes only into the folder of its own instance, which is what keeps instances independent. M0 to M5 say in which milestone a part arrives; those of M0 and M1 are built, except changing skins and capes.
+The window talks only to the core. The core is the only part that reaches the internet, the credential store and the disk. A running game reads the shared files and writes only into the folder of its own instance, which is what keeps instances independent. M0 to M5 say in which milestone a part arrives; those of M0 and M1 are built, except changing skins and capes, and of M2 Fabric and the mods.
 
 The app is made with [Tauri 2](https://tauri.app), the core in Rust, the window in React and TypeScript. [Architecture](docs/knowledge/architecture.md) describes every part and the reasons for the choices.
 
@@ -70,7 +70,7 @@ Most of the code of MC Launcher is written by an AI coding assistant. I decide w
 
 ## Where the project stands
 
-The second milestone is done: the launcher installs vanilla Minecraft and starts it. Playing with a real account waits for Mojang's approval, as said below. This works:
+The second milestone is done: the launcher installs vanilla Minecraft and starts it. Of the third, most of the part about Fabric and mods is there; presets and Java options are still to come. This works:
 
 - any version of the game that Mojang lists can be chosen and installed, with the Java that it needs. Ten releases from 1.5.2 to the latest are installed in the tests, and 1.8.9 and the latest are started. Each instance has a folder of its own
 - instances as cards or as a list, with a search that also finds worlds, and with rename, duplicate and delete, which puts the folder into the recycle bin
@@ -79,6 +79,7 @@ The second milestone is done: the launcher installs vanilla Minecraft and starts
 - updates for one mod or for all of them, with a way back to the files from before
 - mod files that the player puts into the folder by hand: those that Modrinth knows are updated like the others
 - a switch that turns a mod off and on, and Remove, which also offers the libraries that nothing else needs
+- a check of the mods before a game with Fabric starts. It names a mod that is missing, too old, made for another version or in the way of another one, with a button that helps, before the game would stop because of it
 - a slider for the memory of the game, for all instances or for one of them, and the size of the game's window
 - the log of a game while it runs, and a sentence in plain words when a game did not start or ended with an error, with its log one step away
 - downloads that are checked by size and hash, go on where they were cut off, and try again by themselves
@@ -88,15 +89,15 @@ The second milestone is done: the launcher installs vanilla Minecraft and starts
 
 The screens Presets, Modpacks, Servers and Screenshots are still empty.
 
-The sign-in is tested against a stand-in for the services. With a real account it is expected to stop at the Minecraft step until Mojang has approved the launcher, and until then nobody can play with it. The request is sent, and the answer is still to come.
+The sign-in works with a real account: Mojang reviewed the app ID of the launcher and lets it use the sign-in of the game since 29 Dec 2026. That is a permission for the service and no endorsement of the launcher. The automated tests use a stand-in for the services, so that no test needs an account.
 
-Next come icons for the mods, checks of the mods before a start, and presets.
+Next come icons for the mods, and presets.
 
 | Milestone | What it brings |
 |---|---|
 | M0 Foundations (done) | The app shell, verified downloads, tasks, safe file storage, the launcher log |
 | M1 Play vanilla (done) | Sign-in, installing and starting any release |
-| **M2 Fabric, mods and presets** (next) | Mods from Modrinth, presets for every game version |
+| **M2 Fabric, mods and presets** (in progress) | Mods from Modrinth, presets for every game version |
 | M3 Packs, modpacks and worlds | Resource packs, shader packs, modpacks, backups, world upgrades |
 | M4 Profile, servers and polish | Skins, several accounts, a shared server list |
 | M5 Safety net and extras | Going back to an earlier set of mods, finding a broken mod, a screenshot gallery, import from other launchers |
