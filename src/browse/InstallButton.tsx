@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { type FocusEvent, useLayoutEffect, useRef } from "react";
 import { Button } from "../parts/Button";
 import { Icon } from "../parts/Icon";
 import { inShort, openTray } from "../tasks/going";
@@ -21,7 +21,9 @@ export function InstallButton({ name, install: { state, task }, onInstall, isOff
   const mark = useRef<HTMLSpanElement>(null);
   /** The button had the keyboard until it went away. What goes away does not say so. */
   const hadKeyboard = useRef(false);
-  const watched = { onFocus: () => void (hadKeyboard.current = true), onBlur: () => void (hadKeyboard.current = false) };
+  // It keeps it while the player is in another window, although the browser says the same then.
+  const onBlur = ({ currentTarget }: FocusEvent) => void (hadKeyboard.current = document.activeElement === currentTarget);
+  const watched = { onFocus: () => void (hadKeyboard.current = true), onBlur };
   const isDone = state === "done" || state === "there";
   const isWord = isDone || note !== undefined;
   useLayoutEffect(() => {

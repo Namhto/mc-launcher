@@ -6,7 +6,7 @@ import { signInWithCode, standIn } from "./microsoft";
 import { type Mod, modrinth } from "./modrinth";
 import { aMod } from "./mods";
 import { LOADER, mojang } from "./mojang";
-import { filledActions, TECHNICAL } from "./screen-rules";
+import { filledActions, frameProblems, TECHNICAL, WIDTHS, WINDOWS } from "./screen-rules";
 
 const ANY = ">=0.1.0";
 const lights = aMod("Lights", ANY, { id: "lights", depends: { glass: "*" } });
@@ -57,8 +57,12 @@ test.skipIf(!inject("testBuild"))("G2-20 Mods that do not fit are said before th
   expect(fetched).toBe(0);
   expect(await found.innerText()).not.toMatch(TECHNICAL);
   expect(await filledActions(page)).toEqual(["Play"]);
+  // With what helps beside it, the log has the least room.
+  for (const window of WINDOWS) {
+    await page.setViewportSize(window);
+    expect(await frameProblems(page, { width: WIDTHS.list }), `at ${window.width}`).toEqual([]);
+  }
   await page.setViewportSize({ width: 960, height: 600 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth)).toBe(0);
 
   // Each way to help takes its line away, and the keyboard stays there.
   await found.getByRole("button", { name: "Install Glass" }).press("Enter");

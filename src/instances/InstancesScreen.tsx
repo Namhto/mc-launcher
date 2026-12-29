@@ -14,7 +14,7 @@ import { openHere } from "../shell/openHere";
 import { addressOf, addressOfInstance, MODDED, NEW_INSTANCE } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
-import { goingFor, isFetching, isForMods, isGoing } from "../tasks/going";
+import { goingFor, isFetching, isForMods } from "../tasks/going";
 import { lastEnding, useTasks } from "../tasks/useTasks";
 import { say, sayAround } from "../text/say";
 import { Block } from "./Block";
@@ -235,21 +235,20 @@ function about(instance: Instance, { task, going }: Pick<CardProps, "task" | "go
       say("instances.no-worlds")
     ),
   ];
-  const notStarted = task?.instance?.work === "launch" && task.state.type === "failed";
-  if (!installed) {
-    const facts = [...kind, say("instances.not-installed"), ...(worlds + mods > 0 ? counted : [])];
-    if (notStarted) return { facts, state: say("instances.not-started"), needsYou: true };
-    if (task?.state.type === "failed") return { facts, state: say("instances.not-got"), needsYou: true };
-    return { facts, state: say(task && isGoing(task) ? "instances.getting-it" : "instances.gets-it-first") };
-  }
-  const facts = [...kind, ...counted];
-  if (task?.instance?.work === "verify" && isGoing(task)) return { facts, state: say("instances.being-checked") };
-  if (notStarted) return { facts, state: say("instances.not-started"), needsYou: true };
-  if (isBroken) return { facts, state: say("instances.broke"), needsYou: true };
+  const facts = installed ? [...kind, ...counted] : [...kind, say("instances.not-installed"), ...(worlds + mods > 0 ? counted : [])];
   // The button shows it too, and nothing can be played meanwhile.
-  if (going && !isForMods(going)) return { facts, state: say(isFetching(going) ? "instances.getting-it" : "instances.starting") };
-  if (lastPlayed != null) return { facts, state: played(lastPlayed) };
-  return { facts, state: say(going ? "instances.changing-mods" : "instances.ready") };
+  if (going && !isForMods(going)) {
+    if (going.instance?.work === "verify") return { facts, state: say("instances.being-checked") };
+    return { facts, state: say(isFetching(going) ? "instances.getting-it" : "instances.starting") };
+  }
+  if (task?.state.type === "failed") {
+    if (task.instance?.work === "launch") return { facts, state: say("instances.not-started"), needsYou: true };
+    if (!installed) return { facts, state: say("instances.not-got"), needsYou: true };
+  }
+  if (installed && isBroken) return { facts, state: say("instances.broke"), needsYou: true };
+  if (installed && lastPlayed != null) return { facts, state: played(lastPlayed) };
+  if (going) return { facts, state: say("instances.changing-mods") };
+  return { facts, state: say(installed ? "instances.ready" : "instances.gets-it-first") };
 }
 
 /** The world that the search has found an instance by, and how many more there are. */

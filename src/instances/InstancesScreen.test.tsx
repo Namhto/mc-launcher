@@ -662,10 +662,12 @@ test("a card follows the download of its game", async () => {
 
 inBoth("nothing says that an instance is ready while its button shows work: %s", async (way) => {
   layout = way;
-  await open({ all: [survival, { ...pvp, lastPlayed: Date.now() / 1000 }], unusable: [] });
+  const creative = { ...pvp, id: "creative", name: "Creative", installed: false, lastPlayed: null };
+  const all = [survival, { ...pvp, lastPlayed: Date.now() / 1000 }, creative];
+  await open({ all, unusable: [] });
   const looks = (at: number) => cards()[at]!.textContent;
   const send = (at: number, work: Partial<Task>, kind: InstanceWork) =>
-    act(() => emit("core-event", { type: "task", data: { ...task, id: 5 + at, instance: { id: [survival, pvp][at]!.id, work: kind }, ...work } }));
+    act(() => emit("core-event", { type: "task", data: { ...task, id: 5 + at, instance: { id: all[at]!.id, work: kind }, ...work } }));
   expect(looks(0)).toContain("Ready to play");
   expect(looks(1)).toContain("Played today");
 
@@ -673,18 +675,19 @@ inBoth("nothing says that an instance is ready while its button shows work: %s",
     [{ percent: 5, totalBytes: 100 }, "launch", "Getting the game", "Downloading 5%"],
     [{ percent: 5 }, "install", "Getting the game", "Downloading 5%"],
     [{ percent: 100, totalBytes: 100 }, "launch", "Starting the game", "Starting"],
+    [{ percent: 5 }, "verify", "Checking the game files", "Checking 5%"],
   ] as const) {
-    for (const at of [0, 1]) {
+    for (const at of [0, 1, 2]) {
       await send(at, work, kind);
       expect(looks(at)).toContain(state);
       expect(looks(at)).toContain(button);
-      expect(looks(at)).not.toMatch(/Ready to play|Played today/);
+      expect(looks(at)).not.toMatch(/Ready to play|Played today|Play downloads/);
     }
   }
   // The day of the last game holds also while mods are added.
-  for (const at of [0, 1]) await send(at, { percent: 7 }, "mods");
-  expect(looks(0)).toContain("Changing its mods");
-  expect(looks(0)).not.toContain("Ready to play");
+  for (const at of [0, 1, 2]) await send(at, { percent: 7 }, "mods");
+  for (const at of [0, 2]) expect(looks(at)).toContain("Changing its mods");
+  for (const at of [0, 2]) expect(looks(at)).not.toMatch(/Ready to play|Play downloads/);
   expect(looks(1)).toContain("Played today");
 });
 

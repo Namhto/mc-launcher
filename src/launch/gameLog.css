@@ -28,9 +28,10 @@
   background: var(--surface);
 }
 
-/* It gives way first, so that the tools stay in one row in the smallest window. */
+/* It gives way first, so that the tools stay in one row in the smallest window. With less room than its name needs
+   they take a second row. */
 .game-log-tools > .search {
-  flex: 1 1 110px;
+  flex: 1 1 150px;
 }
 
 .game-log-said {

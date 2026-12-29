@@ -58,6 +58,15 @@ export function frameProblems(page: Page, { width, head = width }: Frame) {
         if (overflowX === "scroll") problems.push(`scrolls sideways: ${named(part)}`);
       }
 
+      // An empty field has its name inside, and a name that is too long ends without a sign.
+      const pen = document.createElement("canvas").getContext("2d")!;
+      for (const field of seen.filter((part) => part.matches("input:placeholder-shown")) as HTMLInputElement[]) {
+        const { font, paddingLeft, paddingRight } = getComputedStyle(field);
+        pen.font = font;
+        const room = field.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+        if (pen.measureText(field.placeholder).width > room + 1) problems.push(`its name is cut off: "${field.placeholder}"`);
+      }
+
       for (const control of seen.filter((part) => part.matches("a, button, input, select, textarea, summary, [role=button]"))) {
         // What stands in a label is pressed with all that is in it: a round choice, the box of a search.
         // The name in a row of the list is pressed anywhere in the row.

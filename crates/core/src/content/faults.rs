@@ -5,6 +5,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use serde::Serialize;
 use specta::Type;
@@ -24,7 +25,7 @@ use crate::store::on_the_disk;
 
 mod choice;
 
-use choice::{Among, Taken, Wrong};
+use choice::{Among, LONGEST_SEARCH, Taken, Wrong};
 
 /// The library that nearly every mod needs. Mods name it, or one of the many parts that are packed into it.
 const FABRIC_API: &str = "fabric-api";
@@ -181,11 +182,13 @@ pub(crate) fn look(folder: &Path, instance: &Instance, waiting: &[Waiting]) -> V
         .then(|| Version::read(&instance.game.version))
         .flatten();
     let mut among = Among::of(&on, &servers, [game, Version::read(&loader.version)]);
-    let mut judged = among.judge();
+    let began = Instant::now();
+    let mut judged = among.judge(began + LONGEST_SEARCH);
+    let left = LONGEST_SEARCH.saturating_sub(began.elapsed());
     // To look into the mods takes longer, and is of use only when something is not there otherwise.
     if judged.iter().any(|taken| !taken.wrongs.is_empty()) {
         is_all &= among.look_inside();
-        judged = among.judge();
+        judged = among.judge(Instant::now() + left);
         if !is_all {
             // What is not there can be in what cannot be read.
             for taken in &mut judged {

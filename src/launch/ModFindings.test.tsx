@@ -293,11 +293,14 @@ test("two IDs that are in one project stay one finding, and nobody looks for the
 });
 
 test("what is not found takes the keyboard only from its own button", async () => {
-  for (const isOnIt of [false, true]) {
+  for (const [isOnIt, isElsewhere] of [[false, false], [true, false], [true, true]] as const) {
     let answer: (all: ModFinding[]) => void = () => {};
     known = new Promise((ready) => (answer = ready));
     await open([finding("missing", "glass-lib", [mod("Lights")])]);
-    if (isOnIt) screen.getByRole("button", { name: "Looking: glass-lib" }).focus();
+    const button = screen.getByRole("button", { name: "Looking: glass-lib" });
+    if (isOnIt) button.focus();
+    // The player goes to another window, and the button stays the one that has it.
+    if (isElsewhere) fireEvent.blur(button);
     answer([finding("missing", "glass-lib", [mod("Lights")])]);
     await wait();
     const word = screen.getByText("Not found on Modrinth");

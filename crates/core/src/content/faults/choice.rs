@@ -26,8 +26,8 @@ pub(super) const MOST_ASKED: usize = 500;
 /// How many steps are tried to find a choice in which nothing is wrong. Without files that share an ID there is one.
 const MOST_STEPS: usize = 500;
 
-/// How long they are tried. The player waits for the game meanwhile.
-const LONGEST_SEARCH: Duration = Duration::from_secs(3);
+/// How long they are tried in all. The player waits for the game meanwhile.
+pub(super) const LONGEST_SEARCH: Duration = Duration::from_secs(3);
 
 /// How much a search may still do.
 struct Search {
@@ -91,6 +91,8 @@ pub(super) struct Double<'a> {
     pub better: &'a There,
     /// Whether nobody can tell which of the two is the better one.
     pub is_equal: bool,
+    /// Whether it is the same version of the same mod twice.
+    is_a_copy: bool,
 }
 
 /// A mod that is packed into a file.
@@ -151,13 +153,9 @@ impl<'a> Among<'a> {
         true
     }
 
-    /// The mods that the loader takes. When something is wrong with every choice, it is one with little wrong.
-    pub fn judge(&self) -> Vec<Taken<'a>> {
-        self.judge_until(Instant::now() + LONGEST_SEARCH)
-    }
-
-    /// The same, with the moment at which the search is given up. Then only what is wrong in every choice counts.
-    pub(super) fn judge_until(&self, until: Instant) -> Vec<Taken<'a>> {
+    /// The mods that the loader takes. When something is wrong with every choice, it is one with little wrong. A
+    /// search that is not done at the given moment is given up, and then only what is wrong in every choice counts.
+    pub fn judge(&self, until: Instant) -> Vec<Taken<'a>> {
         // One without an ID stands beside all others.
         let begin = self.on.iter().map(|one| match one.ids.is_empty() {
             true => Fate::Taken,
@@ -182,11 +180,13 @@ impl<'a> Among<'a> {
             is_given_up: false,
         };
         let fates = fates.or_else(|| self.choose(begin.clone(), None, &mut any));
-        let fates = fates.unwrap_or(begin);
+        let fates = fates.unwrap_or_else(|| begin.clone());
         let mut wrongs: HashMap<usize, Vec<Wrong>> = HashMap::new();
         for at in self.with(&fates, Fate::Taken) {
-            let is_certain = !search.is_given_up || known.contains(&at);
-            let all = is_certain.then(|| self.wrongs_of(at, &fates));
+            // The choice that was taken then says nothing about the others.
+            let fates = if search.is_given_up { &begin } else { &fates };
+            let counts = !search.is_given_up || known.contains(&at);
+            let all = counts.then(|| self.wrongs_of(at, fates));
             wrongs.insert(at, all.unwrap_or_default());
         }
         if !is_solved && !search.is_given_up && wrongs.values().all(Vec::is_empty) {
@@ -202,7 +202,8 @@ impl<'a> Among<'a> {
             let by = own.and_then(|own| self.files(own, &fates).first().copied());
             if let Some(by) = by {
                 let fits = [at, by].map(|at| self.wrongs_of(at, &fates).is_empty());
-                let double = double_of([&self.on[at], &self.on[by]], fits);
+                let mut double = double_of([&self.on[at], &self.on[by]], fits);
+                double.is_equal |= search.is_given_up && !double.is_a_copy;
                 others.entry(by).or_default().push(double);
             }
         }
@@ -494,5 +495,6 @@ fn double_of<'a>([one, taken]: [&'a There; 2], fits: [bool; 2]) -> Double<'a> {
         better,
         // The versions of two mods say nothing about each other.
         is_equal: is_as_good && !(is_same && is_older) && !is_a_copy,
+        is_a_copy,
     }
 }

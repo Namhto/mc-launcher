@@ -1,5 +1,4 @@
 use std::io::{Cursor, Write};
-use std::time::Instant;
 
 use serde_json::{Value, json};
 use zip::write::{SimpleFileOptions, ZipWriter};
@@ -848,7 +847,11 @@ fn a_search_that_is_given_up_says_only_what_is_certain() {
     write(&trial, "a.jar", &is("Lamps", "1.0.0"));
     write(&trial, "b.jar", &is("Lamps", "2.0.0"));
     write(&trial, "c.jar", &asks("Iris", &json!({ "lamps": "<2" })));
-    write(&trial, "d.jar", &asks("Bees", &json!({ "none": "*" })));
+    write(
+        &trial,
+        "d.jar",
+        &asks("Bees", &json!({ "none": "*", "lamps": "<2" })),
+    );
     let on = ["a.jar", "b.jar", "c.jar", "d.jar"].map(|file| {
         There::read(trial.mods().join(file))
             .unwrap()
@@ -859,9 +862,35 @@ fn a_search_that_is_given_up_says_only_what_is_certain() {
         let wrong = judged.iter().filter(|one| !one.wrongs.is_empty());
         wrong.map(|one| one.this.this.name.clone()).collect()
     };
+    let done = || Instant::now() + LONGEST_SEARCH;
     // The newer one of the two is tried first, and Iris does not run with it.
-    assert_eq!(wrong(among.judge_until(Instant::now())), ["Bees"]);
-    assert_eq!(wrong(among.judge()), ["Bees"]);
+    let given_up = among.judge(Instant::now());
+    // Bees does not run with that one either, and with the other one it does.
+    let of_bees = given_up.iter().find(|one| one.this.this.name == "Bees");
+    let of_bees = &of_bees.unwrap().wrongs;
+    assert!(
+        matches!(of_bees[..], [Wrong::Lacks("none")]),
+        "{}",
+        of_bees.len()
+    );
+    // Nobody can say which of the two is the one to remove.
+    let doubles = |judged: &[Taken]| -> Vec<bool> {
+        let all = judged.iter().flat_map(|one| &one.others);
+        all.map(|double| double.is_equal).collect()
+    };
+    assert_eq!(doubles(&given_up), [true]);
+    assert_eq!(wrong(given_up), ["Bees"]);
+    assert_eq!(wrong(among.judge(done())), ["Bees"]);
+
+    // Of two that are the same any will do.
+    let copies = ["a.jar", "e.jar"].map(|file| {
+        write(&trial, "e.jar", &is("Lamps", "1.0.0"));
+        There::read(trial.mods().join(file))
+            .unwrap()
+            .unwrap_or_else(|_| panic!())
+    });
+    let among = Among::of(&copies, &[], [None, None]);
+    assert_eq!(doubles(&among.judge(Instant::now())), [false]);
 }
 
 #[test]
@@ -885,6 +914,27 @@ fn a_mod_is_named_when_the_packed_one_that_stands_for_it_cannot_be_taken() {
     ]);
     assert_eq!(in_short(&found[0]), "Together Cloth: Extra, Cloth");
     assert!(found[0].stops_the_game && found[0].is_either);
+
+    // That is so in some choices only, so a search that is given up says nothing of it.
+    let trial = Trial::new(&[], &[]);
+    let mut stands = is("Cloth", "2.0");
+    stands["provides"] = json!(["extra"]);
+    let files = [
+        ("a.jar", jar(asks("Cloth", &old))),
+        ("b.jar", host("Host", "1.0", stands)),
+        ("c.jar", jar(is("Extra", "3.0"))),
+        ("d.jar", jar(is("Extra", "4.0"))),
+    ];
+    let on = files.map(|(file, content)| {
+        fs::write(trial.mods().join(file), content).unwrap();
+        let read = There::read(trial.mods().join(file)).unwrap();
+        read.unwrap_or_else(|_| panic!())
+    });
+    let mut among = Among::of(&on, &[], [Version::read("26.4.1"), None]);
+    assert!(among.look_inside());
+    let judged = among.judge(Instant::now());
+    let mut wrongs = judged.iter().flat_map(|one| &one.wrongs);
+    assert!(!wrongs.any(|wrong| matches!(wrong, Wrong::SameId(_))));
 
     // The file that it is packed into is left out for a newer one.
     let found = of_files(&[
