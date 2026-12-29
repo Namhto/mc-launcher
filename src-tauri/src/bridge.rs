@@ -837,8 +837,6 @@ mod tests {
         let hit = json!({ "project_id": "AANobbMI", "slug": "sodium", "title": "Sodium",
             "description": "Frame rates.", "downloads": 9, "categories": ["fabric", "game-mechanics"],
             "icon_url": server.url("/icon.gif") });
-        let project = json!([{ "id": "AANobbMI", "slug": "sodium", "title": "Sodium", "description": "",
-            "downloads": 9, "icon_url": server.url("/icon.gif") }]);
         let icon = b"GIF89a\x01\0\x01\0\0\0\0,\0\0\0\0\x01\0\x01\0\0";
         let icon = mc_launcher_test_server::Answer::status(200).body(*icon);
         server.serve("/icon.gif", [icon]);
@@ -850,7 +848,6 @@ mod tests {
         let page = json!({ "hits": [hit], "total_hits": 21 });
         for (path, answer) in [
             ("/v2/search", page),
-            ("/v2/projects", project),
             ("/v2/project/AANobbMI/version", build),
         ] {
             let answer = mc_launcher_test_server::Answer::status(200).body(answer.to_string());

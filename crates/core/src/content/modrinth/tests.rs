@@ -230,6 +230,34 @@ async fn many_projects_come_in_few_questions() {
 }
 
 #[tokio::test]
+async fn a_project_that_a_search_has_found_is_not_asked_for_again() {
+    let trial = Trial::new();
+    trial.says("/v2/search", &json!({ "hits": [hit()], "total_hits": 1 }));
+    let mut other = hit();
+    other["project_id"] = json!("YL57xq9U");
+    trial.says("/v2/projects", &json!([other]));
+    let found = trial.modrinth.search(&search(Kind::Mod)).await.unwrap();
+    let ids = [SODIUM.to_owned(), "YL57xq9U".to_owned()];
+
+    let known = trial.modrinth.projects_of(&ids[..1]).await.unwrap();
+    assert_eq!(known[SODIUM], found.projects[0]);
+    assert_eq!(trial.asked().len(), 1, "the search alone");
+
+    // Only the one that is not known yet is asked for, and once.
+    for _ in 0..2 {
+        assert_eq!(trial.modrinth.projects_of(&ids).await.unwrap().len(), 2);
+    }
+    let asked = trial.asked();
+    assert_eq!(asked.len(), 2);
+    assert_eq!(query(&asked[1])["ids"], r#"["YL57xq9U"]"#);
+
+    trial.modrinth.forget();
+    trial.modrinth.projects_of(&ids).await.unwrap();
+    let asked = trial.asked();
+    assert_eq!(query(&asked[2])["ids"], json!(ids).to_string());
+}
+
+#[tokio::test]
 async fn a_project_comes_with_all_about_it_and_one_that_is_gone_is_nothing() {
     let trial = Trial::new();
     let mut sent = hit();
