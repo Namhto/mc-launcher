@@ -1,5 +1,5 @@
 import type { ModPlan, ModProblem } from "../core/bindings";
-import { Dialog } from "../parts/Dialog";
+import { Dialog } from "./Dialog";
 import { say } from "../text/say";
 
 /** Asks whether a mod is wanted that may not work. */

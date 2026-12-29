@@ -72,7 +72,7 @@ impl Version {
 
     /// The oldest one that is newer. For one that comes before a version it is the version itself, which can be
     /// too much: nobody writes that they need more than a beta, and the player gets a version that is there.
-    pub fn next(self) -> Self {
+    fn next(self) -> Self {
         let mut numbers = self.numbers;
         numbers.resize(numbers.len().max(3), 0);
         if self.is_out
@@ -140,6 +140,36 @@ fn allows_one(condition: &str, version: &Version) -> Option<bool> {
     })
 }
 
+/// The oldest version that a mod can run with, when it says one. A list has several ways to fit, and one of
+/// them is enough.
+pub(crate) fn least(asked: &Value) -> Option<Version> {
+    match asked {
+        Value::String(asked) => least_of_all(asked),
+        Value::Array(ways) => {
+            let ways: Option<Vec<Version>> = ways
+                .iter()
+                .map(|way| way.as_str().and_then(least_of_all))
+                .collect();
+            ways?.into_iter().min()
+        }
+        _ => None,
+    }
+}
+
+/// The same for conditions that have to hold together: ">=0.15.0 <0.17.0".
+fn least_of_all(asked: &str) -> Option<Version> {
+    asked.split_whitespace().filter_map(least_of_one).max()
+}
+
+fn least_of_one(condition: &str) -> Option<Version> {
+    if condition.starts_with('<') {
+        return None;
+    }
+    let version = Version::read(condition.trim_start_matches(['>', '=', '^', '~']))?;
+    let is_above = condition.starts_with('>') && !condition.starts_with(">=");
+    Some(if is_above { version.next() } else { version })
+}
+
 impl Display for Version {
     fn fmt(&self, out: &mut Formatter<'_>) -> fmt::Result {
         let mut numbers = self.numbers.clone();
@@ -202,6 +232,38 @@ mod tests {
                 "{asked}"
             );
         }
+    }
+
+    #[test]
+    fn every_way_to_ask_is_understood() {
+        for (asked, needed) in [
+            (json!(">=0.15.0"), Some("0.15.0")),
+            (json!("0.15"), Some("0.15.0")),
+            (json!("=0.15.2+build.7"), Some("0.15.2")),
+            (json!("~0.15.1"), Some("0.15.1")),
+            (json!("^0.15.1"), Some("0.15.1")),
+            (json!("0.15.x"), Some("0.15.0")),
+            (json!(">0.15"), Some("0.15.1")),
+            (json!(">0.15.9-beta.2"), Some("0.15.9")),
+            (json!(">=0.15.0-beta.2"), Some("0.15.0-beta.2")),
+            (json!(">=0.14.0 >=0.15.3 <0.17.0"), Some("0.15.3")),
+            (json!([">=0.16.0", "0.15.7"]), Some("0.15.7")),
+            // Either way is enough, and one of them takes every version.
+            (json!([">=0.16.0", "<0.12.0"]), None),
+            (json!("<=0.15.0"), None),
+            (json!("latest"), None),
+            (json!(">=0.17.0-\u{202e}beta"), None),
+            (
+                json!(format!(">=0.17.0-{}", "x".repeat(LONGEST_VERSION))),
+                None,
+            ),
+            (json!([]), None),
+            (json!(null), None),
+        ] {
+            let least = least(&asked).map(|version| version.to_string());
+            assert_eq!(least.as_deref(), needed, "{asked}");
+        }
+        assert_eq!(least(&json!("*")), Version::read("0"));
     }
 
     #[test]

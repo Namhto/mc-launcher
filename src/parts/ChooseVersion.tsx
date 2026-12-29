@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { problemInWords } from "../browse/InstallQuestion";
+import { problemInWords } from "./InstallQuestion";
 import { commands, type ModVersion, type VersionDoubts } from "../core/bindings";
-import { findingInWords } from "../launch/findingInWords";
-import { Dialog } from "../parts/Dialog";
-import { StageTag } from "../parts/ModLooks";
-import { useOnce } from "../parts/useOnce";
-import { VersionRows } from "../parts/VersionRows";
+import { findingInWords } from "./findingInWords";
+import { Dialog } from "./Dialog";
+import { StageTag } from "./ModLooks";
+import { useOnce } from "./useOnce";
+import { VersionRows } from "./VersionRows";
 import { whyNotBegun } from "../tasks/going";
 import { say } from "../text/say";
 import "./chooseVersion.css";

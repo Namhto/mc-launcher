@@ -1,9 +1,9 @@
 import { type FocusEvent, useLayoutEffect, useRef } from "react";
-import { Button } from "../parts/Button";
-import { Icon } from "../parts/Icon";
+import { Button } from "./Button";
+import { Icon } from "./Icon";
 import { inShort, openTray } from "../tasks/going";
 import { say } from "../text/say";
-import "./browse.css";
+import "./installButton.css";
 import type { Install } from "./useInstalls";
 
 interface Props {
@@ -32,7 +32,7 @@ export function InstallButton({ name, install: { state, task }, onInstall, isOff
   }, [isWord]);
   if (note !== undefined) {
     return (
-      <span ref={mark} tabIndex={-1} className="browse-installed">
+      <span ref={mark} tabIndex={-1} className="mod-installed">
         {note}
       </span>
     );
@@ -40,7 +40,7 @@ export function InstallButton({ name, install: { state, task }, onInstall, isOff
   if (isDone) {
     return (
       // A screen reader says it for the one that the player pressed, and not for each that was there.
-      <span ref={mark} tabIndex={-1} role={state === "done" ? "status" : undefined} className="browse-installed">
+      <span ref={mark} tabIndex={-1} role={state === "done" ? "status" : undefined} className="mod-installed">
         <Icon size={16} strokeWidth={3}>
           <path d="m5 12 5 5 9-10" />
         </Icon>

@@ -126,7 +126,7 @@ test.skipIf(!inject("testBuild"))("G2-14 A mod comes with the mods it needs", as
   // The word looks the same whether the mod was there or came just now.
   const looksOf = async (name: string) =>
     row(name)
-      .locator(".browse-installed")
+      .locator(".mod-installed")
       .evaluate((mark) => [getComputedStyle(mark).color, getComputedStyle(mark).fontSize]);
   expect(await looksOf("Torches")).toEqual(await looksOf("Lamps"));
 

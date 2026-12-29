@@ -1274,3 +1274,42 @@ async fn of_two_mods_with_the_same_name_the_one_that_is_asked_for_counts() {
 
     assert_eq!(projects(&trial).await, [pair("Lamps", Some("lamps"))]);
 }
+
+#[tokio::test]
+async fn no_other_version_is_offered_of_a_mod_that_the_loader_does_not_load() {
+    let trial = Trial::new(&[], &[]);
+    let mut server = says_of_itself("Lamps", "1.0.0", "environment", &json!("server"));
+    server["depends"] = json!({});
+    write(&trial, "lamps.jar", &server);
+    write(
+        &trial,
+        "iris.jar",
+        &asks("Iris", &json!({ "lamps": ">=2" })),
+    );
+    are_known(&trial, &[("lamps.jar", &("lamps", "", json!([])))]);
+    let about = json!([{ "id": "lamps", "slug": "lamps", "title": "Lamps", "description": "", "downloads": 1 }]);
+    says(&trial.server, "/v2/projects", about);
+    says(&trial.server, "/v2/version_files/update", json!({}));
+    assert!(trial.core.mod_updates("modded", true).await.unwrap().joined);
+
+    assert_eq!(projects(&trial).await, [pair("Lamps", None)]);
+}
+
+#[test]
+fn a_finding_covers_only_one_about_the_same_files() {
+    let of = |file: &str| {
+        let one = FaultyMod {
+            file: file.to_owned(),
+            name: "Lamps".to_owned(),
+            version: String::new(),
+        };
+        ModFinding::of(ModFault::OtherGame, "26.4.1", vec![one])
+    };
+    let mut both = of("a.jar");
+    both.adds(of("b.jar"));
+
+    assert!(of("a.jar").covers(&of("a.jar")));
+    // Two mods can have the same name.
+    assert!(!of("a.jar").covers(&of("b.jar")));
+    assert!(both.covers(&of("b.jar")) && !of("b.jar").covers(&both));
+}

@@ -542,7 +542,8 @@ impl Adder {
         Ok(Ok(steps))
     }
 
-    /// What the build of a project among these mods needs beside them, and what may not work. Nothing for a mod that is off: it is not loaded, so it needs nothing.
+    /// What the build of a project among these mods needs beside them, and what may not work. Nothing for a mod that is
+    /// off: it is not loaded, so it needs nothing.
     pub(super) async fn plan_for(
         &self,
         newer: &Newer,
@@ -651,10 +652,13 @@ impl Adder {
             }
             Ok(())
         });
-        done.await.inspect_err(|_| {
+        let done = done.await;
+        if done.is_err() {
             // It is empty then.
-            let _ = fs::remove_dir(place);
-        })
+            let gone = on_the_disk(&place, |place| Ok(fs::remove_dir(place).is_ok()));
+            let _ = gone.await;
+        }
+        done
     }
 }
 

@@ -96,20 +96,6 @@
   min-width: 122px;
 }
 
-.browse-installed {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: var(--target);
-  color: var(--muted);
-  font-size: var(--size-secondary);
-}
-
-/* It takes the keyboard from the button that was there, and is nothing to press. */
-.browse-installed:focus {
-  outline: none;
-}
-
 /* What happens now, and not what the mod is. */
 .browse-along {
   color: var(--text);

@@ -159,8 +159,8 @@ impl IconOf {
                 }
             }
             Self::File { instance, file } => {
-                let folder = instance::game_of(root, instance).ok();
-                let path = folder.and_then(|game| folder::path_of(&game.join("mods"), file));
+                let folder = instance::mods_of(root, instance).ok();
+                let path = folder.and_then(|mods| folder::path_of(&mods, file));
                 let picture = path.and_then(|(path, ..)| icon_in(&path));
                 Icon {
                     picture: picture.and_then(|picture| address_of(&picture)),
