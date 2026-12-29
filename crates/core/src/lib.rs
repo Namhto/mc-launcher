@@ -841,6 +841,17 @@ impl Core {
         fabric::versions(game, &self.sources()?).await
     }
 
+    /// Makes a Vanilla instance one of Fabric, with the loader that Fabric recommends. One that has a loader keeps
+    /// it. It runs inside a tokio runtime.
+    pub async fn add_fabric(&self, id: &str) -> Result<Instance> {
+        let instance = instance::one(self.data.root(), id)?;
+        if instance.loader.is_some() {
+            return Ok(instance);
+        }
+        let loader = fabric::usual(&instance.game.version, &self.sources()?).await?;
+        self.change_instance(id, InstanceChange::Loader(Some(loader)))
+    }
+
     /// The launch profile of Fabric for a version of the game and one of the loader: what Fabric lays over
     /// Mojang's description. Fabric is asked for it once. It runs inside a tokio runtime.
     pub async fn fabric_profile(&self, game: &str, loader: &str) -> Result<Description> {

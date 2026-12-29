@@ -208,9 +208,15 @@ test("a search that finds nothing says where there is more", async () => {
   expect(ids()).toEqual(["26.4.1-rc-4"]);
   expect(document.activeElement).toBe(screen.getByRole("searchbox"));
 
+  // Without a match of any kind the way back is to clear the search.
   search("nothing");
   screen.getByText("0 versions found");
   expect(tryAgain()).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Clear the search" }));
+  expect(screen.getByRole<HTMLInputElement>("searchbox").value).toBe("");
+  expect(document.activeElement).toBe(screen.getByRole("searchbox"));
+  expect(ids().length).toBeGreaterThan(1);
+  expect(screen.queryByRole("button", { name: "Clear the search" })).toBeNull();
 });
 
 test("without a network the list from before says how old it is, until Mojang answers", async () => {

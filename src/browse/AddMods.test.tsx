@@ -144,7 +144,7 @@ test("the mods for the instance are there before the player does anything", asyn
   expect(screen.getByText("1 to 10 of 4,420")).toBeTruthy();
   expect(field().getAttribute("aria-label")).toBe("Search 4,420 mods on Modrinth");
   const back = await screen.findByRole("link", { name: "Fabric Performance" });
-  expect(back.getAttribute("href")).toBe("#/instance/modded");
+  expect(back.getAttribute("href")).toBe("#/instance/modded/mods");
   expect(screen.getByText("26.4.1")).toBeTruthy();
 });
 
@@ -232,6 +232,12 @@ test("what was left out is shown with a button, on the same page", async () => {
   answer = () => ({ mods: [], total: 30, leftOut: 0 });
   fireEvent.click(button("Next"));
   await screen.findByText("No mod on this page has a build for this instance.");
+
+  // What was searched for is there and does not fit, and there is no other page.
+  answer = ({ words }) => ({ mods: [], total: words ? 1 : 30, leftOut: 0 });
+  fireEvent.change(field(), { target: { value: "lamps" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Show all mods" }));
+  await waitFor(() => expect(last()).toMatchObject({ words: "" }));
 });
 
 test("a game version without any mods says so, and leads back to the instance", async () => {
@@ -240,7 +246,7 @@ test("a game version without any mods says so, and leads back to the instance", 
   await screen.findByText("Modrinth has no mods for this game version yet.");
   expect(field().getAttribute("aria-label")).toBe("Search mods on Modrinth");
   fireEvent.click(button("Back to the instance"));
-  expect(window.location.hash).toBe("#/instance/modded");
+  expect(window.location.hash).toBe("#/instance/modded/mods");
 });
 
 test("typing, sorting and each filter lead from a later page to the first one", async () => {

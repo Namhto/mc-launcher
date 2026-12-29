@@ -21,12 +21,13 @@ test("the address of an instance has the name of its folder, whatever it is", ()
     expect(instanceAt(addressOfInstance(id))).toBe(id);
   }
   for (const id of ["survival", "100%", "a/logs"]) {
-    expect(partAt(addressOfInstance(id))).toBe("mods");
+    expect(partAt(addressOfInstance(id))).toBeUndefined();
+    expect(partAt(addressOfInstance(id, "mods"))).toBe("mods");
     expect(partAt(addressOfInstance(id, "settings"))).toBe("settings");
     expect(partAt(addressOfInstance(id, "logs"))).toBe("logs");
     expect(instanceAt(addressOfInstance(id, "logs"))).toBe(id);
   }
-  expect(partAt("#/instance/survival/nothing")).toBe("mods");
+  expect(partAt("#/instance/survival/nothing")).toBeUndefined();
   expect(instanceAt("#/instance")).toBe("");
   expect(instanceAt("#/instance/%")).toBe("");
 });

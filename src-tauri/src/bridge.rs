@@ -161,6 +161,12 @@ async fn fabric_versions(core: State<'_, Core>, game: String) -> Result<FabricVe
     core.answer("fabric_versions", core.fabric_versions(&game).await)
 }
 
+/// Adds Fabric to a Vanilla instance, with the recommended loader. It asks Fabric and waits for the answer.
+#[tauri::command]
+async fn add_fabric(core: State<'_, Core>, instance: String) -> Result<Instance> {
+    core.answer("add_fabric", core.add_fabric(&instance).await)
+}
+
 /// The mods of an instance that would need a newer version of the loader than this one. It opens each mod.
 #[tauri::command(async)]
 fn loader_too_old(
@@ -493,6 +499,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             player_id,
             game_versions,
             fabric_versions,
+            add_fabric,
             loader_too_old,
             find_mods,
             mods_there,
@@ -825,6 +832,26 @@ mod tests {
         let found = ask("1.8.9").expect("there are lists");
         let support = json!({ "type": "notSupported" });
         assert_eq!(found, json!({ "support": support, "problem": null }));
+
+        // One press makes an instance one of Fabric, with the recommended loader.
+        for (id, version) in [("plain", "26.4.1"), ("old", "1.8.9")] {
+            let game = json!({ "version": version, "type": "release" });
+            let instance = folder.path().join("instances").join(id);
+            fs::create_dir_all(&instance).unwrap();
+            let kept = json!({ "schema": 1, "name": id, "game": game }).to_string();
+            fs::write(instance.join("instance.json"), kept).unwrap();
+        }
+        let add = |id| call(&window, "add_fabric", json!({ "instance": id }));
+        let loader = json!({ "kind": "fabric", "version": "0.20.1" });
+        assert_eq!(add("plain").unwrap()["loader"], loader);
+        let refused = add("old").unwrap_err();
+        assert_eq!(refused["code"], "invalidInput");
+        assert_eq!(refused["message"], "Fabric does not support 1.8.9.");
+        // One that has a loader keeps it.
+        let own = json!({ "kind": "fabric", "version": "0.19.3" });
+        let change = json!({ "instance": "plain", "change": { "type": "loader", "data": own } });
+        call(&window, "change_instance", change).unwrap();
+        assert_eq!(add("plain").unwrap()["loader"], own);
     }
 
     #[test]

@@ -129,7 +129,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await main.getByRole("link", { name: "Instances" }).click();
   await main.getByRole("link", { name: "Manage World 3" }).click();
   await main.getByRole("link", { name: /^Mods/ }).click();
-  await main.getByText("No mods here yet.").waitFor();
+  await main.getByText("No mods yet.").waitFor();
   await look("No mods", { width: WIDTHS.list });
   for (const window of WINDOWS) {
     await page.setViewportSize(window);

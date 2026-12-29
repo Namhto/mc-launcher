@@ -272,17 +272,26 @@ async fn a_project_is_known_as_long_as_the_newest_answer_that_has_it() {
     };
     let ago = |seconds| now.checked_sub(Duration::from_secs(seconds)).unwrap();
 
-    trial.modrinth.projects_in(named("Old"), ago(299));
+    trial.modrinth.projects_in(named("Old"), ago(200));
     assert_eq!(kept().as_deref(), Some("Old"));
     trial.modrinth.projects_in(named("New"), ago(60));
     assert_eq!(kept().as_deref(), Some("New"));
     // The older answer is read again.
-    trial.modrinth.projects_in(named("Old"), ago(299));
+    trial.modrinth.projects_in(named("Old"), ago(200));
     assert_eq!(kept().as_deref(), Some("New"));
 
     trial.modrinth.forget();
     trial.modrinth.projects_in(named("Old"), ago(300));
     assert_eq!(kept(), None);
+
+    // An answer that is read again from memory is as old as it is.
+    trial.says("/v2/search", &json!({ "hits": [hit()], "total_hits": 1 }));
+    trial.modrinth.search(&search(Kind::Mod)).await.unwrap();
+    let came = Instant::now();
+    trial.modrinth.seen().clear();
+    trial.modrinth.search(&search(Kind::Mod)).await.unwrap();
+    assert_eq!(trial.asked().len(), 1);
+    assert!(trial.modrinth.seen()[SODIUM].0 <= came);
 }
 
 #[tokio::test]

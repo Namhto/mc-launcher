@@ -82,7 +82,11 @@ test.skipIf(!inject("testBuild"))("G1-17 The player picks a version, also withou
   expect(await chosen.innerText()).toMatch(/^Another version\s+1\.42 · /);
 
   // The whole list, in a window that is small.
-  await page.getByRole("searchbox", { name: "Search" }).fill("");
+  const search = page.getByRole("searchbox", { name: "Search" });
+  await search.fill("nothing");
+  await page.getByRole("button", { name: "Clear the search" }).click();
+  expect(await search.inputValue()).toBe("");
+  expect(await search.evaluate((field) => field === document.activeElement)).toBe(true);
   await choose(page.getByRole("combobox", { name: "Show" }), "All versions");
   expect(await rows(page).count()).toBe(902);
   const layout = await page.evaluate(() => ({

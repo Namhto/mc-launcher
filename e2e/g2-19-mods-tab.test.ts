@@ -37,7 +37,7 @@ test.skipIf(!inject("testBuild"))("G2-19 The Mods tab says what each mod is, and
 
   // A link to the instance opens its mods. Without any, the folder is there for the player all the same.
   await main.getByRole("link", { name: "Manage Modded" }).click();
-  await main.getByText("No mods here yet.").waitFor();
+  await main.getByText("No mods yet.").waitFor();
   await choose("Mods", "Open the mods folder");
   await expect.poll(opened).toEqual([mods]);
 
@@ -124,5 +124,12 @@ test.skipIf(!inject("testBuild"))("G2-19 The Mods tab says what each mod is, and
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect.poll(names).toEqual(["Candles", "Glass", "Own lights", "Torches"]);
   expect(await main.getByText("Added because Lamps needs it").count()).toBe(0);
+
+  // Nobody can tell what a later launcher has written, but the mods are there.
+  await writeFile(path.join(mods, "..", "..", "content.lock.json"), JSON.stringify({ schema: 2 }));
+  await main.getByRole("link", { name: "Settings" }).click();
+  await main.getByRole("navigation").getByRole("link", { name: /^Mods/ }).click();
+  await main.getByRole("button", { name: "Try again" }).waitFor();
+  expect(await main.getByText(/No mods yet/).count()).toBe(0);
   await app.finish();
 });

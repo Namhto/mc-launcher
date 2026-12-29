@@ -71,6 +71,8 @@ export const commands = {
 	gameVersions: (options?: InvokeOptions) => typedError<GameVersions, CoreError>(__TAURI_INVOKE("game_versions", undefined, options)),
 	/** What Fabric has for a version of the game. It can ask Fabric and wait for the answer. */
 	fabricVersions: (game: string, options?: InvokeOptions) => typedError<FabricVersions, CoreError>(__TAURI_INVOKE("fabric_versions", { game }, options)),
+	/** Adds Fabric to a Vanilla instance, with the recommended loader. It asks Fabric and waits for the answer. */
+	addFabric: (instance: string, options?: InvokeOptions) => typedError<Instance, CoreError>(__TAURI_INVOKE("add_fabric", { instance }, options)),
 	/** The mods of an instance that would need a newer version of the loader than this one. It opens each mod. */
 	loaderTooOld: (instance: string, loader: string, options?: InvokeOptions) => typedError<LoaderTooOld | null, CoreError>(__TAURI_INVOKE("loader_too_old", { instance, loader }, options)),
 	/** A page of the mods that an instance can have. It asks Modrinth and waits for the answer. */

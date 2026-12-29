@@ -90,8 +90,9 @@
   "mods.not-removed": "MC Launcher could not put {file} into the recycle bin. Close every program that uses it, and check that the recycle bin has room for it. Then try again.",
   "mods.cannot-wait": "MC Launcher cannot write down the name of this file. Try again when the game has ended.",
   "mods.not-put": "MC Launcher could not write into the mods folder of the instance. Check that the disk is not full and that no other program uses its files.",
-  "mods.no-loader": "This instance is Vanilla, and mods need Fabric. Add it under More options in the settings of the instance.",
+  "mods.no-loader": "This instance is Vanilla, and mods need Fabric. Add it on the Mods tab of the instance.",
   "fabric.unreadable": "MC Launcher cannot read what Fabric sent. Try again later.",
+  "fabric.not-for": "Fabric does not support {version}.",
   "fabric.unknown": "MC Launcher does not know this version of Fabric. Choose another one.",
 
   "play.signed-out": "Sign in to play.",

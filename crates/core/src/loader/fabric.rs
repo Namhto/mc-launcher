@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specta::Type;
 
+use super::{Loader, LoaderKind};
 use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
@@ -21,7 +22,7 @@ use crate::meta::list::{self, Listing, now};
 use crate::meta::{Description, Services};
 use crate::net::Fetched;
 use crate::store::{Document, on_the_disk};
-use crate::text::say;
+use crate::text::{fill, say};
 
 /// Where the lists and the profiles are kept, inside the data folder.
 const GAMES: &str = "cache/fabric-games.json";
@@ -211,6 +212,25 @@ pub(crate) async fn versions(game: &str, from: &Sources<'_>) -> Result<FabricVer
         support: Support::Supported(LoaderVersions { usual, all }),
         problem: problem.or(no_loaders),
     })
+}
+
+/// The loader for a player who does not choose one, for this version of the game.
+pub(crate) async fn usual(game: &str, from: &Sources<'_>) -> Result<Loader> {
+    let FabricVersions { support, problem } = versions(game, from).await?;
+    match support {
+        Support::Supported(LoaderVersions { usual, .. }) => Ok(Loader {
+            kind: LoaderKind::Fabric,
+            version: usual,
+        }),
+        // What Fabric said some time ago is no reason to give up.
+        Support::NotSupported => Err(problem.unwrap_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidInput,
+                fill("fabric.not-for", &[("version", game)]),
+                format!("Fabric does not support {game:?}"),
+            )
+        })),
+    }
 }
 
 /// A list from the cache while it is fresh, and otherwise as Fabric has it now, or else the one from

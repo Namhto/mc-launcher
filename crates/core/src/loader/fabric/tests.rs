@@ -179,6 +179,26 @@ async fn a_version_that_fabric_does_not_support_is_an_answer_and_no_error() {
 }
 
 #[tokio::test]
+async fn a_player_who_does_not_choose_gets_the_recommended_loader_or_the_reason() {
+    let mut trial = Trial::new();
+    let found = usual("26.4.1", &trial.from()).await.unwrap();
+    let expected = Loader {
+        kind: LoaderKind::Fabric,
+        version: "0.20.1".into(),
+    };
+    assert_eq!(found, expected);
+    let refused = usual("1.8.9", &trial.from()).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::InvalidInput);
+
+    // Without an answer the version may be newer than the list from before.
+    trial.were_fetched_before(FRESH);
+    trial.fabric_is_away();
+    assert_eq!(usual("26.4.1", &trial.from()).await.unwrap(), expected);
+    let refused = usual("26.5", &trial.from()).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Network);
+}
+
+#[tokio::test]
 async fn fabric_is_asked_again_after_half_an_hour_and_not_before() {
     let trial = Trial::new();
     trial.versions("26.4.1").await.unwrap();

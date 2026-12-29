@@ -40,15 +40,15 @@ export const MODDED = `${addressOf(NEW_INSTANCE)}/modded`;
 /** Whether the window came to the start of an instance by that link. */
 export const asksForMods = () => window.location.hash === MODDED;
 
-/** What the screen of an instance shows below its head. The first is what a link to the instance opens. A Vanilla
-    instance has no mods and opens its settings. */
+/** What the screen of an instance shows below its head. */
 const INSTANCE_PARTS = ["mods", "settings", "logs"] as const;
 
 export type InstancePart = (typeof INSTANCE_PARTS)[number];
 
-/** Where a link to an instance leads. A folder made by hand can have any sign in its name. */
-export const addressOfInstance = (id: string, part: InstancePart = INSTANCE_PARTS[0]) =>
-  `${addressOf(INSTANCE)}/${encodeURIComponent(id)}${part === INSTANCE_PARTS[0] ? "" : `/${part}`}`;
+/** Where a link to an instance leads. Without a part the screen chooses one that suits the instance. A folder made by
+    hand can have any sign in its name. */
+export const addressOfInstance = (id: string, part?: InstancePart) =>
+  `${addressOf(INSTANCE)}/${encodeURIComponent(id)}${part ? `/${part}` : ""}`;
 
 /** Where a link to the mods leads that an instance can have. */
 export const addressOfAddMods = (id: string) => `${addressOf(ADD_MODS)}/${encodeURIComponent(id)}`;
@@ -62,17 +62,15 @@ export function instanceAt(hash: string): string {
   }
 }
 
-/** The part in the address of an instance. */
-export const partAt = (hash: string): InstancePart =>
-  INSTANCE_PARTS.find((part) => part === hash.split("/")[3]) ?? INSTANCE_PARTS[0];
+/** The part in the address of an instance, when it names one. */
+export const partAt = (hash: string): InstancePart | undefined => INSTANCE_PARTS.find((part) => part === hash.split("/")[3]);
 
 export const addressOfLogs = (id: string) => addressOfInstance(id, "logs");
 
-/** Says in the address that the settings are open, where a link to the instance leads to mods that it cannot have.
-    A player who is on the way to another screen goes on: the address changes a moment before the screen does. */
-export function settingsInstead(id: string) {
-  const { hash } = window.location;
-  if (screenAt(hash) === INSTANCE && instanceAt(hash) === id) window.location.replace(addressOfInstance(id, "settings"));
+/** Says in the address which part is open, where the link to the instance named none. A player who is on the way to
+    another screen goes on: the address changes a moment before the screen does. */
+export function nameThePart(id: string, part: InstancePart) {
+  if (window.location.hash === addressOfInstance(id)) window.location.replace(addressOfInstance(id, part));
 }
 
 /** Opens the logs of an instance. */
@@ -114,7 +112,7 @@ export function useInstanceId(): string {
 }
 
 /** The part of an instance that is open now. */
-export function useInstancePart(): InstancePart {
+export function useInstancePart(): InstancePart | undefined {
   return useSyncExternalStore(onMove, () => partAt(window.location.hash));
 }
 

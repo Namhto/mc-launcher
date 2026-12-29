@@ -3,7 +3,12 @@ import { commands, type Instance, type InstanceChange } from "../core/bindings";
 import { makeKept } from "../parts/useKept";
 import { say } from "../text/say";
 
-const { useKept, whenSaved } = makeKept<string, Instance, InstanceChange>({
+/** A change that the player makes to an instance. To add Fabric is one as well, but the core chooses the loader. */
+export type Change = InstanceChange | { type: "addFabric" };
+/** Saves a change, and says why it was refused, or nothing. `isThere` says whether whoever asks can still say that. */
+export type Ask = (change: Change, isThere: () => boolean) => Promise<string>;
+
+const { useKept, whenSaved } = makeKept<string, Instance, Change>({
   read: async (id) => {
     const answer = await commands.instances();
     if (answer.status === "error") return { problem: answer.error.message };
@@ -13,13 +18,15 @@ const { useKept, whenSaved } = makeKept<string, Instance, InstanceChange>({
     return { state, problem: state ? "" : (unusable?.problem.message ?? say("instance.gone")) };
   },
   save: async (id, change) => {
-    const answer = await commands.changeInstance(id, change);
+    const answer = await (change.type === "addFabric" ? commands.addFabric(id) : commands.changeInstance(id, change));
     return answer.status === "ok" ? "" : answer.error.message;
   },
-  changed: (instance, change) =>
-    change.type === "memory"
-      ? { ...instance, java: { ...instance.java, memoryMb: change.data } }
-      : { ...instance, [change.type]: change.data },
+  changed: (instance, change) => {
+    // Nobody knows the loader before the core has answered.
+    if (change.type === "addFabric") return instance;
+    if (change.type === "memory") return { ...instance, java: { ...instance.java, memoryMb: change.data } };
+    return { ...instance, [change.type]: change.data };
+  },
 });
 
 /** Done when no change of an instance waits any more. */
