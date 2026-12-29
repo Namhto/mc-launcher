@@ -106,6 +106,11 @@ pub(super) async fn small(net: &Inner, url: &str) -> Result<Reply> {
     ask(net, url, |client, url| client.get(url)).await
 }
 
+/// The same for something with up to so many bytes.
+pub(super) async fn up_to(net: &Inner, longest: usize, url: &str) -> Result<Reply> {
+    ask_for(net, url, longest, |client, url| client.get(url)).await
+}
+
 /// What came of asking for something the launcher may have already.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Fetched {

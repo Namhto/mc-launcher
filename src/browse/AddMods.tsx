@@ -235,7 +235,7 @@ function ModRow({ mod, install, onInstall }: { mod: FoundMod; install: Install; 
   return (
     <Row
       problem={install.problem}
-      picture={<ModPicture />}
+      picture={<ModPicture of={{ project: mod.id }} />}
       name={<ModName name={mod.name} stage={mod.stage} />}
       line={
         <>

@@ -17,6 +17,8 @@ export interface Mod {
   isDamaged?: boolean;
   /** What its file is, for one that has to be a real mod. Without it the file is a text. */
   jar?: Buffer;
+  /** The icon of its project. */
+  icon?: Buffer;
   /** It has a second build for the same version of the game, which came later. */
   hasNewer?: boolean;
 }
@@ -40,6 +42,8 @@ export function modrinth(mods: Mod[]) {
   const id = (at: number) => `mod${String(at).padStart(5, "0")}`;
   const builds = ({ builds = [{}] }: Mod) =>
     builds.map(({ stage = "release", game = "1.1", loader = "fabric" }) => ({ stage, game, loader }));
+
+  const iconOf = (at: number, host: string | undefined) => (mods[at]!.icon ? `http://${host}/modrinth/icons/${id(at)}` : null);
 
   const answers: RequestListener = (request, response) => {
     const url = new URL(request.url!, "http://modrinth");
@@ -72,7 +76,7 @@ export function modrinth(mods: Mod[]) {
         slug: id(at),
         title: mod.name,
         description: `What ${mod.name} does.`,
-        icon_url: "https://cdn.modrinth.com/data/icon.png",
+        icon_url: iconOf(at, request.headers.host),
         downloads: mod.downloads ?? 0,
         categories: ["fabric", mod.category].filter(Boolean),
       }));
@@ -120,9 +124,11 @@ export function modrinth(mods: Mod[]) {
     }
     if (path === "/projects") {
       const ids = JSON.parse(url.searchParams.get("ids")!) as string[];
-      const found = mods.map((mod, at) => ({ id: id(at), slug: id(at), title: mod.name, description: "", downloads: 0 }));
+      const found = mods.map((mod, at) => ({ id: id(at), slug: id(at), title: mod.name, description: "", downloads: 0, icon_url: iconOf(at, request.headers.host) }));
       return send(found.filter((one) => ids.includes(one.id)));
     }
+    const icon = mods.find((_, at) => path === `/icons/${id(at)}`)?.icon;
+    if (icon) return void response.writeHead(200).end(icon);
     const newerAt = mods.findIndex((_, at) => path === `/files/${id(at)}-2.jar`);
     if (newerAt >= 0) {
       const mod = mods[newerAt]!;

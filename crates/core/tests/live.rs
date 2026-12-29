@@ -519,6 +519,12 @@ fn g2_12_modrinth_says_what_it_has() {
         let found = answer!(modrinth.search(&search(kind, "")));
         assert_eq!(found.projects.len(), 10, "a full page of {kind:?}");
         assert!(found.total > 10, "{kind:?}: {}", found.total);
+        // The icons of the most used ones are such that the launcher draws them.
+        let ids = found.projects.iter().map(|one| one.id.clone()).collect();
+        let icons = answer!(mojang.core.fetch_icons(ids));
+        for (project, icon) in found.projects.iter().zip(icons) {
+            assert_eq!(icon.is_some(), project.icon.is_some(), "{}", project.name);
+        }
         let first = &found.projects[0];
         let builds = answer!(modrinth.builds(&first.id, &fits(kind))).expect("it is there");
         assert!(!builds.is_empty(), "{kind:?}: {} has a build", first.name);
@@ -547,9 +553,10 @@ fn g2_12_modrinth_says_what_it_has() {
     assert_eq!(known.len(), 1);
     assert_eq!(&known[&hashes[0]], oldest);
     let projects = [sodium.id.clone(), "gone0000".to_owned()];
-    let names = answer!(modrinth.names_of(&projects));
-    assert_eq!(names.len(), 1);
-    assert_eq!(names[&sodium.id], sodium.name);
+    let known = answer!(modrinth.projects_of(&projects));
+    assert_eq!(known.len(), 1);
+    assert_eq!(known[&sodium.id].name, sodium.name);
+    assert_eq!(known[&sodium.id].icon, sodium.icon);
     let newest = answer!(modrinth.newest_of(&hashes, &mods, Stage::Release));
     let release = builds.iter().find(|build| build.stage == Stage::Release);
     assert_eq!(newest.get(&hashes[0]), release);

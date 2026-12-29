@@ -1,7 +1,6 @@
 //! The front of the head, from the picture of a skin.
 //!
-//! The UI gets the colours and not the picture, so the page may still load pictures from the launcher
-//! only.
+//! The UI gets the colours and not the picture, so nothing of what was sent reaches the page.
 
 use std::io::Cursor;
 

@@ -47,6 +47,7 @@ use busy::{Begun, Busy, ForInstance, InstanceWork};
 use content::add::Adder;
 use content::change::{Changer, ModChange, ModRemoval};
 use content::faults::ModFinding;
+use content::icons::{self, Icon, IconOf, Icons};
 use content::left::LeftOut;
 use content::modrinth::{Modrinth, page_of};
 use content::mods::{self, FoundMods, ModSearch};
@@ -898,6 +899,20 @@ impl Core {
     /// The projects of the mods that are in an instance, on or off. It runs inside a tokio runtime.
     pub async fn mods_there(&self, id: &str) -> Result<Vec<String>> {
         self.adder()?.there(id).await
+    }
+
+    /// The icons that the launcher has of these, in the same order. It asks nobody. It runs inside a tokio runtime.
+    pub async fn icons(&self, of: Vec<IconOf>) -> Vec<Icon> {
+        icons::kept(self.data.root(), of).await
+    }
+
+    /// Fetches the icons of these projects and keeps them. It gives what each has then, in the same order, also
+    /// when none could be fetched. It runs inside a tokio runtime.
+    pub async fn fetch_icons(&self, projects: Vec<String>) -> Result<Vec<Option<String>>> {
+        let source = self.content(SourceId::Modrinth)?;
+        let (net, out) = (self.net()?.clone(), Arc::clone(&self.out));
+        let icons = Icons::new(self.data.root(), net, out, self.content.patience);
+        Ok(icons.fetch(source.as_ref(), projects).await)
     }
 
     /// The mods in the folder of an instance, and what the last update has changed. It asks nobody. It runs

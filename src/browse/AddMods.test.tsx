@@ -5,6 +5,7 @@ import { createRef } from "react";
 import { beforeEach, expect, test } from "vitest";
 import type { Begun, CoreError, FoundMod, FoundMods, Instance, ModPlan, ModSearch, Task } from "../core/bindings";
 import { choose, entriesOf } from "../parts/dropdown-in-tests";
+import { iconsInTests } from "../parts/icons-in-tests";
 import { OPEN_TRAY } from "../tasks/going";
 import { AddMods } from "./AddMods";
 
@@ -44,6 +45,7 @@ let tasks: Task[];
 /** The mods that are in the instance, and how often the core was asked for them. */
 let there: string[] | CoreError | (() => Promise<string[]>);
 let looks: number;
+let icons: ReturnType<typeof iconsInTests>;
 
 const plan = (name: string, more: Partial<ModPlan> = {}): ModPlan => ({
   name,
@@ -83,8 +85,10 @@ beforeEach(() => {
   looks = 0;
   begins = { type: "task", data: 7 };
   answer = ({ page }) => ({ mods: [mod(`Mod ${page + 1}`)], total: 4420, leftOut: 0 });
+  icons = iconsInTests();
   mockIPC(async (command, args) => {
     if (command === "tasks") return tasks;
+    if (command === "icons") return icons.answer(args);
     if (command === "mods_there") {
       looks++;
       if (typeof there === "function") return there();
@@ -527,4 +531,10 @@ test("a mod can be installed when nobody can say what is there", async () => {
   await waitFor(() => expect(looks).toBe(1));
   expect(screen.queryByText("Installed")).toBeNull();
   expect(screen.queryByText(busy.message)).toBeNull();
+});
+
+test("each mod has the icon of its project", async () => {
+  answer = () => ({ mods: [mod("Iris"), mod("Sodium")], total: 2, leftOut: 0 });
+  open();
+  await waitFor(() => expect(icons.asked.map(({ data }) => data)).toEqual(["Iris", "Sodium"]));
 });

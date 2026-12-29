@@ -10,6 +10,7 @@ use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::busy::Begun;
 use mc_launcher_core::content::change::{ModChange, ModRemoval};
 use mc_launcher_core::content::faults::ModFinding;
+use mc_launcher_core::content::icons::{Icon, IconOf};
 use mc_launcher_core::content::mods::{FoundMods, ModSearch};
 use mc_launcher_core::content::plan::ModPlan;
 use mc_launcher_core::content::update::{InstanceMods, ModUpdates};
@@ -191,6 +192,18 @@ async fn plan_mod(core: State<'_, Core>, instance: String, project: String) -> R
 #[tauri::command]
 async fn mods_there(core: State<'_, Core>, instance: String) -> Result<Vec<String>> {
     core.answer("mods_there", core.mods_there(&instance).await)
+}
+
+/// The icons of mods and packs that the launcher has, in the same order. It asks nobody.
+#[tauri::command]
+async fn icons(core: State<'_, Core>, of: Vec<IconOf>) -> Result<Vec<Icon>> {
+    Ok(core.icons(of).await)
+}
+
+/// Fetches the icons of projects, and gives what each has then. It asks Modrinth and waits for the answer.
+#[tauri::command]
+async fn fetch_icons(core: State<'_, Core>, projects: Vec<String>) -> Result<Vec<Option<String>>> {
+    core.answer("fetch_icons", core.fetch_icons(projects).await)
 }
 
 /// The mods in the folder of an instance.
@@ -483,6 +496,8 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             loader_too_old,
             find_mods,
             mods_there,
+            icons,
+            fetch_icons,
             instance_mods,
             mod_findings,
             mod_updates,
@@ -820,7 +835,13 @@ mod tests {
         outside.content.modrinth = server.url("/v2");
         outside.content.hosts = vec!["127.0.0.1".into()];
         let hit = json!({ "project_id": "AANobbMI", "slug": "sodium", "title": "Sodium",
-            "description": "Frame rates.", "downloads": 9, "categories": ["fabric", "game-mechanics"] });
+            "description": "Frame rates.", "downloads": 9, "categories": ["fabric", "game-mechanics"],
+            "icon_url": server.url("/icon.gif") });
+        let project = json!([{ "id": "AANobbMI", "slug": "sodium", "title": "Sodium", "description": "",
+            "downloads": 9, "icon_url": server.url("/icon.gif") }]);
+        let icon = b"GIF89a\x01\0\x01\0\0\0\0,\0\0\0\0\x01\0\x01\0\0";
+        let icon = mc_launcher_test_server::Answer::status(200).body(*icon);
+        server.serve("/icon.gif", [icon]);
         let hashes = json!({ "sha1": "0".repeat(40), "sha512": "0".repeat(128) });
         let file = json!({ "url": server.url("/a.jar"), "filename": "a.jar", "size": 1, "hashes": hashes });
         let build = json!([{ "id": "b1", "project_id": "AANobbMI", "version_number": "1",
@@ -829,6 +850,7 @@ mod tests {
         let page = json!({ "hits": [hit], "total_hits": 21 });
         for (path, answer) in [
             ("/v2/search", page),
+            ("/v2/projects", project),
             ("/v2/project/AANobbMI/version", build),
         ] {
             let answer = mc_launcher_test_server::Answer::status(200).body(answer.to_string());
@@ -862,6 +884,25 @@ mod tests {
         for id in ["plain", "nobody"] {
             assert_eq!(ask(id, false).unwrap_err()["code"], "invalidInput", "{id}");
         }
+
+        // The icon of its project, before it was fetched and after that.
+        let kept = || {
+            let project = json!({ "type": "project", "data": "AANobbMI" });
+            let file = json!({ "type": "file", "data": { "instance": "modded", "file": "a.jar" } });
+            call(&window, "icons", json!({ "of": [project, file] })).unwrap()
+        };
+        let none = json!({ "picture": null, "isFresh": true });
+        assert_eq!(kept(), json!([{ "picture": null, "isFresh": false }, none]));
+        let projects = json!({ "projects": ["AANobbMI"] });
+        let picture = "data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=";
+        assert_eq!(
+            call(&window, "fetch_icons", projects).unwrap(),
+            json!([picture])
+        );
+        assert_eq!(
+            kept(),
+            json!([{ "picture": picture, "isFresh": true }, none])
+        );
     }
 
     #[test]

@@ -148,6 +148,11 @@ pub(crate) fn sha512_of(path: &Path) -> io::Result<String> {
     }
 }
 
+/// The SHA-1 of a text, in small hexadecimal digits.
+pub(crate) fn sha1_of(bytes: &[u8]) -> String {
+    hex(&Sha1::digest(bytes))
+}
+
 fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
 

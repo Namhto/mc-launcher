@@ -8,6 +8,14 @@
   border-radius: var(--radius-control);
   background: var(--tile);
   color: var(--muted);
+  overflow: hidden;
+}
+
+/* The place has its size before the icon is there, so nothing moves when it comes. */
+.mod-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 /* A long name takes one line and ends in dots. The tag behind it stays. */
