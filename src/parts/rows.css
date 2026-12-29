@@ -121,8 +121,9 @@
   max-width: var(--width-text);
 }
 
-/* What has nothing to say takes no room, and a screen reader still knows it. */
-.row-line:has(> [role="status"]:empty),
+/* What has nothing to say takes no room, and a screen reader still knows it. A line that says something beside its
+   news has that in an element of its own. */
+.row-line:has(> [role="status"]:empty:only-child),
 .row-problem:empty {
   position: absolute;
 }
@@ -136,16 +137,21 @@
   margin-left: var(--space-5);
 }
 
-/* Wide enough for both sentences about a copy, on a line of their own. */
+/* Wide enough for both sentences about a copy. They stand below the button, in the room that the row has there, and
+   the button is in the middle. */
+.row:has(> .row-control-said) {
+  min-height: 100px;
+}
+
 .row-control-said {
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--space-1);
+  position: relative;
   min-width: 210px;
 }
 
 .row-control-said [role="status"] {
-  min-height: 1lh;
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
   white-space: nowrap;
 }
 

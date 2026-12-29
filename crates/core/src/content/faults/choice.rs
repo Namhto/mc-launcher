@@ -6,6 +6,7 @@
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -24,6 +25,27 @@ pub(super) const MOST_ASKED: usize = 500;
 
 /// How many steps are tried to find a choice in which nothing is wrong. Without files that share an ID there is one.
 const MOST_STEPS: usize = 500;
+
+/// How long they are tried. The player waits for the game meanwhile.
+const LONGEST_SEARCH: Duration = Duration::from_secs(3);
+
+/// How much a search may still do.
+struct Search {
+    steps: usize,
+    until: Option<Instant>,
+    /// Whether it ended before it had tried everything.
+    is_given_up: bool,
+}
+
+impl Search {
+    /// Takes one step, unless there is none left.
+    fn goes_on(&mut self) -> bool {
+        let is_late = self.until.is_some_and(|until| Instant::now() >= until);
+        self.is_given_up |= is_late || self.steps == 0;
+        self.steps = self.steps.saturating_sub(1);
+        !self.is_given_up
+    }
+}
 
 /// What becomes of a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,6 +153,11 @@ impl<'a> Among<'a> {
 
     /// The mods that the loader takes. When something is wrong with every choice, it is one with little wrong.
     pub fn judge(&self) -> Vec<Taken<'a>> {
+        self.judge_until(Instant::now() + LONGEST_SEARCH)
+    }
+
+    /// The same, with the moment at which the search is given up. Then only what is wrong in every choice counts.
+    pub(super) fn judge_until(&self, until: Instant) -> Vec<Taken<'a>> {
         // One without an ID stands beside all others.
         let begin = self.on.iter().map(|one| match one.ids.is_empty() {
             true => Fate::Taken,
@@ -139,12 +166,34 @@ impl<'a> Among<'a> {
         let mut begin: Vec<Fate> = begin.collect();
         self.take_what_is_alone(&mut begin);
         // What is wrong with these is wrong in every choice.
-        let known: HashSet<usize> = self.with_wrongs(&begin).collect();
-        let mut steps = MOST_STEPS;
-        let fates = self.choose(begin.clone(), Some(&known), &mut steps);
-        let mut any = usize::MAX;
+        let mut known: HashSet<usize> = self.with_wrongs(&begin).collect();
+        known.extend(self.without_a_fitting_one(&begin));
+        let mut search = Search {
+            steps: MOST_STEPS,
+            until: Some(until),
+            is_given_up: false,
+        };
+        let fates = self.choose(begin.clone(), Some(&known), &mut search);
+        let is_solved = fates.is_some();
+        // This one takes the first choice there is, and does not go back.
+        let mut any = Search {
+            steps: usize::MAX,
+            until: None,
+            is_given_up: false,
+        };
         let fates = fates.or_else(|| self.choose(begin.clone(), None, &mut any));
         let fates = fates.unwrap_or(begin);
+        let mut wrongs: HashMap<usize, Vec<Wrong>> = HashMap::new();
+        for at in self.with(&fates, Fate::Taken) {
+            let is_certain = !search.is_given_up || known.contains(&at);
+            let all = is_certain.then(|| self.wrongs_of(at, &fates));
+            wrongs.insert(at, all.unwrap_or_default());
+        }
+        if !is_solved && !search.is_given_up && wrongs.values().all(Vec::is_empty) {
+            for (at, other) in self.lost(&fates) {
+                wrongs.entry(at).or_default().push(Wrong::SameId(other));
+            }
+        }
 
         let mut others: HashMap<usize, Vec<Double>> = HashMap::new();
         for at in self.with(&fates, Fate::Out) {
@@ -159,7 +208,7 @@ impl<'a> Among<'a> {
         }
         let taken = self.with(&fates, Fate::Taken).map(|at| Taken {
             this: &self.on[at],
-            wrongs: self.wrongs_of(at, &fates),
+            wrongs: wrongs.remove(&at).unwrap_or_default(),
             others: others.remove(&at).unwrap_or_default(),
         });
         taken.collect()
@@ -175,15 +224,51 @@ impl<'a> Among<'a> {
         taken.filter(|at| !self.wrongs_of(*at, fates).is_empty())
     }
 
+    /// The files that are open, have something wrong in every choice, and share an ID with none that is better. One of
+    /// them is always taken.
+    fn without_a_fitting_one(&self, begin: &[Fate]) -> HashSet<usize> {
+        let open = self.with(begin, Fate::Open);
+        let wrong: HashSet<usize> = open
+            .filter(|at| !self.wrongs_of(*at, begin).is_empty())
+            .collect();
+        let ids = self.by_id.keys().filter(|id| {
+            let mut files = self.files(id, begin).into_iter();
+            files.all(|at| wrong.contains(&at)) && self.packed(id, begin).next().is_none()
+        });
+        ids.flat_map(|id| self.files(id, begin)).collect()
+    }
+
+    /// The files that are left out although nothing else has one of their IDs, each behind the one that is in its way.
+    fn lost(&self, fates: &[Fate]) -> Vec<(usize, &'a There)> {
+        let out = self.with(fates, Fate::Out);
+        let lost = out.filter(|at| self.is_the_last(*at, fates));
+        let pairs = lost.filter_map(|at| {
+            // What could have stood for it is packed into a file. It shares an ID with one that is taken, or the
+            // file does.
+            let packed = self.on[at].ids.iter();
+            let packed = packed.flat_map(|id| self.packed_by_id.get(id).into_iter().flatten());
+            let packed = packed.map(|inner| &self.packed[*inner]);
+            let mut ids = packed.flat_map(|one| one.about.ids.iter().chain(&self.on[one.host].ids));
+            let rival = ids.find_map(|id| {
+                let mut files = self.by_id.get(&**id)?.iter();
+                files.find(|other| fates[**other] == Fate::Taken)
+            });
+            Some((*rival?, &self.on[at]))
+        });
+        pairs.collect()
+    }
+
     /// Decides about the files that are open, one ID after the other. With `known` nothing may be wrong but with
     /// those, and there is no answer when that cannot be.
     fn choose(
         &self,
         fates: Vec<Fate>,
         known: Option<&HashSet<usize>>,
-        steps: &mut usize,
+        search: &mut Search,
     ) -> Option<Vec<Fate>> {
-        *steps = steps.checked_sub(1)?;
+        if !search.goes_on() {
+            return None;
+        }
         if let Some(known) = known {
             let is_there = |id: &&str| !self.those(id, &fates).0.is_empty();
             if self.with_wrongs(&fates).any(|at| !known.contains(&at))
@@ -211,6 +296,9 @@ impl<'a> Among<'a> {
             ways.insert(fitting.unwrap_or(ways.len()), None);
         }
         ways.into_iter().find_map(|way| {
+            if search.is_given_up {
+                return None;
+            }
             let mut next = fates.clone();
             match way {
                 Some(at) => self.take(at, &mut next),
@@ -225,7 +313,7 @@ impl<'a> Among<'a> {
                 }
             }
             self.take_what_is_alone(&mut next);
-            self.choose(next, known, steps)
+            self.choose(next, known, search)
         })
     }
 

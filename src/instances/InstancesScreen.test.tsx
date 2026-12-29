@@ -3,7 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { CoreError, Instance, Instances, Layout, RunningGame, SettingChange, SignIn, Task, WorldNames } from "../core/bindings";
+import type { CoreError, Instance, Instances, InstanceWork, Layout, RunningGame, SettingChange, SignIn, Task, WorldNames } from "../core/bindings";
 import { OPEN_TRAY } from "../tasks/going";
 import { InstancesScreen } from "./InstancesScreen";
 
@@ -660,6 +660,34 @@ test("a card follows the download of its game", async () => {
   await waitFor(() => expect(state()).toEqual(["Ready to play", "Ready to play"]));
 });
 
+inBoth("nothing says that an instance is ready while its button shows work: %s", async (way) => {
+  layout = way;
+  await open({ all: [survival, { ...pvp, lastPlayed: Date.now() / 1000 }], unusable: [] });
+  const looks = (at: number) => cards()[at]!.textContent;
+  const send = (at: number, work: Partial<Task>, kind: InstanceWork) =>
+    act(() => emit("core-event", { type: "task", data: { ...task, id: 5 + at, instance: { id: [survival, pvp][at]!.id, work: kind }, ...work } }));
+  expect(looks(0)).toContain("Ready to play");
+  expect(looks(1)).toContain("Played today");
+
+  for (const [work, kind, state, button] of [
+    [{ percent: 5, totalBytes: 100 }, "launch", "Getting the game", "Downloading 5%"],
+    [{ percent: 5 }, "install", "Getting the game", "Downloading 5%"],
+    [{ percent: 100, totalBytes: 100 }, "launch", "Starting the game", "Starting"],
+  ] as const) {
+    for (const at of [0, 1]) {
+      await send(at, work, kind);
+      expect(looks(at)).toContain(state);
+      expect(looks(at)).toContain(button);
+      expect(looks(at)).not.toMatch(/Ready to play|Played today/);
+    }
+  }
+  // The day of the last game holds also while mods are added.
+  for (const at of [0, 1]) await send(at, { percent: 7 }, "mods");
+  expect(looks(0)).toContain("Changing its mods");
+  expect(looks(0)).not.toContain("Ready to play");
+  expect(looks(1)).toContain("Played today");
+});
+
 test("the card of a game that runs says since when, and leads to its logs in place of Play", async () => {
   await open({ all: [survival, pvp], unusable: [] });
   await act(() => new Promise((done) => setTimeout(done)));
@@ -705,13 +733,14 @@ test("of two games that run, the one whose Stop was pressed is stopped", async (
 
   expect(stopped).toEqual([pvp.id]);
 
-  // A row of the list has one button only.
+  // In a row it comes before the logs, which are where Play was.
   await press(screen.getByRole("button", { name: "List" }));
-  screen.getByRole("button", { name: `Logs: ${pvp.name}` });
-  expect(screen.queryByRole("button", { name: /^Stop game/ })).toBeNull();
+  const inRow = within(cards()[1]!).getAllByRole("button");
+  expect(inRow.map((button) => button.getAttribute("aria-label"))).toEqual([`Stop game: ${pvp.name}`, `Logs: ${pvp.name}`]);
 });
 
-test("a game is stopped from its card after a question", async () => {
+inBoth("a game is stopped after a question: %s", async (way) => {
+  layout = way;
   await open({ all: [survival, pvp], unusable: [] });
   await act(() => new Promise((done) => setTimeout(done)));
   const game = { instance: survival.id, name: survival.name, since: 0, stopping: false };

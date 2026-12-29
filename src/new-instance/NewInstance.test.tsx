@@ -148,6 +148,17 @@ test("the list is filtered by the sort of version and by what is typed", async (
   expect(ids()).toEqual(["1.8.9"]);
 });
 
+test("the search for a version is a part of its own, below the choice", async () => {
+  open();
+  await latest();
+  expect(screen.queryByRole("group", { name: "Find a version" })).toBeNull();
+  fireEvent.click(another());
+  const part = within(screen.getByRole("group", { name: "Find a version" }));
+  part.getByRole("searchbox", { name: "Search" });
+  part.getByRole("radiogroup", { name: "Versions" });
+  expect(part.queryByRole("radio", { name: /^Latest release/ })).toBeNull();
+});
+
 test("the only version that a search finds is chosen", async () => {
   open();
   await latest();

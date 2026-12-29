@@ -175,8 +175,11 @@ export function MemoryRow({ of, value, onChange }: OfARow) {
       name={say("memory.title")}
       line={
         <>
-          {of === "newInstance" && shown === usual && `${say("memory.untouched")} `}
-          {say("memory.computer", { total: onOneLine(memory.totalMb) })} <Warning memory={memory} value={shown} />
+          <span>
+            {of === "newInstance" && shown === usual && `${say("memory.untouched")} `}
+            {say("memory.computer", { total: onOneLine(memory.totalMb) })}
+          </span>{" "}
+          <Warning memory={memory} value={shown} />
         </>
       }
     >

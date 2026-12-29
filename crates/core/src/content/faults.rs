@@ -43,8 +43,9 @@ pub struct ModFinding {
     pub stops_the_game: bool,
     /// What the mod does not have or does not run with: the name of a mod, or a version of the game or the loader.
     pub other: String,
-    /// The ID of what is missing, as the mods write it. Unlike `other` it stays when the source has answered.
-    pub needs: String,
+    /// The IDs of what is missing, as the mods write them. Unlike `other` they stay when the source has answered. There
+    /// are several when one project has them all.
+    pub needs: Vec<String>,
     /// The mods that it is about. The first is the one to turn off or to remove.
     pub mods: Vec<FaultyMod>,
     /// Whether any of them would do as well, because nobody can tell which one the player wants.
@@ -80,7 +81,7 @@ impl ModFinding {
             problem,
             stops_the_game: !matches!(problem, ModFault::Twice | ModFault::SameId),
             other: other.to_owned(),
-            needs: String::new(),
+            needs: Vec::new(),
             mods,
             is_either: false,
             off: None,
@@ -88,10 +89,16 @@ impl ModFinding {
         }
     }
 
-    fn adds(&mut self, mods: Vec<FaultyMod>) {
-        for one in mods {
+    /// Takes what another finding is about.
+    fn adds(&mut self, other: Self) {
+        for one in other.mods {
             if !self.mods.contains(&one) {
                 self.mods.push(one);
+            }
+        }
+        for id in other.needs {
+            if !self.needs.contains(&id) {
+                self.needs.push(id);
             }
         }
     }
@@ -220,12 +227,14 @@ fn in_words(
     [game, loader]: [&String; 2],
 ) -> Vec<ModFinding> {
     let mut all: Vec<ModFinding> = Vec::new();
+    // They stop nothing, so they come last, and are the first that are left out when there are too many.
+    let mut doubles: Vec<ModFinding> = Vec::new();
     let mut pairs = HashSet::new();
     for taken in judged {
         for double in &taken.others {
             let mut finding = same([double.worse, double.better]);
             finding.is_either = double.is_equal;
-            put(&mut all, finding);
+            put(&mut doubles, finding);
         }
         let best = taken.this;
         let one = || vec![best.this.clone()];
@@ -264,6 +273,8 @@ fn in_words(
             }
         }
     }
+    all.extend(doubles);
+    all.truncate(MOST_FOUND);
     all
 }
 
@@ -286,7 +297,7 @@ fn put(all: &mut Vec<ModFinding>, finding: ModFinding) {
     };
     let is_full = all.len() >= MOST_FOUND;
     match all.iter_mut().find(same) {
-        Some(same) => same.adds(finding.mods),
+        Some(same) => same.adds(finding),
         // Nobody reads more of them, and a mod can ask for whatever it likes.
         None if is_full => {}
         None => all.push(finding),
@@ -309,7 +320,7 @@ fn missing(id: &str, one: &There, on: &[There], off: &[There]) -> ModFinding {
         (None, false) => shown(id),
     };
     let mut finding = ModFinding::of(ModFault::Missing, &name, mods);
-    finding.needs = whole.to_owned();
+    finding.needs = vec![whole.to_owned()];
     match turned_off {
         Some(host) => finding.off = Some(host.this.file.clone()),
         None if is_of_the_api => finding.project = Some(FABRIC_API_PROJECT.to_owned()),
@@ -368,7 +379,7 @@ impl Adder {
             };
             // Two IDs can be in one file.
             match all.iter_mut().find(is_same) {
-                Some(same) => same.adds(finding.mods),
+                Some(same) => same.adds(finding),
                 None => all.push(finding),
             }
         }
@@ -424,7 +435,7 @@ impl Adder {
             }
         }
         for one in found.iter_mut().filter(|one| is_open(one)) {
-            let wanted = plain(&one.needs);
+            let wanted: Vec<String> = one.needs.iter().map(|id| plain(id)).collect();
             let project = one.mods.iter().find_map(|needing| {
                 let all = candidates.get(needing.file.as_str())?;
                 let is_it = |project: &&String| {
@@ -432,7 +443,8 @@ impl Adder {
                     known.is_some_and(|it| {
                         [&it.slug, &it.name]
                             .map(|name| plain(name))
-                            .contains(&wanted)
+                            .iter()
+                            .any(|name| wanted.contains(name))
                     })
                 };
                 let is_only = all.len() == 1 && lacks.get(&needing.file) == Some(&1);

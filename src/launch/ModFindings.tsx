@@ -60,7 +60,7 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, children }: 
   /** What helps, the best first. */
   const fixes = (finding: ModFinding) => {
     const { problem, other, needs, mods, isEither, off, project } = finding;
-    const isLooking = asking.includes(needs);
+    const isLooking = needs.some((id) => asking.includes(id));
     const [first] = mods;
     switch (problem) {
       case "missing":
@@ -86,8 +86,9 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, children }: 
         return mods.map((mod) => turnOff([mod]));
       case "twice": {
         const isCopy = first!.version === mods[1]?.version;
+        // Two buttons have to be told apart, and the version does not do that for a copy.
         const nameOf = ({ name, version, file }: FaultyMod) =>
-          isCopy ? say("findings.one-copy", { name }) : say("findings.copy", { name, version: version || file });
+          isCopy && !isEither ? say("findings.one-copy", { name }) : say("findings.copy", { name, version: (!isCopy && version) || file });
         return (isEither ? mods : [first!]).map((mod) => remove(mod, nameOf(mod), true));
       }
       case "sameId":
@@ -173,7 +174,7 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, children }: 
 }
 
 /** The name of what is missing can change when Modrinth answers, and the row stays the same one. */
-const keyOf = ({ problem, other, needs, mods }: ModFinding) => JSON.stringify(needs ? [problem, needs] : [problem, other, mods.map(({ file }) => file)]);
+const keyOf = ({ problem, other, needs, mods }: ModFinding) => JSON.stringify(needs.length > 0 ? [problem, needs[0]] : [problem, other, mods.map(({ file }) => file)]);
 
 const namesOf = (mods: FaultyMod[]) => mods.map(({ name }) => name).join(", ");
 

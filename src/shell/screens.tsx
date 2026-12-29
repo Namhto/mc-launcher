@@ -7,19 +7,15 @@ interface About {
   name: TextKey;
   /** What the screen is for, in one line under its title. */
   line?: TextKey;
-  /** How wide its content gets. Without it, it is a list. */
-  width?: Width;
+  /** The class of a screen that is not as wide as a list, see shell.css. */
+  width?: "as-form";
   drawing: ReactNode;
 }
-
-/** The class of what is not as wide as a list, see shell.css. */
-export type Width = "as-form" | "as-cards";
 
 export const ABOUT: Record<Screen, About> = {
   instances: {
     name: "screen.instances",
     line: "screen.instances.line",
-    width: "as-cards",
     drawing: (
       <g strokeLinecap="butt" strokeLinejoin="miter">
         <rect x="3" y="3" width="7" height="7" />
@@ -63,7 +59,6 @@ export const ABOUT: Record<Screen, About> = {
   screenshots: {
     name: "screen.screenshots",
     line: "screen.screenshots.line",
-    width: "as-cards",
     drawing: (
       <>
         <rect x="3" y="4" width="18" height="16" rx="1" />

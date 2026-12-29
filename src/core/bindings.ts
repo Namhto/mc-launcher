@@ -725,8 +725,11 @@ export type ModFinding = {
 	stopsTheGame: boolean,
 	/**  What the mod does not have or does not run with: the name of a mod, or a version of the game or the loader. */
 	other: string,
-	/**  The ID of what is missing, as the mods write it. Unlike `other` it stays when the source has answered. */
-	needs: string,
+	/**
+	 *  The IDs of what is missing, as the mods write them. Unlike `other` they stay when the source has answered. There
+	 *  are several when one project has them all.
+	 */
+	needs: string[],
 	/**  The mods that it is about. The first is the one to turn off or to remove. */
 	mods: FaultyMod[],
 	/**  Whether any of them would do as well, because nobody can tell which one the player wants. */

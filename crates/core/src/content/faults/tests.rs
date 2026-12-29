@@ -1,9 +1,10 @@
 use std::io::{Cursor, Write};
+use std::time::Instant;
 
 use serde_json::{Value, json};
 use zip::write::{SimpleFileOptions, ZipWriter};
 
-use super::choice::MOST_ASKED;
+use super::choice::{Among, MOST_ASKED};
 use super::*;
 use crate::content::about::tests::a_mod;
 use crate::content::add::tests::{Mod, Trial, build, needs, says};
@@ -692,7 +693,7 @@ fn of_mods_with_a_common_id_the_one_that_stops_the_game_is_named() {
     // Lights is the one to remove, although the loader takes it.
     assert_eq!(
         among(&mods),
-        ["SameId Lamps: Lights, Lamps", "OtherGame 26.4.1: Lights"]
+        ["OtherGame 26.4.1: Lights", "SameId Lamps: Lights, Lamps"]
     );
     let none = json!({});
     let mods = [
@@ -814,6 +815,86 @@ fn a_mod_that_asks_for_no_end_of_things_is_not_followed() {
         among(&[("a.jar", asks("Iris", &Value::Object(asked)))]).len(),
         MOST_FOUND
     );
+}
+
+#[test]
+fn what_stops_the_game_is_found_among_any_number_of_doubles() {
+    let mut files = Vec::new();
+    for at in 0..=MOST_FOUND {
+        for version in ["1.0", "2.0"] {
+            let about = is(&format!("Double{at}"), version);
+            files.push((format!("{at}-{version}.jar"), about));
+        }
+    }
+    // Neither of the two fits, and both come after all others.
+    for (version, game) in [("1.0", "~1.21"), ("2.0", "~26.5")] {
+        let game = json!({ "minecraft": game });
+        let about = says_of_itself("Zoo", version, "depends", &game);
+        files.push((format!("zoo-{version}.jar"), about));
+    }
+    let files: Vec<_> = files
+        .iter()
+        .map(|(file, about)| (&**file, about.clone()))
+        .collect();
+    let found = among(&files);
+    assert_eq!(found.len(), MOST_FOUND);
+    assert_eq!(found[0], "OtherGame 26.4.1: Zoo");
+    assert!(found[1].starts_with("Twice Double"));
+}
+
+#[test]
+fn a_search_that_is_given_up_says_only_what_is_certain() {
+    let trial = Trial::new(&[], &[]);
+    write(&trial, "a.jar", &is("Lamps", "1.0.0"));
+    write(&trial, "b.jar", &is("Lamps", "2.0.0"));
+    write(&trial, "c.jar", &asks("Iris", &json!({ "lamps": "<2" })));
+    write(&trial, "d.jar", &asks("Bees", &json!({ "none": "*" })));
+    let on = ["a.jar", "b.jar", "c.jar", "d.jar"].map(|file| {
+        There::read(trial.mods().join(file))
+            .unwrap()
+            .unwrap_or_else(|_| panic!())
+    });
+    let among = Among::of(&on, &[], [None, None]);
+    let wrong = |judged: Vec<Taken>| -> Vec<String> {
+        let wrong = judged.iter().filter(|one| !one.wrongs.is_empty());
+        wrong.map(|one| one.this.this.name.clone()).collect()
+    };
+    // The newer one of the two is tried first, and Iris does not run with it.
+    assert_eq!(wrong(among.judge_until(Instant::now())), ["Bees"]);
+    assert_eq!(wrong(among.judge()), ["Bees"]);
+}
+
+#[test]
+fn a_mod_is_named_when_the_packed_one_that_stands_for_it_cannot_be_taken() {
+    let old = json!({ "minecraft": "~1.21" });
+    let jar = |about: Value| a_mod(&about.to_string());
+    let host = |name: &str, version: &str, inside: Value| {
+        let mut about = is(name, version);
+        about["jars"] = json!([{ "file": "in.jar" }]);
+        packed(&about, &[("in.jar", jar(inside))])
+    };
+    let mut stands = is("Cloth", "2.0");
+    stands["provides"] = json!(["extra"]);
+    // The packed one has an ID that one of two other files takes.
+    let found = of_files(&[
+        ("a.jar", jar(asks("Cloth", &old))),
+        ("b.jar", host("Host", "1.0", stands)),
+        ("c.jar", jar(is("Extra", "3.0"))),
+        ("d.jar", jar(is("Extra", "4.0"))),
+        ("e.jar", jar(asks("Iris", &json!({ "extra": ">=3" })))),
+    ]);
+    assert_eq!(in_short(&found[0]), "Together Cloth: Extra, Cloth");
+    assert!(found[0].stops_the_game && found[0].is_either);
+
+    // The file that it is packed into is left out for a newer one.
+    let found = of_files(&[
+        ("a.jar", jar(asks("Cloth", &old))),
+        ("b.jar", host("Host", "1.0", is("Cloth", "2.0"))),
+        ("c.jar", jar(is("Host", "2.0"))),
+        ("d.jar", jar(asks("Iris", &json!({ "host": ">=2" })))),
+    ]);
+    assert_eq!(in_short(&found[0]), "Together Cloth: Host, Cloth");
+    assert!(found[0].stops_the_game);
 }
 
 #[test]
@@ -1029,6 +1110,23 @@ async fn what_the_page_of_a_mod_names_can_be_installed() {
         are_known(&trial, &[("iris.jar", &("iris", "", needs))]);
         assert_eq!(projects(&trial).await, expected, "{asked}");
     }
+}
+
+#[tokio::test]
+async fn two_ids_in_one_project_are_one_finding_that_knows_both() {
+    let trial = Trial::new(&[("lamps", "light", json!([]))], &[]);
+    write(&trial, "bees.jar", &asks("Bees", &json!({ "lamps": "*" })));
+    write(&trial, "iris.jar", &asks("Iris", &json!({ "suns": "*" })));
+    let known = [
+        ("bees.jar", &("bees", "", needs("lamps"))),
+        ("iris.jar", &("iris", "", needs("lamps"))),
+    ];
+    are_known(&trial, &known);
+
+    let found = trial.core.mod_findings("modded", true).await.unwrap();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(in_short(&found[0]), "Missing LAMPS: Bees, Iris");
+    assert_eq!(found[0].needs, ["lamps", "suns"]);
 }
 
 #[tokio::test]

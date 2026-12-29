@@ -9,11 +9,11 @@ import { behindTheNotice, frameProblems, WIDTHS, WINDOWS } from "./screen-rules"
 
 /** How wide the content of each screen of the sidebar is. One that is not here fails the scenario. */
 const SIDEBAR: Record<string, number> = {
-  Instances: WIDTHS.cards,
+  Instances: WIDTHS.list,
   Presets: WIDTHS.list,
   Modpacks: WIDTHS.list,
   Servers: WIDTHS.list,
-  Screenshots: WIDTHS.cards,
+  Screenshots: WIDTHS.list,
   Settings: WIDTHS.form,
   Account: WIDTHS.form,
 };
@@ -41,7 +41,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   };
 
   await main.getByText("You have no instance yet.").waitFor();
-  await look("No instance", { width: WIDTHS.cards });
+  await look("No instance", { width: WIDTHS.list });
   await items.filter({ hasText: "Not signed in" }).click();
   await page.getByRole("button", { name: "Sign in with Microsoft" }).waitFor();
   await look("Sign-in", { width: WIDTHS.form });
@@ -72,11 +72,26 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await items.filter({ hasText: "Instances" }).click();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await main.getByRole("heading", { name: "World 12" }).waitFor();
-  await look("Nobody signed in", { width: WIDTHS.cards });
+  await look("Nobody signed in", { width: WIDTHS.list });
   const long = main.getByRole("heading", { name: /^Vanilla\+/ });
   expect(await long.evaluate((name) => name.clientHeight / parseFloat(getComputedStyle(name).lineHeight))).toBeCloseTo(2, 1);
-  await lookForWorld("Found by a world", WIDTHS.cards);
+  await lookForWorld("Found by a world", WIDTHS.list);
+  const places = () => page.evaluate(() => [...document.querySelectorAll("main .screen-head, main .screen-head a, main .instances-bar > *, main > ul")].map((part) => {
+    const { left, right, top } = part.getBoundingClientRect();
+    return [left, right, top];
+  }));
+  const asCards = [];
+  for (const window of WINDOWS) {
+    await page.setViewportSize(window);
+    asCards.push(await places());
+  }
   await main.getByRole("button", { name: "List" }).click();
+  await main.locator(".instance-list").waitFor();
+  // Nothing moves when the player chooses the other layout.
+  for (const [at, window] of WINDOWS.entries()) {
+    await page.setViewportSize(window);
+    expect(await places()).toEqual(asCards[at]);
+  }
   await look("Nobody signed in, as a list", { width: WIDTHS.list });
   await lookForWorld("Found by a world, as a list", WIDTHS.list);
   await items.filter({ hasText: "Not signed in" }).click();
@@ -125,6 +140,9 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await main.getByRole("link", { name: "Settings" }).click();
   await main.getByRole("slider").waitFor();
   await main.getByText(/^W+ needs Fabric Loader/).waitFor({ state: "attached" });
+  // Every button of the app has the same corners.
+  const corners = (of: string) => main.locator(of).first().evaluate((button) => getComputedStyle(button).borderRadius);
+  expect(await corners(".more-menu-tab")).toBe(await corners(".button"));
   await look("Settings of an instance", { width: WIDTHS.form, head: WIDTHS.list });
   await main.getByRole("button", { name: /^Check game files/ }).click();
   await page.getByRole("button", { name: /^(Tasks|1 failed|1 task running)/ }).click();
@@ -133,7 +151,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await main.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menuitem", { name: "Logs" }).click();
   await main.getByRole("region", { name: "Game log" }).waitFor();
-  await look("Logs", { width: WIDTHS.cards, head: WIDTHS.list });
+  await look("Logs", { width: WIDTHS.list });
 
   await page.evaluate(() => (location.hash = "#/instance/gone"));
   await main.getByText("This instance is not there any more.").waitFor();
@@ -167,7 +185,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   const unnoticed: string[] = [];
   for (const [problem, [part, style]] of Object.entries(wrong)) {
     await set(part, style);
-    const found = await frameProblems(page, { width: WIDTHS.cards, head: WIDTHS.list });
+    const found = await frameProblems(page, { width: WIDTHS.list });
     if (!found.some((each) => each.includes(problem))) unnoticed.push(problem);
     await set(part, "");
   }
@@ -181,6 +199,17 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   expect(await frameProblems(page, { width: WIDTHS.form })).toContain("the end of the form is not above the notice");
   await set(".form-foot", "");
   await main.getByText("More options").click();
+  const inForm: Record<string, [string, string]> = {
+    "takes 2 lines": [".screen-head p", "max-width: 300px"],
+    "one text is over another": [".row-line", "position: absolute"],
+    "from the middle of its row": [".row:not(.row-steady) > .row-control", "align-self: flex-start"],
+    "not in the middle": [".task-tray-button", "justify-content: flex-start"],
+  };
+  for (const [problem, [part, style]] of Object.entries(inForm)) {
+    await set(part, style);
+    expect((await frameProblems(page, { width: WIDTHS.form })).filter((each) => each.includes(problem))).not.toEqual([]);
+    await set(part, "");
+  }
   await set("html", "scroll-padding-bottom: 44px");
   expect((await behindTheNotice(page)).hidden).not.toEqual([]);
   await set("html", "");

@@ -1,6 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { CoreError, FaultyMod, ModFinding, Task } from "../core/bindings";
 import { ModFindings } from "./ModFindings";
@@ -10,7 +10,7 @@ const finding = (problem: ModFinding["problem"], other: string, mods: FaultyMod[
   problem,
   other,
   stopsTheGame: problem !== "twice" && problem !== "sameId",
-  needs: problem === "missing" ? "glass-lib" : "",
+  needs: problem === "missing" ? ["glass-lib"] : [],
   mods,
   isEither: false,
   off: null,
@@ -271,6 +271,41 @@ test("a copy without a version is known by its file, and the keyboard stays when
   expect(document.activeElement).toBe(screen.getByRole("group", { name: "Mods that do not fit" }));
 });
 
+test("the buttons of two files with the same version name the files", async () => {
+  const [one, other] = [{ ...mod("Lights"), file: "lights.jar" }, { ...mod("Lights"), file: "lights (1).jar" }];
+  await open([finding("twice", "Lights", [one, other], { isEither: true, stopsTheGame: true })]);
+  expect(buttons()).toEqual(["Remove Lights lights.jar", "Remove Lights lights (1).jar"]);
+});
+
+test("two IDs that are in one project stay one finding, and nobody looks for them again", async () => {
+  const [glass, panes] = ["glass-lib", "panes"].map((id) => finding("missing", id, [mod(id === "panes" ? "Fires" : "Lights")], { needs: [id] }));
+  const both = finding("missing", "Glass", [mod("Lights"), mod("Fires")], { needs: ["glass-lib", "panes"], project: "glass" });
+  known = [both];
+  await open([glass!, panes!]);
+  screen.getByText("Glass is missing. It is needed by Lights, Fires.");
+
+  known = new Promise(() => {});
+  await act(() => window.dispatchEvent(new Event("focus")));
+  await wait();
+  screen.getByText("Glass is missing. It is needed by Lights, Fires.");
+  expect(screen.queryByRole("button", { name: /^Looking/ })).toBeNull();
+  screen.getByRole("button", { name: "Install Glass" });
+});
+
+test("what is not found takes the keyboard only from its own button", async () => {
+  for (const isOnIt of [false, true]) {
+    let answer: (all: ModFinding[]) => void = () => {};
+    known = new Promise((ready) => (answer = ready));
+    await open([finding("missing", "glass-lib", [mod("Lights")])]);
+    if (isOnIt) screen.getByRole("button", { name: "Looking: glass-lib" }).focus();
+    answer([finding("missing", "glass-lib", [mod("Lights")])]);
+    await wait();
+    const word = screen.getByText("Not found on Modrinth");
+    expect(document.activeElement).toBe(isOnIt ? word : document.body);
+    cleanup();
+  }
+});
+
 test("two files of a mod that both have to be there stop the game", async () => {
   await open([finding("twice", "Lights", [mod("Lights", "1.0"), mod("Lights", "2.0")], { isEither: true, stopsTheGame: true })]);
   screen.getByRole("button", { name: "Start anyway" });
@@ -279,7 +314,7 @@ test("two files of a mod that both have to be there stop the game", async () => 
 
 test("what Modrinth said stays while something else is dealt with", async () => {
   const glass = finding("missing", "Glass", [mod("Lights")], { project: "glass" });
-  const none = finding("missing", "none", [mod("Lights")], { needs: "none" });
+  const none = finding("missing", "none", [mod("Lights")], { needs: ["none"] });
   const files = [finding("missing", "glass-lib", [mod("Lights")]), none];
   const fires = finding("otherGame", "26.4.1", [mod("Fires")]);
   known = [fires, glass, none];
