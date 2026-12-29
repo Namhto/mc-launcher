@@ -52,7 +52,8 @@ pub enum WindowForAGame {
     Closes,
 }
 
-/// Closing would end the tasks of other instances that still go on, so then the window only goes down.
+/// Closing would end the other tasks that still go on, and leave another game without its maximised window, so then
+/// the window only goes down.
 pub(crate) fn window_for_a_game(wish: WhenGameStarts, others_go_on: bool) -> WindowForAGame {
     match wish {
         WhenGameStarts::KeepOpen => WindowForAGame::Stays,

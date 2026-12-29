@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::process::Stdio;
+use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -63,6 +64,8 @@ pub(crate) struct Games {
     busy: Busy,
     changer: Arc<Changer>,
     pub logs: Arc<GameLogs>,
+    /// How many windows of games are looked for.
+    pub looks: Arc<AtomicUsize>,
     all: Mutex<BTreeMap<String, Entry>>,
 }
 
@@ -79,6 +82,7 @@ impl Games {
             launches,
             busy,
             changer,
+            looks: Arc::default(),
             all: Mutex::default(),
         }
     }

@@ -202,11 +202,11 @@ impl Outlet {
     }
 }
 
-/// Shows a folder of the data folder to the player.
 /// Maximises the window of the game with this process, and says whether there is nothing more to do. A game has
 /// no window for its first seconds.
 pub type Maximiser = Arc<dyn Fn(u32) -> bool + Send + Sync>;
 
+/// Shows a folder of the data folder to the player.
 pub type FolderShower = Box<dyn Fn(&Path) -> std::io::Result<()> + Send + Sync>;
 
 /// What the core reaches outside of itself. The app has the real services, the browser of the player, and

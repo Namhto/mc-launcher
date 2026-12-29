@@ -884,17 +884,17 @@ fn the_window_does_not_close_for_a_game_while_something_else_goes_on() {
     assert_eq!(window_for_a_game(KeepOpen, false), WindowForAGame::Stays);
 }
 
-/// Closing the launcher ends every task, so whose task goes on counts.
+/// Closing the launcher ends every task, also one of the same instance.
 #[test]
-fn a_launch_knows_whether_somebody_elses_work_goes_on() {
+fn a_launch_knows_whether_other_work_goes_on() {
     let bench = Bench::with_an_instance();
     let waits = |step: crate::task::Step| async move {
         step.stop().cancelled().await;
         Err(crate::error::Error::cancelled())
     };
-    let of = |id: &str| crate::busy::ForInstance {
+    let of = |id: &str, work| crate::busy::ForInstance {
         id: id.to_owned(),
-        work: InstanceWork::Launch,
+        work,
         project: None,
     };
     let tasks = bench.core.tasks();
@@ -908,19 +908,21 @@ fn a_launch_knows_whether_somebody_elses_work_goes_on() {
         }
     };
     tasks
-        .start_for(of("first"), "Its own launch", launch)
+        .start_for(of("first", InstanceWork::Launch), "Its own launch", launch)
         .unwrap();
     let launch = given.recv_timeout(Duration::from_secs(20)).unwrap();
     assert!(!launch.is_beside_others());
 
-    let other = tasks
-        .start_for(of("second"), "A download", waits)
-        .unwrap()
-        .task();
-    assert!(launch.is_beside_others());
-    tasks.cancel(other.unwrap());
-    bench.ended(other.unwrap());
-    assert!(!launch.is_beside_others());
+    for other in [
+        of("second", InstanceWork::Launch),
+        of("first", InstanceWork::Mods),
+    ] {
+        let other = tasks.start_for(other, "A download", waits).unwrap().task();
+        assert!(launch.is_beside_others());
+        tasks.cancel(other.unwrap());
+        bench.ended(other.unwrap());
+        assert!(!launch.is_beside_others());
+    }
 
     // A copy belongs to no instance.
     tasks.start("A copy", waits).unwrap();
@@ -1020,6 +1022,48 @@ fn the_launcher_closes_when_the_game_has_its_window_and_not_when_it_ended_before
     });
     assert_eq!(windows, [WindowForAGame::Closes]);
     bench.core.stop_game("first").unwrap();
+}
+
+/// Else the first game would open small, because nobody is there any more who maximises it.
+#[test]
+fn of_two_games_that_start_the_one_whose_window_comes_last_closes_the_launcher() {
+    use crate::settings::{SettingChange, WhenGameStarts};
+    let mut bench = Bench::with_an_instance().signed_in();
+    let second = bench.first().with_file_name("second");
+    fs::create_dir_all(second.join(".minecraft")).unwrap();
+    let content =
+        r#"{ "schema": 1, "name": "Second", "game": { "version": "1.5.1", "type": "release" } }"#;
+    fs::write(second.join("instance.json"), content).unwrap();
+    bench.game_does("wait");
+    fs::write(second.join(SCRIPT), "wait").unwrap();
+    let close = SettingChange::WhenGameStarts(WhenGameStarts::Close);
+    bench.core.change_setting(close).unwrap();
+    let with_a_window = Arc::new(Mutex::new(Vec::new()));
+    let there = Arc::clone(&with_a_window);
+    bench.core.maximise = Arc::new(move |process| there.lock().unwrap().contains(&process));
+    let play = |id: &str| {
+        bench.core.play(id, false).unwrap();
+        let task = bench.core.tasks().list().pop().unwrap().id;
+        assert_eq!(bench.ended(task).state, TaskState::Finished);
+    };
+    let window_comes = |folder: &Path| {
+        let game = Running::of(folder).unwrap();
+        with_a_window.lock().unwrap().push(game.process);
+        let mut windows = Vec::new();
+        bench.waits_until(|| {
+            windows.extend(bench.windows());
+            !windows.is_empty()
+        });
+        windows
+    };
+
+    play("first");
+    play("second");
+    assert_eq!(window_comes(&second), [WindowForAGame::GoesDown]);
+    assert_eq!(window_comes(&bench.first()), [WindowForAGame::Closes]);
+
+    bench.core.stop_game("first").unwrap();
+    bench.core.stop_game("second").unwrap();
 }
 
 /// A file that no other program can read or replace while the answer is there, as a virus scanner has it.

@@ -17,7 +17,7 @@ test("G1-10 A setting is there after a restart, and the data folder is one step 
 
   const file = path.join(dataFolder, "launcher.json");
   const saved = async () => JSON.parse(await readFile(file, "utf8").catch(() => "null")) as unknown;
-  await expect.poll(saved).toMatchObject({ schema: 1, whenGameStarts: "minimise" });
+  await expect.poll(saved).toMatchObject({ schema: 2, whenGameStarts: "minimise" });
   await first.finish();
 
   const second = await startApp(inject("executable"), dataFolder);
@@ -77,7 +77,7 @@ test("G1-10 A setting is there after a restart, and the data folder is one step 
   await again.getByText("The file launcher.json is damaged. The usual settings are used for now.").waitFor();
   expect(await choice(again).innerText()).toBe("Keep MC Launcher open");
   await choose(choice(again), "Close MC Launcher");
-  await expect.poll(saved).toMatchObject({ schema: 1, whenGameStarts: "close" });
+  await expect.poll(saved).toMatchObject({ schema: 2, whenGameStarts: "close" });
   await expect.poll(() => again.getByRole("alert").first().innerText()).toBe("");
   expect(await readFile(`${file}.damaged`, "utf8")).toBe("{");
   await second.finish();
