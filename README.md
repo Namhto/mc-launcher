@@ -89,7 +89,7 @@ The second milestone is done: the launcher installs vanilla Minecraft and starts
 
 The screens Presets, Modpacks, Servers and Screenshots are still empty.
 
-The sign-in works with a real account: Mojang reviewed the app ID of the launcher and lets it use the sign-in of the game since 29 Dec 2026. That is a permission for the service and no endorsement of the launcher. The automated tests use a stand-in for the services, so that no test needs an account.
+The sign-in works with a real account, and the game has been played with one, with Fabric and mods. Mojang reviewed the app ID of the launcher and lets it use the sign-in of the game since 29 Dec 2026. That is a permission for the service and no endorsement of the launcher. The automated tests use a stand-in for the services, so that no test needs an account.
 
 Next come icons for the mods, and presets.
 
