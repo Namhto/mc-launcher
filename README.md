@@ -34,7 +34,7 @@ Windows comes first. macOS and Linux are planned for later.
 
 ## Mockups
 
-These are pictures of the design, not of the app. The sign-in is built as it is drawn. Instances, New instance and the settings of an instance are built without what the pictures show of presets, packs, the import of a world, the choice of a colour and Java options. Presets and moving up are not built. The instances, versions and numbers on the pictures are example data, and the app may look different when it is finished.
+These are pictures of the design, not of the app. The sign-in is built as it is drawn. Instances, New instance and the settings of an instance are built without what the pictures show of presets, packs, the list and the import of worlds, game settings, the choice of a colour, Java options and the hint on a card that its mods have updates. Presets and moving up are not built. The instances, versions and numbers on the pictures are example data, and the app may look different when it is finished.
 
 | Instances | New instance |
 |---|---|
@@ -62,7 +62,7 @@ The full rules are in [Security and compliance](docs/knowledge/architecture.md#s
 
 ![The parts of the launcher: a window that sends commands to a core library and gets events back, the modules of the core with the milestone each arrives in, and below them the internet services, the credential store, the data folder and the running game](docs/images/architecture.svg)
 
-The window talks only to the core. The core is the only part that reaches the internet, the credential store and the disk. A running game reads the shared files and writes only into the folder of its own instance, which is what keeps instances independent. M0 to M5 say in which milestone a part arrives; those of M0 and M1 are built, except changing skins and capes, and of M2 the mods.
+The window talks only to the core. The core is the only part that reaches the internet, the credential store and the disk. A running game reads the shared files and writes only into the folder of its own instance, which is what keeps instances independent. M0 to M5 say in which milestone a part arrives; those of M0 and M1 are built, except changing skins and capes, and of M2 Fabric and the mods.
 
 The app is made with [Tauri 2](https://tauri.app), the core in Rust, the window in React and TypeScript. [Architecture](docs/knowledge/architecture.md) describes every part and the reasons for the choices.
 
@@ -70,7 +70,7 @@ Most of the code of MC Launcher is written by an AI coding assistant. I decide w
 
 ## Where the project stands
 
-The second milestone is done: the launcher installs vanilla Minecraft and starts it. Most of the third, mods with Fabric, is there too. This works:
+The second milestone is done: the launcher installs vanilla Minecraft and starts it. Of the third, most of the part about Fabric and mods is there; presets and Java options are still to come. This works:
 
 - any version of the game that Mojang lists can be chosen and installed, with the Java that it needs. Ten releases from 1.5.2 to the latest are installed in the tests, and 1.8.9 and the latest are started. Each instance has a folder of its own
 - instances as cards or as a list, with a search that also finds worlds, and with rename, duplicate and delete, which puts the folder into the recycle bin
