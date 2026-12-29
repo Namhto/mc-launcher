@@ -1,4 +1,5 @@
 use std::fs;
+use std::time::Duration;
 
 use mc_launcher_test_server::Answer;
 use serde_json::{Value, json};
@@ -7,8 +8,9 @@ use sha2::Sha512;
 
 use super::super::about::tests::a_mod;
 use super::super::add::tests::{Trial, error_of, needs, renamed, root_of, says};
+use super::super::faults::ModFault;
 use super::*;
-use crate::busy::Begun;
+use crate::busy::{Begun, InstanceWork};
 use crate::task::{Task, TaskState};
 
 /// A version of a mod: its project, the ID, the day in December when it came out, its file, and what it says of others.
@@ -382,4 +384,123 @@ async fn a_mod_that_is_off_stays_off_with_another_version() {
 
     // Nothing of it is loaded, so it brings nothing.
     assert_eq!(trial.names(), ["lamps1.jar.disabled"]);
+}
+
+#[tokio::test]
+async fn no_reason_is_left_out_when_the_source_and_the_files_each_have_one() {
+    let mut all = lamps();
+    all[0] = version("lamps", "lamps1", 1, json!({ "nothing": "*" }));
+    all[0].others = json!([{ "project_id": "candles", "dependency_type": "incompatible" }]);
+    all.push(version("candles", "candles1", 1, json!({})));
+    let trial = trial(&all, &["lamps2", "candles1"]);
+    newer(&trial, &all).await;
+
+    let doubts = trial
+        .core
+        .version_doubts("modded", "lamps", "lamps1")
+        .await
+        .unwrap();
+
+    assert_eq!(doubts.problems.len(), 1);
+    let seen: Vec<_> = doubts
+        .findings
+        .iter()
+        .map(|one| (one.problem, &*one.other))
+        .collect();
+    assert_eq!(seen, [(ModFault::Missing, "nothing")]);
+}
+
+#[tokio::test]
+async fn a_version_that_fits_no_better_than_the_one_that_is_there_is_a_doubt_too() {
+    let against = json!([{ "project_id": "candles", "dependency_type": "incompatible" }]);
+    let mut all = lamps();
+    all[0].others = against.clone();
+    all[2].others = against;
+    all.push(version("shades", "shades1", 1, json!({ "lamps": ">=9" })));
+    all.push(version("broken", "broken1", 1, json!({ "nothing": "*" })));
+    all.push(version("candles", "candles1", 1, json!({})));
+    let trial = trial(&all, &["lamps2", "shades1", "broken1", "candles1"]);
+    newer(&trial, &all).await;
+
+    let doubts = trial
+        .core
+        .version_doubts("modded", "lamps", "lamps1")
+        .await
+        .unwrap();
+
+    assert_eq!(doubts.problems.len(), 1);
+    // What the other one lacks has nothing to do with it.
+    let seen: Vec<_> = doubts
+        .findings
+        .iter()
+        .map(|one| (one.problem, &*one.mods[0].name))
+        .collect();
+    assert_eq!(seen, [(ModFault::OtherBuild, "SHADES")]);
+}
+
+#[tokio::test]
+async fn a_library_that_is_turned_on_with_a_version_is_no_doubt() {
+    let mut all = lamps();
+    all[0] = version("lamps", "lamps1", 1, json!({ "glass": "*" })).needs("glass");
+    let trial = trial(&all, &["lamps2", "glass1"]);
+    newer(&trial, &all).await;
+    renamed(&trial, "glass1.jar", "glass1.jar.disabled");
+
+    let doubts = trial
+        .core
+        .version_doubts("modded", "lamps", "lamps1")
+        .await
+        .unwrap();
+    assert_eq!(doubts, VersionDoubts::default());
+
+    choose(&trial, "lamps", "lamps1", false).await;
+    assert_eq!(trial.names(), ["glass1.jar", "lamps1.jar"]);
+}
+
+#[tokio::test]
+async fn a_look_at_a_version_ends_when_nobody_waits_for_it() {
+    let all = lamps();
+    let trial = trial(&all, &["lamps2"]);
+    newer(&trial, &all).await;
+    let content = all[0].content.clone();
+    let slow = || Answer::status(200).body(content.clone()).stall_after(1);
+    trial.server.serve("/lamps1.jar", [slow(), slow()]);
+    let is_asked = async |times: usize| {
+        while trial.server.requests_for("/lamps1.jar").len() < times {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+
+    let look = || trial.core.version_doubts("modded", "lamps", "lamps1");
+    let (ended, ()) = tokio::join!(look(), async {
+        is_asked(1).await;
+        trial.core.stop_version_doubts();
+    });
+    assert_eq!(ended.unwrap_err().code, ErrorCode::Cancelled);
+    assert!(trial.is_nothing_aside());
+
+    // So it does when the player looks at another one.
+    let (ended, other) = tokio::join!(look(), async {
+        is_asked(2).await;
+        trial.core.version_doubts("modded", "lamps", "lamps3").await
+    });
+    assert_eq!(ended.unwrap_err().code, ErrorCode::Cancelled);
+    assert_eq!(other.unwrap(), VersionDoubts::default());
+}
+
+#[tokio::test]
+async fn a_mod_is_not_let_go_while_a_task_works_with_the_mods() {
+    let all = lamps();
+    let trial = trial(&all, &["lamps2"]);
+    newer(&trial, &all).await;
+    choose(&trial, "lamps", "lamps1", false).await;
+
+    let task = trial.core.busy.begin("modded", InstanceWork::Update).ok();
+    assert!(task.is_some());
+    assert!(trial.core.let_mod_update("modded", "lamps").await.is_err());
+    assert!(is_pinned(&trial, "lamps").await);
+
+    drop(task);
+    trial.core.let_mod_update("modded", "lamps").await.unwrap();
+    assert!(!is_pinned(&trial, "lamps").await);
 }

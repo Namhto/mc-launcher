@@ -11,7 +11,7 @@ use specta::Type;
 
 use super::about::shown;
 use super::add::{Adder, changes_of};
-use super::faults::{self, ModFault, ModFinding};
+use super::faults::{self, ModFinding};
 use super::folder::{self, ModFile};
 use super::lock::{Entry, Lock, is_mod_name};
 use super::plan::{self, ModProblem, What};
@@ -46,7 +46,7 @@ pub struct ModVersion {
 pub struct VersionDoubts {
     /// What the source says.
     pub problems: Vec<ModProblem>,
-    /// What the files say about themselves, beyond that.
+    /// What the files say about themselves. It can be the same in other words.
     pub findings: Vec<ModFinding>,
 }
 
@@ -68,20 +68,20 @@ impl Adder {
     }
 
     /// Finds out why a version may not work with the other mods. For this its files are fetched, because only they say
-    /// which versions of others they need. Nothing about the instance changes.
-    pub async fn doubts(&self, id: &str, project: &str, build: &str) -> Result<VersionDoubts> {
+    /// which versions of others they need. Nothing about the instance changes. `cancel` ends it.
+    pub async fn doubts(
+        &self,
+        id: &str,
+        project: &str,
+        build: &str,
+        cancel: &CancellationToken,
+    ) -> Result<VersionDoubts> {
         let Chosen { newer, is_there } = self.chosen(id, project, build).await?;
         if is_there {
             return Ok(VersionDoubts::default());
         }
         let (steps, problems) = self.comes_with(&newer, project).await?;
-        let mut findings = self.new_findings(id, &newer, &steps).await?;
-        if !problems.is_empty() {
-            // The source has said these already, in its own words.
-            let is_said =
-                |one: &ModFinding| matches!(one.problem, ModFault::Missing | ModFault::Together);
-            findings.retain(|one| !is_said(one));
-        }
+        let findings = self.what_stops_it(id, &newer, &steps, cancel).await?;
         Ok(VersionDoubts { problems, findings })
     }
 
@@ -174,37 +174,38 @@ impl Adder {
         Ok(builds)
     }
 
-    /// What comes with the chosen build, and the problems that were not there before.
+    /// What comes with the chosen build, and the problems that it has.
     async fn comes_with(
         &self,
         newer: &Newer,
         project: &str,
     ) -> Result<(Vec<plan::Step>, Vec<ModProblem>)> {
         let present = newer.present(&newer.builds);
-        let plan = self
-            .plan_for(newer, project, &newer.builds, present)
-            .await?;
+        let plan = self.plan_for(newer, project, present).await?;
         Ok(plan
             .map(|plan| (plan.steps, plan.problems))
             .unwrap_or_default())
     }
 
-    /// What would stop the game with the chosen build and what comes along, and does not now.
-    async fn new_findings(
+    /// What would stop the game with the chosen build and what comes along. What has nothing to do with the chosen mod and
+    /// stops the game now as well is left out.
+    async fn what_stops_it(
         &self,
         id: &str,
         newer: &Newer,
         steps: &[plan::Step],
+        cancel: &CancellationToken,
     ) -> Result<Vec<ModFinding>> {
         let aside = Aside::new(&self.root, MODS);
         let (_, mut downloads) = changes_of(steps, aside.path())?;
         let mut comes: Vec<(PathBuf, bool)> = Vec::new();
         comes.extend(downloads.iter().map(|one| (one.target.clone(), true)));
-        let mut goes: Vec<PathBuf> = Vec::new();
+        let (mut goes, mut chosen) = (Vec::new(), Vec::new());
         for (project, build) in &newer.builds {
             let (entry, there) = the_mod(&newer.lock, &newer.files, project)?;
             let copies = copies_of(&newer.files, &entry.sha512);
             goes.extend(copies.into_iter().map(|file| file.path.clone()));
+            chosen.push(build.file.name.clone());
             let download = build.file.into_folder(aside.path())?;
             comes.push((download.target.clone(), there.is_on));
             downloads.push(download);
@@ -215,11 +216,7 @@ impl Adder {
         });
         let turned_on: Vec<PathBuf> = turned_on.collect();
         self.net
-            .download_all(
-                downloads,
-                &Arc::new(Transfer::new()),
-                &CancellationToken::new(),
-            )
+            .download_all(downloads, &Arc::new(Transfer::new()), cancel)
             .await?;
         let (id, waiting) = (id.to_owned(), newer.lock.waiting.clone());
         let mods = newer.places.mods.clone();
@@ -234,7 +231,11 @@ impl Adder {
                 (file, is_on)
             });
             let mut after = faults::judged(stay.chain(comes).collect(), &instance);
-            after.retain(|one| one.stops_the_game && !before.iter().any(|old| old.covers(one)));
+            after.retain(|one| {
+                let is_known = before.iter().any(|old| old.covers(one));
+                let is_about_it = chosen.iter().any(|file| one.is_about(file));
+                one.stops_the_game && (is_about_it || !is_known)
+            });
             Ok(after)
         })
         .await

@@ -291,6 +291,8 @@ export function InstanceMods({ id, tasks, game, count, takesKeyboard, onRemoved 
           onClose={() => setChoosing(undefined)}
           onBegun={(task) => {
             setChoosing(undefined);
+            // Its row is another one once the version is there.
+            wasPressed.current = true;
             setRemoved("");
             setRefused("");
             setStarted({ id: task, isBack: false });

@@ -12,8 +12,9 @@
   display: flex;
   align-items: center;
   gap: var(--space-5);
+  box-sizing: border-box;
   min-height: var(--target);
-  padding: 0 calc(var(--space-7) - var(--bar-part)) 0 var(--space-7);
+  padding: var(--space-2) calc(var(--space-7) - var(--bar-part)) var(--space-2) var(--space-7);
   border-bottom: 1px solid var(--line);
   cursor: pointer;
 }
@@ -37,8 +38,6 @@
 }
 
 .version-id {
-  min-width: 0;
-  overflow-wrap: anywhere;
   color: var(--text);
   font-family: var(--font-mono);
   font-size: var(--size-label);
@@ -50,6 +49,16 @@
   height: 16px;
   margin: 0;
   accent-color: var(--accent);
+}
+
+/* A name that is too long takes two lines and ends in dots. */
+.version .version-id {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 /* The whole row can be pressed, so it shows the keyboard and not the small circle. */

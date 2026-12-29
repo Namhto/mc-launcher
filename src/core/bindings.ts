@@ -111,6 +111,8 @@ export const commands = {
 	modVersions: (instance: string, project: string, options?: InvokeOptions) => typedError<ModVersion[], CoreError>(__TAURI_INVOKE("mod_versions", { instance, project }, options)),
 	/** Why a version of a mod may not work in an instance. It fetches the files of the version to see what they say. */
 	versionDoubts: (instance: string, project: string, version: string, options?: InvokeOptions) => typedError<VersionDoubts, CoreError>(__TAURI_INVOKE("version_doubts", { instance, project, version }, options)),
+	/** Ends the look at a version, when the player does not wait for it any more. */
+	stopVersionDoubts: (options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("stop_version_doubts", undefined, options)),
 	/** Begins to put another version of a mod into an instance, on which the mod stays. */
 	chooseVersion: (instance: string, project: string, version: string, despite: boolean, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("choose_version", { instance, project, version, despite }, options)),
 	/** Lets a mod be updated again whose version the player had chosen. */
@@ -1039,7 +1041,7 @@ export type UnusableInstance = {
 export type VersionDoubts = {
 	/**  What the source says. */
 	problems: ModProblem[],
-	/**  What the files say about themselves, beyond that. */
+	/**  What the files say about themselves. It can be the same in other words. */
 	findings: ModFinding[],
 };
 

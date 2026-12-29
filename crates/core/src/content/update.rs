@@ -507,10 +507,20 @@ impl Adder {
         let mut present = newer.present(builds);
         let mut steps = Vec::new();
         for project in builds.keys() {
-            let plan = self.plan_for(newer, project, builds, present.clone());
-            let Some(plan) = plan.await? else {
+            let plan = self.plan_for(newer, project, present.clone());
+            let Some(mut plan) = plan.await? else {
                 continue;
             };
+            if !plan.problems.is_empty() {
+                // The player has lived with those that the builds of now have as well.
+                let mut now = newer.present(&BTreeMap::new());
+                for one in &mut now {
+                    one.is_new = builds.contains_key(&one.build.project);
+                }
+                let before = self.plan_for(newer, project, now).await?;
+                let before = before.map(|plan| plan.problems).unwrap_or_default();
+                plan.problems.retain(|one| !before.contains(one));
+            }
             if !plan.problems.is_empty() {
                 let line = format!("{project} does not fit: {:?}", plan.problems);
                 self.out.log(LogLevel::Info, line);
@@ -532,31 +542,19 @@ impl Adder {
         Ok(Ok(steps))
     }
 
-    /// What one of these builds needs beside the mods that will be there, and only those problems that are new.
-    /// Nothing for a mod that is off: it is not loaded, so it needs nothing.
+    /// What the build of a project among these mods needs beside them, and what may not work. Nothing for a mod that is off: it is not loaded, so it needs nothing.
     pub(super) async fn plan_for(
         &self,
         newer: &Newer,
         project: &str,
-        builds: &BTreeMap<String, Build>,
         present: Vec<Present>,
     ) -> Result<Option<Plan>> {
         let is_on = |one: &Present| one.is_on && one.build.project == project;
         if !present.iter().any(is_on) {
             return Ok(None);
         }
-        let plan_of = |present| plan(Arc::clone(&self.source), &newer.fits, project, present);
-        let mut plan = plan_of(present).await?;
-        if !plan.problems.is_empty() {
-            // The player has lived with those that the builds of now have as well.
-            let mut now = newer.present(&BTreeMap::new());
-            for one in &mut now {
-                one.is_new = builds.contains_key(&one.build.project);
-            }
-            let before = plan_of(now).await?.problems;
-            plan.problems.retain(|one| !before.contains(one));
-        }
-        Ok(Some(plan))
+        let plan = plan(Arc::clone(&self.source), &newer.fits, project, present);
+        plan.await.map(Some)
     }
 
     pub(super) async fn replace(&self, newer: Newer, settled: Settled, step: &Step) -> Result<()> {

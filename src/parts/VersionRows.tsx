@@ -35,7 +35,9 @@ export const VersionRows = ({ name, versions, value, onChange, chosen }: Props) 
           checked={version.id === value}
           onChange={() => onChange(version.id)}
         />
-        <span className="version-id">{version.name ?? version.id}</span> {version.about}{" "}
+        <span className="version-id" title={version.name}>
+          {version.name ?? version.id}
+        </span> {version.about}{" "}
         <span className="version-day">{day(version.released)}</span>
       </label>
     ))}

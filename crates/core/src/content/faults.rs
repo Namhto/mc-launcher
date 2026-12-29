@@ -109,6 +109,11 @@ impl ModFinding {
             && names(self).is_superset(&names(other))
     }
 
+    /// Whether the mod with this file has a part in it.
+    pub(super) fn is_about(&self, file: &str) -> bool {
+        self.file.as_deref() == Some(file) || self.mods.iter().any(|one| one.file == file)
+    }
+
     /// Takes what another finding is about.
     fn adds(&mut self, other: Self) {
         for one in other.mods {
@@ -276,10 +281,9 @@ fn in_words(
                         ModFinding::of(ModFault::OtherLoader, loader, one()),
                     );
                 }
-                Wrong::Build(name) => {
+                Wrong::Build(name, file) => {
                     let mut finding = ModFinding::of(ModFault::OtherBuild, name, one());
-                    let host = on.iter().find(|host| host.this.name == *name);
-                    finding.file = host.map(|host| host.this.file.clone());
+                    finding.file = file.map(|host| host.this.file.clone());
                     put(&mut all, finding);
                 }
                 Wrong::Together(other) | Wrong::SameId(other) => {

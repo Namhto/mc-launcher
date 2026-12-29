@@ -1248,3 +1248,29 @@ async fn of_a_library_in_another_version_the_project_is_known_from_the_lockfile(
     write(&trial, "lamps.jar", &is("Lamps", "1.5.0"));
     assert_eq!(projects(&trial).await[0], pair("Lamps", None));
 }
+
+#[tokio::test]
+async fn of_two_mods_with_the_same_name_the_one_that_is_asked_for_counts() {
+    let trial = Trial::new(&[], &[]);
+    let other = json!({ "id": "other", "name": "Lamps", "version": "1.0.0" });
+    write(&trial, "a.jar", &other);
+    write(&trial, "z.jar", &is("Lamps", "1.0.0"));
+    write(
+        &trial,
+        "iris.jar",
+        &asks("Iris", &json!({ "lamps": ">=2" })),
+    );
+    let mods: [Mod; 2] = [("other", "", json!([])), ("lamps", "", json!([]))];
+    are_known(&trial, &[("a.jar", &mods[0]), ("z.jar", &mods[1])]);
+    let about =
+        |id: &str| json!({ "id": id, "slug": id, "title": id, "description": "", "downloads": 1 });
+    says(
+        &trial.server,
+        "/v2/projects",
+        json!([about("other"), about("lamps")]),
+    );
+    says(&trial.server, "/v2/version_files/update", json!({}));
+    trial.core.mod_updates("modded", true).await.unwrap();
+
+    assert_eq!(projects(&trial).await, [pair("Lamps", Some("lamps"))]);
+}

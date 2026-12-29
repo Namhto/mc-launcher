@@ -289,6 +289,13 @@ async fn version_doubts(
     core.answer("version_doubts", doubts)
 }
 
+/// Ends the look at a version, when the player does not wait for it any more.
+#[tauri::command]
+async fn stop_version_doubts(core: State<'_, Core>) -> Result<()> {
+    core.stop_version_doubts();
+    Ok(())
+}
+
 /// Begins to put another version of a mod into an instance, on which the mod stays.
 #[tauri::command]
 async fn choose_version(
@@ -561,6 +568,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             undo_update,
             mod_versions,
             version_doubts,
+            stop_version_doubts,
             choose_version,
             let_mod_update,
             plan_mod,

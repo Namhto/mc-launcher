@@ -10,11 +10,12 @@ import { filledActions, frameProblems, TECHNICAL, WIDTHS, WINDOWS } from "./scre
 
 const ANY = ">=0.1.0";
 const [oldLamps, newLamps] = ["1.0.0", "2.0.0"].map((version) => aMod("Lamps", ANY, { id: "lamps", version })) as [Buffer, Buffer];
-const shades = aMod("Shades", ANY, { id: "shades", depends: { lamps: ">=2" } });
+const [moss, shades] = ["Moss", "Shades"].map((name) => aMod(name, ANY, { id: name.toLowerCase(), depends: { lamps: ">=2" } })) as [Buffer, Buffer];
 const MODS: Mod[] = [
   { name: "Lamps", needs: ["Glass"], jar: oldLamps, newerJar: newLamps, hasNewer: true },
   { name: "Glass", jar: aMod("Glass", ANY, { id: "glass" }) },
-  // Only its file says which version of Lamps it needs.
+  // Only their files say which version of Lamps they need.
+  { name: "Moss", jar: moss },
   { name: "Shades", jar: shades },
 ];
 
@@ -33,6 +34,7 @@ test.skipIf(!inject("testBuild"))("G2-23 Another version of a mod takes its plac
   const kept = { schema: 1, name: "Modded", game: { version: "1.1", type: "release" }, loader: { kind: "fabric", version: LOADER } };
   await writeFile(path.join(folder, "instance.json"), JSON.stringify(kept));
   await writeFile(path.join(mods, "lamps-2.jar"), newLamps);
+  await writeFile(path.join(mods, "moss.jar"), moss);
   await writeFile(path.join(mods, "shades.jar"), shades);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole("link", { name: /^Account/ }).click();
@@ -62,7 +64,8 @@ test.skipIf(!inject("testBuild"))("G2-23 Another version of a mod takes its plac
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await dialog.getByText("Shades needs another version of Lamps.").waitFor({ timeout: 20_000 });
-  expect(await files()).toEqual(["lamps-2.jar", "shades.jar"]);
+  await dialog.getByText("Moss needs another version of Lamps.").waitFor();
+  expect(await files()).toEqual(["lamps-2.jar", "moss.jar", "shades.jar"]);
   expect(await readdir(path.join(dataFolder, "cache", "mods"))).toEqual([]);
   await dialog.getByRole("button", { name: "Choose another version" }).click();
   await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -85,14 +88,14 @@ test.skipIf(!inject("testBuild"))("G2-23 Another version of a mod takes its plac
   glass.isDamaged = true;
   await dialog.getByRole("button", { name: "Use it anyway" }).click();
   await main.getByText(/Nothing was changed\.$/).waitFor({ timeout: 30_000 });
-  expect(await files()).toEqual(["lamps-2.jar", "shades.jar"]);
+  expect(await files()).toEqual(["lamps-2.jar", "moss.jar", "shades.jar"]);
   expect(await readFile(path.join(folder, "content.lock.json"), "utf8")).toBe(lock);
   glass.isDamaged = false;
 
   // It brings what it needs, stays, and is in no update.
   await older();
   await row("Lamps").getByText("Stays on the version that you chose").waitFor({ timeout: 30_000 });
-  expect(await files()).toEqual(["glass.jar", "lamps.jar", "shades.jar"]);
+  expect(await files()).toEqual(["glass.jar", "lamps.jar", "moss.jar", "shades.jar"]);
   await main.getByText("Lamps 1.0 is there, and stays until you let it be updated again. With it came: Glass").waitFor();
   await main.getByRole("button", { name: "More for Mods", exact: true }).click();
   await page.getByRole("menuitem", { name: "Check for updates now" }).click();
@@ -104,7 +107,7 @@ test.skipIf(!inject("testBuild"))("G2-23 Another version of a mod takes its plac
   // Go back brings the one from before, and no library.
   await main.getByRole("button", { name: "Go back to the mods from before the update" }).click();
   await main.getByText("The mods are as before the update").waitFor();
-  expect(await files()).toEqual(["lamps-2.jar", "shades.jar"]);
+  expect(await files()).toEqual(["lamps-2.jar", "moss.jar", "shades.jar"]);
   await row("Lamps").getByText("Up to date").waitFor();
 
   // One entry lets it be updated again.
@@ -117,13 +120,16 @@ test.skipIf(!inject("testBuild"))("G2-23 Another version of a mod takes its plac
   await main.getByRole("button", { name: "Play Modded" }).click();
   const found = main.getByRole("group", { name: "Mods that do not fit" });
   await found.getByText("Shades needs another version of Lamps.").waitFor({ timeout: 20_000 });
+  // Each in an entry of its own, with its own way to help.
+  expect(await found.getByRole("listitem").count()).toBe(2);
+  for (const name of ["Moss", "Shades"]) await found.getByRole("button", { name: `Remove ${name}` }).waitFor();
   expect((await filledActions(page)).length).toBeLessThanOrEqual(1);
   await page.setViewportSize({ width: 960, height: 600 });
   expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
-  await found.getByRole("button", { name: "Choose another version of Lamps" }).click();
+  await found.getByRole("button", { name: "Choose another version of Lamps" }).first().click();
   await dialog.getByRole("radio", { name: /^2\.0/ }).click();
   await dialog.getByRole("button", { name: "Use this version" }).click();
   await found.getByText("The game can start with your mods now.").waitFor({ timeout: 30_000 });
-  expect(await files()).toEqual(["glass.jar", "lamps-2.jar", "shades.jar"]);
+  expect(await files()).toEqual(["glass.jar", "lamps-2.jar", "moss.jar", "shades.jar"]);
   await app.finish();
 });

@@ -20,7 +20,8 @@ export const canBeAsked = ({ problem, off, project }: ModFinding) => problem ===
 function byProject(all: ModFinding[]) {
   const found: ModFinding[] = [];
   for (const one of all) {
-    const at = found.findIndex(({ project }) => project && project === one.project);
+    // Each mod that needs another version of a library can need a different one.
+    const at = found.findIndex(({ problem, project }) => project && project === one.project && [problem, one.problem].every((both) => both === "missing"));
     const same = found[at];
     if (!same) {
       found.push(one);

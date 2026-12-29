@@ -295,6 +295,8 @@ pub struct Core {
     mods_turn: Arc<tokio::sync::Mutex<()>>,
     mods_left: Arc<LeftOut>,
     changer: Arc<Changer>,
+    /// Ends the look at a version of a mod that goes on.
+    doubting: Mutex<net::CancellationToken>,
 }
 
 impl Core {
@@ -385,6 +387,7 @@ impl Core {
             mods_turn: Arc::default(),
             mods_left: Arc::default(),
             changer,
+            doubting: Mutex::default(),
             out,
             unusable: Mutex::default(),
             recycle,
@@ -1001,14 +1004,26 @@ impl Core {
     }
 
     /// Why a version of a mod may not work in an instance. It fetches the files to see what they say, and runs inside
-    /// a tokio runtime.
+    /// a tokio runtime. It ends the look before it, because the player looks at one version at a time.
     pub async fn version_doubts(
         &self,
         id: &str,
         project: &str,
         build: &str,
     ) -> Result<VersionDoubts> {
-        self.adder()?.doubts(id, project, build).await
+        let cancel = net::CancellationToken::new();
+        self.doubt_next(cancel.clone());
+        self.adder()?.doubts(id, project, build, &cancel).await
+    }
+
+    /// Ends that look, when the player does not wait for it any more.
+    pub fn stop_version_doubts(&self) {
+        self.doubt_next(net::CancellationToken::new());
+    }
+
+    fn doubt_next(&self, cancel: net::CancellationToken) {
+        let mut now = self.doubting.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::replace(&mut *now, cancel).cancel();
     }
 
     /// Puts another version of a mod into an instance, as a task. The mod stays on it. `despite` says that the player

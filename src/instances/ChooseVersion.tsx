@@ -101,13 +101,17 @@ interface ChoiceProps {
 
 function Choice({ name, versions, chosen, isPinned, notAsked, onTryAgain, onChoose, look, onDoubts, onBegin, onClose }: ChoiceProps) {
   const row = useRef<HTMLInputElement>(null);
+  const place = useRef<HTMLDivElement>(null);
   /** Until the version is on its way the player can leave, and then it does not begin. */
   const [isLooking, setLooking] = useState(false);
   const isHere = useRef(false);
+  const isAsking = useRef(false);
   useEffect(() => {
     isHere.current = true;
     return () => {
       isHere.current = false;
+      // The files that are on their way are of no use any more.
+      if (isAsking.current) void commands.stopVersionDoubts();
     };
   }, []);
 
@@ -118,11 +122,18 @@ function Choice({ name, versions, chosen, isPinned, notAsked, onTryAgain, onChoo
     const isAtTheStart = [...(form?.querySelectorAll("input, .dialog-actions button") ?? [])].includes(document.activeElement!);
     if (hasList && isAtTheStart) row.current!.focus();
   }, [hasList]);
+  // Try again goes away when it is pressed.
+  useLayoutEffect(() => {
+    if (document.activeElement === document.body) place.current!.closest("form")!.querySelector<HTMLElement>(".dialog-actions button")!.focus();
+  });
+
 
   const { problem, isBusy, run } = useOnce(async () => {
     if (!chosen!.isThere) {
       setLooking(true);
+      isAsking.current = true;
       const answer = await look(chosen!);
+      isAsking.current = false;
       if (!isHere.current) return answered("");
       setLooking(false);
       if (answer.status === "error") return answer;
@@ -134,6 +145,7 @@ function Choice({ name, versions, chosen, isPinned, notAsked, onTryAgain, onChoo
     return answered(await onBegin(chosen!));
   }, () => {});
 
+  const isNone = versions?.length === 0;
   const stays = chosen?.isThere ?? false;
   const action = notAsked ? say("browse.try-again") : say(stays ? "choose-version.stay" : "choose-version.do");
   const act = () => {
@@ -145,15 +157,16 @@ function Choice({ name, versions, chosen, isPinned, notAsked, onTryAgain, onChoo
     <Dialog
       title={say("choose-version.title", { name })}
       action={notAsked || chosen ? action : undefined}
+      cancel={isNone ? say("dialog.close") : undefined}
       problem={notAsked || problem}
       busy={isBusy && !isLooking ? say("task.starting") : ""}
       onAction={act}
       onClose={onClose}
     >
-      <p>{say("choose-version.line")}</p>
-      <div className="choose-version">
+      {!isNone && <p>{say("choose-version.line")}</p>}
+      <div ref={place} className="choose-version">
         {/* It stays, so that a screen reader hears what appears in it. */}
-        <p role="status">{!versions && !notAsked ? say("choose-version.asking") : versions?.length === 0 && say("choose-version.none")}</p>
+        <p role="status">{!versions && !notAsked ? say("choose-version.asking") : isNone && say("choose-version.none")}</p>
         {versions && versions.length > 0 && (
           <VersionRows
             name={say("choose-version.list")}

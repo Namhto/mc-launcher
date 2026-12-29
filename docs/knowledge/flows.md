@@ -57,7 +57,7 @@ Neither begins while the game of the instance starts or runs.
 
 1. The player chooses "Choose another version" in the menu of a mod that Modrinth knows, or "Choose another version of ..." beside a finding on the Logs screen that another mod needs another one.
 2. The dialog lists the versions for this game version and loader, the newest first. The installed one is chosen at first; the player can also stay on that one.
-3. The launcher looks whether the version fits the other mods, for which it fetches the files into the cache. The player can leave meanwhile. When something may not work that works now, a question says why, with "Use it anyway" and the way back to the versions.
+3. The launcher looks whether the version fits the other mods, for which it fetches the files into the cache. The player can leave meanwhile, which ends that. When the version may not work, or would stop something that works now, a question says why, with "Use it anyway" and the way back to the versions.
 4. The version comes as an update does, with what it needs. A failure or Cancel leaves the instance as it was, and Go back takes it back.
 5. The mod stays on that version, and its row says so. "Let it be updated again" in its menu ends that.
 

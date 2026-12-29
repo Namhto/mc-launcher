@@ -2,11 +2,13 @@ import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, use
 import { InstallButton } from "../browse/InstallButton";
 import { InstallQuestion } from "../browse/InstallQuestion";
 import { useInstalls } from "../browse/useInstalls";
-import { commands, type FaultyMod, type ModFinding } from "../core/bindings";
+import { commands, type FaultyMod, type ModFinding, type Task } from "../core/bindings";
 import { ChooseVersion } from "../instances/ChooseVersion";
 import { RemoveMod } from "../instances/RemoveMod";
 import { Button } from "../parts/Button";
 import { Problem } from "../parts/Problem";
+import { inShort, isGoing, openTray } from "../tasks/going";
+import { useTasks } from "../tasks/useTasks";
 import { say } from "../text/say";
 import { findingInWords, namesOf } from "./findingInWords";
 import { canBeAsked, useModFindings } from "./useModFindings";
@@ -33,6 +35,7 @@ const NAMED = 2;
 export function ModFindings({ id, hasStopped, isRunning, onRemoved, onAsking, children }: Props) {
   const { findings, problem: whyNot, asking, notAsked, look, fix } = useModFindings(id, String(isRunning));
   const installs = useInstalls(id);
+  const tasks = useTasks();
   /** The mod that the question is about, how it is called there, and whether another copy of it stays. */
   const [asked, setAsked] = useState<{ mod: FaultyMod; name: string; isDouble: boolean }>();
   const part = useRef<HTMLDivElement>(null);
@@ -112,7 +115,7 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, onAsking, ch
         return (
           <>
             {problem === "otherBuild" && project && (
-              <Button onClick={() => setChoosing({ project, name: other })}>{say("findings.choose-version", { name: other })}</Button>
+              <ChooseButton name={other} task={tasks.find((task) => isGoing(task) && isUpdateOf(task, id, project))} onChoose={() => setChoosing({ project, name: other })} />
             )}
             {turnOff(mods)}
             {remove(first!)}
@@ -195,6 +198,22 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, onAsking, ch
         />
       )}
     </div>
+  );
+}
+
+const isUpdateOf = ({ instance }: Task, id: string, project: string) => instance?.id === id && instance.work === "update" && instance.project === project;
+
+/** Leads to the versions of a library. While the chosen one is on its way it says how far that is. */
+function ChooseButton({ name, task, onChoose }: { name: string; task: Task | undefined; onChoose: () => void }) {
+  const progress = task && inShort(task);
+  return (
+    <Button
+      progress={task ? (task.percent ?? null) : undefined}
+      aria-label={progress && say("task.open-tray", { task: progress, name })}
+      onClick={progress ? openTray : onChoose}
+    >
+      {progress ?? say("findings.choose-version", { name })}
+    </Button>
   );
 }
 

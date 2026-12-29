@@ -392,7 +392,11 @@ test("another version of a library can be chosen, and why it did not come is sai
 
   const task = { id: 7, title: "", instance: { id: "modded", work: "update", project: "glass" }, stage: "", percent: null, doneBytes: null, totalBytes: null, ended: 1, ending: 1 } as const;
   const error: CoreError = { code: "network", message: "No answer. Nothing was changed." };
+  await act(() => emit("core-event", { type: "task", data: { ...task, percent: 40, ended: null, ending: null, state: { type: "running" } } satisfies Task }));
+  // The button that was pressed says how far it is.
+  expect(buttons()).toEqual(["Updating 40%: Glass. Open tasks", "Turn off Lights", "Remove Lights"]);
   await act(() => emit("core-event", { type: "task", data: { ...task, state: { type: "failed", error } } satisfies Task }));
+  expect(buttons()[0]).toBe("Choose another version of Glass");
   await wait();
   screen.getByText("No answer. Nothing was changed.");
 
@@ -400,4 +404,14 @@ test("another version of a library can be chosen, and why it did not come is sai
   await act(() => emit("core-event", { type: "task", data: { ...task, state: { type: "finished" } } satisfies Task }));
   await wait();
   screen.getByText("The game can start with your mods now.");
+});
+
+test("each mod that needs another version of the same library is said", async () => {
+  await open(["Lights", "Lamps"].map((name) => finding("otherBuild", "Glass", [mod(name)], { project: "glass" })));
+  expect(screen.getAllByRole("listitem").map((item) => item.querySelector("p")!.textContent)).toEqual([
+    "Lights needs another version of Glass.",
+    "Lamps needs another version of Glass.",
+  ]);
+  screen.getByRole("button", { name: "Remove Lights" });
+  screen.getByRole("button", { name: "Remove Lamps" });
 });

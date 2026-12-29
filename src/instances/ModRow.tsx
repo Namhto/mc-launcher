@@ -99,8 +99,8 @@ export function ModRow(props: Props) {
   const update: MenuAction[] = isOffered && !isWaiting ? [{ name: say("instance-mods.update-this"), onChoose: onUpdate }] : [];
   if (isPinned) update.push({ name: say("instance-mods.let-update"), onChoose: onLetUpdate });
   const isKnown = project && known === "yes";
-  if (isKnown && !isWaiting) update.push({ name: say("instance-mods.choose"), onChoose: onChoose });
   const page: MenuAction[] = isKnown ? [{ name: say("instance-mods.open-page"), onChoose: onPage }] : [];
+  if (isKnown && !isWaiting) page.unshift({ name: say("instance-mods.choose"), onChoose });
   return (
     <tr aria-label={name} data-row={base} tabIndex={-1}>
       <th scope="row">

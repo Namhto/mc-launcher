@@ -56,14 +56,18 @@ enum Fate {
     Out,
 }
 
+/// What a mod is called, and its file unless it is packed into another one.
+type Host<'a, 'b> = (&'b str, Option<&'a There>);
+
 /// What is wrong with a mod.
 pub(super) enum Wrong<'a> {
     Game,
     Loader,
     /// None of the mods with this ID is there.
     Lacks(&'a str),
-    /// None of them has a version that will do. This is one of them.
-    Build(String),
+    /// None of them has a version that will do. This is the name of one of them, and its file unless it is packed into
+    /// another one.
+    Build(String, Option<&'a There>),
     Together(&'a There),
     /// Both have the same ID, and each has another that nothing else has.
     SameId(&'a There),
@@ -375,22 +379,29 @@ impl<'a> Among<'a> {
     }
 
     /// The versions that an ID can have, and the name of one of the mods.
-    fn those(&self, id: &str, fates: &[Fate]) -> (Vec<Option<&Version>>, Option<&str>) {
+    fn those(&self, id: &str, fates: &[Fate]) -> (Vec<Option<&Version>>, Option<Host<'a, '_>>) {
         let files = self.files(id, fates);
         let is_taken = files.iter().any(|at| fates[*at] == Fate::Taken);
-        let files = files.into_iter().map(|at| &self.on[at]);
+        let files = files.into_iter().map(|at| (&self.on[at], true));
         let servers = self.servers.iter();
         let servers = servers.filter(|one| one.ids.iter().any(|own| own == id));
-        let files = files.chain(servers);
-        let mut all: Vec<_> = files
-            .map(|one| (one.version.as_ref(), one.this.name.as_str()))
+        // Nobody needs another version of one that the loader does not load.
+        let files = files.chain(servers.map(|one| (one, false)));
+        let mut all: Vec<(_, Host)> = files
+            .map(|(one, is_loaded)| {
+                let host = (one.this.name.as_str(), is_loaded.then_some(one));
+                (one.version.as_ref(), host)
+            })
             .collect();
         if !is_taken {
             let packed = self.packed(id, fates);
-            all.extend(packed.map(|one| (one.about.version.as_ref(), one.about.name.as_str())));
+            all.extend(packed.map(|one| {
+                let host = (one.about.name.as_str(), None);
+                (one.about.version.as_ref(), host)
+            }));
         }
-        let name = all.first().map(|(_, name)| *name);
-        (all.into_iter().map(|(version, _)| version).collect(), name)
+        let host = all.first().map(|(_, host)| *host);
+        (all.into_iter().map(|(version, _)| version).collect(), host)
     }
 
     fn wrongs_of(&self, at: usize, fates: &[Fate]) -> Vec<Wrong<'a>> {
@@ -423,13 +434,13 @@ impl<'a> Among<'a> {
         if let Some((version, wrong)) = self.comes_with_it(id) {
             return is_wrong(asked, version).then_some(wrong);
         }
-        let (versions, name) = self.those(id, fates);
-        let Some(name) = name else {
+        let (versions, host) = self.those(id, fates);
+        let Some((name, file)) = host else {
             return Some(Wrong::Lacks(id));
         };
         let mut versions = versions.into_iter();
         let is_none = versions.all(|version| is_wrong(asked, version));
-        is_none.then(|| Wrong::Build(name.to_owned()))
+        is_none.then(|| Wrong::Build(name.to_owned(), file))
     }
 
     fn breaks(&self, at: usize, id: &str, asked: &Value, fates: &[Fate]) -> Option<Wrong<'a>> {
