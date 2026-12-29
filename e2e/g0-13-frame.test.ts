@@ -213,6 +213,8 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   expect(await frameProblems(page, { width: WIDTHS.form })).toContain("the end of the form is not above the notice");
   await set(".form-foot", "");
   await main.getByText("More options").click();
+  // With the bar of a running task the words fill the button, and no style puts them out of its middle.
+  await page.getByRole("button", { name: /^(Tasks|1 failed)/ }).waitFor();
   const inForm: Record<string, [string, string]> = {
     "takes 2 lines": [".screen-head p", "max-width: 300px"],
     "one text is over another": [".row-line", "position: absolute"],
@@ -221,8 +223,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   };
   for (const [problem, [part, style]] of Object.entries(inForm)) {
     await set(part, style);
-    // What the section shows can still be on its way.
-    await expect.poll(async () => (await frameProblems(page, { width: WIDTHS.form })).join("; ")).toContain(problem);
+    expect((await frameProblems(page, { width: WIDTHS.form })).filter((each) => each.includes(problem)), problem).not.toEqual([]);
     await set(part, "");
   }
   await set("html", "scroll-padding-bottom: 44px");

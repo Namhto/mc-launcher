@@ -3,7 +3,7 @@ import { appendFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/pro
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { expect, inject, onTestFinished, test } from "vitest";
-import { type App, startApp } from "./app";
+import { type App, problemsOf, startApp } from "./app";
 import { choose } from "./dropdown";
 import { signInWithCode, standIn } from "./microsoft";
 import { mojang } from "./mojang";
@@ -99,6 +99,9 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
   await playAndEnd("");
   await card(app).getByRole("button", { name: "Play PvP" }).waitFor();
   expect(await app.isMinimized()).toBe(true);
+  // The player gets it back, as a second start does.
+  await app.startAgain();
+  await expect.poll(() => app.isMinimized()).toBe(false);
   // This one broke: the window comes back, and the logs are open and say so.
   await playAndEnd("exit 7\n");
   await expect.poll(() => app.isMinimized(), { timeout: 10_000 }).toBe(false);
@@ -150,6 +153,7 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
   await again.page.getByRole("dialog").getByRole("button", { name: "Stop game" }).click();
   await expect.poll(() => runs(alone.process)).toBe(false);
 
+  expect(await problemsOf(again.page)).toEqual([]);
   // A game that opens in full screen by its own options is left as it is, and the launcher closes all the same.
   await writeFile(path.join(game, "stand-in-java.txt"), "full-screen\nwait\n");
   await again.page.getByRole("button", { name: "Play PvP" }).click();
