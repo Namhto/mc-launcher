@@ -156,6 +156,11 @@ impl<'a> Among<'a> {
         true
     }
 
+    /// Whether a mod with this ID is there, as far as was looked.
+    pub fn has(&self, id: &str) -> bool {
+        self.by_id.contains_key(id) || self.packed_by_id.contains_key(id)
+    }
+
     /// The mods that the loader takes. When something is wrong with every choice, it is one with little wrong. A
     /// search that is not done at the given moment is given up, and then only what is wrong in every choice counts.
     pub fn judge(&self, until: Instant) -> Vec<Taken<'a>> {

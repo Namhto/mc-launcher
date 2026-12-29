@@ -3,8 +3,11 @@ use std::time::Duration;
 
 use mc_launcher_test_server::Answer;
 use serde_json::{Value, json};
+use sha2::Sha512;
 
-use super::super::add::tests::{Mod, Trial, build, iris, needs, renamed, root_of, says, sodium};
+use super::super::add::tests::{
+    Mod, Trial, build, hash, iris, needs, renamed, root_of, says, sodium,
+};
 use super::super::update::InstanceMod;
 use super::ModChange::*;
 use super::*;
@@ -403,6 +406,74 @@ async fn a_mod_that_finds_it_elsewhere_too_does_not_need_it() {
     change(&trial, &["lamps.jar"], TurnOff).await.unwrap();
     assert!(needed_by("lamps.jar").await.is_empty());
     ends(&trial, game);
+}
+
+/// From now on Modrinth knows these files of the folder. Each has the project that it is named after, and needs these.
+fn knows_files(trial: &Trial, files: &[(&'static str, Value)]) {
+    let builds = files.iter().map(|(project, needs)| {
+        let content = fs::read(trial.mods().join(format!("{project}.jar"))).unwrap();
+        let mut build = build(&trial.server, &(*project, "", needs.clone()));
+        let sha512 = hash::<Sha512>(&content);
+        build["files"][0]["hashes"]["sha512"] = json!(sha512);
+        (sha512, build)
+    });
+    let known = Value::Object(builds.collect());
+    says(&trial.server, "/v2/version_files", known);
+}
+
+#[tokio::test]
+async fn what_modrinth_calls_required_counts_only_when_nothing_else_has_it() {
+    let trial = Trial::new(&[], &[]);
+    let lamps = json!({ "id": "lamps", "name": "Lamps", "version": "2" });
+    let user = json!({ "id": "user", "name": "User", "depends": { "lamps": "*" } });
+    let server = json!({ "id": "server", "name": "Server", "environment": "server" });
+    let with_lamps = |about: &Value| {
+        let mut about = about.clone();
+        about["jars"] = json!([{ "file": "a.jar" }]);
+        let inside = [(
+            "a.jar",
+            a_mod(&json!({ "id": "lamps", "version": "1" }).to_string()),
+        )];
+        packed(&about, &inside)
+    };
+    let needed_by = async || {
+        let files = [
+            ("lamps", json!([])),
+            ("user", needs("lamps")),
+            ("server", needs("lamps")),
+        ];
+        knows_files(&trial, &files);
+        removal(&trial, "lamps.jar").await.needed_by
+    };
+    write(&trial, "lamps.jar", &lamps);
+    write(&trial, "user.jar", &user);
+    write(&trial, "server.jar", &server);
+    assert_eq!(needed_by().await, ["User"]);
+
+    // Another one has it packed into it, first one that is about to go.
+    let host = trial.mods().join("host.jar");
+    fs::write(&host, with_lamps(&json!({ "id": "host", "name": "Host" }))).unwrap();
+    let game = game(&trial);
+    change(&trial, &["host.jar"], Remove).await.unwrap();
+    assert_eq!(needed_by().await, ["User"]);
+    change(&trial, &["host.jar"], Keep).await.unwrap();
+    ends(&trial, game);
+    assert!(needed_by().await.is_empty());
+
+    // The one that is packed in is too old for it.
+    let mut newer = user.clone();
+    newer["depends"] = json!({ "lamps": ">=2" });
+    write(&trial, "user.jar", &newer);
+    assert_eq!(needed_by().await, ["User"]);
+    fs::remove_file(host).unwrap();
+
+    // It has it packed into itself.
+    fs::write(trial.mods().join("user.jar"), with_lamps(&user)).unwrap();
+    assert!(needed_by().await.is_empty());
+
+    // Its file does not ask for it, and its authors say on Modrinth that it does.
+    write(&trial, "user.jar", &json!({ "id": "user", "name": "User" }));
+    assert_eq!(needed_by().await, ["User"]);
 }
 
 #[tokio::test]

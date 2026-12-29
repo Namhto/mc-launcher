@@ -27,8 +27,8 @@ pub(in crate::content) struct Trial {
     _events: mpsc::Receiver<Event>,
 }
 
-pub(in crate::content) fn hash<D: Digest>(content: &str) -> String {
-    let hash = D::digest(content.as_bytes());
+pub(in crate::content) fn hash<D: Digest>(content: impl AsRef<[u8]>) -> String {
+    let hash = D::digest(content);
     hash.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 

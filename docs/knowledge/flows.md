@@ -72,7 +72,7 @@ It does not begin while the game of the instance starts or runs.
 ## Turn a mod off or on, or remove it
 
 1. The switch in the row of a mod gives its file another name, or the one from before. The row says "Turned off".
-2. Remove in the menu of the row asks first. The question names the mods that need it at the next start, by what their own files say and by what Modrinth says. The question offers to remove the libraries as well that nothing else needs. They are chosen from the start, unless a mod is there that Modrinth does not know and that may need one of them.
+2. Remove in the menu of the row asks first. The question names the mods that need it at the next start, by what their own files say and by what Modrinth says. A mod that has the same packed into it, or finds it in another one that stays, is not named. The question offers to remove the libraries as well that nothing else needs. They are chosen from the start, unless a mod is there that Modrinth does not know and that may need one of them.
 3. The files go into the recycle bin and their entries out of the lockfile. The row that comes next gets the keyboard.
 
 While the game of the instance runs nothing happens to the files. The row says "Turned off once the game has ended", and Keep it takes a removal back. As the game ends it is done.
