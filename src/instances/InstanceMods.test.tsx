@@ -300,6 +300,13 @@ test("why an update did not come is said", async () => {
   expect(button("Update all").getAttribute("aria-disabled")).toBe("false");
 });
 
+test("while the folder is read, nobody says that a tab with mods has none", async () => {
+  render(<Tab />);
+  expect(screen.queryByText(NONE)).toBeNull();
+  screen.getByRole("link", { name: "Add mods" });
+  await waitFor(() => expect(screen.queryAllByRole("row").length).toBeGreaterThan(1));
+});
+
 test("a folder that cannot be read says why, and can be tried again", async () => {
   mods = { code: "storage", message: "The folder cannot be read." };
   updates = mods;
@@ -307,6 +314,9 @@ test("a folder that cannot be read says why, and can be tried again", async () =
   const alerts = screen.getAllByRole("alert").filter((alert) => alert.textContent);
   expect(alerts).toHaveLength(1);
   within(alerts[0]!).getByText("The folder cannot be read.");
+  // It has a mod all the same.
+  expect(screen.queryByText(NONE)).toBeNull();
+  screen.getByRole("link", { name: "Add mods" });
   mods = { mods: [mod("Jade")], lastUpdate: null };
   updates = [];
   await press("Try again");

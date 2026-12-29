@@ -172,7 +172,7 @@ export function AddMods({ id, heading }: Props) {
               {found.total === 0 && !isSearching && (
                 <Button onClick={() => (window.location.hash = addressOfInstance(id, "mods"))}>{say("mods.to-instance")}</Button>
               )}
-              {found.total === 0 && isSearching && (
+              {found.leftOut === 0 && isSearching && (
                 <Button
                   onClick={() => {
                     setTyped("");

@@ -47,6 +47,8 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
   }, [id, named, suits]);
   /** Whether the player has pressed the button in the Mods tab that adds Fabric. */
   const [isOffered, setOffered] = useState(false);
+  // The mods that take the place of the button get the keyboard, and not the tab when it is opened later.
+  useEffect(() => () => setOffered(false), [part]);
   const stop = useStop(games, heading);
   const isAllowed = canPlay(signIn);
   const { refused, play } = usePlay(id, isAllowed);
@@ -116,7 +118,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
           {part === "logs" ? (
             <InstanceLogs id={id} signIn={signIn} play={play} onRemoved={() => setRemovals((before) => before + 1)} />
           ) : part === "mods" && !instance.loader ? (
-            <NoFabric instance={instance} ask={ask} onAdd={() => setOffered(true)} />
+            <NoFabric instance={instance} ask={ask} isInQuestion={asked !== undefined} onAdd={() => setOffered(true)} />
           ) : part === "mods" ? (
             <InstanceMods
               id={id}

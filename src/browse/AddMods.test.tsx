@@ -232,6 +232,12 @@ test("what was left out is shown with a button, on the same page", async () => {
   answer = () => ({ mods: [], total: 30, leftOut: 0 });
   fireEvent.click(button("Next"));
   await screen.findByText("No mod on this page has a build for this instance.");
+
+  // What was searched for is there and does not fit, and there is no other page.
+  answer = ({ words }) => ({ mods: [], total: words ? 1 : 30, leftOut: 0 });
+  fireEvent.change(field(), { target: { value: "lamps" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Show all mods" }));
+  await waitFor(() => expect(last()).toMatchObject({ words: "" }));
 });
 
 test("a game version without any mods says so, and leads back to the instance", async () => {

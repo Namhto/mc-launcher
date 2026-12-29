@@ -911,6 +911,24 @@ test("mods that were there before Fabric are in the tab after it, which has the 
   await screen.findByRole("button", { name: "More for Mods" });
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Mods" }));
   expect(window.location.hash).toBe("#/instance/survival/mods");
+
+  // The tab does not take it again when it is opened later.
+  act(() => void (window.location.hash = addressOfInstance("survival", "settings")));
+  await waitFor(name);
+  expect(document.activeElement).toBe(document.body);
+  act(() => void (window.location.hash = addressOfInstance("survival", "mods")));
+  await screen.findByRole("button", { name: "More for Mods" });
+  expect(document.activeElement).toBe(document.body);
+});
+
+test("a question that is open when Fabric is there stays open", async () => {
+  await openMods();
+  fireEvent.click(screen.getByRole("button", { name: "Add Fabric and choose mods" }));
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate" }));
+  await screen.findByRole("link", { name: "Add mods" });
+  screen.getByRole("dialog");
+  expect(window.location.hash).toBe("#/instance/survival/mods");
 });
 
 test("the Mods tab says why Fabric was not added, and it can be tried again", async () => {
