@@ -137,6 +137,12 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
   await again.page.getByRole("button", { name: "Stop game" }).click();
   await again.page.getByRole("dialog").getByRole("button", { name: "Stop game" }).click();
   await expect.poll(() => runs(alone.process)).toBe(false);
-  await again.page.getByRole("button", { name: "Play PvP" }).waitFor();
-  await again.finish();
+
+  // A game that opens in full screen by its own options is left as it is, and the launcher closes all the same.
+  await writeFile(path.join(game, "stand-in-java.txt"), "full-screen\nwait\n");
+  await again.page.getByRole("button", { name: "Play PvP" }).click();
+  await again.ended();
+  const full = JSON.parse(await readFile(path.join(instance, "running.json"), "utf8")) as { process: number };
+  expect(runs(full.process)).toBe(true);
+  expect(await again.isMaximized(full.process)).toBe(false);
 });
