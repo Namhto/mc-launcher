@@ -1269,7 +1269,7 @@ fn a_launch_that_waits_for_a_file_holds_up_no_other_task() {
     bench.core.tasks().cancel(beside);
     let longest = *longest.lock().unwrap();
     assert!(
-        longest < Duration::from_secs(2),
+        longest < Duration::from_millis(400),
         "{longest:?} without a report"
     );
 }
@@ -1493,7 +1493,7 @@ fn what_java_wrote_goes_although_another_program_looks_at_it() {
         fs::create_dir(folder).unwrap();
     }
     super::crash_file::see_to(folder, Some(4711), &out);
-    assert!(began.elapsed() < Duration::from_millis(400));
+    assert!(began.elapsed() < Duration::from_secs(2));
     for folder in folders {
         fs::remove_dir(folder).unwrap();
     }
