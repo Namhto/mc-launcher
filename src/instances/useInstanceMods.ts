@@ -14,8 +14,14 @@ interface State {
   switched: Record<string, { isOn: boolean; isDone: boolean }>;
 }
 
-/** The file of each mod by its project. One that is turned off has the same. */
-const filesOf = (mods?: InstanceMods) => new Map(mods?.mods.flatMap(({ project, base }) => (project ? [[project, base]] : [])));
+/** What is in the files of each mod, by its project. It is the same for one that is turned off, and there can be two. */
+function filesOf(mods?: InstanceMods) {
+  const files = new Map<string, string>();
+  for (const { project, sha512 } of mods?.mods ?? []) {
+    if (project) files.set(project, `${files.get(project) ?? ""} ${sha512}`);
+  }
+  return files;
+}
 
 /** What is known after a look at the mods. `isAfter` says that the updates are of these files already. */
 function seen(now: State, answer: { status: "ok"; data: InstanceMods } | { status: "error"; error: CoreError }, isAfter = false): State {

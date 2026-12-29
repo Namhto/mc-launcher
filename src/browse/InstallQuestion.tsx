@@ -13,13 +13,14 @@ export function InstallQuestion({ plan, onAnswer }: { plan: ModPlan; onAnswer: (
       onClose={() => onAnswer(false)}
     >
       {plan.problems.map((problem) => (
-        <p key={JSON.stringify(problem)}>{inWords(problem)}</p>
+        <p key={JSON.stringify(problem)}>{problemInWords(problem)}</p>
       ))}
     </Dialog>
   );
 }
 
-function inWords({ type, data }: ModProblem): string {
+/** What the source says against a build. */
+export function problemInWords({ type, data }: ModProblem): string {
   switch (type) {
     case "incompatible":
       return say("mods.ask.incompatible", data);

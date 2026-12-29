@@ -45,11 +45,13 @@ beforeEach(() => {
         return "code" in answer ? fail(answer) : answer;
       }
       if (command === "mod_removal") return { libraries: [], unknown: [] };
+      if (command === "mod_versions") return [{ id: "glass2", version: "2.0", stage: "release", published: 1_798_000_000, isThere: false }];
+      if (command === "version_doubts") return { problems: [], findings: [] };
       if (command === "mods_there" || command === "tasks") return [];
       if (command === "plan_mod") return { name: "Glass", brings: [], turnsOn: [], problems: [], isThere: false };
-      if (command === "add_mod" || command === "change_mods") done.push([command, asked]);
+      if (["add_mod", "change_mods", "choose_version"].includes(command)) done.push([command, asked]);
       if (command === "change_mods" && changed) fail(changed);
-      return command === "add_mod" ? { type: "task", data: 7 } : null;
+      return ["add_mod", "choose_version"].includes(command) ? { type: "task", data: 7 } : null;
     },
     { shouldMockEvents: true },
   );
@@ -88,6 +90,11 @@ test.each<[ModFinding, string, string[]]>([
   ],
   [finding("missing", "Glass", [mod("Lights")], { off: "glass.jar.disabled" }), "Glass is turned off. It is needed by Lights.", ["Turn on Glass", "Turn off Lights"]],
   [finding("otherBuild", "Glass", [mod("Lights")]), "Lights needs another version of Glass.", ["Turn off Lights", "Remove Lights"]],
+  [
+    finding("otherBuild", "Glass", [mod("Lights")], { project: "glass" }),
+    "Lights needs another version of Glass.",
+    ["Choose another version of Glass", "Turn off Lights", "Remove Lights"],
+  ],
   [finding("together", "Glass", [mod("Lights"), mod("Glass")]), "Lights and Glass do not work together.", ["Turn off Lights", "Turn off Glass"]],
   [finding("otherGame", "26.4.1", [mod("Lights")]), "Lights is not made for Minecraft 26.4.1.", ["Turn off Lights", "Remove Lights"]],
   [
@@ -373,4 +380,38 @@ test("when the game has ended the mods are looked at again", async () => {
   rerender(shown(false));
   await wait();
   expect(screen.queryByRole("listitem")).toBeNull();
+});
+
+test("another version of a library can be chosen, and why it did not come is said", async () => {
+  await open([finding("otherBuild", "Glass", [mod("Lights")], { project: "glass" })]);
+  await press("Choose another version of Glass");
+  expect(screen.getByRole("dialog", { name: "Choose a version of Glass" })).toBeTruthy();
+  await press("Use this version");
+  expect(done).toEqual([["choose_version", { instance: "modded", project: "glass", version: "glass2", despite: false }]]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  const task = { id: 7, title: "", instance: { id: "modded", work: "update", project: "glass" }, stage: "", percent: null, doneBytes: null, totalBytes: null, ended: 1, ending: 1 } as const;
+  const error: CoreError = { code: "network", message: "No answer. Nothing was changed." };
+  await act(() => emit("core-event", { type: "task", data: { ...task, percent: 40, ended: null, ending: null, state: { type: "running" } } satisfies Task }));
+  // The button that was pressed says how far it is.
+  expect(buttons()).toEqual(["Updating 40%: Glass. Open tasks", "Turn off Lights", "Remove Lights"]);
+  await act(() => emit("core-event", { type: "task", data: { ...task, state: { type: "failed", error } } satisfies Task }));
+  expect(buttons()[0]).toBe("Choose another version of Glass");
+  await wait();
+  screen.getByText("No answer. Nothing was changed.");
+
+  findings = [];
+  await act(() => emit("core-event", { type: "task", data: { ...task, state: { type: "finished" } } satisfies Task }));
+  await wait();
+  screen.getByText("The game can start with your mods now.");
+});
+
+test("each mod that needs another version of the same library is said", async () => {
+  await open(["Lights", "Lamps"].map((name) => finding("otherBuild", "Glass", [mod(name)], { project: "glass" })));
+  expect(screen.getAllByRole("listitem").map((item) => item.querySelector("p")!.textContent)).toEqual([
+    "Lights needs another version of Glass.",
+    "Lamps needs another version of Glass.",
+  ]);
+  screen.getByRole("button", { name: "Remove Lights" });
+  screen.getByRole("button", { name: "Remove Lamps" });
 });

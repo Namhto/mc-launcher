@@ -33,8 +33,12 @@ export const ModName = ({ name, stage }: { name: string; stage?: Stage | null })
     {stage && stage !== "release" && (
       <>
         {" "}
-        <span className="mod-stage">{say(stage === "beta" ? "browse.stage.beta" : "browse.stage.alpha")}</span>
+        <StageTag stage={stage} />
       </>
     )}
   </span>
 );
+
+/** How finished a build is. A release has no tag. */
+export const StageTag = ({ stage }: { stage: Stage }) =>
+  stage !== "release" && <span className="mod-stage">{say(stage === "beta" ? "browse.stage.beta" : "browse.stage.alpha")}</span>;

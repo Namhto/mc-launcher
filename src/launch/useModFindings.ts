@@ -20,7 +20,8 @@ export const canBeAsked = ({ problem, off, project }: ModFinding) => problem ===
 function byProject(all: ModFinding[]) {
   const found: ModFinding[] = [];
   for (const one of all) {
-    const at = found.findIndex(({ project }) => project && project === one.project);
+    // Each mod that needs another version of a library can need a different one.
+    const at = found.findIndex(({ problem, project }) => project && project === one.project && [problem, one.problem].every((both) => both === "missing"));
     const same = found[at];
     if (!same) {
       found.push(one);
@@ -68,13 +69,16 @@ export function useModFindings(instance: string, ending: string) {
     say({ findings: all.data, asking: [], notAsked: "" });
   };
 
-  const onChange = useEffectEvent(() => void look());
+  const onChange = useEffectEvent((failed?: string) => void look(failed));
   useEffect(() => {
     const again = () => onChange();
     again();
     window.addEventListener("focus", again);
     const { stop } = onCoreEvent("task", (task) => {
-      if (task.instance?.id === instance && task.state.type === "finished") again();
+      if (task.instance?.id !== instance) return;
+      if (task.state.type === "finished") again();
+      // A library whose version the player has chosen here. An install has its own place for that.
+      if (task.state.type === "failed" && task.instance.work === "update") onChange(task.state.error.message);
     });
     return () => {
       last.current += 1;

@@ -931,6 +931,16 @@ test("a question that is open when Fabric is there stays open", async () => {
   expect(window.location.hash).toBe("#/instance/survival/mods");
 });
 
+test("so does the question whether a game is stopped", async () => {
+  await openMods();
+  await act(() => emit("core-event", { type: "games", data: [{ instance: "survival", name: "Survival", since: 0, stopping: false }] }));
+  fireEvent.click(screen.getByRole("button", { name: "Add Fabric and choose mods" }));
+  fireEvent.click(screen.getByRole("button", { name: "Stop game" }));
+  await screen.findByRole("link", { name: "Add mods" });
+  screen.getByRole("dialog", { name: "Stop the game of Survival?" });
+  expect(window.location.hash).toBe("#/instance/survival/mods");
+});
+
 test("the Mods tab says why Fabric was not added, and it can be tried again", async () => {
   const known = fabric;
   fabric = { code: "network", message: "MC Launcher cannot reach Fabric." };

@@ -15,7 +15,7 @@ use super::add::{Adder, Places, changes_of, name_of, record, what_they_say};
 use super::change::ModChange;
 use super::folder::{self, Change, ModFile};
 use super::lock::{Entry, KEPT, Lock, Reason, Update, Updated, is_mod_name};
-use super::plan::{self, Present, What, plan};
+use super::plan::{self, Plan, Present, What, plan};
 use super::{Build, BuildFile, Fits, Kind, Stage};
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
@@ -50,6 +50,8 @@ pub struct InstanceMod {
     pub is_on: bool,
     /// The name of its file while it is on. It stays when the mod is turned off or on.
     pub base: String,
+    /// The player has chosen its version, so no update takes its place.
+    pub is_pinned: bool,
     /// What is done with it once the game has ended.
     pub waiting: Option<ModChange>,
     /// What it does, as its file says it on one line. It can be empty.
@@ -87,6 +89,8 @@ pub struct ModSays {
 pub struct LastUpdate {
     /// The names of the mods that got another build.
     pub names: Vec<String>,
+    /// The player has chosen that build, which can be an older one.
+    pub is_chosen: bool,
     /// In seconds since 1970.
     pub at: i64,
 }
@@ -108,24 +112,26 @@ pub struct ModUpdates {
 }
 
 /// What is known about the mods of an instance and their newer builds.
-struct Newer {
-    lock: Lock,
-    places: Places,
-    fits: Fits,
-    files: Vec<ModFile>,
+pub(super) struct Newer {
+    pub lock: Lock,
+    pub places: Places,
+    pub fits: Fits,
+    pub files: Vec<ModFile>,
     /// What the files are, by their SHA-512.
-    known: HashMap<String, Build>,
-    /// The newer build of each project that has one.
-    builds: BTreeMap<String, Build>,
+    pub known: HashMap<String, Build>,
+    /// The newer build of each project that has one, or the one that the player chose.
+    pub builds: BTreeMap<String, Build>,
 }
 
 /// The updates that go together with everything else.
-struct Settled {
-    builds: BTreeMap<String, Build>,
+pub(super) struct Settled {
+    pub builds: BTreeMap<String, Build>,
     /// What comes with them.
-    steps: Vec<plan::Step>,
+    pub steps: Vec<plan::Step>,
     /// The projects of those that stay as they are.
-    left: BTreeSet<String>,
+    pub left: BTreeSet<String>,
+    /// The player has chosen these builds, so no update takes their place.
+    pub stays: bool,
 }
 
 impl Adder {
@@ -166,6 +172,7 @@ impl Adder {
                     project: entry.map(|entry| entry.project.clone()),
                     is_on: file.is_on,
                     base: file.name.clone(),
+                    is_pinned: entry.is_some_and(|entry| entry.pinned),
                     waiting: lock.waits_for(file),
                 }
             })
@@ -176,6 +183,7 @@ impl Adder {
             last_update: lock.last_update.map(|last| LastUpdate {
                 names: names(last.mods.iter().map(|one| &one.before)),
                 at: last.at,
+                is_chosen: last.chosen,
             }),
         })
     }
@@ -367,7 +375,7 @@ impl Adder {
     }
 
     /// What these files are, asked in one question.
-    async fn known(&self, files: &[ModFile]) -> Result<HashMap<String, Build>> {
+    pub(super) async fn known(&self, files: &[ModFile]) -> Result<HashMap<String, Build>> {
         let hashes: Vec<String> = files.iter().map(|file| file.sha512.clone()).collect();
         self.source.builds_of(&hashes).await
     }
@@ -417,6 +425,9 @@ impl Adder {
                 continue;
             };
             let build = known.get(&file.sha512);
+            if entry.pinned {
+                continue;
+            }
             // The file of another project is not what the lockfile says.
             if let Some(build) = build.filter(|build| build.project == entry.project) {
                 let alike = asked.entry(build.stage).or_default();
@@ -482,6 +493,7 @@ impl Adder {
             builds,
             steps,
             left: out,
+            stays: false,
         })
     }
 
@@ -495,26 +507,24 @@ impl Adder {
         let mut present = newer.present(builds);
         let mut steps = Vec::new();
         for project in builds.keys() {
-            let is_on = |one: &Present| one.is_on && one.build.project == *project;
-            // Nothing of what is off is loaded, so it needs nothing.
-            if !present.iter().any(is_on) {
+            let plan = self.plan_for(newer, project, present.clone());
+            let Some(mut plan) = plan.await? else {
                 continue;
-            }
-            let source = Arc::clone(&self.source);
-            let plan_of = |present| plan(Arc::clone(&source), &newer.fits, project, present);
-            let plan = plan_of(present.clone()).await?;
+            };
             if !plan.problems.is_empty() {
                 // The player has lived with those that the builds of now have as well.
                 let mut now = newer.present(&BTreeMap::new());
                 for one in &mut now {
                     one.is_new = builds.contains_key(&one.build.project);
                 }
-                let before = plan_of(now).await?.problems;
-                if plan.problems.iter().any(|one| !before.contains(one)) {
-                    let line = format!("{project} does not fit: {:?}", plan.problems);
-                    self.out.log(LogLevel::Info, line);
-                    return Ok(Err(project.clone()));
-                }
+                let before = self.plan_for(newer, project, now).await?;
+                let before = before.map(|plan| plan.problems).unwrap_or_default();
+                plan.problems.retain(|one| !before.contains(one));
+            }
+            if !plan.problems.is_empty() {
+                let line = format!("{project} does not fit: {:?}", plan.problems);
+                self.out.log(LogLevel::Info, line);
+                return Ok(Err(project.clone()));
             }
             // The next one finds there what this one brings.
             present.extend(plan.steps.iter().map(|one| {
@@ -532,14 +542,34 @@ impl Adder {
         Ok(Ok(steps))
     }
 
-    async fn replace(&self, newer: Newer, settled: Settled, step: &Step) -> Result<()> {
+    /// What the build of a project among these mods needs beside them, and what may not work. Nothing for a mod that is off: it is not loaded, so it needs nothing.
+    pub(super) async fn plan_for(
+        &self,
+        newer: &Newer,
+        project: &str,
+        present: Vec<Present>,
+    ) -> Result<Option<Plan>> {
+        let is_on = |one: &Present| one.is_on && one.build.project == project;
+        if !present.iter().any(is_on) {
+            return Ok(None);
+        }
+        let plan = plan(Arc::clone(&self.source), &newer.fits, project, present);
+        plan.await.map(Some)
+    }
+
+    pub(super) async fn replace(&self, newer: Newer, settled: Settled, step: &Step) -> Result<()> {
         let Newer {
             mut lock,
             places,
             files,
             ..
         } = newer;
-        let Settled { builds, steps, .. } = settled;
+        let Settled {
+            builds,
+            steps,
+            stays,
+            ..
+        } = settled;
         // One that is off, and that an updated mod needs now, comes in on.
         let (turned_on, steps): (Vec<_>, Vec<_>) = steps
             .into_iter()
@@ -552,6 +582,7 @@ impl Adder {
             mods: Vec::new(),
             brought: Vec::new(),
             turned_on: Vec::new(),
+            chosen: stays,
         };
         let kept = last.place(&places.instance);
         let (instance, place) = (places.instance.clone(), kept.clone());
@@ -603,6 +634,7 @@ impl Adder {
             let reason = before.reason.clone();
             let mut entry = Entry::of_mod(build, &before.name, &build.file.name, reason);
             entry.enabled = is_on;
+            entry.pinned = stays;
             last.mods.push(Updated {
                 before,
                 now: build.file.sha512.clone(),
@@ -628,7 +660,7 @@ impl Adder {
 
 impl Newer {
     /// The mods as they will be with these builds.
-    fn present(&self, builds: &BTreeMap<String, Build>) -> Vec<Present> {
+    pub(super) fn present(&self, builds: &BTreeMap<String, Build>) -> Vec<Present> {
         let present = self.files.iter().filter_map(|file| {
             let entry = self.lock.mod_of(file);
             let locked = entry.filter(|_| file.is_on).map(Entry::as_build);
@@ -662,7 +694,7 @@ fn with_what_it_needs(project: &str, builds: &BTreeMap<String, Build>) -> BTreeS
 }
 
 /// The files with this content. The first one is on, when any is.
-fn copies_of<'a>(files: &'a [ModFile], sha512: &str) -> Vec<&'a ModFile> {
+pub(super) fn copies_of<'a>(files: &'a [ModFile], sha512: &str) -> Vec<&'a ModFile> {
     let mut copies: Vec<&ModFile> = files.iter().filter(|file| file.sha512 == sha512).collect();
     copies.sort_by_key(|file| !file.is_on);
     copies
@@ -700,7 +732,7 @@ fn now() -> i64 {
     now.map_or(0, |now| i64::try_from(now.as_secs()).unwrap_or(i64::MAX))
 }
 
-fn nothing_changed(error: Error) -> Error {
+pub(super) fn nothing_changed(error: Error) -> Error {
     match error.code {
         ErrorCode::Cancelled => error,
         _ => error.with_state(say("mods.nothing-changed")),

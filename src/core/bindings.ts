@@ -107,6 +107,16 @@ export const commands = {
 	updateMods: (instance: string, project: string | null, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("update_mods", { instance, project }, options)),
 	/** Begins to put the mods of an instance back to what they were before the last update. */
 	undoUpdate: (instance: string, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("undo_update", { instance }, options)),
+	/** The versions of a mod that fit an instance, the newest first. It asks Modrinth and waits for the answer. */
+	modVersions: (instance: string, project: string, options?: InvokeOptions) => typedError<ModVersion[], CoreError>(__TAURI_INVOKE("mod_versions", { instance, project }, options)),
+	/** Why a version of a mod may not work in an instance. It fetches the files of the version to see what they say. */
+	versionDoubts: (instance: string, project: string, version: string, options?: InvokeOptions) => typedError<VersionDoubts, CoreError>(__TAURI_INVOKE("version_doubts", { instance, project, version }, options)),
+	/** Ends the look at a version, when the player does not wait for it any more. */
+	stopVersionDoubts: (options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("stop_version_doubts", undefined, options)),
+	/** Begins to put another version of a mod into an instance, on which the mod stays. */
+	chooseVersion: (instance: string, project: string, version: string, despite: boolean, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("choose_version", { instance, project, version, despite }, options)),
+	/** Lets a mod be updated again whose version the player had chosen. */
+	letModUpdate: (instance: string, project: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("let_mod_update", { instance, project }, options)),
 	/** What comes into an instance with a mod. It asks Modrinth and waits for the answer. */
 	planMod: (instance: string, project: string, options?: InvokeOptions) => typedError<ModPlan, CoreError>(__TAURI_INVOKE("plan_mod", { instance, project }, options)),
 	/** Begins to add a mod to an instance with all that it needs. */
@@ -513,6 +523,8 @@ export type InstanceMod = {
 	isOn: boolean,
 	/**  The name of its file while it is on. It stays when the mod is turned off or on. */
 	base: string,
+	/**  The player has chosen its version, so no update takes its place. */
+	isPinned: boolean,
 	/**  What is done with it once the game has ended. */
 	waiting?: ModChange | null,
 	/**  What it does, as its file says it on one line. It can be empty. */
@@ -589,6 +601,8 @@ export type Kind = "release" |
 export type LastUpdate = {
 	/**  The names of the mods that got another build. */
 	names: string[],
+	/**  The player has chosen that build, which can be an older one. */
+	isChosen: boolean,
 	/**  In seconds since 1970. */
 	at: number,
 };
@@ -764,7 +778,10 @@ export type ModFinding = {
 	isEither: boolean,
 	/**  The file of the mod that is missing, when it is there and off. */
 	off?: string | null,
-	/**  The project of the mod that is missing, when the launcher knows where it is. */
+	/**
+	 *  The project of `other`, when the launcher knows where it is: of a mod that is missing, or of one that is there
+	 *  in another version.
+	 */
 	project?: string | null,
 };
 
@@ -843,6 +860,19 @@ export type ModUpdates = {
 	unknown: string[],
 	/**  Files that the player has put there are in the lockfile now, so the mods are worth another look. */
 	joined: boolean,
+};
+
+/**  A build of a mod that fits the instance. */
+export type ModVersion = {
+	/**  The ID of the build. */
+	id: string,
+	/**  What the player reads for it. */
+	version: string,
+	stage: Stage,
+	/**  In seconds since 1970. */
+	published: number,
+	/**  It is the one in the instance. */
+	isThere: boolean,
 };
 
 /**  What the player chose for a new instance. */
@@ -1005,6 +1035,14 @@ export type UnusableInstance = {
 	/**  How many worlds are in it, which nobody should lose with it. */
 	worlds: number,
 	problem: CoreError,
+};
+
+/**  Why a version may not work here. Nothing in it when nobody knows a reason. */
+export type VersionDoubts = {
+	/**  What the source says. */
+	problems: ModProblem[],
+	/**  What the files say about themselves. It can be the same in other words. */
+	findings: ModFinding[],
 };
 
 /**  What the window of the launcher does when a game starts. */

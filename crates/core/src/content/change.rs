@@ -160,6 +160,24 @@ impl Changer {
         Ok(Some(lock))
     }
 
+    /// Lets a mod be updated again whose version the player had chosen. It blocks.
+    pub fn let_update(&self, id: &str, project: &str) -> Result<()> {
+        let _turn = self.turn();
+        let held = self.busy.begin(id, InstanceWork::Change);
+        let _held = held.map_err(|in_the_way| in_the_way.is_in_the_way(id))?;
+        let instance = instance::folder_of(&self.root, id)?;
+        let mut lock = self.lock_of(&instance)?;
+        match lock.of_mut(Kind::Mod, project) {
+            Some(entry) if entry.pinned => entry.pinned = false,
+            _ => return Ok(()),
+        }
+        self.out.log(
+            LogLevel::Info,
+            format!("{project} in {id:?} can be updated again"),
+        );
+        lock.write(&instance)
+    }
+
     /// Does what has waited, unless the game runs, or somebody works with the mods and does it then. It blocks.
     pub fn settle(&self, id: &str) {
         self.settle_unless(

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { CoreError } from "../core/bindings";
 
-type Answer = { status: "ok" } | { status: "error"; error: CoreError };
+type Answer = { status: "ok" } | { status: "error"; error: { message: string } };
 
 /** Asks the core once, however often the button is pressed, and keeps why it refused. An answer that comes
     when the question is gone changes nothing. */

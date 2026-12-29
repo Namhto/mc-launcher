@@ -83,7 +83,7 @@ Checked before each launch of an instance with Fabric (E8-9), for the mods that 
 |---|---|---|
 | A needed mod is missing | An ID in `depends` that no mod has, provides or has packed into it. All mods that need the same one are one finding. | Install, when its project is known. Turn off the mods that need it. |
 | A needed mod is turned off | The same, and a file that is off has the ID | Turn it on. Turn off the mods that need it. |
-| A needed mod has another version, or Fabric API has no such part | `depends` allows none of the versions that are there | Turn off or remove the mod that asks |
+| A needed mod has another version, or Fabric API has no such part | `depends` allows none of the versions that are there | Choose another version of the needed mod, when the lockfile knows it (E8-12), or turn off or remove the mod that asks |
 | Two mods do not run together | `breaks` of one names the other, in every version that is there. One that is only packed into another does not count, because the loader leaves it out. Or both have the same ID, and neither can be left out. | Turn off either |
 | The mod is for another version of Minecraft | `minecraft` in `depends` or `breaks`. For a release only: the versions of snapshots have an order that only the loader knows. | Turn off or remove it |
 | The mod is for another version of Fabric Loader | `fabricloader` in the same two | Turn off or remove it, or choose another version in the settings |

@@ -31,6 +31,9 @@ interface Props {
   /** Another update goes on. */
   isWaiting: boolean;
   onUpdate: () => void;
+  /** Opens the choice of a version, and lets the mod be updated again. */
+  onChoose: () => void;
+  onLetUpdate: () => void;
   onDetails: () => void;
   onPage: () => void;
   /** Whether the versions and sources are shown. */
@@ -60,7 +63,7 @@ export function sourceOf({ project }: InstanceMod, known: Known): string {
 
 function statusOf(mod: InstanceMod, known: Known): string {
   if (!mod.project) return say("instance-mods.by-hand");
-  if (known === "yes") return say("instance-mods.up-to-date");
+  if (known === "yes") return say(mod.isPinned ? "instance-mods.not-updated" : "instance-mods.up-to-date");
   if (known === "no") return say("instance-mods.not-known");
   return known === "asking" ? say("instance-mods.looking") : say("mods.installed");
 }
@@ -74,7 +77,7 @@ export const whyOf = ({ project, why }: InstanceMod, known: Known) => (project &
 /** One mod in the table of the Mods tab. */
 export function ModRow(props: Props) {
   const { instance, mod, isOn, isRunning, waitsFor, isSwitching, onTurn, onRemove, onKeep, isNewer, isLeft, known } = props;
-  const { task, isWaiting, onUpdate, onDetails, onPage, hasDetails } = props;
+  const { task, isWaiting, onUpdate, onChoose, onLetUpdate, onDetails, onPage, hasDetails } = props;
   const { name, base, project, stage, waiting, description, shownFile } = mod;
   const version = versionOf(mod, known);
   const why = whyOf(mod, known);
@@ -83,10 +86,21 @@ export function ModRow(props: Props) {
   const later = waiting && (isRunning ? LATER : NEXT)[waiting]();
   const off = later || (mod.isOn ? "" : say("instance-mods.off"));
   // What the player has to know about it, else why it is there, else what it does.
-  const line = isLeft && !isLeaving ? say("instance-mods.left") : why?.type === "needed" ? say("instance-mods.needed", { name: why.data }) : "";
+  const isPinned = mod.isPinned && known !== "no";
+  const line =
+    isLeft && !isLeaving
+      ? say("instance-mods.left")
+      : isPinned
+        ? say("instance-mods.pinned")
+        : why?.type === "needed"
+          ? say("instance-mods.needed", { name: why.data })
+          : "";
   const source = sourceOf(mod, known);
   const update: MenuAction[] = isOffered && !isWaiting ? [{ name: say("instance-mods.update-this"), onChoose: onUpdate }] : [];
-  const page: MenuAction[] = project && known === "yes" ? [{ name: say("instance-mods.open-page"), onChoose: onPage }] : [];
+  if (isPinned) update.push({ name: say("instance-mods.let-update"), onChoose: onLetUpdate });
+  const isKnown = project && known === "yes";
+  const page: MenuAction[] = isKnown ? [{ name: say("instance-mods.open-page"), onChoose: onPage }] : [];
+  if (isKnown && !isWaiting) page.unshift({ name: say("instance-mods.choose"), onChoose });
   return (
     <tr aria-label={name} data-row={base} tabIndex={-1}>
       <th scope="row">
@@ -125,7 +139,7 @@ export function ModRow(props: Props) {
       )}
       <td className="mods-quiet">
         {off && <span className="mods-state">{off}</span>}
-        {task && isOffered ? (
+        {task && !isLeaving ? (
           <span className="mods-state">{inShort(task)}</span>
         ) : isOffered ? (
           <span className={isLeft ? "mods-state" : "mods-state mods-newer"}>{say("instance-mods.newer")}</span>

@@ -1,0 +1,4 @@
+/* No mockup draws it. The place has room for three versions before they are there, so that the dialog seldom grows. */
+.choose-version {
+  min-height: calc(3 * var(--target) + 2px);
+}
