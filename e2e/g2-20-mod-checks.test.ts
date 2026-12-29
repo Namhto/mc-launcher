@@ -2,6 +2,7 @@ import { mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
+import { stepsOf } from "./launch";
 import { signInWithCode, standIn } from "./microsoft";
 import { type Mod, modrinth } from "./modrinth";
 import { aMod } from "./mods";
@@ -78,28 +79,32 @@ test.skipIf(!inject("testBuild"))("G2-20 Mods that do not fit are said before th
 
   await found.getByRole("button", { name: "Try again" }).click();
   const steps = main.getByRole("region", { name: "Launch steps" });
-  await steps.getByText("Your mods fit", { exact: false }).waitFor();
-  await steps.getByText("The game has ended").waitFor({ timeout: 20_000 });
+  const all = () => stepsOf(page, "modded");
+  const ended = () => expect.poll(async () => (await all()).at(-1), { timeout: 20_000 }).toBe("The game has ended (done)");
+  await ended();
+  expect(await all()).toContain("Your mods fit (done)");
   expect(fetched).toBe(1);
 
-  // A mod that is there twice stops nothing. The step says it, and what is done about it waits for the game. A newer
+  // A mod that is there twice stops nothing. A line above the log says it and opens, and what is done about it waits for the game. A newer
   // library that is packed into a mod counts more than the older one beside it, as Fabric has it.
   await writeFile(path.join(mods, "candles-1.jar"), aMod("Candles", ANY, { id: "candles", version: "1.0.0" }));
   await writeFile(path.join(mods, "lamps.jar"), aMod("Lamps", ANY, { id: "lamps", depends: { glass: ">=2" }, inside: aMod("Glass", ANY, { id: "glass", version: "2.0.0" }) }));
   await main.getByRole("button", { name: "Play Modded" }).click();
-  await steps.getByText("Your mods fit, but some are there twice").waitFor();
-  await steps.getByText("The game has ended").waitFor({ timeout: 20_000 });
-  expect(await lines()).toEqual(["Candles is there twice, in version 1.0.0 and in version 2.0.0. The game takes only one of them. Remove Candles 1.0.0"]);
+  await main.getByText("Your mods fit, but some are there twice Which ones, and what helps").click();
+  await ended();
+  expect(await steps.count()).toBe(0);
+  await expect.poll(lines).toEqual(["Candles is there twice, in version 1.0.0 and in version 2.0.0. The game takes only one of them. Remove Candles 1.0.0"]);
 
   // What a mod says of itself can be wrong, so the player can start all the same.
   await writeFile(path.join(mods, "more.jar"), aMod("More", ANY, { id: "more", depends: { minecraft: ">=1.21", none: "*" } }));
   await main.getByRole("button", { name: "Play Modded" }).click();
   await found.getByRole("button", { name: "Start anyway" }).click();
-  await steps.getByText("Some mods do not fit, and you start the game anyway").waitFor();
-  // The findings fit into the narrow column that the steps have then.
+  await ended();
+  await main.getByText("Some mods do not fit, and you start the game anyway").click();
   await found.getByText("Not found on Modrinth").waitFor({ timeout: 20_000 });
-  await page.setViewportSize({ width: 1280, height: 800 });
-  expect(await steps.evaluate((one) => [one, one.parentElement!].map((part) => part.scrollWidth - part.clientWidth))).toEqual([0, 0]);
-  await steps.getByText("The game has ended").waitFor({ timeout: 20_000 });
+  for (const window of WINDOWS) {
+    await page.setViewportSize(window);
+    expect(await frameProblems(page, { width: WIDTHS.list }), `at ${window.width}`).toEqual([]);
+  }
   await app.finish();
 });

@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { InstallButton } from "../browse/InstallButton";
 import { InstallQuestion } from "../browse/InstallQuestion";
 import { useInstalls } from "../browse/useInstalls";
@@ -18,6 +18,8 @@ interface Props {
   isRunning: boolean;
   /** There are fewer mods now. */
   onRemoved: () => void;
+  /** A question to the player opens or closes. While it is open, this part has to stay where it is. */
+  onAsking: (isOpen: boolean) => void;
   /** What the player can do when they are done here. It gets whether anything is left that stops the game. */
   children: (isLeft: boolean) => ReactNode;
 }
@@ -26,12 +28,19 @@ interface Props {
 const NAMED = 2;
 
 /** What does not fit about the mods of an instance, and for each finding what helps. */
-export function ModFindings({ id, hasStopped, isRunning, onRemoved, children }: Props) {
+export function ModFindings({ id, hasStopped, isRunning, onRemoved, onAsking, children }: Props) {
   const { findings, problem: whyNot, asking, notAsked, look, fix } = useModFindings(id, String(isRunning));
   const installs = useInstalls(id);
   /** The mod that the question is about, how it is called there, and whether another copy of it stays. */
   const [asked, setAsked] = useState<{ mod: FaultyMod; name: string; isDouble: boolean }>();
   const part = useRef<HTMLDivElement>(null);
+  const isOpen = asked !== undefined || installs.isAsking;
+  const tell = useEffectEvent(onAsking);
+  useEffect(() => {
+    if (!isOpen) return;
+    tell(true);
+    return () => tell(false);
+  }, [isOpen]);
   /** What has the keyboard. */
   const focused = useRef<Element>(undefined);
 

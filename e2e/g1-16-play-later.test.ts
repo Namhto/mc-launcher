@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
+import { stepsOf } from "./launch";
 import { type Reply, renewed, restOfTheWay, signInWithCode, standIn } from "./microsoft";
 import { mojang } from "./mojang";
 
@@ -25,7 +26,9 @@ test.skipIf(!inject("testBuild"))("G1-16 Play works days later, and without a ne
     await page.evaluate(() => (location.hash = "#/instance/pvp/logs"));
     const steps = page.getByRole("region", { name: "Launch steps" });
     const lines = async () => (await steps.getByRole("listitem").allInnerTexts()).map((line) => line.replace(/\s+/g, " ").trim());
-    return { steps, lines };
+    // Once the game runs, the log has the whole screen, and the core still knows them.
+    const all = () => stepsOf(page, "pvp");
+    return { steps, lines, all };
   };
   const ready = [
     "Game files checked, nothing was missing (done)",
@@ -36,18 +39,20 @@ test.skipIf(!inject("testBuild"))("G1-16 Play works days later, and without a ne
   await signInWithCode(first.page, microsoft);
   await first.page.getByRole("button", { name: "Go to your instances" }).click();
   const fetched = await play(first);
-  await expect.poll(async () => (await fetched.lines()).at(-1), { timeout: 20_000 }).toBe("The game has ended (done)");
+  await expect.poll(async () => (await fetched.all()).at(-1), { timeout: 20_000 }).toBe("The game has ended (done)");
   expect(await token()).toBe("marked-minecraft");
   await first.finish();
 
   // Without a network the game that is there is enough for single-player.
   const second = await startApp(inject("executable"), dataFolder, { MC_LAUNCHER_TEST_SERVICES: "http://127.0.0.1:9" });
   const alone = await play(second);
-  await expect.poll(alone.lines, { timeout: 60_000 }).toEqual([
+  await expect.poll(alone.all, { timeout: 60_000 }).toEqual([
     "The game is not running yet (done)",
-    "Your session was not renewed. You can still play in single-player. (done, with a note)",
+    "Your session was not renewed. You can still play in single-player. (noted)",
     ...ready,
   ]);
+  await second.page.getByText("Your session was not renewed. You can still play in single-player.").waitFor();
+  expect(await alone.steps.count()).toBe(0);
   expect(await second.page.locator("main").innerText()).not.toMatch(/sign (in again|out)/i);
   expect(await token()).toBe("0");
   await second.finish();
@@ -57,7 +62,7 @@ test.skipIf(!inject("testBuild"))("G1-16 Play works days later, and without a ne
   microsoft.answers.push(renewed, ...restOfTheWay.with(2, newToken));
   const third = await startApp(inject("executable"), dataFolder, services);
   const later = await play(third);
-  await expect.poll(later.lines, { timeout: 20_000 }).toEqual(["The game is not running yet (done)", "Signed in as PixelMarten (done)", ...ready]);
+  await expect.poll(later.all, { timeout: 20_000 }).toEqual(["The game is not running yet (done)", "Signed in as PixelMarten (done)", ...ready]);
   expect(microsoft.answers).toEqual([]);
   expect(await token()).toBe("marked-minecraft-2");
   await third.finish();
@@ -81,6 +86,6 @@ test.skipIf(!inject("testBuild"))("G1-16 Play works days later, and without a ne
   await page.getByRole("button", { name: "Go to your instances" }).click();
   await page.evaluate(() => (location.hash = "#/instance/pvp/logs"));
   await refused.steps.getByRole("button", { name: "Try again" }).click();
-  await expect.poll(refused.lines, { timeout: 20_000 }).toEqual(["The game is not running yet (done)", "Signed in as PixelMarten (done)", ...ready]);
+  await expect.poll(refused.all, { timeout: 20_000 }).toEqual(["The game is not running yet (done)", "Signed in as PixelMarten (done)", ...ready]);
   await fourth.finish();
 });

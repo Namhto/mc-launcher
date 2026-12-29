@@ -1,4 +1,5 @@
-/* The mockup "Logs", the file Console: the steps and the command on the left, and the log beside them. */
+/* While a launch goes on and after one that failed it is as the mockup "Logs", the file Console, has it: the steps and
+   the command on the left, and the log beside them. Else the log stands alone ("logs-alone"). */
 .logs {
   flex: 1 1 auto;
   display: flex;
@@ -34,6 +35,28 @@
   margin: 0;
   color: var(--muted);
   font-size: var(--size-secondary);
+}
+
+/* What the steps had to say, above the log of a game that runs. */
+.launch-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.launch-notes p {
+  margin: 0;
+  font-size: var(--size-secondary);
+}
+
+.launch-notes > p {
+  color: var(--attention);
+}
+
+/* The title of the section ends there already. */
+.launch-notes .findings li:first-child {
+  padding-top: 0;
+  border-top: 0;
 }
 
 .launch-steps {
@@ -79,7 +102,8 @@
 
 .launch-step-noted > svg,
 .launch-step-failed > svg,
-.logs-card .launch-step .launch-why {
+.logs-card .launch-step .launch-why,
+.findings .launch-why {
   color: var(--attention);
 }
 
@@ -95,7 +119,7 @@
   list-style: none;
 }
 
-.logs-card .findings > [role="status"]:empty {
+.findings > [role="status"]:empty {
   position: absolute;
 }
 
@@ -166,6 +190,15 @@
   overflow-wrap: anywhere;
 }
 
+/* The log has the whole width, and the command stands below it. */
+.logs-alone {
+  flex-direction: column;
+}
+
+.logs-alone > .game-log {
+  flex: 1 0 auto;
+}
+
 /* Beside the log nothing here counts for the height. The command has what the steps leave of it, and scrolls. */
 @media (min-width: 1181px) {
   /* Steps with a long reason scroll as well. Their bar is in the gap before the log. */
@@ -193,6 +226,10 @@
     flex: 1 0 auto;
   }
 
+  .logs-alone > .logs-card {
+    flex: none;
+  }
+
   .launch-command {
     contain: size;
     flex: 1 0 72px;
@@ -217,8 +254,14 @@
     order: 1;
   }
 
-  .logs-card ~ .logs-card {
+  .logs-card ~ .logs-card,
+  .logs-alone > .logs-card {
     order: 2;
+  }
+
+  /* So high that the end of it is above the notice in the smallest window. */
+  .logs-alone > .game-log > .game-log-box {
+    flex-basis: 290px;
   }
 }
 

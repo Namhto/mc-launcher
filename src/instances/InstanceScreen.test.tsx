@@ -467,7 +467,7 @@ test("More opens the logs, and then says that they are open", async () => {
   const more = await screen.findByRole("button", { name: "More: Logs" });
   expect(more.getAttribute("aria-current")).toBe("page");
   expect(window.location.hash).toBe("#/instance/survival/logs");
-  await screen.findByText("The steps of a launch appear here when you press Play.");
+  await screen.findByText("What the game writes appears here once it starts.");
   expect(screen.queryByRole("textbox")).toBeNull();
   const settings = screen.getByRole("link", { name: "Settings" });
   expect(settings.getAttribute("aria-current")).toBeNull();

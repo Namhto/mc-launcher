@@ -104,6 +104,8 @@ export function useInstalls(instance: string) {
     },
     install: (mod: string) => void install(mod),
     asked: asked[0],
+    /** Whether something is still to be asked, or could be. */
+    isAsking: asked.length > 0 || Object.values(installs).some(({ state }) => state === "looking"),
     /** The answer to the question. */
     answer: (goesOn: boolean) => {
       const [first, ...others] = asked;

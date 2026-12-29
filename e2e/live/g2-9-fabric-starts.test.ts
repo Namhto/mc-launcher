@@ -14,7 +14,6 @@ test.skipIf(!inject("testBuild"))("G2-9 A game with Fabric starts, and its log n
   for (const [name, version] of [["Newest", latest], ["Before", BEFORE]] as const) {
     const problem = await play(app, name);
     if (problem) return console.log(`NOT RUN: G2-9: ${problem}`);
-    await app.page.getByText("The game is running").waitFor();
 
     await logOf(app).getByText(`Loading Minecraft ${version} with Fabric Loader ${loader}`).first().waitFor();
     const command = await app.page.getByRole("region", { name: "Launch command" }).innerText();

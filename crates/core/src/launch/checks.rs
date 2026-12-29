@@ -25,6 +25,8 @@ pub struct Launch {
     pub steps: Vec<LaunchStep>,
     /// The command that starts the game, without the token. There is one once the checks have passed.
     pub command: Option<String>,
+    /// Whether every step is behind it and the game itself runs or ran.
+    pub has_started: bool,
     /// What the game ended with, once it has ended and the launcher was told.
     pub exit_code: Option<i32>,
 }
@@ -141,6 +143,7 @@ impl Launches {
                 .map(ahead)
                 .collect(),
             command: None,
+            has_started: false,
             exit_code: None,
         };
         self.keep(launch);
@@ -168,6 +171,7 @@ impl Launches {
             instance: launch.instance.clone(),
             steps: launch.steps.iter().map(step).collect(),
             command: launch.command.as_deref().map(|text| self.out.clean(text)),
+            has_started: launch.has_started,
             exit_code: launch.exit_code,
         }
     }
@@ -240,9 +244,11 @@ impl Checks<'_> {
         let done = work.await;
         let done = done.inspect_err(|error| self.fails(LaunchPart::Game, error))?;
         self.is_handed_over.store(true, Ordering::Release);
-        self.change(LaunchPart::Game, |step| {
+        self.launches.change(&self.instance, |launch| {
+            launch.has_started = true;
             // It may have ended already.
-            if step.state == LaunchStepState::Going {
+            let step = launch.step(LaunchPart::Game);
+            if let Some(step) = step.filter(|step| step.state == LaunchStepState::Going) {
                 step.text = say("launch.game.running");
             }
         });

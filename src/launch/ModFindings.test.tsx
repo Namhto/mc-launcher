@@ -59,7 +59,7 @@ const wait = () => act(() => new Promise((ready) => setTimeout(ready, 5)));
 async function open(found: ModFinding[] | CoreError, { hasStopped = true, isRunning = false } = {}) {
   findings = found;
   render(
-    <ModFindings id="modded" hasStopped={hasStopped} isRunning={isRunning} onRemoved={() => (removals += 1)}>
+    <ModFindings id="modded" hasStopped={hasStopped} isRunning={isRunning} onRemoved={() => (removals += 1)} onAsking={() => {}}>
       {(isLeft) => (
         <>
           <button onClick={() => tryAgain()}>Try again</button>
@@ -361,7 +361,7 @@ test("when the game has ended the mods are looked at again", async () => {
   const twice = [finding("twice", "Lights", [mod("Lights", "1.0"), mod("Lights", "2.0")])];
   findings = twice;
   const shown = (isRunning: boolean) => (
-    <ModFindings id="modded" hasStopped={false} isRunning={isRunning} onRemoved={() => {}}>
+    <ModFindings id="modded" hasStopped={false} isRunning={isRunning} onRemoved={() => {}} onAsking={() => {}}>
       {() => null}
     </ModFindings>
   );

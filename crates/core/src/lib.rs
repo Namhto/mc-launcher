@@ -150,7 +150,7 @@ impl Outlet {
             | Event::FirstInstance
             | Event::Launch(_)
             | Event::Games(_)
-            | Event::GameStarted { .. }
+            | Event::Window(_)
             | Event::GameLog(_) => event,
             Event::Task(task) => Event::Task(Task {
                 title: self.clean_text(&task.title),
