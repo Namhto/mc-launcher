@@ -305,11 +305,8 @@ export type Event =
 { type: "signIn"; data: SignIn } | 
 /**  A launch got a step further or ended. It carries all of it. */
 { type: "launch"; data: Launch } | 
-/**  The game of the instance with this ID has started. The app does with its window what this says. */
-{ type: "gameStarted"; data: {
-	instance: string,
-	window: WindowForAGame,
-} } | 
+/**  A game started or ended, and the app does with its window what this says. */
+{ type: "window"; data: WindowForAGame } | 
 /**  A game started, ended or is being stopped. These are all that run now. */
 { type: "games"; data: RunningGame[] } | 
 /**  The game of the instance with this ID has written more into its log. */
@@ -996,8 +993,10 @@ export type WhyThere =
 /**  The mod with this name needs it, and is there as well. */
 { type: "needed"; data: string };
 
-/**  What the window of the launcher does when a game has started. */
-export type WindowForAGame = "stays" | "goesDown" | "closes";
+/**  What the window of the launcher does when a game has started or ended. */
+export type WindowForAGame = "stays" | "goesDown" | "closes" | 
+/**  The game that it went down for broke, and the launcher says why. */
+"comesBack";
 
 /**  The worlds of one instance. */
 export type WorldNames = {

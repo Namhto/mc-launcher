@@ -15,15 +15,13 @@ use tokio::time::{sleep, timeout};
 use super::checks::{Checks, LaunchPart, Launches, Passed};
 use super::games::Games;
 use super::running::Running;
-use super::{
-    Command, Places, command, crash_file, features, owned, window_for_a_game, without_a_window,
-};
+use super::{Command, Places, command, crash_file, features, owned, without_a_window};
 use crate::Maximiser;
 use crate::auth::{Auth, ForAGame};
 use crate::content::change::Changer;
 use crate::content::faults;
 use crate::error::{Error, ErrorCode, Result};
-use crate::event::{Event, LogLevel};
+use crate::event::LogLevel;
 use crate::install::{self, Installer};
 use crate::instance::{self, Instance};
 use crate::java::{self, Layers};
@@ -108,13 +106,12 @@ impl Launcher {
         checks.take(LaunchPart::Java, self.java(id)).await?;
         let (game, is_maximised) = checks.hand_over(self.start(id, &player, &checks)).await?;
         let wish = self.settings().await?.when_game_starts;
-        let (out, task) = (Arc::clone(&self.installer.out), task.clone());
-        let (instance, looks) = (id.to_owned(), Arc::clone(&self.games.looks));
+        let task = task.clone();
+        let games = Arc::clone(&self.games);
         let tell = move || {
             // Decided before it is sent: whoever takes an event asks the core for nothing.
-            let others_go_on = task.is_beside_others() || looks.load(Ordering::Acquire) > 0;
-            let window = window_for_a_game(wish, others_go_on);
-            out.send(Event::GameStarted { instance, window });
+            let others_go_on = task.is_beside_others() || games.looks.load(Ordering::Acquire) > 0;
+            games.make_way(wish, others_go_on);
         };
         match game {
             _ if !is_maximised => tell(),

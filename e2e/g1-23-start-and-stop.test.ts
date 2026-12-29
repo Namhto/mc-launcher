@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { expect, inject, onTestFinished, test } from "vitest";
@@ -86,14 +86,26 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
 
   // The window goes down when the player wants that.
   await whenGameStarts(app, "Minimise MC Launcher");
-  await writeFile(path.join(game, "stand-in-java.txt"), "exit 7\n");
+  const goOn = path.join(game, "go-on.txt");
   await card(app).getByText("Played today").waitFor();
-  await card(app).getByRole("button", { name: "Play PvP" }).click();
-  await expect.poll(() => app.isMinimized(), { timeout: 20_000 }).toBe(true);
-  // This game broke at once: the logs open and say so.
+  const playAndEnd = async (end: string) => {
+    await rm(goOn, { force: true });
+    await writeFile(path.join(game, "stand-in-java.txt"), `wait\n${end}`);
+    await card(app).getByRole("button", { name: "Play PvP" }).click();
+    await expect.poll(() => app.isMinimized(), { timeout: 20_000 }).toBe(true);
+    await writeFile(goOn, "");
+  };
+  // After a game that ended as it should, it stays there.
+  await playAndEnd("");
+  await card(app).getByRole("button", { name: "Play PvP" }).waitFor();
+  expect(await app.isMinimized()).toBe(true);
+  // This one broke: the window comes back, and the logs are open and say so.
+  await playAndEnd("exit 7\n");
+  await expect.poll(() => app.isMinimized(), { timeout: 10_000 }).toBe(false);
   await page.getByText("The game ended with an error (number 7). Try again.").waitFor();
   await page.getByRole("link", { name: "Instances" }).first().click();
   await card(app).getByText("The game ended with an error. The logs say why.").waitFor();
+  await rm(goOn);
 
   // Java itself crashes: what it wrote is kept, and the token is in no file, also when a virus scanner looks
   // at that file in the same moment.

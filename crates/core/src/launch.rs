@@ -43,13 +43,15 @@ const HIDDEN: &str = "[removed]";
 /// with it, and a server refuses it.
 const NO_TOKEN: &str = "0";
 
-/// What the window of the launcher does when a game has started.
+/// What the window of the launcher does when a game has started or ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum WindowForAGame {
     Stays,
     GoesDown,
     Closes,
+    /// The game that it went down for broke, and the launcher says why.
+    ComesBack,
 }
 
 /// Closing would end the other tasks that still go on, and leave another game without its maximised window, so then

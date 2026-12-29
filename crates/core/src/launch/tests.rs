@@ -937,14 +937,16 @@ fn a_game_closes_the_launcher_unless_another_task_would_end_with_it() {
     let bench = Bench::with_an_instance().signed_in();
     let close = SettingChange::WhenGameStarts(WhenGameStarts::Close);
     bench.core.change_setting(close).unwrap();
+    bench.game_does("wait");
     let play = || {
         assert_eq!(bench.play().0.state, TaskState::Finished);
-        bench.until_the_game_has_ended();
         let mut windows = Vec::new();
         bench.waits_until(|| {
             windows.extend(bench.windows());
             !windows.is_empty()
         });
+        bench.core.stop_game("first").unwrap();
+        bench.until_the_game_has_ended();
         windows
     };
 
@@ -955,6 +957,60 @@ fn a_game_closes_the_launcher_unless_another_task_would_end_with_it() {
     };
     bench.core.tasks().start("A download", downloads).unwrap();
     assert_eq!(play(), [WindowForAGame::GoesDown]);
+}
+
+#[test]
+fn a_launcher_that_went_down_comes_back_only_when_the_game_broke() {
+    use crate::settings::{SettingChange, WhenGameStarts};
+    let bench = Bench::with_an_instance().signed_in();
+    let second = bench.first().with_file_name("second");
+    fs::create_dir_all(second.join(".minecraft")).unwrap();
+    let content =
+        r#"{ "schema": 1, "name": "Second", "game": { "version": "1.5.1", "type": "release" } }"#;
+    fs::write(second.join("instance.json"), content).unwrap();
+    fs::write(second.join(SCRIPT), "wait").unwrap();
+    let wants = |wish| {
+        let change = SettingChange::WhenGameStarts(wish);
+        bench.core.change_setting(change).unwrap();
+    };
+    let play = |id: &str| {
+        bench.core.play(id, false).unwrap();
+        let task = bench.core.tasks().list().pop().unwrap().id;
+        assert_eq!(bench.ended(task).state, TaskState::Finished);
+        bench.windows()
+    };
+    let go_on = bench.first().join(".minecraft/go-on.txt");
+    let ends = || {
+        fs::write(&go_on, "").unwrap();
+        bench.until_the_game_has_ended();
+        // Long enough for a window that must not come.
+        sleep(Duration::from_millis(100));
+        fs::remove_file(&go_on).unwrap();
+        bench.windows()
+    };
+
+    wants(WhenGameStarts::Minimise);
+    bench.game_does("wait");
+    assert_eq!(play("first"), [WindowForAGame::GoesDown]);
+    assert_eq!(ends(), []);
+    assert_eq!(play("first"), [WindowForAGame::GoesDown]);
+    bench.core.stop_game("first").unwrap();
+    bench.until_the_game_has_ended();
+
+    bench.game_does("wait\nexit 3");
+    assert_eq!(play("first"), [WindowForAGame::GoesDown]);
+    assert_eq!(ends(), [WindowForAGame::ComesBack]);
+    // Not over another game.
+    assert_eq!(play("second"), [WindowForAGame::GoesDown]);
+    assert_eq!(play("first"), [WindowForAGame::GoesDown]);
+    assert_eq!(ends(), []);
+    bench.core.stop_game("second").unwrap();
+    bench.waits_until(|| bench.core.running_games().is_empty());
+
+    // A window that did not go down is where the player has put it.
+    wants(WhenGameStarts::KeepOpen);
+    assert_eq!(play("first"), [WindowForAGame::Stays]);
+    assert_eq!(ends(), []);
 }
 
 /// Counts how often the window of a game is looked for, and has one from the given time on.
