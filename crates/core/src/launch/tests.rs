@@ -1011,6 +1011,10 @@ fn a_launcher_that_went_down_comes_back_only_when_the_game_broke() {
     wants(WhenGameStarts::KeepOpen);
     assert_eq!(play("first"), [WindowForAGame::Stays]);
     assert_eq!(ends(), []);
+
+    // A game that has ended before the window goes down would leave it there.
+    bench.core.games.make_way(WhenGameStarts::Minimise, false);
+    assert_eq!(bench.windows(), [WindowForAGame::Stays]);
 }
 
 /// Counts how often the window of a game is looked for, and has one from the given time on.

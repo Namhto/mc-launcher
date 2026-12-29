@@ -1,4 +1,5 @@
-/* The mockup "Logs", the file Console: the steps and the command on the left, and the log beside them. */
+/* While a launch goes on and after one that failed it is as the mockup "Logs", the file Console, has it: the steps and
+   the command on the left, and the log beside them. Else the log stands alone ("logs-alone"). */
 .logs {
   flex: 1 1 auto;
   display: flex;
@@ -253,8 +254,14 @@
     order: 1;
   }
 
-  .logs-card ~ .logs-card {
+  .logs-card ~ .logs-card,
+  .logs-alone > .logs-card {
     order: 2;
+  }
+
+  /* So high that the end of it is above the notice in the smallest window. */
+  .logs-alone > .game-log > .game-log-box {
+    flex-basis: 290px;
   }
 }
 

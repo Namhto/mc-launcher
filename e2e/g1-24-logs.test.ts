@@ -77,6 +77,11 @@ test.skipIf(!inject("testBuild"))("G1-24 The log of a game is live, and long one
     expect(await lowest(command)).toBeLessThan(y);
     expect(await page.evaluate(() => [scrollY, document.documentElement.scrollHeight - innerHeight])).toEqual([0, 0]);
   }
+  // In the smallest one the command comes below the log as well, and the end is above the notice.
+  await page.setViewportSize({ width: 960, height: 600 });
+  await expect.poll(() => isInView()).toBe(true);
+  expect(await lowest(pane)).toBeLessThan((await notice.boundingBox())!.y);
+  expect((await command.boundingBox())!.y).toBeGreaterThan(await lowest(pane));
   // A window that gets lower takes nothing of the end away.
   await page.setViewportSize({ width: 1280, height: 700 });
   await expect.poll(() => isInView()).toBe(true);

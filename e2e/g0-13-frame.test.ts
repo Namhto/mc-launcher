@@ -234,6 +234,9 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
 
   // Without the padding of the scrolling, the keyboard gets behind the notice.
   await page.setViewportSize(WINDOWS[0]!);
+  // All that the keyboard reaches there would be in view without scrolling.
+  await set(".logs", "margin-top: 300px");
+  expect((await behindTheNotice(page)).hidden).toEqual([]);
   await set("html", "scroll-padding: 0");
   expect((await behindTheNotice(page)).hidden).not.toEqual([]);
   await set("html", "");

@@ -180,3 +180,55 @@ test("mods that stop the game are named with what helps, and who is signed out s
   expect(note.open).toBe(false);
   within(note).getByText("Turn off Lights");
 });
+
+/** A launch whose mods have a note, with one that can be removed. */
+const withNote = () => {
+  const mod = { name: "Lights", file: "lights.jar", version: "1" };
+  findings = [{ problem: "otherGame", isEither: false, mods: [mod], other: "Minecraft 26.4.1", needs: [], off: null, project: null, stopsTheGame: false }];
+  return { ...launch, steps: [...steps.slice(0, 2), step("mods", "Some mods do not fit", { type: "noted" })] };
+};
+const cancel = () => fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+const withFocus = (element: HTMLElement) => act(() => element.focus());
+
+test("a question about a mod stays open while the game starts, and then the steps go", async () => {
+  const noted = withNote();
+  kept = noted;
+  await open();
+  const remove = launchSteps().getByRole("button", { name: "Remove Lights" });
+  withFocus(remove);
+  fireEvent.click(remove);
+  await tell({ ...noted, hasStarted: true });
+  screen.getByRole("dialog");
+  launchSteps();
+  cancel();
+  await wait();
+  expect(screen.queryByRole("region", { name: "Launch steps" })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Game log" }));
+});
+
+test("a question about a mod stays open when the game breaks, and then the steps have the keyboard", async () => {
+  const running = { ...withNote(), hasStarted: true };
+  kept = running;
+  await open();
+  const broken = { ...running, steps: [...running.steps, step("game", "The game", { type: "failed", error: { code: "gameFailed", message: "It broke." } })] };
+  const note = screen.getByText("Some mods do not fit").closest("details")!;
+  note.open = true;
+  const remove = within(note).getByText("Remove Lights");
+  withFocus(remove);
+  fireEvent.click(remove);
+  await tell(broken);
+  screen.getByRole("dialog");
+  expect(screen.queryByRole("region", { name: "Launch steps" })).toBeNull();
+  cancel();
+  await wait();
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Launch steps" }));
+});
+
+test("the keyboard goes from the notes to the steps when the game breaks", async () => {
+  const running = { ...withNote(), hasStarted: true };
+  kept = running;
+  await open();
+  withFocus(screen.getByText("Some mods do not fit").closest("summary")!);
+  await tell({ ...running, steps: [...running.steps, step("game", "The game", { type: "failed", error: { code: "gameFailed", message: "It broke." } })] });
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Launch steps" }));
+});
