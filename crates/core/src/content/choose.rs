@@ -215,13 +215,14 @@ impl Adder {
             What::Fetch(_) => None,
         });
         let turned_on: Vec<PathBuf> = turned_on.collect();
-        self.net
-            .download_all(downloads, &Arc::new(Transfer::new()), cancel)
-            .await?;
+        let transfer = Arc::new(Transfer::new());
+        let come = self.net.download_all(downloads, &transfer, cancel).await;
         let (id, waiting) = (id.to_owned(), newer.lock.waiting.clone());
         let mods = newer.places.mods.clone();
         on_the_disk(&self.root, move |root: &Path| {
+            // It is removed here, also when nothing came.
             let _aside = aside;
+            come?;
             let instance = instance::one(root, &id)?;
             let files = faults::files_in(&mods, &waiting);
             let before = faults::judged(files.clone(), &instance);

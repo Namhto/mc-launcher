@@ -1,16 +1,16 @@
 import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { InstallButton } from "../browse/InstallButton";
-import { InstallQuestion } from "../browse/InstallQuestion";
-import { useInstalls } from "../browse/useInstalls";
+import { InstallButton } from "../parts/InstallButton";
+import { InstallQuestion } from "../parts/InstallQuestion";
+import { useInstalls } from "../parts/useInstalls";
 import { commands, type FaultyMod, type ModFinding, type Task } from "../core/bindings";
-import { ChooseVersion } from "../instances/ChooseVersion";
-import { RemoveMod } from "../instances/RemoveMod";
+import { ChooseVersion } from "../parts/ChooseVersion";
+import { RemoveMod } from "../parts/RemoveMod";
 import { Button } from "../parts/Button";
 import { Problem } from "../parts/Problem";
 import { inShort, isGoing, openTray } from "../tasks/going";
 import { useTasks } from "../tasks/useTasks";
 import { say } from "../text/say";
-import { findingInWords, namesOf } from "./findingInWords";
+import { findingInWords, namesOf } from "../parts/findingInWords";
 import { canBeAsked, useModFindings } from "./useModFindings";
 
 interface Props {

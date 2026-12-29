@@ -958,7 +958,9 @@ impl Core {
 
     /// Shows the player the folder with the mods of an instance.
     pub fn show_mods_folder(&self, id: &str) -> Result<()> {
-        let mods = instance::game_of(self.data.root(), id)?.join("mods");
+        // An instance that is gone does not come back.
+        instance::game_of(self.data.root(), id)?;
+        let mods = instance::mods_of(self.data.root(), id)?;
         // An instance without mods may not have it yet.
         let shown = std::fs::create_dir_all(&mods).and_then(|()| (self.show_folder)(&mods));
         shown.map_err(|error| {

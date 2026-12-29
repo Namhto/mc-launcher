@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { commands, type InstanceMod, type ModRemoval } from "../core/bindings";
-import { Dialog } from "../parts/Dialog";
-import { useOnce } from "../parts/useOnce";
+import { Dialog } from "./Dialog";
+import { useOnce } from "./useOnce";
 import { say } from "../text/say";
 import { someOf } from "./someOf";
 

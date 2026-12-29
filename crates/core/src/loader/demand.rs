@@ -6,15 +6,11 @@ use std::fs;
 use std::path::Path;
 
 use serde::Serialize;
-use serde_json::Value;
 use specta::Type;
 
-use crate::content::about::About;
+use crate::content::about::{About, LOADER};
 use crate::content::folder::is_on;
-use crate::content::version::Version;
-
-/// The name of the loader among what a mod depends on.
-const LOADER: &str = "fabricloader";
+use crate::content::version::{Version, least};
 
 /// The mods that ask for a newer loader than the instance has.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -25,7 +21,7 @@ pub struct LoaderTooOld {
     pub needed: String,
 }
 
-/// Looks into the mods of a folder that are turned on. One that cannot be read says nothing, and neither
+/// Looks into the mods of a folder that are turned on. The loader does not load one for servers, so it asks for nothing. One that cannot be read says nothing, and neither
 /// does a version that is written in a way nobody knows. It blocks.
 pub(crate) fn too_old(mods: &Path, loader: &str) -> Option<LoaderTooOld> {
     let loader = Version::read(loader)?;
@@ -35,7 +31,7 @@ pub(crate) fn too_old(mods: &Path, loader: &str) -> Option<LoaderTooOld> {
         .filter_map(|file| {
             let about = About::read(&file)?;
             let needed = least(about.depends.get(LOADER)?)?;
-            (needed > loader).then(|| (about.name_in(&file), needed))
+            (needed > loader && !about.is_for_a_server()).then(|| (about.name_in(&file), needed))
         })
         .collect();
     asking.sort_by_cached_key(|(name, _)| name.to_lowercase());
@@ -44,45 +40,14 @@ pub(crate) fn too_old(mods: &Path, loader: &str) -> Option<LoaderTooOld> {
     Some(LoaderTooOld { mods, needed })
 }
 
-/// The oldest version that a mod can run with, when it says one. A list has several ways to fit, and one of
-/// them is enough.
-fn least(asked: &Value) -> Option<Version> {
-    match asked {
-        Value::String(asked) => least_of_all(asked),
-        Value::Array(ways) => {
-            let ways: Option<Vec<Version>> = ways
-                .iter()
-                .map(|way| way.as_str().and_then(least_of_all))
-                .collect();
-            ways?.into_iter().min()
-        }
-        _ => None,
-    }
-}
-
-/// The same for conditions that have to hold together: ">=0.15.0 <0.17.0".
-fn least_of_all(asked: &str) -> Option<Version> {
-    asked.split_whitespace().filter_map(least_of_one).max()
-}
-
-fn least_of_one(condition: &str) -> Option<Version> {
-    if condition.starts_with('<') {
-        return None;
-    }
-    let version = Version::read(condition.trim_start_matches(['>', '=', '^', '~']))?;
-    let is_above = condition.starts_with('>') && !condition.starts_with(">=");
-    Some(if is_above { version.next() } else { version })
-}
-
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
     use tempfile::TempDir;
 
     use super::*;
     use crate::content::about::tests::a_mod;
     use crate::content::about::{LARGEST, LONGEST_NAME};
-    use crate::content::version::LONGEST_VERSION;
 
     fn asks(name: &str, loader: Value) -> Vec<u8> {
         let depends = json!({ "minecraft": "*", LOADER: loader });
@@ -119,6 +84,14 @@ mod tests {
         assert_eq!(too_old("0.17.0"), None);
         assert_eq!(too_old("a version of another kind"), None);
         assert_eq!(super::too_old(&mods.path().join("none"), "0.1.0"), None);
+    }
+
+    #[test]
+    fn a_mod_for_servers_asks_for_nothing() {
+        let depends = json!({ LOADER: ">=0.20.0" });
+        let server = json!({ "id": "srv", "environment": "server", "depends": depends });
+        let mods = folder(&[("srv.jar", a_mod(&server.to_string()))]);
+        assert_eq!(too_old(mods.path(), "0.1.0"), None);
     }
 
     #[test]
@@ -178,37 +151,5 @@ mod tests {
             let mods = folder(&[("a.jar", a_mod(&about))]);
             assert_eq!(too_old(mods.path(), "0.16.0"), found(&[name], "0.17.0"));
         }
-    }
-
-    #[test]
-    fn every_way_to_ask_is_understood() {
-        for (asked, needed) in [
-            (json!(">=0.15.0"), Some("0.15.0")),
-            (json!("0.15"), Some("0.15.0")),
-            (json!("=0.15.2+build.7"), Some("0.15.2")),
-            (json!("~0.15.1"), Some("0.15.1")),
-            (json!("^0.15.1"), Some("0.15.1")),
-            (json!("0.15.x"), Some("0.15.0")),
-            (json!(">0.15"), Some("0.15.1")),
-            (json!(">0.15.9-beta.2"), Some("0.15.9")),
-            (json!(">=0.15.0-beta.2"), Some("0.15.0-beta.2")),
-            (json!(">=0.14.0 >=0.15.3 <0.17.0"), Some("0.15.3")),
-            (json!([">=0.16.0", "0.15.7"]), Some("0.15.7")),
-            // Either way is enough, and one of them takes every version.
-            (json!([">=0.16.0", "<0.12.0"]), None),
-            (json!("<=0.15.0"), None),
-            (json!("latest"), None),
-            (json!(">=0.17.0-\u{202e}beta"), None),
-            (
-                json!(format!(">=0.17.0-{}", "x".repeat(LONGEST_VERSION))),
-                None,
-            ),
-            (json!([]), None),
-            (json!(null), None),
-        ] {
-            let least = least(&asked).map(|version| version.to_string());
-            assert_eq!(least.as_deref(), needed, "{asked}");
-        }
-        assert_eq!(least(&json!("*")), Version::read("0"));
     }
 }

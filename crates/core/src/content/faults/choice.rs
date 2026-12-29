@@ -10,13 +10,12 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::super::about::{About, LONGEST_ID, Packed};
+use super::super::about::{About, LOADER, LONGEST_ID, Packed};
 use super::super::version::{Version, allows};
 use super::There;
 
-/// What is there without a file in the folder: the game, and what comes with the loader.
+/// The game is there without a file in the folder, as the loader is and what comes with it.
 const GAME: &str = "minecraft";
-const LOADER: &str = "fabricloader";
 /// The Java of a version is chosen by the launcher.
 const NOT_CHECKED: [&str; 2] = ["java", "mixinextras"];
 

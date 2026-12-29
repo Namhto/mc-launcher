@@ -652,10 +652,13 @@ impl Adder {
             }
             Ok(())
         });
-        done.await.inspect_err(|_| {
+        let done = done.await;
+        if done.is_err() {
             // It is empty then.
-            let _ = fs::remove_dir(place);
-        })
+            let gone = on_the_disk(&place, |place| Ok(fs::remove_dir(place).is_ok()));
+            let _ = gone.await;
+        }
+        done
     }
 }
 

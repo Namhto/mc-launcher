@@ -1,0 +1,14 @@
+/* What stands in the place of the button once a mod is there. */
+.mod-installed {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--target);
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+/* It takes the keyboard from the button that was there, and is nothing to press. */
+.mod-installed:focus {
+  outline: none;
+}

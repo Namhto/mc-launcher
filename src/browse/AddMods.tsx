@@ -15,9 +15,9 @@ import { ScreenHead } from "../shell/ScreenHead";
 import { inShort, number } from "../text/number";
 import { say, type TextKey } from "../text/say";
 import "./browse.css";
-import { InstallButton } from "./InstallButton";
-import { InstallQuestion } from "./InstallQuestion";
-import { type Install, useInstalls } from "./useInstalls";
+import { InstallButton } from "../parts/InstallButton";
+import { InstallQuestion } from "../parts/InstallQuestion";
+import { type Install, useInstalls } from "../parts/useInstalls";
 import { useMods } from "./useMods";
 
 /** How many mods the core gives for a page. */

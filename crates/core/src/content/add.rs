@@ -157,21 +157,26 @@ impl Adder {
         last: impl FnOnce(&Path) -> Result<()> + Send + 'static,
     ) -> Result<()> {
         let place = aside.path().to_owned();
-        // Before the download, so that nobody waits for what cannot come in.
-        let moves = on_the_disk(&places.mods, move |folder| {
-            folder::moves(&changes, &place, folder)
-        })
-        .await?;
-        step.stage(say("mods.downloading"));
-        self.net
-            .download_all(files, step.transfer(), step.stop())
+        let come = async {
+            // Before the download, so that nobody waits for what cannot come in.
+            let moves = on_the_disk(&places.mods, move |folder| {
+                folder::moves(&changes, &place, folder)
+            })
             .await?;
-        if step.stop().is_cancelled() {
-            return Err(Error::cancelled());
-        }
+            step.stage(say("mods.downloading"));
+            self.net
+                .download_all(files, step.transfer(), step.stop())
+                .await?;
+            match step.stop().is_cancelled() {
+                true => Err(Error::cancelled()),
+                false => Ok(moves),
+            }
+        };
+        let come = come.await;
         on_the_disk(&places.instance, move |instance| {
+            // It is removed here, also when nothing came.
             let _aside = aside;
-            folder::put(&moves, &places.mods, || last(instance))
+            folder::put(&come?, &places.mods, || last(instance))
         })
         .await
     }

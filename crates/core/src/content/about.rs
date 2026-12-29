@@ -30,6 +30,9 @@ const LONGEST_LINE: usize = 120;
 const MOST_IDS: usize = 100;
 pub(crate) const LONGEST_ID: usize = 256;
 
+/// The ID of the loader, among what a mod depends on.
+pub(crate) const LOADER: &str = "fabricloader";
+
 /// How much of the mods that are packed into a mod is read, and how deep they are packed. Fabric API has some 50
 /// of them in one step, with 2 MB.
 const MOST_INSIDE: u64 = 256 * 1024 * 1024;

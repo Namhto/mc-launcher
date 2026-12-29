@@ -145,7 +145,14 @@
   display: block;
   height: 0;
   overflow: hidden;
+  font-weight: var(--weight-medium);
   visibility: hidden;
+}
+
+/* While it works it has the measures that it has otherwise. */
+.button-working:has(> .findings-held) {
+  padding: 0 var(--space-7);
+  font-size: var(--size-secondary);
 }
 
 .findings-not-asked {

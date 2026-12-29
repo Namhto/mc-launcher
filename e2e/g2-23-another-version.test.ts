@@ -22,9 +22,14 @@ const MODS: Mod[] = [
 test.skipIf(!inject("testBuild"))("G2-23 Another version of a mod takes its place, and stays", async () => {
   const microsoft = await standIn();
   const source = modrinth(MODS);
-  const server = await mojang((request, response) =>
-    request.url!.startsWith("/modrinth") ? source.answers(request, response) : microsoft.listener(request, response),
-  );
+  /** Holds up the file of the newer Lamps when it is asked for the second time: the first is for the question, the second for the task. */
+  const slow = { asked: Number.NEGATIVE_INFINITY, goOn: () => {} };
+  const server = await mojang((request, response) => {
+    if (!request.url!.startsWith("/modrinth")) return microsoft.listener(request, response);
+    const answer = () => source.answers(request, response);
+    if (!request.url!.endsWith("-2.jar") || ++slow.asked !== 2) return answer();
+    slow.goOn = answer;
+  });
   const app = await startApp(inject("executable"), undefined, { MC_LAUNCHER_TEST_SERVICES: server.address });
   const { page, dataFolder } = app;
   const main = page.getByRole("main");
@@ -126,9 +131,17 @@ test.skipIf(!inject("testBuild"))("G2-23 Another version of a mod takes its plac
   expect((await filledActions(page)).length).toBeLessThanOrEqual(1);
   await page.setViewportSize({ width: 960, height: 600 });
   expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
+  slow.asked = 0;
+  const remove = found.getByRole("button", { name: "Remove Moss" });
+  const before = await remove.boundingBox();
   await found.getByRole("button", { name: "Choose another version of Lamps" }).first().click();
   await dialog.getByRole("radio", { name: /^2\.0/ }).click();
   await dialog.getByRole("button", { name: "Use this version" }).click();
+  // What stands beside the button stays where it is while it says how far the work is.
+  await found.getByRole("button", { name: /^Updating/ }).first().waitFor();
+  await expect.poll(() => slow.asked).toBe(2);
+  expect(await remove.boundingBox()).toEqual(before);
+  slow.goOn();
   await found.getByText("The game can start with your mods now.").waitFor({ timeout: 30_000 });
   expect(await files()).toEqual(["glass.jar", "lamps-2.jar", "moss.jar", "shades.jar"]);
   await app.finish();

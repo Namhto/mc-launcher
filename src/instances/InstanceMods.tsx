@@ -14,11 +14,11 @@ import { lastEnding } from "../tasks/useTasks";
 import { day } from "../text/day";
 import { say } from "../text/say";
 import "./instanceMods.css";
-import { ChooseVersion } from "./ChooseVersion";
+import { ChooseVersion } from "../parts/ChooseVersion";
 import { ModDetails } from "./ModDetails";
 import { type Known, ModRow } from "./ModRow";
-import { RemoveMod } from "./RemoveMod";
-import { someOf } from "./someOf";
+import { RemoveMod } from "../parts/RemoveMod";
+import { someOf } from "../parts/someOf";
 import { useInstanceMods, willBeOn } from "./useInstanceMods";
 
 interface Props {

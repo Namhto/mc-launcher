@@ -9,6 +9,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use specta::Type;
 
+use super::lock::is_mod_name;
 use super::{Build, DependencyKind, Fits, Source, Stage, side_by_side};
 use crate::error::{Error, ErrorCode, Result};
 use crate::signs::on_one_line;
@@ -16,9 +17,6 @@ use crate::text::{fill, say};
 
 /// How many mods the source is asked about for one, at most. The largest chains there are have about ten.
 const MOST: usize = 64;
-
-/// The ending of a file that the loader looks at.
-const ENDING: &str = ".jar";
 
 /// A mod in the folder of the instance that the source knows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -520,7 +518,7 @@ async fn look(
             let name = name_of(&source, &project).await?;
             let builds = source.builds(&project, &fits).await?.unwrap_or_default();
             // The loader takes no other file for a mod.
-            let is_mod = |build: &Build| build.file.name.to_lowercase().ends_with(ENDING);
+            let is_mod = |build: &Build| is_mod_name(&build.file.name);
             Ok(Looked {
                 builds: builds.into_iter().filter(is_mod).collect(),
                 need,
