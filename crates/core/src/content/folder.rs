@@ -33,11 +33,18 @@ impl ModFile {
     }
 }
 
-/// The mod with this file name, which comes from outside. Nothing when there is none. It blocks.
-pub(crate) fn one(folder: &Path, file: &str) -> io::Result<Option<ModFile>> {
+/// Where the mod with this file name is, which comes from outside, its name while it is on, and whether it is.
+/// Nothing when there is none. It blocks.
+pub(crate) fn path_of(folder: &Path, file: &str) -> Option<(PathBuf, String, bool)> {
     let path = folder.join(file);
     let is_name = Path::new(file).file_name().is_some_and(|name| name == file);
-    let Some((name, is_on)) = mod_name(&path).filter(|_| is_name && path.is_file()) else {
+    let (name, is_on) = mod_name(&path).filter(|_| is_name && path.is_file())?;
+    Some((path, name, is_on))
+}
+
+/// The mod with this file name. It reads all of it.
+pub(crate) fn one(folder: &Path, file: &str) -> io::Result<Option<ModFile>> {
+    let Some((path, name, is_on)) = path_of(folder, file) else {
         return Ok(None);
     };
     let sha512 = sha512_of(&path)?;

@@ -32,7 +32,7 @@ use tokio::task::JoinSet;
 pub use budget::Budget;
 pub use download::{Download, Transfer};
 pub use expected::Expected;
-pub(crate) use expected::sha512_of;
+pub(crate) use expected::{sha1_of, sha512_of};
 pub use question::{Fetched, Reply};
 /// The signal that cancels downloads. Whoever asks for them keeps a copy and calls `cancel` on it.
 pub use tokio_util::sync::CancellationToken;
@@ -219,6 +219,11 @@ impl Net {
     /// Fetches something small that everybody may have, such as a skin, into memory.
     pub async fn get_small(&self, url: &str) -> Result<Reply> {
         question::small(&self.inner, url).await
+    }
+
+    /// The same for something that has up to so many bytes, such as the icon of a mod.
+    pub async fn get_up_to(&self, longest: usize, url: &str) -> Result<Reply> {
+        question::up_to(&self.inner, longest, url).await
     }
 
     /// Fetches a list that everybody may have, such as Mojang's of the game versions, unless it is still

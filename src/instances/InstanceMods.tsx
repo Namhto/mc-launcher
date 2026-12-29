@@ -207,6 +207,7 @@ export function InstanceMods({ id, tasks, game, onRemoved }: Props) {
           {listed.map((mod) => (
             <ModRow
               key={isAlone(mod) ? mod.base : mod.file}
+              instance={id}
               mod={mod}
               isOn={switched[mod.file]?.isOn ?? willBeOn(mod)}
               isRunning={game !== undefined}

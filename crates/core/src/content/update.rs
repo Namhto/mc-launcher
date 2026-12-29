@@ -390,7 +390,9 @@ impl Adder {
         let projects: BTreeSet<String> = new.iter().map(|(_, one)| one.project.clone()).collect();
         let projects: Vec<String> = projects.into_iter().collect();
         let joined = async {
-            let names = self.source.names_of(&projects).await?;
+            let known = self.source.projects_of(&projects).await?;
+            let names = known.into_iter().map(|(id, project)| (id, project.name));
+            let names = names.collect();
             let (changer, id) = (Arc::clone(&self.changer), id.to_owned());
             let join = move |_: &Path| changer.join(&id, &new, &names);
             on_the_disk(&self.root, join).await

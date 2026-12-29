@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 use zip::ZipArchive;
 
+use super::picture;
 use super::version::Version;
 use crate::signs::{is_unseen, on_one_line};
 
@@ -59,6 +60,9 @@ pub(crate) struct About {
     /// The mods that are packed into it.
     #[serde(default)]
     jars: Value,
+    /// The path of its icon in the archive, or one for each of several widths.
+    #[serde(default)]
+    icon: Value,
     /// How many bytes the description has.
     #[serde(skip)]
     size: u64,
@@ -85,6 +89,22 @@ pub(crate) struct Inside {
     pub is_all: bool,
     read: u64,
     files: usize,
+}
+
+/// How wide an icon is drawn at most, in the pixels of a screen that shows everything twice as large.
+const WIDTH_OF_AN_ICON: u32 = 72;
+
+/// The icon in the archive of a mod. It can be anything that has the size of a picture.
+pub(crate) fn icon_in(file: &Path) -> Option<Vec<u8>> {
+    let mut archive = ZipArchive::new(File::open(file).ok()?).ok()?;
+    let about = About::of(&mut archive)?.ok()?;
+    let entry = archive.by_name(about.icon()?).ok()?;
+    let mut content = Vec::new();
+    // One byte more shows that it is too large.
+    let read = entry
+        .take(picture::LARGEST as u64 + 1)
+        .read_to_end(&mut content);
+    read.ok().map(|_| content)
 }
 
 impl About {
@@ -117,6 +137,21 @@ impl About {
             ..about
         });
         Some(about.map_err(|_| Unreadable))
+    }
+
+    /// The path of its icon: of several the smallest that is wide enough, or else the widest.
+    fn icon(&self) -> Option<&str> {
+        let Some(icons) = self.icon.as_object() else {
+            return self.icon.as_str();
+        };
+        let icons = icons.iter();
+        let icons = icons.filter_map(|(width, path)| Some((width.parse().ok()?, path.as_str()?)));
+        let best = icons.min_by_key(|(width, _): &(u32, &str)| {
+            let is_small = *width < WIDTH_OF_AN_ICON;
+            let missing = WIDTH_OF_AN_ICON.saturating_sub(*width);
+            (is_small, missing, *width)
+        });
+        best.map(|(_, path)| path)
     }
 
     /// The IDs by which others know it, as they are written, its own first. Without one of its own it has none.
@@ -266,12 +301,59 @@ pub(crate) mod tests {
 
     /// A mod with this description.
     pub fn a_mod(about: &str) -> Vec<u8> {
+        a_mod_with(about, &[])
+    }
+
+    /// A mod with this description, and with more files.
+    pub fn a_mod_with(about: &str, files: &[(&str, &[u8])]) -> Vec<u8> {
         let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
-        archive
-            .start_file(ABOUT, SimpleFileOptions::default())
-            .unwrap();
-        archive.write_all(about.as_bytes()).unwrap();
+        for (name, content) in [&[(ABOUT, about.as_bytes())], files].concat() {
+            let options = SimpleFileOptions::default();
+            archive.start_file(name, options).unwrap();
+            archive.write_all(content).unwrap();
+        }
         archive.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn the_icon_of_a_mod_is_the_one_that_fits_best() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("a.jar");
+        let files: [(&str, &[u8]); 4] = [
+            ("16.png", b"small"),
+            ("64.png", b"nearly"),
+            ("assets/128.png", b"enough"),
+            ("512.png", b"large"),
+        ];
+        for (says, expected) in [
+            (r#""assets/128.png""#, Some("enough")),
+            (
+                r#"{ "512": "512.png", "128": "assets/128.png", "16": "16.png" }"#,
+                Some("enough"),
+            ),
+            (r#"{ "16": "16.png", "64": "64.png" }"#, Some("nearly")),
+            (r#"{ "wide": "512.png", "16": 7 }"#, None),
+            (r#""gone.png""#, None),
+            (r#""../../a.png""#, None),
+            ("null", None),
+            ("7", None),
+        ] {
+            let about = format!(r#"{{ "id": "lamps", "icon": {says} }}"#);
+            fs::write(&file, a_mod_with(&about, &files)).unwrap();
+            let icon = icon_in(&file);
+            assert_eq!(icon.as_deref(), expected.map(str::as_bytes), "{says}");
+        }
+        assert_eq!(icon_in(&folder.path().join("none.jar")), None);
+    }
+
+    #[test]
+    fn of_a_huge_icon_no_more_is_read_than_shows_that_it_is_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("a.jar");
+        let huge = vec![0; 4 * picture::LARGEST];
+        let about = r#"{ "id": "lamps", "icon": "a.png" }"#;
+        fs::write(&file, a_mod_with(about, &[("a.png", &huge)])).unwrap();
+        assert_eq!(icon_in(&file).unwrap().len(), picture::LARGEST + 1);
     }
 
     #[test]

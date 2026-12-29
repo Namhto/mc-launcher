@@ -10,6 +10,8 @@ import { say } from "../text/say";
 export type Known = "yes" | "no" | "asking" | "notAsked";
 
 interface Props {
+  /** The ID of the instance. */
+  instance: string;
   mod: InstanceMod;
   /** What its switch says. */
   isOn: boolean;
@@ -71,7 +73,7 @@ export const whyOf = ({ project, why }: InstanceMod, known: Known) => (project &
 
 /** One mod in the table of the Mods tab. */
 export function ModRow(props: Props) {
-  const { mod, isOn, isRunning, waitsFor, isSwitching, onTurn, onRemove, onKeep, isNewer, isLeft, known } = props;
+  const { instance, mod, isOn, isRunning, waitsFor, isSwitching, onTurn, onRemove, onKeep, isNewer, isLeft, known } = props;
   const { task, isWaiting, onUpdate, onDetails, onPage, hasDetails } = props;
   const { name, base, project, stage, waiting, description, shownFile } = mod;
   const version = versionOf(mod, known);
@@ -89,7 +91,8 @@ export function ModRow(props: Props) {
     <tr aria-label={name} data-row={base} tabIndex={-1}>
       <th scope="row">
         <div className="mods-name">
-          <ModPicture />
+          {/* The project of the lockfile is not that of another file in its place. */}
+          <ModPicture of={project && known !== "no" ? { project } : { instance, file: mod.file, sha512: mod.sha512 }} />
           <div>
             <ModName name={name} stage={stage} />
             {line && <span className="mods-line">{line}</span>}

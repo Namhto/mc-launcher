@@ -1,4 +1,23 @@
-import { crc32 } from "node:zlib";
+import { crc32, deflateSync } from "node:zlib";
+
+/** A picture of one colour, as wide as it is high. */
+export function aPng(side: number, [red, green, blue]: [number, number, number]) {
+  const part = (kind: string, content: Buffer) => {
+    const named = Buffer.concat([Buffer.from(kind), content]);
+    const [length, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+    length.writeUInt32BE(content.length);
+    sum.writeUInt32BE(crc32(named));
+    return Buffer.concat([length, named, sum]);
+  };
+  const size = Buffer.alloc(13);
+  size.writeUInt32BE(side, 0);
+  size.writeUInt32BE(side, 4);
+  // Three colours of 8 bits.
+  size.set([8, 2], 8);
+  const line = Buffer.from([0, ...Array.from({ length: side }, () => [red, green, blue]).flat()]);
+  const lines = Buffer.concat(Array.from({ length: side }, () => line));
+  return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), part("IHDR", size), part("IDAT", deflateSync(lines)), part("IEND", Buffer.alloc(0))]);
+}
 
 /** An archive with these files, which are not packed. */
 function archive(files: [name: string, content: Buffer][]) {
@@ -36,11 +55,13 @@ interface Rest {
   depends?: Record<string, string>;
   /** A mod that is packed into it. */
   inside?: Buffer;
+  icon?: Buffer;
 }
 
 /** A mod for Fabric that runs with these versions of the loader. */
-export function aMod(name: string, fabricloader: string, { id = "a-mod", version = "1", description = "", depends = {}, inside }: Rest = {}) {
+export function aMod(name: string, fabricloader: string, { id = "a-mod", version = "1", description = "", depends = {}, inside, icon }: Rest = {}) {
   const jars = inside ? [{ file: "inside.jar" }] : [];
-  const about = { schemaVersion: 1, id, version, name, description, depends: { fabricloader, ...depends }, jars };
-  return archive([["fabric.mod.json", Buffer.from(JSON.stringify(about))], ...(inside ? [["inside.jar", inside] as [string, Buffer]] : [])]);
+  const about = { schemaVersion: 1, id, version, name, description, depends: { fabricloader, ...depends }, jars, icon: icon && "icon.png" };
+  const more: [string, Buffer | undefined][] = [["inside.jar", inside], ["icon.png", icon]];
+  return archive([["fabric.mod.json", Buffer.from(JSON.stringify(about))], ...more.filter((one): one is [string, Buffer] => one[1] !== undefined)]);
 }

@@ -56,7 +56,7 @@ impl Source for Shelf {
         Box::pin(async move { Ok(is_there.then_some(details)) })
     }
 
-    fn names_of<'a>(&'a self, _: &'a [String]) -> Answer<'a, HashMap<String, String>> {
+    fn projects_of<'a>(&'a self, _: &'a [String]) -> Answer<'a, HashMap<String, Project>> {
         unreachable!()
     }
 

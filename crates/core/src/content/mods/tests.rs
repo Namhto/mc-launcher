@@ -70,7 +70,7 @@ impl Source for Shelf {
         unreachable!()
     }
 
-    fn names_of<'a>(&'a self, _: &'a [String]) -> Answer<'a, HashMap<String, String>> {
+    fn projects_of<'a>(&'a self, _: &'a [String]) -> Answer<'a, HashMap<String, Project>> {
         unreachable!()
     }
 

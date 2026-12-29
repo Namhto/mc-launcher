@@ -240,9 +240,9 @@ impl Source for Modrinth {
         })
     }
 
-    fn names_of<'a>(&'a self, projects: &'a [String]) -> Answer<'a, HashMap<String, String>> {
+    fn projects_of<'a>(&'a self, projects: &'a [String]) -> Answer<'a, HashMap<String, Project>> {
         Box::pin(async move {
-            let mut names = HashMap::new();
+            let mut known = HashMap::new();
             let ids: Vec<&String> = projects.iter().filter(|id| is_id(id)).collect();
             for ids in ids.chunks(MOST_PROJECTS) {
                 let address = format!("{}/projects", self.services.modrinth);
@@ -252,9 +252,9 @@ impl Source for Modrinth {
                 };
                 let sent = self.asked(address.as_str(), None, read).await?;
                 let found = self.usable("projects", sent, |one| self.project_of(one));
-                names.extend(found.into_iter().map(|one| (one.id, one.name)));
+                known.extend(found.into_iter().map(|one| (one.id.clone(), one)));
             }
-            Ok(names)
+            Ok(known)
         })
     }
 

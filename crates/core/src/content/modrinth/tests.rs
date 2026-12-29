@@ -205,7 +205,7 @@ async fn each_kind_is_searched_and_its_builds_are_asked_for_in_its_own_way() {
 }
 
 #[tokio::test]
-async fn the_names_of_many_projects_come_in_few_questions() {
+async fn many_projects_come_in_few_questions() {
     let trial = Trial::new();
     let sent = |id: &str, title: &str| json!({ "id": id, "slug": "a", "title": title, "description": "", "downloads": 1 });
     let answer = json!([sent(SODIUM, "Sodium"), sent("../x", "Wrong"), { "id": "half" }]);
@@ -213,12 +213,10 @@ async fn the_names_of_many_projects_come_in_few_questions() {
     let mut ids: Vec<String> = (0..MOST_PROJECTS).map(|at| format!("mod{at}")).collect();
     ids.extend([SODIUM.to_owned(), "../x".to_owned()]);
 
-    let names = trial.modrinth.names_of(&ids).await.unwrap();
+    let known = trial.modrinth.projects_of(&ids).await.unwrap();
 
-    assert_eq!(
-        names,
-        HashMap::from([(SODIUM.to_owned(), "Sodium".to_owned())])
-    );
+    let names: Vec<_> = known.iter().map(|(id, one)| (&**id, &*one.name)).collect();
+    assert_eq!(names, [(SODIUM, "Sodium")]);
     let asked: Vec<Vec<String>> = trial
         .asked()
         .iter()
@@ -227,7 +225,7 @@ async fn the_names_of_many_projects_come_in_few_questions() {
     let counts: Vec<usize> = asked.iter().map(Vec::len).collect();
     assert_eq!(counts, [MOST_PROJECTS, 1]);
     assert_eq!(asked[1], [SODIUM]);
-    assert_eq!(trial.modrinth.names_of(&[]).await.unwrap(), HashMap::new());
+    assert!(trial.modrinth.projects_of(&[]).await.unwrap().is_empty());
     assert_eq!(trial.asked().len(), 2);
 }
 

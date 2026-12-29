@@ -3,6 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 import type { Begun, CoreError, InstanceMod, InstanceMods as Mods, ModRemoval, ModUpdates, RunningGame, Task } from "../core/bindings";
+import { iconsInTests } from "../parts/icons-in-tests";
 import { OPEN_TRAY } from "../tasks/going";
 import { useTasks } from "../tasks/useTasks";
 import { InstanceMods } from "./InstanceMods";
@@ -34,6 +35,7 @@ let removal: ModRemoval | CoreError;
 let changes: () => Promise<null>;
 /** What it says when it opens something. */
 let opening: () => null;
+let icons: ReturnType<typeof iconsInTests>;
 
 function fail(answer: unknown): never {
   throw answer;
@@ -71,8 +73,10 @@ beforeEach(() => {
   removal = { libraries: [], unknown: [] };
   changes = () => Promise.resolve(null);
   opening = () => null;
+  icons = iconsInTests();
   mockIPC(async (command, args) => {
     if (command === "tasks") return [];
+    if (command === "icons") return icons.answer(args);
     if (command === "instance_mods") {
       if (slow > 0) await new Promise((done) => setTimeout(done, slow));
       return "code" in mods ? fail(mods) : mods;
@@ -686,4 +690,16 @@ test("a mod that is there twice has two rows", async () => {
   mods = { mods: [mod("Jade"), mod("Jade", { file: "Jade.jar.disabled", isOn: false })], lastUpdate: null };
   await open();
   expect(screen.getAllByRole("switch", { name: "Jade" }).map((one) => one.getAttribute("aria-checked"))).toEqual(["true", "false"]);
+});
+
+test("a mod has the icon of its project, and a file that Modrinth does not know its own", async () => {
+  mods = { mods: [mod("Jade"), mod("Lamps", { project: null }), mod("Sodium")], lastUpdate: null };
+  updates = [];
+  unknown = ["Sodium"];
+  await open();
+  const file = (name: string) => ({ type: "file", data: { instance: "modded", file: `${name}.jar` } });
+  await waitFor(() => expect(icons.asked).toContainEqual(file("Sodium")));
+  expect(icons.asked).toContainEqual({ type: "project", data: "Jade" });
+  expect(icons.asked).toContainEqual(file("Lamps"));
+  expect(icons.asked).not.toContainEqual(file("Jade"));
 });

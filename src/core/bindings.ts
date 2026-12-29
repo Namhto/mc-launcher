@@ -80,6 +80,10 @@ export const commands = {
 	 * the files that the launcher has not put there.
 	 */
 	modsThere: (instance: string, options?: InvokeOptions) => typedError<string[], CoreError>(__TAURI_INVOKE("mods_there", { instance }, options)),
+	/** The icons of mods and packs that the launcher has, in the same order. It asks nobody. */
+	icons: (of: IconOf[], options?: InvokeOptions) => typedError<Icon[], CoreError>(__TAURI_INVOKE("icons", { of }, options)),
+	/** Fetches the icons of projects, and gives what each has then. It asks Modrinth and waits for the answer. */
+	fetchIcons: (projects: string[], options?: InvokeOptions) => typedError<(string | null)[], CoreError>(__TAURI_INVOKE("fetch_icons", { projects }, options)),
 	/** The mods in the folder of an instance. */
 	instanceMods: (instance: string, options?: InvokeOptions) => typedError<InstanceMods, CoreError>(__TAURI_INVOKE("instance_mods", { instance }, options)),
 	/** What about the mods of an instance does not fit. With `projects` it asks Modrinth what can be installed. */
@@ -434,6 +438,24 @@ export type GameWindow =
 "maximised" | "fullScreen" | { size: {
 	width: number,
 	height: number,
+} };
+
+/**  What is known of an icon without asking anybody. */
+export type Icon = {
+	/**  The whole picture, as an address that the page can draw. Nothing when there is none. */
+	picture?: string | null,
+	/**  Whether that is all there is to know. If not, the source can be asked for a newer one. */
+	isFresh: boolean,
+};
+
+/**  What an icon belongs to. */
+export type IconOf = 
+/**  A project, by its ID. */
+{ type: "project"; data: string } | 
+/**  A mod in the folder of an instance, by the name of its file. */
+{ type: "file"; data: {
+	instance: string,
+	file: string,
 } };
 
 export type Instance = {

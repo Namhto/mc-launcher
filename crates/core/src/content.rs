@@ -6,10 +6,12 @@ pub(crate) mod add;
 pub mod change;
 pub mod faults;
 pub(crate) mod folder;
+pub mod icons;
 pub(crate) mod left;
 mod lock;
 pub mod modrinth;
 pub mod mods;
+pub(crate) mod picture;
 pub mod plan;
 mod recent;
 pub mod update;
@@ -223,8 +225,8 @@ pub trait Source: Send + Sync {
     /// All about a project, by its ID, or nothing when it is gone.
     fn project<'a>(&'a self, id: &'a str) -> Answer<'a, Option<Details>>;
 
-    /// The names of these projects, by their IDs. One that is gone is left out.
-    fn names_of<'a>(&'a self, projects: &'a [String]) -> Answer<'a, HashMap<String, String>>;
+    /// These projects, by their IDs. One that is gone is left out.
+    fn projects_of<'a>(&'a self, projects: &'a [String]) -> Answer<'a, HashMap<String, Project>>;
 
     /// The builds of a project that fit, the newest first, or nothing when the project is gone.
     fn builds<'a>(&'a self, project: &'a str, fits: &'a Fits) -> Answer<'a, Option<Vec<Build>>>;
