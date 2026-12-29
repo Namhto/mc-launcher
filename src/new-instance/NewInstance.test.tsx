@@ -215,7 +215,7 @@ test("a search that finds nothing says where there is more", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Clear the search" }));
   expect(screen.getByRole<HTMLInputElement>("searchbox").value).toBe("");
   expect(document.activeElement).toBe(screen.getByRole("searchbox"));
-  expect(ids()!.length).toBeGreaterThan(1);
+  expect(ids().length).toBeGreaterThan(1);
   expect(screen.queryByRole("button", { name: "Clear the search" })).toBeNull();
 });
 
