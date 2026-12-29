@@ -839,7 +839,8 @@ mod tests {
             "icon_url": server.url("/icon.gif") });
         let project = json!([{ "id": "AANobbMI", "slug": "sodium", "title": "Sodium", "description": "",
             "downloads": 9, "icon_url": server.url("/icon.gif") }]);
-        let icon = mc_launcher_test_server::Answer::status(200).body(*b"GIF89a\x01\0\x01\0");
+        let icon = b"GIF89a\x01\0\x01\0\0\0\0,\0\0\0\0\x01\0\x01\0\0";
+        let icon = mc_launcher_test_server::Answer::status(200).body(*icon);
         server.serve("/icon.gif", [icon]);
         let hashes = json!({ "sha1": "0".repeat(40), "sha512": "0".repeat(128) });
         let file = json!({ "url": server.url("/a.jar"), "filename": "a.jar", "size": 1, "hashes": hashes });
@@ -893,7 +894,7 @@ mod tests {
         let none = json!({ "picture": null, "isFresh": true });
         assert_eq!(kept(), json!([{ "picture": null, "isFresh": false }, none]));
         let projects = json!({ "projects": ["AANobbMI"] });
-        let picture = "data:image/gif;base64,R0lGODlhAQABAA==";
+        let picture = "data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=";
         assert_eq!(
             call(&window, "fetch_icons", projects).unwrap(),
             json!([picture])

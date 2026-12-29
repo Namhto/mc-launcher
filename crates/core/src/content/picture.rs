@@ -25,12 +25,13 @@ pub(crate) fn address_of(picture: &[u8]) -> Option<String> {
 
 /// What kind of picture it is, its width and its height.
 fn look(picture: &[u8]) -> Option<(&'static str, u32, u32)> {
-    if picture.starts_with(b"\x89PNG\r\n\x1a\n") {
+    if picture.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR") {
         let side = |at| Some(u32::from_be_bytes(*picture.get(at..)?.first_chunk()?));
         return Some(("png", side(16)?, side(20)?));
     }
     if picture.starts_with(b"GIF87a") || picture.starts_with(b"GIF89a") {
-        return Some(("gif", small(picture, 6)?, small(picture, 8)?));
+        let (width, height) = gif(picture)?;
+        return Some(("gif", width, height));
     }
     if picture.starts_with(b"\xff\xd8\xff") {
         let (width, height) = jpeg(picture)?;
@@ -48,6 +49,39 @@ fn small(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u16::from_le_bytes(*bytes.get(at..)?.first_chunk()?).into())
 }
 
+/// A GIF says the size of its screen, and then where each of its pictures lies. What draws it makes the screen larger
+/// for a picture that does not fit, so the size is that of all of them together.
+fn gif(picture: &[u8]) -> Option<(u32, u32)> {
+    let colours = |flags: u8| match flags & 0x80 {
+        0 => 0,
+        _ => 6 << (flags & 7),
+    };
+    let (mut width, mut height) = (small(picture, 6)?, small(picture, 8)?);
+    let mut at = 13 + colours(*picture.get(10)?);
+    let mut has_picture = false;
+    loop {
+        match picture.get(at..) {
+            // The one that says how long a picture stays has four bytes. Not everybody reads another length alike.
+            Some([b'!', 0xf9, length, ..]) if *length != 4 => return None,
+            Some([b'!', _, ..]) => at += 2,
+            Some([b',', place @ ..]) if place.len() >= 9 => {
+                width = width.max(small(place, 0)? + small(place, 4)?);
+                height = height.max(small(place, 2)? + small(place, 6)?);
+                has_picture = true;
+                at += 11 + colours(place[8]);
+            }
+            _ => return has_picture.then_some((width, height)),
+        }
+        // What follows is in pieces that each say their length, up to an empty one.
+        while let Some(&length) = picture.get(at) {
+            at += 1 + usize::from(length);
+            if length == 0 {
+                break;
+            }
+        }
+    }
+}
+
 fn webp(picture: &[u8]) -> Option<(u32, u32)> {
     let side = |at| Some(small(picture, at)? | u32::from(*picture.get(at + 2)?) << 16);
     match picture.get(12..16)? {
@@ -62,8 +96,12 @@ fn webp(picture: &[u8]) -> Option<(u32, u32)> {
     }
 }
 
-/// A JPEG is a row of parts with their lengths, and one of the first has the size of the picture.
+/// A JPEG is a row of parts with their lengths, and one of the first has the size of the picture. One that says that
+/// it holds several pictures is refused, because only the size of the first is looked at.
 fn jpeg(picture: &[u8]) -> Option<(u32, u32)> {
+    if picture.windows(4).any(|four| four == b"MPF\0") {
+        return None;
+    }
     let two = |at: usize| Some(u16::from_be_bytes(*picture.get(at..)?.first_chunk()?));
     let mut at = 2;
     loop {
@@ -74,9 +112,14 @@ fn jpeg(picture: &[u8]) -> Option<(u32, u32)> {
             0xc0..=0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf => {
                 return Some((two(at + 7)?.into(), two(at + 5)?.into()));
             }
-            // The picture itself, before anything has said how large it is.
-            0xda => return None,
-            _ => at += 2 + usize::from(two(at + 2)?),
+            // Any number of these may stand before the kind.
+            0xff => at += 1,
+            // Parts without a length, and the picture itself, before anything has said how large it is.
+            0x00 | 0x01 | 0xd0..=0xda => return None,
+            _ => match two(at + 2)? {
+                0 | 1 => return None,
+                length => at += 2 + usize::from(length),
+            },
         }
     }
 }
@@ -93,6 +136,11 @@ pub(crate) mod tests {
         png
     }
 
+    /// A GIF with a screen of 96 by 48, a table of two colours, and then this.
+    fn gif(rest: &[u8]) -> Vec<u8> {
+        [b"GIF89a\x60\0\x30\0\x80\0\0rgbRGB", rest].concat()
+    }
+
     fn webp(kind: &[u8], rest: &[u8]) -> Vec<u8> {
         [b"RIFF\0\0\0\0WEBP", kind, b"\0\0\0\0", rest].concat()
     }
@@ -103,7 +151,7 @@ pub(crate) mod tests {
         let lossless: u32 = 95 | 47 << 14;
         let pictures = [
             ("png", png(96, 48)),
-            ("gif", b"GIF89a\x60\0\x30\0".to_vec()),
+            ("gif", gif(b"!\xf9\x04\0\0\0\0\0,\0\0\0\0\x60\0\x30\0\0")),
             ("jpeg", jpeg.to_vec()),
             ("webp", webp(b"VP8 ", b"\0\0\0\x9d\x01\x2a\x60\x40\x30\0")),
             (
@@ -122,6 +170,48 @@ pub(crate) mod tests {
                 assert!(cut.is_none(), "{kind} cut at {end}: {cut:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_size_that_is_hidden_is_found() {
+        // A picture that is larger than its screen, at once and behind another one with colours of its own.
+        let large = b",\x01\0\0\0\0\x10\0\x20\0";
+        assert_eq!(look(&gif(large)), Some(("gif", 0x1001, 0x2000)));
+        let first = b",\0\0\0\0\x01\0\x01\0\x80rgbRGB\x02\x01,\0";
+        let behind = gif(&[&first[..], large].concat());
+        assert_eq!(look(&behind), Some(("gif", 0x1001, 0x2000)));
+        // Its end, and what is none of its parts.
+        for end in [";", "?"] {
+            let ended = gif(&[&first[..], end.as_bytes(), large].concat());
+            assert_eq!(look(&ended), Some(("gif", 96, 48)));
+        }
+
+        let size = b"\xc0\0\x0b\x08\x10\0\x20\0";
+        let filled = [b"\xff\xd8\xff\xff\xff\xff", &size[..]].concat();
+        assert_eq!(look(&filled), Some(("jpeg", 0x2000, 0x1000)));
+    }
+
+    #[test]
+    fn what_can_be_read_in_two_ways_is_no_picture() {
+        let small = b"\xff\xc0\0\x0b\x08\0\x30\0\x60";
+        assert!(address_of(&[b"\xff\xd8", &small[..]].concat()).is_some());
+        for before in [
+            &b"\xff\0\0\x04ab"[..],
+            b"\xff\x01\0\x04ab",
+            b"\xff\xd0\0\x04ab",
+            b"\xff\xd9\0\x04ab",
+            b"\xff\xe0\0\x01a",
+            b"\xff\xe2\0\x06MPF\0",
+            b"ab",
+        ] {
+            let jpeg = [b"\xff\xd8", before, small].concat();
+            assert_eq!(address_of(&jpeg), None, "{before:?}");
+        }
+        assert_eq!(address_of(&gif(b"!\xf9\0,\0\0\0\0\x01\0\x01\0\0")), None);
+        assert_eq!(address_of(&gif(b";")), None);
+        let mut png = png(1, 1);
+        png[15] = b'X';
+        assert_eq!(address_of(&png), None);
     }
 
     #[test]

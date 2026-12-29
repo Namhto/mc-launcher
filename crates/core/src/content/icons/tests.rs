@@ -210,6 +210,17 @@ async fn without_an_answer_nothing_is_kept() {
 }
 
 #[tokio::test]
+async fn an_answer_that_is_too_long_is_not_read_to_its_end() {
+    let trial = Trial::new(&[("Sodium", json!("/sodium.png"))]);
+    let mut heavy = png(1, 1);
+    heavy.resize(picture::LARGEST + 1, 0);
+    trial.has("/sodium.png", 200, &heavy);
+    assert_eq!(trial.fetch(&["Sodium"]).await, [None]);
+    // One that was read and is no picture would be kept as such.
+    assert_eq!(trial.kept("Sodium").await, nothing(false));
+}
+
+#[tokio::test]
 async fn a_damaged_file_among_the_icons_is_no_picture() {
     let trial = Trial::new(&[]);
     let place = place_of(trial.folder.path(), "Sodium");

@@ -19,6 +19,23 @@ export function aPng(side: number, [red, green, blue]: [number, number, number])
   return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), part("IHDR", size), part("IDAT", deflateSync(lines)), part("IEND", Buffer.alloc(0))]);
 }
 
+/** A picture that says it is 1 pixel wide and high, and holds one that is 3000 pixels wide. */
+export function aHugeGif() {
+  // Each pixel is a byte of its own as long as the list of colours is begun anew (128) before it gets too long.
+  const pixels = Array.from({ length: 30 }, () => [128, ...Array.from({ length: 100 }, () => 1)]).flat();
+  const codes = Buffer.from([...pixels, 129]);
+  const pieces = Array.from({ length: Math.ceil(codes.length / 255) }, (_, at) => codes.subarray(at * 255, (at + 1) * 255));
+  return Buffer.concat([
+    // The screen, and a table of 128 colours.
+    Buffer.from("GIF89a\x01\0\x01\0\x86\0\0", "latin1"),
+    Buffer.alloc(3 * 128, 200),
+    // Where the picture lies: 3000 by 1.
+    Buffer.from([0x2c, 0, 0, 0, 0, 0xb8, 0x0b, 1, 0, 0, 7]),
+    ...pieces.flatMap((piece) => [Buffer.from([piece.length]), piece]),
+    Buffer.from([0, 0x3b]),
+  ]);
+}
+
 /** An archive with these files, which are not packed. */
 function archive(files: [name: string, content: Buffer][]) {
   let at = 0;

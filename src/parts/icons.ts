@@ -6,7 +6,7 @@ const GROUP = 10;
 
 /** What has been found so far, by the key of what it belongs to. A list that is opened again has its icons at once. */
 let pictures = new Map<string, string | null>();
-/** What is asked for next, and what is on its way. */
+/** What is asked for next, and what is on its way, from the first question until the picture is there or does not come. */
 let wanted = new Map<string, IconOf>();
 let asked = new Set<string>();
 const listeners = new Set<() => void>();
@@ -19,10 +19,7 @@ export function forgetIcons() {
 }
 
 function tell(found: [key: string, picture: string | null][]) {
-  for (const [key, picture] of found) {
-    pictures.set(key, picture);
-    asked.delete(key);
-  }
+  for (const [key, picture] of found) pictures.set(key, picture);
   for (const listener of listeners) listener();
 }
 
@@ -31,12 +28,16 @@ async function ask() {
   const all = [...wanted];
   wanted = new Map();
   const answer = await commands.icons(all.map(([, of]) => of));
-  if (answer.status === "error") return tell(all.map(([key]) => [key, null]));
+  const over = (keys: string[]) => keys.forEach((key) => asked.delete(key));
+  if (answer.status === "error") return over(all.map(([key]) => key));
   tell(all.map(([key], at) => [key, answer.data[at]?.picture ?? null]));
   const missing = all.flatMap(([key, of], at) => (answer.data[at]?.isFresh || of.type !== "project" ? [] : [{ key, project: of.data }]));
+  const fetched = new Set(missing.map(({ key }) => key));
+  over(all.map(([key]) => key).filter((key) => !fetched.has(key)));
   for (let at = 0; at < missing.length; at += GROUP) {
     const group = missing.slice(at, at + GROUP);
     void commands.fetchIcons(group.map(({ project }) => project)).then((answer) => {
+      over(group.map(({ key }) => key));
       // What was there before stays.
       if (answer.status === "ok") tell(group.map(({ key }, at) => [key, answer.data[at] ?? null]));
     });

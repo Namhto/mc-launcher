@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
 import { type Mod, modrinth } from "./modrinth";
-import { aMod, aPng } from "./mods";
+import { aHugeGif, aMod, aPng } from "./mods";
 import { LOADER, mojang } from "./mojang";
 
 const [RED, BLUE] = [aPng(96, [200, 30, 30]), aPng(64, [30, 30, 200])];
@@ -11,6 +11,7 @@ const address = (picture: Buffer) => `data:image/png;base64,${picture.toString("
 const MODS: Mod[] = [
   { name: "Lamps", downloads: 900, icon: RED },
   { name: "Candles", downloads: 500 },
+  { name: "Giants", downloads: 100, icon: aHugeGif() },
 ];
 
 test.skipIf(!inject("testBuild"))("G2-21 A mod has the same icon in every list, also without a network", async () => {
@@ -26,6 +27,7 @@ test.skipIf(!inject("testBuild"))("G2-21 A mod has the same icon in every list, 
   await writeFile(path.join(folder, "instance.json"), JSON.stringify(kept));
   await writeFile(path.join(mods, "own.jar"), aMod("Own lights", ">=0.1.0", { id: "own", icon: BLUE }));
   await writeFile(path.join(mods, "bare.jar"), aMod("Bare", ">=0.1.0", { id: "bare" }));
+  await writeFile(path.join(mods, "huge.jar"), aMod("Huge", ">=0.1.0", { id: "huge", icon: aHugeGif() }));
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
@@ -44,8 +46,8 @@ test.skipIf(!inject("testBuild"))("G2-21 A mod has the same icon in every list, 
   await main.getByRole("link", { name: "Add mods" }).click();
   await main.getByRole("button", { name: "Install Lamps", exact: true }).waitFor();
   // The place is there before the icon is, so nothing moves.
-  expect((await icons()).map(([name, , room]) => [name, room])).toEqual([["Lamps", "36 x 36"], ["Candles", "36 x 36"]]);
-  await expect.poll(() => icons()).toEqual([["Lamps", address(RED), "36 x 36"], ["Candles", "cube", "36 x 36"]]);
+  expect((await icons()).map(([name, , room]) => [name, room])).toEqual([["Lamps", "36 x 36"], ["Candles", "36 x 36"], ["Giants", "36 x 36"]]);
+  await expect.poll(() => icons()).toEqual([["Lamps", address(RED), "36 x 36"], ["Candles", "cube", "36 x 36"], ["Giants", "cube", "36 x 36"]]);
   // A screen reader hears the name alone.
   expect(await main.getByRole("img").count()).toBe(0);
 
@@ -57,6 +59,7 @@ test.skipIf(!inject("testBuild"))("G2-21 A mod has the same icon in every list, 
   const all = [
     ["Bare", "cube", "28 x 28"],
     ["Candles", "cube", "28 x 28"],
+    ["Huge", "cube", "28 x 28"],
     ["Lamps", address(RED), "28 x 28"],
     ["Own lights", address(BLUE), "28 x 28"],
   ];

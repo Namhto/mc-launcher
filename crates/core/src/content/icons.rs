@@ -113,12 +113,12 @@ impl Icons {
     async fn ask(&self, address: &str) -> std::result::Result<Vec<u8>, String> {
         let reply = timeout(self.patience, self.net.get_up_to(picture::LARGEST, address))
             .await
-            .map_err(|_| format!("{address} did not come in {:?}", self.patience))?
+            .map_err(|_| format!("no answer in {:?}", self.patience))?
             .map_err(|error| error.to_string())?;
         match reply.status {
             200 if address_of(&reply.body).is_some() => Ok(reply.body),
             200 | 404 | 410 => Ok(Vec::new()),
-            status => Err(format!("{address}: status {status}")),
+            status => Err(format!("{}: status {status}", reply.asked)),
         }
     }
 

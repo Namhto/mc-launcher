@@ -64,8 +64,9 @@ test("the icons of a list are asked for at once, and only what is missing or old
   expect(looks).toBe(1);
   expect(["Sodium", "Iris", "Jade", "Plain"].map(shown)).toEqual([OLD, OLD, "cube", "cube"]);
   expect(fetched).toEqual([["Iris", "Jade"]]);
-  await act(() => Promise.resolve(come([NEW, NEW])));
-  expect(["Sodium", "Iris", "Jade", "Plain"].map(shown)).toEqual([OLD, NEW, NEW, "cube"]);
+  const OTHER = "data:image/png;base64,b3RoZXI=";
+  await act(() => Promise.resolve(come([NEW, OTHER])));
+  expect(["Sodium", "Iris", "Jade", "Plain"].map(shown)).toEqual([OLD, NEW, OTHER, "cube"]);
 });
 
 test("a long list is fetched in groups, and the first does not wait for the others", async () => {
@@ -91,6 +92,25 @@ test("a list that is opened again has its icons at once, and asks again for thos
   expect(shown("Sodium")).toBe(OLD);
   await waitFor(() => expect(shown("Jade")).toBe(NEW));
   expect(icons.asked.map(({ data }) => data)).toEqual(["Sodium", "Jade", "Jade"]);
+});
+
+test("an icon that is on its way is not fetched again when its list is opened again", async () => {
+  launcherHas({ Jade: { isFresh: false } });
+  let come = () => {};
+  let fetches = 0;
+  fetch = () => {
+    fetches += 1;
+    return new Promise((done) => (come = () => done([NEW])));
+  };
+  for (let time = 0; time < 3; time += 1) {
+    await open("Jade");
+    cleanup();
+  }
+  expect(fetches).toBe(1);
+
+  come();
+  render(<Row project="Jade" />);
+  await waitFor(() => expect(shown("Jade")).toBe(NEW));
 });
 
 test("an old icon stays when no newer one comes", async () => {
