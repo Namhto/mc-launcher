@@ -2,7 +2,8 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { inject } from "vitest";
 import { type App, startApp } from "../app";
-import type { ErrorCode, Launch } from "../../src/core/bindings";
+import type { ErrorCode } from "../../src/core/bindings";
+import { launchOf } from "../launch";
 
 /** These say that Mojang gave no answer, which says nothing about the launcher. */
 const NO_ANSWER: ErrorCode[] = ["network", "unavailable"];
@@ -67,11 +68,8 @@ export async function play(app: App, name: string): Promise<string | undefined> 
   const failed = main.locator(".launch-step-failed");
   await said.or(failed).first().waitFor({ timeout: 1_500_000 });
   if ((await failed.count()) === 0) return undefined;
-  const error = await page.evaluate(async (instance) => {
-    const core = window as unknown as { __TAURI_INTERNALS__: { invoke(command: string, args: unknown): Promise<Launch> } };
-    const launch = await core.__TAURI_INTERNALS__.invoke("launch_of", { instance });
-    return launch.steps.map(({ state }) => (state.type === "failed" ? state.error : undefined)).find(Boolean);
-  }, name.toLowerCase());
+  const launch = await launchOf(page, name.toLowerCase());
+  const error = launch?.steps.map(({ state }) => (state.type === "failed" ? state.error : undefined)).find(Boolean);
   if (error && NO_ANSWER.includes(error.code)) return error.message;
   throw new Error(`The game did not start: ${error?.message}`);
 }

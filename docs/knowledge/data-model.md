@@ -105,7 +105,7 @@ The settings of the launcher as a whole (`crates/core/src/settings.rs`).
 }
 ```
 
-- `whenGameStarts` is `keepOpen`, `minimise` or `close`. The game start of story E6-3 follows it.
+- `whenGameStarts` is `keepOpen`, `minimise` or `close`. A launcher that went down for a game comes back only when that breaks; one that closed does not come back (user decision, 29 Dec 2026). The game start of story E6-3 follows it.
 - `gameWindow` is the window of every game whose instance sets none of its own: `maximised`, which is the usual one (user decision, 29 Dec 2026), `fullScreen`, or a `size` such as `{ "size": { "width": 1280, "height": 720 } }`. Up to schema 1 the usual one was 1280 x 720, and every file had it without a choice of the player, so it is dropped when such a file is read. The Settings screen gets a control for it with E19-1.
 - `java` is what holds for every instance that sets nothing else, with the same values as `java` in `instance.json`. The Settings screen sets `memoryMb` (E6-7).
 - `layout` is `cards` or `list`: how the Instances screen shows the instances (E26-8).

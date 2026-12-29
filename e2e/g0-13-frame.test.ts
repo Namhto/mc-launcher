@@ -183,11 +183,11 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
     "outside of the window": [".tabs", "margin-left: -300px"],
     "is too small": [".tabs a", "height: 30px"],
     "cut off at the side": [".tabs", "width: 40px"],
-    "cut off below": [".logs-card", "height: 40px; overflow: hidden"],
+    "cut off below": [".game-log-tools", "height: 20px; overflow: hidden"],
     "its name is cut off": [".game-log-tools > .search", "flex: 0 0 110px"],
     "goes into the title": [".screen-back", "margin-bottom: -60px"],
     "from the top": ["main", "padding-top: 40px"],
-    "more than 600 px": [".logs-card p", "white-space: nowrap; word-spacing: 300px"],
+    "more than 600 px": [".game-log-tools > .button:last-child", "white-space: nowrap; word-spacing: 300px"],
     "not at the lower edge": [".notice", "position: static"],
     "px below the notice": [".notice", "padding-bottom: 0"],
     "the notice is not there once": [".notice", "display: none"],
@@ -213,6 +213,8 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   expect(await frameProblems(page, { width: WIDTHS.form })).toContain("the end of the form is not above the notice");
   await set(".form-foot", "");
   await main.getByText("More options").click();
+  // With the bar of a running task the words fill the button, and no style puts them out of its middle.
+  await page.getByRole("button", { name: /^(Tasks|1 failed)/ }).waitFor();
   const inForm: Record<string, [string, string]> = {
     "takes 2 lines": [".screen-head p", "max-width: 300px"],
     "one text is over another": [".row-line", "position: absolute"],
@@ -221,8 +223,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   };
   for (const [problem, [part, style]] of Object.entries(inForm)) {
     await set(part, style);
-    // What the section shows can still be on its way.
-    await expect.poll(async () => (await frameProblems(page, { width: WIDTHS.form })).join("; ")).toContain(problem);
+    expect((await frameProblems(page, { width: WIDTHS.form })).filter((each) => each.includes(problem)), problem).not.toEqual([]);
     await set(part, "");
   }
   await set("html", "scroll-padding-bottom: 44px");
@@ -233,6 +234,9 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
 
   // Without the padding of the scrolling, the keyboard gets behind the notice.
   await page.setViewportSize(WINDOWS[0]!);
+  // All that the keyboard reaches there would be in view without scrolling.
+  await set(".logs", "margin-top: 300px");
+  expect((await behindTheNotice(page)).hidden).toEqual([]);
   await set("html", "scroll-padding: 0");
   expect((await behindTheNotice(page)).hidden).not.toEqual([]);
   await set("html", "");

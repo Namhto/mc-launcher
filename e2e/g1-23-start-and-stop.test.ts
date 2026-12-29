@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
-import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { expect, inject, onTestFinished, test } from "vitest";
-import { type App, startApp } from "./app";
+import { type App, problemsOf, startApp } from "./app";
 import { choose } from "./dropdown";
 import { signInWithCode, standIn } from "./microsoft";
 import { mojang } from "./mojang";
@@ -64,7 +64,8 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
   await page.getByRole("dialog", { name: "Stop the game of PvP?" }).getByRole("button", { name: "Keep playing" }).click();
   await page.getByRole("main").getByRole("button", { name: "Cards" }).click();
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Running PvP" }).click();
-  await page.getByText("The game is running").waitFor();
+  await page.getByRole("region", { name: "Launch command" }).waitFor();
+  expect(await page.getByRole("region", { name: "Launch steps" }).count()).toBe(0);
   const running = JSON.parse(await eventually(path.join(instance, "running.json"))) as { process: number };
   const child = Number(await eventually(path.join(game, "child.txt")));
   expect([running.process, child].map(runs)).toEqual([true, true]);
@@ -79,21 +80,35 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
   expect(runs(running.process)).toBe(true);
   await page.getByRole("button", { name: "Stop game" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Stop game" }).click();
-  await page.getByText("The game has ended (stopped by you)").waitFor();
   await expect.poll(() => [running.process, child].map(runs)).toEqual([false, false]);
   await page.getByRole("button", { name: "Play PvP" }).waitFor();
   expect(await page.getByRole("link", { name: /Running/ }).count()).toBe(0);
 
   // The window goes down when the player wants that.
   await whenGameStarts(app, "Minimise MC Launcher");
-  await writeFile(path.join(game, "stand-in-java.txt"), "exit 7\n");
+  const goOn = path.join(game, "go-on.txt");
   await card(app).getByText("Played today").waitFor();
-  await card(app).getByRole("button", { name: "Play PvP" }).click();
-  await expect.poll(() => app.isMinimized(), { timeout: 20_000 }).toBe(true);
-  // This game broke at once: the logs open and say so.
+  const playAndEnd = async (end: string) => {
+    await rm(goOn, { force: true });
+    await writeFile(path.join(game, "stand-in-java.txt"), `wait\n${end}`);
+    await card(app).getByRole("button", { name: "Play PvP" }).click();
+    await expect.poll(() => app.isMinimized(), { timeout: 20_000 }).toBe(true);
+    await writeFile(goOn, "");
+  };
+  // After a game that ended as it should, it stays there.
+  await playAndEnd("");
+  await card(app).getByRole("button", { name: "Play PvP" }).waitFor();
+  expect(await app.isMinimized()).toBe(true);
+  // The player gets it back, as a second start does.
+  await app.startAgain();
+  await expect.poll(() => app.isMinimized()).toBe(false);
+  // This one broke: the window comes back, and the logs are open and say so.
+  await playAndEnd("exit 7\n");
+  await expect.poll(() => app.isMinimized(), { timeout: 10_000 }).toBe(false);
   await page.getByText("The game ended with an error (number 7). Try again.").waitFor();
   await page.getByRole("link", { name: "Instances" }).first().click();
   await card(app).getByText("The game ended with an error. The logs say why.").waitFor();
+  await rm(goOn);
 
   // Java itself crashes: what it wrote is kept, and the token is in no file, also when a virus scanner looks
   // at that file in the same moment.
@@ -138,6 +153,7 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
   await again.page.getByRole("dialog").getByRole("button", { name: "Stop game" }).click();
   await expect.poll(() => runs(alone.process)).toBe(false);
 
+  expect(await problemsOf(again.page)).toEqual([]);
   // A game that opens in full screen by its own options is left as it is, and the launcher closes all the same.
   await writeFile(path.join(game, "stand-in-java.txt"), "full-screen\nwait\n");
   await again.page.getByRole("button", { name: "Play PvP" }).click();

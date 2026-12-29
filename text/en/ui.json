@@ -303,8 +303,7 @@
   "instance.check.busy": "Not while something else is going on. Press to see it in the tasks",
 
   "launch.steps": "Launch steps",
-  "launch.none": "The steps of a launch appear here when you press Play.",
-  "launch.none-running": "This game was started before MC Launcher was opened, so its steps are not here.",
+  "launch.note.mods": "Which ones, and what helps",
   "launch.step.going": "in progress",
   "launch.step.done": "done",
   "launch.step.noted": "done, with a note",

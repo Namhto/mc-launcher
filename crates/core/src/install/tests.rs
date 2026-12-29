@@ -144,7 +144,7 @@ impl Bench {
             let _ = match event {
                 Event::Task(task) => told.send(task).is_ok(),
                 Event::Launch(launch) => got_on.send(launch).is_ok(),
-                Event::GameStarted { window, .. } => makes_way.send(window).is_ok(),
+                Event::Window(window) => makes_way.send(window).is_ok(),
                 Event::Log(line) => said.send(line).is_ok(),
                 _ => true,
             };

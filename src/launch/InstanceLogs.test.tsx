@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { Launch, LaunchStep, ModFinding, RunningGame, SignIn } from "../core/bindings";
+import type { Launch, LaunchStep, ModFinding, ModPlan, RunningGame, SignIn } from "../core/bindings";
 import { InstanceLogs } from "./InstanceLogs";
 
 const step = (part: LaunchStep["part"], text: string, state: LaunchStep["state"]): LaunchStep => ({ part, text, state });
@@ -12,26 +12,27 @@ const steps = [
   step("files", "Checking the game files", { type: "going" }),
   step("java", "Checking Java", { type: "waiting" }),
 ];
-const launch: Launch = { instance: "survival", steps, command: null };
+const launch: Launch = { instance: "survival", steps, command: null, hasStarted: false };
 
 const signedIn: SignIn = { type: "signedIn", player: { name: "PixelMarten", face: null }, problem: null };
 
 /** What the core answers when it is asked for the launch. */
 let kept: Launch | null;
-let running: RunningGame[];
 let findings: ModFinding[];
+/** What the look at a mod to install comes to. */
+let planned: Promise<ModPlan>;
 let play: ReturnType<typeof vi.fn<() => Promise<void>>>;
 
 beforeEach(() => {
   kept = launch;
-  running = [];
   findings = [];
   play = vi.fn(async () => {});
   mockIPC(
     (command) => {
       if (command === "launch_of") return kept;
-      if (command === "running_games") return running;
+      if (command === "running_games") return [] satisfies RunningGame[];
       if (command === "mod_findings") return findings;
+      if (command === "plan_mod") return planned;
       if (command === "mods_there" || command === "tasks") return [];
       return command === "game_log" ? { lines: [], first: 0, next: 0 } : null;
     },
@@ -100,21 +101,38 @@ test("a check that failed says why, and offers what helps", async () => {
   launchSteps().getByRole("button", { name: "Try again" });
 });
 
-test("without a launch the screen says when there is one", async () => {
+test("the steps are there for as long as the game starts, and again when it broke", async () => {
   kept = null;
   await open();
-
-  screen.getByText("The steps of a launch appear here when you press Play.");
+  const hasSteps = () => screen.queryByRole("heading", { name: "Launch steps" }) !== null;
+  expect(hasSteps()).toBe(false);
   await tell(launch);
   expect(lines()).toHaveLength(4);
-});
+  const search = screen.getByRole<HTMLInputElement>("searchbox", { name: "Search the log" });
+  fireEvent.change(search, { target: { value: "sodium" } });
+  screen.getByRole("heading", { name: "Launch steps" }).focus();
 
-test("of a game that an earlier launcher started there are no steps", async () => {
-  kept = null;
-  running = [{ instance: "survival", name: "Survival", since: 0, stopping: false }];
-  await open();
+  const game = (state: LaunchStep["state"]): Launch => ({ ...launch, steps: [...steps.slice(0, 2), step("game", "The game", state)], command: "javaw Main", hasStarted: true });
+  await tell(game({ type: "going" }));
+  expect(hasSteps()).toBe(false);
+  screen.getByRole("region", { name: "Launch command" });
+  // What a step had to say is still there, and the log is the same one.
+  screen.getByText("Your session was not renewed.");
+  expect(screen.getByRole("searchbox", { name: "Search the log" })).toBe(search);
+  expect(search.value).toBe("sodium");
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Game log" }));
 
-  screen.getByText("This game was started before MC Launcher was opened, so its steps are not here.");
+  for (const state of [{ type: "done" }, { type: "stopped" }] as const) {
+    await tell(game(state));
+    expect(hasSteps()).toBe(false);
+  }
+  await tell(game({ type: "failed", error: { code: "gameFailed", message: "The game ended with an error." } }));
+  launchSteps().getByText("The game ended with an error.");
+  // The player looks at the log, and the next start leaves the keyboard there.
+  search.focus();
+  await tell(launch);
+  await tell(game({ type: "going" }));
+  expect(document.activeElement).toBe(search);
 });
 
 test("what the core told meanwhile is newer than its answer", async () => {
@@ -153,9 +171,90 @@ test("mods that stop the game are named with what helps, and who is signed out s
   launchSteps().getByRole("link", { name: "Sign in" });
   expect(launchSteps().queryByRole("button", { name: /Try again|Start anyway/ })).toBeNull();
 
-  // A note has nothing to try again.
+  // A note has nothing to try again. Once the game runs, it is one line that opens.
   nowIs(signedIn);
-  await tell({ ...launch, steps: [...steps.slice(0, 2), step("mods", "Some mods do not fit", { type: "noted" })] });
+  const noted = { ...launch, steps: [...steps.slice(0, 2), step("mods", "Some mods do not fit", { type: "noted" })] };
+  await tell(noted);
   launchSteps().getByRole("button", { name: "Turn off Lights" });
   expect(launchSteps().queryByRole("button", { name: "Try again" })).toBeNull();
+  await tell({ ...noted, hasStarted: true });
+  await wait();
+  const note = screen.getByText("Some mods do not fit").closest("details")!;
+  expect(note.open).toBe(false);
+  within(note).getByText("Turn off Lights");
+});
+
+/** A launch whose mods have a note, with one that can be removed. */
+const withNote = () => {
+  const mod = { name: "Lights", file: "lights.jar", version: "1" };
+  findings = [{ problem: "otherGame", isEither: false, mods: [mod], other: "Minecraft 26.4.1", needs: [], off: null, project: null, stopsTheGame: false }];
+  return { ...launch, steps: [...steps.slice(0, 2), step("mods", "Some mods do not fit", { type: "noted" })] };
+};
+const cancel = () => fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+const withFocus = (element: HTMLElement) => act(() => element.focus());
+
+test("a question about a mod stays open while the game starts, and then the steps go", async () => {
+  const noted = withNote();
+  kept = noted;
+  await open();
+  const remove = launchSteps().getByRole("button", { name: "Remove Lights" });
+  withFocus(remove);
+  fireEvent.click(remove);
+  await tell({ ...noted, hasStarted: true });
+  screen.getByRole("dialog");
+  launchSteps();
+  cancel();
+  await wait();
+  expect(screen.queryByRole("region", { name: "Launch steps" })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Game log" }));
+});
+
+test("a question about a mod stays open when the game breaks, and then the steps have the keyboard", async () => {
+  const running = { ...withNote(), hasStarted: true };
+  kept = running;
+  await open();
+  const broken = { ...running, steps: [...running.steps, step("game", "The game", { type: "failed", error: { code: "gameFailed", message: "It broke." } })] };
+  const note = screen.getByText("Some mods do not fit").closest("details")!;
+  note.open = true;
+  const remove = within(note).getByText("Remove Lights");
+  withFocus(remove);
+  fireEvent.click(remove);
+  await tell(broken);
+  screen.getByRole("dialog");
+  expect(screen.queryByRole("region", { name: "Launch steps" })).toBeNull();
+  cancel();
+  await wait();
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Launch steps" }));
+});
+
+test("the keyboard goes from the notes to the steps when the game breaks", async () => {
+  const running = { ...withNote(), hasStarted: true };
+  kept = running;
+  await open();
+  withFocus(screen.getByText("Some mods do not fit").closest("summary")!);
+  await tell({ ...running, steps: [...running.steps, step("game", "The game", { type: "failed", error: { code: "gameFailed", message: "It broke." } })] });
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Launch steps" }));
+});
+
+test.each(["is open", "is being looked for"])("a question about installing a mod that %s stays when the game breaks", async (state) => {
+  const running = { ...withNote(), hasStarted: true };
+  kept = running;
+  findings = [{ ...findings[0]!, problem: "missing", other: "Glass", project: "glass" }];
+  const plan: ModPlan = { name: "Glass", brings: [], turnsOn: [], problems: [{ type: "gone", data: { neededBy: "Glass" } }], isThere: false };
+  let answer = () => {};
+  planned = new Promise((done) => (answer = () => done(plan)));
+  await open();
+  screen.getByText("Some mods do not fit").closest("details")!.open = true;
+  fireEvent.click(await screen.findByRole("button", { name: "Install Glass" }));
+  const isOpen = state === "is open";
+  if (isOpen) answer();
+  await wait();
+
+  await tell({ ...running, steps: [...running.steps, step("game", "The game", { type: "failed", error: { code: "gameFailed", message: "It broke." } })] });
+  expect(screen.queryByRole("region", { name: "Launch steps" })).toBeNull();
+  answer();
+  await wait();
+  cancel();
+  await wait();
+  launchSteps();
 });

@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::process::Stdio;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -20,7 +20,7 @@ use tokio::time::{sleep, timeout};
 use super::checks::{LaunchPart, LaunchStepState, Launches};
 use super::game_log::GameLogs;
 use super::running::{FILE, Running};
-use super::{Command, crash_file, launcher};
+use super::{Command, WindowForAGame, crash_file, launcher, window_for_a_game};
 use crate::Outlet;
 use crate::busy::{Busy, Held, InstanceWork};
 use crate::content::change::Changer;
@@ -28,6 +28,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
 use crate::instance::Instance;
 use crate::secret::Secret;
+use crate::settings::WhenGameStarts;
 use crate::store::patiently;
 use crate::text::{fill, say};
 
@@ -67,6 +68,8 @@ pub(crate) struct Games {
     /// How many windows of games are looked for.
     pub looks: Arc<AtomicUsize>,
     all: Mutex<BTreeMap<String, Entry>>,
+    /// Whether the window of the launcher went down for the game that started last.
+    is_down: AtomicBool,
 }
 
 impl Games {
@@ -84,6 +87,7 @@ impl Games {
             changer,
             looks: Arc::default(),
             all: Mutex::default(),
+            is_down: AtomicBool::new(false),
         }
     }
 
@@ -138,6 +142,20 @@ impl Games {
             drop(held);
         });
         Ok(running)
+    }
+
+    /// Says what the window of the launcher does now that a game has started. The games are held
+    /// meanwhile, so that none can break before the window is down, which would then stay there.
+    pub fn make_way(&self, wish: WhenGameStarts, others_go_on: bool) {
+        let all = self.all();
+        let window = match window_for_a_game(wish, others_go_on) {
+            // It has ended already.
+            WindowForAGame::GoesDown if all.is_empty() => WindowForAGame::Stays,
+            window => window,
+        };
+        let is_down = window == WindowForAGame::GoesDown;
+        self.is_down.store(is_down, Ordering::Release);
+        self.out.send(Event::Window(window));
     }
 
     /// Takes in the games that an earlier launcher started and that still run.
@@ -343,9 +361,10 @@ impl Games {
                 line.clone(),
             )),
         };
-        let level = match state {
-            LaunchStepState::Failed(_) => LogLevel::Warning,
-            _ => LogLevel::Info,
+        let has_failed = matches!(state, LaunchStepState::Failed(_));
+        let level = match has_failed {
+            true => LogLevel::Warning,
+            false => LogLevel::Info,
         };
         self.out.log(level, line);
         self.launches.change(instance, |launch| {
@@ -360,6 +379,11 @@ impl Games {
                 launch.exit_code = code;
             }
         });
+        // After any other end the player did not ask for the launcher. Over another game it would be in the way.
+        let all = self.all();
+        if has_failed && all.is_empty() && self.is_down.swap(false, Ordering::AcqRel) {
+            self.out.send(Event::Window(WindowForAGame::ComesBack));
+        }
     }
 }
 

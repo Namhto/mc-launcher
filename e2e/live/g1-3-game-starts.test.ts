@@ -16,7 +16,6 @@ test.skipIf(!inject("testBuild"))("G1-3 The newest release and an old one start,
     const began = Date.now();
     const problem = await play(app, name);
     if (problem) return console.log(`NOT RUN: G1-3: ${problem}`);
-    await app.page.getByText("The game is running").waitFor();
     await app.page.getByRole("link", { name: new RegExp(`^Running.*${name}`) }).waitFor();
     console.log(`G1-3: ${version} says who plays after ${Math.round((Date.now() - began) / 1000)} s`);
     const command = app.page.getByRole("region", { name: "Launch command" });
