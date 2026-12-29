@@ -906,7 +906,8 @@ mod tests {
     /// the launcher becomes an answer.
     #[test]
     fn every_command_but_those_that_only_look_into_the_memory_answers_also_after_a_mistake() {
-        const IN_MEMORY: [&str; 8] = [
+        // The last one does it in a function that the closing by the window calls as well.
+        const WITHOUT: [&str; 9] = [
             "app_info",
             "data_folder",
             "launch_of",
@@ -915,11 +916,13 @@ mod tests {
             "cancel_task",
             "dismiss_task",
             "clear_finished_tasks",
+            "close_launcher",
         ];
         let (commands, _) = include_str!("bridge.rs").split_once("mod tests {").unwrap();
         let mut commands = commands.split("\n#[tauri::command");
         commands.next();
         let without: Vec<&str> = commands
+            .map(|command| command.split("\n}\n").next().unwrap())
             .filter(|command| !command.contains("core.answer"))
             .map(|command| {
                 let (_, name) = command.split_once("fn ").unwrap();
@@ -927,7 +930,7 @@ mod tests {
             })
             .collect();
 
-        assert_eq!(without, IN_MEMORY);
+        assert_eq!(without, WITHOUT);
     }
 
     #[test]
