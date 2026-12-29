@@ -218,7 +218,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   const inForm: Record<string, [string, string]> = {
     "takes 2 lines": [".screen-head p", "max-width: 300px"],
     "one text is over another": [".row-line", "position: absolute"],
-    "from the middle of its row": [".row:not(.row-steady) > .row-control", "align-self: flex-start"],
+    "from the middle of its row": [".row:not(.row-steady) > .row-control", "position: relative; top: 4px"],
     "not in the middle": [".task-tray-button", "justify-content: flex-start"],
   };
   for (const [problem, [part, style]] of Object.entries(inForm)) {
