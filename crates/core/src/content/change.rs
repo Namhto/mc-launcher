@@ -67,6 +67,8 @@ pub(crate) struct Changer {
 impl Changer {
     /// Makes a change to these files of an instance, or writes it down while its game runs. It blocks.
     pub fn change(&self, id: &str, files: &[String], change: ModChange) -> Result<()> {
+        // The look for them takes turns as well.
+        self.busy.knows_the_games();
         let _turn = self.turn();
         let held = self.busy.begin(id, InstanceWork::Change);
         let _held = held.map_err(|in_the_way| in_the_way.is_in_the_way(id))?;
@@ -116,6 +118,8 @@ impl Changer {
         new: &[(String, Build)],
         names: &HashMap<String, String>,
     ) -> Result<Option<Lock>> {
+        // The look for them takes turns as well.
+        self.busy.knows_the_games();
         let _turn = self.turn();
         let Ok(_held) = self.busy.begin(id, InstanceWork::Change) else {
             return Ok(None);
@@ -162,6 +166,8 @@ impl Changer {
 
     /// Lets a mod be updated again whose version the player had chosen. It blocks.
     pub fn let_update(&self, id: &str, project: &str) -> Result<()> {
+        // The look for them takes turns as well.
+        self.busy.knows_the_games();
         let _turn = self.turn();
         let held = self.busy.begin(id, InstanceWork::Change);
         let _held = held.map_err(|in_the_way| in_the_way.is_in_the_way(id))?;
@@ -194,6 +200,8 @@ impl Changer {
     /// The same once an instance has been copied, unless something else goes on now that reads its mods. It
     /// blocks.
     pub fn settle_after_a_copy(&self, id: &str) {
+        // The look for them takes turns as well.
+        self.busy.knows_the_games();
         let _turn = self.turn();
         let Ok(_held) = self.busy.begin(id, InstanceWork::Change) else {
             return;

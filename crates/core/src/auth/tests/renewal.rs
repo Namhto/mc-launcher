@@ -684,7 +684,7 @@ fn a_mistake_in_the_launcher_costs_the_renewal_only() {
     let notice = game.notice.unwrap();
     assert_eq!(notice.code, ErrorCode::NotRenewed);
     assert_eq!(notice.message, NOT_RENEWED);
-    assert_eq!(notice.detail, "the sign-in panicked");
+    assert_eq!(notice.detail, "work on a thread of its own panicked");
     assert!(trial.kept_token(PLAYER_ID).is_some());
     assert!(!trial.told().1.contains("the store panics"));
 }
@@ -792,7 +792,7 @@ fn a_mistake_in_the_store_when_the_sign_in_is_over_is_told_as_not_renewed() {
     let told = notice(trial.core.sign_in_state());
     assert_eq!(told.code, ErrorCode::NotRenewed);
     assert_eq!(told.message, NOT_RENEWED);
-    assert_eq!(told.detail, "the sign-in panicked");
+    assert_eq!(told.detail, "work on a thread of its own panicked");
     assert_eq!(game.notice, Some(told));
     assert!(!trial.told().1.contains("the store panics"));
 }

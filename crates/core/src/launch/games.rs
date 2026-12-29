@@ -14,7 +14,6 @@ use serde::Serialize;
 use specta::Type;
 use tokio::process::{Child, Command as Program};
 use tokio::runtime::Runtime;
-use tokio::task::spawn_blocking;
 use tokio::time::{sleep, timeout};
 
 use super::checks::{LaunchPart, LaunchStepState, Launches};
@@ -29,7 +28,7 @@ use crate::event::{Event, LogLevel};
 use crate::instance::Instance;
 use crate::secret::Secret;
 use crate::settings::WhenGameStarts;
-use crate::store::patiently;
+use crate::store::{apart, patiently};
 use crate::text::{fill, say};
 
 /// How often a game that another launcher started is looked at. This launcher does not hear when it ends.
@@ -248,7 +247,7 @@ impl Games {
     pub(super) async fn still_runs(&self, running: Running) -> bool {
         let look = move || Running::look(running.process) == Some(running);
         // It fails only when the runtime ends.
-        spawn_blocking(look).await.unwrap_or(false)
+        apart(look).await.unwrap_or(false)
     }
 
     /// Sees to what a game has left, and then says that it has ended.
@@ -267,7 +266,7 @@ impl Games {
             games.ended(&instance, running, code);
         };
         // It fails only when the runtime ends.
-        let _ = spawn_blocking(work).await;
+        let _ = apart(work).await;
     }
 
     /// The log of a game that writes into the pipes of another launcher is in its file.
@@ -275,7 +274,7 @@ impl Games {
         let (logs, folder) = (Arc::clone(&self.logs), folder.to_owned());
         let instance = instance.to_owned();
         // It fails only when the runtime ends.
-        let _ = spawn_blocking(move || logs.look_into_the_file(&instance, &folder)).await;
+        let _ = apart(move || logs.look_into_the_file(&instance, &folder)).await;
     }
 
     async fn follow(

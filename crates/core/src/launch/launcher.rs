@@ -9,7 +9,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use tokio::process::Command as Program;
-use tokio::task::spawn_blocking;
 use tokio::time::{sleep, timeout};
 
 use super::checks::{Checks, LaunchPart, Launches, Passed};
@@ -27,7 +26,7 @@ use crate::instance::{self, Instance};
 use crate::java::{self, Layers};
 use crate::meta::{Computer, Resolved};
 use crate::settings::{GameWindow, Settings, SettingsFile, WhenGameStarts};
-use crate::store::on_the_disk;
+use crate::store::{apart, on_the_disk};
 use crate::task::Step;
 use crate::text::{Text, fill, say};
 
@@ -77,15 +76,33 @@ pub(crate) struct Launcher {
     pub computer_memory_mb: u32,
 }
 
+/// What was set when Play was pressed. Every step goes by it, so that no two of them disagree when the player
+/// changes something meanwhile.
+pub(super) struct AsSet {
+    pub instance: Instance,
+    pub settings: Settings,
+}
+
+impl AsSet {
+    /// How the window of the game opens.
+    fn window(&self) -> GameWindow {
+        match self.instance.window.unwrap_or(self.settings.game_window) {
+            // No player chooses that. It comes from a file somebody wrote, and no game opens with it.
+            GameWindow::Size { width: 0, .. } | GameWindow::Size { height: 0, .. } => {
+                GameWindow::default()
+            }
+            window => window,
+        }
+    }
+}
+
 impl Launcher {
     /// Launches an instance. What was not there of its game is fetched on the way. `despite` says that the
     /// player wants to start it although its mods do not fit.
     pub async fn launch(&self, id: &str, despite: bool, task: &Step) -> Result<Text> {
         // An instance that cannot be read fails in the steps.
-        let has_mods = self
-            .instance(id)
-            .await
-            .is_ok_and(|one| one.loader.is_some());
+        let set = self.as_set(id).await;
+        let has_mods = set.as_ref().is_ok_and(|set| set.instance.loader.is_some());
         let checks = self.launches.begin(id, has_mods, task);
         let (changer, instance) = (Arc::clone(&self.changer), id.to_owned());
         // In a copy of an instance whose game ran, it has waited for this.
@@ -97,15 +114,21 @@ impl Launcher {
         let not_running = self.is_not_running(id);
         checks.take(LaunchPart::NotRunning, not_running).await?;
         let player = checks.take(LaunchPart::Session, self.session()).await?;
-        if has_mods {
-            let mods = self.mods(id, despite);
+        if let (true, Ok(set)) = (has_mods, &set) {
+            let mods = self.mods(id, set, despite);
             checks.take(LaunchPart::Mods, mods).await?;
         }
-        let files = self.files(id, task);
-        checks.take(LaunchPart::Files, files).await?;
-        checks.take(LaunchPart::Java, self.java(id)).await?;
-        let (game, is_maximised) = checks.hand_over(self.start(id, &player, &checks)).await?;
-        let wish = self.settings().await?.when_game_starts;
+        let files = async {
+            let set = set?;
+            let passed = self.files(&set, task).await?;
+            Ok(Passed::with(set, passed))
+        };
+        let set = checks.take_to_its_end(LaunchPart::Files, files).await?;
+        checks.take(LaunchPart::Java, self.java(&set)).await?;
+        let start = self.start(id, &set, &player, &checks);
+        let game = checks.hand_over(start).await?;
+        let is_maximised = set.window() == GameWindow::Maximised;
+        let wish = set.settings.when_game_starts;
         let task = task.clone();
         let games = Arc::clone(&self.games);
         let tell = move || {
@@ -145,7 +168,7 @@ impl Launcher {
             let began = Instant::now();
             while began.elapsed() < LONGEST_LOOK {
                 let maximise = Arc::clone(&maximise);
-                let look = spawn_blocking(move || maximise(game.process));
+                let look = apart(move || maximise(game.process));
                 // It fails only when the runtime ends.
                 if look.await.unwrap_or(true) {
                     return true;
@@ -190,8 +213,8 @@ impl Launcher {
     }
 
     /// Comes before anything is fetched. What the mods say of themselves can be wrong, so the player can go on.
-    async fn mods(&self, id: &str, despite: bool) -> Result<Passed<()>> {
-        let instance = self.instance(id).await?;
+    async fn mods(&self, id: &str, set: &AsSet, despite: bool) -> Result<Passed<()>> {
+        let instance = set.instance.clone();
         let mods = instance::mods_of(&self.installer.root, id)?;
         let look = move |mods: &Path| Ok(faults::look(mods, &instance, &[]));
         let found = on_the_disk(&mods, look).await?;
@@ -216,20 +239,18 @@ impl Launcher {
         })
     }
 
-    async fn files(&self, id: &str, task: &Step) -> Result<Passed<()>> {
-        let played = self.instance(id).await?.played();
-        let was_missing = self.installer.bring(&played, task).await?;
-        let text = match was_missing {
+    async fn files(&self, set: &AsSet, task: &Step) -> Result<Text> {
+        let was_missing = self.installer.bring(&set.instance.played(), task).await?;
+        Ok(match was_missing {
             true => say("launch.files.fetched"),
             false => say("launch.files.done"),
-        };
-        Ok(Passed::with((), text))
+        })
     }
 
     /// Lets Java say its version. That finds what no look at its files can: a program that something keeps
     /// from running, and a folder that Java cannot find its own files in.
-    async fn java(&self, id: &str) -> Result<Passed<()>> {
-        let resolved = self.resolved(id).await?;
+    async fn java(&self, set: &AsSet) -> Result<Passed<()>> {
+        let resolved = self.resolved(set).await?;
         let java = self.installer.java_of(&resolved).await?;
         self.try_java(&java).await?;
         let version = resolved.java.major.to_string();
@@ -249,8 +270,11 @@ impl Launcher {
         program.creation_flags(NO_WINDOW);
         let answer = async {
             // The start itself blocks, and only what comes after it can be waited for.
-            let started = spawn_blocking(move || program.spawn()).await;
-            started.map_err(io::Error::other)??.wait_with_output().await
+            let started = apart(move || program.spawn()).await;
+            started
+                .map_err(|error| io::Error::other(error.detail))??
+                .wait_with_output()
+                .await
         };
         let said = match timeout(PATIENCE_WITH_JAVA, answer).await {
             Err(_) => "it did not answer in time".to_owned(),
@@ -265,22 +289,22 @@ impl Launcher {
         Err(does_not_start(java, &format!("-version: {said}")))
     }
 
-    /// Gives the game, if it has not ended already, and whether the launcher has to maximise its window.
+    /// Gives the game, if it has not ended already.
     async fn start(
         &self,
         id: &str,
+        set: &AsSet,
         player: &ForAGame,
         checks: &Checks<'_>,
-    ) -> Result<(Option<Running>, bool)> {
+    ) -> Result<Option<Running>> {
         // A launch that was cancelled too late can have started it meanwhile. The native code is made anew
         // for each launch, and a game that runs has it open.
         let held = self.games.hold(id)?;
-        let command = self.command(id, player).await?;
+        let command = self.command(id, set, player).await?;
         checks.show(&command.to_string());
-        let is_maximised = self.window_of(id).await? == GameWindow::Maximised;
         // Stopped meanwhile: from here on the player stops the game and not the launch.
         checks.go_on()?;
-        let instance = self.instance(id).await?;
+        let instance = set.instance.clone();
         let folder = instance::folder_of(&self.installer.root, id)?;
         let token = player.token.clone();
         let games = Arc::clone(&self.games);
@@ -297,49 +321,39 @@ impl Launcher {
             let line = format!("launch: {error}");
             self.installer.out.log(LogLevel::Error, line);
         }
-        Ok((running, is_maximised))
+        Ok(running)
     }
 
-    async fn window_of(&self, id: &str) -> Result<GameWindow> {
-        let window = match self.instance(id).await?.window {
-            Some(own) => own,
-            None => self.settings().await?.game_window,
-        };
-        Ok(match window {
-            // No player chooses that. It comes from a file somebody wrote, and no game opens with it.
-            GameWindow::Size { width: 0, .. } | GameWindow::Size { height: 0, .. } => {
-                GameWindow::default()
-            }
-            window => window,
-        })
-    }
-
-    async fn settings(&self) -> Result<Settings> {
-        let settings = Arc::clone(&self.settings);
-        on_the_disk(&self.installer.root, move |_| {
-            Ok(settings.current().settings)
+    /// Reads what is set now. A launch does it once.
+    pub(super) async fn as_set(&self, id: &str) -> Result<AsSet> {
+        let (settings, id) = (Arc::clone(&self.settings), id.to_owned());
+        on_the_disk(&self.installer.root, move |root| {
+            Ok(AsSet {
+                instance: instance::one(root, &id)?,
+                settings: settings.current().settings,
+            })
         })
         .await
     }
 
-    async fn instance(&self, id: &str) -> Result<Instance> {
-        let id = id.to_owned();
-        on_the_disk(&self.installer.root, move |root| instance::one(root, &id)).await
-    }
-
     /// The version of an instance with everything that this computer and the window of its game ask for.
-    async fn resolved(&self, id: &str) -> Result<Resolved> {
-        let version = self.instance(id).await?.played().id();
+    async fn resolved(&self, set: &AsSet) -> Result<Resolved> {
+        let version = set.instance.played().id();
         let described = self.installer.describe(&version).await?;
-        let features = features(self.window_of(id).await?, self.is_demo);
+        let features = features(set.window(), self.is_demo);
         described.description.resolve(&Computer::this(), &features)
     }
 
     /// The command that starts the game of an instance for a player. The game has to be installed. What a
     /// launch needs beside the shared store is made for it: the native code, and the assets by their names.
-    pub async fn command(&self, id: &str, player: &ForAGame) -> Result<Command> {
-        let resolved = self.resolved(id).await?;
-        let window = self.window_of(id).await?;
+    pub(super) async fn command(
+        &self,
+        id: &str,
+        set: &AsSet,
+        player: &ForAGame,
+    ) -> Result<Command> {
+        let resolved = self.resolved(set).await?;
+        let window = set.window();
         let installer = &self.installer;
         let root = &installer.root;
         let (java, this) = (installer.java_of(&resolved).await?, id.to_owned());
@@ -362,13 +376,11 @@ impl Launcher {
             crash: spelled(&crash_file::place(&instance::folder_of(root, id)?)),
             game: spelled(&game),
         };
-        let own = self.instance(id).await?.java;
-        let everywhere = self.settings().await?.java;
         let layers = Layers {
-            instance: &own,
+            instance: &set.instance.java,
             // They come with story E9-1.
             presets: &[],
-            launcher: &everywhere,
+            launcher: &set.settings.java,
             usual_memory_mb: java::usual_memory(self.computer_memory_mb),
         };
         let java = java::resolve(&layers, &owned(&resolved));

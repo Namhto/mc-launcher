@@ -2,6 +2,7 @@ import js from "@eslint/js";
 import reactHooks from "eslint-plugin-react-hooks";
 import { defineConfig, globalIgnores } from "eslint/config";
 import tseslint from "typescript-eslint";
+import { listenAtOnce } from "./tools/eslint/listen-at-once.js";
 import { ownText } from "./tools/eslint/own-text.js";
 
 export default defineConfig([
@@ -15,7 +16,7 @@ export default defineConfig([
   {
     files: ["src/**/*.{ts,tsx}"],
     ignores: ["**/*.test.{ts,tsx}"],
-    plugins: { launcher: { rules: { "own-text": ownText } } },
-    rules: { "launcher/own-text": "error" },
+    plugins: { launcher: { rules: { "listen-at-once": listenAtOnce, "own-text": ownText } } },
+    rules: { "launcher/listen-at-once": "error", "launcher/own-text": "error" },
   },
 ]);

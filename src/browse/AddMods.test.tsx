@@ -103,7 +103,7 @@ beforeEach(() => {
       begun.push([project, despite]);
       return begins;
     }
-    if (command === "instances") return { all: [instance], unusable: [] };
+    if (command === "instance") return instance;
     if (command !== "find_mods") return null;
     const { instance: id, wanted } = args as { instance: string; wanted: ModSearch };
     expect(id).toBe("modded");

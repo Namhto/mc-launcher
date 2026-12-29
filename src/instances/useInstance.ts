@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { commands, type Instance, type InstanceChange } from "../core/bindings";
 import { makeKept } from "../parts/useKept";
-import { say } from "../text/say";
 
 /** A change that the player makes to an instance. To add Fabric is one as well, but the core chooses the loader. */
 export type Change = InstanceChange | { type: "addFabric" };
@@ -10,12 +9,8 @@ export type Ask = (change: Change, isThere: () => boolean) => Promise<string>;
 
 const { useKept, whenSaved } = makeKept<string, Instance, Change>({
   read: async (id) => {
-    const answer = await commands.instances();
-    if (answer.status === "error") return { problem: answer.error.message };
-    const state = answer.data.all.find((one) => one.id === id);
-    // Its file may be there and of no use.
-    const unusable = answer.data.unusable.find((one) => one.id === id);
-    return { state, problem: state ? "" : (unusable?.problem.message ?? say("instance.gone")) };
+    const answer = await commands.instance(id);
+    return answer.status === "ok" ? { state: answer.data, problem: "" } : { problem: answer.error.message };
   },
   save: async (id, change) => {
     const answer = await (change.type === "addFabric" ? commands.addFabric(id) : commands.changeInstance(id, change));

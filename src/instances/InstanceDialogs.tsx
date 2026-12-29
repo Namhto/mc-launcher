@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { commands, type Instance } from "../core/bindings";
+import { commands, LONGEST_INSTANCE_NAME, type Instance } from "../core/bindings";
 import { Dialog } from "../parts/Dialog";
 import { useOnce } from "../parts/useOnce";
 import { say } from "../text/say";
@@ -12,12 +12,9 @@ interface Props<Of> {
   onDone: () => void;
 }
 
-/** The most signs in a name, as in `instance.rs` of the core. */
-const LONGEST_NAME = 60;
-
 /** A name for a copy that the core takes, also when the one of the original is long. */
 function nameOfCopy(name: string): string {
-  const room = LONGEST_NAME - [...say("duplicate.name-of-copy", { name: "" })].length;
+  const room = LONGEST_INSTANCE_NAME - [...say("duplicate.name-of-copy", { name: "" })].length;
   return say("duplicate.name-of-copy", { name: [...name].slice(0, room).join("").trimEnd() });
 }
 

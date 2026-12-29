@@ -377,8 +377,7 @@ fn an_instance_has_one_task_at_a_time_and_a_new_try_replaces_a_failed_one() {
         let work = move |_| {
             let asked = Arc::clone(&asked);
             async move {
-                let works =
-                    tokio::task::spawn_blocking(move || asked.lock().unwrap().recv().unwrap());
+                let works = crate::store::apart(move || asked.lock().unwrap().recv().unwrap());
                 if works.await.unwrap() {
                     return Ok(Text::default());
                 }
@@ -516,7 +515,7 @@ fn cancel_is_shown_at_once_and_the_task_ends_when_its_work_has() {
             async move {
                 step.stop().cancelled().await;
                 // Tidying up takes as long as the test says.
-                tokio::task::spawn_blocking(move || asked.lock().unwrap().recv())
+                crate::store::apart(move || asked.lock().unwrap().recv())
                     .await
                     .unwrap()
                     .unwrap();
@@ -759,7 +758,7 @@ fn a_task_that_ends_late_is_kept_before_the_ones_that_ended_earlier() {
         .start("Long", move |_| {
             let asked = Arc::clone(&asked);
             async move {
-                tokio::task::spawn_blocking(move || asked.lock().unwrap().recv())
+                crate::store::apart(move || asked.lock().unwrap().recv())
                     .await
                     .unwrap()
                     .unwrap();
@@ -1004,7 +1003,7 @@ fn the_percent_that_the_work_says_counts_before_the_bytes() {
             async move {
                 step.percent(10);
                 net.download(&file, step.transfer(), step.stop()).await?;
-                tokio::task::spawn_blocking(move || asked.lock().unwrap().recv())
+                crate::store::apart(move || asked.lock().unwrap().recv())
                     .await
                     .unwrap()
                     .unwrap();
@@ -1260,7 +1259,7 @@ fn work_that_is_being_cancelled_is_not_in_the_way_of_the_next() {
             async move {
                 step.stop().cancelled().await;
                 let wait = move || asked.lock().unwrap().recv();
-                tokio::task::spawn_blocking(wait).await.unwrap().unwrap();
+                crate::store::apart(wait).await.unwrap().unwrap();
                 Ok(Text::default())
             }
         };

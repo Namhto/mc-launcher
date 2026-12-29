@@ -1,0 +1,4 @@
+# `store::apart` does it, and answers also when the work panics.
+[[disallowed-methods]]
+path = "tokio::task::spawn_blocking"
+reason = "use store::apart or store::on_the_disk, so that whoever waits gets an answer also when the work panics"

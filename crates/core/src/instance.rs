@@ -56,7 +56,7 @@ const FILE: &str = "instance.json";
 pub(crate) const GAME: &str = ".minecraft";
 
 /// How many letters a player can give a name.
-const LONGEST_NAME: usize = 60;
+pub const LONGEST_NAME: usize = 60;
 
 /// The last second that a date with a year of four digits can hold. A file that names a later one is damaged.
 const LAST_SECOND: i64 = 253_402_300_799;

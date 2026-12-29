@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commands, type JavaSettings, type Memory, type MemoryOf, type Origin } from "../core/bindings";
 import { Button } from "./Button";
 import { Problem } from "./Problem";
@@ -42,7 +42,8 @@ function useSlider(memory: Memory | undefined, value: number, onChange: (value: 
    */
   const [moved, setMoved] = useState<{ from: number; to: number }>();
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
+  // Before anybody can move it: what is let go of in the moment after would not be saved.
+  useLayoutEffect(() => {
     const slider = input.current;
     // The one of the page itself comes at the end of a move. That of React comes at each step of it.
     const letGo = () => {

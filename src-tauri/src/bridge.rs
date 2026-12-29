@@ -12,13 +12,13 @@ use mc_launcher_core::content::change::{ModChange, ModRemoval};
 use mc_launcher_core::content::choose::{ModVersion, VersionDoubts};
 use mc_launcher_core::content::faults::ModFinding;
 use mc_launcher_core::content::icons::{Icon, IconOf};
-use mc_launcher_core::content::mods::{FoundMods, ModSearch};
+use mc_launcher_core::content::mods::{FoundMods, MODS_ON_A_PAGE, ModSearch};
 use mc_launcher_core::content::plan::ModPlan;
 use mc_launcher_core::content::update::{InstanceMods, ModUpdates};
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
 use mc_launcher_core::instance::{
-    Instance, InstanceChange, InstanceCopy, Instances, NewInstance, WorldNames,
+    Instance, InstanceChange, InstanceCopy, Instances, LONGEST_NAME, NewInstance, WorldNames,
 };
 use mc_launcher_core::java::{Memory, MemoryOf};
 use mc_launcher_core::launch::{GameLog, Launch, RunningGame, WindowForAGame};
@@ -336,6 +336,13 @@ async fn add_mod(
     core.answer("add_mod", begun)
 }
 
+/// One instance. It reads its file. That it is gone is an answer and nothing for the log, and the core logs a file
+/// that is of no use.
+#[tauri::command(async)]
+fn instance(core: State<'_, Core>, id: String) -> Result<Instance> {
+    core.instance(&id)
+}
+
 /// The instances that have a folder now. It reads the folders, so it does not run in the thread of the
 /// window.
 #[tauri::command(async)]
@@ -573,6 +580,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             let_mod_update,
             plan_mod,
             add_mod,
+            instance,
             instances,
             world_names,
             create_instance,
@@ -596,6 +604,9 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             close_launcher
         ])
         .events(collect_events![CoreEvent])
+        // What both sides go by is written down in the core alone.
+        .constant("MODS_ON_A_PAGE", MODS_ON_A_PAGE)
+        .constant("LONGEST_INSTANCE_NAME", LONGEST_NAME)
         .error_handling(ErrorHandlingMode::Result)
         .typed_error_impl(TYPED_ERROR)
         // Every type of the core looks the same in both directions, so one TypeScript type each is enough.
@@ -624,11 +635,18 @@ pub fn connect<R: Runtime>(
                 // This fails only while the app ends, when nobody listens any more.
                 let _ = CoreEvent(event).emit(&handle);
             });
-            // It is logged, and an instance whose game is not found says so at the next Play.
-            let _ = core.answer("find_running_games", core.find_running_games());
-            // Without a new session the player is told so, and the app starts all the same.
-            let _ = core.answer("renew_sign_in", core.renew_sign_in());
+            let look = core.is_to_look_for_games();
             app.manage(core);
+            let handle = app.handle().clone();
+            // This is the thread of the window, and it draws nothing before the hook has ended.
+            thread::spawn(move || {
+                let core = handle.state::<Core>();
+                // It is logged, and an instance whose game is not found says so at the next Play.
+                let _ = core.answer("find_running_games", core.find_running_games());
+                drop(look);
+                // Without a new session the player is told so, and the app starts all the same.
+                let _ = core.answer("renew_sign_in", core.renew_sign_in());
+            });
             let handle = app.handle().clone();
             app.manage(Closer(Box::new(move || {
                 for window in handle.webview_windows().values() {
@@ -644,7 +662,7 @@ mod tests {
     use std::fs;
     use std::path::Path;
     use std::sync::mpsc;
-    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
     use mc_launcher_core::busy::{ForInstance, InstanceWork};
     use mc_launcher_core::error::{Error, ErrorCode};
@@ -669,7 +687,16 @@ mod tests {
         outside: Outside,
     ) -> (WebviewWindow<MockRuntime>, mpsc::Receiver<Value>, TempDir) {
         let folder = tempfile::tempdir().expect("there is a temporary folder");
-        let data = DataFolder::open(folder.path()).expect("the data folder opens");
+        let (window, events) = open(outside, folder.path());
+        (window, events, folder)
+    }
+
+    /// The app with this data folder.
+    fn open(
+        outside: Outside,
+        folder: &Path,
+    ) -> (WebviewWindow<MockRuntime>, mpsc::Receiver<Value>) {
+        let data = DataFolder::open(folder).expect("the data folder opens");
         let mut app = connect(mock_builder(), data, outside)
             .build(mock_context(noop_assets()))
             .expect("the app builds");
@@ -683,7 +710,36 @@ mod tests {
         window.listen_any("core-event", move |event| {
             let _ = sender.send(serde_json::from_str(event.payload()).expect("events are JSON"));
         });
-        (window, events, folder)
+        (window, events)
+    }
+
+    /// Windows keeps the launcher from a file for a while, as when a virus scanner has it. A start that waited for
+    /// that on the thread of the window would have given up before the window is there.
+    #[cfg(windows)]
+    #[test]
+    fn the_window_does_not_wait_until_the_instances_are_read() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let folder = tempfile::tempdir().expect("there is a temporary folder");
+        let first = folder.path().join("instances/first");
+        fs::create_dir_all(&first).unwrap();
+        fs::write(first.join("instance.json"), "{").unwrap();
+        let raw = first.join("java-crash.raw");
+        fs::write(&raw, "Java has crashed").unwrap();
+        let held = fs::File::options().read(true).share_mode(0).open(&raw);
+
+        let (_window, _events) = open(Outside::default(), folder.path());
+        drop(held);
+
+        let began = Instant::now();
+        while raw.exists() {
+            assert!(
+                began.elapsed() < Duration::from_secs(20),
+                "nobody saw to it"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+        let kept = fs::read_to_string(first.join("java-crash.log")).unwrap();
+        assert_eq!(kept, "Java has crashed");
     }
 
     /// Calls a command the way the web view does.
@@ -1137,6 +1193,11 @@ mod tests {
         let tasks = call(&window, "tasks", json!({})).unwrap();
         assert_eq!(tasks.as_array().unwrap().len(), 1);
         assert_eq!(tasks[0]["title"], "Survival: getting the game");
+        // It ends before the folder goes, into which it writes.
+        call(&window, "cancel_task", json!({ "task": tasks[0]["id"] })).unwrap();
+        while call(&window, "tasks", json!({})).unwrap()[0]["state"]["type"] == "running" {
+            thread::sleep(Duration::from_millis(5));
+        }
     }
 
     #[test]

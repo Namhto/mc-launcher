@@ -25,7 +25,7 @@
 #   perl trello-backlog.pl note M1 "text"     the same on a milestone card
 #   perl trello-backlog.pl debt E4 S "title" "goal" "criterion" ["criterion" ...]
 #                                             adds the ticket "Tech debt: title" to an epic, as its next story, in Ready. Only for what the architecture
-#                                             review of an epic found: the user allowed these tickets on 25 Dec 2026, any other new card is theirs to decide.
+#                                             review of an epic or an audit found: the user allowed these tickets on 25 and 29 Dec 2026, any other new card is theirs to decide.
 #   perl trello-backlog.pl story E19 S "title" "goal" "criterion" ["criterion" ...]
 #                                             adds a story that the user has decided to an epic, as its next one, in Backlog
 #   perl trello-backlog.pl label              puts the label "Tech debt" on every ticket for tech debt that lacks it

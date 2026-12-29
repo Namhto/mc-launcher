@@ -69,6 +69,9 @@ touch -d '2026-01-02' node_modules/.package-lock.json; no "installed after both 
 touch -d '2026-01-03' package-lock.json;               yes "a newer lock file" packages_outdated
 touch -d '2026-01-01' package-lock.json; touch -d '2026-01-03' package.json
 yes "a newer package.json" packages_outdated
+mkdir left; yes "an empty folder" nothing_left_in left
+mkdir left/.tmpA; no "a hidden folder that a test left" nothing_left_in left
+has_left=$(nothing_left_in left); [ "$has_left" = "left/.tmpA" ]; ok $? "and it is named: $has_left"
 
 # ---------------------------------------------------------------- the milestone build, with stand-ins
 mkdir -p "$tmp/bin" "$tmp/m/tools" "$tmp/m/src-tauri"

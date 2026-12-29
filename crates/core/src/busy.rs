@@ -1,7 +1,7 @@
 //! What goes on for the instances. Whoever begins something for one asks here first, and nobody keeps a list
 //! of their own, so that a new kind of work cannot forget one.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -123,11 +123,13 @@ impl InstanceWork {
 
 /// The one list.
 #[derive(Clone, Default)]
-pub(crate) struct Busy(Arc<Mutex<All>>);
+pub(crate) struct Busy(Arc<(Mutex<All>, Condvar)>);
 
 #[derive(Default)]
 struct All {
     last: u64,
+    /// Nobody knows yet which games run, because the launcher still looks for them.
+    is_looking_for_games: bool,
     held: Vec<Entry>,
 }
 
@@ -137,6 +139,16 @@ struct Entry {
     is_ending: bool,
 }
 
+/// Says until it is dropped that the launcher looks for games of an earlier one that still run.
+pub struct LookForGames(Busy);
+
+impl Drop for LookForGames {
+    fn drop(&mut self) {
+        self.0.all().is_looking_for_games = false;
+        self.0.0.1.notify_all();
+    }
+}
+
 /// Says until it is dropped that something goes on for an instance.
 pub(crate) struct Held {
     busy: Busy,
@@ -144,8 +156,26 @@ pub(crate) struct Held {
 }
 
 impl Busy {
+    /// From here on, whoever begins something waits until the games are found that still run.
+    pub fn look_for_games(&self) -> LookForGames {
+        self.all().is_looking_for_games = true;
+        LookForGames(self.clone())
+    }
+
+    /// Waits until it is known which games run. Whoever takes a lock that the look needs as well calls this before.
+    /// It blocks for a moment, and only just after the start of the launcher.
+    pub fn knows_the_games(&self) {
+        let is_looking = |all: &mut All| all.is_looking_for_games;
+        let waited = self.0.1.wait_while(self.all(), is_looking);
+        drop(waited.unwrap_or_else(PoisonError::into_inner));
+    }
+
     /// Begins something, or says what is in the way.
     pub fn begin(&self, id: &str, work: InstanceWork) -> Result<Held, InstanceWork> {
+        // The look itself says of a game that it runs.
+        if work != InstanceWork::Game {
+            self.knows_the_games();
+        }
         let mut all = self.all();
         let in_the_way = all
             .held
@@ -193,7 +223,7 @@ impl Busy {
     }
 
     fn all(&self) -> MutexGuard<'_, All> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.0.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -223,6 +253,32 @@ mod tests {
     const ALL: [InstanceWork; 10] = [
         Install, Verify, Launch, Game, Copy, Mods, Update, Undo, Change, Delete,
     ];
+
+    #[test]
+    fn whatever_a_player_begins_waits_until_the_games_are_found() {
+        let busy = Busy::default();
+        let look = busy.look_for_games();
+        // The look itself says so.
+        let game = busy.begin("one", Game).ok().unwrap();
+        let (begun, answers) = std::sync::mpsc::channel();
+        for id in ["one", "two"] {
+            let (busy, begun) = (busy.clone(), begun.clone());
+            std::thread::spawn(move || {
+                let answer = busy.begin(id, Delete).err();
+                begun.send((id, answer)).unwrap();
+            });
+        }
+        let early = answers.recv_timeout(Duration::from_millis(50));
+        assert!(early.is_err(), "{early:?} did not wait");
+
+        drop(look);
+
+        let patience = Duration::from_secs(20);
+        let mut all = [(); 2].map(|()| answers.recv_timeout(patience).unwrap());
+        all.sort_by_key(|(id, _)| *id);
+        assert_eq!(all, [("one", Some(Game)), ("two", None)]);
+        drop(game);
+    }
 
     /// What may begin while `goes_on` does.
     fn beside(goes_on: InstanceWork, is_ending: bool) -> Vec<InstanceWork> {

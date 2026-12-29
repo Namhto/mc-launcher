@@ -43,7 +43,7 @@ use sysinfo::{MemoryRefreshKind, System};
 pub use about::{AppInfo, Page, app_info};
 use auth::{Auth, Kept, SignIn, Way};
 use browser::{Browser, Opener};
-use busy::{Begun, Busy, ForInstance, InstanceWork};
+use busy::{Begun, Busy, ForInstance, InstanceWork, LookForGames};
 use content::add::Adder;
 use content::change::{Changer, ModChange, ModRemoval};
 use content::choose::{ModVersion, VersionDoubts};
@@ -299,6 +299,11 @@ pub struct Core {
     doubting: Mutex<net::CancellationToken>,
 }
 
+/// What the log says of an instance whose file is of no use.
+fn problem_of(id: &str, problem: &Error) -> String {
+    format!("the instance {id:?}: {problem}")
+}
+
 impl Core {
     pub fn new(data: DataFolder, events: impl Fn(Event) + Send + Sync + 'static) -> Self {
         Self::with_network(data, net::Settings::default(), events)
@@ -452,13 +457,32 @@ impl Core {
         self.settings.change(change)
     }
 
+    /// One instance, by its ID. It reads the file of this one only. When the file is of no use, the error says what
+    /// [`Self::instances`] says of it.
+    pub fn instance(&self, id: &str) -> Result<Instance> {
+        instance::one(self.data.root(), id).map_err(|error| {
+            // It is gone, and that is no fault.
+            if error.code == ErrorCode::InvalidInput {
+                return error;
+            }
+            let error = error.with_state(say("instance.left-alone"));
+            let line = problem_of(id, &error);
+            let mut known = self.unusable.lock().unwrap_or_else(PoisonError::into_inner);
+            // The screen looks each time the player comes back to it, and the log needs it once.
+            if known.insert(line.clone()) {
+                self.log(LogLevel::Error, line);
+            }
+            error
+        })
+    }
+
     /// Every instance that has a folder now, the one played last first. It reads the folders each time it
     /// is asked.
     pub fn instances(&self) -> Result<Instances> {
         let mut found = instance::find(self.data.root())?;
         let first = self.settings.current().settings.first_sign_in;
         found.first = first.and_then(|first| first.instance);
-        let line = |one: &UnusableInstance| format!("the instance {:?}: {}", one.id, one.problem);
+        let line = |one: &UnusableInstance| problem_of(&one.id, &one.problem);
         let problems: HashSet<String> = found.unusable.iter().map(line).collect();
         let mut known = self.unusable.lock().unwrap_or_else(PoisonError::into_inner);
         // The window looks each time the player comes back to it, and the log needs a problem once.
@@ -641,8 +665,14 @@ impl Core {
         })
     }
 
+    /// Says that the look for games of an earlier launcher is about to begin. Until the answer is dropped,
+    /// whatever a player begins for an instance waits, because its game may run.
+    pub fn is_to_look_for_games(&self) -> LookForGames {
+        self.busy.look_for_games()
+    }
+
     /// Looks for games that an earlier launcher started and that still run. The app calls it once, as it
-    /// starts.
+    /// starts. It reads every instance, and does what has waited for the end of a game.
     pub fn find_running_games(&self) -> Result<()> {
         let root = self.data.root();
         let folder = |one: Instance| {
@@ -1857,6 +1887,33 @@ mod tests {
     }
 
     /// Work that writes into the folder, and goes on doing so for a while after it was told to stop.
+    /// The screen of an instance asks each time the player comes back to the window.
+    #[test]
+    fn one_instance_is_read_alone_and_the_log_has_its_problem_once() {
+        let folder = with_survival();
+        let broken = folder.path().join("instances/broken");
+        std::fs::create_dir_all(&broken).unwrap();
+        std::fs::write(broken.join("instance.json"), "{").unwrap();
+        let (tell, said) = mpsc::channel();
+        let data = DataFolder::open(folder.path()).unwrap();
+        let core = Core::new(data, move |event| {
+            if let Event::Log(line) = event {
+                tell.send(line.text).unwrap();
+            }
+        });
+
+        assert_eq!(core.instance("survival").unwrap().name, "Survival");
+        assert_eq!(said.try_iter().count(), 0, "the other one was read as well");
+        let damaged = core.instance("broken").unwrap_err();
+        core.instance("broken").unwrap_err();
+        assert_eq!(damaged, core.instances().unwrap().unusable[0].problem);
+        assert_eq!(said.try_iter().count(), 1);
+        let gone = core.instance("gone").unwrap_err();
+        assert_eq!(gone.message, say("instance.gone"));
+        assert_ne!(damaged.message, gone.message);
+        assert_eq!(said.try_iter().count(), 0);
+    }
+
     #[test]
     fn an_instance_is_deleted_only_when_its_work_has_come_to_rest() {
         let folder = with_survival();

@@ -219,14 +219,26 @@ pub(super) struct Checks<'a> {
 }
 
 impl Checks<'_> {
-    /// Takes a step, and gives what the next ones need of it. The tray says the same as the Logs screen.
+    /// Takes a step that begins nothing it would have to tidy up. It is given up where it is when the player stops
+    /// the launch. It gives what the next ones need of it.
     pub async fn take<T>(
         &self,
         part: LaunchPart,
         work: impl Future<Output = Result<Passed<T>>>,
     ) -> Result<T> {
+        self.take_to_its_end(part, self.task.unless_stopped(work))
+            .await
+    }
+
+    /// Takes a step that ends by itself when the player stops the launch, as a download does: it removes what it
+    /// has begun, and would leave that behind if it were given up. The tray says the same as the Logs screen.
+    pub async fn take_to_its_end<T>(
+        &self,
+        part: LaunchPart,
+        work: impl Future<Output = Result<Passed<T>>>,
+    ) -> Result<T> {
         self.begins(part);
-        let done = self.task.unless_stopped(work).await;
+        let done = work.await;
         let done = done.inspect_err(|error| self.fails(part, error))?;
         self.change(part, |step| {
             step.text = done.text;

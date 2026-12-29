@@ -37,7 +37,8 @@ done
 # They take over a minute and use little of the computer, so they run beside what follows. "Tests of the tools" waits for them.
 tools_said=$(mktemp) || exit 1
 bash tools/test.sh > "$tools_said" 2>&1 & tools_tests=$!
-trap 'kill $tools_tests 2>/dev/null; rm -f "$tools_said"' EXIT
+rust_temp=""
+trap 'kill $tools_tests 2>/dev/null; rm -rf "$tools_said" ${rust_temp:+"$rust_temp"}' EXIT
 echo "tools and settings read"
 
 step "Documents"
@@ -50,9 +51,13 @@ step "Rust: format, lint, unit tests"
 if [ -z "$CARGO_DIR" ]; then bad "no Cargo.toml: the Rust part did not run"; else
   ( cd "$CARGO_DIR" && cargo fmt --all --check ) || bad "cargo fmt: run cargo fmt --all"
   ( cd "$CARGO_DIR" && cargo clippy --locked --workspace --all-targets -- -D warnings ) || bad "cargo clippy"
-  out=$( cd "$CARGO_DIR" && cargo test --locked --workspace 2>&1 ); rc=$?
+  # With a temporary folder of their own, whatever is left in it is theirs. A process that goes on shows as well: Windows
+  # does not remove the folder of a program that runs.
+  rust_temp=$(mktemp -d) || exit 1
+  out=$( cd "$CARGO_DIR" && TMP="$rust_temp" TEMP="$rust_temp" TMPDIR="$rust_temp" cargo test --locked --workspace 2>&1 ); rc=$?
   printf '%s\n' "$out" | grep -E '^(test result|error|failures:|---- )|FAILED|panicked' | tail -40
   [ $rc -eq 0 ] || bad "cargo test"
+  nothing_left_in "$rust_temp" || bad "a Rust test left this behind: end what it started and drop the core before its folder"
   n=$(printf '%s\n' "$out" | perl -ne '$n += $1 if /^test result: \w+\. (\d+) passed/; END { print $n // 0 }')
   echo "Rust tests passed: $n"
   [ "$n" -gt 0 ] || bad "the Rust workspace has no unit test"

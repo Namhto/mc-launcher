@@ -119,7 +119,10 @@ impl Bench {
         };
         let launcher = self.core.launcher().unwrap();
         let runtime = self.core.tasks().runtime().unwrap();
-        runtime.block_on(launcher.command(id, &player))
+        runtime.block_on(async {
+            let set = launcher.as_set(id).await?;
+            launcher.command(id, &set, &player).await
+        })
     }
 }
 
@@ -301,6 +304,20 @@ fn a_java_that_does_not_start_is_explained_by_its_folder() {
     assert!(elsewhere.contains("a letter in the name"), "{elsewhere}");
 }
 
+/// Has a file open as a virus scanner has it: others go on writing, and nobody can remove it. So whoever does not
+/// wait for the removal is done before it.
+fn hold_for_a_moment(file: &Path) -> std::thread::JoinHandle<()> {
+    let mut options = fs::File::options();
+    options.read(true);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 0x3);
+    let open = options.open(file).unwrap();
+    std::thread::spawn(move || {
+        sleep(Duration::from_millis(100));
+        drop(open);
+    })
+}
+
 #[test]
 fn a_launch_that_is_stopped_says_where_and_the_next_one_begins_anew() {
     let bench = Bench::with_an_instance().signed_in();
@@ -312,15 +329,53 @@ fn a_launch_that_is_stopped_says_where_and_the_next_one_begins_anew() {
     while !bench.launches().iter().any(at_the_files) {
         sleep(Duration::from_millis(5));
     }
+    // What a cancel leaves shows only once something of the file has come.
+    let downloads = bench.folder.path().join("data/cache/downloads");
+    let client = downloads.join(format!("{}.part", sha1_of(CLIENT)));
+    bench.waits_until(|| client.exists());
+    let is_free = hold_for_a_moment(&client);
 
     bench.core.tasks().cancel(task);
 
     assert_eq!(bench.ended(task).state, TaskState::Cancelled);
     let launch = bench.core.launch_of("first").unwrap();
     assert_eq!(states(&launch), ["done", "done", "stopped", "waiting"]);
+    let left: Vec<String> = files_below(&downloads).into_keys().collect();
+    assert_eq!(left, [""; 0]);
+    is_free.join().unwrap();
 
     bench.server.serve("/client.jar", [Answer::file(CLIENT)]);
     assert_eq!(states(&bench.play().1), ["done"; 4]);
+}
+
+/// The loader of the other choice is not there, so a step that went by it would fail.
+#[test]
+fn a_launch_starts_what_was_set_when_play_was_pressed() {
+    let bench = Bench::with_an_instance().signed_in();
+    let slow = Answer::file(CLIENT).after(Duration::from_millis(300));
+    bench.server.serve("/client.jar", [slow]);
+    bench.core.play("first", false).unwrap();
+    let task = bench.core.tasks().list()[0].id;
+    let is_at_the_files = |launch: Launch| states(&launch)[2] == "going";
+    bench.waits_until(|| bench.core.launch_of("first").is_some_and(is_at_the_files));
+
+    let fabric = Loader {
+        kind: LoaderKind::Fabric,
+        version: LOADER.to_owned(),
+    };
+    let change = InstanceChange::Loader(Some(fabric.clone()));
+    bench.core.change_instance("first", change).unwrap();
+
+    assert_eq!(bench.ended(task).state, TaskState::Finished);
+    let launch = bench.until_the_game_has_ended();
+    assert_eq!(states(&launch), ["done"; 4]);
+    let command = launch.command.unwrap();
+    assert!(
+        command.contains("net.minecraft.client.main.Main"),
+        "{command}"
+    );
+    let now = bench.core.instance("first").unwrap();
+    assert_eq!(now.loader, Some(fabric));
 }
 
 #[test]
@@ -720,8 +775,10 @@ fn a_game_has_ended_although_a_process_of_it_goes_on() {
     assert_eq!(log.lines.last().unwrap().text, "Last words");
     let folder = bench.first().join(".minecraft");
     let child = fs::read_to_string(folder.join("child.txt")).unwrap();
-    assert!(Running::look(child.parse().unwrap()).is_some());
+    let child = Running::look(child.parse().unwrap()).unwrap();
     fs::write(folder.join("go-on.txt"), "").unwrap();
+    // It reads its folder once more before it ends. Without the folder it would go on for two minutes.
+    bench.waits_until(|| Running::look(child.process) != Some(child));
 }
 
 /// Whoever changes a launch may put an outside text into it: what Java answered, or the name of a mod.

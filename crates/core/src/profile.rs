@@ -19,6 +19,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::net::{Net, Reply, address};
 use crate::secret::Secret;
 use crate::signs::is_unseen;
+use crate::store::apart;
 use crate::text::say;
 
 /// The player as the screens show them.
@@ -157,7 +158,7 @@ pub(crate) async fn face(
         return Err(format!("status {}", reply.status));
     }
     // The reader panics at some broken pictures. In a task of its own that costs the face only.
-    tokio::task::spawn_blocking(move || face::of(&reply.body))
+    apart(move || face::of(&reply.body))
         .await
         .unwrap_or_else(|_| Err("it cannot be read".into()))
         .map(Some)

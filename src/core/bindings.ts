@@ -122,6 +122,11 @@ export const commands = {
 	/** Begins to add a mod to an instance with all that it needs. */
 	addMod: (instance: string, project: string, despite: boolean, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("add_mod", { instance, project, despite }, options)),
 	/**
+	 * One instance. It reads its file. That it is gone is an answer and nothing for the log, and the core logs a file
+	 * that is of no use.
+	 */
+	instance: (id: string, options?: InvokeOptions) => typedError<Instance, CoreError>(__TAURI_INVOKE("instance", { id }, options)),
+	/**
 	 * The instances that have a folder now. It reads the folders, so it does not run in the thread of the
 	 * window.
 	 */
@@ -214,6 +219,11 @@ export const tauriEvents = {
 	/** The drag operation left a window or was cancelled. */
 	dragLeave: makeEvent<null>("tauri://drag-leave"),
 };
+
+/* Constants */
+export const LONGEST_INSTANCE_NAME = 60 as const;
+
+export const MODS_ON_A_PAGE = 10 as const;
 
 /* Types */
 /**  What the launcher says about itself. */
