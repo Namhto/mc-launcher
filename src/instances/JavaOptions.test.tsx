@@ -2,7 +2,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { ExtraOption, Instance, InstanceChange, JavaOptions, JavaTest, Origin, SignIn } from "../core/bindings";
+import type { CoreError, ExtraOption, Instance, InstanceChange, JavaOptions, JavaTest, Origin, SignIn } from "../core/bindings";
 import { addressOfInstance } from "../shell/route";
 import { InstanceScreen } from "./InstanceScreen";
 
@@ -14,7 +14,7 @@ let options: JavaOptions;
 /** Whether the core cannot say anything about them. */
 let isBroken: boolean;
 /** What the Java of the instance says to them, and what the core was asked to play. */
-let tested: JavaTest;
+let tested: JavaTest | CoreError;
 let played: unknown[];
 /** Whether the file of the instance cannot be written. */
 let isReadOnly: boolean;
@@ -41,7 +41,7 @@ beforeEach(() => {
   };
   changes = [];
   options = { version: 25, extra: [one("-Da=1")], runs: [{ value: "-Xmx4096M", origin: launcher }], others: { type: "known", data: 11 } };
-  tested = { accepts: true, text: "Java 25 accepts them.", startsWithout: true };
+  tested = { accepts: true, text: "Java 25 accepts them.", startsWithout: true, isMemory: false };
   played = [];
   isBroken = false;
   isReadOnly = false;
@@ -52,7 +52,10 @@ beforeEach(() => {
       if (isBroken) throw { code: "storage", message: "The file is damaged." } as unknown as Error;
       return structuredClone(options);
     }
-    if (command === "test_java_options") return tested;
+    if (command === "test_java_options") {
+      if ("code" in tested) throw tested as unknown as Error;
+      return tested;
+    }
     if (command === "launch_of") return null;
     if (command === "game_log") return { lines: [], first: 0, next: 0 };
     if (command === "play") {
@@ -135,6 +138,7 @@ test("each option says what it does, where it comes from, or why it is ignored",
     one("-XX:+UseZGC", { fate: "setAsCollector" }),
     one("-XX:+UseG1GC", { fate: "replaced" }),
     one("-cp x", { fate: "owned" }),
+    one("-version", { fate: "endsJava" }),
     one("@file", { fate: "notAnOption" }),
     one("-Dnot=1", { origin: launcher, fate: "dropped" }),
   ];
@@ -148,13 +152,14 @@ test("each option says what it does, where it comes from, or why it is ignored",
     "-XX:+UseZGCIgnored: how Java cleans up the memory is chosen already.",
     "-XX:+UseG1GCIgnored: another option below says how Java cleans up the memory.",
     "-cp xIgnored: MC Launcher or the game sets this, so that the game starts.",
+    "-versionIgnored: with it, Java only prints something and starts no game.",
     "@fileIgnored: Java would not take this as an option.",
     "-Dnot=1Left out for this instance.",
   ]);
   const struck = [...document.querySelectorAll("s.java-option")].map((option) => option.textContent);
   expect(struck).toEqual(options.extra.filter(({ fate }) => fate !== "used").map(({ text }) => text));
   const origins = [...document.querySelectorAll(".java-from")].map((origin) => origin.textContent);
-  expect(origins).toEqual(["As usual", "From the preset", ...Array<string>(6).fill("This instance"), "As usual"]);
+  expect(origins).toEqual(["As usual", "From the preset", ...Array<string>(7).fill("This instance"), "As usual"]);
   const [slider] = screen.getAllByRole("link", { name: "Go to the slider" });
   expect(slider!.getAttribute("href")).toBe("#/instance/survival/settings");
 });
@@ -309,8 +314,8 @@ test("a version that cannot be read is not said to be missing", async () => {
 
   // Below the options, and at the test, which has to wait for it.
   expect(screen.getAllByText("MC Launcher cannot read which options the version adds. Check game files, under More options, repairs that.")).toHaveLength(2);
-  const check = screen.getByRole("link", { name: "Go to the settings" });
-  expect(check.getAttribute("href")).toMatch(/settings$/);
+  const checks = screen.getAllByRole("link", { name: "Go to the settings" });
+  expect(checks.map((check) => check.getAttribute("href"))).toEqual(Array(2).fill("#/instance/survival/settings"));
 });
 
 test("why there is nothing to see is said", async () => {
@@ -341,7 +346,7 @@ test("Test says what Java makes of the options, until they change", async () => 
 });
 
 test("a failed test offers to start once without the options, and the logs show how that goes", async () => {
-  tested = { accepts: false, text: "Java 25 does not know -XX:+Nonsense.", startsWithout: true };
+  tested = { accepts: false, text: "Java 25 does not know -XX:+Nonsense.", startsWithout: true, isMemory: false };
   await open("java", signedIn);
 
   pressTest();
@@ -356,12 +361,21 @@ test.each([
   ["nobody is signed in", undefined, true],
   ["Java does not start without them either", signedIn, false],
 ])("no start is offered when %s", async (_, signIn, startsWithout) => {
-  tested = { accepts: false, text: "The computer cannot give that much.", startsWithout };
+  tested = { accepts: false, text: "The computer cannot give that much.", startsWithout, isMemory: true };
   await open("java", signIn);
 
   pressTest();
   await waitFor(() => expect(said()).toBe("The computer cannot give that much."));
+  expect(within(testRow()).getByRole("link", { name: "Go to the slider" }).getAttribute("href")).toBe("#/instance/survival/settings");
   expect(screen.queryByRole("button", START)).toBeNull();
+});
+
+test("a test that cannot be made says why", async () => {
+  tested = { code: "javaDoesNotStart", message: "Java cannot be started." };
+  await open();
+
+  pressTest();
+  await waitFor(() => expect(said()).toBe("Java cannot be started."));
 });
 
 test("there is a test only for options, and only once the Java is there", async () => {

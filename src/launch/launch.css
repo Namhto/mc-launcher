@@ -104,6 +104,7 @@
 .launch-step-failed > svg,
 .logs-card .launch-step .launch-why,
 .findings .launch-why {
+  overflow-wrap: anywhere;
   color: var(--attention);
 }
 

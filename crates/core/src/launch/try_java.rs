@@ -16,7 +16,8 @@ use super::owned;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::instance;
-use crate::java::{JavaTest, answer};
+use crate::java::JavaTest;
+use crate::java::answer::{self, Reason};
 use crate::meta::Resolved;
 use crate::store::{apart, on_the_disk};
 use crate::text::{Text, fill, say};
@@ -33,16 +34,26 @@ enum Started {
     Yes(String),
     /// It ended with an error, and this is what it said.
     No(String),
-    /// It did not come so far, or never ended.
+    /// It never ended.
     NoAnswer(String),
+    /// It did not come so far, and this is what the system said.
+    NotAtAll(String),
 }
+
+/// When Java itself crashes, as without enough memory, it writes a file with the folders and the name of the player in
+/// it, into the folder of the game. Nobody needs the one of a test.
+const NO_CRASH_FILE: &str = if cfg!(windows) {
+    "-XX:ErrorFile=NUL"
+} else {
+    "-XX:ErrorFile=/dev/null"
+};
 
 /// What Java makes of the options of an instance.
 pub(super) enum Tried {
     /// It starts. Perhaps with an option that it has no use for.
     Starts(Option<String>),
     Refuses {
-        why: Text,
+        why: Reason,
         /// For the log.
         detail: String,
         /// Whether it starts when the further options are left out.
@@ -74,6 +85,7 @@ impl Launcher {
                         None => fill("java.test.accepts", &[("version", &version)]),
                     },
                     starts_without: true,
+                    is_memory: false,
                 },
                 Tried::Refuses {
                     why,
@@ -84,8 +96,9 @@ impl Launcher {
                     self.installer.out.log(LogLevel::Warning, line);
                     JavaTest {
                         accepts: false,
-                        text: why,
+                        text: why.text,
                         starts_without,
+                        is_memory: why.is_memory,
                     }
                 }
             },
@@ -127,32 +140,41 @@ impl Launcher {
         if is_enough_once && launches.has_started_with(id, java, &with) {
             return match start(java, &[], &game).await {
                 Started::Yes(_) => Ok(Tried::Starts(None)),
-                Started::No(said) | Started::NoAnswer(said) => Err(does_not_start(java, &said)),
+                Started::No(said) | Started::NoAnswer(said) | Started::NotAtAll(said) => {
+                    Err(does_not_start(java, &said))
+                }
             };
         }
-        let (said, answered) = match start(java, &with, &game).await {
+        let version = resolved.java.major.to_string();
+        let (said, why) = match start(java, &with, &game).await {
             Started::Yes(said) => {
                 launches.starts_with(id, java, &with);
                 let passed_over = answer::passed_over(&said, &with).map(str::to_owned);
                 return Ok(Tried::Starts(passed_over));
             }
-            Started::No(said) => (said, true),
-            Started::NoAnswer(said) => (said, false),
+            Started::No(said) => {
+                let why = answer::why_not(&said, &with, &version);
+                (said, why)
+            }
+            Started::NoAnswer(said) => (said, unclear(say("java.test.no-answer"))),
+            Started::NotAtAll(said) => (said, unclear(say("java.test.no-reason"))),
         };
         let starts_without =
             with != without && matches!(start(java, &without, &game).await, Started::Yes(_));
         if !starts_without
-            && let Started::No(said) | Started::NoAnswer(said) = start(java, &[], &game).await
+            && let Started::No(said) | Started::NoAnswer(said) | Started::NotAtAll(said) =
+                start(java, &[], &game).await
         {
             return Err(does_not_start(java, &said));
         }
-        let version = resolved.java.major.to_string();
         Ok(Tried::Refuses {
-            why: match answered {
-                true => answer::why_not(&said, &with, &version),
-                false => say("java.test.no-answer"),
-            },
-            detail: format!("{} with {with:?}: {}", java.display(), in_short(&said)),
+            why,
+            detail: format!(
+                "{} with {}: {}",
+                java.display(),
+                in_short(&with.join(" ")),
+                in_short(&said)
+            ),
             starts_without,
         })
     }
@@ -186,6 +208,7 @@ async fn start(java: &Path, options: &[String], folder: &Path) -> Started {
     let mut program = Program::new(java);
     program
         .args(options)
+        .arg(NO_CRASH_FILE)
         .arg("-version")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -204,7 +227,7 @@ async fn start(java: &Path, options: &[String], folder: &Path) -> Started {
     };
     match timeout(PATIENCE_WITH_JAVA, answer).await {
         Err(_) => Started::NoAnswer("it did not answer in time".to_owned()),
-        Ok(Err(error)) => Started::NoAnswer(error.to_string()),
+        Ok(Err(error)) => Started::NotAtAll(error.to_string()),
         Ok(Ok(answer)) => {
             // An old Java says some of it where a program says what is right.
             let said = [&answer.stderr[..], b"\n", &answer.stdout[..]].concat();
@@ -214,6 +237,13 @@ async fn start(java: &Path, options: &[String], folder: &Path) -> Started {
                 false => Started::No(said),
             }
         }
+    }
+}
+
+fn unclear(text: Text) -> Reason {
+    Reason {
+        text,
+        is_memory: false,
     }
 }
 

@@ -5,6 +5,7 @@ import { Fold } from "../parts/Fold";
 import { Icon } from "../parts/Icon";
 import { Problem } from "../parts/Problem";
 import { Group, Row } from "../parts/Rows";
+import { WithOptions } from "../parts/WithOptions";
 import { useIsThere } from "../parts/useIsThere";
 import { openHere } from "../shell/openHere";
 import { addressOfInstance } from "../shell/route";
@@ -142,12 +143,21 @@ function TestRow({ id, options: { version, others }, startWithout }: OfTheTest) 
   return (
     <div ref={row} className="java-test">
       <Row
+        isSteady
         name={version == null ? say("java.test.name") : say("java.test.name-of", { version })}
         line={
           <>
             <span role="status" className={look}>
-              {line}
+              <WithOptions>{line}</WithOptions>
             </span>
+            {(test?.isMemory || others.type === "unreadable") && (
+              <>
+                {" "}
+                <a className="java-to" href={addressOfInstance(id, "settings")} onClick={openHere}>
+                  {test?.isMemory ? say("java.to-memory") : say("java.to-check")}
+                </a>
+              </>
+            )}
             {test && !test.accepts && test.startsWithout && startWithout && (
               <Button link onClick={startWithout}>
                 {say("java.test.start-without")}
@@ -368,6 +378,8 @@ function whatOf({ fate, about }: ExtraOption, id: string): ReactNode {
       return ignored(say("java.ignored.replaced"));
     case "owned":
       return ignored(say("java.ignored.owned"));
+    case "endsJava":
+      return ignored(say("java.ignored.ends"));
     case "notAnOption":
       return ignored(say("java.ignored.no-option"));
   }

@@ -472,6 +472,7 @@
   "java.ignored.collector": "Ignored: how Java cleans up the memory is chosen already.",
   "java.ignored.replaced": "Ignored: another option below says how Java cleans up the memory.",
   "java.ignored.owned": "Ignored: MC Launcher or the game sets this, so that the game starts.",
+  "java.ignored.ends": "Ignored: with it, Java only prints something and starts no game.",
   "java.ignored.no-option": "Ignored: Java would not take this as an option.",
   "java.remove": "Remove {name}",
   "java.drop": "Leave out {name}",

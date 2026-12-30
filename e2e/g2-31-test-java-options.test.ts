@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
 import { mojang } from "./mojang";
+import { frameProblems, WIDTHS, WINDOWS } from "./screen-rules";
 
 test.skipIf(!inject("testBuild"))("G2-31 A wrong Java option is said before the game, and can be left out once", async () => {
   const server = await mojang();
@@ -32,6 +33,9 @@ test.skipIf(!inject("testBuild"))("G2-31 A wrong Java option is said before the 
   await main.getByRole("button", { name: "Play" }).click();
   await main.getByText(why).waitFor({ timeout: 30_000 });
   await without.waitFor();
+  // A second press with nothing changed is refused as well.
+  await main.getByRole("button", { name: "Play" }).click();
+  await main.getByText(why).waitFor({ timeout: 20_000 });
   await main.getByRole("link", { name: "Java options" }).click();
 
   // The player tests them, and plays all the same.
@@ -46,9 +50,33 @@ test.skipIf(!inject("testBuild"))("G2-31 A wrong Java option is said before the 
   expect(await command.innerText()).not.toMatch(/-Dmine=|Nonsense/);
   expect(await kept()).toEqual(java);
 
-  // Without the wrong one Java takes them.
+  // A long one is there as a whole in every window, on both screens, and Test stays where it was pressed.
+  const long = `-XX:+Nonsense${".of-a-folder".repeat(8)}`;
   await page.evaluate(() => void (window.location.hash = "#/instance/tuned/java"));
   await main.getByRole("button", { name: "Remove -XX:+Nonsense" }).click();
+  await main.getByRole("textbox", { name: "Add a Java option" }).fill(long);
+  await page.keyboard.press("Enter");
+  await main.getByRole("button", { name: `Remove ${long}` }).waitFor();
+  await main.getByText(/^Added\./).waitFor();
+  for (const window of WINDOWS) {
+    await page.setViewportSize(window);
+    const place = () => test.evaluate((button) => button.getBoundingClientRect().top + document.documentElement.scrollTop);
+    const before = await place();
+    await test.click();
+    await said.getByText(long).waitFor({ timeout: 20_000 });
+    expect(await place()).toBe(before);
+    expect(await frameProblems(page, { width: WIDTHS.form, head: WIDTHS.list })).toEqual([]);
+  }
+  await main.getByRole("button", { name: "Play" }).click();
+  await main.locator(".launch-why").getByText(long).waitFor({ timeout: 20_000 });
+  for (const window of WINDOWS) {
+    await page.setViewportSize(window);
+    expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
+  }
+
+  // Without the wrong one Java takes them.
+  await page.evaluate(() => void (window.location.hash = "#/instance/tuned/java"));
+  await main.getByRole("button", { name: `Remove ${long}` }).click();
   await said.getByText("Starts Java with them").waitFor();
   await test.click();
   await said.getByText("Java 8 accepts them.").waitFor({ timeout: 20_000 });

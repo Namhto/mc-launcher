@@ -1,22 +1,52 @@
-//! What Java says to options that it does not start with, in words for the player. Java words these lines in English
-//! on every computer. A sentence that is not known here is passed on as it is.
+//! What Java says to options that it does not start with, in words for the player. Java words the lines about its
+//! options in English on every computer. A sentence that is not known here is passed on as it is.
 
 use crate::text::{Text, fill, say};
 
 /// How much of a sentence of Java the player sees.
 const MOST: usize = 200;
 
-/// Lines that stand beside every reason and say nothing themselves.
+/// Words of lines that stand beside a reason and are none themselves. The maker of a Java names itself in some.
 const SAYS_NOTHING: [&str; 5] = [
     "Error: Could not create the Java Virtual Machine",
     "Error: A fatal exception has occurred",
     "Error occurred during initialization of",
     "Picked up ",
-    "OpenJDK 64-Bit Server VM warning",
+    " Server VM warning: ",
 ];
 
+/// Why Java does not start with its options.
+pub(crate) struct Reason {
+    pub text: Text,
+    /// Whether the slider for the memory helps.
+    pub is_memory: bool,
+}
+
 /// Why Java does not start. `options` are the ones it got, so that the player reads their own words.
-pub(crate) fn why_not(said: &str, options: &[String], version: &str) -> Text {
+pub(crate) fn why_not(said: &str, options: &[String], version: &str) -> Reason {
+    let of_memory = [
+        (
+            "larger value than the maximum heap size",
+            say("java.test.above"),
+        ),
+        ("Could not reserve enough", say("java.test.no-memory")),
+        ("Unable to allocate", say("java.test.no-memory")),
+        ("insufficient memory", say("java.test.no-memory")),
+    ];
+    let mut of_memory = of_memory.into_iter();
+    match of_memory.find(|(words, _)| said.contains(words)) {
+        Some((_, text)) => Reason {
+            text,
+            is_memory: true,
+        },
+        None => Reason {
+            text: why_no_option(said, options, version),
+            is_memory: false,
+        },
+    }
+}
+
+fn why_no_option(said: &str, options: &[String], version: &str) -> Text {
     let says = |words: &str| said.contains(words);
     let after = |words: &str| {
         said.lines()
@@ -50,9 +80,9 @@ pub(crate) fn why_not(said: &str, options: &[String], version: &str) -> Text {
         return fill("java.test.value", &[("name", as_typed(name, options))]);
     }
     let missing = after("JAR manifest missing : ").or_else(|| {
-        after("Could not find agent library ")?
-            .split(" on the library path")
-            .next()
+        let name = after("Could not find agent library ")?;
+        let name = name.split(" on the library path").next()?;
+        name.split(" in absolute path").next()
     });
     if let Some(name) = missing {
         return fill("java.test.file", &[("name", as_typed(name, options))]);
@@ -60,22 +90,9 @@ pub(crate) fn why_not(said: &str, options: &[String], version: &str) -> Text {
     if says("Multiple garbage collectors") || says("Conflicting collector combinations") {
         return say("java.test.collectors");
     }
-    if says("larger value than the maximum heap size") {
-        return say("java.test.above");
-    }
-    if [
-        "Could not reserve enough",
-        "Unable to allocate",
-        "insufficient memory",
-    ]
-    .into_iter()
-    .any(says)
-    {
-        return say("java.test.no-memory");
-    }
     let mut lines = said.lines().map(str::trim);
-    let told = lines
-        .find(|line| !line.is_empty() && !SAYS_NOTHING.iter().any(|one| line.starts_with(one)));
+    let told =
+        lines.find(|line| !line.is_empty() && !SAYS_NOTHING.iter().any(|one| line.contains(one)));
     match told {
         Some(line) => {
             let line: String = line.chars().take(MOST).collect();
@@ -102,8 +119,12 @@ fn as_typed<'a>(name: &'a str, options: &'a [String]) -> &'a str {
     // A file or a library with code, which has more words around its name.
     let brings_code =
         |option: &&String| option.starts_with("-javaagent:") || option.starts_with("-agent");
-    let names_it =
-        |option: &&String| brings_code(option) && !name.is_empty() && option.contains(name);
+    // Java writes other letters than those of English in a way that not every program reads.
+    let has_all_of_it = |option: &str| {
+        let mut parts = name.split(|letter: char| !letter.is_ascii());
+        !name.is_empty() && parts.all(|part| option.contains(part))
+    };
+    let names_it = |option: &&String| brings_code(option) && has_all_of_it(option);
     let mut found = options.iter().find(is_it);
     found = found.or_else(|| options.iter().find(has_its_name));
     found = found.or_else(|| options.iter().find(names_it));
@@ -128,6 +149,8 @@ mod tests {
     fn the_answers_of_java_are_said_in_plain_words() {
         let options = [
             "-Xmx2048M",
+            "-agentpath:C:/none.dll=x",
+            "-javaagent:C:/\u{e9}t\u{e9}.jar",
             "-XX:+Nonsense",
             "-XX:MaxGCPauseMillis=abc",
             "-XX:G1NewSizePercent=20",
@@ -174,6 +197,18 @@ mod tests {
                 "cannot open the file of -agentlib:absent.",
             ),
             (
+                "Error occurred during initialization of VM\r\nCould not find agent library C:/none.dll in absolute path, with error: Can't find dependent libraries",
+                "cannot open the file of -agentpath:C:/none.dll=x.",
+            ),
+            (
+                "Error opening zip file or JAR manifest missing : C:/\u{fffd}t\u{fffd}.jar",
+                "cannot open the file of -javaagent:C:/\u{e9}t\u{e9}.jar.",
+            ),
+            (
+                "Java HotSpot(TM) 64-Bit Server VM warning: ignoring option MaxPermSize=1G; support was removed in 8.0\r\nMissing +/- setting for VM option 'UseG1GC'",
+                "It says: Missing +/- setting for VM option 'UseG1GC'",
+            ),
+            (
                 "Error occurred during initialization of VM\r\nMultiple garbage collectors selected",
                 "cleans up the memory",
             ),
@@ -195,7 +230,9 @@ mod tests {
             ),
             ("", "does not say why"),
         ] {
-            let text = why_not(&format!("{said}\r\n{END}"), &options, "25").to_string();
+            let text = why_not(&format!("{said}\r\n{END}"), &options, "25")
+                .text
+                .to_string();
             assert!(text.contains(has), "{said}: {text}");
         }
     }
@@ -203,7 +240,7 @@ mod tests {
     #[test]
     fn a_long_sentence_of_java_is_cut() {
         let said = "x".repeat(100_000);
-        assert!(why_not(&said, &[], "8").to_string().len() < 300);
+        assert!(why_not(&said, &[], "8").text.to_string().len() < 300);
     }
 
     #[test]

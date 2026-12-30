@@ -21,6 +21,8 @@ pub enum ErrorCode {
     JavaDoesNotStart,
     /// That Java starts, but not with the further options that are set for it.
     JavaOptionsRefused,
+    /// The computer cannot give Java as much memory as is set.
+    JavaHasNoMemory,
     /// The game would stop at its start because of its mods. The core says which on request.
     ModsDoNotFit,
     /// The game ended with an error.

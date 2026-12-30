@@ -4,6 +4,7 @@ import { canPlay } from "../instances/play";
 import { Button, ButtonLink } from "../parts/Button";
 import { Fold } from "../parts/Fold";
 import { Icon } from "../parts/Icon";
+import { WithOptions } from "../parts/WithOptions";
 import { openHere } from "../shell/openHere";
 import { addressOf, addressOfInstance, SIGN_IN } from "../shell/route";
 import { say } from "../text/say";
@@ -50,8 +51,8 @@ export function InstanceLogs({ id, signIn, play, onRemoved }: Props) {
   const tryAgain = (wish?: Partial<LaunchWish>) => {
     // The button goes away with the step that failed, and the keyboard waits at the top of the steps.
     heading.current?.focus();
-    // What an earlier step was told to pass over stays so, or the player would be asked about it again.
-    void play(wish && { ...launch?.wish, ...wish });
+    // What the player has said to an earlier step stays so, or they would be asked about it again.
+    void play({ ...launch?.wish, ...wish });
   };
   // Before the core has answered, nothing is claimed.
   if (launch === undefined) return null;
@@ -174,7 +175,7 @@ function Step({ id, isRunning, step: { part, state, text }, signIn, tryAgain, on
         {failed && !hasFindings && (
           <>
             <p className="launch-why" role="alert">
-              {failed.message}
+              <WithOptions>{failed.message}</WithOptions>
             </p>
             {failed.code === "javaOptionsRefused" && canPlay(signIn) ? (
               <>
@@ -186,7 +187,14 @@ function Step({ id, isRunning, step: { part, state, text }, signIn, tryAgain, on
                 </Button>
               </>
             ) : (
-              goOn(false)
+              <>
+                {goOn(false)}
+                {failed.code === "javaHasNoMemory" && (
+                  <ButtonLink href={addressOfInstance(id, "settings")} onClick={openHere}>
+                    {say("java.to-memory")}
+                  </ButtonLink>
+                )}
+              </>
             )}
           </>
         )}

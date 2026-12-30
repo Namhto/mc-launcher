@@ -106,6 +106,8 @@ pub enum Fate {
     Owned,
     /// Java would take it for something else, or the option after it for a part of it.
     NotAnOption,
+    /// Java only prints something with it and ends.
+    EndsJava,
 }
 
 /// What holds for the game of an instance.
@@ -151,6 +153,8 @@ pub struct JavaTest {
     pub text: Text,
     /// Whether it starts when the further options are left out. The game can be started like that once.
     pub starts_without: bool,
+    /// Whether the slider for the memory helps.
+    pub is_memory: bool,
 }
 
 /// The places that have Java settings.
@@ -252,6 +256,8 @@ fn fate_of(option: &str, gc: Collector, memory_mb: u32, owned: &[String]) -> Fat
     // Java takes a word without a hyphen for the class to start, and `@file` for more options.
     if !option.starts_with('-') || (TAKES_THE_NEXT.contains(&option)) {
         Fate::NotAnOption
+    } else if ENDS_JAVA.contains(&option) {
+        Fate::EndsJava
     } else if OWNED.contains(&key)
         || !ADDS_UP.contains(&key) && owned.iter().any(|one| key_of(one) == key)
     {
@@ -287,6 +293,24 @@ const OWNED: [&str; 12] = [
     "--gameDir",
     // The file has the token in it (`launch/crash_file.rs`).
     "ErrorFile",
+];
+
+/// With one of these Java starts no game, and says so to nobody.
+const ENDS_JAVA: [&str; 14] = [
+    "-version",
+    "--version",
+    "-fullversion",
+    "--full-version",
+    "-help",
+    "--help",
+    "-h",
+    "-?",
+    "-X",
+    "--help-extra",
+    "--list-modules",
+    "--dry-run",
+    "--validate-modules",
+    "-Xinternalversion",
 ];
 
 /// Java takes every one of these and not the last, so a player adds to what a description says.
@@ -697,6 +721,11 @@ mod tests {
         ] {
             assert_eq!(fate(option), Fate::NotAnOption, "{option}");
         }
+        for option in ["-version", "--help", "-X"] {
+            assert_eq!(fate(option), Fate::EndsJava, "{option}");
+        }
+        // This one goes on.
+        assert_eq!(fate("-showversion"), Fate::Used);
         for option in [
             "-Dfile.encoding=UTF-8",
             "-Dmy name=1",

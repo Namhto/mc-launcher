@@ -1798,6 +1798,8 @@ fn options_that_java_does_not_take_are_said_before_the_game_and_can_be_left_out_
     let bench = Bench::with_an_instance().signed_in();
     has_java(&bench, json!({ "extraArgs": ["-Da=1", "-XX:+Nonsense"] }));
 
+    // Nothing is forgotten by a second press.
+    assert_eq!(failure(&bench.play().0).code, ErrorCode::JavaOptionsRefused);
     let (task, launch) = bench.play();
 
     let refused = failure(&task);
@@ -1840,12 +1842,14 @@ fn a_java_that_does_not_start_for_another_reason_offers_no_start_without_the_opt
     let (task, _) = bench.play();
 
     let refused = failure(&task);
-    assert_eq!(refused.code, ErrorCode::JavaDoesNotStart);
+    assert_eq!(refused.code, ErrorCode::JavaHasNoMemory);
     assert!(
         refused
             .message
             .contains("cannot give the game that much memory")
     );
+    // Java would write who the player is into the folder that they may give to somebody.
+    assert!(!bench.first().join(".minecraft/hs_err_pid1.log").exists());
 }
 
 /// The stand-in for Java writes down what it was tried with.
@@ -1857,6 +1861,7 @@ fn options_are_tried_before_a_launch_when_they_have_changed_since_java_started_w
         let extra = [
             "-Dstand-in.note=tries.txt",
             waits,
+            "-Xrunjdwp:transport=dt_socket",
             "-XX:+AlwaysPreTouch",
             more,
         ];
@@ -1906,6 +1911,7 @@ fn the_test_says_what_java_makes_of_the_options_as_they_are_now() {
     let test = |java: serde_json::Value| {
         has_java(&bench, java);
         let test = bench.test_java().unwrap();
+        assert_eq!(test.is_memory, test.text.contains("the slider"));
         (test.accepts, test.starts_without, test.text.to_string())
     };
 

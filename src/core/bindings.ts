@@ -366,6 +366,8 @@ export type ErrorCode =
 "javaDoesNotStart" | 
 /**  That Java starts, but not with the further options that are set for it. */
 "javaOptionsRefused" | 
+/**  The computer cannot give Java as much memory as is set. */
+"javaHasNoMemory" | 
 /**  The game would stop at its start because of its mods. The core says which on request. */
 "modsDoNotFit" | 
 /**  The game ended with an error. */
@@ -466,7 +468,9 @@ export type Fate =
 /**  The launcher or the description of the game says it, and nobody else. */
 "owned" | 
 /**  Java would take it for something else, or the option after it for a part of it. */
-"notAnOption";
+"notAnOption" | 
+/**  Java only prints something with it and ends. */
+"endsJava";
 
 export type FaultyMod = {
 	/**  The name of its file as it is now. */
@@ -744,6 +748,8 @@ export type JavaTest = {
 	text: string,
 	/**  Whether it starts when the further options are left out. The game can be started like that once. */
 	startsWithout: boolean,
+	/**  Whether the slider for the memory helps. */
+	isMemory: boolean,
 };
 
 /**  What sort of version it is, for the player to filter by. */

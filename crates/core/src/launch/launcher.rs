@@ -255,9 +255,10 @@ impl Launcher {
             } => {
                 let code = match starts_without {
                     true => ErrorCode::JavaOptionsRefused,
+                    false if why.is_memory => ErrorCode::JavaHasNoMemory,
                     false => ErrorCode::JavaDoesNotStart,
                 };
-                return Err(Error::new(code, why, detail));
+                return Err(Error::new(code, why.text, detail));
             }
         }
         let version = resolved.java.major.to_string();

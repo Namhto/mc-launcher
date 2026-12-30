@@ -1,0 +1,6 @@
+/* One that is longer than a line fills it before the next one begins. */
+.with-options {
+  display: inline-block;
+  max-width: 100%;
+  word-break: break-all;
+}
