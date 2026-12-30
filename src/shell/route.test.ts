@@ -27,6 +27,7 @@ test("the address of an instance has the name of its folder, whatever it is", ()
     expect(partAt(addressOfInstance(id))).toBeUndefined();
     expect(partAt(addressOfInstance(id, "mods"))).toBe("mods");
     expect(partAt(addressOfInstance(id, "settings"))).toBe("settings");
+    expect(partAt(addressOfInstance(id, "resource-packs"))).toBe("resource-packs");
     expect(partAt(addressOfInstance(id, "logs"))).toBe("logs");
     expect(idAt(addressOfInstance(id, "logs"))).toBe(id);
   }

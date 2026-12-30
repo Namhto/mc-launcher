@@ -173,7 +173,7 @@ mod tests {
     use super::super::{Colour, Game, InstanceChange, NewInstance, change, create, find};
     use super::*;
     use crate::meta::Kind;
-    use crate::store::aside::{MODS, tidy_up};
+    use crate::store::aside::{MODS, PACKS, tidy_up};
     use crate::store::link_to;
 
     /// A data folder with the instance `survival`, which has a world, a mod and a setting.
@@ -381,19 +381,17 @@ mod tests {
     #[test]
     fn what_an_ended_launcher_left_is_removed() {
         let root = tempfile::tempdir().unwrap();
-        for place in [COPIES, MODS] {
+        for place in [COPIES, MODS, PACKS] {
             fs::create_dir_all(root.path().join(place).join("half/.minecraft")).unwrap();
         }
 
         tidy_up(root.path()).unwrap().join().unwrap();
 
         assert!(nothing_aside(&root));
-        assert!(
-            fs::read_dir(root.path().join(MODS))
-                .unwrap()
-                .next()
-                .is_none()
-        );
+        for place in [MODS, PACKS] {
+            let mut left = fs::read_dir(root.path().join(place)).unwrap();
+            assert!(left.next().is_none(), "{place}");
+        }
         assert!(tidy_up(root.path()).is_none());
 
         let elsewhere = tempfile::tempdir().unwrap();
