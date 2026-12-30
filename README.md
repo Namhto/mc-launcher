@@ -62,7 +62,7 @@ The full rules are in [Security and compliance](docs/knowledge/architecture.md#s
 
 ![The parts of the launcher: a window that sends commands to a core library and gets events back, the modules of the core with the milestone each arrives in, and below them the internet services, the credential store, the data folder and the running game](docs/images/architecture.svg)
 
-The window talks only to the core. The core is the only part that reaches the internet, the credential store and the disk. A running game reads the shared files and writes only into the folder of its own instance, which is what keeps instances independent. M0 to M5 say in which milestone a part arrives; those of M0 and M1 are built, except changing skins and capes, and of M2 Fabric and the mods.
+The window talks only to the core. The core is the only part that reaches the internet, the credential store and the disk. A running game reads the shared files and writes only into the folder of its own instance, which is what keeps instances independent. M0 to M5 say in which milestone a part arrives; those of M0 to M2 are built, except changing skins and capes, and packs.
 
 The app is made with [Tauri 2](https://tauri.app), the core in Rust, the window in React and TypeScript. [Architecture](docs/knowledge/architecture.md) describes every part and the reasons for the choices.
 
