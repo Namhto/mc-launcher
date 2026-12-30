@@ -8,7 +8,7 @@ import { Problem } from "../parts/Problem";
 import { Row, Rows } from "../parts/Rows";
 import { useIsThere } from "../parts/useIsThere";
 import { openHere } from "../shell/openHere";
-import { addressOf, addressOfAddToPreset, addressOfInstance, addressOfPreset, MODDED } from "../shell/route";
+import { addressOf, addressOfAddToPreset, addressOfInstance, addressOfNewWith, addressOfPreset } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { size } from "../tasks/format";
 import { inShort, isGoing, openTray, whyNotBegun } from "../tasks/going";
@@ -24,7 +24,7 @@ import { usePresets } from "./usePresets";
 interface Props {
   /** The preset, when the player came from it. */
   preset?: string;
-  /** The instance, when the player came from that one. */
+  /** The instance, when the player came from that one. With both, that is a new one, made to have this preset. */
   instance?: string;
   heading: RefObject<HTMLHeadingElement | null>;
 }
@@ -72,7 +72,7 @@ export function ApplyPreset({ preset: from, instance: to, heading }: Props) {
           ) : !preset ? (
             <Problem>{say("presets.gone")}</Problem>
           ) : modded.length === 0 ? (
-            <NotYet text={say("apply.no-instance")} button={say("no-fabric.new-instance")} address={MODDED} />
+            <NotYet text={say("apply.no-instance")} button={say("no-fabric.new-instance")} address={addressOfNewWith(preset.id)} />
           ) : !instance ? (
             <Problem>{say("apply.instance-gone")}</Problem>
           ) : preset.entries.length === 0 ? (
@@ -98,7 +98,7 @@ function Choice({ name, all, value, onChange }: OfAChoice) {
   const id = useId();
   return (
     <Row name={<span id={id}>{name}</span>}>
-      <Dropdown labelledBy={id} options={Object.fromEntries(all.map((one) => [one.id, one.name]))} value={value ?? ""} onChange={onChange} />
+      <Dropdown labelledBy={id} options={new Map(all.map((one) => [one.id, one.name]))} value={value ?? ""} onChange={onChange} />
     </Row>
   );
 }
@@ -140,7 +140,7 @@ function Review({ preset, instance, back, heading }: OfAReview) {
   const [looks, setLooks] = useState(0);
   const tasks = useTasks().filter((task) => task.instance?.id === instance.id);
   // Whatever ended there can have changed the mods, so the plan is another one.
-  const { plan, problem, isAsking } = usePlan(instance.id, preset.id, skipped, `${looks} ${lastEnding(tasks)}`);
+  const { plan, problem, isAsking } = usePlan({ instance: instance.id }, preset.id, skipped, `${looks} ${lastEnding(tasks)}`);
   const [refused, setRefused] = useState("");
   /** The number of the task that the player began here, and what came of it. It can leave the tray at any time. */
   const [started, setStarted] = useState<number>();

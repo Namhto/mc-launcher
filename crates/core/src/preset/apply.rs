@@ -310,7 +310,7 @@ fn token_of(plan: &PresetPlan) -> String {
 }
 
 impl PresetPlanSeen {
-    fn of(plan: PresetPlan, game: String) -> Self {
+    pub(crate) fn of(plan: PresetPlan, game: String) -> Self {
         let token = token_of(&plan);
         let fetched = plan.steps.iter().filter_map(|one| match &one.what {
             What::Fetch(build) => Some(build.file.size),

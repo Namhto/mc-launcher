@@ -290,11 +290,20 @@ test("from an instance the player chooses the preset", async () => {
   expect(screen.getByRole("link", { name: "The second" }).getAttribute("href")).toBe("#/instance/second/mods");
 });
 
+test("an instance that was made to have a preset gets this one", async () => {
+  await open({ preset: "mine", instance: "modded" });
+  screen.getByRole("heading", { level: 1, name: "Apply Name of mine" });
+  expect(screen.queryByRole("combobox", { name: "Preset" })).toBeNull();
+  expect(box("Apply to").textContent).toBe("The modded");
+  for (const name of ["The modded", "Cancel"]) expect(screen.getByRole("link", { name }).getAttribute("href")).toBe("#/instance/modded/mods");
+});
+
 test("without what it needs the screen says where to get it", async () => {
   instances = [instance("plain", { loader: null })];
   await open();
   screen.getByText("You have no instance with Fabric yet, and mods need one.");
-  screen.getByRole("link", { name: "New instance with mods" });
+  // The preset goes along.
+  expect(screen.getByRole("link", { name: "New instance with mods" }).getAttribute("href")).toBe("#/new-instance/modded/mine");
   expect(looked).toEqual([]);
 });
 

@@ -9,13 +9,15 @@ import { Problem } from "../parts/Problem";
 import { Tile, Tiles } from "../parts/Tile";
 import { Row } from "../parts/Rows";
 import { openHere } from "../shell/openHere";
-import { addressOf, asksForMods, goToNew } from "../shell/route";
+import { addressOf, asksForMods, goToApplyTo, goToNew } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { day } from "../text/day";
 import { say } from "../text/say";
 import { useFabric } from "../parts/useFabric";
+import { usePresets } from "../presets/usePresets";
 import "./newInstance.css";
+import { PresetChoice, useNewPlan } from "./PresetChoice";
 import { useVersions } from "./useVersions";
 import { VersionChoice } from "./VersionChoice";
 
@@ -38,8 +40,14 @@ function newsOfFabric({ asking, isAgain, problem }: ReturnType<typeof useFabric>
   return problem ? problem.message : isAgain && say("new-instance.modded.answered");
 }
 
+interface Props {
+  /** The preset to start from, when the player came with one. */
+  preset?: string;
+  heading: Ref<HTMLHeadingElement>;
+}
+
 /** Where an instance begins. Every answer is there already, once the versions are known. */
-export function NewInstance({ heading }: { heading: Ref<HTMLHeadingElement> }) {
+export function NewInstance({ preset, heading }: Props) {
   const list = useVersions();
   const { versions, problem, asking, askAgain } = list;
   const line = useRef<HTMLParagraphElement>(null);
@@ -71,13 +79,13 @@ export function NewInstance({ heading }: { heading: Ref<HTMLHeadingElement> }) {
           </Button>
         )}
       </div>
-      {versions && <Choices versions={versions} />}
+      {versions && <Choices versions={versions} preset={preset} />}
     </>
   );
 }
 
 /** The choices of the player. A story that brings another one adds it here. */
-function Choices({ versions }: { versions: GameVersions }) {
+function Choices({ versions, preset: given }: { versions: GameVersions; preset?: string }) {
   /** Nothing means the latest release, also when a newer list names another one. */
   const [wanted, setWanted] = useState<string>();
   // A newer list may not have it any more.
@@ -95,6 +103,13 @@ function Choices({ versions }: { versions: GameVersions }) {
   const [wantedLoader, setWantedLoader] = useState<string>();
   const loaders = isModded ? fabric.versions : undefined;
   const loader = loaders?.all.find(({ version }) => version === wantedLoader)?.version ?? loaders?.usual;
+
+  const { presets, problem: noPresets } = usePresets();
+  /** The ID, or nothing for none. */
+  const [wantedPreset, setWantedPreset] = useState(given);
+  const preset = isModded ? presets?.all.find(({ id }) => id === wantedPreset) : undefined;
+  const found = useNewPlan(version?.id, preset);
+  const mods = found.plan?.files ?? 0;
 
   /** Nothing until the player types: then the name goes with the version. */
   const [typedName, setTypedName] = useState<string>();
@@ -129,7 +144,9 @@ function Choices({ versions }: { versions: GameVersions }) {
     // The player may have gone elsewhere meanwhile, and stays there.
     if (!isOpen.current) return;
     if (answer.status === "ok") {
-      goToNew(answer.data.id);
+      // What the preset does is seen before it is done, as for any other instance. The game comes meanwhile.
+      if (preset?.entries.some(({ kind }) => kind === "mod")) goToApplyTo(answer.data.id, preset.id);
+      else goToNew(answer.data.id);
       return;
     }
     setProblem(answer.error.message);
@@ -183,6 +200,19 @@ function Choices({ versions }: { versions: GameVersions }) {
             )}
           </div>
         </fieldset>
+        {isModded && <Problem>{noPresets}</Problem>}
+        {isModded && presets && presets.all.length > 0 && (
+          <PresetChoice
+            presets={presets.all}
+            value={preset}
+            onChange={(chosen) => {
+              // It sends no event of a change.
+              setProblem("");
+              setWantedPreset(chosen);
+            }}
+            found={found}
+          />
+        )}
         {/* Enter in a field creates the instance, and Enter in the search for a version does not. */}
         <form
           id="new-instance"
@@ -206,7 +236,16 @@ function Choices({ versions }: { versions: GameVersions }) {
             hint={say(isModded ? "new-instance.more.fabric" : "new-instance.more")}
             changed={ownFolder !== null || memoryMb !== null || loader !== loaders?.usual}
           >
-            {loader !== undefined && <LoaderRow value={loader} versions={loaders} onChange={setWantedLoader} />}
+            {loader !== undefined && (
+              <LoaderRow
+                value={loader}
+                versions={loaders}
+                onChange={(version) => {
+                  setProblem("");
+                  setWantedLoader(version);
+                }}
+              />
+            )}
             <MemoryRow of="newInstance" value={memoryMb} onChange={(to, isUsual) => setMemoryMb(isUsual ? null : to)} />
             <Row
               name={<label htmlFor={FOLDER}>{say("new-instance.folder")}</label>}
@@ -228,7 +267,7 @@ function Choices({ versions }: { versions: GameVersions }) {
           </MoreOptions>
         </form>
       </div>
-      <FormFoot line={version && say(isModded ? "new-instance.download.fabric" : "new-instance.download", { version: version.id })}>
+      <FormFoot line={version && whatComes(version.id, isModded, mods)}>
         <ButtonLink href={INSTANCES} onClick={openHere}>
           {say("new-instance.cancel")}
         </ButtonLink>
@@ -238,6 +277,12 @@ function Choices({ versions }: { versions: GameVersions }) {
       </FormFoot>
     </>
   );
+}
+
+/** What is downloaded for it. */
+function whatComes(version: string, isModded: boolean, mods: number): string {
+  if (!isModded) return say("new-instance.download", { version });
+  return mods > 0 ? say("new-instance.download.mods", { version, count: mods }) : say("new-instance.download.fabric", { version });
 }
 
 /** The name of the folder that an instance of this name gets, as far as the player does not choose it. */

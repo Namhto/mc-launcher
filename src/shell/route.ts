@@ -55,7 +55,10 @@ export const addressOf = (screen: Place) => `#/${screen}`;
 export const MODDED = `${addressOf(NEW_INSTANCE)}/modded`;
 
 /** Whether the window came to the start of an instance by that link. */
-export const asksForMods = () => window.location.hash === MODDED;
+export const asksForMods = () => window.location.hash === MODDED || window.location.hash.startsWith(`${MODDED}/`);
+
+/** Where a link to the start of an instance leads that begins with this preset. */
+export const addressOfNewWith = (preset: string) => `${MODDED}/${encodeURIComponent(preset)}`;
 
 /** What the screen of an instance shows below its head. */
 const INSTANCE_PARTS = ["mods", "settings", "logs"] as const;
@@ -79,8 +82,9 @@ export const addressOfAddToPreset = (id: string) => `${addressOf(ADD_TO_PRESET)}
 /** Where a link leads that applies a preset. */
 export const addressOfApplyPreset = (id: string) => `${addressOf(APPLY_PRESET)}/${encodeURIComponent(id)}`;
 
-/** Where a link leads that applies a preset to this instance. */
-export const addressOfApplyTo = (id: string) => `${addressOf(APPLY_TO_INSTANCE)}/${encodeURIComponent(id)}`;
+/** Where a link leads that applies a preset to this instance: this one, or the one that the player chooses there. */
+export const addressOfApplyTo = (id: string, preset?: string) =>
+  `${addressOf(APPLY_TO_INSTANCE)}/${encodeURIComponent(id)}${preset === undefined ? "" : `/${encodeURIComponent(preset)}`}`;
 
 /** Shows another preset. Back leads to the screen before and not from one preset to the next. */
 export function goToPreset(id: string) {
@@ -94,9 +98,14 @@ export function nameThePreset(id: string, before: string) {
 }
 
 /** The ID in the address of an instance or a preset, of what opens from it or of the instances with a new one, or nothing. */
-export function idAt(hash: string): string {
+export const idAt = (hash: string): string => decoded(hash.split("/")[2]);
+
+/** The preset in the address of a new instance or of an instance that gets one, or nothing. */
+export const presetAt = (hash: string): string | undefined => decoded(hash.split("/")[3]) || undefined;
+
+function decoded(part = ""): string {
   try {
-    return decodeURIComponent(hash.split("/")[2] ?? "");
+    return decodeURIComponent(part);
   } catch {
     return "";
   }
@@ -118,9 +127,9 @@ export function goToLogs(id: string) {
   window.location.hash = addressOfLogs(id);
 }
 
-/** Opens the choice of a preset for an instance. */
-export function goToApplyTo(id: string) {
-  window.location.hash = addressOfApplyTo(id);
+/** Opens the choice of a preset for an instance, or this preset for it. */
+export function goToApplyTo(id: string, preset?: string) {
+  window.location.hash = addressOfApplyTo(id, preset);
 }
 
 /** Opens a screen when something is done, without a link. */
@@ -159,6 +168,11 @@ function onMove(moved: () => void) {
 /** The ID of the instance or the preset that the open screen is about, or nothing. */
 export function useShownId(): string {
   return useSyncExternalStore(onMove, () => idAt(window.location.hash));
+}
+
+/** The preset that the open screen begins with, or nothing. */
+export function useGivenPreset(): string | undefined {
+  return useSyncExternalStore(onMove, () => presetAt(window.location.hash));
 }
 
 /** The ID of the instance that was just made, while the instances are open for it. */

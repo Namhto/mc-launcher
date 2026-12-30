@@ -105,6 +105,8 @@ export const commands = {
 	presetGames: (preset: string, asks: boolean, options?: InvokeOptions) => typedError<PresetGames, CoreError>(__TAURI_INVOKE("preset_games", { preset, asks }, options)),
 	/** What a preset gives in an instance, before anything is done. The player does without the `skipped` projects. */
 	planPreset: (instance: string, preset: string, skipped: string[], options?: InvokeOptions) => typedError<PresetPlanSeen, CoreError>(__TAURI_INVOKE("plan_preset", { instance, preset, skipped }, options)),
+	/** What a preset gives in a new instance of this version of the game, before there is one. */
+	planNewInstance: (game: string, preset: string, options?: InvokeOptions) => typedError<PresetPlanSeen, CoreError>(__TAURI_INVOKE("plan_new_instance", { game, preset }, options)),
 	/** Begins to apply a preset to an instance. `token` is that of the plan which the player has seen. */
 	applyPreset: (instance: string, preset: string, skipped: string[], token: string, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("apply_preset", { instance, preset, skipped, token }, options)),
 	/** Shows the player the folder with the presets. */

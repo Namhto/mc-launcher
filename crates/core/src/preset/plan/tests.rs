@@ -11,6 +11,7 @@ use crate::content::{SourceId, Stage};
 use crate::error::ErrorCode;
 use crate::loader::LoaderKind;
 use crate::preset::Entry;
+use crate::preset::apply::PlannedResult;
 use crate::store::DataFolder;
 use crate::{Core, Outside};
 
@@ -547,6 +548,11 @@ async fn the_core_asks_for_the_version_and_the_loader_and_names_the_newest_versi
     for part in ["fabric", "26.4.1"] {
         assert!(asked.contains(part), "{asked}");
     }
+    // The player sees the same in words.
+    let seen = core.plan_new_instance(&id, "26.4.1").await.unwrap();
+    assert_eq!((seen.game.as_str(), seen.files), ("26.4.1", 1));
+    let ready = PlannedResult::Ready { is_another: false };
+    assert_eq!(seen.mods[0].result, ready);
     let gone = core.plan_preset("none", "26.4.1").await.unwrap_err();
     assert_eq!(gone.code, ErrorCode::InvalidInput);
 }

@@ -1,0 +1,16 @@
+/* "Preset to start from" of the mockup "NewInstance". */
+.preset-choice > h2 {
+  margin: 0;
+  font-size: var(--size-section);
+  font-weight: var(--weight-strong);
+}
+
+/* As wide as the form, like the name below it. */
+.preset-choice > .dropdown {
+  flex: none;
+  width: 100%;
+}
+
+.preset-choice > .dropdown > button {
+  background: var(--surface);
+}
