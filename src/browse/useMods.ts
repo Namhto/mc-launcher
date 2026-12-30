@@ -10,7 +10,7 @@ interface Answer {
   /** What `found` is the answer to. */
   wanted?: ModSearch;
   problem?: CoreError;
-  /** How many mods there are without words and filters, once that is known. */
+  /** How many mods there are to search in, once that is known. Those that the player has count while they are shown. */
   all?: number;
 }
 
@@ -18,14 +18,18 @@ interface Answer {
 const areOneList = (one: ModSearch, other: ModSearch) =>
   JSON.stringify({ ...one, page: 0 }) === JSON.stringify({ ...other, page: 0 });
 
-/** A page of the mods for an instance, or without one of those for any version of the game. While another one is asked for, the one from before is still there. */
-export function useMods(instance: string | null, wanted: ModSearch) {
+/**
+ * A page of the mods for an instance, or without one of those for any version of the game. While another one is
+ * asked for, the one from before is still there. Nothing is asked for before it is known what is wanted.
+ */
+export function useMods(instance: string | null, wanted: ModSearch | undefined) {
   const [answer, setAnswer] = useState<Answer>();
   const [times, setTimes] = useState(0);
-  const words = useRef(wanted.words);
-  const question = JSON.stringify([instance, wanted, times]);
+  const words = useRef("");
+  const question = wanted && JSON.stringify([instance, wanted, times]);
 
   useEffect(() => {
+    if (!question) return;
     let active = true;
     const [instance, wanted] = JSON.parse(question) as [string | null, ModSearch, number];
     const isTyped = words.current !== wanted.words;
@@ -48,14 +52,14 @@ export function useMods(instance: string | null, wanted: ModSearch) {
     };
   }, [question]);
 
-  const asking = answer?.question !== question;
+  const asking = !question || answer?.question !== question;
   return {
     asking,
     found: answer?.found,
     /** Which page of the list that is. */
     page: answer?.wanted?.page ?? 0,
     /** Whether it is a page of the list that is wanted now, so that its pages can be turned. */
-    isOfThisList: answer?.wanted !== undefined && areOneList(answer.wanted, wanted),
+    isOfThisList: answer?.wanted !== undefined && wanted !== undefined && areOneList(answer.wanted, wanted),
     problem: asking ? undefined : answer.problem,
     all: answer?.all,
     askAgain: () => setTimes((times) => times + 1),

@@ -533,6 +533,11 @@ export type FoundMods = {
 	total: number,
 	/**  How many mods were left out of this page because they have only betas or alphas. */
 	leftOut: number,
+	/**
+	 *  How many of those that are not wanted fit as well, when that explains what is missing: the player looks for
+	 *  certain words, or nothing else is found.
+	 */
+	there: number,
 };
 
 /**  The version of the game that an instance plays. */
@@ -648,6 +653,8 @@ export type Instance = {
 	colour: Colour,
 	/**  The IDs of the presets that were applied to it, in that order. One can be gone meanwhile. */
 	presets: string[],
+	/**  Whether it was made from a modpack. */
+	modpack: boolean,
 };
 
 /**
@@ -1049,6 +1056,8 @@ export type ModSearch = {
 	page: number,
 	/**  Whether mods are wanted as well that have only betas and alphas for this version of the game. */
 	unfinished: boolean,
+	/**  The projects that are not wanted, because the player has them already. */
+	without: string[],
 };
 
 /**  What the source says about the mods of an instance that are in its lockfile. */

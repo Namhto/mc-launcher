@@ -19,6 +19,7 @@ const instance = (id: string, name: string, version: string, more: Partial<Insta
   installed: true,
   colour: "green",
   presets: [],
+  modpack: false,
   ...more,
 });
 const survival = instance("survival", "Survival", "26.4.1");
@@ -577,9 +578,9 @@ test("the instances are filtered by what they are and by their names", async () 
   expect(names()).toEqual(["Fabric Performance", "PvP 1.8.9", "Survival", "old-worlds"]);
   expect(pressed()).toEqual(["All 4"]);
   screen.getByText("Sorted by last played");
-  show("Fabric 1");
+  show("Modded 1");
   expect(names()).toEqual(["Fabric Performance"]);
-  expect(pressed()).toEqual(["Fabric 1"]);
+  expect(pressed()).toEqual(["Modded 1"]);
   show("Vanilla 2");
   expect(names()).toEqual(["PvP 1.8.9", "Survival"]);
 
@@ -595,6 +596,23 @@ test("the instances are filtered by what they are and by their names", async () 
   type("worlds");
   expect(names()).toEqual(["old-worlds"]);
   expect(asksForWorlds).toBe(0);
+});
+
+test("what comes from a modpack or has a preset is modded, and has a filter of its own", async () => {
+  const { loader } = performance;
+  const pack = instance("pack", "Pack", "26.4.1", { loader, modpack: true });
+  const preset = instance("preset", "Preset", "26.4.1", { loader, presets: ["mine"] });
+  const both = instance("both", "Both", "26.4.1", { loader, modpack: true, presets: ["mine"] });
+  // Fabric was removed from it, so none of its mods loads.
+  const former = instance("former", "Former", "26.4.1", { modpack: true, presets: ["mine"] });
+  await open({ all: [performance, pack, preset, both, former, survival], unusable: [] });
+  const buttons = within(screen.getByRole("group", { name: "Show" })).getAllByRole("button");
+  expect(buttons.map((button) => button.textContent)).toEqual(["All 6", "Modded 4", "Modpack 2", "Preset 2", "Vanilla 2"]);
+  const shown = buttons.map((button) => {
+    fireEvent.click(button);
+    return names();
+  });
+  expect(shown.slice(1)).toEqual([["Fabric Performance", "Pack", "Preset", "Both"], ["Pack", "Both"], ["Preset", "Both"], ["Former", "Survival"]]);
 });
 
 test("the search finds an instance by its worlds, and says by which", async () => {
@@ -629,7 +647,7 @@ test("the search finds an instance by its worlds, and says by which", async () =
     expect(tips).toEqual([way === "cards" ? "Old castle" : "Fabric Performance\nOld castle\nOld village\nOld zoo"]);
     await type("VILLAGE");
     expect(says()).toEqual(["14 mods · World: Old village", "World: Old village", "World: Old village"]);
-    fireEvent.click(screen.getByRole("button", { name: "Fabric 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Modded 1" }));
     expect(names()).toEqual(["Fabric Performance"]);
     await type("desert");
     screen.getByText("No instance or world fits what you are looking for.");

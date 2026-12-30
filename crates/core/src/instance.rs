@@ -64,6 +64,9 @@ const LAST_SECOND: i64 = 253_402_300_799;
 /// The ID of an instance whose name has nothing that could go into one.
 const UNNAMED: &str = "instance";
 
+/// Where `instance.json` names the modpack that the instance was made from.
+const PACK: &str = "pack";
+
 /// The content of `instance.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -130,6 +133,8 @@ pub struct Instance {
     pub colour: Colour,
     /// The IDs of the presets that were applied to it, in that order. One can be gone meanwhile.
     pub presets: Vec<String>,
+    /// Whether it was made from a modpack.
+    pub modpack: bool,
 }
 
 /// What the player chose for a new instance.
@@ -270,6 +275,7 @@ fn seen(root: &Path, id: String, kept: Kept) -> Instance {
         window: kept.window,
         java: kept.java.unwrap_or_default().settings,
         presets: kept.presets,
+        modpack: kept.rest.get(PACK).is_some_and(|pack| !pack.is_null()),
     }
 }
 
@@ -1133,8 +1139,11 @@ mod tests {
             fs::create_dir_all(folder.join(id).join(GAME)).unwrap();
             fs::write(folder.join(id).join(FILE), content).unwrap();
         };
-        make("b-new", "");
-        make("long-ago", r#", "lastPlayed": 1700000000"#);
+        make("b-new", r#", "pack": null"#);
+        make(
+            "long-ago",
+            r#", "lastPlayed": 1700000000, "pack": { "project": "x" }"#,
+        );
         make("a-new", "");
         make(
             "modded",
@@ -1163,6 +1172,8 @@ mod tests {
 
         // The one played last comes first.
         assert_eq!(ids(&found), ["modded", "long-ago", "a-new", "b-new"]);
+        let of_a_pack: Vec<_> = found.all.iter().map(|one| one.modpack).collect();
+        assert_eq!(of_a_pack, [false, true, false, false]);
         let modded = &found.all[0];
         assert_eq!((modded.worlds, modded.mods), (2, 3));
         assert_eq!(modded.loader.as_ref().unwrap().kind, LoaderKind::Fabric);

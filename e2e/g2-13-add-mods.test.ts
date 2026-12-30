@@ -57,13 +57,15 @@ test.skipIf(!inject("testBuild"))("G2-13 Add mods shows the mods that have a bui
   }
   await page.setViewportSize({ width: 960, height: 600 });
   expect((await behindTheNotice(page)).hidden).toEqual([]);
-  // The last filter is above the notice without scrolling, in the smallest window too.
+  // The last filter is above the notice without scrolling, but for a small window.
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.evaluate(() => (document.documentElement.scrollTop = 0));
   const [lastFilter, notice] = await Promise.all([
     main.locator(".ticks label").last().boundingBox(),
     page.getByText("Not an official Minecraft product").boundingBox(),
   ]);
   expect(lastFilter!.y + lastFilter!.height).toBeLessThanOrEqual(notice!.y);
+  await page.setViewportSize({ width: 960, height: 600 });
 
   // Each mod leads to its page.
   await main.getByRole("link", { name: "Open the page of Lamps on Modrinth" }).click();

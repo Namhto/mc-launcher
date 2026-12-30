@@ -505,6 +505,8 @@ fn g2_12_modrinth_says_what_it_has() {
         words: words.to_owned(),
         fits: fits(kind),
         categories: Vec::new(),
+        without: Vec::new(),
+        among: Vec::new(),
         order: Order::Downloads,
         skip: 0,
         take: 10,
@@ -538,6 +540,21 @@ fn g2_12_modrinth_says_what_it_has() {
     let details = answer!(modrinth.project(&sodium.id)).expect("it is there");
     assert_eq!(details.project.name, sodium.name);
     assert!(details.games.iter().any(|game| game == GAME));
+
+    // What the player has stays out, also when that is a lot, and it can be counted.
+    let all = search(ContentKind::Mod, "sodium");
+    let mut others = all.clone();
+    others.without = vec![sodium.id.clone()];
+    others
+        .without
+        .extend((0..999).map(|at| format!("none{at:04}")));
+    let left = answer!(modrinth.search(&others));
+    assert!(left.projects.iter().all(|one| one.id != sodium.id));
+    assert_eq!(left.total, found.total - 1);
+    let mut them = all;
+    them.among = others.without;
+    let them = answer!(modrinth.search(&them));
+    assert_eq!((them.total, &them.projects[0].id), (1, &sodium.id));
 
     // A mod has to be in one of the categories, and not in all of them.
     let mut some = search(ContentKind::Mod, "");

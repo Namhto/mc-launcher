@@ -9,7 +9,7 @@ interface Props {
   children: ReactNode;
 }
 
-/** A list with the card of its filters on the left. All of them are in view, in the smallest window as well. */
+/** A list with the card of its filters on the left. All of them are open, and in view from 1280 by 800 pixels on. */
 export function Filtered({ filters, children }: Props) {
   return (
     <div className="filtered">

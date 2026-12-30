@@ -15,6 +15,8 @@ let mods: FoundMod[];
 let added: unknown[];
 let refusal: CoreError | undefined;
 let searches: [string | null, ModSearch][];
+/** How many that fit are in the preset, as the core says. */
+let found: number;
 
 beforeEach(() => {
   presets = [mine];
@@ -22,6 +24,7 @@ beforeEach(() => {
   added = [];
   refusal = undefined;
   searches = [];
+  found = 0;
   const icons = iconsInTests();
   mockIPC((command, args) => {
     if (command === "icons") return icons.answer(args);
@@ -29,7 +32,7 @@ beforeEach(() => {
     if (command === "find_mods") {
       const { instance, wanted } = args as { instance: string | null; wanted: ModSearch };
       searches.push([instance, wanted]);
-      return { mods, total: mods.length, leftOut: 0 };
+      return { mods, total: mods.length, leftOut: 0, there: found };
     }
     if (command !== "add_to_preset") return null;
     added.push(args);
@@ -56,8 +59,9 @@ const add = (name: string) => settled(() => fireEvent.click(screen.getByRole("bu
 test("every mod is offered, for no version of the game, and those that are there say so", async () => {
   await open();
 
-  expect(searches).toEqual([[null, { words: "", categories: [], order: "downloads", page: 0, unfinished: false }]]);
+  expect(searches).toEqual([[null, { words: "", categories: [], order: "downloads", page: 0, unfinished: false, without: ["Iris"] }]]);
   expect(screen.getByRole("link", { name: "My mods" }).getAttribute("href")).toBe("#/presets/mine");
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Not already added" }).checked).toBe(true);
   // A build is chosen later, so there is nothing to say about one.
   expect(screen.queryByText("Betas and alphas too")).toBeNull();
   // Lamps is there as a data pack only.
@@ -102,4 +106,17 @@ test("a search without a match does not speak of an instance", async () => {
   mods = [];
   render(<AddToPreset id="mine" heading={createRef()} />);
   await screen.findByText("No mod fits what you are looking for.");
+});
+
+test("whoever looks for a mod that the preset has reads so, and gets to it", async () => {
+  mods = [];
+  found = 1;
+  render(<AddToPreset id="mine" heading={createRef()} />);
+  await screen.findByText("1 mod that fits is in the preset already.");
+  mods = [mod("Iris")];
+  found = 0;
+  fireEvent.click(screen.getByRole("button", { name: "Show added mods" }));
+  await screen.findByText("What Iris does.");
+  expect(searches.at(-1)![1].without).toEqual([]);
+  screen.getByText("Added");
 });

@@ -10,6 +10,8 @@ use crate::loader::{Loader, LoaderKind};
 /// A source with these projects, each with the stages of its builds that fit.
 #[derive(Default)]
 struct Shelf {
+    /// Whether a search finds nothing, but for those that are asked for by their IDs.
+    is_empty: bool,
     projects: Vec<(&'static str, Vec<Stage>)>,
     /// Nobody can say which builds this one has.
     silent: Option<&'static str>,
@@ -58,12 +60,12 @@ impl Source for Shelf {
     fn search<'a>(&'a self, search: &'a Search) -> Answer<'a, Found> {
         self.searched.lock().unwrap().push(search.clone());
         let projects = self.projects.iter().map(|(id, _)| project(id)).collect();
-        Box::pin(async move {
-            Ok(Found {
-                projects,
-                total: 42,
-            })
-        })
+        let total = match search.among.is_empty() {
+            true if self.is_empty => 0,
+            true => 42,
+            false => search.among.len() as u32,
+        };
+        Box::pin(async move { Ok(Found { projects, total }) })
     }
 
     fn project<'a>(&'a self, _: &'a str) -> Answer<'a, Option<Details>> {
@@ -126,6 +128,7 @@ fn with_fabric() -> Played {
 fn wanted() -> ModSearch {
     serde_json::from_value(json!({
         "words": "", "categories": [], "order": "downloads", "page": 0, "unfinished": false,
+        "without": [],
     }))
     .unwrap()
 }
@@ -205,6 +208,7 @@ async fn the_search_is_the_one_of_the_player() {
         order: Order::Updated,
         page: 3,
         unfinished: false,
+        without: vec!["iris".into()],
     };
 
     find(shelf.clone(), &with_fabric(), wanted.clone())
@@ -221,12 +225,15 @@ async fn the_search_is_the_one_of_the_player() {
         words: format!("é{}", "x".repeat(99)),
         fits: fits(),
         categories: vec!["optimization".into(), "game-mechanics".into()],
+        without: vec!["iris".into()],
+        among: vec![],
         order: Order::Updated,
         skip: 30,
         take: 10,
     };
     assert_eq!(searched[0], expected);
-    assert_eq!(searched[1].skip, u32::MAX);
+    // Beside each stands the question how many of those that are not wanted fit.
+    assert_eq!(searched[2].skip, u32::MAX);
 }
 
 #[tokio::test]
@@ -261,6 +268,7 @@ async fn without_an_instance_no_build_is_looked_at() {
         order: Order::Updated,
         page: 2,
         unfinished: false,
+        without: vec![],
     };
     let source = Arc::clone(&shelf) as Arc<dyn Source>;
     let found = find_any(source, LoaderKind::Fabric, wanted).await.unwrap();
@@ -279,9 +287,50 @@ async fn without_an_instance_no_build_is_looked_at() {
         words: "light".into(),
         fits,
         categories: vec!["game-mechanics".into()],
+        without: vec![],
+        among: vec![],
         order: Order::Updated,
         skip: 20,
         take: 10,
     };
     assert_eq!(*searched, [search]);
+}
+
+#[tokio::test]
+async fn what_the_player_has_is_counted_when_it_can_be_what_they_look_for() {
+    let has = |words: &str| ModSearch {
+        words: words.into(),
+        page: 1,
+        without: vec!["iris".into(), "sodium".into()],
+        ..wanted()
+    };
+    for (words, is_empty, there) in [("", false, 0), ("light", false, 2), ("", true, 2)] {
+        let shelf = Arc::new(Shelf {
+            is_empty,
+            ..Shelf::default()
+        });
+        let source = Arc::clone(&shelf) as Arc<dyn Source>;
+        let any = find_any(Arc::clone(&source), LoaderKind::Fabric, has(words));
+        assert_eq!(any.await.unwrap().there, there, "{words:?}");
+        let found = find(source, &with_fabric(), has(words)).await.unwrap();
+        assert_eq!(found.there, there, "{words:?}");
+
+        let searched = shelf.searched.lock().unwrap();
+        let counts = searched.iter().filter(|one| !one.among.is_empty());
+        let counts: Vec<_> = counts.collect();
+        assert_eq!(counts.len(), if there > 0 { 2 } else { 0 });
+        for one in counts {
+            assert_eq!(one.among, has(words).without);
+            assert_eq!((one.words.as_str(), one.skip), (words, 0));
+            assert!(one.without.is_empty());
+        }
+    }
+    // Whoever has nothing needs no second question.
+    let shelf = Arc::new(Shelf::default());
+    let wanted = ModSearch {
+        words: "light".into(),
+        ..wanted()
+    };
+    find(shelf.clone(), &with_fabric(), wanted).await.unwrap();
+    assert_eq!(shelf.searched.lock().unwrap().len(), 1);
 }

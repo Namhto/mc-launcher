@@ -30,10 +30,10 @@ export function AddToPreset({ id, heading }: Props) {
     else setRefused((all) => ({ ...all, [project]: answer.error.message }));
     look();
   };
-  const isThere = (project: string) => preset?.entries.some((one) => one.kind === "mod" && one.project === project) ?? false;
-
   // Without an answer from the core `problem` says why.
   const gone = !presets ? problem : preset ? "" : say("presets.gone");
+  const mods = preset?.entries.filter(({ kind }) => kind === "mod").map(({ project }) => project);
+  const there = mods ?? (gone ? [] : undefined);
 
   return (
     <>
@@ -48,6 +48,7 @@ export function AddToPreset({ id, heading }: Props) {
       <ModBrowser
         instance={null}
         gone={gone}
+        there={there}
         standing={({ id: project, name }) => ({
           // What is above the list says it for all of them.
           problem: gone ? "" : (refused[project] ?? ""),
@@ -55,7 +56,7 @@ export function AddToPreset({ id, heading }: Props) {
           button: (
             <InstallButton
               name={name}
-              install={{ state: !isThere(project) ? "none" : added.includes(project) ? "done" : "there", problem: "" }}
+              install={{ state: !there?.includes(project) ? "none" : added.includes(project) ? "done" : "there", problem: "" }}
               // Until it is known what the preset has, and when it is gone.
               isOff={!preset}
               isForPreset

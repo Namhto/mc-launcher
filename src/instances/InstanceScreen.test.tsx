@@ -72,6 +72,7 @@ beforeEach(() => {
       installed: true,
       colour: "green",
       presets: [],
+      modpack: false,
     },
   ];
   asked = [];
