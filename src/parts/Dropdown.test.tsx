@@ -150,3 +150,25 @@ test("Escape and Tab close it without a change", () => {
   expect(button().textContent).toBe("Snapshots");
   expect(onChange).not.toHaveBeenCalled();
 });
+
+test("a value that cannot be chosen says why, and the list stays open for that", () => {
+  const onChange = vi.fn();
+  render(<Choice name="Show" options={SORTS} lines={{ release: "The usual ones", old: "There is none." }} greyed={["old"]} value="release" onChange={onChange} />);
+  const old = () => screen.getByRole("option", { name: "Old versions There is none." });
+
+  expect(entriesOf(button())[0]).toBe("Releases The usual ones");
+  expect(old().getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(old());
+  expect(list()).not.toBeNull();
+  // The keyboard gets there as well, or a player who cannot see would never hear why.
+  key("o");
+  expect(at()).toBe("Old versions There is none.");
+  key("Enter");
+  expect(list()).not.toBeNull();
+  expect(onChange).not.toHaveBeenCalled();
+
+  key("Home");
+  key("ArrowDown");
+  key("Enter");
+  expect(onChange).toHaveBeenCalledWith("snapshot");
+});

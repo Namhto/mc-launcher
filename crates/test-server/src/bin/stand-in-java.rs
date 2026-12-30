@@ -16,8 +16,8 @@
 //!   does.
 //! - `exit <code>` ends it.
 //!
-//! It is as particular about its options as Java 8: with `-XX:+Nonsense` it does not start, nor with `-Xmx999999M`,
-//! where it leaves the file of a crash as well, and `-XX:MaxPermSize` it passes over with a warning. With
+//! It is as particular about its options as Java 8: with `-XX:+Nonsense` it does not start, nor with
+//! `-XX:+UseZGC`, which came with Java 15, nor with `-Xmx999999M`, where it leaves the file of a crash as well, and `-XX:MaxPermSize` it passes over with a warning. With
 //! `-Dstand-in.note=<file>` it writes the options that it had to say its version with into that file, one line for each
 //! time.
 //!
@@ -52,8 +52,9 @@ fn main() {
 
 fn look_at(options: &[String]) {
     for option in options {
-        if let Some(rest) = option.strip_prefix("-XX:+Nonsense") {
-            eprintln!("Unrecognized VM option 'Nonsense{rest}'");
+        let name = option.strip_prefix("-XX:+").unwrap_or_default();
+        if name.starts_with("Nonsense") || name == "UseZGC" {
+            eprintln!("Unrecognized VM option '{name}'");
             eprintln!("Error: Could not create the Java Virtual Machine.");
             exit(1);
         }

@@ -7,6 +7,10 @@ interface Props<Value extends string> {
   labelledBy: string;
   /** Each value and what the player reads for it. A map keeps its order also when a value is a number, as the ID of a preset can be. */
   options: Record<Value, string> | Map<Value, string>;
+  /** What there is to know about a value, below its name in the list. */
+  lines?: Partial<Record<Value, string>>;
+  /** Those that cannot be chosen. Their line says why. */
+  greyed?: Value[];
   value: Value;
   onChange: (value: Value) => void;
 }
@@ -20,7 +24,7 @@ const MOVES: Record<string, (at: number, count: number) => number> = {
 };
 
 /** A list of values of which one is chosen. The keyboard stays on the button also while the list is open. */
-export function Dropdown<Value extends string>({ labelledBy, options, value, onChange }: Props<Value>) {
+export function Dropdown<Value extends string>({ labelledBy, options, lines, greyed = [], value, onChange }: Props<Value>) {
   // The entry that Enter would choose, and whether it is marked: only for a player who uses the keyboard.
   const [open, setOpen] = useState<{ at: number; marked: boolean }>();
   const list = useRef<HTMLDivElement>(null);
@@ -44,6 +48,8 @@ export function Dropdown<Value extends string>({ labelledBy, options, value, onC
   const show = (marked: boolean) => setOpen({ at: Math.max(0, values.indexOf(value)), marked });
   const close = () => setOpen(undefined);
   const choose = (chosen: Value | undefined) => {
+    // The list stays, so that the player can read why.
+    if (chosen !== undefined && greyed.includes(chosen)) return;
     close();
     if (chosen !== undefined && chosen !== value) onChange(chosen);
   };
@@ -122,10 +128,19 @@ export function Dropdown<Value extends string>({ labelledBy, options, value, onC
               id={`${id}-${at}`}
               role="option"
               aria-selected={each === value}
+              aria-disabled={greyed.includes(each) || undefined}
               className={open.marked && at === open.at ? "dropdown-marked" : undefined}
               onClick={() => choose(each)}
             >
-              <span>{names.get(each)}</span>
+              <span>
+                {names.get(each)}
+                {lines?.[each] && (
+                  <>
+                    {" "}
+                    <span className="dropdown-line">{lines[each]}</span>
+                  </>
+                )}
+              </span>
               {each === value && (
                 <Icon size={16} strokeWidth={3}>
                   <path d="m5 12 5 5 9-10" />

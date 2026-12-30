@@ -481,6 +481,7 @@ impl Core {
             presets: &[],
             launcher: &everywhere,
             usual_memory_mb: java::usual_memory(self.memory_mb),
+            java: None,
         };
         let inherited = java::resolve(&layers, &[]).memory_mb;
         Ok(Memory::new(self.memory_mb, inherited))

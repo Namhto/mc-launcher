@@ -651,7 +651,8 @@ fn an_instance_starts_with_its_own_folder_and_its_own_window() {
 fn a_command_has_what_the_version_suggests_and_the_window_of_the_launcher() {
     let bench = Bench::with_an_instance().signed_in();
     let mut game = bench.game("1.5.2");
-    game["arguments"] = json!({ "default-user-jvm": [{ "value": ["-Xss3M", "-XX:+UseZGC"] }] });
+    game["arguments"] =
+        json!({ "default-user-jvm": [{ "value": ["-Xss3M", "-XX:+UseSerialGC"] }] });
     // The native code of the bench is no archive.
     game["libraries"].as_array_mut().unwrap().truncate(3);
     bench.mojang_describes(&[game]);
@@ -664,7 +665,7 @@ fn a_command_has_what_the_version_suggests_and_the_window_of_the_launcher() {
     let command = bench.command("first").unwrap();
 
     let shown: Vec<&str> = command.arguments.iter().map(|one| one.shown()).collect();
-    assert_eq!(shown[..2], ["-Xss3M", "-XX:+UseZGC"]);
+    assert_eq!(shown[..2], ["-Xss3M", "-XX:+UseSerialGC"]);
     assert_eq!(*shown.last().unwrap(), "--fullscreen");
 }
 
@@ -673,7 +674,7 @@ fn the_preview_of_the_java_options_is_what_the_game_gets() {
     let bench = Bench::with_an_instance().signed_in();
     let mut game = bench.game("1.5.2");
     let options = json!({
-        "default-user-jvm": [{ "value": ["-Xss3M", "-XX:+UseZGC"] }],
+        "default-user-jvm": [{ "value": ["-Xss3M", "-XX:+UseSerialGC"] }],
         "jvm": ["-Dmine=no", "-Djava.library.path=${natives_directory}", "-cp", "${classpath}"],
     });
     game["arguments"] = options;
@@ -706,12 +707,19 @@ fn the_preview_of_the_java_options_is_what_the_game_gets() {
     let now = seen();
     let fates: Vec<_> = now.extra.iter().map(|one| one.fate).collect();
     use crate::java::{
+        Collector,
         Fate::{Dropped, Owned, SetAsMemory, Used},
         Others,
     };
     assert_eq!(fates, [Used, Dropped, Owned, Used, SetAsMemory]);
     let runs: Vec<_> = now.runs.iter().map(|one| one.value.as_str()).collect();
-    let expected = ["-Xss3M", "-XX:+UseZGC", "-Xmx3072M", "-Dall=1", "-Down=1"];
+    let expected = [
+        "-Xss3M",
+        "-XX:+UseSerialGC",
+        "-Xmx3072M",
+        "-Dall=1",
+        "-Down=1",
+    ];
     assert_eq!(runs, expected);
     let command = bench.command("first").unwrap();
     let shown: Vec<&str> = command.arguments.iter().map(|one| one.shown()).collect();
@@ -723,6 +731,28 @@ fn the_preview_of_the_java_options_is_what_the_game_gets() {
     let others = &shown[expected.len()..class.unwrap()];
     let others = others.iter().filter(|one| one.starts_with('-')).count();
     assert_eq!(now.others, Others::Known(others.try_into().unwrap()));
+
+    // The Java of this version is too old for it, and the game starts all the same.
+    change(InstanceChange::Collector(Some(Collector::Zgc)));
+    let gc = seen().gc;
+    assert_eq!((gc.set, gc.used), (Collector::Zgc, Collector::Automatic));
+    assert_eq!(gc.missing, [Collector::Zgc]);
+    assert_eq!(seen().runs, now.runs);
+    // Java 8 would refuse it, in the test before the game as well.
+    assert_eq!(bench.play().0.state, TaskState::Finished);
+    bench.until_the_game_has_ended();
+    let command = bench.command("first").unwrap().to_string();
+    assert!(!command.contains("UseZGC"), "{command}");
+    // Another one takes the place of the one that Mojang suggests.
+    change(InstanceChange::Collector(Some(Collector::G1)));
+    let runs = seen().runs;
+    let runs: Vec<_> = runs.iter().map(|one| one.value.as_str()).collect();
+    assert_eq!(
+        runs,
+        ["-Xss3M", "-Xmx3072M", "-XX:+UseG1GC", "-Dall=1", "-Down=1"]
+    );
+    let changed = change(InstanceChange::Collector(None));
+    assert_eq!(changed.java.gc, None);
 
     // A look asks nobody, also when Mojang has something newer or the list is gone.
     let asked = bench.server.requests().len();

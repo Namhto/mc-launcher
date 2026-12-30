@@ -26,7 +26,7 @@ use crate::content::folder::mod_name;
 use crate::error::{Error, ErrorCode, Result};
 use crate::ids::{self, LONGEST_ID};
 use crate::install;
-use crate::java::{self, JavaSettings};
+use crate::java::{self, Collector, JavaSettings};
 use crate::loader::demand::{self, LoaderTooOld};
 use crate::loader::{Loader, Played};
 use crate::meta::Kind;
@@ -164,6 +164,8 @@ pub enum InstanceChange {
     Window(Option<GameWindow>),
     /// The memory for the game, in megabytes, which is a part of [`Instance::java`].
     Memory(Option<u32>),
+    /// How Java frees memory. Nothing to do as the presets and the launcher say.
+    Collector(Option<Collector>),
     /// Further options of Java, as the player typed or pasted them in one line. They come behind those that are there.
     AddJavaOptions(String),
     /// Takes one of its own further options away.
@@ -312,6 +314,9 @@ pub(crate) fn change(root: &Path, id: &str, change: InstanceChange) -> Result<In
             InstanceChange::Window(window) => kept.window = window,
             InstanceChange::Memory(memory) => {
                 kept.java = with(kept.java.take(), |java| java.memory_mb = memory);
+            }
+            InstanceChange::Collector(gc) => {
+                kept.java = with(kept.java.take(), |java| java.gc = gc);
             }
             InstanceChange::AddJavaOptions(line) => {
                 let new = java::rows(&line);
