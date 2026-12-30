@@ -177,7 +177,7 @@ function PackRow({ instance, pack, hasFormats }: { instance: string; pack: Insta
           <div>
             <ModName name={name} />
             {fault ? (
-              <span className="mods-line mods-newer">{FAULTS[fault]()}</span>
+              <span className="mods-line packs-fault">{FAULTS[fault]()}</span>
             ) : (
               description && (
                 <span className="mods-line mods-does" title={description}>
@@ -186,9 +186,13 @@ function PackRow({ instance, pack, hasFormats }: { instance: string; pack: Insta
               )
             )}
             {/* A narrow window has no room for one more column. */}
-            {hasFormats && <span className="mods-line mods-narrow">
-                {say("instance-packs.format")} {format}
-              </span>}
+            {hasFormats && (
+              <span className="mods-line mods-narrow">
+                <span>
+                  {say("instance-packs.format")}: {format}
+                </span>
+              </span>
+            )}
           </div>
         </div>
       </th>

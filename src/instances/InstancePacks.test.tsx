@@ -80,14 +80,14 @@ test("the pack formats are shown when the player asks for them", async () => {
   expect(screen.getByRole("columnheader", { name: "Pack format" })).toBeTruthy();
   expect(screen.getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["15", "88.1–104", "Not given"]);
   // In a narrow window it stands below the name.
-  expect([...document.querySelectorAll(".mods-narrow")].map((line) => line.textContent)).toEqual(["Pack format 15", "Pack format 88.1–104", "Pack format Not given"]);
+  expect([...document.querySelectorAll(".mods-narrow")].map((line) => line.textContent)).toEqual(["Pack format: 15", "Pack format: 88.1–104", "Pack format: Not given"]);
 });
 
 test("a pack that the game may not use says why", async () => {
   packs = [pack("Broken", { fault: "damaged", description: "" }), pack("Nested", { fault: "noPack", description: "" }), pack("Odd", { fault: "unclear", description: "" })];
   await open();
 
-  expect([...document.querySelectorAll(".mods-newer")].map((line) => line.textContent)).toEqual([
+  expect([...document.querySelectorAll(".packs-fault")].map((line) => line.textContent)).toEqual([
     "The file is damaged, or another program uses it",
     "The game finds no resource pack in this file",
     "Its description cannot be read, so the game may not use it",
