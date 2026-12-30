@@ -130,9 +130,11 @@ function Extra({ id, extra, ask }: { id: string; extra: ExtraOption[]; ask: Ask 
   /** Below the field: what came of Add. A pasted line can bring so many rows that they push it out of the window. */
   const below = useRef<HTMLParagraphElement>(null);
   const wasAdded = useRef(false);
+  // The rows are read again whenever the player comes back to the window, and nothing may move then.
+  const count = extra.length;
   useLayoutEffect(() => {
     if (wasAdded.current && (news || refused)) below.current!.scrollIntoView({ block: "nearest" });
-  }, [extra, news, refused]);
+  }, [count, news, refused]);
 
   const save = async (change: Change, done: string) => {
     const why = await ask(change, isThere);

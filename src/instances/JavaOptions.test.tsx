@@ -165,6 +165,8 @@ test("why an option stays is said above the rows and in view, each time", async 
   const scrolled = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
   isReadOnly = true;
   await open();
+  // Else it could go to a row that nobody has pressed.
+  (document.activeElement as HTMLElement).blur();
   const press = () => fireEvent.click(screen.getByRole("button", { name: "Remove -Da=1" }));
   const problem = () => screen.getAllByRole("alert").map((alert) => alert.textContent).join("");
   for (const time of [1, 2]) {
@@ -177,9 +179,6 @@ test("why an option stays is said above the rows and in view, each time", async 
 
   // It goes with the next change that is saved, and the keyboard stays where it is.
   isReadOnly = false;
-  // By now the options have been read again, as after every change.
-  await act(() => new Promise((done) => setTimeout(done, 5)));
-  (document.activeElement as HTMLElement).blur();
   fireEvent.change(field(), { target: { value: "-Dc=1" } });
   fireEvent.submit(field().form!);
   await waitFor(() => expect(rows()).toHaveLength(2));
@@ -259,18 +258,25 @@ test("before the game is installed the preview says that something may be missin
 
 test("what came of Add is brought into view, also below the rows that it has added", async () => {
   await open();
-  const scrolled: Element[] = [];
+  /** What was brought into view, and how many rows there were then. */
+  const scrolled: [Element, number][] = [];
   vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
-    scrolled.push(this);
+    scrolled.push([this, rows().length]);
   });
   const line = within(field().closest("form")!).getByRole("status");
 
   add("-Db=1");
   await waitFor(() => expect(rows()).toHaveLength(2));
-  expect(scrolled.at(-1)).toBe(line);
+  expect(scrolled.at(-1)).toEqual([line, 2]);
+  // Nor does the page move when the player has scrolled away and comes back to the window.
+  const once = scrolled.length;
+  act(() => void window.dispatchEvent(new Event("focus")));
+  await act(() => new Promise((done) => setTimeout(done, 5)));
+  expect(scrolled).toHaveLength(once);
   add("nothing");
   await waitFor(() => expect(news()).toContain("There is no Java option"));
-  expect(scrolled.at(-1)).toBe(line);
+  expect(scrolled.at(-1)).toEqual([line, 2]);
+  expect(scrolled.length).toBeGreaterThan(once);
 
   // Whoever removes an option stays where its row was.
   const before = scrolled.length;
