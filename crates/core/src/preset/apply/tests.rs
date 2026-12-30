@@ -36,13 +36,13 @@ fn preset_as(trial: &Trial, id: &str, entries: &[(&str, Option<&str>)]) {
 }
 
 async fn plan(trial: &Trial) -> PresetPlanSeen {
-    let plan = trial.core.plan_preset_for("modded", "mine", vec![]).await;
+    let plan = trial.core.plan_preset("modded", "mine", vec![]).await;
     plan.unwrap()
 }
 
 /// Applies another preset than "mine".
 async fn apply_other(trial: &Trial, id: &str) {
-    let plan = trial.core.plan_preset_for("modded", id, vec![]).await;
+    let plan = trial.core.plan_preset("modded", id, vec![]).await;
     let token = plan.unwrap().token;
     let begun = trial.core.apply_preset("modded", id, vec![], &token).await;
     let task = trial.end_of(begun.unwrap().task().unwrap()).await;

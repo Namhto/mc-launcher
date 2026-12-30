@@ -289,7 +289,7 @@ async fn plan_preset(
     preset: String,
     skipped: Vec<String>,
 ) -> Result<PresetPlanSeen> {
-    let plan = core.plan_preset_for(&instance, &preset, skipped);
+    let plan = core.plan_preset(&instance, &preset, skipped);
     core.answer_async("plan_preset", plan).await
 }
 

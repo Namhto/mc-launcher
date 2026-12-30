@@ -64,6 +64,14 @@ export function JavaOptions({ instance, ask }: Props) {
             </ol>
             <p className="java-others">
               {othersInWords(options.others)}
+              {options.others.type === "unreadable" && (
+                <>
+                  {" "}
+                  <a className="java-to" href={addressOfInstance(instance.id, "settings")} onClick={openHere}>
+                    {say("java.to-check")}
+                  </a>
+                </>
+              )}
             </p>
           </Fold>
         </>
@@ -119,17 +127,31 @@ function Extra({ id, extra, ask }: { id: string; extra: ExtraOption[]; ask: Ask 
     (buttons[at] ?? field.current!).focus();
   }, [extra]);
 
+  /** Below the field: what came of Add. A pasted line can bring so many rows that they push it out of the window. */
+  const below = useRef<HTMLParagraphElement>(null);
+  const wasAdded = useRef(false);
+  // The rows are read again whenever the player comes back to the window, and nothing may move then.
+  const count = extra.length;
+  useLayoutEffect(() => {
+    if (wasAdded.current && (news || refused)) below.current!.scrollIntoView({ block: "nearest" });
+  }, [count, news, refused]);
+
   const save = async (change: Change, done: string) => {
     const why = await ask(change, isThere);
-    if (!why) setNews(done);
+    if (!why) {
+      setNews(done);
+      setProblem("");
+    }
     return why;
   };
   const add = async () => {
+    wasAdded.current = true;
     const why = await save({ type: "addJavaOptions", data: typed }, say("java.added"));
     setRefused(why);
     if (!why) setTyped((now) => (now === typed ? "" : now));
   };
   const turn = async (change: Change, done: string) => {
+    wasAdded.current = false;
     // The same reason a second time is news as well.
     setProblem("");
     const why = await save(change, done);
@@ -137,6 +159,7 @@ function Extra({ id, extra, ask }: { id: string; extra: ExtraOption[]; ask: Ask 
     setProblem(why);
   };
   const type = (text: string) => {
+    wasAdded.current = false;
     setTyped(text);
     setRefused("");
     setNews("");
@@ -193,7 +216,7 @@ function Extra({ id, extra, ask }: { id: string; extra: ExtraOption[]; ask: Ask 
             <Button type="submit">{say("java.add")}</Button>
           </div>
           {/* It has its place from the beginning, so that nothing moves with the news. */}
-          <p id={line} role="status" className={refused ? "java-refused" : undefined}>
+          <p ref={below} id={line} role="status" className={refused ? "java-refused" : undefined}>
             {refused || news || say("java.add.line")}
           </p>
         </form>

@@ -1014,7 +1014,7 @@ impl Core {
 
     /// What a preset gives in a new instance of this version of the game, before anything is fetched. It runs
     /// inside a tokio runtime.
-    pub async fn plan_preset(&self, id: &str, game: &str) -> Result<PresetPlan> {
+    pub async fn plan_preset_on(&self, id: &str, game: &str) -> Result<PresetPlan> {
         let preset_id = id.to_owned();
         let preset =
             store::on_the_disk(self.data.root(), move |root| preset::one(root, &preset_id));
@@ -1031,7 +1031,7 @@ impl Core {
 
     /// The same, in the words that the player sees before there is an instance. It runs inside a tokio runtime.
     pub async fn plan_new_instance(&self, preset: &str, game: &str) -> Result<PresetPlanSeen> {
-        let plan = self.plan_preset(preset, game).await?;
+        let plan = self.plan_preset_on(preset, game).await?;
         Ok(PresetPlanSeen::of(plan, game.to_owned()))
     }
 
@@ -1051,7 +1051,7 @@ impl Core {
             Ok((preset::one(root, &id)?, instance::find(root)?))
         });
         let (preset, instances) = read.await?;
-        let order = versions::known(self.data.root().join(versions::FILE), &self.out).await;
+        let order = self.games().await;
         let supported = fabric::games(&self.sources()?, asks).await;
         // An instance that has the loader shows that there is one.
         let with_loader = instances.all.iter().filter(|one| one.loader.is_some());
@@ -1081,17 +1081,15 @@ impl Core {
         Ok(look.at(&preset, games).await)
     }
 
-    /// The versions of the game, the newest first. A plan is as good without them: it only does not say for which one a
-    /// missing mod has a build.
+    /// The versions of the game that the launcher knows, the newest first. Mojang is not asked, so nobody waits for it. A
+    /// plan is as good without them: it only does not say for which one a missing mod has a build.
     async fn games(&self) -> Vec<String> {
-        let versions = self.game_versions().await.map(|list| list.versions);
-        let versions = versions.unwrap_or_default().into_iter();
-        versions.map(|one| one.id).collect()
+        versions::known(self.data.root().join(versions::FILE), &self.out).await
     }
 
     /// What a preset gives in an instance, before anything is done. The player does without the `skipped` entries,
     /// which are projects. It runs inside a tokio runtime.
-    pub async fn plan_preset_for(
+    pub async fn plan_preset(
         &self,
         id: &str,
         preset: &str,

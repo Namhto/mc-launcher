@@ -15,7 +15,6 @@ use super::{Preset, find, one};
 use crate::content::about::shown;
 use crate::content::add::Adder;
 use crate::content::lock::{Entry, FromPreset, Reason};
-use crate::content::modrinth::is_id;
 use crate::content::plan::{ModProblem, NamedMod, Present, What};
 use crate::content::resolve::by_project;
 use crate::content::update::{Applied, Seen, Settled, nothing_changed};
@@ -249,7 +248,7 @@ async fn look(adder: &Adder, wish: &Wish) -> Result<Look> {
     let sure: HashSet<String> = mods.map(|entry| entry.project.clone()).collect();
     seen.0.content.retain(|entry| {
         let project = &entry.project;
-        let may_be = || is_id(project) && !sure.contains(project);
+        let may_be = || entry.source.has_id(project) && !sure.contains(project);
         entry.kind != Kind::Mod || is_true(entry).unwrap_or_else(may_be)
     });
     let (lock, _, files) = &seen;

@@ -148,7 +148,7 @@ test("a line goes to the core as it was typed, and one without an option stays i
   await open();
   add(" -Db=1  -Dc=1");
 
-  await waitFor(() => expect(news()).toBe("Added."));
+  await waitFor(() => expect(news()).toMatch(/^Added\. Of a whole/));
   expect(changes).toEqual([{ type: "addJavaOptions", data: " -Db=1  -Dc=1" }]);
   expect(field().value).toBe("");
   await waitFor(() => expect(rows()).toHaveLength(2));
@@ -165,6 +165,8 @@ test("why an option stays is said above the rows and in view, each time", async 
   const scrolled = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
   isReadOnly = true;
   await open();
+  // Else it could go to a row that nobody has pressed.
+  (document.activeElement as HTMLElement).blur();
   const press = () => fireEvent.click(screen.getByRole("button", { name: "Remove -Da=1" }));
   const problem = () => screen.getAllByRole("alert").map((alert) => alert.textContent).join("");
   for (const time of [1, 2]) {
@@ -175,10 +177,13 @@ test("why an option stays is said above the rows and in view, each time", async 
   expect(rows()).toHaveLength(1);
   expect(news()).not.toContain("Removed");
 
+  // It goes with the next change that is saved, and the keyboard stays where it is.
   isReadOnly = false;
-  press();
-  await waitFor(() => expect(rows()).toHaveLength(0));
+  fireEvent.change(field(), { target: { value: "-Dc=1" } });
+  fireEvent.submit(field().form!);
+  await waitFor(() => expect(rows()).toHaveLength(2));
   expect(problem()).toBe("");
+  expect(document.activeElement).toBe(document.body);
 });
 
 test("the lines of a text that is pasted stay apart", async () => {
@@ -248,13 +253,45 @@ test("before the game is installed the preview says that something may be missin
   await open();
 
   screen.getByText("The game is not installed yet. Its version may add options of its own.");
+  expect(screen.queryByRole("link", { name: "Go to the settings" })).toBeNull();
+});
+
+test("what came of Add is brought into view, also below the rows that it has added", async () => {
+  await open();
+  /** What was brought into view, and how many rows there were then. */
+  const scrolled: [Element, number][] = [];
+  vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+    scrolled.push([this, rows().length]);
+  });
+  const line = within(field().closest("form")!).getByRole("status");
+
+  add("-Db=1");
+  await waitFor(() => expect(rows()).toHaveLength(2));
+  expect(scrolled.at(-1)).toEqual([line, 2]);
+  // Nor does the page move when the player has scrolled away and comes back to the window.
+  const once = scrolled.length;
+  act(() => void window.dispatchEvent(new Event("focus")));
+  await act(() => new Promise((done) => setTimeout(done, 5)));
+  expect(scrolled).toHaveLength(once);
+  add("nothing");
+  await waitFor(() => expect(news()).toContain("There is no Java option"));
+  expect(scrolled.at(-1)).toEqual([line, 2]);
+  expect(scrolled.length).toBeGreaterThan(once);
+
+  // Whoever removes an option stays where its row was.
+  const before = scrolled.length;
+  fireEvent.click(screen.getByRole("button", { name: "Remove -Db=1" }));
+  await waitFor(() => expect(rows()).toHaveLength(1));
+  expect(scrolled).toHaveLength(before);
 });
 
 test("a version that cannot be read is not said to be missing", async () => {
   options.others = { type: "unreadable" };
   await open();
 
-  screen.getByText("MC Launcher cannot read which options the version adds. Check the game files in the settings.");
+  screen.getByText("MC Launcher cannot read which options the version adds. Check game files, under More options, repairs that.");
+  const check = screen.getByRole("link", { name: "Go to the settings" });
+  expect(check.getAttribute("href")).toMatch(/settings$/);
 });
 
 test("why there is nothing to see is said", async () => {

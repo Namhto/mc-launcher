@@ -538,7 +538,10 @@ async fn the_core_asks_for_the_version_and_the_loader_and_names_the_newest_versi
     wanted.builds = Stage::Beta;
     let id = crate::preset::create(root.path(), wanted).unwrap().id;
 
-    let plan = core.plan_preset(&id, "26.4.1").await.unwrap();
+    // The list of versions that is there is enough. Mojang is not asked for a plan.
+    core.game_versions().await.unwrap();
+    let plan = core.plan_preset_on(&id, "26.4.1").await.unwrap();
+    assert_eq!(server.requests_for("/versions.json").len(), 1);
 
     assert_eq!(comes(&plan, "ready"), "ready2");
     let newest_game = Some("26.3".into());
@@ -553,7 +556,7 @@ async fn the_core_asks_for_the_version_and_the_loader_and_names_the_newest_versi
     assert_eq!((seen.game.as_str(), seen.files), ("26.4.1", 1));
     let ready = PlannedResult::Ready { is_another: false };
     assert_eq!(seen.mods[0].result, ready);
-    let gone = core.plan_preset("none", "26.4.1").await.unwrap_err();
+    let gone = core.plan_preset_on("none", "26.4.1").await.unwrap_err();
     assert_eq!(gone.code, ErrorCode::InvalidInput);
 }
 

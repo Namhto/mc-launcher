@@ -62,6 +62,23 @@ pub enum SourceId {
     Modrinth,
 }
 
+impl SourceId {
+    /// Whether a text can be an ID here, of a project or of a build. It becomes a part of an address, and of files that
+    /// the launcher keeps.
+    pub(crate) fn has_id(self, text: &str) -> bool {
+        match self {
+            Self::Modrinth => modrinth::is_id(text),
+        }
+    }
+
+    /// Whether a text can be the name in the address of a page here.
+    pub(crate) fn has_slug(self, text: &str) -> bool {
+        match self {
+            Self::Modrinth => modrinth::is_slug(text),
+        }
+    }
+}
+
 /// What a project is, or is wanted as: some are a mod and a data pack at once. Files name it as in
 /// `data-model.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
