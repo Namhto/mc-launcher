@@ -443,8 +443,12 @@ async fn a_mod_without_a_build_and_one_that_needs_far_too_much_are_refused() {
     let error = planned(&shelf, "gone", vec![]).await.unwrap_err();
     assert_eq!(error.message, say("mods.gone"));
 
-    let all = (0..70).fold(release("top-1"), |top, at| top.needing(&format!("m{at}")));
-    let error = planned(&Shelf::with([all]), "top", vec![])
+    let needing = |mods: usize| {
+        let top = (0..mods).fold(release("top-1"), |top, at| top.needing(&format!("m{at}")));
+        Shelf::with([top])
+    };
+    assert!(planned(&needing(MOST), "top", vec![]).await.is_ok());
+    let error = planned(&needing(MOST + 1), "top", vec![])
         .await
         .unwrap_err();
     assert_eq!(error.message, say("mods.too-many"));
@@ -487,6 +491,40 @@ async fn what_only_another_build_needed_does_not_come() {
 }
 
 #[tokio::test]
+async fn a_build_that_only_a_dropped_build_names_does_not_come() {
+    use DependencyKind::Required;
+    let shelf = Shelf::with([
+        release("top-1").needing("lib").needing("middle"),
+        release("middle-1").says(Required, Some("lib"), Some("lib-1")),
+        release("lib-1").says(Required, Some("core"), Some("core-1")),
+        release("lib-2").says(Required, Some("core"), Some("core-2")),
+        release("core-1"),
+        release("core-2"),
+    ]);
+
+    let plan = planned(&shelf, "top", vec![]).await.unwrap();
+
+    assert_eq!(fetched(&plan), ["core-1", "lib-1", "middle-1", "top-1"]);
+}
+
+#[tokio::test]
+async fn mods_that_name_builds_in_a_circle_come_to_an_end() {
+    use DependencyKind::Required;
+    // The newest library needs a mod that names the older one, and that one does not need the mod.
+    let shelf = Shelf::with([
+        release("top-1").needing("lib"),
+        release("lib-1"),
+        release("lib-2").needing("odd"),
+        release("odd-1").says(Required, Some("lib"), Some("lib-1")),
+    ]);
+
+    let plan = planned(&shelf, "top", vec![]).await.unwrap();
+
+    assert_eq!(fetched(&plan), ["lib-1", "top-1"]);
+    assert_eq!(plan.problems, []);
+}
+
+#[tokio::test]
 async fn a_beta_that_a_mod_names_is_no_problem_when_there_is_a_release_too() {
     use DependencyKind::Required;
     let shelf = Shelf::with([
@@ -521,7 +559,7 @@ async fn the_source_is_asked_only_so_much_for_one_mod() {
         let error = planned(&shelf, "top", vec![]).await.unwrap_err();
         assert_eq!(error.message, say("mods.too-many"));
         // For a mod its name and its builds.
-        assert!(shelf.asked.lock().unwrap().len() <= 2 * MOST);
+        assert!(shelf.asked.lock().unwrap().len() <= 2 * (MOST + 1));
     }
     // What is in the folder is not asked about, however much that is.
     let mut top = release("top-1");

@@ -36,7 +36,7 @@ pub struct PlannedEntry {
 /// What an entry gives.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Gives {
-    /// A build that is as finished as the preset asks for.
+    /// A build that is as finished as the preset asks for, or the one that the preset or another mod names.
     Ready {
         build: Box<Build>,
         /// The preset names another build, which does not fit.
@@ -68,8 +68,9 @@ pub struct AddedMod {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Torn {
     pub what: NamedMod,
-    /// The mods that name a build of it. The preset can name one too, and that is the one that comes.
+    /// The mods that name a build of it.
     pub wanted_by: Vec<NamedMod>,
+    /// The preset names one too, and that is the one that comes.
     pub is_named_by_the_preset: bool,
 }
 
@@ -131,12 +132,10 @@ fn work_out(
         },
     });
     let added = added.collect();
-    let torn = torn.into_iter().map(|(project, by)| Torn {
-        what: names.named(&project),
-        wanted_by: by.iter().map(|one| names.named(one)).collect(),
-        is_named_by_the_preset: wanted
-            .iter()
-            .any(|one| one.project == project && one.build.is_some()),
+    let torn = torn.into_iter().map(|one| Torn {
+        what: names.named(&one.project),
+        wanted_by: one.by.iter().map(|by| names.named(by)).collect(),
+        is_named_by_the_preset: one.is_named_by_them,
     });
     let torn = torn.collect();
     Ok(names.unless_unknown(PresetPlan {
@@ -163,7 +162,7 @@ fn gives(
         let newest_game = games.iter().find(|game| known.contains(game)).cloned();
         return Gives::Missing { newest_game };
     };
-    let From::Source { all, .. } = &one.from else {
+    let From::Source(all) = &one.from else {
         return Gives::There;
     };
     let build = Box::new(one.build.clone());

@@ -200,21 +200,18 @@ pub(crate) struct Chosen {
 pub(crate) enum From {
     /// It is there already. The file is one that has to be turned on.
     Folder(Option<PathBuf>),
-    /// It is fetched.
-    Source {
-        /// All builds that fit.
-        all: Vec<Build>,
-        named: NamedBy,
-    },
+    /// It is fetched. These are all builds that fit, the newest first.
+    Source(Vec<Build>),
 }
 
-/// Who chose the build that is fetched.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NamedBy {
-    Nobody,
-    AMod,
-    /// The one who wants the mod.
-    Them,
+/// A mod of which two builds are wanted at once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Quarrel {
+    pub project: String,
+    /// The projects that name a build of it.
+    pub by: Vec<String>,
+    /// Whoever wants the mod itself names one too, and that is the one that comes.
+    pub is_named_by_them: bool,
 }
 
 /// What comes, and what is in the way.
@@ -230,8 +227,7 @@ pub(crate) struct Outcome {
     pub gone: Vec<String>,
     /// Two each that do not go together.
     pub against: BTreeSet<(String, String)>,
-    /// Those of which several builds are wanted, with all who want one.
-    pub torn: Vec<(String, Vec<String>)>,
+    pub torn: Vec<Quarrel>,
 }
 
 /// The mods that are there, by their projects. Of two files of one mod, the one that is loaded counts.
@@ -246,6 +242,11 @@ pub(crate) fn by_project(present: Vec<Present>) -> HashMap<String, Present> {
     there
 }
 
+/// How often it is looked at anew which builds are named, at most, and from when on a name is not forgotten any
+/// more. Mods can name builds in a circle: the one that names a build is itself needed only by another one.
+const ROUNDS: usize = 16;
+const PATIENT_ROUNDS: usize = 8;
+
 /// Works out what these need in an instance that has those. `least` is how finished a build has to be, as long as
 /// there is such a one.
 pub(crate) fn resolve(
@@ -254,81 +255,38 @@ pub(crate) fn resolve(
     there: &HashMap<String, Present>,
     told: &Told,
 ) -> Result<Worked<Outcome>> {
-    let mut chosen: HashMap<String, Chosen> = HashMap::new();
-    let mut found: Vec<String> = Vec::new();
-    let mut lacking: HashSet<String> = HashSet::new();
-    let mut looked_up = HashSet::new();
-    // Counts what the source is asked about, before it is asked.
-    let mut count = |about: &str| {
-        looked_up.insert(about.to_owned());
-        if looked_up.len() < wanted.len() + MOST {
-            return Ok(());
+    let mut counter = Counter::new(wanted);
+    // The builds that somebody names. Which mods come depends on them, and which are named depends on the mods.
+    let pins = wanted.iter();
+    let pins = pins.filter_map(|one| Some((one.project.clone(), one.build.clone()?)));
+    let mut picks: HashMap<String, String> = pins.collect();
+    let mut round = 0;
+    let (chosen, found, chain, wishes) = loop {
+        let (chosen, found) = match walk(wanted, least, there, told, &picks, &mut counter)? {
+            Worked::Out(all) => all,
+            Worked::Asks(questions) => return Ok(Worked::Asks(questions)),
+        };
+        let chain = Chain::of(wanted, &chosen, &told.owners);
+        let wishes = wishes(wanted, &chain.order, &chosen, &told.owners);
+        let mut next = HashMap::new();
+        if round >= PATIENT_ROUNDS {
+            next.clone_from(&picks);
         }
-        let first = wanted.first().map(|one| &one.project);
-        let detail = format!("{} mods, {first:?} first, need too many", wanted.len());
-        let message = say("mods.too-many");
-        Err(Error::new(ErrorCode::WrongContent, message, detail))
+        next.extend(wishes.iter().filter_map(|(project, wishes)| {
+            let pick = best_wish(wishes, &chosen.get(project)?.from)?;
+            Some((project.clone(), pick))
+        }));
+        round += 1;
+        if next == picks || round == ROUNDS {
+            break (chosen, found, chain, wishes);
+        }
+        picks = next;
     };
-    let mut next: Vec<Need> = wanted.iter().map(Need::wanted).collect();
-    while !next.is_empty() {
-        let mut asks = BTreeSet::new();
-        let mut unknown: Vec<(String, Vec<Need>)> = Vec::new();
-        for need in std::mem::take(&mut next) {
-            if let (None, Some(build)) = (&need.project, &need.build) {
-                count(build)?;
-                if !told.owners.contains_key(build) {
-                    asks.insert(Question::Owner(build.clone()));
-                    continue;
-                }
-            }
-            let Some(project) = need.project_in(&told.owners) else {
-                continue;
-            };
-            if let Some(chosen) = chosen.get_mut(&project) {
-                if chosen.is_better_as(&need) {
-                    next.extend(needs_of(&chosen.build));
-                }
-            } else if let Some(there) = there.get(&project) {
-                next.extend(needs_of(&there.build));
-                found.push(project.clone());
-                let file = (!there.is_on).then(|| there.file.clone());
-                let one = Chosen {
-                    build: there.build.clone(),
-                    from: From::Folder(file),
-                };
-                chosen.insert(project, one);
-            } else if let Some((_, needs)) = unknown.iter_mut().find(|(one, _)| *one == project) {
-                needs.push(need);
-            } else if !lacking.contains(&project) {
-                count(&project)?;
-                unknown.push((project, vec![need]));
-            }
-        }
-        for (project, needs) in unknown {
-            if !told.names.contains_key(&project) {
-                asks.insert(Question::Name(project.clone()));
-            }
-            let Some(builds) = told.builds.get(&project) else {
-                asks.insert(Question::Builds(project));
-                continue;
-            };
-            let Some(one) = Chosen::of(&needs, builds, least) else {
-                lacking.insert(project);
-                continue;
-            };
-            next.extend(needs_of(&one.build));
-            found.push(project.clone());
-            chosen.insert(project, one);
-        }
-        if !asks.is_empty() {
-            return Ok(Worked::Asks(asks));
-        }
-    }
     let Chain {
         order,
         mut lacks,
         gone,
-    } = Chain::of(wanted, &chosen, &told.owners);
+    } = chain;
     // One file can be for several loaders and names what it needs with each of them. What has nothing for this
     // loader is meant for another one.
     let is_gone = |project: &String| matches!(told.names.get(project), Some(None));
@@ -341,9 +299,8 @@ pub(crate) fn resolve(
         return Ok(Worked::Asks(asks));
     }
     lacks.retain(|(project, _)| is_gone(project) || !told.games[project].is_empty());
-    chosen.retain(|project, _| order.iter().any(|(one, _)| one == project));
     let against = against(&chosen, there);
-    let torn = torn(wanted, &order, &chosen, &told.owners);
+    let torn = torn(&order, wishes, &chosen);
     Ok(Worked::Out(Outcome {
         chosen,
         found,
@@ -353,6 +310,104 @@ pub(crate) fn resolve(
         against,
         torn,
     }))
+}
+
+/// Counts what the source is asked about, before it is asked.
+struct Counter<'a> {
+    wanted: &'a [Wanted],
+    looked_up: HashSet<String>,
+}
+
+impl<'a> Counter<'a> {
+    fn new(wanted: &'a [Wanted]) -> Self {
+        let looked_up = HashSet::new();
+        Self { wanted, looked_up }
+    }
+
+    fn count(&mut self, about: &str) -> Result<()> {
+        self.looked_up.insert(about.to_owned());
+        let wanted = self.wanted;
+        if self.looked_up.len() <= wanted.len() + MOST {
+            return Ok(());
+        }
+        let first = wanted.first().map(|one| &one.project);
+        let detail = format!("{} mods, {first:?} first, need too many", wanted.len());
+        let message = say("mods.too-many");
+        Err(Error::new(ErrorCode::WrongContent, message, detail))
+    }
+}
+
+type Walked = (HashMap<String, Chosen>, Vec<String>);
+
+/// Goes from the wanted mods to all that they need, with the builds that were picked and else the best ones. It
+/// gives them, and their order.
+fn walk(
+    wanted: &[Wanted],
+    least: Stage,
+    there: &HashMap<String, Present>,
+    told: &Told,
+    picks: &HashMap<String, String>,
+    counter: &mut Counter,
+) -> Result<Worked<Walked>> {
+    let mut chosen: HashMap<String, Chosen> = HashMap::new();
+    let mut found: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut next: Vec<Need> = wanted.iter().map(Need::wanted).collect();
+    while !next.is_empty() {
+        let mut asks = BTreeSet::new();
+        let mut unknown: Vec<String> = Vec::new();
+        for need in std::mem::take(&mut next) {
+            if let (None, Some(build)) = (&need.project, &need.build) {
+                counter.count(build)?;
+                if !told.owners.contains_key(build) {
+                    asks.insert(Question::Owner(build.clone()));
+                    continue;
+                }
+            }
+            let project = need.project_in(&told.owners);
+            let Some(project) = project.filter(|project| seen.insert(project.clone())) else {
+                continue;
+            };
+            let Some(there) = there.get(&project) else {
+                counter.count(&project)?;
+                unknown.push(project);
+                continue;
+            };
+            next.extend(needs_of(&there.build));
+            found.push(project.clone());
+            let file = (!there.is_on).then(|| there.file.clone());
+            let one = Chosen {
+                build: there.build.clone(),
+                from: From::Folder(file),
+            };
+            chosen.insert(project, one);
+        }
+        for project in unknown {
+            if !told.names.contains_key(&project) {
+                asks.insert(Question::Name(project.clone()));
+            }
+            let Some(builds) = told.builds.get(&project) else {
+                asks.insert(Question::Builds(project));
+                continue;
+            };
+            let is_picked = |build: &&Build| picks.get(&project) == Some(&build.id);
+            let picked = builds.iter().find(is_picked);
+            let Some(build) = picked.or_else(|| best(builds, least)) else {
+                continue;
+            };
+            next.extend(needs_of(build));
+            found.push(project.clone());
+            let one = Chosen {
+                build: build.clone(),
+                from: From::Source(builds.clone()),
+            };
+            chosen.insert(project, one);
+        }
+        if !asks.is_empty() {
+            return Ok(Worked::Asks(asks));
+        }
+    }
+    Ok(Worked::Out((chosen, found)))
 }
 
 /// What the wanted ones really need, once it is settled which build of each comes. Another build that was looked at
@@ -439,85 +494,74 @@ fn against(
     against
 }
 
-/// The mods of which several builds are wanted. One that does not fit is wanted in vain, and that is no quarrel.
-fn torn(
+/// The builds of a project that are named, each with the project that names it, or nothing for the one who wants it.
+type Wishes = Vec<(String, Option<String>)>;
+
+/// The builds that are named of the mods that are fetched. One that does not fit is named in vain.
+fn wishes(
     wanted: &[Wanted],
     order: &[(String, Option<String>)],
     chosen: &HashMap<String, Chosen>,
     owners: &HashMap<String, Option<String>>,
-) -> Vec<(String, Vec<String>)> {
-    let mut wishes: HashMap<String, Vec<(String, Option<String>)>> = HashMap::new();
+) -> HashMap<String, Wishes> {
+    let mut wishes: HashMap<String, Wishes> = HashMap::new();
     let needs = order.iter().filter_map(|(project, _)| chosen.get(project));
     let needs = needs.flat_map(|one| needs_of(&one.build));
     for need in wanted.iter().map(Need::wanted).chain(needs) {
-        if let (Some(project), Some(build)) = (need.project_in(owners), need.build) {
+        let (Some(project), Some(build)) = (need.project_in(owners), need.build) else {
+            continue;
+        };
+        if let Some(From::Source(all)) = chosen.get(&project).map(|one| &one.from)
+            && all.iter().any(|one| one.id == build)
+        {
             wishes.entry(project).or_default().push((build, need.by));
         }
     }
+    wishes
+}
+
+/// The build of whoever wants the mod itself, or else the newest that is named.
+fn best_wish(wishes: &Wishes, from: &From) -> Option<String> {
+    let theirs = wishes.iter().find(|(_, by)| by.is_none());
+    let From::Source(all) = from else {
+        return None;
+    };
+    let is_named = |one: &&Build| wishes.iter().any(|(build, _)| *build == one.id);
+    let newest = || all.iter().find(is_named).map(|build| build.id.clone());
+    theirs.map(|(build, _)| build.clone()).or_else(newest)
+}
+
+/// The mods of which another build is named than the one that comes.
+fn torn(
+    order: &[(String, Option<String>)],
+    mut wishes: HashMap<String, Wishes>,
+    chosen: &HashMap<String, Chosen>,
+) -> Vec<Quarrel> {
     let mut torn = Vec::new();
     for (project, _) in order {
-        let Some(Chosen {
-            from: From::Source { all, .. },
-            ..
-        }) = chosen.get(project)
-        else {
+        let (Some(wishes), Some(one)) = (wishes.remove(project), chosen.get(project)) else {
             continue;
         };
-        let mut wishes = wishes.remove(project).unwrap_or_default();
-        wishes.retain(|(wish, _)| all.iter().any(|build| build.id == *wish));
-        let builds: HashSet<&String> = wishes.iter().map(|(build, _)| build).collect();
-        if builds.len() > 1 {
-            let mut by = Vec::new();
-            for one in wishes.into_iter().filter_map(|(_, by)| by) {
-                if !by.contains(&one) {
-                    by.push(one);
-                }
-            }
-            torn.push((project.clone(), by));
+        if wishes.iter().all(|(build, _)| *build == one.build.id) {
+            continue;
         }
+        let is_named_by_them = wishes.iter().any(|(_, by)| by.is_none());
+        let mut by = Vec::new();
+        for one in wishes.into_iter().filter_map(|(_, by)| by) {
+            if !by.contains(&one) {
+                by.push(one);
+            }
+        }
+        torn.push(Quarrel {
+            project: project.clone(),
+            by,
+            is_named_by_them,
+        });
     }
     torn
 }
 
 impl Chosen {
-    /// The build to fetch for these. That is the one that one of them names, and otherwise the best.
-    fn of(needs: &[Need], builds: &[Build], least: Stage) -> Option<Self> {
-        let mut one = Self {
-            build: best(builds, least)?.clone(),
-            from: From::Source {
-                all: builds.to_vec(),
-                named: NamedBy::Nobody,
-            },
-        };
-        for need in needs {
-            one.is_better_as(need);
-        }
-        Some(one)
-    }
-
-    /// Takes the build that is named, when nobody has named one yet or this one is newer. The answer says whether it
-    /// is another build now. What is there stays as it is, and so does what the one who wants the mod named.
-    fn is_better_as(&mut self, need: &Need) -> bool {
-        let From::Source { all, named } = &mut self.from else {
-            return false;
-        };
-        let is_it = |build: &&Build| need.build.as_ref() == Some(&build.id);
-        let Some(wish) = all.iter().find(is_it) else {
-            return false;
-        };
-        let is_older = wish.published <= self.build.published;
-        if *named == NamedBy::Them || *named == NamedBy::AMod && is_older {
-            return false;
-        }
-        *named = match need.by {
-            Some(_) => NamedBy::AMod,
-            None => NamedBy::Them,
-        };
-        let is_another = wish.id != self.build.id;
-        self.build = wish.clone();
-        is_another
-    }
-
     /// Whether it is not loaded yet.
     pub fn is_a_change(&self) -> bool {
         !matches!(self.from, From::Folder(None))

@@ -312,7 +312,7 @@ pub(crate) fn steps_of(
         let what = match one.from {
             From::Folder(None) => continue,
             From::Folder(Some(file)) => What::TurnOn(file, Box::new(build)),
-            From::Source { all, .. } => {
+            From::Source(all) => {
                 // One that a mod names is what its author wants, also when there is a more finished one.
                 let is_finished = all.iter().any(|build| build.stage >= least);
                 if !is_finished && wanted.iter().all(|one| one.project != project) {

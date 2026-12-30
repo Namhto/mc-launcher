@@ -1,13 +1,17 @@
 use std::collections::BTreeMap;
 
+use mc_launcher_test_server::{Answer, Server};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::*;
 use crate::content::modrinth::recorded;
 use crate::content::{SourceId, Stage};
+use crate::error::ErrorCode;
 use crate::loader::LoaderKind;
 use crate::preset::Entry;
+use crate::store::DataFolder;
+use crate::{Core, Outside};
 
 /// The example preset, with the name of the page of each mod.
 const EXAMPLE: [&str; 12] = [
@@ -218,12 +222,17 @@ fn what_is_there_what_is_gone_and_what_is_no_mod_is_said() {
 
 /// A build of a project that is for 26.4.1, and what it needs: a project and one build of it, or any.
 fn build(id: &str, project: &str, needs: &[(&str, Option<&str>)]) -> Build {
+    recorded(vec![sent(id, project, needs)]).remove(0)
+}
+
+/// The same as Modrinth sends it.
+fn sent(id: &str, project: &str, needs: &[(&str, Option<&str>)]) -> Value {
     let needs = needs.iter().map(|(project, build)| {
-        serde_json::json!({ "project_id": project, "version_id": build, "dependency_type": "required" })
+        json!({ "project_id": project, "version_id": build, "dependency_type": "required" })
     });
     let needs: Vec<Value> = needs.collect();
-    let hashes = serde_json::json!({ "sha1": "0".repeat(40), "sha512": "0".repeat(128) });
-    let sent = serde_json::json!({
+    let hashes = json!({ "sha1": "0".repeat(40), "sha512": "0".repeat(128) });
+    json!({
         "id": id,
         "project_id": project,
         "version_number": id,
@@ -239,8 +248,7 @@ fn build(id: &str, project: &str, needs: &[(&str, Option<&str>)]) -> Build {
             "primary": true,
             "hashes": hashes,
         }],
-    });
-    recorded(vec![sent]).remove(0)
+    })
 }
 
 /// What the source says when it has these alone. The newest build of each comes first.
@@ -316,6 +324,13 @@ fn two_builds_of_one_mod_that_are_wanted_at_once_are_a_conflict() {
     assert_eq!(comes(&plan, "lib"), "lib1");
     assert_eq!(plan.torn, [torn(true)]);
     assert_eq!(plan.added, []);
+
+    // One that does not fit has no say.
+    let [_, two, ..] = ["one", "two"].map(|project| entry(project, None));
+    let in_vain = preset([one.clone(), two, entry("lib", Some("lib9"))]);
+    let plan = planned(&in_vain, &told, &HashMap::new());
+    assert_eq!(comes(&plan, "lib"), "lib2");
+    assert_eq!(plan.torn, [torn(false)]);
 
     // One wish alone is none, also beside mods that take any.
     let plan = planned(
@@ -400,4 +415,67 @@ fn what_is_not_known_yet_is_asked_for_and_nothing_twice() {
     told.names.insert("lib".into(), Some("LIB".into()));
     told.builds.insert("lib".into(), all.builds["lib"].clone());
     assert!(asks(&told).starts_with("PresetPlan"));
+}
+
+#[tokio::test]
+async fn the_core_asks_for_the_version_and_the_loader_and_names_the_newest_version_there_is() {
+    let server = Server::start();
+    let says = |path: &str, answers: Vec<Value>| {
+        let answers = answers.into_iter();
+        server.serve(path, answers.map(|one| Answer::file(one.to_string())));
+    };
+    let versions = ["26.4.1", "26.3", "1.20.1"].map(|id| {
+        json!({ "id": id, "type": "release", "url": server.url("/version.json"),
+            "sha1": "0".repeat(40), "releaseTime": "2026-12-01T00:00:00+00:00", "complianceLevel": 1 })
+    });
+    let latest = json!({ "release": "26.4.1", "snapshot": "26.4.1" });
+    says(
+        "/versions.json",
+        vec![json!({ "latest": latest, "versions": versions })],
+    );
+    let page = |id: &str| json!({ "id": id, "slug": id, "title": id.to_uppercase(), "description": "", "downloads": 1 });
+    says("/v2/projects", vec![json!([page("ready"), page("later")])]);
+    let sent = |id: &str, project: &str, games: &[&str]| {
+        let mut sent = sent(id, project, &[]);
+        sent["game_versions"] = json!(games);
+        sent["files"][0]["url"] = json!(server.url("/a.jar"));
+        sent
+    };
+    let mut beta = sent("ready2", "ready", &["26.4.1"]);
+    beta["version_type"] = json!("beta");
+    says(
+        "/v2/project/ready/version",
+        vec![json!([sent("ready1", "ready", &["26.4.1"]), beta])],
+    );
+    // Nothing for the version, and then what it has for any other.
+    let others = json!([
+        sent("later2", "later", &["1.20.1"]),
+        sent("later1", "later", &["26.3"])
+    ]);
+    says("/v2/project/later/version", vec![json!([]), others]);
+
+    let root = tempfile::tempdir().unwrap();
+    let mut outside = Outside::default();
+    outside.net.http_to_this_computer = true;
+    outside.net.tries = 1;
+    outside.meta.versions = server.url("/versions.json");
+    outside.content.modrinth = server.url("/v2");
+    outside.content.hosts = vec!["127.0.0.1".into()];
+    let core = Core::with_outside(DataFolder::open(root.path()).unwrap(), outside, |_| {});
+    let mut wanted = preset([entry("ready", None), entry("later", None)]);
+    wanted.builds = Stage::Beta;
+    let id = crate::preset::create(root.path(), wanted).unwrap().id;
+
+    let plan = core.plan_preset(&id, "26.4.1").await.unwrap();
+
+    assert_eq!(comes(&plan, "ready"), "ready2");
+    let newest_game = Some("26.3".into());
+    assert_eq!(plan.entries[1].gives, Gives::Missing { newest_game });
+    let asked = server.requests_for("/v2/project/ready/version");
+    let asked = &asked[0].path;
+    for part in ["fabric", "26.4.1"] {
+        assert!(asked.contains(part), "{asked}");
+    }
+    let gone = core.plan_preset("none", "26.4.1").await.unwrap_err();
+    assert_eq!(gone.code, ErrorCode::InvalidInput);
 }
