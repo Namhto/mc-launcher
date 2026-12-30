@@ -192,10 +192,21 @@ test.skipIf(!inject("testBuild"))("G2-24 The chosen preset is in view, also with
   expect(await isInView(title("Preset M"))).toBe(true);
   expect(await isInView(choose("Preset M"))).toBe(true);
 
-  // A text that is too long says so, also when the player goes on to another one at once.
+  // A new name moves it in the list, where it is still in view.
+  await page.setViewportSize(WINDOWS[1]!);
+  await choose("Preset A").click();
   await main.getByText("More options").click();
+  await main.getByRole("textbox", { name: "Name" }).fill("Zzz");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => main.locator(".presets-choice").last().innerText()).toMatch(/^Zzz/);
+  expect(await isInView(choose("Zzz"))).toBe(true);
+  expect(await main.locator(".presets-list").evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
+
+  // A text that is too long says so, also when the player goes on to another one at once.
   await main.getByRole("textbox", { name: "Description" }).fill("a".repeat(301));
-  await choose("Preset J").click();
-  await main.getByText("Preset M was not changed. This description is too long.").waitFor();
+  // Nothing moves away under the pointer when that comes between the press and its end.
+  await choose("Preset J").click({ delay: 200 });
+  await title("Preset J").waitFor();
+  await main.getByText("Zzz was not changed. This description is too long.").waitFor();
   await app.finish();
 });

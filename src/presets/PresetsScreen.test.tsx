@@ -1,7 +1,7 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
-import { beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CoreError, EntrySeen, PresetChange, PresetSeen, PresetsSeen } from "../core/bindings";
 import { choose, entriesOf } from "../parts/dropdown-in-tests";
 import { iconsInTests } from "../parts/icons-in-tests";
@@ -76,6 +76,8 @@ const settled = (action: () => unknown) =>
     action();
     await Promise.resolve();
   });
+afterEach(() => vi.restoreAllMocks());
+
 const heading = createRef<HTMLHeadingElement>();
 const open = () => render(<PresetsScreen heading={heading} />);
 const press = (name: string | RegExp, within_: Pick<typeof screen, "getByRole"> = screen) => settled(() => fireEvent.click(within_.getByRole("button", { name })));
@@ -299,6 +301,10 @@ test("the folder is read again when the player comes back to the window", async 
 });
 
 test("a preset with another name stays the one that is shown", async () => {
+  const brought: (string | null)[] = [];
+  vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) {
+    brought.push(this.textContent);
+  });
   there.all = [preset("a"), preset("b")];
   open();
   await screen.findByRole("group", { name: "Your presets" });
@@ -308,6 +314,8 @@ test("a preset with another name stays the one that is shown", async () => {
   await settled(() => fireEvent.keyDown(field("Name"), { key: "Enter" }));
   await waitFor(() => expect(list().map((one) => one.textContent)).toEqual(["Name of b Nothing in it yet", "Zeta Nothing in it yet"]));
   expect(shown()).toBe("Zeta");
+  // Its entry is brought into view in its new place.
+  expect(brought.at(-1)).toBe("Zeta Nothing in it yet");
 
   // The same when a file comes that sorts before it.
   there.all = [...there.all, preset("c", { name: "Aardvark" })];

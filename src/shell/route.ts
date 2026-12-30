@@ -67,6 +67,12 @@ export function goToPreset(id: string) {
   window.location.replace(addressOfPreset(id));
 }
 
+/** Says in the address which preset is shown, where it named none or one that is gone. A player who is on the way
+    to another screen goes on: the address changes a moment before the screen does. */
+export function nameThePreset(id: string, before: string) {
+  if ([addressOf("presets"), addressOfPreset(before)].includes(window.location.hash)) goToPreset(id);
+}
+
 /** The ID in the address of an instance or a preset, of what opens from it or of the instances with a new one, or nothing. */
 export function idAt(hash: string): string {
   try {

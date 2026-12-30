@@ -14,10 +14,11 @@ use serde_json::{Map, Value};
 use specta::Type;
 
 use crate::content::modrinth::{is_id, is_slug};
+use crate::content::portable::Chosen;
 use crate::content::{Kind, SourceId, Stage};
 use crate::error::{Error, ErrorCode, Result};
 use crate::ids::ids;
-use crate::instance::{LONGEST_NAME, Recycler, checked_or};
+use crate::instance::{LONGEST_NAME, Recycler, checked_or, for_the_log};
 use crate::loader::LoaderKind;
 use crate::meta::description::is_file_name;
 use crate::signs::on_one_line;
@@ -93,6 +94,15 @@ pub struct UnusablePreset {
     /// The name of its file without the ending, which is all that is known about it.
     pub id: String,
     pub problem: Error,
+}
+
+impl From<Chosen> for Entry {
+    fn from(one: Chosen) -> Self {
+        Self {
+            version: one.version,
+            ..Self::new(one.source, one.project)
+        }
+    }
 }
 
 /// What a look at the folder found, in the order of the names.
@@ -337,9 +347,13 @@ pub fn change(root: &Path, id: &str, change: impl FnOnce(&mut Preset)) -> Result
     save(root, id, preset)
 }
 
-/// Saves a new preset with this name and nothing in it. It blocks.
-pub fn begin(root: &Path, name: &str) -> Result<Saved> {
-    create(root, Preset::new(checked_name(name)?, LoaderKind::Fabric))
+/// Saves a new preset with this name and these entries. It blocks.
+pub fn begin(root: &Path, name: &str, entries: Vec<Entry>) -> Result<Saved> {
+    if entries.len() > MOST_ENTRIES {
+        return Err(too_many(name));
+    }
+    let preset = Preset::new(checked_name(name)?, LoaderKind::Fabric);
+    create(root, Preset { entries, ..preset })
 }
 
 /// Saves a copy of a preset under another name, with all that is in its file. It blocks.
@@ -381,8 +395,7 @@ pub fn add(root: &Path, id: &str, entry: Entry) -> Result<Saved> {
         }
     })?;
     if is_full {
-        let message = fill("preset.full", &[("most", &MOST_ENTRIES.to_string())]);
-        return Err(Error::new(ErrorCode::InvalidInput, message, id));
+        return Err(too_many(id));
     }
     Ok(Saved {
         id: id.to_owned(),
@@ -401,6 +414,11 @@ pub(crate) fn delete(root: &Path, id: &str, recycle: &Recycler) -> Result<()> {
         let detail = format!("{}: {error}", file.display());
         Error::new(ErrorCode::Storage, say("preset.not-deleted"), detail)
     })
+}
+
+fn too_many(preset: &str) -> Error {
+    let message = fill("preset.full", &[("most", &MOST_ENTRIES.to_string())]);
+    Error::new(ErrorCode::InvalidInput, message, for_the_log(preset))
 }
 
 fn checked_name(name: &str) -> Result<String> {
@@ -828,7 +846,7 @@ mod tests {
     fn the_player_begins_a_preset_and_changes_it() {
         let root = with(&[]);
         let root_of = root.path();
-        let made = begin(root_of, "  My mods ").unwrap();
+        let made = begin(root_of, "  My mods ", vec![]).unwrap();
         assert_eq!((&*made.id, &*made.preset.name), ("my-mods", "My mods"));
         let change = |wanted| change_one(root_of, "my-mods", wanted).map(seen);
 
@@ -873,7 +891,7 @@ mod tests {
         assert_eq!(file(&root, "my-mods.json").get("description"), None);
         assert_eq!(file(&root, "my-mods.json")["name"], "Building");
         for name in ["", "\u{200b}"] {
-            assert!(begin(root_of, name).is_err());
+            assert!(begin(root_of, name, vec![]).is_err());
             assert!(duplicate(root_of, "my-mods", name).is_err());
         }
         assert_eq!(find(root_of).unwrap().all.len(), 1);

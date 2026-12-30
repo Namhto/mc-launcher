@@ -15,10 +15,17 @@
   background: var(--behind);
 }
 
-.dialog form {
+/* What is in it is as high as the room between its borders, and not higher. */
+.dialog[open] {
   display: flex;
   flex-direction: column;
-  max-height: inherit;
+}
+
+.dialog form {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
   padding: var(--space-10) 0;
 }
 

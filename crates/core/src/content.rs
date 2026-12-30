@@ -14,6 +14,7 @@ pub mod modrinth;
 pub mod mods;
 pub(crate) mod picture;
 pub mod plan;
+pub mod portable;
 mod recent;
 pub mod update;
 pub(crate) mod version;

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ADD_MODS, ADD_TO_PRESET, addressOf, addressOfAddToPreset, addressOfInstance, addressOfPreset, idAt, INSTANCE, MODDED, NEW_INSTANCE, partAt, screenAt, SCREENS, sidebarOf, SIGN_IN } from "./route";
+import { ADD_MODS, ADD_TO_PRESET, addressOf, addressOfAddToPreset, addressOfInstance, addressOfPreset, idAt, INSTANCE, MODDED, nameThePreset, NEW_INSTANCE, partAt, screenAt, SCREENS, sidebarOf, SIGN_IN } from "./route";
 
 test("an address leads to its screen, and any other to the instances", () => {
   for (const screen of [...SCREENS, SIGN_IN, NEW_INSTANCE, INSTANCE, ADD_MODS, ADD_TO_PRESET] as const) expect(screenAt(addressOf(screen))).toBe(screen);
@@ -40,4 +40,18 @@ test("the address of a preset has the name of its file, whatever it is", () => {
     expect(screenAt(addressOfAddToPreset(id))).toBe(ADD_TO_PRESET);
     expect(idAt(addressOfAddToPreset(id))).toBe(id);
   }
+});
+
+test("the shown preset goes into the address only while the presets are open", () => {
+  const after = (hash: string, before: string) => {
+    window.location.hash = hash;
+    nameThePreset("b", before);
+    return window.location.hash;
+  };
+  expect(after("#/presets", "")).toBe("#/presets/b");
+  expect(after("#/presets/a%20c", "a c")).toBe("#/presets/b");
+  // The player has pressed something else a moment ago, and the screen does not know it yet.
+  expect(after("#/settings", "")).toBe("#/settings");
+  expect(after("#/presets/other", "a")).toBe("#/presets/other");
+  window.location.hash = "";
 });

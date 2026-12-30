@@ -16,6 +16,7 @@ use mc_launcher_core::content::faults::ModFinding;
 use mc_launcher_core::content::icons::{Icon, IconOf};
 use mc_launcher_core::content::mods::{FoundMods, MODS_ON_A_PAGE, ModSearch};
 use mc_launcher_core::content::plan::ModPlan;
+use mc_launcher_core::content::portable::Portable;
 use mc_launcher_core::content::update::{InstanceMods, ModUpdates};
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
@@ -249,6 +250,24 @@ async fn add_to_preset(
     project: String,
 ) -> Result<PresetSeen> {
     core.answer_async("add_to_preset", core.add_to_preset(&preset, &project))
+        .await
+}
+
+/// What of the mods of an instance goes into a preset. It reads their files.
+#[tauri::command]
+async fn mods_for_preset(core: State<'_, Core>, instance: String) -> Result<Portable> {
+    core.answer_async("mods_for_preset", core.mods_for_preset(&instance))
+        .await
+}
+
+/// Saves the mods of an instance as a new preset. It can ask Modrinth for the names of their pages.
+#[tauri::command]
+async fn save_as_preset(
+    core: State<'_, Core>,
+    instance: String,
+    name: String,
+) -> Result<PresetSeen> {
+    core.answer_async("save_as_preset", core.save_as_preset(&instance, &name))
         .await
 }
 
@@ -671,6 +690,8 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             change_preset,
             delete_preset,
             add_to_preset,
+            mods_for_preset,
+            save_as_preset,
             show_presets_folder,
             mods_there,
             icons,
@@ -1386,6 +1407,19 @@ mod tests {
         );
         let left = json!({ "all": [copy], "unusable": [] });
         assert_eq!(ask("presets", json!({})), Ok(left));
+
+        // An instance without a mod that Modrinth knows has nothing for one.
+        let mods = folder.path().join("instances/modded/.minecraft/mods");
+        fs::create_dir_all(&mods).unwrap();
+        fs::write(mods.join("mine.jar"), "my own").unwrap();
+        let kept = r#"{ "schema": 1, "name": "Modded", "game": { "version": "26.4.1", "type": "release" } }"#;
+        fs::write(folder.path().join("instances/modded/instance.json"), kept).unwrap();
+        let told = json!({ "mods": [], "pinned": [], "local": ["mine.jar"], "off": [], "libraries": false });
+        let asked = json!({ "instance": "modded" });
+        assert_eq!(ask("mods_for_preset", asked), Ok(told));
+        let wanted = json!({ "instance": "modded", "name": "Mine" });
+        let refused = ask("save_as_preset", wanted).unwrap_err();
+        assert_eq!(refused["code"], "invalidInput");
 
         // Without an answer from Modrinth the mod goes in all the same.
         let added = json!({ "preset": "mine-copy", "project": "gvQqBUqZ" });

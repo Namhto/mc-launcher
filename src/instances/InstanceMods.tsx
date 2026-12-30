@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { type Begun, commands, type CoreError, type InstanceMod, type RunningGame, type Task } from "../core/bindings";
+import { type Begun, commands, type CoreError, type InstanceMod, type Portable, type RunningGame, type Task } from "../core/bindings";
 import { Button, ButtonLink } from "../parts/Button";
 import { Icon } from "../parts/Icon";
 import { MoreMenu } from "../parts/MoreMenu";
@@ -7,7 +7,8 @@ import { Problem } from "../parts/Problem";
 import { Search } from "../parts/Search";
 import { type Column, Table } from "../parts/Table";
 import { openHere } from "../shell/openHere";
-import { addressOfAddMods } from "../shell/route";
+import { SaveAsPreset } from "../presets/PresetDialogs";
+import { addressOfAddMods, addressOfPreset } from "../shell/route";
 import { inShort, isForMods, isGoing, openTray, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
 import { lastEnding } from "../tasks/useTasks";
@@ -23,6 +24,8 @@ import { useInstanceMods, willBeOn } from "./useInstanceMods";
 
 interface Props {
   id: string;
+  /** What the instance is called. */
+  name: string;
   tasks: Task[];
   /** Its game, while it runs. */
   game: RunningGame | undefined;
@@ -48,7 +51,7 @@ const columns = (hasDetails: boolean): Column[] => [
 ];
 
 /** The mods of one instance: what each does, whether it is current, and whether it is on. */
-export function InstanceMods({ id, tasks, game, count, takesKeyboard, onRemoved }: Props) {
+export function InstanceMods({ id, name, tasks, game, count, takesKeyboard, onRemoved }: Props) {
   // What the player has done while the game ran is done when it has ended.
   const looked = useInstanceMods(id, `${lastEnding(tasks)} ${game?.since}`);
   const { mods, updates, isChecked, problem, notChecked, switched, lookAgain, checkNow, lookAtTheMods, turn } = looked;
@@ -131,6 +134,14 @@ export function InstanceMods({ id, tasks, game, count, takesKeyboard, onRemoved 
     forgetTheLast();
     checkNow();
   };
+  /** What goes into a preset, while the player is asked for its name. */
+  const [portable, setPortable] = useState<Portable>();
+  const askToSave = async () => {
+    forgetTheLast();
+    const answer = await commands.modsForPreset(id);
+    if (answer.status === "ok") setPortable(answer.data);
+    else setRefused(answer.error.message);
+  };
   const noneNewer = () =>
     say(all.some(isNewer) ? "instance-mods.none-fits" : all.some((mod) => mod.isPinned) ? "instance-mods.none-newer-but" : "instance-mods.none-newer");
   const lastUpdate = mods?.lastUpdate;
@@ -160,7 +171,12 @@ export function InstanceMods({ id, tasks, game, count, takesKeyboard, onRemoved 
         <MoreMenu
           list={say("instance-mods.title")}
           groups={[
-            all.length > 0 ? [{ name: say("instance-mods.check"), onChoose: check }] : [],
+            all.length > 0
+              ? [
+                  { name: say("presets.save"), onChoose: () => void askToSave() },
+                  { name: say("instance-mods.check"), onChoose: check },
+                ]
+              : [],
             [
               ...(all.length > 0 ? [{ name: say("instance-mods.show-details"), on: hasDetails, onChange: setHasDetails }] : []),
               { name: say("instance-mods.open-folder"), onChoose: () => void commands.showModsFolder(id).then(sayHow) },
@@ -300,6 +316,14 @@ export function InstanceMods({ id, tasks, game, count, takesKeyboard, onRemoved 
             setRefused("");
             setStarted({ id: task, isBack: false });
           }}
+        />
+      )}
+      {portable && (
+        <SaveAsPreset
+          instance={{ id, name }}
+          portable={portable}
+          onClose={() => setPortable(undefined)}
+          onDone={(preset) => (window.location.hash = addressOfPreset(preset))}
         />
       )}
       {asked && (

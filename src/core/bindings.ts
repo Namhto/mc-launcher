@@ -94,6 +94,10 @@ export const commands = {
 	deletePreset: (preset: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("delete_preset", { preset }, options)),
 	/** Adds a mod to a preset. It can ask Modrinth for the name of its page. */
 	addToPreset: (preset: string, project: string, options?: InvokeOptions) => typedError<PresetSeen, CoreError>(__TAURI_INVOKE("add_to_preset", { preset, project }, options)),
+	/** What of the mods of an instance goes into a preset. It reads their files. */
+	modsForPreset: (instance: string, options?: InvokeOptions) => typedError<Portable, CoreError>(__TAURI_INVOKE("mods_for_preset", { instance }, options)),
+	/** Saves the mods of an instance as a new preset. It can ask Modrinth for the names of their pages. */
+	saveAsPreset: (instance: string, name: string, options?: InvokeOptions) => typedError<PresetSeen, CoreError>(__TAURI_INVOKE("save_as_preset", { instance, name }, options)),
 	/** Shows the player the folder with the presets. */
 	showPresetsFolder: (options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("show_presets_folder", undefined, options)),
 	/**
@@ -967,6 +971,20 @@ export type Player = {
 	 *  the launcher could not get the skin.
 	 */
 	face?: string[] | null,
+};
+
+/**  What a player reads before the mods of an instance are saved as a preset. Each is a name. */
+export type Portable = {
+	/**  The mods that go into the preset, in the order in which they came. */
+	mods: string[],
+	/**  Those of them that stay on the version that the player chose. */
+	pinned: string[],
+	/**  The files that the launcher does not know as a mod of the source. */
+	local: string[],
+	/**  The mods that are turned off. */
+	off: string[],
+	/**  Whether there are libraries, which come again with the mods that need them. */
+	libraries: boolean,
 };
 
 /**  One change that the player makes to a preset. */

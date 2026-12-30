@@ -122,6 +122,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
           ) : part === "mods" ? (
             <InstanceMods
               id={id}
+              name={instance.name}
               tasks={tasks}
               game={game}
               count={instance.mods}

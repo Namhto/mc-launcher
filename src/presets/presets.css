@@ -13,6 +13,7 @@
   min-width: 0;
   max-height: calc(100vh - 180px);
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 .presets-choice {
@@ -23,7 +24,7 @@
   gap: var(--space-1);
   width: 100%;
   min-height: 68px;
-  padding: var(--space-5) var(--space-8);
+  padding: var(--space-5) calc(var(--space-8) - var(--bar-part)) var(--space-5) var(--space-8);
   border: 1px solid transparent;
   background: transparent;
   color: inherit;
@@ -90,8 +91,16 @@
   color: var(--attention);
 }
 
-.preset {
+/* What was refused stands above the preset, with no room between them while there is nothing to say. */
+.presets-shown {
   flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.preset {
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
@@ -189,7 +198,7 @@
   }
 
   .presets-list,
-  .preset {
+  .presets-shown {
     flex: none;
   }
 
