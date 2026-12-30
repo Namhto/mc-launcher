@@ -2,7 +2,8 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CoreError, ExtraOption, Instance, InstanceChange, JavaOptions, JavaTest, Origin, SignIn } from "../core/bindings";
+import type { CoreError, ExtraOption, Gc, Instance, InstanceChange, JavaOptions, JavaTest, Origin, SignIn } from "../core/bindings";
+import { entriesOf } from "../parts/dropdown-in-tests";
 import { addressOfInstance } from "../shell/route";
 import { InstanceScreen } from "./InstanceScreen";
 
@@ -40,7 +41,8 @@ beforeEach(() => {
     presets: [],
   };
   changes = [];
-  options = { version: 25, extra: [one("-Da=1")], runs: [{ value: "-Xmx4096M", origin: launcher }], others: { type: "known", data: 11 } };
+  const gc: Gc = { set: "automatic", inherited: "automatic", used: "automatic", missing: [] };
+  options = { gc, version: 25, extra: [one("-Da=1")], runs: [{ value: "-Xmx4096M", origin: launcher }], others: { type: "known", data: 11 } };
   tested = { accepts: true, text: "Java 25 accepts them.", startsWithout: true, isMemory: false };
   played = [];
   isBroken = false;
@@ -69,6 +71,7 @@ beforeEach(() => {
       if (isReadOnly) throw { code: "storage", message: "MC Launcher could not save the file." } as unknown as Error;
       changes.push(change);
       if (change.data === "nothing") throw { code: "invalidInput", message: "There is no Java option in this." } as unknown as Error;
+      if (change.type === "collector") options.gc.set = options.gc.used = change.data ?? options.gc.inherited;
       const text = typeof change.data === "string" ? change.data : "";
       if (change.type === "addJavaOptions") options.extra.push(one(text));
       if (change.type === "removeJavaOption") options.extra = options.extra.filter((option) => option.text !== text);
@@ -120,6 +123,8 @@ test("More options of the settings lead to the Java options, and those back", as
 test.each([
   [{}, "Nothing extra is set", false],
   [{ droppedArgs: ["-Db=1"] }, "1 usual option left out", true],
+  [{ gc: "zgc" as const }, "Garbage collector: ZGC", true],
+  [{ gc: "g1" as const, extraArgs: ["-Da=1"] }, "Garbage collector: G1 · 1 extra option", true],
   [{ extraArgs: ["-Da=1", "-Dc=1"], droppedArgs: ["-Db=1"] }, "2 extra options, and 1 left out", true],
 ])("the settings say in short what is set: %o", async (java, line, isChanged) => {
   saved.java = java;
@@ -149,7 +154,7 @@ test("each option says what it does, where it comes from, or why it is ignored",
     "-Dstrange=1MC Launcher does not know this one. Java gets it as it stands.",
     "-Xmx8GIgnored: the memory is set with the slider. Go to the slider",
     "-Xms8GIgnored: this is more memory than the slider allows. Go to the slider",
-    "-XX:+UseZGCIgnored: how Java cleans up the memory is chosen already.",
+    "-XX:+UseZGCIgnored: the garbage collector is chosen above. Go to the choice",
     "-XX:+UseG1GCIgnored: another option below says how Java cleans up the memory.",
     "-cp xIgnored: MC Launcher or the game sets this, so that the game starts.",
     "-versionIgnored: with it, Java only prints something and starts no game.",
@@ -391,4 +396,74 @@ test("there is a test only for options, and only once the Java is there", async 
   options.extra = [];
   fireEvent.click(screen.getByRole("button", { name: "Remove -Da=1" }));
   await waitFor(() => expect(testRow()).toBeNull());
+});
+
+const collector = () => screen.getByRole("combobox", { name: "Garbage collector" });
+/** What stands below the name of the choice. */
+const aboutIt = () => collector().closest(".row")!.querySelector(".row-line")!.textContent;
+const pick = (name: RegExp) => {
+  entriesOf(collector());
+  fireEvent.click(screen.getByRole("option", { name }));
+};
+
+test("the garbage collector is chosen from three, each with when it is right", async () => {
+  await open();
+  expect(collector().textContent).toBe("Automatic");
+  expect(entriesOf(collector())).toEqual([
+    "Automatic What suits the version of the game. Right for almost everyone.",
+    "G1 Needs less memory than ZGC. For when a mod or a guide asks for it.",
+    "ZGC Very short pauses, for more memory. For when the game stutters and has 8\u00a0GB or more.",
+  ]);
+
+  pick(/^ZGC/);
+  await waitFor(() => expect(collector().textContent).toBe("ZGC"));
+  expect(aboutIt()).toMatch(/^How Java frees memory. Very short pauses/);
+  // As usual is no choice of its own.
+  pick(/^Automatic/);
+  await waitFor(() => expect(collector().textContent).toBe("Automatic"));
+  expect(changes).toEqual([
+    { type: "collector", data: "zgc" },
+    { type: "collector", data: null },
+  ]);
+
+  options.gc.inherited = "zgc";
+  act(() => void window.dispatchEvent(new Event("focus")));
+  await settle();
+  pick(/^G1/);
+  await waitFor(() => expect(collector().textContent).toBe("G1"));
+  pick(/^Automatic/);
+  await waitFor(() => expect(changes.at(-1)).toEqual({ type: "collector", data: "automatic" }));
+});
+
+test("one that this Java does not have cannot be chosen, and one that is set says so", async () => {
+  options.version = 8;
+  options.gc = { set: "zgc", inherited: "automatic", used: "automatic", missing: ["zgc"] };
+  await open();
+
+  expect(collector().textContent).toBe("ZGC");
+  expect(aboutIt()).toBe("How Java frees memory.  Java 8, which this instance runs on, has no ZGC, so the game gets Automatic.");
+  pick(/^ZGC Java 8, which this instance runs on, has no ZGC\.$/);
+  expect(changes).toEqual([]);
+  // It goes away with a choice that this Java has.
+  pick(/^Automatic/);
+  await waitFor(() => expect(collector().textContent).toBe("Automatic"));
+  expect(changes).toEqual([{ type: "collector", data: null }]);
+  expect(aboutIt()).toMatch(/^How Java frees memory. What suits/);
+});
+
+test("a choice that cannot be saved stays as it was, and says why", async () => {
+  isReadOnly = true;
+  await open();
+
+  pick(/^G1/);
+  await waitFor(() => expect(collector().closest(".row")!.textContent).toContain("MC Launcher could not save the file."));
+  expect(collector().textContent).toBe("Automatic");
+});
+
+test("an option that the choice overrules leads to it", async () => {
+  options.extra = [one("-XX:+UseZGC", { fate: "setAsCollector" })];
+  await open();
+
+  fireEvent.click(screen.getByRole("button", { name: "Go to the choice" }));
+  expect(document.activeElement).toBe(collector());
 });

@@ -360,7 +360,7 @@ impl Launcher {
             crash: spelled(&crash_file::place(&instance::folder_of(root, id)?)),
             game: spelled(&game),
         };
-        let java = self.java_settings(set, &owned(&resolved));
+        let java = self.java_settings(set, &owned(&resolved), Some(&resolved));
         let java_options = java.options(&resolved.default_user_jvm);
         let command = command(&resolved, &places, player, window, &java_options);
         for name in &command.not_filled {
@@ -374,15 +374,25 @@ impl Launcher {
     }
 
     /// What holds for the Java of an instance. `owned` are the options that its version gives Java by itself.
-    pub(super) fn java_settings(&self, set: &AsSet, owned: &[String]) -> ResolvedJava {
-        let layers = Layers {
+    /// The places that say something. What `resolved` describes is known once the game is installed.
+    fn layers<'a>(&self, set: &'a AsSet, resolved: Option<&Resolved>) -> Layers<'a> {
+        Layers {
             instance: &set.instance.java,
             // Theirs come with story E10-4.
             presets: &[],
             launcher: &set.settings.java,
             usual_memory_mb: java::usual_memory(self.computer_memory_mb),
-        };
-        let java = java::resolve(&layers, owned);
+            java: resolved.map(|resolved| resolved.java.major),
+        }
+    }
+
+    pub(super) fn java_settings(
+        &self,
+        set: &AsSet,
+        owned: &[String],
+        resolved: Option<&Resolved>,
+    ) -> ResolvedJava {
+        let java = java::resolve(&self.layers(set, resolved), owned);
         match set.without_options {
             true => java.without_the_further_ones(),
             false => java,
@@ -401,7 +411,11 @@ impl Launcher {
             Some(Ok(resolved)) => (owned(resolved), &resolved.default_user_jvm[..]),
             _ => (Vec::new(), &[][..]),
         };
-        let java = self.java_settings(&set, &owned);
+        let known = resolved
+            .as_ref()
+            .and_then(|resolved| resolved.as_ref().ok());
+        let java = self.java_settings(&set, &owned, known);
+        let gc = self.layers(&set, known).gc();
         let others = match &resolved {
             Some(Ok(_)) => {
                 // A value in a word of its own is none, and the launcher adds where a crash is written down.
@@ -418,6 +432,7 @@ impl Launcher {
         let runs = java.runs(suggested);
         let resolved = resolved.and_then(Result::ok);
         Ok(JavaOptions {
+            gc,
             version: resolved.map(|resolved| resolved.java.major),
             runs,
             others,

@@ -55,6 +55,15 @@ pub enum Collector {
     Zgc,
 }
 
+impl Collector {
+    const ALL: [Self; 3] = [Self::Automatic, Self::G1, Self::Zgc];
+
+    /// Whether a Java of this version has it. ZGC was a trial before Java 15, and one that has to be unlocked.
+    fn is_in(self, java: u32) -> bool {
+        self != Self::Zgc || java >= 15
+    }
+}
+
 /// The place that a value comes from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "type", content = "data", rename_all = "camelCase")]
@@ -119,10 +128,25 @@ pub struct ResolvedJava {
     pub extra: Vec<ExtraOption>,
 }
 
+/// The garbage collector of an instance, for the list to choose from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Gc {
+    /// What is set, for the instance or else in the next place that says something.
+    pub set: Collector,
+    /// What would be set if the instance said nothing.
+    pub inherited: Collector,
+    /// What the game gets. It is another one when its Java does not have the one that is set.
+    pub used: Collector,
+    /// Those that this Java does not have. While nobody knows which Java it is, there is none.
+    pub missing: Vec<Collector>,
+}
+
 /// The further options of an instance and what Java gets in the end, for the screen about them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct JavaOptions {
+    pub gc: Gc,
     pub extra: Vec<ExtraOption>,
     /// Which Java it is, when the game is installed.
     pub version: Option<u32>,
@@ -165,6 +189,51 @@ pub(crate) struct Layers<'a> {
     pub launcher: &'a JavaSettings,
     /// The memory while nobody has set any. It is the launcher that decides it, for this computer.
     pub usual_memory_mb: u32,
+    /// The version of the Java that the game gets, when it is known.
+    pub java: Option<u32>,
+}
+
+impl Layers<'_> {
+    /// Who asks for which garbage collector, the most specific place first.
+    fn collectors(&self) -> impl Iterator<Item = Sourced<Collector>> {
+        let of = |gc: Option<Collector>, origin| gc.map(|value| Sourced { value, origin });
+        let presets = self.presets.iter();
+        let presets = presets.map(move |(id, one)| of(one.gc, Origin::Preset((*id).to_owned())));
+        std::iter::once(of(self.instance.gc, Origin::Instance))
+            .chain(presets)
+            .chain([of(self.launcher.gc, Origin::Launcher)])
+            .flatten()
+    }
+
+    /// The first that the Java of the game has. With one that it does not have, the game would not start.
+    fn collector(&self) -> Sourced<Collector> {
+        let mut all = self.collectors();
+        all.find(|one| self.has(one.value)).unwrap_or(Sourced {
+            value: Collector::Automatic,
+            origin: Origin::Game,
+        })
+    }
+
+    fn has(&self, gc: Collector) -> bool {
+        self.java.is_none_or(|java| gc.is_in(java))
+    }
+
+    /// What there is to choose from.
+    pub fn gc(&self) -> Gc {
+        let set = |layers: &Layers| layers.collectors().next().map(|one| one.value);
+        let nothing = JavaSettings::default();
+        let without = Layers {
+            instance: &nothing,
+            ..*self
+        };
+        let missing = Collector::ALL.into_iter().filter(|&one| !self.has(one));
+        Gc {
+            set: set(self).unwrap_or(Collector::Automatic),
+            inherited: set(&without).unwrap_or(Collector::Automatic),
+            used: self.collector().value,
+            missing: missing.collect(),
+        }
+    }
 }
 
 /// Says what holds. `owned` are the options that the launcher gives Java by itself.
@@ -174,6 +243,7 @@ pub(crate) fn resolve(layers: &Layers, owned: &[String]) -> ResolvedJava {
         presets,
         launcher,
         usual_memory_mb,
+        ..
     } = layers;
     // The most memory that one of them asks for, and of two that ask for the same the first.
     let mut of_presets = None;
@@ -186,13 +256,7 @@ pub(crate) fn resolve(layers: &Layers, owned: &[String]) -> ResolvedJava {
         value: *usual_memory_mb,
         origin: Origin::Launcher,
     });
-    let of_presets = presets
-        .iter()
-        .find_map(|(id, preset)| Some((*id, preset.gc?)));
-    let gc = first(instance.gc, of_presets, launcher.gc).unwrap_or(Sourced {
-        value: Collector::Automatic,
-        origin: Origin::Game,
-    });
+    let gc = layers.collector();
 
     let of_presets = presets
         .iter()
@@ -296,7 +360,7 @@ const OWNED: [&str; 12] = [
 ];
 
 /// With one of these Java starts no game, and says so to nobody.
-const ENDS_JAVA: [&str; 14] = [
+const ENDS_JAVA: [&str; 15] = [
     "-version",
     "--version",
     "-fullversion",
@@ -311,6 +375,8 @@ const ENDS_JAVA: [&str; 14] = [
     "--dry-run",
     "--validate-modules",
     "-Xinternalversion",
+    // It writes a file into the Java that all instances share.
+    "-Xshare:dump",
 ];
 
 /// Java takes every one of these and not the last, so a player adds to what a description says.
@@ -575,6 +641,7 @@ mod tests {
             presets,
             launcher,
             usual_memory_mb: 3584,
+            java: None,
         };
         resolve(&layers, &texts(&["-Djna.tmpdir=x", "-Xss1M", "-cp", "y"]))
     }
@@ -650,6 +717,51 @@ mod tests {
     }
 
     #[test]
+    fn a_collector_that_the_java_of_the_game_does_not_have_gives_way_to_the_next_one() {
+        let zgc = settings(json!({ "gc": "zgc", "memoryMb": 2048 }));
+        let g1 = settings(json!({ "gc": "g1" }));
+        let nothing = JavaSettings::default();
+        let with =
+            |instance: &JavaSettings, preset: &JavaSettings, launcher: &JavaSettings, java| {
+                let layers = Layers {
+                    instance,
+                    presets: &[("heavy", preset)],
+                    launcher,
+                    usual_memory_mb: 3584,
+                    java,
+                };
+                (layers.gc(), resolve(&layers, &[]))
+            };
+        let (automatic, zgc_itself) = (Collector::Automatic, Collector::Zgc);
+
+        // Its own choice, on a Java that has it, on one that has not, and before anybody knows which it is.
+        for (java, used, missing) in [
+            (Some(25), zgc_itself, &[][..]),
+            (Some(15), zgc_itself, &[]),
+            (Some(8), automatic, &[zgc_itself]),
+            (None, zgc_itself, &[]),
+        ] {
+            let (gc, now) = with(&zgc, &nothing, &nothing, java);
+            assert_eq!((gc.set, gc.inherited), (zgc_itself, automatic));
+            assert_eq!((gc.used, &gc.missing[..]), (used, missing), "{java:?}");
+            assert_eq!(now.gc.value, used);
+            let has_it = now.options(&[]).contains(&"-XX:+UseZGC".to_owned());
+            assert_eq!(has_it, used == zgc_itself);
+            // The memory of the same place holds all the same.
+            assert_eq!(now.memory_mb.value, 2048);
+        }
+        // One of a preset or of the launcher reaches an instance with an old Java as well.
+        let (gc, now) = with(&nothing, &zgc, &g1, Some(8));
+        assert_eq!((gc.set, gc.inherited), (zgc_itself, zgc_itself));
+        assert_eq!(gc.used, Collector::G1);
+        assert_eq!(now.gc.origin, Origin::Launcher);
+        // What does not hold anyway changes nothing.
+        let (gc, _) = with(&g1, &zgc, &nothing, Some(8));
+        assert_eq!((gc.set, gc.used), (Collector::G1, Collector::G1));
+        assert_eq!(gc.inherited, zgc_itself);
+    }
+
+    #[test]
     fn extra_options_are_joined_and_an_instance_can_drop_an_inherited_one() {
         let launcher = settings(json!({ "extraArgs": ["-Da=1", "-Db=1"] }));
         let one = settings(json!({ "extraArgs": ["-Dc=1"] }));
@@ -721,7 +833,7 @@ mod tests {
         ] {
             assert_eq!(fate(option), Fate::NotAnOption, "{option}");
         }
-        for option in ["-version", "--help", "-X"] {
+        for option in ["-version", "--help", "-X", "-Xshare:dump"] {
             assert_eq!(fate(option), Fate::EndsJava, "{option}");
         }
         // This one goes on.

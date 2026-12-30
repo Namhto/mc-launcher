@@ -125,7 +125,7 @@ impl Launcher {
             options.extend(fixed.iter().cloned());
             options
         };
-        let settings = self.java_settings(set, &owned);
+        let settings = self.java_settings(set, &owned, Some(resolved));
         let without = options(settings.clone().without_the_further_ones());
         let with = options(settings);
         // Where the game runs, because an option can name a file from there. When that folder cannot be used, the start

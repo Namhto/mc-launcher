@@ -577,6 +577,18 @@ export type GameWindow =
 	height: number,
 } };
 
+/**  The garbage collector of an instance, for the list to choose from. */
+export type Gc = {
+	/**  What is set, for the instance or else in the next place that says something. */
+	set: Collector,
+	/**  What would be set if the instance said nothing. */
+	inherited: Collector,
+	/**  What the game gets. It is another one when its Java does not have the one that is set. */
+	used: Collector,
+	/**  Those that this Java does not have. While nobody knows which Java it is, there is none. */
+	missing: Collector[],
+};
+
 /**  What is known of an icon without asking anybody. */
 export type Icon = {
 	/**  The whole picture, as an address that the page can draw. Nothing when there is none. */
@@ -627,6 +639,8 @@ export type Instance = {
 export type InstanceChange = { type: "name"; data: string } | { type: "window"; data?: GameWindow | null } | 
 /**  The memory for the game, in megabytes, which is a part of [`Instance::java`]. */
 { type: "memory"; data?: number | null } | 
+/**  How Java frees memory. Nothing to do as the presets and the launcher say. */
+{ type: "collector"; data?: Collector | null } | 
 /**  Further options of Java, as the player typed or pasted them in one line. They come behind those that are there. */
 { type: "addJavaOptions"; data: string } | 
 /**  Takes one of its own further options away. */
@@ -722,6 +736,7 @@ export type Instances = {
 
 /**  The further options of an instance and what Java gets in the end, for the screen about them. */
 export type JavaOptions = {
+	gc: Gc,
 	extra: ExtraOption[],
 	/**  Which Java it is, when the game is installed. */
 	version?: number | null,

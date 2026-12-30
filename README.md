@@ -70,7 +70,7 @@ Most of the code of MC Launcher is written by an AI coding assistant. I decide w
 
 ## Where the project stands
 
-The second milestone is done: the launcher installs vanilla Minecraft and starts it. Of the third, most is there; a choice of the garbage collector and Java settings in a preset are still to come. This works:
+The second milestone is done: the launcher installs vanilla Minecraft and starts it. Of the third, most is there; Java settings in a preset are still to come. This works:
 
 - any version of the game that Mojang lists can be chosen and installed, with the Java that it needs. Ten releases from 1.5.2 to the latest are installed in the tests, and 1.8.9 and the latest are started. Each instance has a folder of its own
 - instances as cards or as a list, with a search that also finds worlds, and with rename, duplicate and delete, which puts the folder into the recycle bin
@@ -82,6 +82,7 @@ The second milestone is done: the launcher installs vanilla Minecraft and starts
 - presets: lists of mods to put together on the Presets screen, or to save from an instance. A table shows for which game versions of your instances each mod has a build. One is applied to an instance after a look at what will happen: which mods are ready, which have only a beta or no build yet, and what comes along. All of it comes, or nothing. A new instance can begin with one
 - a check of the mods before a game with Fabric starts. It names a mod that is missing, too old, made for another version or in the way of another one, with a button that helps, before the game would stop because of it
 - a slider for the memory of the game, for all instances or for one of them, and the size of the game's window
+- how Java frees memory, for an instance: Automatic, G1 or ZGC, as far as its Java has it
 - extra Java options for an instance, one per row, typed or pasted as a whole line. Each says what it does or why it is ignored, and a list shows what Java gets in the end. A test says in plain words which one Java does not take, before the game would fail to start
 - the log of a game while it runs, and a sentence in plain words when a game did not start or ended with an error, with its log one step away. While a game runs, the launcher stays, is minimised or closes, as the player likes, and a minimised one comes back when the game crashes
 - downloads that are checked by size and hash, go on where they were cut off, and try again by themselves
@@ -95,7 +96,7 @@ The sign-in works with a real account, and the game has been played with one, wi
 
 The whole project was audited on 29 Dec 2026, by AI like the reviews: architecture, code, security and interface. The audit found nothing that has to be fixed at once, and 15 small things to improve. Most of them are corrected since, and the rest are planned. [The report](docs/audits/audit-2026-12-29.md) shows the state of the app on that day and is not changed afterwards.
 
-Next comes the rest of the Java options.
+Next come the Java settings of a preset.
 
 | Milestone | What it brings |
 |---|---|

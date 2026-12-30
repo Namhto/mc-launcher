@@ -706,6 +706,7 @@ fn the_preview_of_the_java_options_is_what_the_game_gets() {
     let now = seen();
     let fates: Vec<_> = now.extra.iter().map(|one| one.fate).collect();
     use crate::java::{
+        Collector,
         Fate::{Dropped, Owned, SetAsMemory, Used},
         Others,
     };
@@ -723,6 +724,25 @@ fn the_preview_of_the_java_options_is_what_the_game_gets() {
     let others = &shown[expected.len()..class.unwrap()];
     let others = others.iter().filter(|one| one.starts_with('-')).count();
     assert_eq!(now.others, Others::Known(others.try_into().unwrap()));
+
+    // The Java of this version is too old for it, and the game starts all the same.
+    change(InstanceChange::Collector(Some(Collector::Zgc)));
+    let gc = seen().gc;
+    assert_eq!((gc.set, gc.used), (Collector::Zgc, Collector::Automatic));
+    assert_eq!(gc.missing, [Collector::Zgc]);
+    assert_eq!(seen().runs, now.runs);
+    assert_eq!(bench.play().0.state, TaskState::Finished);
+    bench.until_the_game_has_ended();
+    // Another one takes the place of the one that Mojang suggests.
+    change(InstanceChange::Collector(Some(Collector::G1)));
+    let runs = seen().runs;
+    let runs: Vec<_> = runs.iter().map(|one| one.value.as_str()).collect();
+    assert_eq!(
+        runs,
+        ["-Xss3M", "-Xmx3072M", "-XX:+UseG1GC", "-Dall=1", "-Down=1"]
+    );
+    let changed = change(InstanceChange::Collector(None));
+    assert_eq!(changed.java.gc, None);
 
     // A look asks nobody, also when Mojang has something newer or the list is gone.
     let asked = bench.server.requests().len();

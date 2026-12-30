@@ -98,6 +98,18 @@
   font-weight: var(--weight-strong);
 }
 
+.dropdown-line {
+  display: block;
+  color: var(--muted);
+  font-size: var(--size-secondary);
+  font-weight: var(--weight-normal);
+}
+
+.dropdown-list > [aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+}
+
 .dropdown-list > :hover,
 .dropdown-marked {
   background: var(--line);

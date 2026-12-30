@@ -7,8 +7,8 @@ export type Change = InstanceChange | { type: "addFabric" };
 /** Saves a change, and says why it was refused, or nothing. `isThere` says whether whoever asks can still say that. */
 export type Ask = (change: Change, isThere: () => boolean) => Promise<string>;
 
-/** The changes to the Java options. Only the core knows what comes of them. */
-const SEEN_WHEN_SAVED: Change["type"][] = ["addJavaOptions", "removeJavaOption", "dropJavaOption", "useJavaOption"];
+/** The changes to the garbage collector and the Java options. Only the core knows what comes of them. */
+const SEEN_WHEN_SAVED: Change["type"][] = ["collector", "addJavaOptions", "removeJavaOption", "dropJavaOption", "useJavaOption"];
 
 const { useKept, whenSaved } = makeKept<string, Instance, Change>({
   read: async (id) => {

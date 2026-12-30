@@ -74,12 +74,18 @@ s.java-option {
 }
 
 /* It can be pressed over more than its line. */
-.java-to {
+.java-to,
+.java-row .button-link {
   position: relative;
   display: inline-block;
   padding: var(--space-7) 0;
   margin: calc(0px - var(--space-7)) 0;
   color: var(--accent);
+}
+
+.java-row .button-link {
+  min-height: 0;
+  font-weight: inherit;
 }
 
 .java-to:hover {

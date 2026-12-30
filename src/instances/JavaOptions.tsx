@@ -1,10 +1,11 @@
 import { type ClipboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { commands, type ExtraOption, type Instance, type JavaOptions as Options, type JavaTest, type Origin, type Others } from "../core/bindings";
+import { commands, type Collector, type ExtraOption, type Gc, type Instance, type JavaOptions as Options, type JavaTest, type Origin, type Others } from "../core/bindings";
 import { Button } from "../parts/Button";
+import { Dropdown } from "../parts/Dropdown";
 import { Fold } from "../parts/Fold";
 import { Icon } from "../parts/Icon";
 import { Problem } from "../parts/Problem";
-import { Group, Row } from "../parts/Rows";
+import { Group, Row, Rows } from "../parts/Rows";
 import { WithOptions } from "../parts/WithOptions";
 import { useIsThere } from "../parts/useIsThere";
 import { openHere } from "../shell/openHere";
@@ -33,6 +34,7 @@ const ORIGIN: Record<Origin["type"], () => string> = {
 export function JavaOptions({ instance, ask, startWithout }: Props) {
   const { options, problem } = useJavaOptions(instance);
   const title = useRef<HTMLHeadingElement>(null);
+  const collector = useRef<HTMLDivElement>(null);
   // The row that led here is gone, and the screen begins at its top.
   useEffect(() => {
     if (document.activeElement !== document.body) return;
@@ -56,7 +58,15 @@ export function JavaOptions({ instance, ask, startWithout }: Props) {
       <Problem>{problem}</Problem>
       {options && (
         <>
-          <Extra id={instance.id} extra={options.extra} ask={ask}>
+          <div ref={collector}>
+            <CollectorRow gc={options.gc} version={options.version} ask={ask} />
+          </div>
+          <Extra
+            id={instance.id}
+            extra={options.extra}
+            ask={ask}
+            toCollector={() => collector.current?.querySelector("button")?.focus()}
+          >
             {options.extra.length > 0 && (
               // What came of a test holds for the options that were tested.
               <TestRow key={JSON.stringify(options.runs)} id={instance.id} options={options} startWithout={startWithout} />
@@ -85,6 +95,58 @@ export function JavaOptions({ instance, ask, startWithout }: Props) {
         </>
       )}
     </div>
+  );
+}
+
+/** The choices, and when each of them is right. */
+const COLLECTORS: Record<Collector, { name: () => string; line: () => string }> = {
+  automatic: { name: () => say("java.gc.automatic"), line: () => say("java.gc.automatic.line") },
+  g1: { name: () => say("java.gc.g1"), line: () => say("java.gc.g1.line") },
+  zgc: { name: () => say("java.gc.zgc"), line: () => say("java.gc.zgc.line") },
+};
+
+interface OfTheCollector extends Pick<Props, "ask"> {
+  gc: Gc;
+  version: Options["version"];
+}
+
+/** How Java frees memory. */
+function CollectorRow({ gc: { set, inherited, used, missing }, version, ask }: OfTheCollector) {
+  const id = useId();
+  const isThere = useIsThere();
+  const [refused, setRefused] = useState("");
+  const why = (gc: Collector) => say("java.gc.missing", { name: COLLECTORS[gc].name(), version: version ?? "" });
+  const choices = Object.entries(COLLECTORS) as [Collector, (typeof COLLECTORS)[Collector]][];
+  const lineOf = ([gc, { line }]: (typeof choices)[number]) => [gc, missing.includes(gc) ? why(gc) : line()];
+  const choose = async (chosen: Collector) => {
+    // As the usual one is no choice of its own, and follows when that changes.
+    setRefused(await ask({ type: "collector", data: chosen === inherited ? null : chosen }, isThere));
+  };
+  return (
+    <Rows>
+      <Row
+        isSteady
+        name={<span id={id}>{say("java.gc")}</span>}
+        line={
+          <>
+            <span>
+              {say("java.gc.line")} {used === set && COLLECTORS[set].line()}
+            </span>{" "}
+            {used !== set && <span className="java-ignored">{say("java.gc.other", { name: COLLECTORS[set].name(), version: version ?? "", used: COLLECTORS[used].name() })}</span>}
+          </>
+        }
+        problem={refused}
+      >
+        <Dropdown
+          labelledBy={id}
+          options={Object.fromEntries(choices.map(([gc, { name }]) => [gc, name()])) as Record<Collector, string>}
+          lines={Object.fromEntries(choices.map(lineOf)) as Record<Collector, string>}
+          greyed={missing}
+          value={set}
+          onChange={(chosen) => void choose(chosen)}
+        />
+      </Row>
+    </Rows>
   );
 }
 
@@ -178,12 +240,14 @@ interface OfTheRows {
   id: string;
   extra: ExtraOption[];
   ask: Ask;
+  /** Takes the keyboard to the choice of the garbage collector. */
+  toCollector: () => void;
   /** A row below the field. */
   children: ReactNode;
 }
 
 /** The rows with an option each, and the field for more of them. */
-function Extra({ id, extra, ask, children }: OfTheRows) {
+function Extra({ id, extra, ask, toCollector, children }: OfTheRows) {
   const isThere = useIsThere();
   const line = useId();
   const [typed, setTyped] = useState("");
@@ -264,6 +328,7 @@ function Extra({ id, extra, ask, children }: OfTheRows) {
             key={`${at} ${one.text}`}
             id={id}
             option={one}
+            toCollector={toCollector}
             onRemove={() => {
               removed.current = at;
               void turn({ type: "removeJavaOption", data: one.text }, say("java.removed", { name: one.text }));
@@ -305,7 +370,7 @@ function Extra({ id, extra, ask, children }: OfTheRows) {
   );
 }
 
-interface OfARow {
+interface OfARow extends Pick<OfTheRows, "toCollector"> {
   /** The ID of the instance. */
   id: string;
   option: ExtraOption;
@@ -316,7 +381,7 @@ interface OfARow {
   onUse: () => void;
 }
 
-function OptionRow({ id, option, onRemove, onDrop, onUse }: OfARow) {
+function OptionRow({ id, option, toCollector, onRemove, onDrop, onUse }: OfARow) {
   const { text, origin, fate } = option;
   const isOwn = origin.type === "instance";
   const isDropped = fate === "dropped";
@@ -330,7 +395,7 @@ function OptionRow({ id, option, onRemove, onDrop, onUse }: OfARow) {
             {text}
           </Name>
         }
-        line={whatOf(option, id)}
+        line={whatOf(option, id, toCollector)}
       >
         <span className="java-from">{ORIGIN[origin.type]()}</span>
         {/* The same button before and after, so that it keeps the keyboard. */}
@@ -349,7 +414,7 @@ function OptionRow({ id, option, onRemove, onDrop, onUse }: OfARow) {
 }
 
 /** What an option does, or why Java does not get it and where the right control is. */
-function whatOf({ fate, about }: ExtraOption, id: string): ReactNode {
+function whatOf({ fate, about }: ExtraOption, id: string, toCollector: () => void): ReactNode {
   const ignored = (why: string, isMemory = false) => (
     <>
       <span className="java-ignored">{why}</span>
@@ -373,7 +438,14 @@ function whatOf({ fate, about }: ExtraOption, id: string): ReactNode {
     case "aboveTheMemory":
       return ignored(say("java.ignored.above"), true);
     case "setAsCollector":
-      return ignored(say("java.ignored.collector"));
+      return (
+        <>
+          {ignored(say("java.ignored.collector"))}{" "}
+          <Button link onClick={toCollector}>
+            {say("java.to-collector")}
+          </Button>
+        </>
+      );
     case "replaced":
       return ignored(say("java.ignored.replaced"));
     case "owned":
@@ -385,12 +457,15 @@ function whatOf({ fate, about }: ExtraOption, id: string): ReactNode {
   }
 }
 
-/** Whether an instance has options of its own or does without a usual one. */
-export const hasJavaOptions = ({ java }: Instance) => !!java.extraArgs?.length || !!java.droppedArgs?.length;
+/** Whether an instance has a choice or options of its own, or does without a usual one. */
+export const hasJavaOptions = ({ java }: Instance) => !!java.gc || !!java.extraArgs?.length || !!java.droppedArgs?.length;
 
-/** The row of More options that leads here says how many there are. */
+/** The row of More options that leads here says what is set and how many there are. */
 export function javaInShort({ java }: Instance) {
   const [count, others] = [java.extraArgs?.length ?? 0, java.droppedArgs?.length ?? 0];
-  if (!others) return count ? say("java.link.some", { count }) : say("java.link");
-  return count ? say("java.link.both", { count, others }) : say("java.link.left-out", { count: others });
+  const set = [];
+  if (java.gc) set.push(say("java.link.gc", { name: COLLECTORS[java.gc].name() }));
+  if (count) set.push(others ? say("java.link.both", { count, others }) : say("java.link.some", { count }));
+  else if (others) set.push(say("java.link.left-out", { count: others }));
+  return set.join(" · ") || say("java.link");
 }
