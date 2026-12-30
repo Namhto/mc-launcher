@@ -7,6 +7,7 @@ use std::iter;
 use std::path::Path;
 
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use zip::ZipArchive;
 
@@ -127,19 +128,8 @@ impl About {
         if entry.take(LARGEST).read_to_end(&mut content).is_err() {
             return Some(Err(Unreadable));
         }
-        // Fabric reads a text that goes over several lines, which JSON does not have.
-        for byte in &mut content {
-            if byte.is_ascii_control() {
-                *byte = b' ';
-            }
-        }
-        // So does it one that begins with a byte order mark.
-        let content = content.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&content);
-        let about = serde_json::from_slice(content).map(|about| Self {
-            size: content.len() as u64,
-            ..about
-        });
-        Some(about.map_err(|_| Unreadable))
+        let size = content.len() as u64;
+        Some(from_json(content).map(|about| Self { size, ..about }))
     }
 
     /// The path of its icon: of several the smallest that is wide enough, or else the widest.
@@ -261,12 +251,7 @@ impl About {
 
     /// What it does, on one line. It can be empty.
     pub fn description(&self) -> String {
-        let text = self.description.as_str().unwrap_or_default();
-        let text = on_one_line(text);
-        match text.char_indices().nth(LONGEST_LINE) {
-            Some((end, _)) => format!("{}…", text[..end].trim_end()),
-            None => text,
-        }
+        line_of(self.description.as_str().unwrap_or_default())
     }
 
     /// Its name, else its ID, when it says one of them.
@@ -279,6 +264,30 @@ impl About {
     pub fn name_in(&self, file: &Path) -> String {
         let file = file.file_name().unwrap_or_default().to_string_lossy();
         self.name().unwrap_or_else(|| shown(&file))
+    }
+}
+
+/// Reads the JSON of anybody as widely as Fabric and the game do.
+pub(super) fn from_json<T: DeserializeOwned>(
+    mut content: Vec<u8>,
+) -> std::result::Result<T, Unreadable> {
+    // They read a text that goes over several lines, which JSON does not have.
+    for byte in &mut content {
+        if byte.is_ascii_control() {
+            *byte = b' ';
+        }
+    }
+    // So do they one that begins with a byte order mark.
+    let content = content.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&content);
+    serde_json::from_slice(content).map_err(|_| Unreadable)
+}
+
+/// What something does, on one line that is not too long.
+pub(super) fn line_of(text: &str) -> String {
+    let text = on_one_line(text);
+    match text.char_indices().nth(LONGEST_LINE) {
+        Some((end, _)) => format!("{}…", text[..end].trim_end()),
+        None => text,
     }
 }
 

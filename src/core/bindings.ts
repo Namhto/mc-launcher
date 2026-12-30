@@ -133,6 +133,17 @@ export const commands = {
 	openModPage: (project: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("open_mod_page", { project }, options)),
 	/** Shows the player the folder with the mods of an instance. */
 	showModsFolder: (instance: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("show_mods_folder", { instance }, options)),
+	/** The resource packs in the folder of an instance. */
+	instancePacks: (instance: string, options?: InvokeOptions) => typedError<InstancePack[], CoreError>(__TAURI_INVOKE("instance_packs", { instance }, options)),
+	/**
+	 * Lets the player choose files and adds them to the resource packs of an instance. It waits for the player. When
+	 * they choose nothing, nothing happens.
+	 */
+	choosePacks: (instance: string, options?: InvokeOptions) => typedError<AddedPacks, CoreError>(__TAURI_INVOKE("choose_packs", { instance }, options)),
+	/** Adds the files that the player has dropped on the window to the resource packs of an instance. */
+	addDroppedPacks: (instance: string, options?: InvokeOptions) => typedError<AddedPacks, CoreError>(__TAURI_INVOKE("add_dropped_packs", { instance }, options)),
+	/** Shows the player the folder with the resource packs of an instance. */
+	showPacksFolder: (instance: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("show_packs_folder", { instance }, options)),
 	/** Turns mods of an instance on or off, or removes them. While its game runs, that waits for the end. */
 	changeMods: (instance: string, files: string[], change: ModChange, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("change_mods", { instance, files, change }, options)),
 	/** The libraries that nothing needs without a mod. It asks Modrinth and waits for the answer. */
@@ -270,6 +281,14 @@ export const LONGEST_INSTANCE_NAME = 60 as const;
 export const MODS_ON_A_PAGE = 10 as const;
 
 /* Types */
+/**  What came of the files that a player has chosen. */
+export type AddedPacks = {
+	/**  What became of the good ones. Nothing when there are none. */
+	begun?: Begun | null,
+	/**  Those that are no packs. Nothing was done with them. */
+	refused: RefusedPack[],
+};
+
 /**  What the launcher says about itself. */
 export type AppInfo = {
 	name: string,
@@ -338,6 +357,14 @@ export type CurrentSettings = {
 	/**  Why these are the usual settings and not the ones of the player: their file cannot be used. */
 	problem?: CoreError | null,
 };
+
+export type Drag = 
+/**  They are over the window. */
+"over" | 
+/**  They have left it again. */
+"gone" | 
+/**  The player has let go of them. */
+"dropped";
 
 export type EntryGames = {
 	project: string,
@@ -432,7 +459,9 @@ export type Event =
 /**  The instance for the first start was made. */
 { type: "firstInstance" } | 
 /**  The player wants to close the launcher while tasks run, so the UI asks what they want. */
-{ type: "closeAsked" };
+{ type: "closeAsked" } | 
+/**  The player drags files over the window. Their paths stay with the app. */
+{ type: "drag"; data: Drag };
 
 /**  One further option, in the order in which Java gets them. */
 export type ExtraOption = {
@@ -511,6 +540,12 @@ export type ForInstance = {
 	work: InstanceWork,
 	/**  The project of the mod that is added. */
 	project?: string | null,
+};
+
+/**  The formats that a pack is made for, from the first to the last. */
+export type Formats = {
+	from: string,
+	to: string,
 };
 
 export type FoundMod = {
@@ -628,6 +663,11 @@ export type IconOf =
 { type: "file"; data: {
 	instance: string,
 	file: string,
+} } | 
+/**  A resource pack in the folder of an instance, by the name of its file or folder. */
+{ type: "pack"; data: {
+	instance: string,
+	file: string,
 } };
 
 export type Instance = {
@@ -638,9 +678,10 @@ export type Instance = {
 	game: Game,
 	/**  Without one it is Vanilla. */
 	loader?: Loader | null,
-	/**  How many worlds and mods are in its folder. */
+	/**  How many worlds, mods and resource packs are in its folder. */
 	worlds: number,
 	mods: number,
+	resourcePacks: number,
 	/**  When it was played last, in seconds since 1970. */
 	lastPlayed?: number | null,
 	/**  The window of the game. Without one it is the usual one of the launcher. */
@@ -724,6 +765,22 @@ export type InstanceMods = {
 	lastUpdate?: LastUpdate | null,
 };
 
+/**  A resource pack in the folder of an instance. */
+export type InstancePack = {
+	/**  The name of its file or of its folder. */
+	file: string,
+	/**  What the player calls it: the name of its file without the ending, as in the game. */
+	name: string,
+	/**  What it says about itself, on one line. It can be empty. */
+	description: string,
+	/**  The formats that it is made for, when it says so. */
+	formats?: Formats | null,
+	/**  Why the game may not use it. */
+	fault?: PackFault | null,
+	/**  Changes when the file does. */
+	stamp: string,
+};
+
 export type InstanceWork = 
 /**  Its game is fetched. */
 "install" | 
@@ -743,6 +800,8 @@ export type InstanceWork =
 "undo" | 
 /**  A preset is applied to it, which can take mods away. */
 "apply" | 
+/**  Resource packs are added to it. */
+"packs" | 
 /**  Mods that are there are turned on or off, or removed. That is no task and takes a moment. */
 "change" | 
 /**  Its Java is tried with its options, without the game. That is no task, and the player waits for it. */
@@ -1131,6 +1190,19 @@ export type Others =
 /**  The same, because the description of the version cannot be read. */
 { type: "unreadable" };
 
+/**  What is wrong with a file that should be a resource pack. */
+export type PackFault = 
+/**  It is a folder or a file of another kind. */
+"noZip" | 
+/**  The archive cannot be read. */
+"damaged" | 
+/**  A path in the archive leads out of the folder that it would be unpacked in. */
+"unsafe" | 
+/**  It has no `pack.mcmeta` at its top. */
+"noPack" | 
+/**  Its `pack.mcmeta` makes no sense to the launcher. The game reads some that the launcher does not. */
+"unclear";
+
 /**  A page about the launcher. The window names it, and the address is known here only. */
 export type Page = "website" | 
 /**  Where a problem is reported. */
@@ -1297,6 +1369,12 @@ export type PresetSeen = {
 export type PresetsSeen = {
 	all: PresetSeen[],
 	unusable: UnusablePreset[],
+};
+
+export type RefusedPack = {
+	/**  The name of its file, for the player to read. */
+	name: string,
+	why: PackFault,
 };
 
 /**  The game of an instance, while it runs. */

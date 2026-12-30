@@ -36,6 +36,7 @@ beforeEach(() => {
     loader: null,
     worlds: 0,
     mods: 0,
+    resourcePacks: 0,
     lastPlayed: null,
     window: null,
     java: { extraArgs: ["-Da=1"] },

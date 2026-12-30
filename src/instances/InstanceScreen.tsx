@@ -3,7 +3,7 @@ import type { SignIn } from "../core/bindings";
 import { MoreMenu } from "../parts/MoreMenu";
 import { Problem } from "../parts/Problem";
 import { openHere } from "../shell/openHere";
-import { addressOf, addressOfInstance, goTo, goToLogs, nameThePart, useInstancePart } from "../shell/route";
+import { addressOf, addressOfInstance, goTo, goToLogs, type InstancePart, nameThePart, useInstancePart } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { goingFor } from "../tasks/going";
@@ -17,6 +17,7 @@ import { InstanceLogs } from "../launch/InstanceLogs";
 import { RunsSince, useStop } from "../launch/Running";
 import { useGames } from "../launch/useGames";
 import { InstanceMods } from "./InstanceMods";
+import { InstancePacks } from "./InstancePacks";
 import { InstanceSettings } from "./InstanceSettings";
 import { JavaOptions } from "./JavaOptions";
 import "./instances.css";
@@ -30,7 +31,7 @@ interface Props {
   heading: RefObject<HTMLHeadingElement | null>;
 }
 
-/** One instance. Its tabs come with their stories. So far there are Mods, Settings with the Java options behind them, and the logs in the More menu. */
+/** One instance. Its tabs come with their stories. So far there are Mods, Resource packs, Settings with the Java options behind them, and the logs in the More menu. */
 export function InstanceScreen({ id, signIn, heading }: Props) {
   const tasks = useTasks();
   const named = useInstancePart();
@@ -105,15 +106,8 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
         <>
           <SignInNotice signIn={signIn} />
           <nav className="tabs" aria-label={say("instance.parts")}>
-            <a href={addressOfInstance(id, "mods")} aria-current={part === "mods" ? "page" : undefined} onClick={openHere}>
-              {say("instance-mods.title")}
-              {instance.mods > 0 && (
-                <>
-                  {" "}
-                  <span className="tab-count">{number(instance.mods)}</span>
-                </>
-              )}
-            </a>
+            <CountedTab id={id} to="mods" open={part} name={say("instance-mods.title")} count={instance.mods} />
+            <CountedTab id={id} to="resource-packs" open={part} name={say("instance-packs.title")} count={instance.resourcePacks} />
             <a href={addressOfInstance(id, "settings")} aria-current={part === "settings" || part === "java" ? "page" : undefined} onClick={openHere}>
               {say("instance.settings")}
             </a>
@@ -143,6 +137,8 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
               takesKeyboard={isOffered}
               onRemoved={() => setRemovals((before) => before + 1)}
             />
+          ) : part === "resource-packs" ? (
+            <InstancePacks id={id} tasks={tasks} count={instance.resourcePacks} />
           ) : part === "java" ? (
             <JavaOptions instance={instance} ask={ask} startWithout={isAllowed && !game && !task ? startWithout : undefined} />
           ) : (
@@ -153,3 +149,25 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
     </>
   );
 }
+
+interface CountedTabProps {
+  id: string;
+  to: InstancePart;
+  /** What is open now. */
+  open: InstancePart | undefined;
+  name: string;
+  count: number;
+}
+
+/** A tab that says how many things are in it. */
+const CountedTab = ({ id, to, open, name, count }: CountedTabProps) => (
+  <a href={addressOfInstance(id, to)} aria-current={open === to ? "page" : undefined} onClick={openHere}>
+    {name}
+    {count > 0 && (
+      <>
+        {" "}
+        <span className="tab-count">{number(count)}</span>
+      </>
+    )}
+  </a>
+);

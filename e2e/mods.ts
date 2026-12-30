@@ -37,7 +37,7 @@ export function aHugeGif() {
 }
 
 /** An archive with these files, which are not packed. */
-function archive(files: [name: string, content: Buffer][]) {
+export function archive(files: [name: string, content: Buffer][]) {
   let at = 0;
   const parts = files.map(([name, content]) => {
     /** What both places say about the file: the version, how it is packed, its checksum and its sizes. */

@@ -17,6 +17,7 @@ const instance: Instance = {
   loader: { kind: "fabric", version: "0.20.1" },
   worlds: 0,
   mods: 0,
+  resourcePacks: 0,
   lastPlayed: null,
   window: null,
   java: {},

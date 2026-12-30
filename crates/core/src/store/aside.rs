@@ -13,11 +13,14 @@ pub(crate) const COPIES: &str = "cache/copies";
 /// Where mods wait until all that belong together have come.
 pub(crate) const MODS: &str = "cache/mods";
 
+/// Where resource packs are copied before they go into an instance.
+pub(crate) const PACKS: &str = "cache/packs";
+
 /// A folder that something is made in. What is still there at the end is only a part of it, and goes.
 pub(crate) struct Aside(PathBuf);
 
 impl Aside {
-    /// A folder that nobody else has, in one of the two above. It is not there yet.
+    /// A folder that nobody else has, in one of those above. It is not there yet.
     pub fn new(root: &Path, place: &str) -> Self {
         Self(root.join(place).join(format!("{:016x}", fastrand::u64(..))))
     }
@@ -38,7 +41,7 @@ impl Drop for Aside {
 /// Removes what a launcher that was ended in the middle of its work left behind. That can be thousands of
 /// files, so nobody waits for it. What begins meanwhile is not among what is removed.
 pub(crate) fn tidy_up(root: &Path) -> Option<JoinHandle<()>> {
-    let left: Vec<PathBuf> = [COPIES, MODS]
+    let left: Vec<PathBuf> = [COPIES, MODS, PACKS]
         .iter()
         .flat_map(|place| left_in(&root.join(place)))
         .collect();

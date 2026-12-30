@@ -23,6 +23,7 @@ pub use worlds::WorldNames;
 pub(crate) use worlds::world_names;
 
 use crate::content::folder::mod_name;
+use crate::content::packs;
 use crate::error::{Error, ErrorCode, Result};
 use crate::ids::{self, LONGEST_ID};
 use crate::install;
@@ -45,9 +46,11 @@ pub type Recycler = Box<dyn Fn(&Path) -> io::Result<()> + Send + Sync>;
 /// Where the instances are, inside the data folder.
 pub(crate) const FOLDER: &str = "instances";
 
-/// Where the game keeps the worlds, and where a mod loader looks for mods, below the folder of the game.
+/// Where the game keeps the worlds and looks for resource packs, and where a mod loader looks for mods, below the
+/// folder of the game.
 const WORLDS: &str = "saves";
 const MODS: &str = "mods";
+const PACKS: &str = "resourcepacks";
 
 /// What makes a folder an instance.
 const FILE: &str = "instance.json";
@@ -118,9 +121,10 @@ pub struct Instance {
     pub game: Game,
     /// Without one it is Vanilla.
     pub loader: Option<Loader>,
-    /// How many worlds and mods are in its folder.
+    /// How many worlds, mods and resource packs are in its folder.
     pub worlds: u32,
     pub mods: u32,
+    pub resource_packs: u32,
     /// When it was played last, in seconds since 1970.
     pub last_played: Option<i64>,
     /// The window of the game. Without one it is the usual one of the launcher.
@@ -268,6 +272,7 @@ fn seen(root: &Path, id: String, kept: Kept) -> Instance {
         id,
         worlds: worlds_in(&folder),
         mods: count(&folder.join(GAME).join(MODS), is_mod),
+        resource_packs: packs::count(&folder.join(GAME).join(PACKS)),
         installed: install::is_whole(root, &played(&kept.game, kept.loader.as_ref()).id()),
         game: kept.game,
         loader: kept.loader,
@@ -373,6 +378,11 @@ pub(crate) fn loader_too_old(root: &Path, id: &str, loader: &str) -> Result<Opti
 /// The folder that the loader of an instance reads its mods from. It may not be there.
 pub(crate) fn mods_of(root: &Path, id: &str) -> Result<PathBuf> {
     Ok(folder_of(root, id)?.join(GAME).join(MODS))
+}
+
+/// The folder with the resource packs of an instance. It may not be there.
+pub(crate) fn packs_of(root: &Path, id: &str) -> Result<PathBuf> {
+    Ok(folder_of(root, id)?.join(GAME).join(PACKS))
 }
 
 /// Notes that the game of an instance has started now.

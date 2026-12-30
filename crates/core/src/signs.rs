@@ -19,9 +19,29 @@ pub(crate) fn on_one_line(text: &str) -> String {
     words.join(" ")
 }
 
+/// The text as the game shows it: a sign of paragraph and the one after it only say how it is drawn.
+pub(crate) fn without_colours(text: &str) -> String {
+    let mut signs = text.chars();
+    let mut plain = String::with_capacity(text.len());
+    while let Some(sign) = signs.next() {
+        if sign == '§' {
+            signs.next();
+        } else {
+            plain.push(sign);
+        }
+    }
+    plain
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_says_how_a_text_is_drawn_is_not_shown() {
+        assert_eq!(without_colours("§6Fancy§r pack"), "Fancy pack");
+        assert_eq!(without_colours("plain§"), "plain");
+    }
 
     #[test]
     fn the_words_of_somebody_else_stay_apart_on_one_line() {

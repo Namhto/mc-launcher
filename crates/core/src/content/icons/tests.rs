@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use super::super::Services;
 use super::super::about::tests::{a_mod, a_mod_with};
 use super::super::modrinth::Modrinth;
+use super::super::packs::tests::{a_pack, zip};
 use super::super::picture::tests::png;
 use super::*;
 use crate::event::Event;
@@ -227,6 +228,40 @@ async fn a_damaged_file_among_the_icons_is_no_picture() {
     fs::create_dir_all(place.parent().unwrap()).unwrap();
     fs::write(place, b"<script>").unwrap();
     assert_eq!(trial.kept("Sodium").await, nothing(true));
+}
+
+#[tokio::test]
+async fn a_pack_shows_its_picture() {
+    let folder = tempfile::tempdir().unwrap();
+    let packs = folder.path().join("instances/pvp/.minecraft/resourcepacks");
+    fs::create_dir_all(packs.join("Folder")).unwrap();
+    let picture = png(64, 64);
+    let huge = png(4000, 64);
+    let with = |picture: &[u8]| zip(&[("pack.mcmeta", b"{}"), ("pack.png", picture)]);
+    fs::write(packs.join("Fancy.zip"), with(&picture)).unwrap();
+    fs::write(packs.join("Huge.zip"), with(&huge)).unwrap();
+    fs::write(packs.join("Plain.zip"), a_pack("Plain", 15)).unwrap();
+    fs::write(packs.join("Folder/pack.mcmeta"), "{}").unwrap();
+    fs::write(packs.join("Folder/pack.png"), &picture).unwrap();
+    fs::write(packs.parent().unwrap().join("out.zip"), with(&picture)).unwrap();
+
+    for (instance, name, expected) in [
+        ("pvp", "Fancy.zip", address_of(&picture)),
+        ("pvp", "Folder", address_of(&picture)),
+        ("pvp", "Huge.zip", None),
+        ("pvp", "Plain.zip", None),
+        ("pvp", "gone.zip", None),
+        ("pvp", "../out.zip", None),
+        ("../pvp", "Fancy.zip", None),
+    ] {
+        let of = IconOf::Pack {
+            instance: instance.into(),
+            file: name.into(),
+        };
+        let found = kept(folder.path(), vec![of]).await;
+        assert_eq!(found[0].picture, expected, "{instance} {name}");
+        assert!(found[0].is_fresh);
+    }
 }
 
 #[tokio::test]

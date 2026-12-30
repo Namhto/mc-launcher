@@ -44,9 +44,20 @@ async function ask() {
   }
 }
 
-/** The key of what an icon belongs to. A file is known by its content, so it stays the same while its name changes. */
-export type IconFor = { project: string } | { instance: string; file: string; sha512: string };
-const keyOf = (one: IconFor) => ("project" in one ? `project:${one.project}` : `file:${one.sha512}`);
+/** What an icon belongs to. A mod is known by its content, so it stays the same while its name changes. A resource pack can
+    be too large for that, so it has a stamp in place of it. */
+export type IconFor = { project: string } | { instance: string; file: string; sha512: string } | { instance: string; pack: string; stamp: string };
+
+function keyOf(one: IconFor): string {
+  if ("project" in one) return `project:${one.project}`;
+  return "pack" in one ? `pack:${one.instance}/${one.pack}/${one.stamp}` : `file:${one.sha512}`;
+}
+
+function questionOf(one: IconFor): IconOf {
+  if ("project" in one) return { type: "project", data: one.project };
+  const { instance } = one;
+  return "pack" in one ? { type: "pack", data: { instance, file: one.pack } } : { type: "file", data: { instance, file: one.file } };
+}
 
 const listen = (listener: () => void) => {
   listeners.add(listener);
@@ -57,7 +68,7 @@ const listen = (listener: () => void) => {
 export function useIcon(one: IconFor): string | undefined {
   const key = keyOf(one);
   const picture = useSyncExternalStore(listen, () => pictures.get(key));
-  const of: IconOf = "project" in one ? { type: "project", data: one.project } : { type: "file", data: { instance: one.instance, file: one.file } };
+  const of = questionOf(one);
   const question = JSON.stringify(of);
   useEffect(() => {
     // One that could not be found is looked for again when a list is opened again. The core knows which have none.
