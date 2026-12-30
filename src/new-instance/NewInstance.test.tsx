@@ -1,6 +1,6 @@
-import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import type { CoreError, FabricVersions, GameVersion, GameVersions, Kind, Memory, NewInstance as Wanted, PlannedMod, PlannedResult, PresetPlanSeen, PresetSeen } from "../core/bindings";
 import { choose, entriesOf } from "../parts/dropdown-in-tests";
 import { iconsInTests } from "../parts/icons-in-tests";
@@ -123,11 +123,6 @@ beforeEach(() => {
     if ("code" in answer) throw answer;
     return answer;
   });
-});
-
-afterEach(() => {
-  cleanup();
-  clearMocks();
 });
 
 const open = () => render(<NewInstance heading={null} />);

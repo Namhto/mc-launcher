@@ -1859,6 +1859,19 @@ fn a_game_gets_what_its_presets_say_about_java() {
     };
 
     assert_eq!(begins(), ["-Xmx5120M", "-server", "-XX:+AlwaysPreTouch"]);
+    // One that cannot be read says nothing, and the log says why. One that is gone is no fault.
+    let heavy_file = root.join(crate::preset::FOLDER).join("heavy.json");
+    let heavy = fs::read(&heavy_file).unwrap();
+    fs::write(&heavy_file, "{").unwrap();
+    bench.log();
+    assert_eq!(begins()[0], "-Xmx1024M");
+    let log = format!("{:?}", bench.log());
+    assert!(
+        log.contains("Java settings of a preset") && log.contains("heavy"),
+        "{log}"
+    );
+    assert!(!log.contains("gone"), "{log}");
+    fs::write(&heavy_file, heavy).unwrap();
     // The instance follows them as they change, until it says something itself.
     preset(
         "light",

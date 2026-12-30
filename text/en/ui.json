@@ -274,7 +274,7 @@
   "apply.has-mods": "This instance has all mods of the preset",
   "apply.has-mods.line": "Apply notes that it uses the preset.",
   "apply.java": "Java settings",
-  "apply.java.line": "{parts}. The instance follows them until you set its own.",
+  "apply.java.line": "{parts}. The instance follows the preset until you set its own.",
   "apply.java.none": "What this instance has stays as it is.",
   "apply.java.off": { "one": "{count} option stays off, because it may do more than tune Java.", "other": "{count} options stay off, because they may do more than tune Java." },
   "apply.no-files": "Nothing to download.",

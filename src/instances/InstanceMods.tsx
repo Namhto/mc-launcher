@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { type Begun, commands, type CoreError, type InstanceMod, type LastUpdate, type Portable, type RunningGame, type Task } from "../core/bindings";
 import { Button, ButtonLink } from "../parts/Button";
 import { Icon } from "../parts/Icon";
@@ -8,7 +8,7 @@ import { Search } from "../parts/Search";
 import { type Column, Table } from "../parts/Table";
 import { openHere } from "../shell/openHere";
 import { SaveAsPreset } from "../presets/PresetDialogs";
-import { lastApplied, setLastApplied } from "../presets/lastApplied";
+import { lastApplied, useSaysTheLastApplied } from "../presets/lastApplied";
 import { addressOfAddMods, addressOfPreset, goToApplyTo } from "../shell/route";
 import { inShort, isForMods, isGoing, openTray, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
@@ -75,8 +75,7 @@ export function InstanceMods({ id, name, tasks, game, count, takesKeyboard, onRe
     const applied = lastApplied();
     return applied?.instance === id ? { id: applied.task, isBack: false } : undefined;
   });
-  // It is said once.
-  useEffect(() => () => setLastApplied(undefined), []);
+  useSaysTheLastApplied(id, tasks);
   const [refused, setRefused] = useState("");
   /** The mod that the question is about, and what the player has removed. */
   const [asked, setAsked] = useState<InstanceMod>();

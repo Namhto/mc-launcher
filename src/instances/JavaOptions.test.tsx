@@ -457,6 +457,11 @@ test("the settings say what a preset brings", async () => {
   options.extra.push(one("-Da=1"));
   act(() => void window.dispatchEvent(new Event("focus")));
   await screen.findByRole("link", { name: "Java options Garbage collector: G1 · 2 extra options" });
+
+  // The instance goes back from its preset.
+  saved.presets = [];
+  act(() => void window.dispatchEvent(new Event("focus")));
+  await screen.findByRole("link", { name: "Java options Nothing extra is set" });
 });
 
 test("one that this Java does not have cannot be chosen, and one that is set says so", async () => {

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { createRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Begun, CoreError, FabricVersions, GameWindow, Instance, InstanceChange, Memory, RunningGame, SignIn, Task } from "../core/bindings";
+import { lastApplied, setLastApplied } from "../presets/lastApplied";
 import { addressOfInstance } from "../shell/route";
 import { clock } from "../tasks/format";
 import { OPEN_TRAY } from "../tasks/going";
@@ -382,6 +383,24 @@ test("the game files can be checked while mods are added, and the check is what 
   await send({ ...task, id: 6, instance: { id: "survival", work: "verify" }, percent: 40 });
   screen.getByRole("button", { name: "Checking 40%: Survival. Open tasks" });
   screen.getByRole("button", { name: /^Checking 40%\s*Press to see it in the tasks$/, hidden: true });
+});
+
+test("the settings say that a preset is applied, once, and a look at them meanwhile loses nothing", async () => {
+  setLastApplied({ task: 7, instance: "survival", preset: "heavy" });
+  const task: Task = { id: 7, title: "", instance: { id: "survival", work: "apply", project: null }, state: { type: "running" }, stage: "", percent: null, doneBytes: null, totalBytes: null, ended: null, ending: null };
+  const send = (task: Task) => act(() => emit("core-event", { type: "task", data: task }));
+  await open();
+  await send(task);
+  cleanup();
+  expect(lastApplied()).toBeDefined();
+
+  await open();
+  await send(task);
+  expect(screen.queryByText("Heavy is applied.")).toBeNull();
+  await send({ ...task, state: { type: "finished" }, stage: "Heavy is applied.", ending: 1 });
+  screen.getByText("Heavy is applied.");
+  cleanup();
+  expect(lastApplied()).toBeUndefined();
 });
 
 test("Check game files says nothing of a download that Play began", async () => {

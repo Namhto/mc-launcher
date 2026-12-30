@@ -275,6 +275,9 @@ pub struct Followed {
     pub count: u32,
     /// How many stay off, because they may do more than tune Java.
     pub off: u32,
+    /// Those that hold. Another one in the place of one of them is something else to agree to.
+    #[serde(skip)]
+    pub(crate) options: Vec<String>,
 }
 
 impl Followed {
@@ -311,6 +314,11 @@ impl Followed {
             gc: is_its(&gc.origin).then_some(gc.value),
             count: count(Fate::Used),
             off: count(Fate::NotJustTuning),
+            options: extra
+                .iter()
+                .filter(|one| one.fate == Fate::Used && is_its(&one.origin))
+                .map(|one| one.text.clone())
+                .collect(),
         }
     }
 }
@@ -1116,6 +1124,7 @@ mod tests {
             gc: Some(Collector::Zgc),
             count: 2,
             off: 1,
+            options: vec!["-server".into(), "-Xss4M".into()],
         };
         assert_eq!(of(json!({}), vec![]), all);
         let own = json!({ "memoryMb": 3072, "gc": "g1", "droppedArgs": ["-Xss4M"] });
@@ -1126,6 +1135,7 @@ mod tests {
                 memory_mb,
                 gc,
                 count: 1,
+                options: vec!["-server".into()],
                 ..all.clone()
             }
         );

@@ -472,10 +472,11 @@ export const hasJavaOptions = ({ java }: Instance) => !!java.gc || !!java.extraA
 
 /** The row of More options that leads here says what is set and how many there are, also of what a preset brings. */
 export function useJavaInShort(instance: Instance): string {
-  // Without a preset nobody has to be asked.
-  const { options } = useJavaOptions(instance.presets.length > 0 ? instance : undefined);
+  // Without a preset nobody has to be asked, and an answer from before counts no longer.
+  const hasPresets = instance.presets.length > 0;
+  const { options } = useJavaOptions(hasPresets ? instance : undefined);
   const { java } = instance;
-  if (!options) return inShort(java.gc, java.extraArgs?.length ?? 0, java.droppedArgs?.length ?? 0);
+  if (!options || !hasPresets) return inShort(java.gc, java.extraArgs?.length ?? 0, java.droppedArgs?.length ?? 0);
   const { gc, extra } = options;
   const of = (...fates: ExtraOption["fate"][]) => extra.filter(({ fate }) => fates.includes(fate)).length;
   const others = of("dropped", "droppedForNothing");

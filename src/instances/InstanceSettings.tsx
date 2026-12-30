@@ -1,11 +1,11 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { commands, type GameWindow, type Instance, type InstanceChange, type Task } from "../core/bindings";
 import { Dropdown } from "../parts/Dropdown";
 import { InstanceMemory } from "../parts/Memory";
 import { MoreOptions } from "../parts/MoreOptions";
 import { LinkRow, Row, Rows } from "../parts/Rows";
 import { TextRow } from "../parts/TextRow";
-import { lastApplied, setLastApplied } from "../presets/lastApplied";
+import { lastApplied, useSaysTheLastApplied } from "../presets/lastApplied";
 import { openHere } from "../shell/openHere";
 import { addressOfInstance } from "../shell/route";
 import { useSettings } from "../settings/useSettings";
@@ -58,7 +58,7 @@ export function InstanceSettings({ instance, tasks, change, ask }: Props) {
 /** That a preset is applied, for a player who comes from there. It is said once. */
 function useApplied(id: string, tasks: Task[]) {
   const [begun] = useState(() => (lastApplied()?.instance === id ? lastApplied()!.task : undefined));
-  useEffect(() => () => setLastApplied(undefined), []);
+  useSaysTheLastApplied(id, tasks);
   const task = tasks.find((task) => task.id === begun);
   return task && !isGoing(task) ? lineOf(task) : "";
 }
