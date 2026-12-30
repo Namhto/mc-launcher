@@ -227,7 +227,7 @@ impl Source for Modrinth {
     fn search<'a>(&'a self, search: &'a Search) -> Answer<'a, Found> {
         Box::pin(async move {
             // For Modrinth, "none of them" would mean "any".
-            if !search.among.is_empty() && !search.among.iter().any(|id| is_id(id)) {
+            if !search.among.is_empty() && !search.among.iter().any(|id| can_be_named(id)) {
                 return Ok(Found {
                     projects: vec![],
                     total: 0,
@@ -519,9 +519,16 @@ fn dependencies(sent: Vec<SentDependency>) -> Option<Vec<Dependency>> {
     sent.into_iter().filter(named).map(read).collect()
 }
 
-/// How many projects a search names at most, as many as a preset can have. They make an address of 40,000 signs,
-/// and Modrinth took one of that length on 30 Dec 2026.
+/// How many projects a search names at most. They make an address of 40,000 signs, and Modrinth took one of that
+/// length on 30 Dec 2026.
 const MOST_NAMED: usize = 1000;
+
+/// How long the ID of a project in a search can be. Those of Modrinth have 8 signs, and an address has an end.
+const LONGEST_NAMED: usize = 16;
+
+fn can_be_named(id: &str) -> bool {
+    is_id(id) && id.len() <= LONGEST_NAMED
+}
 
 /// The filters of a search: a project has to fit one of each group.
 fn facets(search: &Search) -> String {
@@ -550,7 +557,7 @@ fn facets(search: &Search) -> String {
     }
     // Something else as an ID could be a filter of another kind.
     let known = |ids: &[String]| -> Vec<String> {
-        let ids = ids.iter().filter(|id| is_id(id)).take(MOST_NAMED);
+        let ids = ids.iter().filter(|id| can_be_named(id)).take(MOST_NAMED);
         ids.cloned().collect()
     };
     let without = known(&search.without).into_iter();

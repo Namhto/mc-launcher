@@ -10,7 +10,7 @@ interface Answer {
   /** What `found` is the answer to. */
   wanted?: ModSearch;
   problem?: CoreError;
-  /** How many mods there are without words and filters, once that is known. */
+  /** How many mods there are to search in, once that is known. Those that the player has count while they are shown. */
   all?: number;
 }
 

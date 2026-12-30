@@ -119,6 +119,8 @@ export function ModBrowser({ instance, gone, there, standing, none, note }: Prop
     results.current?.focus({ preventScroll: true });
   };
   const isEmpty = found?.mods.length === 0;
+  /** Whether there are others that fit the search, none of which has a build here. */
+  const isUnfit = isEmpty && found.total > 0 && found.leftOut === 0;
   const leftOut = found && found.there + found.leftOut > 0 && (
     <>
       {found.there > 0 && <LeftOut isAlone={isEmpty} line={say(hasThem, { count: found.there })} way={say(showThem)} onShow={showThere} />}
@@ -204,12 +206,12 @@ export function ModBrowser({ instance, gone, there, standing, none, note }: Prop
           )}
           {found && found.mods.length === 0 && (
             <div className="not-here-yet">
-              {leftOut}
-              {!leftOut && (
+              {(!leftOut || isUnfit) && (
                 <p>{say(found.total > 0 ? "mods.none-here" : isSearching || instance === null ? "mods.no-match" : "mods.none")}</p>
               )}
+              {leftOut}
               {found.total === 0 && !leftOut && !isSearching && none}
-              {!leftOut && isSearching && (
+              {(!leftOut || isUnfit) && isSearching && (
                 <Button
                   onClick={() => {
                     setTyped("");

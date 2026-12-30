@@ -171,7 +171,9 @@ async fn projects_can_be_left_out_of_a_search_or_be_the_only_ones() {
     wanted.fits.game = None;
     wanted.without = ids.clone();
     trial.modrinth.search(&wanted).await.unwrap();
-    wanted.without = (0..1200).map(|at| format!("mod{at}")).collect();
+    // The longest address that can come of it is one that can be asked.
+    wanted.without = (0..1200).map(|at| format!("{at:016}")).collect();
+    wanted.without.insert(0, "x".repeat(17));
     trial.modrinth.search(&wanted).await.unwrap();
     (wanted.without, wanted.among) = (vec![], ids);
     trial.modrinth.search(&wanted).await.unwrap();
@@ -187,6 +189,7 @@ async fn projects_can_be_left_out_of_a_search_or_be_the_only_ones() {
         r#"[["project_type:resourcepack"],["project_id!=AANobbMI"],["project_id!=P7dR8mSH"]]"#
     );
     assert_eq!(facets(1).matches("project_id!=").count(), 1000);
+    assert!(!facets(1).contains('x'));
     assert_eq!(
         facets(2),
         r#"[["project_type:resourcepack"],["project_id:AANobbMI","project_id:P7dR8mSH"]]"#

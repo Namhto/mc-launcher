@@ -330,6 +330,13 @@ test("whoever looks for a mod that is installed reads so, and gets to it", async
   expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Not already installed" }).checked).toBe(false);
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Mods" }));
 
+  // The others that fit have no build here, which is another reason.
+  answer = () => ({ mods: [], total: 30, leftOut: 0, there: 2 });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Magic" }));
+  await screen.findByText("No mod on this page has a build for this instance.");
+  screen.getByText("2 mods that fit are installed already.");
+  for (const name of ["Show installed mods", "Show all mods"]) expect(button(name)).toBeTruthy();
+
   // With others that fit it is a line above them.
   answer = () => ({ mods: [mod("Sodium Extra")], total: 1, leftOut: 1, there: 2 });
   fireEvent.click(screen.getByRole("checkbox", { name: "Not already installed" }));
