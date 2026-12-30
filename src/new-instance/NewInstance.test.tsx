@@ -53,12 +53,15 @@ let planned: unknown[];
 /** What it gives once the instance is made, and what was applied to it. */
 let planOfTheNew: () => PresetPlanSeen | Promise<PresetPlanSeen>;
 let applied: unknown[];
+let notApplied: CoreError | undefined;
+/** The presets, when the core takes its time to read them. */
+let late: Promise<PresetSeen[]> | undefined;
 /** What the core says when it is asked for the page of a mod. */
 let notOpened: CoreError | undefined;
 const planOf = (game: string, results: PlannedResult[]): PresetPlanSeen => {
   const mods = results.map((result, at): PlannedMod => ({ project: `p${at}`, name: `Mod ${at}`, kind: "mod", version: "1.0", bytes: 1024, result, isOptional: false }));
   const files = results.filter(({ type }) => ["ready", "unfinished", "added"].includes(type)).length;
-  return { game, mods, removed: [], problems: [], torn: [], files, bytes: 1024 * files, changes: true, addsFabric: false, token: "one" };
+  return { game, mods, removed: [], problems: [], torn: [], files, bytes: 1024 * files, changes: true, addsFabric: false, wakes: 0, token: "one" };
 };
 const READY: PlannedResult = { type: "ready", data: { isAnother: false } };
 const MISSING: PlannedResult = { type: "missing", data: { newestGame: null } };
@@ -87,6 +90,8 @@ beforeEach(() => {
   planned = [];
   planOfTheNew = () => planOf("26.4.1", [READY]);
   applied = [];
+  notApplied = undefined;
+  late = undefined;
   setLastApplied(undefined);
   notOpened = undefined;
   refusal = undefined;
@@ -110,7 +115,7 @@ beforeEach(() => {
     if (command === "presets") {
       // eslint-disable-next-line @typescript-eslint/only-throw-error
       if ("code" in presets) throw presets;
-      return { all: presets, unusable: [] };
+      return { all: (await late) ?? presets, unusable: [] };
     }
     // eslint-disable-next-line @typescript-eslint/only-throw-error
     if (command === "open_mod_page" && notOpened) throw notOpened;
@@ -124,6 +129,7 @@ beforeEach(() => {
     }
     if (command === "plan_preset") return planOfTheNew();
     if (command === "apply_preset") {
+      if (notApplied) fail(notApplied);
       applied.push(args);
       return { type: "task", data: 7 };
     }
@@ -704,7 +710,7 @@ test("a preset can be chosen for an instance with mods, and says what it gives f
   expect(planned).toEqual([]);
 
   choose(presetBox()!, "Name of mine, 7 mods");
-  await screen.findByText("For 26.4.1: 2 are ready, 1 is a beta, 1 is an alpha, 1 is not there yet, 1 is not on Modrinth any more, 1 data pack is left out. You decide after Create.");
+  await screen.findByText("For 26.4.1: 2 are ready, 1 is a beta, 1 is an alpha, 1 is not there yet, 1 is not on Modrinth any more, 1 data pack is left out. After Create you see all of it before it is installed.");
   screen.getByText("Will download Minecraft 26.4.1, Fabric, the Java it needs and 5 mods.");
   // Each mod is one step deeper.
   expect(screen.getByText("All 8 entries").closest("details")!.open).toBe(false);
@@ -766,6 +772,8 @@ test.for<[string, Partial<PresetPlanSeen>]>([
   ["another version of a mod", { mods: planOf("", [{ type: "ready", data: { isAnother: true } }]).mods }],
   ["a mod that stays out", { mods: planOf("", [READY, MISSING]).mods }],
   ["a mod that somebody has to choose", { mods: [{ ...planOf("", [READY]).mods[0]!, isOptional: true }] }],
+  ["two mods that do not work together", { problems: [{ type: "breaks", data: { what: { project: "p0", name: "Fire" }, breaks: { project: "p1", name: "Ice" }, versions: "" } }] as unknown as PresetPlanSeen["problems"] }],
+  ["a mod of which two builds are wanted", { torn: [{ what: { project: "p0", name: "Fire" }, wantedBy: [], isNamedByThePreset: false }] }],
   ["a Java option that stays off", { links: { ...FOLLOWS_NOTHING, off: 1 } }],
 ])("%s is seen before it comes", async ([, more]) => {
   presets = [preset("mine", 1)];
@@ -774,6 +782,38 @@ test.for<[string, Partial<PresetPlanSeen>]>([
   press();
   await waitFor(() => expect(window.location.hash).toBe("#/apply-to-instance/made/mine"));
   expect(applied).toEqual([]);
+});
+
+test("what cannot begin at once is seen in its plan", async () => {
+  presets = [preset("mine", 1)];
+  refusal = undefined;
+  notApplied = { code: "invalidInput", message: "Something has changed." };
+  await openModded(addressOfNewWith("mine"));
+  press();
+  await waitFor(() => expect(window.location.hash).toBe("#/apply-to-instance/made/mine"));
+  expect(lastApplied()).toBeUndefined();
+});
+
+test("Create waits until the preset that the player came with is known", async () => {
+  let answer: (presets: PresetSeen[]) => void = () => {};
+  late = new Promise((done) => (answer = done));
+  window.history.replaceState(null, "", addressOfNewWith("mine"));
+  render(<NewInstance preset="mine" heading={null} />);
+  await latest();
+  await act(() => new Promise((done) => setTimeout(done, 5)));
+  expect(createButton().getAttribute("aria-disabled")).toBe("true");
+  press();
+  expect(wanted).toEqual([]);
+  act(() => answer([preset("mine", 1)]));
+  await waitFor(() => expect(createButton().getAttribute("aria-disabled")).toBe("false"));
+  expect(modded().checked).toBe(true);
+});
+
+test("who chose the preset for an instance goes back to that choice", async () => {
+  presets = [preset("mine", 1)];
+  render(<NewInstance preset="mine" from="plain" heading={null} />);
+  await latest();
+  for (const name of ["Apply a preset", "Cancel"]) expect(screen.getByRole("link", { name }).getAttribute("href")).toBe("#/apply-to-instance/plain");
 });
 
 test("the mods come also when the player has left meanwhile, and nobody is taken away", async () => {
@@ -932,7 +972,7 @@ test("Java settings beside the mods are named as well", async () => {
   await openModded();
   await waitFor(() => expect(presetBox()).not.toBeNull());
   choose(presetBox()!, "Name of packs, 1 data pack");
-  await screen.findByText("For 26.4.1: 1 data pack is left out. It also has Java settings. You decide after Create.");
+  await screen.findByText("For 26.4.1: 1 data pack is left out. It also has Java settings. After Create you see all of it before it is installed.");
 });
 
 test("the memory of the preset holds until the player moves the slider, also to the usual amount", async () => {

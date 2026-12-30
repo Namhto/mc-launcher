@@ -148,7 +148,7 @@ test("the copy that the player has asked for opens once it is made", async () =>
   setLastCopy(9);
   await open({ all: [survival, pvp], unusable: [] });
   await act(() => emit("core-event", { type: "task", data: copying() }));
-  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "sur" } });
+  fireEvent.pointerDown(screen.getByRole("button", { name: "Play PvP 1.8.9" }));
   await isMade();
   expect(window.location.hash).toBe("#/instances");
 });

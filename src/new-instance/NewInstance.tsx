@@ -9,7 +9,7 @@ import { Problem } from "../parts/Problem";
 import { Tile, Tiles } from "../parts/Tile";
 import { Row } from "../parts/Rows";
 import { openHere } from "../shell/openHere";
-import { addressOf, addressOfPreset, asksForMods, goToAddMods, goToApplyTo, goToInstance, goToNew } from "../shell/route";
+import { addressOf, addressOfApplyTo, addressOfPreset, asksForMods, goToAddMods, goToApplyTo, goToInstance, goToNew } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { day } from "../text/day";
@@ -46,21 +46,25 @@ function newsOfFabric({ asking, isAgain, problem }: ReturnType<typeof useFabric>
 interface Props {
   /** The preset to start from, when the player came with one. */
   preset?: string;
+  /** The instance, when they came from that one to the presets. */
+  from?: string;
   heading: Ref<HTMLHeadingElement>;
 }
 
 /** Where an instance begins. Every answer is there already, once the versions are known. */
-export function NewInstance({ preset, heading }: Props) {
+export function NewInstance({ preset, from, heading }: Props) {
   const list = useVersions();
   const { versions, problem, asking, askAgain } = list;
   const line = useRef<HTMLParagraphElement>(null);
   const isKnown = versions || asking;
   const known = usePresets();
-  // Whoever came from a preset goes back to it.
+  // Whoever came from a preset goes back to it, and whoever chose it for an instance to that choice.
   const back =
-    preset === undefined
-      ? { name: say(ABOUT.instances.name), address: INSTANCES }
-      : { name: known.presets?.all.find(({ id }) => id === preset)?.name ?? say(ABOUT.presets.name), address: addressOfPreset(preset) };
+    from !== undefined
+      ? { name: say("apply.title.any"), address: addressOfApplyTo(from) }
+      : preset === undefined
+        ? { name: say(ABOUT.instances.name), address: INSTANCES }
+        : { name: known.presets?.all.find(({ id }) => id === preset)?.name ?? say(ABOUT.presets.name), address: addressOfPreset(preset) };
 
   return (
     <>
@@ -153,7 +157,9 @@ function Choices({ versions, known: { presets, problem: noPresets }, preset: giv
     };
   }, []);
 
-  const isWaiting = isModded && fabric.asking;
+  const isAsking = isModded && fabric.asking;
+  // What the player came with is not known yet.
+  const isWaiting = isAsking || (given !== undefined && !presets && !noPresets);
   /** Why no mods are possible. */
   const noFabric =
     version && !canBeModded
@@ -216,7 +222,7 @@ function Choices({ versions, known: { presets, problem: noPresets }, preset: giv
               onChange={() => setWantsMods(true)}
             >
               {version &&
-                (isWaiting
+                (isAsking
                   ? say("new-instance.modded.asking", { version: version.id })
                   : (noFabric ?? say("new-instance.modded.line")))}
             </Tile>

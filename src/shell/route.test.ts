@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ADD_MODS, ADD_PACKS, ADD_TO_PRESET, addressOf, addressOfAddToPreset, addressOfApplyPreset, addressOfApplyTo, addressOfInstance, addressOfNewWith, addressOfPreset, APPLY_PRESET, APPLY_TO_INSTANCE, idAt, INSTANCE, MODDED, NEW_INSTANCE, NEW_WITH_PRESET, partAt, PRESET, presetAt, presetPartAt, screenAt, SCREENS, sidebarOf, SIGN_IN } from "./route";
+import { ADD_MODS, ADD_PACKS, ADD_TO_PRESET, addressOf, addressOfAddToPreset, addressOfApplyPreset, addressOfApplyTo, addressOfInstance, addressOfNewWith, addressOfPreset, APPLY_PRESET, APPLY_TO_INSTANCE, idAt, INSTANCE, MODDED, NEW_INSTANCE, NEW_IN_PLACE, NEW_WITH_PRESET, partAt, PRESET, presetAt, presetPartAt, screenAt, SCREENS, sidebarOf, SIGN_IN } from "./route";
 
 test("an address leads to its screen, and any other to the instances", () => {
   for (const screen of [...SCREENS, SIGN_IN, NEW_INSTANCE, NEW_WITH_PRESET, INSTANCE, ADD_MODS, ADD_PACKS, PRESET, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE] as const) expect(screenAt(addressOf(screen))).toBe(screen);
@@ -13,6 +13,7 @@ test("an address leads to its screen, and any other to the instances", () => {
   expect(sidebarOf(ADD_TO_PRESET)).toBe("presets");
   expect(sidebarOf(APPLY_PRESET)).toBe("presets");
   expect(sidebarOf(NEW_WITH_PRESET)).toBe("presets");
+  expect(sidebarOf(NEW_IN_PLACE)).toBe("instances");
   expect(sidebarOf(APPLY_TO_INSTANCE)).toBe("instances");
   expect(sidebarOf("settings")).toBe("settings");
   expect(screenAt("#/presets/42")).toBe("presets");
@@ -57,5 +58,6 @@ test("the address of a preset has the name of its file, whatever it is", () => {
     expect(presetAt(addressOfApplyTo("an instance", id))).toBe(id);
     expect(screenAt(addressOfNewWith(id))).toBe(NEW_WITH_PRESET);
     expect(idAt(addressOfNewWith(id))).toBe(id);
+    expect([screenAt(addressOfNewWith(id, "of")), idAt(addressOfNewWith(id, "of")), presetAt(addressOfNewWith(id, "of"))]).toEqual([NEW_IN_PLACE, "of", id]);
   }
 });

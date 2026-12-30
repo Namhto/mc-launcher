@@ -22,6 +22,9 @@ export const NEW_INSTANCE = "new-instance";
 /** The same for a player who comes from a preset. Its address goes on with the ID of the preset. */
 export const NEW_WITH_PRESET = "new-with-preset";
 
+/** The same for a player who came from an instance to the presets. Its address goes on with the ID of the instance and that of the preset. */
+export const NEW_IN_PLACE = "new-in-place-of";
+
 /** One instance. Its address goes on with the ID. */
 export const INSTANCE = "instance";
 
@@ -50,6 +53,7 @@ const OPENS_FROM = {
   [ADD_MODS]: "instances",
   [ADD_PACKS]: "instances",
   [APPLY_TO_INSTANCE]: "instances",
+  [NEW_IN_PLACE]: "instances",
   [PRESET]: "presets",
   [ADD_TO_PRESET]: "presets",
   [APPLY_PRESET]: "presets",
@@ -69,8 +73,9 @@ export const MODDED = `${addressOf(NEW_INSTANCE)}/modded`;
 /** Whether the window came to the start of an instance by that link. */
 export const asksForMods = () => window.location.hash === MODDED;
 
-/** Where a link to the start of an instance leads that begins with this preset. */
-export const addressOfNewWith = (preset: string) => `${addressOf(NEW_WITH_PRESET)}/${encodeURIComponent(preset)}`;
+/** Where a link to the start of an instance leads that begins with this preset. `from` is the instance that the player came from. */
+export const addressOfNewWith = (preset: string, from?: string) =>
+  from === undefined ? `${addressOf(NEW_WITH_PRESET)}/${encodeURIComponent(preset)}` : `${addressOf(NEW_IN_PLACE)}/${encodeURIComponent(from)}/${encodeURIComponent(preset)}`;
 
 /** What the screen of an instance shows below its head. The Java options open from the settings. */
 const INSTANCE_PARTS = ["mods", "resource-packs", "settings", "java", "logs"] as const;

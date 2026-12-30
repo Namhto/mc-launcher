@@ -12,6 +12,8 @@ const MODS: Mod[] = [
   { name: "Glass" },
   { name: "Early Lamps", builds: [{ stage: "beta" }] },
   { name: "Late Lamps", builds: [{ game: "1.0" }] },
+  { name: "Fire", against: ["Ice"] },
+  { name: "Ice" },
 ];
 const entry = (name: string) => {
   const project = `mod${String(MODS.findIndex((mod) => mod.name === name)).padStart(5, "0")}`;
@@ -27,6 +29,7 @@ test.skipIf(!inject("testBuild"))("G2-29 A new instance begins with a preset", a
   await mkdir(presets, { recursive: true });
   const kept = { schema: 1, name: "Lights", loader: "fabric", entries: ["Lamps", "Early Lamps", "Late Lamps"].map(entry) };
   await writeFile(path.join(presets, "lights.json"), JSON.stringify(kept));
+  await writeFile(path.join(presets, "quarrel.json"), JSON.stringify({ ...kept, name: "Quarrel", entries: [entry("Fire"), entry("Ice")] }));
   await writeFile(path.join(presets, "ready.json"), JSON.stringify({ ...kept, name: "Ready", entries: [entry("Lamps")] }));
   /** Looks at the screen in every window. */
   const looks = async (what: string) => {
@@ -47,7 +50,7 @@ test.skipIf(!inject("testBuild"))("G2-29 A new instance begins with a preset", a
   await main.getByRole("link", { name: "New instance" }).click();
   const preset = main.getByRole("combobox", { name: "Preset to start from" });
   await expect.poll(() => preset.innerText()).toBe("Lights, 3 mods");
-  await main.getByText("For 1.1: 1 is ready, 1 is a beta, 1 is not there yet. You decide after Create.").waitFor();
+  await main.getByText("For 1.1: 1 is ready, 1 is a beta, 1 is not there yet. After Create you see all of it before it is installed.").waitFor();
   await main.getByText("Will download Minecraft 1.1, Fabric, the Java it needs and 3 mods.").waitFor();
   expect(await filledActions(page)).toEqual(["Create instance"]);
   await looks("a preset");
@@ -99,6 +102,19 @@ test.skipIf(!inject("testBuild"))("G2-29 A new instance begins with a preset", a
   await main.getByRole("heading", { level: 1, name: "At once" }).waitFor();
   await expect.poll(rows, { timeout: 20_000 }).toEqual(["Glass", "Lamps"]);
   await main.getByText(/^Ready was applied on /).waitFor();
+
+  // Mods that do not work together are not installed without a word.
+  await page.getByRole("link", { name: "Presets" }).click();
+  await main.getByRole("link", { name: "Quarrel" }).click();
+  await main.getByRole("link", { name: "New instance" }).click();
+  await main.getByText(/^For 1\.1: 2 are ready\./).waitFor();
+  await main.getByRole("textbox", { name: "Name", exact: true }).fill("Quarrel");
+  await main.getByRole("button", { name: "Create instance" }).click();
+  await main.getByRole("heading", { level: 1, name: "Apply Quarrel" }).waitFor();
+  await main.getByText(/Fire and Ice|Ice and Fire/).waitFor();
+  expect(await readdir(path.join(dataFolder, "instances", "quarrel", ".minecraft"))).toEqual([]);
+  await main.getByRole("link", { name: "Cancel" }).click();
+  await main.getByRole("heading", { level: 1, name: "Quarrel" }).waitFor();
 
   // In New instance itself the presets are there from the start, and one with mods chooses Modded.
   await main.getByRole("link", { name: "Instances" }).click();

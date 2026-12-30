@@ -13,13 +13,15 @@ import { lastApplied, setLastApplied } from "./lastApplied";
 const wrong = (message: string): CoreError => ({ code: "storage", message });
 
 const mod = (name: string, result: PlannedResult = { type: "ready", data: { isAnother: false } }, more: Partial<PlannedMod> = {}): PlannedMod => ({ project: name.toLowerCase(), name, kind: "mod", version: "1.0", bytes: 1024 * 1024, result, isOptional: false, ...more });
-const planOf = (mods: PlannedMod[], more: Partial<PresetPlanSeen> = {}): PresetPlanSeen => ({ game: "26.4.1", mods, removed: [], problems: [], torn: [], files: mods.length, bytes: 1024 * 1024 * mods.length, changes: true, addsFabric: false, links: null, token: "one", ...more });
+const planOf = (mods: PlannedMod[], more: Partial<PresetPlanSeen> = {}): PresetPlanSeen => ({ game: "26.4.1", mods, removed: [], problems: [], torn: [], files: mods.length, bytes: 1024 * 1024 * mods.length, changes: true, addsFabric: false, wakes: 0, links: null, token: "one", ...more });
 const preset = (id: string, more: Partial<PresetSeen> = {}): PresetSeen => ({ id, name: `Name of ${id}`, description: "", builds: "release", java: NO_JAVA, entries: [{ project: "a", kind: "mod", short: "a" }], ...more });
 const instance = (id: string, more: Partial<Instance> = {}): Instance => ({ id, name: `The ${id}`, game: { version: "26.4.1", type: "release" }, loader: { kind: "fabric", version: "0.20.1" }, worlds: 0, mods: 0, resourcePacks: 0, lastPlayed: null, java: {}, installed: true, colour: "green", presets: [], modpack: false, ...more });
 const task = (more: Partial<Task> = {}): Task => ({ id: 7, title: "The modded: applying Name of mine", instance: { id: "modded", work: "apply", project: null }, state: { type: "running" }, stage: "Downloading", percent: 40, doneBytes: null, totalBytes: null, ended: null, ending: null, ...more });
 
 let presets: PresetSeen[];
 let instances: Instance[];
+/** The versions of the game that Fabric does not support. */
+let withoutFabric: string[];
 let plan: (skipped: string[]) => PresetPlanSeen | CoreError | Promise<PresetPlanSeen>;
 let begins: Begun | CoreError;
 /** For which instance, preset and skipped mods the core was asked what will happen. */
@@ -38,6 +40,7 @@ beforeEach(() => {
   presets = [preset("mine"), preset("other")];
   instances = [instance("modded"), instance("plain", { loader: null }), instance("second")];
   plan = () => planOf([mod("Sodium")]);
+  withoutFabric = [];
   begins = { type: "task", data: 7 };
   looked = [];
   applied = [];
@@ -50,6 +53,10 @@ beforeEach(() => {
     if (command === "tasks") return [];
     if (command === "presets") return { all: presets, unusable: [] };
     if (command === "instances") return { all: instances, unusable: [] };
+    if (command === "fabric_versions") {
+      const isWithout = withoutFabric.includes((args as { game: string }).game);
+      return { support: isWithout ? { type: "notSupported" } : { type: "supported", data: { usual: "0.20.1", all: [] } }, problem: null };
+    }
     if (command === "plan_preset") {
       looked.push([given.instance, given.preset, ...given.skipped]);
       const answer = await plan(given.skipped);
@@ -338,7 +345,34 @@ test("the first choice is an instance that lacks the preset, and with Fabric if 
   instances = [instance("a", has), instance("b", plain), instance("c")];
   await open();
   expect(looked).toEqual([["b", "mine"]]);
-  expect(entriesOf(box("Apply to"))).toEqual(["The a", "The b", "The c"]);
+  expect(entriesOf(box("Apply to"))).toEqual(["The a Has this preset already.", "The b", "The c"]);
+});
+
+test("an instance whose version Fabric does not support cannot be chosen, and says why", async () => {
+  const old = { loader: null, game: { version: "1.0", type: "release" as const } };
+  withoutFabric = ["1.0"];
+  instances = [instance("old", old), instance("plain", { loader: null }), instance("has", { presets: ["mine"] })];
+  await open();
+  // The first one that lacks the preset is no choice.
+  expect(looked).toEqual([["plain", "mine"]]);
+  expect(entriesOf(box("Apply to"))).toEqual(["The old Fabric does not support 1.0.", "The plain Vanilla. The preset adds Fabric.", "The has Has this preset already."]);
+  expect(screen.getAllByRole("option")[0]!.getAttribute("aria-disabled")).toBe("true");
+  cleanup();
+
+  // Without another one the reason stands in place of the plan, and a new instance is the way on.
+  looked = [];
+  instances = [instance("old", old)];
+  await open();
+  screen.getByText("Fabric does not support 1.0. A preset with mods needs it.");
+  expect(looked).toEqual([]);
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  screen.getByRole("link", { name: "New instance" });
+  cleanup();
+
+  // Java settings alone need no Fabric.
+  presets = [preset("mine", { entries: [], java: { ...NO_JAVA, memoryMb: 6144 } })];
+  await open();
+  expect(looked).toEqual([["old", "mine"]]);
 });
 
 test("the choice stays when the instance has the preset", async () => {
@@ -349,10 +383,15 @@ test("the choice stays when the instance has the preset", async () => {
 });
 
 test("a Vanilla instance is told that it gets Fabric", async () => {
-  plan = () => planOf([mod("Sodium")], { addsFabric: true });
+  plan = () => planOf([mod("Sodium", { type: "there" })], { addsFabric: true, wakes: 2, files: 0 });
   await open({ preset: "mine", instance: "plain" });
   expect(lines()[0]).toEqual(["Fabric is added", "This instance is Vanilla, and mods need Fabric. Its worlds, settings and packs stay as they are."]);
-  await press("Install 1 mod");
+  // The preset has nothing else to do there, and that is not nothing.
+  expect(lines().slice(1)).toEqual([
+    ["2 other mods load as well", "They are in the folder of this instance already, and did nothing without Fabric."],
+    ["1 mod is there already", "It stays as it is."],
+  ]);
+  await press("Apply");
   expect(applied).toEqual([{ instance: "plain", preset: "mine", skipped: [], token: "one" }]);
 });
 
@@ -364,6 +403,8 @@ test("from an instance the player chooses the preset", async () => {
   await settled();
   expect(looked.at(-1)).toEqual(["second", "other"]);
   expect(screen.getByRole("link", { name: "The second" }).getAttribute("href")).toBe("#/instance/second/mods");
+  // From a new instance the way leads back to this one as well.
+  expect(screen.getByRole("link", { name: "New instance" }).getAttribute("href")).toBe("#/new-in-place-of/second/other");
 });
 
 test("an instance that was made to have a preset gets this one", async () => {

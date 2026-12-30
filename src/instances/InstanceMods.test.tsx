@@ -618,7 +618,7 @@ test("without mods the folder can still be opened", async () => {
   expect(await entries("Mods")).toEqual(["Apply a preset", "Open the mods folder"]);
 });
 
-test("an instance without mods can get a preset, and shows how far it is", async () => {
+test("an instance without mods can get a preset, and says when it is on its way", async () => {
   mods = { mods: [], lastUpdate: null };
   presets = [{ id: "mine" }];
   await open();
@@ -626,12 +626,6 @@ test("an instance without mods can get a preset, and shows how far it is", async
   await send({ instance: { id: "modded", work: "apply", project: null }, title: "Fabric Performance: applying Lights" });
   expect(screen.queryByText(NONE)).toBeNull();
   screen.getByText("The mods of the preset are on their way.");
-  let opened = 0;
-  const tray = () => opened++;
-  window.addEventListener(OPEN_TRAY, tray);
-  await press("Applying 40%: Fabric Performance. Open tasks");
-  window.removeEventListener(OPEN_TRAY, tray);
-  expect(opened).toBe(1);
 });
 
 test("the switches wait for work with the mods and for a start of the game", async () => {

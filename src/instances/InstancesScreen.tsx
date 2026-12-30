@@ -45,7 +45,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
   const search = useRef<HTMLInputElement>(null);
   const { name, line, drawing } = ABOUT.instances;
 
-  useOpensTheCopy(tasks, typed !== "" || shown !== "all" || stop.question !== undefined);
+  useOpensTheCopy(tasks);
   const isDeleted = useGoneRow(instances?.unusable, heading);
 
   // Until the layout is known there would be cards for a moment.

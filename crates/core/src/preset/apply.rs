@@ -46,8 +46,10 @@ pub struct PresetPlanSeen {
     pub bytes: u64,
     /// Whether applying it changes anything.
     pub changes: bool,
-    /// Whether the instance gets Fabric, because it has no mod loader yet and mods come.
+    /// Whether the instance gets Fabric, because it has no mod loader yet and mods need one.
     pub adds_fabric: bool,
+    /// How many mods that are in its folder already load then too, and have nothing to do with the preset.
+    pub wakes: u32,
     /// What the instance follows of the Java settings once it has the preset. Nothing when it has the preset already.
     pub links: Option<Followed>,
     /// Stands for all of this. Whoever applies the preset gives it back, and so agrees to this and to nothing else.
@@ -127,8 +129,15 @@ struct Look {
     presets: Vec<String>,
     /// What it follows from now on, when this preset is none of them.
     links: Option<Followed>,
-    /// The mod loader that it gets, when it has none and mods come.
-    loader: Option<Loader>,
+    /// The mod loader that it gets, when it has none and has mods of the preset afterwards.
+    gets: Option<NewLoader>,
+}
+
+/// The mod loader for an instance that has none.
+pub(crate) struct NewLoader {
+    loader: Loader,
+    /// How many other mods lie in its folder and load from then on.
+    wakes: u32,
 }
 
 /// What a preset gives in an instance, for the player to see before it begins.
@@ -137,10 +146,10 @@ pub(crate) async fn plan_for(adder: &Adder, wish: &Wish) -> Result<PresetPlanSee
         plan,
         game,
         links,
-        loader,
+        gets,
         ..
     } = look(adder, wish).await?;
-    Ok(PresetPlanSeen::of(plan, game, links, loader.as_ref()))
+    Ok(PresetPlanSeen::of(plan, game, links, gets.as_ref()))
 }
 
 /// Applies a preset, as the work of a task. `token` stands for the plan that the player has seen.
@@ -154,10 +163,10 @@ pub(crate) async fn apply(adder: &Adder, wish: &Wish, token: &str, step: &Step) 
         seen,
         presets,
         links,
-        loader,
+        gets,
         ..
     } = look.map_err(nothing_changed)?;
-    if token_of(&plan, links.as_ref(), loader.as_ref()) != token {
+    if token_of(&plan, links.as_ref(), gets.as_ref()) != token {
         let detail = format!("{:?} for {:?}", wish.preset, wish.instance);
         let error = Error::new(ErrorCode::InvalidInput, say("preset.changed"), detail);
         return Err(nothing_changed(error));
@@ -176,9 +185,9 @@ pub(crate) async fn apply(adder: &Adder, wish: &Wish, token: &str, step: &Step) 
         before: presets,
         adopted: adopted(&preset, &here),
         held: held(&preset, &here),
-        added_loader: loader.is_some(),
+        added_loader: gets.as_ref().map(|one| one.loader.version.clone()),
     };
-    let settled = settled(plan, about, loader);
+    let settled = settled(plan, about, gets.map(|one| one.loader));
     adder
         .replace(seen, settled, step)
         .await
@@ -329,10 +338,16 @@ async fn look(adder: &Adder, wish: &Wish) -> Result<Look> {
     let source = Arc::clone(&adder.source);
     let about = (wish.preset.as_str(), &preset);
     let plan = plan(source, &fits, about, &here, &wish.games).await?;
-    let loader = wish.loader.clone();
-    let loader = loader.filter(|_| !has_loader && !plan.steps.is_empty());
-    Ok(Look {
+    // Those that are there already need it as much as those that come.
+    let has_mods =
+        !plan.steps.is_empty() || plan.entries.iter().any(|one| one.gives == Gives::There);
+    let loader = wish.loader.clone().filter(|_| !has_loader && has_mods);
+    let gets = loader.map(|loader| NewLoader {
         loader,
+        wakes: others_on(&plan, &seen, &known),
+    });
+    Ok(Look {
+        gets,
         links,
         game: fits.game.unwrap_or_default(),
         preset,
@@ -343,11 +358,25 @@ async fn look(adder: &Adder, wish: &Wish) -> Result<Look> {
     })
 }
 
+/// How many mods are on in the folder that the preset neither has nor takes away.
+fn others_on(plan: &PresetPlan, (lock, _, files): &Seen, known: &HashMap<String, Build>) -> u32 {
+    let entries = plan.entries.iter().map(|one| &one.project);
+    let added = plan.added.iter().map(|one| &one.project);
+    let removed = plan.removed.iter().map(|one| &one.project);
+    let of_it: HashSet<&String> = entries.chain(added).chain(removed).collect();
+    let others = files.iter().filter(|file| {
+        let build = known.get(&file.sha512);
+        lock.will_be_on(file) && build.is_none_or(|build| !of_it.contains(&build.project))
+    });
+    u32::try_from(others.count()).unwrap_or(u32::MAX)
+}
+
 /// Another one as soon as anything else would happen. It is good for as long as the launcher runs.
-fn token_of(plan: &PresetPlan, links: Option<&Followed>, loader: Option<&Loader>) -> String {
+fn token_of(plan: &PresetPlan, links: Option<&Followed>, gets: Option<&NewLoader>) -> String {
     let mut all = DefaultHasher::new();
     links.hash(&mut all);
-    loader.map(|one| &one.version).hash(&mut all);
+    gets.map(|one| (&one.loader.version, one.wakes))
+        .hash(&mut all);
     for one in &plan.steps {
         let (is_fetched, build) = match &one.what {
             What::Fetch(build) => (true, build),
@@ -365,9 +394,9 @@ impl PresetPlanSeen {
         plan: PresetPlan,
         game: String,
         links: Option<Followed>,
-        loader: Option<&Loader>,
+        gets: Option<&NewLoader>,
     ) -> Self {
-        let token = token_of(&plan, links.as_ref(), loader);
+        let token = token_of(&plan, links.as_ref(), gets);
         let fetched = plan.steps.iter().filter_map(|one| match &one.what {
             What::Fetch(build) => Some(build.file.size),
             What::TurnOn(..) => None,
@@ -389,8 +418,12 @@ impl PresetPlanSeen {
         Self {
             game,
             mods: entries.chain(added).collect(),
-            changes: links.is_some() || !plan.steps.is_empty() || !plan.removed.is_empty(),
-            adds_fabric: loader.is_some(),
+            changes: links.is_some()
+                || gets.is_some()
+                || !plan.steps.is_empty()
+                || !plan.removed.is_empty(),
+            adds_fabric: gets.is_some(),
+            wakes: gets.map_or(0, |one| one.wakes),
             links,
             removed: plan.removed,
             problems: plan.problems,

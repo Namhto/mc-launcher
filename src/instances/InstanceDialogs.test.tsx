@@ -1,8 +1,9 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
-import type { CoreError } from "../core/bindings";
+import type { CoreError, Task } from "../core/bindings";
 import { DeleteDialog, DuplicateDialog } from "./InstanceDialogs";
+import { useOpensTheCopy } from "./lastCopy";
 
 const survival = { id: "survival", name: "Survival", worlds: 2 };
 
@@ -47,6 +48,15 @@ test("a copy has a name of its own and takes the worlds along", async () => {
     ["duplicate_instance", { instance: "survival", wanted: { name: "Survival copy", worlds: true } }],
   ]);
   expect(heard).toEqual(["done"]);
+});
+
+test("the copy that was asked for is the one that opens", async () => {
+  render(<DuplicateDialog instance={survival} {...events} />);
+  await press("Duplicate");
+  const made = { id: 7, state: { type: "finished" }, made: "copy" } as Task;
+  renderHook(() => useOpensTheCopy([{ ...made, id: 6, made: "other" }, made]));
+  expect(window.location.hash).toBe("#/instance/copy");
+  window.history.replaceState(null, "", "/");
 });
 
 test("the worlds can stay out, and without worlds nobody is asked", async () => {

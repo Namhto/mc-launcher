@@ -718,7 +718,7 @@ async fn a_vanilla_instance_gets_fabric_with_the_mods_and_is_vanilla_again_after
 
     let seen = plan(&trial).await;
     assert!(seen.adds_fabric);
-    assert_eq!((seen.files, loader_of(&trial)), (3, None));
+    assert_eq!((seen.files, seen.wakes, loader_of(&trial)), (3, 1, None));
 
     assert_eq!(
         apply_as(&trial, &seen.token).await.state,
@@ -732,6 +732,84 @@ async fn a_vanilla_instance_gets_fabric_with_the_mods_and_is_vanilla_again_after
 
     assert_eq!(go_back(&trial).await.state, TaskState::Finished);
     assert_eq!(loader_of(&trial), None);
+    assert_eq!(trial.names(), ["mine.jar"]);
+}
+
+/// The mods do nothing there without Fabric, whoever has put them there.
+#[tokio::test]
+async fn a_vanilla_instance_that_has_the_mods_already_gets_fabric_for_them() {
+    let trial = trial();
+    apply(&trial).await;
+    trial.knows(&three());
+    let all = plan(&trial).await;
+    assert!(!all.changes);
+
+    is_vanilla(&trial, &["26.4.1"]);
+    let seen = plan(&trial).await;
+    // The file of the player loads from then on as well.
+    assert_eq!(
+        (seen.adds_fabric, seen.changes, seen.files, seen.wakes),
+        (true, true, 0, 2)
+    );
+    assert_eq!(
+        apply_as(&trial, &seen.token).await.state,
+        TaskState::Finished
+    );
+
+    assert_eq!(loader_of(&trial).as_deref(), Some("0.20.1"));
+    assert_eq!(trial.names(), ["lib.jar", "mine.jar", "one.jar", "two.jar"]);
+    assert_eq!(plan(&trial).await.token, all.token);
+}
+
+#[tokio::test]
+async fn without_any_mod_a_vanilla_instance_stays_vanilla() {
+    let trial = trial();
+    is_vanilla(&trial, &["26.4.1"]);
+    let skipped = vec!["one".to_owned(), "two".to_owned()];
+    let seen = trial
+        .core
+        .plan_preset("modded", "mine", skipped)
+        .await
+        .unwrap();
+    assert_eq!((seen.adds_fabric, seen.wakes, seen.files), (false, 0, 0));
+}
+
+#[tokio::test]
+async fn a_vanilla_instance_gets_no_fabric_when_the_preset_could_not_be_written_down() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let trial = trial();
+    preset_as(&trial, "other", &[("two", None)]);
+    apply_other(&trial, "other").await;
+    trial.knows(&three());
+    is_vanilla(&trial, &["26.4.1"]);
+    let token = plan(&trial).await.token;
+    let lock = root_of(&trial).join("content.lock.json");
+    let open = fs::File::options().read(true).share_mode(1).open(&lock);
+
+    error_of(apply_as(&trial, &token).await);
+    drop(open.unwrap());
+
+    assert_eq!(
+        (loader_of(&trial), presets_of(&trial)),
+        (None, vec!["other".into()])
+    );
+}
+
+#[tokio::test]
+async fn going_back_leaves_the_loader_that_the_player_has_chosen_since() {
+    let trial = trial();
+    is_vanilla(&trial, &["26.4.1"]);
+    apply(&trial).await;
+    trial.knows(&three());
+    let mut other = trial.core.instance("modded").unwrap().loader.unwrap();
+    other.version = "0.19.3".into();
+    let change = crate::InstanceChange::Loader(Some(other));
+    trial.core.change_instance("modded", change).unwrap();
+
+    go_back(&trial).await;
+
+    assert_eq!(loader_of(&trial).as_deref(), Some("0.19.3"));
     assert_eq!(trial.names(), ["mine.jar"]);
 }
 

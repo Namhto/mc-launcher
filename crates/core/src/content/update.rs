@@ -416,10 +416,14 @@ impl Adder {
             }
             let moves = folder::moves(&changes, aside.path(), &mods)?;
             folder::put(&moves, &mods, || lock.write(instance))?;
-            if let Some((presets, had_no_loader)) = before {
+            if let Some((presets, added)) = before {
                 // The mods are back, and what is left is only that the preset still names this instance.
                 let _ = instance::set_presets(&root, &this_id, presets, None);
-                if had_no_loader {
+                // One that the player has chosen since stays.
+                let now = instance::one(&root, &this_id)
+                    .ok()
+                    .and_then(|one| one.loader);
+                if added.is_some() && added == now.map(|one| one.version) {
                     let _ = instance::change(&root, &this_id, InstanceChange::Loader(None));
                 }
             }

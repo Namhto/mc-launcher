@@ -14,7 +14,7 @@ import { PresetScreen } from "./presets/PresetScreen";
 import { PresetsScreen } from "./presets/PresetsScreen";
 import { EasterEgg } from "./settings/egg/EasterEgg";
 import { Settings } from "./settings/Settings";
-import { ADD_MODS, ADD_PACKS, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE, goTo, INSTANCE, NEW_INSTANCE, NEW_WITH_PRESET, PRESET, sidebarOf, SIGN_IN, useGivenPreset, useShownId, useScreen } from "./shell/route";
+import { ADD_MODS, ADD_PACKS, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE, goTo, INSTANCE, NEW_IN_PLACE, NEW_INSTANCE, NEW_WITH_PRESET, PRESET, sidebarOf, SIGN_IN, useGivenPreset, useShownId, useScreen } from "./shell/route";
 import { ScreenHead } from "./shell/ScreenHead";
 import { ABOUT } from "./shell/screens";
 import "./shell/shell.css";
@@ -76,11 +76,13 @@ function Screens() {
   return (
     <>
       <Sidebar open={screen} signIn={signIn} isCollapsed={isCollapsed} onCollapse={change} refused={refused} current={current} onTrayGone={() => current.current?.focus()} />
-      <main aria-label={say("app.name")} className={[NEW_INSTANCE, NEW_WITH_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE].includes(open) ? "as-form" : [INSTANCE, ADD_MODS, ADD_PACKS].includes(open) ? undefined : width}>
+      <main aria-label={say("app.name")} className={[NEW_INSTANCE, NEW_WITH_PRESET, NEW_IN_PLACE, APPLY_PRESET, APPLY_TO_INSTANCE].includes(open) ? "as-form" : [INSTANCE, ADD_MODS, ADD_PACKS].includes(open) ? undefined : width}>
         {open === NEW_INSTANCE ? (
           <NewInstance heading={heading} />
         ) : open === NEW_WITH_PRESET ? (
           <NewInstance key={shownId} preset={shownId} heading={heading} />
+        ) : open === NEW_IN_PLACE ? (
+          <NewInstance key={place} preset={givenPreset} from={shownId} heading={heading} />
         ) : open === INSTANCE ? (
           <InstanceScreen key={shownId} id={shownId} signIn={signIn} heading={heading} />
         ) : open === ADD_MODS ? (
