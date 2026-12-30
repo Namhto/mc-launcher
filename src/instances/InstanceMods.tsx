@@ -6,8 +6,9 @@ import { MoreMenu } from "../parts/MoreMenu";
 import { Problem } from "../parts/Problem";
 import { Search } from "../parts/Search";
 import { type Column, Table } from "../parts/Table";
-import { UpdateButton } from "../parts/UpdateButton";
+import { TaskButton, UpdateButton } from "../parts/UpdateButton";
 import { openHere } from "../shell/openHere";
+import { ApplyAPreset } from "../presets/ApplyAPreset";
 import { SaveAsPreset } from "../presets/PresetDialogs";
 import { lastApplied, useSaysTheLastApplied } from "../presets/lastApplied";
 import { addressOfAddMods, goToApplyTo, goToPreset } from "../shell/route";
@@ -104,6 +105,7 @@ export function InstanceMods({ id, name, tasks, game, count, takesKeyboard, onRe
 
   const going = tasks.filter(({ instance }) => instance?.id === id && ["update", "undo", "apply"].includes(instance.work)).filter(isGoing);
   const back = going.find((task) => task.instance?.work === "undo");
+  const applying = going.find((task) => task.instance?.work === "apply");
   const forAll = going.find((task) => task.instance?.work === "update" && !task.instance.project);
   const last = tasks.find((task) => task.id === started?.id);
   const failed = last?.state.type === "failed" ? lineOf(last) : "";
@@ -216,6 +218,12 @@ export function InstanceMods({ id, name, tasks, game, count, takesKeyboard, onRe
           </Button>
         )}
       </div>
+      {applying && (
+        <div className="instance-mods-notice">
+          <p>{say("instance-mods.applying")}</p>
+          <TaskButton task={applying} name={name} />
+        </div>
+      )}
       {newer.length > 0 && (
         <div className="instance-mods-notice">
           <p>
@@ -235,10 +243,13 @@ export function InstanceMods({ id, name, tasks, game, count, takesKeyboard, onRe
       <p role="status" className="instance-mods-news">
         {removed || (!started?.isBack && news) || (isChecked && newer.length === 0 && noneNewer())}
       </p>
-      {isEmpty && (
+      {isEmpty && !applying && (
         <div className="not-here-yet">
           <p>{say("instance-mods.none")}</p>
-          {addMods}
+          <div className="not-here-yet-ways">
+            {addMods}
+            <ApplyAPreset instance={id} />
+          </div>
         </div>
       )}
       {all.length > 0 && listed.length === 0 && (

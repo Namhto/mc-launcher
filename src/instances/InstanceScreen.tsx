@@ -73,7 +73,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
   const answers = instance && {
     instance,
     onClose: () => setAsked(undefined),
-    // The copy appears there, and the deleted one is there no more.
+    // The copy appears there and opens, and the deleted one is there no more.
     onDone: () => goTo("instances"),
   };
   const linkTo = (to: InstancePart) => ({ href: addressOfInstance(id, to), isOpen: part === to, onClick: openHere });
@@ -101,7 +101,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
           />
         )}
       </ScreenHead>
-      <Problem>{problem || refused}</Problem>
+      {!instance && <Problem>{problem || refused}</Problem>}
       {stop.question}
       {instance && answers && (
         <>
@@ -120,6 +120,8 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
               danger={[{ name: say("delete.menu"), onChoose: () => setAsked("delete") }]}
             />
           </Tabs>
+          {/* Below the tabs, which stay where they are for the next press. */}
+          <Problem>{problem || refused}</Problem>
           {asked === "duplicate" && <DuplicateDialog {...answers} />}
           {asked === "delete" && <DeleteDialog {...answers} />}
           {part === "logs" ? (

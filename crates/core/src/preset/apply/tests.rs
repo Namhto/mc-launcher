@@ -690,6 +690,108 @@ async fn the_plan_promises_no_java_settings_that_the_instance_has_from_elsewhere
         other.to_string(),
     )
     .unwrap();
-    instance::set_presets(trial.root.path(), "modded", vec!["other".into()]).unwrap();
+    instance::set_presets(trial.root.path(), "modded", vec!["other".into()], None).unwrap();
     assert_eq!(named().await, (None, None));
+}
+
+/// Takes the mod loader out of the instance, which the trial has with one. Fabric supports these versions of the game.
+fn is_vanilla(trial: &Trial, supported: &[&str]) {
+    let none = crate::InstanceChange::Loader(None);
+    trial.core.change_instance("modded", none).unwrap();
+    let games = supported.iter();
+    let games = games.map(|game| json!({ "version": game, "stable": true }));
+    says(&trial.server, "/fabric/game", games.collect());
+    let loader = json!({ "separator": ".", "build": 1, "maven": "net.fabricmc:fabric-loader:0.20.1",
+        "version": "0.20.1", "stable": true });
+    says(&trial.server, "/fabric/loader", json!([loader]));
+}
+
+fn loader_of(trial: &Trial) -> Option<String> {
+    let instance = trial.core.instance("modded").unwrap();
+    instance.loader.map(|one| one.version)
+}
+
+#[tokio::test]
+async fn a_vanilla_instance_gets_fabric_with_the_mods_and_is_vanilla_again_after_going_back() {
+    let trial = trial();
+    is_vanilla(&trial, &["26.4.1"]);
+
+    let seen = plan(&trial).await;
+    assert!(seen.adds_fabric);
+    assert_eq!((seen.files, loader_of(&trial)), (3, None));
+
+    assert_eq!(
+        apply_as(&trial, &seen.token).await.state,
+        TaskState::Finished
+    );
+    assert_eq!(loader_of(&trial).as_deref(), Some("0.20.1"));
+    assert_eq!(presets_of(&trial), ["mine"]);
+    assert_eq!(trial.names(), ["lib.jar", "mine.jar", "one.jar", "two.jar"]);
+    trial.knows(&three());
+    assert!(!plan(&trial).await.adds_fabric);
+
+    assert_eq!(go_back(&trial).await.state, TaskState::Finished);
+    assert_eq!(loader_of(&trial), None);
+    assert_eq!(trial.names(), ["mine.jar"]);
+}
+
+#[tokio::test]
+async fn an_instance_that_had_fabric_keeps_it_after_going_back() {
+    let trial = trial();
+    assert!(!plan(&trial).await.adds_fabric);
+    apply(&trial).await;
+    trial.knows(&three());
+
+    go_back(&trial).await;
+
+    assert_eq!(loader_of(&trial).as_deref(), Some("0.20.1"));
+}
+
+#[tokio::test]
+async fn a_preset_that_fails_leaves_a_vanilla_instance_as_it_is() {
+    let trial = trial();
+    is_vanilla(&trial, &["26.4.1"]);
+    let token = plan(&trial).await.token;
+    let wrong = Answer::status(200).body("another file");
+    trial.server.serve("/two.jar", [wrong]);
+    let before = all_files(&trial);
+
+    error_of(apply_as(&trial, &token).await);
+
+    assert_eq!(loader_of(&trial), None);
+    assert_eq!(all_files(&trial), before);
+}
+
+#[tokio::test]
+async fn a_player_who_has_added_or_removed_fabric_meanwhile_looks_again() {
+    let trial = trial();
+    let with = plan(&trial).await.token;
+    is_vanilla(&trial, &["26.4.1"]);
+    let without = plan(&trial).await.token;
+
+    error_of(apply_as(&trial, &with).await);
+    trial.core.add_fabric("modded").await.unwrap();
+    error_of(apply_as(&trial, &without).await);
+
+    assert_eq!(presets_of(&trial), [""; 0]);
+    assert_eq!(trial.names(), ["mine.jar"]);
+}
+
+#[tokio::test]
+async fn for_a_version_without_fabric_only_a_preset_without_mods_can_be_applied() {
+    let trial = trial();
+    is_vanilla(&trial, &["26.5"]);
+
+    let refused = trial.core.plan_preset("modded", "mine", vec![]).await;
+    assert_eq!(refused.unwrap_err().code, ErrorCode::InvalidInput);
+
+    preset(&trial, &[]);
+    java(&trial, &json!({ "memoryMb": 6144 }));
+    let seen = plan(&trial).await;
+    assert_eq!((seen.adds_fabric, seen.changes), (false, true));
+    apply(&trial).await;
+    assert_eq!(
+        (loader_of(&trial), presets_of(&trial)),
+        (None, vec!["mine".into()])
+    );
 }

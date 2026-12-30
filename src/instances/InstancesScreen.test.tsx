@@ -6,6 +6,7 @@ import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { CoreError, Instance, Instances, InstanceWork, Layout, RunningGame, SettingChange, SignIn, Task, WorldNames } from "../core/bindings";
 import { OPEN_TRAY } from "../tasks/going";
 import { InstancesScreen } from "./InstancesScreen";
+import { setLastCopy } from "./lastCopy";
 
 const instance = (id: string, name: string, version: string, more: Partial<Instance> = {}): Instance => ({
   id,
@@ -122,6 +123,35 @@ async function open(...answers: (Instances | Promise<Instances> | Error)[]) {
   // The screen asks once it hears the events.
   await act(() => new Promise((done) => setTimeout(done)));
 }
+
+const copying = (more: Partial<Task> = {}): Task => ({ ...task, id: 9, title: "Survival: making a copy", instance: null, made: null, ...more });
+const isMade = (more: Partial<Task> = {}) => act(() => emit("core-event", { type: "task", data: copying({ state: { type: "finished" }, made: "copy", ...more }) }));
+
+test("the copy that the player has asked for opens once it is made", async () => {
+  onTestFinished(() => window.history.replaceState(null, "", "/"));
+  window.location.hash = "#/instances";
+  setLastCopy(9);
+  await open({ all: [survival, pvp], unusable: [] });
+  await act(() => emit("core-event", { type: "task", data: copying() }));
+  await isMade({ id: 8, made: "other" });
+  expect(window.location.hash).toBe("#/instances");
+  await isMade();
+  expect(window.location.hash).toBe("#/instance/copy");
+  cleanup();
+
+  // Only once, and not for whoever does something else meanwhile.
+  window.location.hash = "#/instances";
+  await open({ all: [survival, pvp], unusable: [] });
+  await isMade();
+  expect(window.location.hash).toBe("#/instances");
+  cleanup();
+  setLastCopy(9);
+  await open({ all: [survival, pvp], unusable: [] });
+  await act(() => emit("core-event", { type: "task", data: copying() }));
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "sur" } });
+  await isMade();
+  expect(window.location.hash).toBe("#/instances");
+});
 
 const cards = () => screen.getAllByRole("listitem");
 const play = (name: string) => screen.getByRole("button", { name: `Play ${name}` });

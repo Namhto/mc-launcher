@@ -87,6 +87,18 @@ test("whoever asked says why it was refused, and the screen says it when they ar
   expect((await open()).result.current.refused).toBe("");
 });
 
+test("what was refused is over once another part has its change saved", async () => {
+  const { result } = await open();
+  act(() => result.current.change(REFUSED));
+  await wait();
+  await save();
+  expect(result.current.refused).toBe("It was refused.");
+  act(() => void result.current.ask("asked", () => true));
+  await wait();
+  await save();
+  expect([result.current.refused, result.current.state]).toEqual(["", "asked"]);
+});
+
 test("with several screens the next one says a refusal that nobody had time to read", async () => {
   ({ useKept } = make(true));
   const now = vi.spyOn(Date, "now").mockReturnValue(100_000);

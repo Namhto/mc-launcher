@@ -11,6 +11,11 @@
   min-height: var(--target);
 }
 
+/* What a preset is good for belongs to the choice above it. */
+.preset-choice .versions-news:not(:has(button)) {
+  min-height: 0;
+}
+
 /* Without news and without a button it takes no place. */
 .versions-news:not(:has(button)):has(p:empty) {
   position: absolute;

@@ -87,6 +87,7 @@ beforeEach(() => {
   asking = [];
   mockIPC(async (command, args) => {
     if (command === "tasks" || command === "running_games") return [];
+    if (command === "presets") return { all: [{ id: "mine" }], unusable: [] };
     if (command === "instance_mods") return { mods: [], lastUpdate: null };
     if (command === "instance_packs") return [];
     if (command === "pack_updates") return { newer: [], known: [], unknown: [], joined: false };
@@ -966,9 +967,12 @@ test("the Mods tab of a Vanilla instance adds Fabric with one press, and goes on
   screen.getByRole("heading", { name: "No mods yet" });
   screen.getByText(/^Mods need Fabric, a small add-on that loads them\. MC Launcher adds it to this instance in one step\./);
   const add = screen.getByRole("button", { name: "Add Fabric and choose mods" });
+  // A preset brings Fabric along.
+  expect((await screen.findByRole("link", { name: "Apply a preset" })).getAttribute("href")).toBe("#/apply-to-instance/survival");
   fireEvent.click(add);
   fireEvent.click(add);
   expect(add.textContent).toBe("Adding Fabric");
+  expect(screen.queryByRole("link", { name: "Apply a preset" })).toBeNull();
   await waitFor(() => expect(window.location.hash).toBe("#/add-mods/survival"));
   expect(asked).toEqual([["add_fabric", { instance: "survival" }]]);
   expect(saved[0]!.loader).toEqual({ kind: "fabric", version: "0.20.1" });

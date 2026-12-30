@@ -528,6 +528,13 @@ main .not-here-yet {
   text-align: center;
 }
 
+.not-here-yet-ways {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-5);
+}
+
 /* A high contrast mode takes the ground away, and would put a dark one behind each word. */
 @media (forced-colors: active) {
   .sidebar-screen[aria-current="page"] {

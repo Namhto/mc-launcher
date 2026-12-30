@@ -39,6 +39,10 @@ test.skipIf(!inject("testBuild"))("G2-8 An instance with Fabric is made with one
   await expect.poll(() => name.inputValue()).toBe("Fabric 1.1");
   await main.getByRole("button", { name: "Create instance" }).click();
 
+  // Its mods are the next thing, and nobody has to choose any.
+  await main.getByRole("heading", { level: 1, name: /^Add mods/ }).waitFor();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Instances" }).click();
+
   // The game comes with the loader, which is a version of its own.
   const card = main.getByRole("listitem").filter({ hasText: "Fabric 1.1" });
   const play = card.getByRole("button", { name: "Play Fabric 1.1" });

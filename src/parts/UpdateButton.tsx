@@ -25,10 +25,14 @@ export function UpdateButton({ words, label, name, task, isWaiting, onUpdate }: 
       </Button>
     );
   }
-  const progress = inShort(task);
-  return (
-    <Button progress={task.percent ?? null} aria-label={say("task.open-tray", { task: progress, name })} onClick={openTray}>
-      <span>{progress}</span>
-    </Button>
-  );
+  return <Button {...howFar(task, name)} />;
 }
+
+/** What a button has that shows how far a task is and leads to the tray. */
+function howFar(task: Task, name: string) {
+  const progress = inShort(task);
+  return { progress: task.percent ?? null, "aria-label": say("task.open-tray", { task: progress, name }), onClick: openTray, children: <span>{progress}</span> };
+}
+
+/** The same as a button of its own. */
+export const TaskButton = ({ task, name }: { task: Task; name: string }) => <Button {...howFar(task, name)} />;

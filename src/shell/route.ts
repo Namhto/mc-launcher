@@ -19,6 +19,9 @@ export const SIGN_IN = "sign-in";
 /** The start of an instance. */
 export const NEW_INSTANCE = "new-instance";
 
+/** The same for a player who comes from a preset. Its address goes on with the ID of the preset. */
+export const NEW_WITH_PRESET = "new-with-preset";
+
 /** One instance. Its address goes on with the ID. */
 export const INSTANCE = "instance";
 
@@ -50,6 +53,7 @@ const OPENS_FROM = {
   [PRESET]: "presets",
   [ADD_TO_PRESET]: "presets",
   [APPLY_PRESET]: "presets",
+  [NEW_WITH_PRESET]: "presets",
   [SIGN_IN]: "account",
 } as const;
 
@@ -63,10 +67,10 @@ export const addressOf = (screen: Place) => `#/${screen}`;
 export const MODDED = `${addressOf(NEW_INSTANCE)}/modded`;
 
 /** Whether the window came to the start of an instance by that link. */
-export const asksForMods = () => window.location.hash === MODDED || window.location.hash.startsWith(`${MODDED}/`);
+export const asksForMods = () => window.location.hash === MODDED;
 
 /** Where a link to the start of an instance leads that begins with this preset. */
-export const addressOfNewWith = (preset: string) => `${MODDED}/${encodeURIComponent(preset)}`;
+export const addressOfNewWith = (preset: string) => `${addressOf(NEW_WITH_PRESET)}/${encodeURIComponent(preset)}`;
 
 /** What the screen of an instance shows below its head. The Java options open from the settings. */
 const INSTANCE_PARTS = ["mods", "resource-packs", "settings", "java", "logs"] as const;
@@ -111,7 +115,7 @@ export function goToPreset(id: string) {
 /** The ID in the address of an instance or a preset, of what opens from it or of the instances with a new one, or nothing. */
 export const idAt = (hash: string): string => decoded(hash.split("/")[2]);
 
-/** The preset in the address of a new instance or of an instance that gets one, or nothing. */
+/** The preset in the address of an instance that gets one, or nothing. */
 export const presetAt = (hash: string): string | undefined => decoded(hash.split("/")[3]) || undefined;
 
 function decoded(part = ""): string {
@@ -139,6 +143,16 @@ export function nameThePart(id: string, part: InstancePart) {
 /** Opens the logs of an instance. */
 export function goToLogs(id: string) {
   window.location.hash = addressOfLogs(id);
+}
+
+/** Opens an instance, such as one that was just made. */
+export function goToInstance(id: string, part?: InstancePart) {
+  window.location.hash = addressOfInstance(id, part);
+}
+
+/** Opens the mods that an instance can have. */
+export function goToAddMods(id: string) {
+  window.location.hash = addressOfAddMods(id);
 }
 
 /** Opens the choice of a preset for an instance, or this preset for it. */

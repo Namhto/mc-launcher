@@ -653,6 +653,10 @@ impl Core {
                     changer.let_finish();
                     let percent = |percent| step.percent(percent);
                     let done = instance::duplicate(root, &id, &wanted, percent, step.stop());
+                    let done = done.map(|copied| {
+                        step.made(copied.id);
+                        copied.said
+                    });
                     drop(held);
                     // The game may have ended meanwhile.
                     changer.settle_after_a_copy(&id);
@@ -1118,7 +1122,7 @@ impl Core {
         let preset = self.preset(id).await?;
         let plan = self.plan_new(id, &preset, game).await?;
         let links = Some(preset.followed(id, &JavaSettings::default(), Vec::new()));
-        Ok(PresetPlanSeen::of(plan, game.to_owned(), links))
+        Ok(PresetPlanSeen::of(plan, game.to_owned(), links, None))
     }
 
     /// For which versions of the player's instances a preset is ready. `asks` is whether Modrinth is asked about what is
@@ -1181,7 +1185,7 @@ impl Core {
         preset: &str,
         skipped: Vec<String>,
     ) -> Result<PresetPlanSeen> {
-        let wish = self.wish(id, preset, skipped).await;
+        let wish = self.wish(id, preset, skipped).await?;
         preset::apply::plan_for(&self.adder()?, &wish).await
     }
 
@@ -1196,7 +1200,7 @@ impl Core {
     ) -> Result<Begun> {
         let instance = instance::one(self.data.root(), id)?;
         let called = preset::one(self.data.root(), preset)?.name;
-        let (adder, wish) = (self.adder()?, self.wish(id, preset, skipped).await);
+        let (adder, wish) = (self.adder()?, self.wish(id, preset, skipped).await?);
         let title = fill(
             "preset.applying",
             &[("name", &instance.name), ("preset", &called)],
@@ -1213,13 +1217,20 @@ impl Core {
         })
     }
 
-    async fn wish(&self, id: &str, preset: &str, skipped: Vec<String>) -> Wish {
-        Wish {
+    async fn wish(&self, id: &str, preset: &str, skipped: Vec<String>) -> Result<Wish> {
+        let instance = instance::one(self.data.root(), id)?;
+        let is_missing = instance.loader.is_none() && self.preset(preset).await?.has_mods();
+        let loader = match is_missing {
+            true => Some(fabric::usual(&instance.game.version, &self.sources()?).await?),
+            false => None,
+        };
+        Ok(Wish {
+            loader,
             instance: id.to_owned(),
             preset: preset.to_owned(),
             skipped: skipped.into_iter().collect(),
             games: Arc::new(self.games().await),
-        }
+        })
     }
 
     /// What of the mods of an instance goes into a preset, and what does not. It asks nobody. It runs inside a
@@ -2081,6 +2092,7 @@ mod tests {
             total_bytes: None,
             ended: None,
             ending: None,
+            made: None,
         };
 
         core.send(Event::Task(task("token=abc")));

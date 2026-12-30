@@ -182,6 +182,11 @@ test.skipIf(!inject("testBuild"))("G2-24 Each of a dozen presets opens from the 
   await title("Preset L").waitFor();
   expect(await page.evaluate(() => document.documentElement.scrollTop)).toBe(0);
   await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe("Preset L");
+  // The question before it goes names both instances.
+  await main.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("dialog").getByText(`Survival, ${"W".repeat(60)}`).waitFor();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   await page.goBack();
   await title("Presets").waitFor();
 

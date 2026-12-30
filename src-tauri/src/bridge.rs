@@ -1276,6 +1276,7 @@ mod tests {
             total_bytes: None,
             ended: None,
             ending: None,
+            made: None,
         };
         core.send(Event::Task(task.clone()));
         core.send(Event::Task(Task {
@@ -1296,7 +1297,7 @@ mod tests {
             "id": 7, "title": "Getting the game",
             "instance": { "id": "survival", "work": "verify" }, "state": { "type": "running" },
             "stage": "Downloading", "percent": 50, "doneBytes": 5_000_000_000_u64,
-            "totalBytes": null, "ended": null, "ending": null });
+            "totalBytes": null, "ended": null, "ending": null, "made": null });
         let mut failed = running.clone();
         failed["state"] = json!({
             "type": "failed", "error": { "code": "invalidInput", "message": "No." } });
@@ -1818,14 +1819,10 @@ mod tests {
             ask("plan_new_instance", of).unwrap_err()["code"],
             "invalidInput"
         );
-        // A Vanilla instance takes no mods, so there is no plan. Nothing begins with a preset that is not there.
-        let of =
-            |preset| json!({ "instance": "modded", "preset": preset, "skipped": [], "token": "" });
-        for refused in [
-            ask("plan_preset", of("mine-copy")),
-            ask("apply_preset", of("none")),
-        ] {
-            assert_eq!(refused.unwrap_err()["code"], "invalidInput");
+        let of = json!({ "instance": "modded", "preset": "none", "skipped": [], "token": "" });
+        for command in ["plan_preset", "apply_preset"] {
+            let refused = ask(command, of.clone()).unwrap_err();
+            assert_eq!(refused["code"], "invalidInput");
         }
     }
 

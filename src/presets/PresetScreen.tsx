@@ -2,11 +2,12 @@ import { type RefObject, useState } from "react";
 import type { PresetChange, PresetSeen } from "../core/bindings";
 import { useInstances } from "../instances/useInstances";
 import { ButtonLink } from "../parts/Button";
+import { Icon } from "../parts/Icon";
 import { MoreMenu } from "../parts/MoreMenu";
 import { Problem } from "../parts/Problem";
 import { Tab, Tabs } from "../parts/Tabs";
 import { openHere } from "../shell/openHere";
-import { addressOf, addressOfApplyPreset, addressOfPreset, goInstead, goToPreset, type PresetPart, usePresetPart } from "../shell/route";
+import { addressOf, addressOfApplyPreset, addressOfNewWith, addressOfPreset, goInstead, goToPreset, type PresetPart, usePresetPart } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { say } from "../text/say";
@@ -50,10 +51,18 @@ export function PresetScreen({ id, heading }: Props) {
         heading={heading}
       >
         {preset && (hasMods || hasJava(preset.java)) && (
-          // In the tab without mods the filled button is the one that adds them.
-          <ButtonLink primary={hasMods || part !== "mods"} href={addressOfApplyPreset(id)} onClick={openHere}>
-            {say("apply.to-an-instance")}
-          </ButtonLink>
+          <>
+            <ButtonLink href={addressOfNewWith(id)} onClick={openHere}>
+              <Icon size={16} strokeWidth={2.5}>
+                <path d="M12 5v14M5 12h14" />
+              </Icon>
+              {say("new-instance.title")}
+            </ButtonLink>
+            {/* In the tab without mods the filled button is the one that adds them. */}
+            <ButtonLink primary={hasMods || part !== "mods"} href={addressOfApplyPreset(id)} onClick={openHere}>
+              {say("apply.to-an-instance")}
+            </ButtonLink>
+          </>
         )}
       </ScreenHead>
       {!preset && <Problem>{problem || gone}</Problem>}

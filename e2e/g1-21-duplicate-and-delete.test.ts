@@ -31,7 +31,10 @@ test.skipIf(!inject("testBuild"))("G1-21 A copy to try something on, and the way
   const question = page.getByRole("dialog");
   expect(await question.innerText()).not.toMatch(TECHNICAL);
   await question.getByRole("button", { name: "Duplicate" }).click();
-  await expect.poll(cards, { timeout: 10_000 }).toEqual(["Survival", "Survival copy"]);
+  // It opens as soon as it is there.
+  await main.getByRole("heading", { level: 1, name: "Survival copy" }).waitFor({ timeout: 10_000 });
+  await main.getByRole("link", { name: "Instances" }).click();
+  await expect.poll(cards).toEqual(["Survival", "Survival copy"]);
   expect(await readFile(world("survival-copy"), "utf8")).toBe("a world");
   await manage("Survival");
   await choose("Duplicate");
@@ -42,7 +45,9 @@ test.skipIf(!inject("testBuild"))("G1-21 A copy to try something on, and the way
   await name.fill("Test");
   await question.getByRole("checkbox").uncheck();
   await name.press("Enter");
-  await expect.poll(cards, { timeout: 10_000 }).toEqual(["Survival", "Survival copy", "Test"]);
+  await main.getByRole("heading", { level: 1, name: "Test" }).waitFor({ timeout: 10_000 });
+  await main.getByRole("link", { name: "Instances" }).click();
+  await expect.poll(cards).toEqual(["Survival", "Survival copy", "Test"]);
   expect(await readdir(path.join(folder, "test", ".minecraft"))).toEqual([]);
 
   // Without worlds one press is enough. With them the name has to be typed, and Escape leaves everything.

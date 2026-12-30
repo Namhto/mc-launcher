@@ -59,7 +59,8 @@ test.skipIf(!inject("testBuild"))("G2-10 Another version of Fabric keeps the mod
   await choose(versions, OLDER_LOADER);
   await main.getByText("Changed").waitFor();
   await main.getByRole("button", { name: "Create instance" }).click();
-  await main.getByRole("heading", { name: "Older" }).waitFor();
+  // Its mods are the next thing.
+  await main.getByRole("heading", { level: 1, name: /^Add mods/ }).waitFor();
   const made = await readFile(path.join(dataFolder, "instances", "older", "instance.json"), "utf8");
   expect(JSON.parse(made)).toMatchObject({ loader: loader(OLDER_LOADER) });
   await app.finish();

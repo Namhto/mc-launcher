@@ -16,6 +16,11 @@
   color: var(--muted);
 }
 
+/* A row of its own with the button for a new instance, where a name has more room. */
+.row > .dropdown:has(+ .button) {
+  flex-basis: 280px;
+}
+
 .plan-sign {
   flex: 0 0 20px;
   display: flex;

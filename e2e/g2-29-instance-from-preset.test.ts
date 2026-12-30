@@ -27,6 +27,7 @@ test.skipIf(!inject("testBuild"))("G2-29 A new instance begins with a preset", a
   await mkdir(presets, { recursive: true });
   const kept = { schema: 1, name: "Lights", loader: "fabric", entries: ["Lamps", "Early Lamps", "Late Lamps"].map(entry) };
   await writeFile(path.join(presets, "lights.json"), JSON.stringify(kept));
+  await writeFile(path.join(presets, "ready.json"), JSON.stringify({ ...kept, name: "Ready", entries: [entry("Lamps")] }));
   /** Looks at the screen in every window. */
   const looks = async (what: string) => {
     for (const size of WINDOWS) {
@@ -43,10 +44,10 @@ test.skipIf(!inject("testBuild"))("G2-29 A new instance begins with a preset", a
   await page.getByRole("link", { name: "Presets" }).click();
   await main.getByRole("link", { name: "Lights" }).click();
   await main.getByRole("link", { name: "Apply to an instance" }).click();
-  await main.getByRole("link", { name: "New instance with mods" }).click();
+  await main.getByRole("link", { name: "New instance" }).click();
   const preset = main.getByRole("combobox", { name: "Preset to start from" });
   await expect.poll(() => preset.innerText()).toBe("Lights, 3 mods");
-  await main.getByText("For 1.1: 1 is ready, 1 is a beta, 1 is not there yet. You confirm the mods after Create.").waitFor();
+  await main.getByText("For 1.1: 1 is ready, 1 is a beta, 1 is not there yet. You decide after Create.").waitFor();
   await main.getByText("Will download Minecraft 1.1, Fabric, the Java it needs and 3 mods.").waitFor();
   expect(await filledActions(page)).toEqual(["Create instance"]);
   await looks("a preset");
@@ -84,5 +85,46 @@ test.skipIf(!inject("testBuild"))("G2-29 A new instance begins with a preset", a
   expect((await readdir(path.join(folder, ".minecraft", "mods"))).sort()).toEqual(["glass.jar", "lamps.jar"]);
   expect(await instance()).toMatchObject({ name: "Fabric 1.1", loader: { kind: "fabric", version: LOADER }, presets: ["lights"] });
   await main.getByRole("button", { name: "Play Fabric 1.1" }).waitFor();
+
+  // From a preset with nothing to decide it is one press, and Cancel leads back to the preset.
+  await page.getByRole("link", { name: "Presets" }).click();
+  await main.getByRole("link", { name: "Ready" }).click();
+  await main.getByRole("link", { name: "New instance" }).click();
+  await main.getByRole("link", { name: "Cancel" }).click();
+  await main.getByRole("heading", { level: 1, name: "Ready" }).waitFor();
+  await main.getByRole("link", { name: "New instance" }).click();
+  await main.getByText("For 1.1: 1 is ready.").waitFor();
+  await main.getByRole("textbox", { name: "Name", exact: true }).fill("At once");
+  await main.getByRole("button", { name: "Create instance" }).click();
+  await main.getByRole("heading", { level: 1, name: "At once" }).waitFor();
+  await expect.poll(rows, { timeout: 20_000 }).toEqual(["Glass", "Lamps"]);
+  await main.getByText(/^Ready was applied on /).waitFor();
+
+  // In New instance itself the presets are there from the start, and one with mods chooses Modded.
+  await main.getByRole("link", { name: "Instances" }).click();
+  await main.getByRole("link", { name: "New instance" }).click();
+  const modded = main.getByRole("radio", { name: /^Modded/ });
+  await preset.waitFor();
+  expect(await modded.isChecked()).toBe(false);
+  await looks("without a preset");
+  await choose(preset, "Ready, 1 mod");
+  expect(await modded.isChecked()).toBe(true);
+  await main.getByRole("radio", { name: /^Vanilla/ }).check();
+  expect(await preset.innerText()).toBe("No preset");
+  // Mojang has a version that Fabric does not support.
+  await main.getByRole("radio", { name: /^Another version/ }).check();
+  await main.getByRole("radio", { name: /^1\.0\b/ }).check();
+  await main.getByText("Fabric does not support 1.0. A preset with mods needs it.").waitFor();
+  await preset.click();
+  await expect.poll(() => page.getByRole("option", { name: "Ready, 1 mod" }).getAttribute("aria-disabled")).toBe("true");
+  await page.keyboard.press("Escape");
+  await looks("a version without Fabric");
+
+  // With mods and no preset the next thing is to choose them.
+  await main.getByRole("radio", { name: /^Latest release/ }).check();
+  await modded.check();
+  await main.getByRole("textbox", { name: "Name", exact: true }).fill("Empty");
+  await main.getByRole("button", { name: "Create instance" }).click();
+  await main.getByRole("heading", { level: 1, name: /^Add mods/ }).waitFor();
   await app.finish();
 });

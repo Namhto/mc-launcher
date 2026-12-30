@@ -5,6 +5,7 @@ import { Icon } from "../parts/Icon";
 import { Problem } from "../parts/Problem";
 import { useFabric } from "../parts/useFabric";
 import { useIsThere } from "../parts/useIsThere";
+import { ApplyAPreset } from "../presets/ApplyAPreset";
 import { openHere } from "../shell/openHere";
 import { addressOfAddMods, addressOfInstance, MODDED } from "../shell/route";
 import { say } from "../text/say";
@@ -60,14 +61,18 @@ export function NoFabric({ instance, ask, isInQuestion, onAdd }: Props) {
             {say("no-fabric.new-instance")}
           </ButtonLink>
         ) : (
-          <Button aria-disabled={isBusy} onClick={() => void add()}>
-            {mods === 0 && (
-              <Icon size={16} strokeWidth={2.5}>
-                <path d="M12 5v14M5 12h14" />
-              </Icon>
-            )}
-            {isBusy ? say("no-fabric.adding") : say(mods > 0 ? "fabric.add" : "no-fabric.add")}
-          </Button>
+          <div className="not-here-yet-ways">
+            <Button aria-disabled={isBusy} onClick={() => void add()}>
+              {mods === 0 && (
+                <Icon size={16} strokeWidth={2.5}>
+                  <path d="M12 5v14M5 12h14" />
+                </Icon>
+              )}
+              {isBusy ? say("no-fabric.adding") : say(mods > 0 ? "fabric.add" : "no-fabric.add")}
+            </Button>
+            {/* It brings Fabric along. */}
+            {mods === 0 && !isBusy && <ApplyAPreset instance={id} />}
+          </div>
         )}
       </div>
     </section>

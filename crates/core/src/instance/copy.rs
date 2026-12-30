@@ -30,6 +30,14 @@ pub struct InstanceCopy {
     pub worlds: bool,
 }
 
+/// A copy that is an instance now.
+#[derive(Debug)]
+pub(crate) struct Copied {
+    pub id: String,
+    /// What there is to say about it.
+    pub said: Text,
+}
+
 /// Something to copy, with its place below the folder of the instance.
 struct Part {
     path: PathBuf,
@@ -54,7 +62,7 @@ pub(crate) fn duplicate(
     wanted: &InstanceCopy,
     percent: impl Fn(u8),
     stop: &CancellationToken,
-) -> Result<Text> {
+) -> Result<Copied> {
     let name = checked(&wanted.name)?;
     let from = folder_of(root, id)?;
     let kept: Kept = store::read(&from.join(FILE))?.ok_or_else(|| gone(id))?;
@@ -99,11 +107,12 @@ pub(crate) fn duplicate(
         ..kept
     };
     store::write(&copy.join(FILE), &kept)?;
-    settle(copy, &root.join(FOLDER), &kept.name)?;
-    Ok(match parts.links {
+    let id = settle(copy, &root.join(FOLDER), &kept.name)?;
+    let said = match parts.links {
         0 => say("duplicate.done"),
         _ => say("duplicate.without-links"),
-    })
+    };
+    Ok(Copied { id, said })
 }
 
 /// Finds what is in a folder of an instance, and in the folders below it. `below` is its place in `from`.
@@ -140,8 +149,8 @@ fn is_same(one: &Path, other: &Path) -> bool {
     one == other || cfg!(windows) && one.as_os_str().eq_ignore_ascii_case(other)
 }
 
-/// Gives a copy its place among the instances, below the first ID of its name that is free.
-fn settle(copy: &Path, folder: &Path, name: &str) -> Result<()> {
+/// Gives a copy its place among the instances, below the first ID of its name that is free, which is the answer.
+fn settle(copy: &Path, folder: &Path, name: &str) -> Result<String> {
     let is_taken = |path: &Path| fs::symlink_metadata(path).is_ok();
     for id in ids(name) {
         let path = folder.join(&id);
@@ -149,7 +158,7 @@ fn settle(copy: &Path, folder: &Path, name: &str) -> Result<()> {
             continue;
         }
         match patiently(|| fs::rename(copy, &path)) {
-            Ok(()) => return Ok(()),
+            Ok(()) => return Ok(id),
             // Something took the name just now.
             Err(_) if is_taken(&path) => {}
             Err(error) => return Err(not_copied(&path, &error)),
@@ -216,7 +225,15 @@ mod tests {
             worlds,
         };
         let stop = CancellationToken::new();
-        duplicate(root.path(), "survival", &wanted, |_| {}, &stop)
+        let copied = duplicate(root.path(), "survival", &wanted, |_| {}, &stop)?;
+        assert!(
+            root.path()
+                .join(FOLDER)
+                .join(copied.id)
+                .join(FILE)
+                .is_file()
+        );
+        Ok(copied.said)
     }
 
     fn ids_in(root: &TempDir) -> Vec<String> {

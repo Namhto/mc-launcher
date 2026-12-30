@@ -2,6 +2,9 @@ import type { PresetSeen } from "../core/bindings";
 import { say } from "../text/say";
 import { hasJava } from "./PresetJava";
 
+/** Whether an instance needs Fabric for a preset. */
+export const hasMods = ({ entries }: PresetSeen) => entries.some(({ kind }) => kind === "mod");
+
 /** How many mods and data packs a preset has, each kind for itself. */
 export function kindsIn({ entries, java }: PresetSeen): string[] {
   const packs = entries.filter(({ kind }) => kind === "datapack").length;

@@ -445,7 +445,9 @@ fn a_launch_goes_with_its_instance_and_not_into_a_copy() {
         worlds: true,
     };
     let copy = bench.core.duplicate_instance("first", wanted).unwrap();
-    assert_eq!(bench.ended(copy).state, TaskState::Finished);
+    let copied = bench.ended(copy);
+    assert_eq!(copied.state, TaskState::Finished);
+    assert_eq!(copied.made.as_deref(), Some("second"));
     let second = bench.first().with_file_name("second");
     assert!(second.join("instance.json").is_file());
     assert_eq!(Running::of(&second), None);
@@ -1856,7 +1858,7 @@ fn a_game_gets_what_its_presets_say_about_java() {
         json!({ "memoryMb": 1024, "extraArgs": ["-XX:+AlwaysPreTouch"] }),
     );
     let applied = ["heavy", "light", "gone"].map(str::to_owned).to_vec();
-    crate::instance::set_presets(root, "first", applied).unwrap();
+    crate::instance::set_presets(root, "first", applied, None).unwrap();
     let begins = || {
         assert_eq!(bench.play().0.state, TaskState::Finished);
         bench.until_the_game_has_ended();

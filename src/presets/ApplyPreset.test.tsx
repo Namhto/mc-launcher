@@ -13,7 +13,7 @@ import { lastApplied, setLastApplied } from "./lastApplied";
 const wrong = (message: string): CoreError => ({ code: "storage", message });
 
 const mod = (name: string, result: PlannedResult = { type: "ready", data: { isAnother: false } }, more: Partial<PlannedMod> = {}): PlannedMod => ({ project: name.toLowerCase(), name, kind: "mod", version: "1.0", bytes: 1024 * 1024, result, isOptional: false, ...more });
-const planOf = (mods: PlannedMod[], more: Partial<PresetPlanSeen> = {}): PresetPlanSeen => ({ game: "26.4.1", mods, removed: [], problems: [], torn: [], files: mods.length, bytes: 1024 * 1024 * mods.length, changes: true, links: null, token: "one", ...more });
+const planOf = (mods: PlannedMod[], more: Partial<PresetPlanSeen> = {}): PresetPlanSeen => ({ game: "26.4.1", mods, removed: [], problems: [], torn: [], files: mods.length, bytes: 1024 * 1024 * mods.length, changes: true, addsFabric: false, links: null, token: "one", ...more });
 const preset = (id: string, more: Partial<PresetSeen> = {}): PresetSeen => ({ id, name: `Name of ${id}`, description: "", builds: "release", java: NO_JAVA, entries: [{ project: "a", kind: "mod", short: "a" }], ...more });
 const instance = (id: string, more: Partial<Instance> = {}): Instance => ({ id, name: `The ${id}`, game: { version: "26.4.1", type: "release" }, loader: { kind: "fabric", version: "0.20.1" }, worlds: 0, mods: 0, resourcePacks: 0, lastPlayed: null, java: {}, installed: true, colour: "green", presets: [], modpack: false, ...more });
 const task = (more: Partial<Task> = {}): Task => ({ id: 7, title: "The modded: applying Name of mine", instance: { id: "modded", work: "apply", project: null }, state: { type: "running" }, stage: "Downloading", percent: 40, doneBytes: null, totalBytes: null, ended: null, ending: null, ...more });
@@ -309,12 +309,51 @@ test("a plan that cannot be worked out says why, and can be asked for again", as
   expect(screen.queryByText("Modrinth is busy.")).toBeNull();
 });
 
-test("only an instance with Fabric can be chosen, and the way back leads to where the player was", async () => {
+test("every instance can be chosen, and the way back leads to where the player was", async () => {
   await open();
-  expect(entriesOf(box("Apply to"))).toEqual(["The modded", "The second"]);
+  expect(entriesOf(box("Apply to"))).toEqual(["The modded", "The plain Vanilla. The preset adds Fabric.", "The second"]);
+  // A new one can have it as well.
+  expect(screen.getByRole("link", { name: "New instance" }).getAttribute("href")).toBe("#/new-with-preset/mine");
   expect(screen.queryByRole("combobox", { name: "Preset" })).toBeNull();
   expect(screen.getByRole("link", { name: "Name of mine" }).getAttribute("href")).toBe("#/preset/mine");
   expect(screen.getByRole("link", { name: "Cancel" }).getAttribute("href")).toBe("#/preset/mine");
+});
+
+test("the first choice is an instance that lacks the preset, and with Fabric if there is one", async () => {
+  const has = { presets: ["mine"] };
+  const plain = { loader: null };
+  for (const [all, first] of [
+    [[instance("a", has), instance("b", plain), instance("c")], "c"],
+    [[instance("a", has), instance("b", plain)], "b"],
+    [[instance("a", has), instance("b", has)], "a"],
+  ] as const) {
+    instances = [...all];
+    await open();
+    expect(looked).toEqual([[first, "mine"]]);
+    looked = [];
+    cleanup();
+  }
+  // Java settings alone need no Fabric.
+  presets = [preset("mine", { entries: [], java: { ...NO_JAVA, memoryMb: 6144 } })];
+  instances = [instance("a", has), instance("b", plain), instance("c")];
+  await open();
+  expect(looked).toEqual([["b", "mine"]]);
+  expect(entriesOf(box("Apply to"))).toEqual(["The a", "The b", "The c"]);
+});
+
+test("the choice stays when the instance has the preset", async () => {
+  await open();
+  instances = [instance("modded", { presets: ["mine"] }), instance("second")];
+  await settled(() => fireEvent.focus(window));
+  expect(box("Apply to").textContent).toBe("The modded");
+});
+
+test("a Vanilla instance is told that it gets Fabric", async () => {
+  plan = () => planOf([mod("Sodium")], { addsFabric: true });
+  await open({ preset: "mine", instance: "plain" });
+  expect(lines()[0]).toEqual(["Fabric is added", "This instance is Vanilla, and mods need Fabric. Its worlds, settings and packs stay as they are."]);
+  await press("Install 1 mod");
+  expect(applied).toEqual([{ instance: "plain", preset: "mine", skipped: [], token: "one" }]);
 });
 
 test("from an instance the player chooses the preset", async () => {
@@ -332,15 +371,16 @@ test("an instance that was made to have a preset gets this one", async () => {
   screen.getByRole("heading", { level: 1, name: "Apply Name of mine" });
   expect(screen.queryByRole("combobox", { name: "Preset" })).toBeNull();
   expect(box("Apply to").textContent).toBe("The modded");
+  expect(screen.queryByRole("link", { name: "New instance" })).toBeNull();
   for (const name of ["The modded", "Cancel"]) expect(screen.getByRole("link", { name }).getAttribute("href")).toBe("#/instance/modded/mods");
 });
 
 test("without what it needs the screen says where to get it", async () => {
-  instances = [instance("plain", { loader: null })];
+  instances = [];
   await open();
-  screen.getByText("You have no instance with Fabric yet, and mods need one.");
+  screen.getByText("You have no instance yet. A new one can begin with this preset.");
   // The preset goes along.
-  expect(screen.getByRole("link", { name: "New instance with mods" }).getAttribute("href")).toBe("#/new-instance/modded/mine");
+  expect(screen.getByRole("link", { name: "New instance" }).getAttribute("href")).toBe("#/new-with-preset/mine");
   expect(looked).toEqual([]);
 });
 

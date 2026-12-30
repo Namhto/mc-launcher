@@ -20,7 +20,8 @@ use super::resolve;
 use super::{Build, BuildFile, Fits, Kind, Stage};
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
-use crate::instance;
+use crate::instance::{self, InstanceChange};
+use crate::loader::Loader;
 use crate::net::sha512_of;
 use crate::store::aside::{Aside, MODS};
 use crate::store::{on_the_disk, patiently};
@@ -154,6 +155,8 @@ pub(crate) struct Applied {
     pub pinned: BTreeSet<String>,
     /// The projects that the preset gives. One of them is no library, also when another mod needs it.
     pub mods: BTreeSet<String>,
+    /// The mod loader that the instance gets with it, when it has none.
+    pub loader: Option<Loader>,
 }
 
 impl Adder {
@@ -390,7 +393,7 @@ impl Adder {
                 }
             }
         }
-        let presets = last.preset.map(|one| one.before);
+        let before = last.preset.map(|one| (one.before, one.added_loader));
         for sha512 in &last.brought {
             let is_it = |one: &Entry| one.kind == Kind::Mod && one.sha512 == *sha512;
             // The player may have asked for it since.
@@ -413,9 +416,12 @@ impl Adder {
             }
             let moves = folder::moves(&changes, aside.path(), &mods)?;
             folder::put(&moves, &mods, || lock.write(instance))?;
-            if let Some(presets) = presets {
+            if let Some((presets, had_no_loader)) = before {
                 // The mods are back, and what is left is only that the preset still names this instance.
-                let _ = instance::set_presets(&root, &this_id, presets);
+                let _ = instance::set_presets(&root, &this_id, presets, None);
+                if had_no_loader {
+                    let _ = instance::change(&root, &this_id, InstanceChange::Loader(None));
+                }
             }
             // Behind it is nothing any more that somebody could go back to.
             let _ = patiently(|| fs::remove_dir_all(&kept));
@@ -739,7 +745,9 @@ impl Adder {
                 .retain(|one| one.kind != Kind::Mod || one.project != *project);
             last.removed.push(before);
         }
-        let applied = preset.as_ref().map(|one| one.about.clone());
+        let applied = preset
+            .as_ref()
+            .map(|one| (one.about.clone(), one.loader.clone()));
         if let Some(Applied {
             mut about, pinned, ..
         }) = preset
@@ -767,16 +775,19 @@ impl Adder {
         let place = kept.clone();
         let done = self.fetch(aside, changes, downloads, places, step, move |instance| {
             let id = instance.file_name().unwrap_or_default().to_string_lossy();
-            if let Some(one) = &applied {
+            if let Some((one, loader)) = &applied {
                 // The one that was applied last comes last.
                 let mut presets = one.before.clone();
                 presets.retain(|preset| *preset != one.id);
                 presets.push(one.id.clone());
-                instance::set_presets(&root, &id, presets)?;
+                instance::set_presets(&root, &id, presets, loader.clone())?;
             }
             lock.write(instance).inspect_err(|_| {
-                if let Some(one) = &applied {
-                    let _ = instance::set_presets(&root, &id, one.before.clone());
+                if let Some((one, loader)) = &applied {
+                    let _ = instance::set_presets(&root, &id, one.before.clone(), None);
+                    if loader.is_some() {
+                        let _ = instance::change(&root, &id, InstanceChange::Loader(None));
+                    }
                 }
             })?;
             if let Some(older) = older {

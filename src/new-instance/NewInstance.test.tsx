@@ -4,7 +4,8 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { CoreError, FabricVersions, GameVersion, GameVersions, Kind, Memory, NewInstance as Wanted, PlannedMod, PlannedResult, PresetPlanSeen, PresetSeen } from "../core/bindings";
 import { choose, entriesOf } from "../parts/dropdown-in-tests";
 import { iconsInTests } from "../parts/icons-in-tests";
-import { NO_JAVA } from "../presets/java-in-tests";
+import { FOLLOWS_NOTHING, NO_JAVA } from "../presets/java-in-tests";
+import { lastApplied, setLastApplied } from "../presets/lastApplied";
 import { addressOfNewWith, MODDED } from "../shell/route";
 import { NewInstance } from "./NewInstance";
 
@@ -49,16 +50,24 @@ let presets: PresetSeen[] | CoreError;
 /** What a preset gives in a new instance, and for which version of the game and which preset it was asked for. */
 let plan: (game: string) => PresetPlanSeen | CoreError | Promise<PresetPlanSeen>;
 let planned: unknown[];
+/** What it gives once the instance is made, and what was applied to it. */
+let planOfTheNew: () => PresetPlanSeen | Promise<PresetPlanSeen>;
+let applied: unknown[];
 /** What the core says when it is asked for the page of a mod. */
 let notOpened: CoreError | undefined;
 const planOf = (game: string, results: PlannedResult[]): PresetPlanSeen => {
   const mods = results.map((result, at): PlannedMod => ({ project: `p${at}`, name: `Mod ${at}`, kind: "mod", version: "1.0", bytes: 1024, result, isOptional: false }));
   const files = results.filter(({ type }) => ["ready", "unfinished", "added"].includes(type)).length;
-  return { game, mods, removed: [], problems: [], torn: [], files, bytes: 1024 * files, changes: true, token: "one" };
+  return { game, mods, removed: [], problems: [], torn: [], files, bytes: 1024 * files, changes: true, addsFabric: false, token: "one" };
 };
 const READY: PlannedResult = { type: "ready", data: { isAnother: false } };
 const MISSING: PlannedResult = { type: "missing", data: { newestGame: null } };
 const only = (stage: "beta" | "alpha"): PlannedResult => ({ type: "unfinished", data: { stage } });
+
+function fail(answer: CoreError): never {
+  // eslint-disable-next-line @typescript-eslint/only-throw-error -- as the bridge does
+  throw answer;
+}
 
 const memory: Memory = {
   totalMb: 16384,
@@ -76,6 +85,9 @@ beforeEach(() => {
   presets = [];
   plan = (game) => planOf(game, [READY]);
   planned = [];
+  planOfTheNew = () => planOf("26.4.1", [READY]);
+  applied = [];
+  setLastApplied(undefined);
   notOpened = undefined;
   refusal = undefined;
   window.history.replaceState(null, "", "#/new-instance");
@@ -109,6 +121,11 @@ beforeEach(() => {
       // eslint-disable-next-line @typescript-eslint/only-throw-error
       if ("code" in answer) throw answer;
       return answer;
+    }
+    if (command === "plan_preset") return planOfTheNew();
+    if (command === "apply_preset") {
+      applied.push(args);
+      return { type: "task", data: 7 };
     }
     if (command === "fabric_versions") {
       const answer = fabric[(args as { game: string }).game] ?? ofFabric;
@@ -687,48 +704,139 @@ test("a preset can be chosen for an instance with mods, and says what it gives f
   expect(planned).toEqual([]);
 
   choose(presetBox()!, "Name of mine, 7 mods");
-  await screen.findByText("For 26.4.1: 2 are ready, 1 is a beta, 1 is an alpha, 1 is not there yet, 1 is not on Modrinth any more, 1 data pack is left out. You confirm the mods after Create.");
+  await screen.findByText("For 26.4.1: 2 are ready, 1 is a beta, 1 is an alpha, 1 is not there yet, 1 is not on Modrinth any more, 1 data pack is left out. You decide after Create.");
   screen.getByText("Will download Minecraft 26.4.1, Fabric, the Java it needs and 5 mods.");
   // Each mod is one step deeper.
   expect(screen.getByText("All 8 entries").closest("details")!.open).toBe(false);
 
   fireEvent.click(another());
   pick("1.21.8");
-  await screen.findByText("For 1.21.8: 1 is ready. You confirm the mods after Create.");
+  await screen.findByText("For 1.21.8: 1 is ready.");
   expect(planned).toEqual([["26.4.1", "mine"], ["1.21.8", "mine"]]);
   screen.getByText("Will download Minecraft 1.21.8, Fabric, the Java it needs and 1 mod.");
 
-  // Vanilla has no mods, and what was chosen is there again with them.
+  // Vanilla has no mods, and takes the preset away.
   fireEvent.click(vanilla());
-  expect(presetBox()).toBeNull();
+  expect(presetBox()!.textContent).toBe("No preset");
   screen.getByText("Will download Minecraft 1.21.8 and the Java it needs.");
   fireEvent.click(modded());
-  expect(presetBox()!.textContent).toBe("Name of mine, 7 mods");
+  expect(presetBox()!.textContent).toBe("No preset");
 
+  choose(presetBox()!, "Name of mine, 7 mods");
   choose(presetBox()!, "Name of empty, Nothing in it yet");
   screen.getByText("Will download Minecraft 1.21.8, Fabric and the Java it needs.");
   await waitFor(() => expect(planned.length).toBeGreaterThan(2));
   expect(planned).not.toContainEqual(["1.21.8", "empty"]);
 });
 
-test("with a preset the review of its mods comes after Create", async () => {
+test("with a preset that leaves something to decide, the review of its mods comes after Create", async () => {
   presets = [preset("mine", 2), preset("empty", 0)];
+  plan = (game) => planOf(game, [READY, only("beta")]);
   await openModded(addressOfNewWith("mine"));
   await waitFor(() => expect(presetBox()!.textContent).toBe("Name of mine, 2 mods"));
   press();
   await waitFor(() => expect(window.location.hash).toBe("#/apply-to-instance/made/mine"));
   expect(wanted).toHaveLength(1);
+  expect(applied).toEqual([]);
   cleanup();
 
-  // One without mods has nothing to review.
+  // One without mods has nothing to review, and an instance for mods has none yet.
   for (const other of ["Name of empty, Nothing in it yet", "No preset"]) {
     await openModded(addressOfNewWith("mine"));
     await waitFor(() => expect(presetBox()).not.toBeNull());
     choose(presetBox()!, other);
     press();
-    await waitFor(() => expect(window.location.hash).toBe("#/instances/made"));
+    await waitFor(() => expect(window.location.hash).toBe("#/add-mods/made"));
     cleanup();
   }
+});
+
+test("with nothing left to decide the mods of the preset come with Create", async () => {
+  presets = [preset("mine", 2)];
+  await openModded(addressOfNewWith("mine"));
+  await screen.findByText("For 26.4.1: 1 is ready.");
+  press();
+  await waitFor(() => expect(window.location.hash).toBe("#/instance/made/mods"));
+  expect(applied).toEqual([{ instance: "made", preset: "mine", skipped: [], token: "one" }]);
+  // The tab says how it went.
+  expect(lastApplied()).toEqual({ task: 7, instance: "made", preset: "mine" });
+});
+
+test.for<[string, Partial<PresetPlanSeen>]>([
+  ["another version of a mod", { mods: planOf("", [{ type: "ready", data: { isAnother: true } }]).mods }],
+  ["a mod that stays out", { mods: planOf("", [READY, MISSING]).mods }],
+  ["a mod that somebody has to choose", { mods: [{ ...planOf("", [READY]).mods[0]!, isOptional: true }] }],
+  ["a Java option that stays off", { links: { ...FOLLOWS_NOTHING, off: 1 } }],
+])("%s is seen before it comes", async ([, more]) => {
+  presets = [preset("mine", 1)];
+  planOfTheNew = () => ({ ...planOf("26.4.1", [READY]), ...more });
+  await openModded(addressOfNewWith("mine"));
+  press();
+  await waitFor(() => expect(window.location.hash).toBe("#/apply-to-instance/made/mine"));
+  expect(applied).toEqual([]);
+});
+
+test("the mods come also when the player has left meanwhile, and nobody is taken away", async () => {
+  presets = [preset("mine", 1)];
+  let answer: (plan: PresetPlanSeen) => void = () => {};
+  planOfTheNew = () => new Promise((done) => (answer = done));
+  await openModded(addressOfNewWith("mine"));
+  press();
+  await waitFor(() => expect(wanted).toHaveLength(1));
+  await act(() => new Promise((done) => setTimeout(done, 5)));
+  cleanup();
+  window.location.hash = "#/settings";
+  answer(planOf("26.4.1", [READY]));
+  await waitFor(() => expect(applied).toHaveLength(1));
+  expect(window.location.hash).toBe("#/settings");
+});
+
+test("the presets can be chosen at once, and one with mods brings Modded along", async () => {
+  presets = [preset("mine", 2), preset("heavy", 0, { java: { ...NO_JAVA, memoryMb: 6144 } })];
+  open();
+  await waitFor(() => expect(presetBox()).not.toBeNull());
+  expect(vanilla().checked).toBe(true);
+  screen.getByText("Brings its mods and settings along, and Fabric when it needs it.");
+  choose(presetBox()!, "Name of heavy, Java settings only");
+  expect(vanilla().checked).toBe(true);
+  choose(presetBox()!, "Name of mine, 2 mods");
+  expect(modded().checked).toBe(true);
+  choose(presetBox()!, "Name of heavy, Java settings only");
+  expect(modded().checked).toBe(true);
+  // This one needs no mods.
+  fireEvent.click(vanilla());
+  expect(presetBox()!.textContent).toBe("Name of heavy, Java settings only");
+});
+
+test("without Fabric a preset with mods cannot be chosen, and is there again with a version that has it", async () => {
+  presets = [preset("mine", 2), preset("heavy", 0, { java: { ...NO_JAVA, memoryMb: 6144 } })];
+  await openModded(addressOfNewWith("mine"));
+  fireEvent.click(another());
+  pick("1.8.9");
+  await screen.findByText("Fabric does not support 1.8.9. A preset with mods needs it.");
+  expect(vanilla().checked).toBe(true);
+  expect(presetBox()!.textContent).toBe("No preset");
+  entriesOf(presetBox()!);
+  const [, mine, heavy] = screen.getAllByRole("option");
+  expect(mine!.getAttribute("aria-disabled")).toBe("true");
+  expect(mine!.textContent).toContain("Fabric does not support 1.8.9.");
+  expect(heavy!.getAttribute("aria-disabled")).not.toBe("true");
+  fireEvent.click(mine!);
+  expect(presetBox()!.textContent).toBe("No preset");
+
+  pick("1.21.8");
+  await waitFor(() => expect(presetBox()!.textContent).toBe("Name of mine, 2 mods"));
+  expect(modded().checked).toBe(true);
+});
+
+test("who comes from a preset goes back to it", async () => {
+  presets = [preset("mine", 2)];
+  await openModded(addressOfNewWith("mine"));
+  await waitFor(() => expect(presetBox()).not.toBeNull());
+  for (const name of ["Name of mine", "Cancel"]) expect(screen.getByRole("link", { name }).getAttribute("href")).toBe("#/preset/mine");
+  cleanup();
+  await openModded();
+  for (const name of ["Instances", "Cancel"]) expect(screen.getByRole("link", { name }).getAttribute("href")).toBe("#/instances");
 });
 
 test("a preset for Vanilla does nothing", async () => {
@@ -755,6 +863,7 @@ test("without presets there is no choice, and without an answer the screen says 
   plan = () => ({ code: "network", message: "There is no network." });
   await openModded(addressOfNewWith("mine"));
   await screen.findByText("There is no network.");
+  planOfTheNew = () => fail({ code: "network", message: "There is no network." });
   // The instance can be made all the same.
   expect(createButton().getAttribute("aria-disabled")).toBe("false");
   press();
@@ -765,7 +874,7 @@ test("without presets there is no choice, and without an answer the screen says 
   plan = (game) => planOf(game, [READY, READY]);
   fireEvent.click(tryAgain()!);
   expect(document.activeElement).toBe(again);
-  await waitFor(() => expect(again.textContent).toBe("For 26.4.1: 2 are ready. You confirm the mods after Create."));
+  await waitFor(() => expect(again.textContent).toBe("For 26.4.1: 2 are ready."));
   expect(tryAgain()).toBeNull();
 });
 
@@ -791,7 +900,8 @@ test("Create does not wait for what the preset gives", async () => {
   await openModded(addressOfNewWith("mine"));
   await screen.findByText("Looking at what the preset gives");
   press();
-  await waitFor(() => expect(window.location.hash).toBe("#/apply-to-instance/made/mine"));
+  await waitFor(() => expect(wanted).toHaveLength(1));
+  await waitFor(() => expect(window.location.hash).toBe("#/instance/made/mods"));
 });
 
 test("without a mod in the preset there is nothing to confirm", async () => {
@@ -802,17 +912,18 @@ test("without a mod in the preset there is nothing to confirm", async () => {
   choose(presetBox()!, "Name of packs, 1 data pack");
   await screen.findByText("For 26.4.1: 1 data pack is left out.");
   press();
-  await waitFor(() => expect(window.location.hash).toBe("#/instances/made"));
+  await waitFor(() => expect(window.location.hash).toBe("#/add-mods/made"));
 });
 
-test("a preset with Java settings alone is reviewed as well", async () => {
+test("a preset with Java settings alone comes with Create as well", async () => {
   presets = [preset("heavy", 0, { java: { ...NO_JAVA, memoryMb: 6144 } })];
   await openModded();
   await waitFor(() => expect(presetBox()).not.toBeNull());
   choose(presetBox()!, "Name of heavy, Java settings only");
-  await screen.findByText("It has only Java settings. You confirm them after Create.");
+  await screen.findByText("It has only Java settings.");
   press();
-  await waitFor(() => expect(window.location.hash).toBe("#/apply-to-instance/made/heavy"));
+  await waitFor(() => expect(window.location.hash).toBe("#/instance/made/settings"));
+  expect(applied).toHaveLength(1);
 });
 
 test("Java settings beside the mods are named as well", async () => {
@@ -821,7 +932,7 @@ test("Java settings beside the mods are named as well", async () => {
   await openModded();
   await waitFor(() => expect(presetBox()).not.toBeNull());
   choose(presetBox()!, "Name of packs, 1 data pack");
-  await screen.findByText("For 26.4.1: 1 data pack is left out. It also has Java settings. You confirm all of it after Create.");
+  await screen.findByText("For 26.4.1: 1 data pack is left out. It also has Java settings. You decide after Create.");
 });
 
 test("the memory of the preset holds until the player moves the slider, also to the usual amount", async () => {

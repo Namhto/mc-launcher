@@ -15,20 +15,23 @@ use super::{Preset, find, java_of, one};
 use crate::content::about::shown;
 use crate::content::add::Adder;
 use crate::content::lock::{Entry, FromPreset, Reason};
+use crate::content::mods::fits_of;
 use crate::content::plan::{ModProblem, NamedMod, Present, What};
 use crate::content::resolve::by_project;
 use crate::content::update::{Applied, Seen, Settled, nothing_changed};
-use crate::content::{Build, Kind, Stage};
+use crate::content::{Build, Fits, Kind, Stage};
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::instance;
 use crate::java::Followed;
+use crate::loader::{Loader, Played};
 use crate::store::on_the_disk;
 use crate::task::Step;
 use crate::text::{Text, fill, say};
 
 /// What the player decides about before a preset is applied.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
 pub struct PresetPlanSeen {
     /// The version of the game that the builds are for.
     pub game: String,
@@ -43,6 +46,8 @@ pub struct PresetPlanSeen {
     pub bytes: u64,
     /// Whether applying it changes anything.
     pub changes: bool,
+    /// Whether the instance gets Fabric, because it has no mod loader yet and mods come.
+    pub adds_fabric: bool,
     /// What the instance follows of the Java settings once it has the preset. Nothing when it has the preset already.
     pub links: Option<Followed>,
     /// Stands for all of this. Whoever applies the preset gives it back, and so agrees to this and to nothing else.
@@ -107,6 +112,8 @@ pub(crate) struct Wish {
     pub skipped: BTreeSet<String>,
     /// The versions of the game, the newest first.
     pub games: Arc<Vec<String>>,
+    /// The mod loader for an instance without one, when the preset has mods.
+    pub loader: Option<Loader>,
 }
 
 /// What was found out about an instance and a preset for it.
@@ -120,14 +127,20 @@ struct Look {
     presets: Vec<String>,
     /// What it follows from now on, when this preset is none of them.
     links: Option<Followed>,
+    /// The mod loader that it gets, when it has none and mods come.
+    loader: Option<Loader>,
 }
 
 /// What a preset gives in an instance, for the player to see before it begins.
 pub(crate) async fn plan_for(adder: &Adder, wish: &Wish) -> Result<PresetPlanSeen> {
     let Look {
-        plan, game, links, ..
+        plan,
+        game,
+        links,
+        loader,
+        ..
     } = look(adder, wish).await?;
-    Ok(PresetPlanSeen::of(plan, game, links))
+    Ok(PresetPlanSeen::of(plan, game, links, loader.as_ref()))
 }
 
 /// Applies a preset, as the work of a task. `token` stands for the plan that the player has seen.
@@ -141,9 +154,10 @@ pub(crate) async fn apply(adder: &Adder, wish: &Wish, token: &str, step: &Step) 
         seen,
         presets,
         links,
+        loader,
         ..
     } = look.map_err(nothing_changed)?;
-    if token_of(&plan, links.as_ref()) != token {
+    if token_of(&plan, links.as_ref(), loader.as_ref()) != token {
         let detail = format!("{:?} for {:?}", wish.preset, wish.instance);
         let error = Error::new(ErrorCode::InvalidInput, say("preset.changed"), detail);
         return Err(nothing_changed(error));
@@ -162,8 +176,9 @@ pub(crate) async fn apply(adder: &Adder, wish: &Wish, token: &str, step: &Step) 
         before: presets,
         adopted: adopted(&preset, &here),
         held: held(&preset, &here),
+        added_loader: loader.is_some(),
     };
-    let settled = settled(plan, about);
+    let settled = settled(plan, about, loader);
     adder
         .replace(seen, settled, step)
         .await
@@ -193,7 +208,7 @@ fn adopted(preset: &Preset, here: &Here) -> BTreeMap<String, String> {
     adopted.collect()
 }
 
-fn settled(plan: PresetPlan, about: FromPreset) -> Settled {
+fn settled(plan: PresetPlan, about: FromPreset, loader: Option<Loader>) -> Settled {
     let mut builds = BTreeMap::new();
     let (mut pinned, mut mods) = (BTreeSet::new(), BTreeSet::new());
     for one in plan.entries {
@@ -221,6 +236,7 @@ fn settled(plan: PresetPlan, about: FromPreset) -> Settled {
             about,
             pinned,
             mods,
+            loader,
         }),
         ..Settled::default()
     }
@@ -242,14 +258,30 @@ async fn look(adder: &Adder, wish: &Wish) -> Result<Look> {
         let others = others.into_iter().flat_map(|one| one.preset.entries);
         let others = others.filter(|one| one.kind == Kind::Mod);
         Ok((
+            Played {
+                game: instance.game.version,
+                loader: instance.loader,
+            },
             preset,
             links,
             others.map(|one| one.project).collect(),
             presets,
         ))
     });
-    let (preset, links, others, presets) = read.await?;
-    let fits = adder.fits(&wish.instance).await?;
+    let (played, preset, links, others, presets) = read.await?;
+    let has_loader = played.loader.is_some();
+    // Java settings alone need none.
+    let fits = match preset.has_mods() {
+        true => fits_of(&Played {
+            loader: played.loader.or_else(|| wish.loader.clone()),
+            ..played
+        })?,
+        false => Fits {
+            kind: Kind::Mod,
+            game: Some(played.game),
+            loader: Some(preset.loader),
+        },
+    };
     let mut seen = adder.see(&wish.instance).await?;
     let known = adder.known(&seen.2).await?;
     // The lockfile can come from somebody else. An entry that calls a file another mod than it is stands for nothing,
@@ -297,7 +329,10 @@ async fn look(adder: &Adder, wish: &Wish) -> Result<Look> {
     let source = Arc::clone(&adder.source);
     let about = (wish.preset.as_str(), &preset);
     let plan = plan(source, &fits, about, &here, &wish.games).await?;
+    let loader = wish.loader.clone();
+    let loader = loader.filter(|_| !has_loader && !plan.steps.is_empty());
     Ok(Look {
+        loader,
         links,
         game: fits.game.unwrap_or_default(),
         preset,
@@ -309,9 +344,10 @@ async fn look(adder: &Adder, wish: &Wish) -> Result<Look> {
 }
 
 /// Another one as soon as anything else would happen. It is good for as long as the launcher runs.
-fn token_of(plan: &PresetPlan, links: Option<&Followed>) -> String {
+fn token_of(plan: &PresetPlan, links: Option<&Followed>, loader: Option<&Loader>) -> String {
     let mut all = DefaultHasher::new();
     links.hash(&mut all);
+    loader.map(|one| &one.version).hash(&mut all);
     for one in &plan.steps {
         let (is_fetched, build) = match &one.what {
             What::Fetch(build) => (true, build),
@@ -325,8 +361,13 @@ fn token_of(plan: &PresetPlan, links: Option<&Followed>) -> String {
 }
 
 impl PresetPlanSeen {
-    pub(crate) fn of(plan: PresetPlan, game: String, links: Option<Followed>) -> Self {
-        let token = token_of(&plan, links.as_ref());
+    pub(crate) fn of(
+        plan: PresetPlan,
+        game: String,
+        links: Option<Followed>,
+        loader: Option<&Loader>,
+    ) -> Self {
+        let token = token_of(&plan, links.as_ref(), loader);
         let fetched = plan.steps.iter().filter_map(|one| match &one.what {
             What::Fetch(build) => Some(build.file.size),
             What::TurnOn(..) => None,
@@ -349,6 +390,7 @@ impl PresetPlanSeen {
             game,
             mods: entries.chain(added).collect(),
             changes: links.is_some() || !plan.steps.is_empty() || !plan.removed.is_empty(),
+            adds_fabric: loader.is_some(),
             links,
             removed: plan.removed,
             problems: plan.problems,

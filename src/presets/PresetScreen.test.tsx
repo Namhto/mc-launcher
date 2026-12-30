@@ -49,6 +49,7 @@ const tabs = () => within(screen.getByRole("navigation")).getAllByRole("link");
 const rows = () => screen.getAllByRole("rowheader").map((row) => row.textContent);
 const field = (name: string) => screen.getByRole<HTMLInputElement>("textbox", { name });
 const apply = () => screen.queryByRole("link", { name: "Apply to an instance" });
+const newInstance = () => screen.queryByRole("link", { name: "New instance" });
 
 test("a preset has a screen like the one of an instance", async () => {
   core.there.all = [preset("a", { description: "For houses", entries: [entry("1"), entry("2")] }), preset("b")];
@@ -59,6 +60,8 @@ test("a preset has a screen like the one of an instance", async () => {
   expect(screen.getByRole("link", { name: "Presets" }).getAttribute("href")).toBe("#/presets");
   expect(apply()!.getAttribute("href")).toBe("#/apply-preset/a");
   expect(apply()!.className).toContain("button-primary");
+  expect(newInstance()!.getAttribute("href")).toBe("#/new-with-preset/a");
+  expect(newInstance()!.className).not.toContain("button-primary");
   expect(tabs().map((tab) => [tab.textContent, tab.getAttribute("href"), tab.getAttribute("aria-current")])).toEqual([
     ["Mods 2", "#/preset/a/mods", "page"],
     ["Settings", "#/preset/a/settings", null],
@@ -77,6 +80,7 @@ test("a new preset has one thing to do: to add mods", async () => {
   await open();
   screen.getByText(/^No mods in this preset yet\./);
   expect(apply()).toBeNull();
+  expect(newInstance()).toBeNull();
   expect(screen.getByRole("link", { name: "Add mods" }).className).toContain("button-primary");
   expect(tabs()[0]!.textContent).toBe("Mods");
 });

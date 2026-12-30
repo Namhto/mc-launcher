@@ -23,6 +23,7 @@ import { Block } from "./Block";
 import "./instances.css";
 import { DeleteDialog } from "./InstanceDialogs";
 import { kindOf } from "./kindOf";
+import { useOpensTheCopy } from "./lastCopy";
 import { LayoutSwitch } from "./LayoutSwitch";
 import { canPlay, PlayButton, SignInNotice, Tags, usePlay } from "./play";
 import { played } from "./played";
@@ -44,6 +45,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
   const search = useRef<HTMLInputElement>(null);
   const { name, line, drawing } = ABOUT.instances;
 
+  useOpensTheCopy(tasks, typed !== "" || shown !== "all" || stop.question !== undefined);
   const isDeleted = useGoneRow(instances?.unusable, heading);
 
   // Until the layout is known there would be cards for a moment.
