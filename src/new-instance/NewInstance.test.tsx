@@ -820,6 +820,31 @@ test("a preset with Java settings alone is reviewed as well", async () => {
   await waitFor(() => expect(window.location.hash).toBe("#/apply-to-instance/made/heavy"));
 });
 
+test("Java settings beside the mods are named as well", async () => {
+  presets = [preset("packs", 0, { entries: [{ project: "b", kind: "datapack", short: null }], java: { ...NO_JAVA, gc: "g1" } })];
+  plan = (game) => planOf(game, [{ type: "notAMod" }]);
+  await openModded();
+  await waitFor(() => expect(presetBox()).not.toBeNull());
+  choose(presetBox()!, "Name of packs, 1 data pack");
+  await screen.findByText("For 26.4.1: 1 data pack is left out. It also has Java settings. You confirm all of it after Create.");
+});
+
+test("the memory of the preset holds until the player moves the slider, also to the usual amount", async () => {
+  presets = [preset("heavy", 0, { java: { ...NO_JAVA, memoryMb: 6144 } })];
+  await openModded();
+  await waitFor(() => expect(presetBox()).not.toBeNull());
+  const slider = await screen.findByRole<HTMLInputElement>("slider", { name: "Memory for the game", hidden: true });
+  expect(slider.getAttribute("aria-valuetext")).toBe("4 GB");
+  choose(presetBox()!, "Name of heavy, Java settings only");
+  expect(slider.getAttribute("aria-valuetext")).toBe("6 GB");
+  screen.getByText(/^As the preset has it, until you move it\. This computer has/);
+
+  fireEvent.input(slider, { target: { value: "4096" } });
+  fireEvent.change(slider);
+  press();
+  await waitFor(() => expect(wanted).toMatchObject([{ memoryMb: 4096 }]));
+});
+
 test("no preset comes first, whatever the others are called", async () => {
   presets = [preset("zebra", 1), preset("2026", 2)];
   await openModded();

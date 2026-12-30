@@ -6,6 +6,8 @@ pub(crate) mod answer;
 mod known;
 mod line;
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Deserializer, Serialize};
 use specta::Type;
 
@@ -261,6 +263,58 @@ impl Layers<'_> {
     }
 }
 
+/// What an instance will follow of a preset once it is the last one that was applied to it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Followed {
+    /// Whether the preset says anything about Java. The instance can have all of it from elsewhere.
+    pub is_said: bool,
+    pub memory_mb: Option<u32>,
+    pub gc: Option<Collector>,
+    /// How many of its further options hold.
+    pub count: u32,
+    /// How many stay off, because they may do more than tune Java.
+    pub off: u32,
+}
+
+impl Followed {
+    /// `presets` are those that the instance has already.
+    pub(crate) fn of(
+        instance: &JavaSettings,
+        mut presets: Vec<(String, JavaSettings)>,
+        (id, preset): (&str, &JavaSettings),
+    ) -> Self {
+        presets.push((id.to_owned(), preset.clone()));
+        let layers = Layers {
+            instance,
+            presets: &presets,
+            // Whatever is set for every instance gives way to a preset.
+            launcher: &JavaSettings::default(),
+            usual_memory_mb: u32::MAX,
+            java: None,
+        };
+        let ResolvedJava {
+            memory_mb,
+            gc,
+            extra,
+        } = resolve(&layers, &[]);
+        let is_its = |origin: &Origin| matches!(origin, Origin::Preset(of) if of == id);
+        let count = |fate: Fate| {
+            let some = extra
+                .iter()
+                .filter(|one| one.fate == fate && is_its(&one.origin));
+            some.count().try_into().unwrap_or(u32::MAX)
+        };
+        Self {
+            is_said: *preset != JavaSettings::default(),
+            memory_mb: is_its(&memory_mb.origin).then_some(memory_mb.value),
+            gc: is_its(&gc.origin).then_some(gc.value),
+            count: count(Fate::Used),
+            off: count(Fate::NotJustTuning),
+        }
+    }
+}
+
 /// Says what holds. `owned` are the options that the launcher gives Java by itself.
 pub(crate) fn resolve(layers: &Layers, owned: &[String]) -> ResolvedJava {
     let Layers {
@@ -314,12 +368,11 @@ pub(crate) fn resolve(layers: &Layers, owned: &[String]) -> ResolvedJava {
             }
         })
         .collect();
-    let is_there = |option: &str| {
-        let mut inherited = extra.iter().filter(|one| one.origin != Origin::Instance);
-        inherited.any(|one| one.text == option)
-    };
+    // Both lists can come from a stranger, and be long.
+    let inherited = extra.iter().filter(|one| one.origin != Origin::Instance);
+    let inherited: HashSet<&str> = inherited.map(|one| one.text.as_str()).collect();
     let dropped = instance.dropped_args.iter().map(|one| one.trim());
-    let in_vain: Vec<_> = dropped.filter(|one| !is_there(one)).collect();
+    let in_vain: Vec<_> = dropped.filter(|one| !inherited.contains(one)).collect();
     // Of two collectors Java does not take the last one, it refuses to start.
     let names_one = |one: &ExtraOption| one.fate == Fate::Used && chooses_a_collector(&one.text);
     if let Some(last) = extra.iter().rposition(names_one) {
@@ -1047,6 +1100,48 @@ mod tests {
                 is("-Db=1", Origin::Instance),
             ]
         );
+    }
+
+    #[test]
+    fn an_instance_follows_only_what_it_has_from_nowhere_else() {
+        let heavy = settings(json!({
+            "memoryMb": 6144, "gc": "zgc", "extraArgs": ["-server", "-javaagent:C:/a.jar", "-Xss4M"],
+        }));
+        let of = |instance: serde_json::Value, others: Vec<(String, JavaSettings)>| {
+            Followed::of(&settings(instance), others, ("heavy", &heavy))
+        };
+        let all = Followed {
+            is_said: true,
+            memory_mb: Some(6144),
+            gc: Some(Collector::Zgc),
+            count: 2,
+            off: 1,
+        };
+        assert_eq!(of(json!({}), vec![]), all);
+        let own = json!({ "memoryMb": 3072, "gc": "g1", "droppedArgs": ["-Xss4M"] });
+        let (memory_mb, gc) = (None, None);
+        assert_eq!(
+            of(own, vec![]),
+            Followed {
+                memory_mb,
+                gc,
+                count: 1,
+                ..all.clone()
+            }
+        );
+        // The most memory holds, and the first garbage collector.
+        let other = settings(json!({ "memoryMb": 8192, "gc": "g1" }));
+        let others = vec![("other".to_owned(), other)];
+        assert_eq!(
+            of(json!({}), others),
+            Followed {
+                memory_mb,
+                gc,
+                ..all
+            }
+        );
+        let nothing = Followed::of(&heavy, vec![], ("none", &JavaSettings::default()));
+        assert_eq!(nothing, Followed::default());
     }
 
     #[test]

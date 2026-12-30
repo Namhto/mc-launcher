@@ -1,4 +1,5 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { pasteOnOneLine } from "./pasteOnOneLine";
 import { Row } from "./Rows";
 import "./textRow.css";
 
@@ -6,7 +7,7 @@ interface Props {
   name: string;
   /** What there is to know about it, below the name. */
   line?: string;
-  /** For a text that a program reads. */
+  /** For the options of a program, which come as they are pasted. */
   isCode?: boolean;
   value: string;
   onChange: (value: string) => void;
@@ -37,6 +38,7 @@ export function TextRow({ name, line, isCode = false, value, onChange }: Props) 
         spellCheck={false}
         autoComplete="off"
         onChange={(event) => setTyped(event.target.value)}
+        onPaste={isCode ? (event) => pasteOnOneLine(event, setTyped) : undefined}
         onBlur={save}
         onKeyDown={(event: KeyboardEvent) => {
           if (event.key === "Enter") save();

@@ -163,13 +163,15 @@ interface OfARow {
   of: "launcher" | "newInstance";
   /** Nothing while nobody has set it. */
   value: number | null | undefined;
+  /** What the preset has that the instance begins with. */
+  ofThePreset?: number | null;
   onChange: (memory: number, isUsual: boolean) => void;
 }
 
 /** The memory as a row beside others: that for every game that sets none itself, or of a new instance. */
-export function MemoryRow({ of, value, onChange }: OfARow) {
+export function MemoryRow({ of, value, ofThePreset, onChange }: OfARow) {
   const { memory, problem } = useMemory(of);
-  const usual = memory?.inherited.value ?? 0;
+  const usual = ofThePreset ?? memory?.inherited.value ?? 0;
   const { shown, slider } = useSlider(memory, value ?? usual, (to) => onChange(to, to === usual));
   if (!memory) return problem ? <Row name={say("memory.title")} problem={problem} /> : null;
   return (
@@ -179,7 +181,7 @@ export function MemoryRow({ of, value, onChange }: OfARow) {
       line={
         <>
           <span>
-            {of === "newInstance" && shown === usual && `${say("memory.untouched")} `}
+            {of === "newInstance" && shown === usual && `${ofThePreset ? say("memory.untouched-preset") : say("memory.untouched")} `}
             {say("memory.computer", { total: onOneLine(memory.totalMb) })}
           </span>{" "}
           <Warning memory={memory} value={shown} />

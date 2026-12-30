@@ -1,4 +1,4 @@
-import { type ClipboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { commands, type Collector, type ExtraOption, type Gc, type Instance, type JavaOptions as Options, type JavaTest, type Origin, type Others } from "../core/bindings";
 import { Button } from "../parts/Button";
 import { COLLECTORS } from "../parts/collectors";
@@ -6,6 +6,7 @@ import { Dropdown } from "../parts/Dropdown";
 import { Fold } from "../parts/Fold";
 import { Icon } from "../parts/Icon";
 import { Problem } from "../parts/Problem";
+import { pasteOnOneLine } from "../parts/pasteOnOneLine";
 import { Group, Row, Rows } from "../parts/Rows";
 import { WithOptions } from "../parts/WithOptions";
 import { useIsThere } from "../parts/useIsThere";
@@ -170,10 +171,11 @@ function othersInWords(others: Others) {
 }
 
 /** What the core says about the options. It is asked again with each look at the instance. */
-function useJavaOptions(instance: Instance) {
+function useJavaOptions(instance: Instance | undefined) {
   const [options, setOptions] = useState<Options>();
   const [problem, setProblem] = useState("");
   useEffect(() => {
+    if (!instance) return;
     let active = true;
     void commands.javaOptions(instance.id).then((answer) => {
       if (!active) return;
@@ -322,17 +324,6 @@ function Extra({ id, extra, ask, toCollector, children }: OfTheRows) {
     setRefused("");
     setNews("");
   };
-  /** The field has one line, and the page would put the lines of a text together without a space. */
-  const paste = (event: ClipboardEvent<HTMLInputElement>) => {
-    const text = event.clipboardData.getData("text");
-    if (!/[\r\n]/.test(text)) return;
-    event.preventDefault();
-    const input = event.currentTarget;
-    // The sign at the end of a line says to a console that it goes on.
-    const inOne = text.replace(/(\s[\\^`])?\s*[\r\n]+\s*/g, " ");
-    input.setRangeText(inOne, input.selectionStart ?? 0, input.selectionEnd ?? 0, "end");
-    type(input.value);
-  };
 
   return (
     <div ref={part} className="java-extra">
@@ -370,7 +361,7 @@ function Extra({ id, extra, ask, toCollector, children }: OfTheRows) {
               spellCheck={false}
               autoComplete="off"
               onChange={(event) => type(event.target.value)}
-              onPaste={paste}
+              onPaste={(event) => pasteOnOneLine(event, type)}
             />
             <Button type="submit">{say("java.add")}</Button>
           </div>
@@ -479,11 +470,25 @@ function whatOf({ fate, about }: ExtraOption, id: string, toCollector: () => voi
 /** Whether an instance has a choice or options of its own, or does without a usual one. */
 export const hasJavaOptions = ({ java }: Instance) => !!java.gc || !!java.extraArgs?.length || !!java.droppedArgs?.length;
 
-/** The row of More options that leads here says what is set and how many there are. */
-export function javaInShort({ java }: Instance) {
-  const [count, others] = [java.extraArgs?.length ?? 0, java.droppedArgs?.length ?? 0];
+/** The row of More options that leads here says what is set and how many there are, also of what a preset brings. */
+export function useJavaInShort(instance: Instance): string {
+  // Without a preset nobody has to be asked.
+  const { options } = useJavaOptions(instance.presets.length > 0 ? instance : undefined);
+  const { java } = instance;
+  if (!options) return inShort(java.gc, java.extraArgs?.length ?? 0, java.droppedArgs?.length ?? 0);
+  const { gc, extra } = options;
+  const of = (...fates: ExtraOption["fate"][]) => extra.filter(({ fate }) => fates.includes(fate)).length;
+  const others = of("dropped", "droppedForNothing");
+  const isSet = gc.set.origin.type === "instance" || gc.set.origin.type === "preset";
+  const used = extra.length - others - of("notJustTuning");
+  const words = inShort(isSet ? gc.set.value : null, used, others);
+  const isOfPresets = [...(isSet ? [gc.set] : []), ...extra].every(({ origin }) => origin.type === "preset");
+  return isOfPresets && (isSet || used > 0) ? `${words} · ${say("java.from.preset")}` : words;
+}
+
+function inShort(gc: Collector | null | undefined, count: number, others: number): string {
   const set = [];
-  if (java.gc) set.push(say("java.link.gc", { name: COLLECTORS[java.gc].name() }));
+  if (gc) set.push(say("java.link.gc", { name: COLLECTORS[gc].name() }));
   if (count) set.push(others ? say("java.link.both", { count, others }) : say("java.link.some", { count }));
   else if (others) set.push(say("java.link.left-out", { count: others }));
   return set.join(" · ") || say("java.link");

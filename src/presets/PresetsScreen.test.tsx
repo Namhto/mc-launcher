@@ -258,13 +258,32 @@ test("a preset can bring Java settings, and leaves each open at first", async ()
   fireEvent.change(options, { target: { value: "-server -Xss4M" } });
   fireEvent.blur(options);
 
-  await waitFor(() => expect(there.all[0]!.java).toEqual({ memoryMb: 6144, gc: "zgc", options: "-server -Xss4M", count: 2 }));
+  await waitFor(() => expect(there.all[0]!.java).toEqual({ memoryMb: 6144, gc: "zgc", options: "-server -Xss4M", count: 2, off: 0 }));
   await screen.findByRole("link", { name: "Apply to an instance" });
   screen.getByText("Changed");
   screen.getByText("Java settings only");
   choose(box("Memory for the game"), "As usual");
   choose(box("Garbage collector"), "As usual");
   await waitFor(() => expect(there.all[0]!.java).toMatchObject({ memoryMb: null, gc: null }));
+});
+
+test("options that are pasted over several lines stay apart", async () => {
+  there.all = [preset("a")];
+  open();
+  await screen.findByRole("heading", { level: 2, name: "Name of a" });
+  const options = screen.getByRole<HTMLInputElement>("textbox", { name: "Extra Java options" });
+  fireEvent.paste(options, { clipboardData: { getData: () => "-Xss4M ^\r\n-server" } });
+  expect(options.value).toBe("-Xss4M -server");
+  fireEvent.blur(options);
+  await waitFor(() => expect(there.all[0]!.java.options).toBe("-Xss4M -server"));
+});
+
+test("who deletes a preset with Java settings is told that they hold no longer", async () => {
+  there.all = [preset("a", { java: { ...NO_JAVA, memoryMb: 6144 } })];
+  open();
+  await screen.findByRole("group", { name: "Your presets" });
+  await pick("More for Name of a", "Delete");
+  screen.getByText("The preset goes to the recycle bin. Your instances keep their mods, but no longer follow its Java settings.");
 });
 
 test("a size that somebody wrote into the file is one of the choices", async () => {

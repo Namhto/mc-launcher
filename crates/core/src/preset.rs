@@ -21,8 +21,8 @@ use crate::content::portable::Chosen;
 use crate::content::{Kind, SourceId, Stage};
 use crate::error::{Error, ErrorCode, Result};
 use crate::ids::ids;
-use crate::instance::{LONGEST_NAME, Recycler, checked_or, for_the_log};
-use crate::java::{Collector, JavaSettings, KeptJava, in_one_line, rows};
+use crate::instance::{self, LONGEST_NAME, Recycler, checked_or, for_the_log};
+use crate::java::{Collector, Followed, JavaSettings, KeptJava, in_one_line, rows};
 use crate::loader::LoaderKind;
 use crate::meta::description::is_file_name;
 use crate::signs::on_one_line;
@@ -142,6 +142,25 @@ pub struct PresetJava {
     pub options: String,
     /// How many there are.
     pub count: u32,
+    /// How many of them no instance gets, because they may do more than tune Java.
+    pub off: u32,
+}
+
+impl Preset {
+    fn java_settings(&self) -> JavaSettings {
+        let java = self.java.as_ref();
+        java.map(|java| java.settings.clone()).unwrap_or_default()
+    }
+
+    /// What an instance follows of this preset once it has it. `others` are the presets that it has already.
+    pub(crate) fn followed(
+        &self,
+        id: &str,
+        instance: &JavaSettings,
+        others: Vec<(String, JavaSettings)>,
+    ) -> Followed {
+        Followed::of(instance, others, (id, &self.java_settings()))
+    }
 }
 
 impl PresetJava {
@@ -154,6 +173,7 @@ impl PresetJava {
             gc: java.gc,
             options: in_one_line(&java.extra_args),
             count: java.extra_args.len().try_into().unwrap_or(u32::MAX),
+            off: Followed::of(&JavaSettings::default(), Vec::new(), ("", java)).off,
         }
     }
 }
@@ -378,13 +398,18 @@ fn save(root: &Path, id: &str, preset: Preset) -> Result<Preset> {
     Ok(preset)
 }
 
-/// Saves a new preset under an ID that nothing else has. It blocks.
+/// Saves a new preset under an ID that nothing else has. That of a deleted preset is not free while an instance names
+/// it: the instance would follow the new one, which nobody applied to it. It blocks.
 pub fn create(root: &Path, preset: Preset) -> Result<Saved> {
     let _alone = alone();
     let folder = root.join(FOLDER);
     // The player may have taken the folder away.
     fs::create_dir_all(&folder).map_err(|error| store::not_saved(&folder, error))?;
-    for id in ids(&preset.name, UNNAMED) {
+    // What cannot be read names nothing, and is no reason to have no presets.
+    let instances = instance::find(root).unwrap_or_default().all;
+    let named = instances.iter().flat_map(|one| &one.presets);
+    let named: HashSet<String> = named.map(|id| id.to_lowercase()).collect();
+    for id in ids(&preset.name, UNNAMED).filter(|id| !named.contains(id)) {
         let path = file_of(root, &id)?;
         // A link that leads nowhere has the name too.
         if fs::symlink_metadata(&path).is_err_and(|error| error.kind() == io::ErrorKind::NotFound) {
@@ -461,9 +486,7 @@ pub fn change_one(root: &Path, id: &str, wanted: PresetChange) -> Result<Saved> 
             KeptJava::change(&mut preset.java, |java| java.gc = gc);
         }
         PresetChange::JavaOptions(line) => {
-            KeptJava::change(&mut preset.java, |java| {
-                java.extra_args = last_ones(rows(&line))
-            });
+            KeptJava::change(&mut preset.java, |java| java.extra_args = rows(&line));
         }
         PresetChange::Remove { project, kind } => preset
             .entries
@@ -475,22 +498,20 @@ pub fn change_one(root: &Path, id: &str, wanted: PresetChange) -> Result<Saved> 
     })
 }
 
-/// Of an option that is there twice the last one counts for Java.
-fn last_ones(options: Vec<String>) -> Vec<String> {
+/// What these presets say about Java, each with its ID and in this order, and why some of them say nothing. One that is
+/// gone has nothing to say, and that is no fault. It blocks.
+pub(crate) fn java_of(root: &Path, ids: &[String]) -> (Vec<(String, JavaSettings)>, Vec<Error>) {
+    let (mut said, mut faults) = (Vec::new(), Vec::new());
     let mut seen = HashSet::new();
-    let mut last: Vec<String> = options.into_iter().rev().collect();
-    last.retain(|one| seen.insert(one.clone()));
-    last.reverse();
-    last
-}
-
-/// What these presets say about Java, each with its ID and in this order. One that is gone or cannot be read says
-/// nothing. It blocks.
-pub(crate) fn java_of(root: &Path, ids: &[String]) -> Vec<(String, JavaSettings)> {
-    let mut seen = HashSet::new();
-    let ids = ids.iter().filter(|id| seen.insert(id.as_str()));
-    let java = ids.filter_map(|id| Some((id.clone(), one(root, id).ok()?.java?.settings)));
-    java.collect()
+    // On Windows two spellings are one file.
+    for id in ids.iter().filter(|id| seen.insert(id.to_lowercase())) {
+        match one(root, id) {
+            Ok(preset) => said.extend(preset.java.map(|java| (id.clone(), java.settings))),
+            Err(error) if error.code == ErrorCode::InvalidInput => {}
+            Err(error) => faults.push(error),
+        }
+    }
+    (said, faults)
 }
 
 /// Adds an entry at the end. One that is there already stays as it is. It blocks.
@@ -703,6 +724,21 @@ mod tests {
         assert_eq!(new("con"), "con-2");
         let old = fs::read_to_string(root.path().join(FOLDER).join("PvP.json"));
         assert_eq!(old.unwrap(), "not a preset");
+    }
+
+    #[test]
+    fn a_new_preset_does_not_take_the_place_of_one_that_an_instance_still_names() {
+        let root = with(&[]);
+        let new = || create(root.path(), Preset::new("Heavy", LoaderKind::Fabric));
+        let folder = root.path().join("instances").join("a");
+        fs::create_dir_all(&folder).unwrap();
+        let instance = json!({
+            "schema": 1, "name": "A", "game": { "version": "1.1", "type": "release" }, "presets": ["Heavy"],
+        });
+        fs::write(folder.join("instance.json"), instance.to_string()).unwrap();
+        assert_eq!(new().unwrap().id, "heavy-2");
+        fs::remove_file(folder.join("instance.json")).unwrap();
+        assert_eq!(new().unwrap().id, "heavy");
     }
 
     #[test]
@@ -967,20 +1003,26 @@ mod tests {
             gc: Some(Collector::Zgc),
             options: "-XX:+AlwaysPreTouch".into(),
             count: 1,
+            off: 0,
         };
         assert_eq!(java, expected);
         change(PresetChange::Memory(Some(6144))).unwrap();
-        // The last one of two holds, and a value can have a space.
-        let line = r#"-server "-Da b=1" -Xss4M -server"#;
+        // A value can have a space.
+        let line = r#""-Da b=1" -Xss4M -server"#;
         let java = change(PresetChange::JavaOptions(line.into())).unwrap();
         assert_eq!(
-            (java.options.as_str(), java.count),
-            (r#""-Da b=1" -Xss4M -server"#, 3)
+            (java.options.as_str(), java.count, java.off),
+            (r#""-Da b=1" -Xss4M -server"#, 3, 1)
         );
         let expected = json!({
             "memoryMb": 6144, "gc": "zgc", "extraArgs": ["-Da b=1", "-Xss4M", "-server"], "later": 1,
         });
         assert_eq!(kept(), Some(expected));
+
+        // Java wants the first of these before the second. That it is there once more changes nothing.
+        let line = "-XX:+UnlockExperimentalVMOptions -XX:G1NewSizePercent=20 -XX:+UnlockExperimentalVMOptions";
+        let java = change(PresetChange::JavaOptions(line.into())).unwrap();
+        assert_eq!((java.options.as_str(), java.count), (line, 3));
 
         // What cannot be kept is refused, and nothing changes. The line can have a token in it.
         for line in [
@@ -1020,15 +1062,19 @@ mod tests {
             ("many.json", &many.to_string()),
             ("nothing.json", &nothing.to_string()),
         ]);
-        let ids = ["b", "gone", "broken", "many", "nothing", "../b", "a", "b"].map(str::to_owned);
+        let ids = [
+            "b", "gone", "broken", "many", "nothing", "../b", "a", "b", "B",
+        ]
+        .map(str::to_owned);
 
-        let said = java_of(root.path(), &ids);
+        let (said, faults) = java_of(root.path(), &ids);
 
         let said: Vec<_> = said
             .iter()
             .map(|(id, java)| (id.as_str(), java.memory_mb))
             .collect();
         assert_eq!(said, [("b", Some(2048)), ("a", Some(1024))]);
+        assert_eq!(faults.len(), 2, "{faults:?}");
         assert_eq!(find(root.path()).unwrap().unusable.len(), 2);
     }
 

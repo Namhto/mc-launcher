@@ -443,6 +443,22 @@ test("the garbage collector is chosen from three, each with when it is right", a
   await waitFor(() => expect(changes.at(-1)).toEqual({ type: "collector", data: "automatic" }));
 });
 
+test("the settings say what a preset brings", async () => {
+  saved.java = {};
+  saved.presets = ["heavy"];
+  const origin: Origin = { type: "preset", data: "heavy" };
+  const ofThePreset = { value: "g1" as const, origin };
+  options.gc = { set: ofThePreset, inherited: ofThePreset, used: "g1", missing: [] };
+  options.extra = [one("-server", { origin }), one("-Dmine=1", { origin, fate: "notJustTuning" })];
+  await open("settings");
+  screen.getByRole("link", { name: "Java options Garbage collector: G1 · 1 extra option · From the preset" });
+  expect(screen.queryByText("Changed")).toBeNull();
+
+  options.extra.push(one("-Da=1"));
+  act(() => void window.dispatchEvent(new Event("focus")));
+  await screen.findByRole("link", { name: "Java options Garbage collector: G1 · 2 extra options" });
+});
+
 test("one that this Java does not have cannot be chosen, and one that is set says so", async () => {
   options.version = 8;
   options.gc = { set: { value: "zgc", origin: { type: "instance" } }, inherited: AUTOMATIC, used: "automatic", missing: ["zgc"] };

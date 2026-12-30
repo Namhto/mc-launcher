@@ -313,10 +313,18 @@ impl Launcher {
     /// Reads what is set now. A launch does it once.
     pub(super) async fn as_set(&self, id: &str) -> Result<AsSet> {
         let (settings, id) = (Arc::clone(&self.settings), id.to_owned());
+        let out = self.installer.out.clone();
         on_the_disk(&self.installer.root, move |root| {
             let instance = instance::one(root, &id)?;
+            let (presets, faults) = preset::java_of(root, &instance.presets);
+            for fault in faults {
+                out.log(
+                    LogLevel::Warning,
+                    format!("Java settings of a preset: {fault}"),
+                );
+            }
             Ok(AsSet {
-                presets: preset::java_of(root, &instance.presets),
+                presets,
                 instance,
                 settings: settings.current().settings,
                 without_options: false,

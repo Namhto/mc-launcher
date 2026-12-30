@@ -11,7 +11,7 @@ import { someOf } from "../parts/someOf";
 import { Table } from "../parts/Table";
 import { size } from "../tasks/format";
 import { say } from "../text/say";
-import { hasJava, javaInWords } from "./PresetJava";
+import { followedInWords } from "./PresetJava";
 
 /** What stands before a line: it is well, something comes along, or the player should read it. */
 type Sign = "good" | "more" | "look";
@@ -60,7 +60,7 @@ export function PlanInShort({ plan, skipped, onDecide }: Props) {
   const lines: Line[] = [
     ...(hasAll && !links ? [{ key: "nothing", sign: "good" as const, name: say("apply.nothing"), line: say("apply.nothing.line") }] : []),
     // The mods of the preset came one by one before.
-    ...(hasAll && links ? about(mods, "nothing", "good", say("apply.has-mods"), hasJava(links) ? say("apply.nothing.line") : say("apply.has-mods.line")) : []),
+    ...(hasAll && links ? about(mods, "nothing", "good", say("apply.has-mods"), links.isSaid ? say("apply.nothing.line") : say("apply.has-mods.line")) : []),
     ...about(ready, "ready", "good", say("apply.ready", count(ready)), say("apply.ready.line", { ...count(ready), version })),
     ...mods.filter(isAsked).map((mod) => decision(mod, version, !skipped.includes(mod.project), (isWanted) => onDecide(mod, isWanted))),
     ...about(others, "others", "look", say("apply.other-version", count(others)), say("apply.other-version.line", { names: names(others), version })),
@@ -69,7 +69,7 @@ export function PlanInShort({ plan, skipped, onDecide }: Props) {
     ...about(turnedOn, "on", "more", say("apply.turned-on", count(turnedOn)), names(turnedOn)),
     ...(hasAll ? [] : about(there, "there", "good", say("apply.there", count(there)), say("apply.there.line", count(there)))),
     ...about(removed, "removed", "look", say("apply.removed", count(removed)), say("apply.removed.line", { ...count(removed), names: names(removed) })),
-    ...(links && hasJava(links) ? [{ key: "java", sign: "more" as const, name: say("apply.java"), line: say("apply.java.line", { parts: javaInWords(links) }) }] : []),
+    ...(links?.isSaid ? [{ key: "java", sign: "more" as const, name: say("apply.java"), line: followedInWords(links) }] : []),
     ...about(missing, "missing", "look", say("apply.missing", count(missing)), say("apply.missing.line", { ...count(missing), names: names(missing), version })),
     ...about(gone, "gone", "look", say("apply.gone", count(gone)), names(gone)),
     ...about(packs, "packs", "look", say("apply.packs", count(packs)), say("apply.packs.line")),

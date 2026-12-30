@@ -7,7 +7,7 @@ import type { Begun, CoreError, Instance, PlannedMod, PlannedResult, PresetPlanS
 import { choose, entriesOf } from "../parts/dropdown-in-tests";
 import { iconsInTests } from "../parts/icons-in-tests";
 import { ApplyPreset } from "./ApplyPreset";
-import { NO_JAVA } from "./java-in-tests";
+import { FOLLOWS_NOTHING, NO_JAVA } from "./java-in-tests";
 import { lastApplied, setLastApplied } from "./lastApplied";
 
 const wrong = (message: string): CoreError => ({ code: "storage", message });
@@ -211,7 +211,7 @@ test("an instance that has everything says so in one line", async () => {
 
 test("an instance that has every mod can still get the preset, and with it the Java settings", async () => {
   const there = mod("Sodium", { type: "there" });
-  plan = () => planOf([there], { files: 0, bytes: 0, links: { ...NO_JAVA, memoryMb: 6144, gc: "zgc", options: "-server -Xss4M", count: 2 } });
+  plan = () => planOf([there], { files: 0, bytes: 0, links: { ...FOLLOWS_NOTHING, isSaid: true, memoryMb: 6144, gc: "zgc", count: 2 } });
   await open();
   expect(lines()).toEqual([
     ["This instance has all mods of the preset", "There is nothing to install."],
@@ -222,18 +222,27 @@ test("an instance that has every mod can still get the preset, and with it the J
   cleanup();
   setLastApplied(undefined);
 
-  plan = () => planOf([there], { files: 0, bytes: 0, links: NO_JAVA });
+  plan = () => planOf([there], { files: 0, bytes: 0, links: FOLLOWS_NOTHING });
   await open();
   expect(lines()).toEqual([["This instance has all mods of the preset", "Apply notes that it uses the preset."]]);
 });
 
 test("a preset with Java settings alone can be applied", async () => {
   presets = [preset("mine", { entries: [], java: { ...NO_JAVA, options: "-server", count: 1 } })];
-  plan = () => planOf([], { links: presets[0]!.java });
+  plan = () => planOf([], { links: { ...FOLLOWS_NOTHING, isSaid: true, count: 1, off: 2 } });
   await open();
-  expect(lines()).toEqual([["Java settings", "1 extra option. The instance follows them until you set its own."]]);
+  expect(lines()).toEqual([["Java settings", "1 extra option. The instance follows them until you set its own. 2 options stay off, because they may do more than tune Java."]]);
   expect(document.querySelector("table")).toBeNull();
-  screen.getByRole("button", { name: "Apply" });
+  // The settings show what changed, and there is no mod to see.
+  await press("Apply");
+  await send({ state: { type: "finished" }, stage: "Name of mine is applied.", ending: 1 });
+  expect(window.location.hash).toBe("#/instance/modded/settings");
+});
+
+test("settings that the instance has from elsewhere stay, and the plan does not promise others", async () => {
+  plan = () => planOf([mod("Sodium")], { links: { ...FOLLOWS_NOTHING, isSaid: true } });
+  await open();
+  expect(lines()).toContainEqual(["Java settings", "What this instance has stays as it is."]);
 });
 
 test("mods that only go away or are turned on need no download", async () => {

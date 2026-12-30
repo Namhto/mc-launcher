@@ -50,9 +50,13 @@ const memory = (total: number): Memory => ({
   inherited: { value: 4096, origin: { type: "launcher" } },
 });
 
+/** What a preset of the instances has, when one has something. */
+let presetMemory: number | undefined;
+
 afterEach(() => window.history.replaceState(null, "", "/"));
 
 beforeEach(() => {
+  presetMemory = undefined;
   saved = [
     {
       id: "survival",
@@ -83,7 +87,7 @@ beforeEach(() => {
     if (command === "instance_mods") return { mods: [], lastUpdate: null };
     if (command === "mod_updates") return { newer: [], left: [], known: [], unknown: [], joined: false };
     if (command === "game_log") return { lines: [], first: 0, next: 0 };
-    if (command === "memory") return memory(16);
+    if (command === "memory") return { ...memory(16), ...(presetMemory && { inherited: { value: presetMemory, origin: { type: "preset", data: "heavy" } } }) };
     if (command === "settings") {
       return { settings: { whenGameStarts: "keepOpen", gameWindow: usual }, problem: null };
     }
@@ -840,6 +844,19 @@ test("the memory comes from the settings until the slider sets it, and can go ba
   expect(slider.getAttribute("aria-valuetext")).toBe("4 GB");
   await waitFor(() => expect(saved[0]!.java).toEqual({ memoryMb: null }));
   expect(part.queryByRole("button")).toBeNull();
+});
+
+test("the memory of a preset is named as such, and is the one to go back to", async () => {
+  presetMemory = 6144;
+  await open();
+  const part = within(screen.getByRole("region", { name: "Memory for the game" }));
+  part.getByText("From the preset");
+  const slider = part.getByRole<HTMLInputElement>("slider");
+  fireEvent.input(slider, { target: { value: "2048" } });
+  fireEvent.change(slider);
+  fireEvent.click(await part.findByRole("button", { name: "Back to the preset's 6 GB" }));
+  expect(slider.getAttribute("aria-valuetext")).toBe("6 GB");
+  await waitFor(() => expect(saved[0]!.java).toEqual({ memoryMb: null }));
 });
 
 test("a player who leaves a Vanilla instance is not taken back to its settings", async () => {

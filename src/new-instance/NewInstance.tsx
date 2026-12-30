@@ -247,7 +247,7 @@ function Choices({ versions, preset: given }: { versions: GameVersions; preset?:
                 }}
               />
             )}
-            <MemoryRow of="newInstance" value={memoryMb} onChange={(to, isUsual) => setMemoryMb(isUsual ? null : to)} />
+            <MemoryRow of="newInstance" value={memoryMb} ofThePreset={preset?.java.memoryMb} onChange={(to, isUsual) => setMemoryMb(isUsual ? null : to)} />
             <Row
               name={<label htmlFor={FOLDER}>{say("new-instance.folder")}</label>}
               line={<span id={ABOUT_THE_FOLDER}>{say("new-instance.folder.line")}</span>}

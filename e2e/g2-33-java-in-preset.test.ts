@@ -51,13 +51,21 @@ test.skipIf(!inject("testBuild"))("G2-33 An instance follows the Java settings o
   await page.keyboard.press("Enter");
   const java = { memoryMb: 6144, gc: "zgc", extraArgs: ["-server", "-Dmine=1"] };
   await expect.poll(() => read("presets", "heavy.json")).toMatchObject({ java });
+  await main.getByText("1 option may do more than tune Java, and stays off until you add it to the instance itself.").waitFor();
   await looks("the preset", { width: WIDTHS.list });
 
   await main.getByRole("link", { name: "Apply to an instance" }).click();
-  await main.getByText("6 GB for the game, ZGC as garbage collector, 2 extra options. The instance follows them until you set its own.").waitFor();
+  await main.getByText("6 GB for the game, ZGC as garbage collector, 1 extra option. The instance follows them until you set its own. 1 option stays off, because it may do more than tune Java.").waitFor();
   await looks("the plan", { width: WIDTHS.form });
   await main.getByRole("button", { name: "Apply" }).click();
   await expect.poll(async () => (await kept()).presets).toEqual(["heavy"]);
+
+  // What changed is seen in the settings.
+  await main.getByText("Heavy is applied.").waitFor();
+  await main.getByText("From the preset", { exact: true }).waitFor();
+  await main.getByText("More options").click();
+  await main.getByRole("link", { name: "Java options Garbage collector: ZGC · 1 extra option · From the preset" }).waitFor();
+  await looks("where Apply leads", { width: WIDTHS.form, head: WIDTHS.list });
 
   // The Java of this version has no ZGC, and what may do more than tune Java stays off.
   const command = await play(/ -Xmx6144M /);
@@ -67,7 +75,7 @@ test.skipIf(!inject("testBuild"))("G2-33 An instance follows the Java settings o
   // The slider has the value of the preset, then its own, and gets the other back with one press.
   await goTo("settings");
   const slider = main.getByRole("slider", { name: "Memory for the game" });
-  await main.getByText("From the preset").waitFor();
+  await main.getByText("From the preset", { exact: true }).waitFor();
   expect(await slider.inputValue()).toBe("6144");
   await slider.focus();
   await page.keyboard.press("ArrowLeft");

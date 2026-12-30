@@ -1,5 +1,5 @@
 import { useId } from "react";
-import type { Collector, PresetChange, PresetJava as Java } from "../core/bindings";
+import type { Collector, Followed, PresetChange, PresetJava as Java } from "../core/bindings";
 import { COLLECTORS } from "../parts/collectors";
 import { Dropdown } from "../parts/Dropdown";
 import { inWords } from "../parts/Memory";
@@ -16,13 +16,15 @@ const SIZES = [4, 6, 8, 12, 16].map((gb) => gb * 1024);
 /** Whether a preset says anything about Java. */
 export const hasJava = ({ memoryMb, gc, count }: Java) => memoryMb != null || gc != null || count > 0;
 
-/** What a preset says about Java, in a few words for each setting. */
-export function javaInWords({ memoryMb, gc, count }: Java): string {
+/** What an instance will follow of a preset, and what it will not. */
+export function followedInWords({ memoryMb, gc, count, off }: Followed): string {
   const all = [];
   if (memoryMb != null) all.push(say("presets.java.memory", { size: inWords(memoryMb) }));
   if (gc != null) all.push(say("presets.java.gc", { name: COLLECTORS[gc].name() }));
   if (count > 0) all.push(say("java.link.some", { count }));
-  return all.join(", ");
+  const lines = [all.length > 0 ? say("apply.java.line", { parts: all.join(", ") }) : say("apply.java.none")];
+  if (off > 0) lines.push(say("apply.java.off", { count: off }));
+  return lines.join(" ");
 }
 
 interface Props {
@@ -31,7 +33,7 @@ interface Props {
 }
 
 /** The rows for the Java settings that a preset brings with it. */
-export function PresetJava({ java: { memoryMb, gc, options }, onChange }: Props) {
+export function PresetJava({ java: { memoryMb, gc, options, off }, onChange }: Props) {
   const [memory, collector] = [useId(), useId()];
   const sizes = new Map([[AS_USUAL, say("presets.java.usual")]]);
   // Another size can be written into the file by hand.
@@ -58,7 +60,7 @@ export function PresetJava({ java: { memoryMb, gc, options }, onChange }: Props)
           onChange={(chosen) => onChange({ type: "collector", data: chosen === AS_USUAL ? null : (chosen as Collector) })}
         />
       </Row>
-      <TextRow name={say("java.extra")} line={say("presets.java.options.line")} value={options} isCode onChange={(data) => onChange({ type: "javaOptions", data })} />
+      <TextRow name={say("java.extra")} line={off > 0 ? say("presets.java.options.off", { count: off }) : say("presets.java.options.line")} value={options} isCode onChange={(data) => onChange({ type: "javaOptions", data })} />
     </>
   );
 }

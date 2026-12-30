@@ -490,6 +490,18 @@ export type FirstSignIn = {
 	instance?: string | null,
 };
 
+/**  What an instance will follow of a preset once it is the last one that was applied to it. */
+export type Followed = {
+	/**  Whether the preset says anything about Java. The instance can have all of it from elsewhere. */
+	isSaid: boolean,
+	memoryMb?: number | null,
+	gc?: Collector | null,
+	/**  How many of its further options hold. */
+	count: number,
+	/**  How many stay off, because they may do more than tune Java. */
+	off: number,
+};
+
 /**  Something that goes on for one instance. */
 export type ForInstance = {
 	/**  The ID of the instance. */
@@ -1233,6 +1245,8 @@ export type PresetJava = {
 	options: string,
 	/**  How many there are. */
 	count: number,
+	/**  How many of them no instance gets, because they may do more than tune Java. */
+	off: number,
 };
 
 /**  What the player decides about before a preset is applied. */
@@ -1250,11 +1264,8 @@ export type PresetPlanSeen = {
 	bytes: number,
 	/**  Whether applying it changes anything. */
 	changes: boolean,
-	/**
-	 *  What the instance follows once it has the preset: these settings, as long as it sets none itself. Nothing when
-	 *  it has the preset already.
-	 */
-	links?: PresetJava | null,
+	/**  What the instance follows of the Java settings once it has the preset. Nothing when it has the preset already. */
+	links?: Followed | null,
 	/**  Stands for all of this. Whoever applies the preset gives it back, and so agrees to this and to nothing else. */
 	token: string,
 };

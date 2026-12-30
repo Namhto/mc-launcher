@@ -1442,7 +1442,7 @@ mod tests {
 
         let none = json!({ "all": [], "unusable": [] });
         assert_eq!(ask("presets", json!({})), Ok(none.clone()));
-        let java = json!({ "memoryMb": null, "gc": null, "options": "", "count": 0 });
+        let java = json!({ "memoryMb": null, "gc": null, "options": "", "count": 0, "off": 0 });
         let made = json!({ "id": "mine", "name": "Mine", "description": "", "builds": "release", "java": java, "entries": [] });
         assert_eq!(
             ask("create_preset", json!({ "name": "Mine" })),
@@ -1487,7 +1487,7 @@ mod tests {
             .unwrap();
         }
         let all = ask("presets", json!({})).unwrap();
-        let java = json!({ "memoryMb": 6144, "gc": "zgc", "options": "-server -Da=1", "count": 2 });
+        let java = json!({ "memoryMb": 6144, "gc": "zgc", "options": "-server -Da=1", "count": 2, "off": 1 });
         assert_eq!(all["all"][0]["java"], java);
         assert_eq!(
             ask("delete_preset", json!({ "preset": "mine" })),

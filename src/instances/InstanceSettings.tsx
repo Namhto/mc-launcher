@@ -1,18 +1,19 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { commands, type GameWindow, type Instance, type InstanceChange, type Task } from "../core/bindings";
 import { Dropdown } from "../parts/Dropdown";
 import { InstanceMemory } from "../parts/Memory";
 import { MoreOptions } from "../parts/MoreOptions";
 import { LinkRow, Row, Rows } from "../parts/Rows";
 import { TextRow } from "../parts/TextRow";
+import { lastApplied, setLastApplied } from "../presets/lastApplied";
 import { openHere } from "../shell/openHere";
 import { addressOfInstance } from "../shell/route";
 import { useSettings } from "../settings/useSettings";
-import { goingFor, inShort, isForMods, openTray, whyNotBegun } from "../tasks/going";
+import { goingFor, inShort, isForMods, isGoing, openTray, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
 import { say } from "../text/say";
 import { FabricOption } from "./FabricOption";
-import { hasJavaOptions, javaInShort } from "./JavaOptions";
+import { hasJavaOptions, useJavaInShort } from "./JavaOptions";
 import { LoaderVersion } from "./LoaderVersion";
 import type { Ask } from "./useInstance";
 
@@ -27,15 +28,22 @@ interface Props {
 /** The settings of one instance. A story that brings another one adds it here. */
 export function InstanceSettings({ instance, tasks, change, ask }: Props) {
   const { loader } = instance;
+  const applied = useApplied(instance.id, tasks);
+  const java = useJavaInShort(instance);
   return (
     <div className="instance-settings as-form">
+      {applied && (
+        <p role="status" className="instance-mods-news">
+          {applied}
+        </p>
+      )}
       <InstanceMemory id={instance.id} java={instance.java} onChange={(data) => change({ type: "memory", data })} />
       <Rows>
         <TextRow name={say("instance.name")} value={instance.name} onChange={(data) => change({ type: "name", data })} />
         <WindowSize value={instance.window ?? null} onChange={(data) => change({ type: "window", data })} />
       </Rows>
       <MoreOptions rows hint={say(loader ? "instance.more.fabric" : "instance.more")} changed={hasJavaOptions(instance)}>
-        <LinkRow href={addressOfInstance(instance.id, "java")} onClick={openHere} name={say("java.title")} line={javaInShort(instance)} />
+        <LinkRow href={addressOfInstance(instance.id, "java")} onClick={openHere} name={say("java.title")} line={java} />
         {/* It comes before the loader, so that it stays where it is when the row of the loader comes and goes. */}
         <FabricOption instance={instance} ask={ask} />
         {loader && (
@@ -45,6 +53,14 @@ export function InstanceSettings({ instance, tasks, change, ask }: Props) {
       </MoreOptions>
     </div>
   );
+}
+
+/** That a preset is applied, for a player who comes from there. It is said once. */
+function useApplied(id: string, tasks: Task[]) {
+  const [begun] = useState(() => (lastApplied()?.instance === id ? lastApplied()!.task : undefined));
+  useEffect(() => () => setLastApplied(undefined), []);
+  const task = tasks.find((task) => task.id === begun);
+  return task && !isGoing(task) ? lineOf(task) : "";
 }
 
 /** The sizes to choose from. */
