@@ -25,6 +25,9 @@ export const INSTANCE = "instance";
 /** The mods that an instance can have. Its address goes on with the ID of the instance. */
 export const ADD_MODS = "add-mods";
 
+/** The resource packs that an instance can have. Its address goes on with the ID of the instance. */
+export const ADD_PACKS = "add-resource-packs";
+
 /** The mods that a preset can have. Its address goes on with the ID of the preset. */
 export const ADD_TO_PRESET = "add-to-preset";
 
@@ -39,6 +42,7 @@ const OPENS_FROM = {
   [NEW_INSTANCE]: "instances",
   [INSTANCE]: "instances",
   [ADD_MODS]: "instances",
+  [ADD_PACKS]: "instances",
   [APPLY_TO_INSTANCE]: "instances",
   [ADD_TO_PRESET]: "presets",
   [APPLY_PRESET]: "presets",
@@ -72,6 +76,9 @@ export const addressOfInstance = (id: string, part?: InstancePart) =>
 
 /** Where a link to the mods leads that an instance can have. */
 export const addressOfAddMods = (id: string) => `${addressOf(ADD_MODS)}/${encodeURIComponent(id)}`;
+
+/** Where a link to the resource packs leads that an instance can have. */
+export const addressOfAddPacks = (id: string) => `${addressOf(ADD_PACKS)}/${encodeURIComponent(id)}`;
 
 /** Where a link to one of the presets leads. */
 export const addressOfPreset = (id: string) => `${addressOf("presets")}/${encodeURIComponent(id)}`;

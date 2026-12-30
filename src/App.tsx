@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AccountScreen } from "./account/AccountScreen";
 import { AddMods } from "./browse/AddMods";
+import { AddPacks } from "./browse/AddPacks";
 import { onCoreEvent } from "./core/events";
 import { InstanceScreen } from "./instances/InstanceScreen";
 import { useFailedLaunch } from "./launch/useLaunch";
@@ -12,7 +13,7 @@ import { ApplyPreset } from "./presets/ApplyPreset";
 import { PresetsScreen } from "./presets/PresetsScreen";
 import { EasterEgg } from "./settings/egg/EasterEgg";
 import { Settings } from "./settings/Settings";
-import { ADD_MODS, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE, goTo, INSTANCE, NEW_INSTANCE, sidebarOf, SIGN_IN, useGivenPreset, useShownId, useScreen } from "./shell/route";
+import { ADD_MODS, ADD_PACKS, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE, goTo, INSTANCE, NEW_INSTANCE, sidebarOf, SIGN_IN, useGivenPreset, useShownId, useScreen } from "./shell/route";
 import { ScreenHead } from "./shell/ScreenHead";
 import { ABOUT } from "./shell/screens";
 import "./shell/shell.css";
@@ -75,13 +76,15 @@ function Screens() {
   return (
     <>
       <Sidebar open={screen} signIn={signIn} isCollapsed={isCollapsed} onCollapse={change} refused={refused} current={current} onTrayGone={() => current.current?.focus()} />
-      <main aria-label={say("app.name")} className={[NEW_INSTANCE, APPLY_PRESET, APPLY_TO_INSTANCE].includes(open) ? "as-form" : open === INSTANCE || open === ADD_MODS ? undefined : width}>
+      <main aria-label={say("app.name")} className={[NEW_INSTANCE, APPLY_PRESET, APPLY_TO_INSTANCE].includes(open) ? "as-form" : [INSTANCE, ADD_MODS, ADD_PACKS].includes(open) ? undefined : width}>
         {open === NEW_INSTANCE ? (
           <NewInstance preset={givenPreset} heading={heading} />
         ) : open === INSTANCE ? (
           <InstanceScreen key={shownId} id={shownId} signIn={signIn} heading={heading} />
         ) : open === ADD_MODS ? (
           <AddMods key={shownId} id={shownId} heading={heading} />
+        ) : open === ADD_PACKS ? (
+          <AddPacks key={shownId} id={shownId} heading={heading} />
         ) : open === ADD_TO_PRESET ? (
           <AddToPreset key={shownId} id={shownId} heading={heading} />
         ) : open === APPLY_PRESET ? (

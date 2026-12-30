@@ -2,6 +2,8 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
+import { modrinth } from "./modrinth";
+import { mojang } from "./mojang";
 import { aPng, archive } from "./mods";
 import { frameProblems, WIDTHS } from "./screen-rules";
 
@@ -9,7 +11,8 @@ const pack = (description: unknown, formats: object, more: [string, Buffer][] = 
   archive([["pack.mcmeta", Buffer.from(JSON.stringify({ pack: { description, ...formats } }))], ...more]);
 
 test.skipIf(!inject("testBuild"))("G3-7 Resource packs are listed, chosen and dropped", async () => {
-  const app = await startApp(inject("executable"));
+  const server = await mojang(modrinth([]).answers);
+  const app = await startApp(inject("executable"), undefined, { MC_LAUNCHER_TEST_SERVICES: server.address });
   const { page, dataFolder } = app;
   const main = page.getByRole("main");
   const instance = path.join(dataFolder, "instances", "pvp");
@@ -85,9 +88,9 @@ test.skipIf(!inject("testBuild"))("G3-7 Resource packs are listed, chosen and dr
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await row("broken").getByText("The file is damaged, or another program uses it").waitFor();
   await main.getByRole("button", { name: "More for Resource packs" }).click();
-  await page.getByRole("menuitemcheckbox", { name: "Show pack formats" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Show versions and formats" }).click();
   for (const [name, formats] of [["Fancy", "1"], ["Newer", "88.1–104"], ["Fancy (1)", "34–46"], ["broken", "Not given"]] as const) {
-    expect(await row(name).getByRole("cell").innerText()).toBe(formats);
+    expect(await row(name).getByRole("cell").nth(1).innerText()).toBe(formats);
   }
   for (const size of [{ width: 1280, height: 800 }, { width: 960, height: 600 }]) {
     await page.setViewportSize(size);

@@ -14,8 +14,8 @@
   flex: 0 0 220px;
   display: flex;
   flex-direction: column;
-  gap: var(--space-9);
-  padding: var(--space-9);
+  gap: var(--space-7);
+  padding: var(--space-8) var(--space-9);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   background: var(--surface);

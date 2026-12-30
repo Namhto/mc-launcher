@@ -48,6 +48,7 @@ fn build(project: &str, stage: Stage) -> Build {
             sha1: String::new(),
             sha512: String::new(),
         },
+        is_main: true,
         needs: vec![],
     }
 }
@@ -224,7 +225,7 @@ async fn the_search_is_the_one_of_the_player() {
     let expected = Search {
         words: format!("é{}", "x".repeat(99)),
         fits: fits(),
-        categories: vec!["optimization".into(), "game-mechanics".into()],
+        categories: vec![vec!["optimization".into(), "game-mechanics".into()]],
         without: vec!["iris".into()],
         among: vec![],
         order: Order::Updated,
@@ -286,7 +287,7 @@ async fn without_an_instance_no_build_is_looked_at() {
     let search = Search {
         words: "light".into(),
         fits,
-        categories: vec!["game-mechanics".into()],
+        categories: vec![vec!["game-mechanics".into()]],
         without: vec![],
         among: vec![],
         order: Order::Updated,

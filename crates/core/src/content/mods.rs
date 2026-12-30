@@ -6,17 +6,14 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use super::{Fits, Found, Kind, Order, Project, Search, Source, Stage, side_by_side};
+use super::{
+    FOUND_ON_A_PAGE, Fits, Found, Kind, LONGEST_WORDS, Order, Project, Search, Source, Stage,
+    side_by_side,
+};
 use crate::error::{Error, ErrorCode, Result};
 use crate::loader::{LoaderKind, Played};
 use crate::signs::on_one_line;
 use crate::text::say;
-
-/// How many a page has at most. The UI has it from the bindings.
-pub const MODS_ON_A_PAGE: u32 = 10;
-
-/// How much of what the player types is looked for. An address has no room for a whole book.
-const LONGEST_WORDS: usize = 100;
 
 /// What a mod is about, as Modrinth sorts them. Its names are those of Modrinth.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -164,12 +161,12 @@ fn search_of(wanted: &ModSearch, fits: Fits) -> Search {
     Search {
         words: wanted.words.trim().chars().take(LONGEST_WORDS).collect(),
         fits,
-        categories: wanted.categories.iter().map(name_of).collect(),
+        categories: vec![wanted.categories.iter().map(name_of).collect()],
         without: wanted.without.clone(),
         among: vec![],
         order: wanted.order,
-        skip: wanted.page.saturating_mul(MODS_ON_A_PAGE),
-        take: MODS_ON_A_PAGE,
+        skip: wanted.page.saturating_mul(FOUND_ON_A_PAGE),
+        take: FOUND_ON_A_PAGE,
     }
 }
 

@@ -69,6 +69,24 @@ It does not begin while the game of the instance starts or runs.
 2. Modrinth is asked about all files at once. A file that it knows gets its name, joins the lockfile and is offered updates like any other mod.
 3. One that it does not know stays "Added by hand", and so does a second build of a mod that is there already. It can be turned off, on and removed, and no update touches it.
 
+## Add a resource pack from Modrinth
+
+1. The player presses Browse packs on the Resource packs tab. The list has the packs with a build for the version of the instance, and with "Older packs too" also the others, each with the version that its newest build is for.
+2. Install takes the build for this version, the most finished and then the newest, or without one the same of all builds (`best` in `crates/core/src/content/packs/find.rs`). The list has looked at the builds by the same rule, so what a row says is what comes.
+3. The file is fetched into `cache/packs/`, checked, and moved into `resourcepacks` of this instance. No file is replaced: another one with its name leaves the new pack the next free name. Then the lockfile says what came. When it cannot, the file goes away again. A game that runs is no hindrance.
+4. The button shows how far it is, and says Installed at the end. A failure stands in the row.
+
+What a pack needs is not fetched: a few packs name a mod, which a Vanilla instance could not use.
+
+## Update resource packs
+
+1. The Resource packs tab says which packs have a newer build for the version of the game, as the Mods tab does. The player updates one of them, or all.
+2. All new files are fetched and checked aside. Then each takes the place of the one before, and the lockfile is written. When a step fails, everything is as before.
+3. The new file mostly has another name, by which the game would not know it. So the names in `options.txt` change with it, in `resourcePacks` and in `incompatibleResourcePacks`, and the pack stays on and in its place (`packs/options.rs`). That is why no update begins while the game starts or runs: it writes that file when it ends.
+4. The file from before is not kept, and there is no Go back for packs. Modrinth still has it.
+
+A zip file that the player has put there is known as with mods: when Modrinth knows it, it gets its name, joins the lockfile and is offered updates. Another file of a project that has more than one, such as an extra beside the main pack, stays "Added by hand", because an update would bring the main one in its place.
+
 ## Add a resource pack from a file
 
 1. The player presses "Add a file from this computer" on the Resource packs tab, which opens the dialog of Windows for zip files, or drags files onto the window while the tab is open. The app keeps the paths of the files for the core (`src-tauri/src/files.rs`): the page only hears that something is over the window or was dropped, and asks for it to be added to its instance.
@@ -76,7 +94,7 @@ It does not begin while the game of the instance starts or runs.
 3. The good files are copied as one task, which can be cancelled, into `cache/packs/`. Each copy is looked at once more in the same way, because the file can have changed since, above all before a Retry. They go into `resourcepacks` when all of them are there, and when one of them finds no place there, none stays. The file of the player stays where it is. A game that runs is no hindrance: it finds the pack when its own list is opened.
 4. No file is replaced. The same content under the same name is there already, and the launcher says so. Another content gets the next free name, such as "Fancy (1)". The game looks for `.zip` in small letters only, so the copy has it so.
 
-The tab lists what the game takes for a pack: every `.zip`, and every folder with a `pack.mcmeta`. The name is that of the file, as in the game. The description and the pack format come from `pack.mcmeta`, in every form that the versions of the game have had: `pack_format`, `supported_formats` (1.20.2 to 1.21.8), and `min_format` with `max_format` (since 1.21.9, which can be numbers like 88.1). The list is read anew when a task ends and when the player comes back to the window. Versions before 1.6 have texture packs in another folder and another form. The launcher does not know them.
+The tab lists what the game takes for a pack: every `.zip`, and every folder with a `pack.mcmeta`. The name is that of the project for a pack in the lockfile, else that of the file, as in the game. The description and the pack format come from `pack.mcmeta`, in every form that the versions of the game have had: `pack_format`, `supported_formats` (1.20.2 to 1.21.8), and `min_format` with `max_format` (since 1.21.9, which can be numbers like 88.1). The list is read anew when a task ends and when the player comes back to the window. Versions before 1.6 have texture packs in another folder and another form. The launcher does not know them.
 
 ## Turn a mod off or on, or remove it
 

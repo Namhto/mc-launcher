@@ -17,7 +17,7 @@ pub struct ForInstance {
     /// The ID of the instance.
     pub id: String,
     pub work: InstanceWork,
-    /// The project of the mod that is added.
+    /// The project of the mod or the resource pack that is added or updated.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
 }
@@ -45,6 +45,8 @@ pub enum InstanceWork {
     Apply,
     /// Resource packs are added to it.
     Packs,
+    /// Newer builds take the place of its resource packs.
+    UpdatePacks,
     /// Mods that are there are turned on or off, or removed. That is no task and takes a moment.
     Change,
     /// Its Java is tried with its options, without the game. That is no task, and the player waits for it.
@@ -84,6 +86,10 @@ impl InstanceWork {
             (TestJava, _) | (_, TestJava) => false,
             // Each pack comes whole and is no part of anything else. A delete ends this itself.
             (Packs, _) | (_, Packs) => false,
+            // The game has its packs open, and one that starts reads which are on.
+            (Copy | Game, UpdatePacks) | (UpdatePacks, Copy) => true,
+            (Launch, UpdatePacks) | (UpdatePacks, Launch) => !is_ending,
+            (UpdatePacks, _) | (_, UpdatePacks) => false,
             // They have the folder of the instance open.
             (Copy | Game, Delete) => true,
             // A copy would get half of what belongs together.
@@ -268,8 +274,20 @@ mod tests {
     use super::InstanceWork::*;
     use super::*;
 
-    const ALL: [InstanceWork; 13] = [
-        Install, Verify, Launch, Game, Copy, Mods, Update, Undo, Apply, Packs, Change, TestJava,
+    const ALL: [InstanceWork; 14] = [
+        Install,
+        Verify,
+        Launch,
+        Game,
+        Copy,
+        Mods,
+        Update,
+        Undo,
+        Apply,
+        Packs,
+        UpdatePacks,
+        Change,
+        TestJava,
         Delete,
     ];
 
@@ -320,7 +338,17 @@ mod tests {
     fn what_goes_on_says_what_may_begin_beside_it() {
         for work in [Install, Verify] {
             let expected = [
-                Game, Copy, Mods, Update, Undo, Apply, Packs, Change, TestJava, Delete,
+                Game,
+                Copy,
+                Mods,
+                Update,
+                Undo,
+                Apply,
+                Packs,
+                UpdatePacks,
+                Change,
+                TestJava,
+                Delete,
             ];
             assert_eq!(beside(work, false), expected, "{work:?}");
             assert_eq!(beside(work, true), ALL, "{work:?}");
@@ -335,14 +363,40 @@ mod tests {
             [Install, Verify, Copy, Mods, Packs, Change, TestJava]
         );
         let all_but_a_copy = [
-            Install, Verify, Launch, Game, Mods, Update, Undo, Apply, Packs, TestJava, Delete,
+            Install,
+            Verify,
+            Launch,
+            Game,
+            Mods,
+            Update,
+            Undo,
+            Apply,
+            Packs,
+            UpdatePacks,
+            TestJava,
+            Delete,
         ];
         assert_eq!(beside(Mods, false), all_but_a_copy);
         let without_a_launch = [
-            Install, Verify, Game, Mods, Update, Undo, Apply, Packs, TestJava, Delete,
+            Install,
+            Verify,
+            Game,
+            Mods,
+            Update,
+            Undo,
+            Apply,
+            Packs,
+            UpdatePacks,
+            TestJava,
+            Delete,
         ];
         assert_eq!(beside(Update, false), without_a_launch);
         assert_eq!(beside(Undo, false), without_a_launch);
+        let but_change = beside(UpdatePacks, false);
+        let but_change = but_change.into_iter().filter(|work| *work != Change);
+        assert_eq!(but_change.collect::<Vec<_>>(), without_a_launch);
+        let but_copy = ALL.into_iter().filter(|work| *work != Copy);
+        assert_eq!(beside(UpdatePacks, true), but_copy.collect::<Vec<_>>());
         let all_but_a_copy = ALL.into_iter().filter(|work| *work != Copy);
         assert_eq!(beside(Change, false), all_but_a_copy.collect::<Vec<_>>());
         assert_eq!(

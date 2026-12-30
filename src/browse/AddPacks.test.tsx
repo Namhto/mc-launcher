@@ -1,0 +1,209 @@
+import { emit } from "@tauri-apps/api/event";
+import { mockIPC } from "@tauri-apps/api/mocks";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createRef } from "react";
+import { beforeEach, expect, test } from "vitest";
+import type { Begun, CoreError, FoundPack, FoundPacks, Instance, PackSearch, Task } from "../core/bindings";
+import { iconsInTests } from "../parts/icons-in-tests";
+import { AddPacks } from "./AddPacks";
+
+const instance: Instance = {
+  id: "pvp",
+  name: "PvP",
+  game: { version: "1.8.9", type: "release" },
+  loader: null,
+  worlds: 0,
+  mods: 0,
+  resourcePacks: 0,
+  lastPlayed: null,
+  window: null,
+  java: {},
+  installed: true,
+  colour: "green",
+  presets: [],
+  modpack: false,
+};
+const pack = (name: string, more: Partial<FoundPack> = {}): FoundPack => ({
+  id: name,
+  name,
+  summary: `What ${name} looks like.`,
+  categories: [],
+  stage: "release",
+  size: 4 * 1024 * 1024,
+  newestFor: null,
+  ...more,
+});
+
+let answer: (wanted: PackSearch) => FoundPacks | CoreError;
+let asked: PackSearch[];
+/** The packs that are in the instance, those that were begun, and what comes of that. */
+let there: string[];
+let begun: string[];
+let begins: Begun | CoreError;
+
+function fail(answer: unknown): never {
+  throw answer;
+}
+
+beforeEach(() => {
+  asked = [];
+  there = [];
+  begun = [];
+  begins = { type: "task", data: 7 };
+  answer = ({ page }) => ({ packs: [pack(`Pack ${page + 1}`)], total: 2306, there: 0, older: 0 });
+  const icons = iconsInTests();
+  mockIPC((command, args) => {
+    if (command === "tasks") return [];
+    if (command === "icons") return icons.answer(args);
+    if (command === "packs_there") return there;
+    if (command === "instance") return instance;
+    if (command === "install_pack") {
+      begun.push((args as { project: string }).project);
+      return "code" in begins ? fail(begins) : begins;
+    }
+    if (command !== "find_packs") return null;
+    const { wanted } = args as { wanted: PackSearch };
+    asked.push(wanted);
+    const given = answer(wanted);
+    return "code" in given ? fail(given) : given;
+  }, { shouldMockEvents: true });
+});
+
+const open = () => render(<AddPacks id="pvp" heading={createRef()} />);
+const button = (name: string) => screen.getByRole("button", { name });
+const box = (name: string) => screen.getByRole<HTMLInputElement>("checkbox", { name });
+const last = () => asked[asked.length - 1];
+const usual: PackSearch = { words: "", styles: [], resolutions: [], order: "downloads", page: 0, older: false, without: [] };
+const send = (more: Partial<Task>, work: "packs" | "updatePacks" = "packs") => {
+  const data: Task = { id: 7, title: "", instance: { id: "pvp", work, project: "Pack 1" }, state: { type: "running" }, stage: "", percent: null, doneBytes: null, totalBytes: null, ended: null, ending: null, ...more };
+  return act(() => emit("core-event", { type: "task", data }));
+};
+
+test("the packs for the instance are there with what helps to choose", async () => {
+  answer = () => ({
+    packs: [pack("Stone and Timber", { categories: ["vanilla-like", "16x"] }), pack("Early", { stage: "beta", categories: ["simplistic", "8x-", "512x+"] })],
+    total: 2306,
+    there: 0,
+    older: 0,
+  });
+  open();
+  await screen.findByText("Stone and Timber");
+
+  expect(asked).toEqual([usual]);
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("Browse resource packs");
+  expect(screen.getByText("What Stone and Timber looks like.")).toBeTruthy();
+  expect(screen.getByText("Vanilla-like · 16x · 4.0 MB")).toBeTruthy();
+  expect(screen.getByText("Simple · 8x or less · 512x or more · 4.0 MB")).toBeTruthy();
+  expect(screen.getByText("Beta")).toBeTruthy();
+  expect(screen.getByText("1 to 10 of 2,306")).toBeTruthy();
+  expect(screen.getByRole("searchbox").getAttribute("aria-label")).toBe("Search 2,306 resource packs on Modrinth");
+  const back = await screen.findByRole("link", { name: "PvP" });
+  expect(back.getAttribute("href")).toBe("#/instance/pvp/resource-packs");
+  expect(screen.getByText("Turn on a new pack in the game: Options, then Resource Packs.")).toBeTruthy();
+});
+
+test("the styles and the resolutions narrow the list together", async () => {
+  open();
+  await screen.findByText("Pack 1");
+  const filters = within(screen.getByRole("complementary", { name: "Filters" }));
+  const boxes = filters.getAllByRole("checkbox").map((one) => one.closest("label")!.textContent);
+  expect(boxes).toEqual(["Vanilla-like", "Realistic", "Simple", "Themed", "16x or less", "32x", "64x", "128x or more", "Not already installed", "Older packs too"]);
+
+  fireEvent.click(button("Next"));
+  await screen.findByText("Pack 2");
+  fireEvent.click(box("Realistic"));
+  await waitFor(() => expect(last()).toEqual({ ...usual, styles: ["realistic"] }));
+  const all = { "16x or less": ["8x-", "16x"], "32x": ["32x", "48x"], "64x": ["64x"], "128x or more": ["128x", "256x", "512x+"] };
+  for (const [name, resolutions] of Object.entries(all)) {
+    fireEvent.click(box(name));
+    await waitFor(() => expect(last()).toEqual({ ...usual, styles: ["realistic"], resolutions }));
+    fireEvent.click(box(name));
+  }
+  fireEvent.click(box("32x"));
+  fireEvent.click(box("64x"));
+  await waitFor(() => expect(last()!.resolutions).toEqual(["32x", "48x", "64x"]));
+
+  // Nothing fits, and one button clears both.
+  answer = ({ styles }) => ({ packs: styles.length > 0 ? [] : [pack("Pack 1")], total: styles.length > 0 ? 0 : 2306, there: 0, older: 0 });
+  fireEvent.click(box("Themed"));
+  await screen.findByText("No resource pack fits what you are looking for.");
+  fireEvent.click(button("Show all resource packs"));
+  await waitFor(() => expect(last()).toEqual(usual));
+  expect(box("32x").checked).toBe(false);
+});
+
+test("older packs come when the player wants them, and each says what it is for", async () => {
+  answer = ({ older, page }) =>
+    older
+      ? { packs: [pack("Old Library", { newestFor: "1.20.4", categories: ["32x"] })], total: 9000, there: 0, older: 0 }
+      : { packs: [pack(`Pack ${page + 1}`)], total: 30, there: 0, older: 7 };
+  open();
+  await screen.findByText("7 more that fit are made for other game versions.");
+  fireEvent.click(button("Next"));
+  await screen.findByText("Pack 2");
+
+  // They are another list, which begins at its first page.
+  fireEvent.click(button("Show older packs"));
+  await screen.findByText("Newest is for 1.20.4 · 32x · 4.0 MB");
+  expect(last()).toEqual({ ...usual, older: true });
+  expect(box("Older packs too").checked).toBe(true);
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Resource packs" }));
+
+  // It can be installed all the same.
+  fireEvent.click(button("Install Old Library"));
+  await waitFor(() => expect(begun).toEqual(["Old Library"]));
+});
+
+test("one press installs a pack, and the button follows it", async () => {
+  open();
+  await screen.findByText("Pack 1");
+  fireEvent.click(button("Install Pack 1"));
+  await waitFor(() => expect(begun).toEqual(["Pack 1"]));
+  await send({ percent: 40 });
+  expect(screen.getByRole("button", { name: "Adding 40%: Pack 1. Open tasks" })).toBeTruthy();
+  await send({ state: { type: "failed", error: { code: "network", message: "Modrinth is busy." } } });
+  expect(screen.getByText("Modrinth is busy.")).toBeTruthy();
+
+  begins = { code: "storage", message: "It is gone." };
+  fireEvent.click(button("Install Pack 1"));
+  await screen.findByText("It is gone.");
+  begins = { type: "task", data: 7 };
+  fireEvent.click(button("Install Pack 1"));
+  await waitFor(() => expect(begun).toHaveLength(3));
+  there = ["Pack 1"];
+  await send({ state: { type: "finished" } });
+  expect(screen.getByText("Installed")).toBeTruthy();
+  // The row stays until the list begins anew.
+  expect(asked).toHaveLength(1);
+  fireEvent.click(box("32x"));
+  await waitFor(() => expect(last()!.without).toEqual(["Pack 1"]));
+});
+
+test("the update of a pack is not its install", async () => {
+  there = ["Pack 1"];
+  open();
+  await screen.findByText("Pack 1");
+  expect(asked[0]!.without).toEqual(["Pack 1"]);
+  await send({ percent: 40 }, "updatePacks");
+  expect(screen.queryByText(/^Adding/)).toBeNull();
+  expect(screen.getByText("Installed")).toBeTruthy();
+});
+
+test("a pack that is installed is not in the list, and a search says so", async () => {
+  there = ["Stones"];
+  answer = ({ without }) => (without.length > 0 ? { packs: [], total: 0, there: 1, older: 0 } : { packs: [pack("Stones")], total: 1, there: 0, older: 0 });
+  open();
+  await screen.findByText("1 resource pack that fits is installed already.");
+  fireEvent.click(button("Show installed packs"));
+  await screen.findByText("What Stones looks like.");
+  expect(box("Not already installed").checked).toBe(false);
+  expect(screen.getByText("Installed")).toBeTruthy();
+});
+
+test("a game version without packs says so, and leads back to the instance", async () => {
+  answer = () => ({ packs: [], total: 0, there: 0, older: 0 });
+  open();
+  await screen.findByText("Modrinth has no resource packs for this game version yet.");
+  fireEvent.click(button("Back to the instance"));
+  expect(window.location.hash).toBe("#/instance/pvp/resource-packs");
+});

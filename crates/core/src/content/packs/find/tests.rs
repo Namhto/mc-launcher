@@ -1,0 +1,286 @@
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use serde_json::json;
+
+use super::*;
+use crate::content::{Answer, BuildFile, Details, SourceId};
+use crate::loader::LoaderKind;
+
+/// A source with these projects, each with its builds: how finished one is, when it came, and for which versions.
+#[derive(Default)]
+struct Shelf {
+    projects: Vec<(&'static str, Vec<Build>)>,
+    /// How many there are for the version of the instance, for any version, and of those that the player has.
+    counts: (u32, u32, u32),
+    searched: Mutex<Vec<Search>>,
+    looked_at: Mutex<Vec<Fits>>,
+}
+
+fn build(file: &str, stage: Stage, published: i64, games: &[&str]) -> Build {
+    Build {
+        id: format!("b{published}"),
+        project: "any".into(),
+        version: "1".into(),
+        stage,
+        published,
+        games: games.iter().copied().map(String::from).collect(),
+        file: BuildFile {
+            name: file.into(),
+            address: String::new(),
+            size: 4_000_000 + published as u64,
+            sha1: String::new(),
+            sha512: String::new(),
+        },
+        is_main: true,
+        needs: vec![],
+    }
+}
+
+impl Source for Shelf {
+    fn id(&self) -> SourceId {
+        SourceId::Modrinth
+    }
+
+    fn search<'a>(&'a self, search: &'a Search) -> Answer<'a, Found> {
+        self.searched.lock().unwrap().push(search.clone());
+        let project = |(id, _): &(&str, Vec<Build>)| Project {
+            id: (*id).into(),
+            slug: (*id).into(),
+            name: format!("\u{202e}{}", id.to_uppercase()),
+            summary: format!("What {id}\n\nlooks like.\u{200b}"),
+            icon: None,
+            downloads: 7,
+            categories: ["minecraft", "tweaks", "vanilla-like", "8x-", "512x+"]
+                .map(String::from)
+                .into(),
+        };
+        let (here, anywhere, there) = self.counts;
+        let total = match (&search.fits.game, search.among.is_empty()) {
+            (_, false) => there,
+            (Some(_), true) => here,
+            (None, true) => anywhere,
+        };
+        let projects = self.projects.iter().map(project).collect();
+        Box::pin(async move { Ok(Found { projects, total }) })
+    }
+
+    fn project<'a>(&'a self, _: &'a str) -> Answer<'a, Option<Details>> {
+        unreachable!()
+    }
+
+    fn projects_of<'a>(&'a self, _: &'a [String]) -> Answer<'a, HashMap<String, Project>> {
+        unreachable!()
+    }
+
+    fn builds<'a>(&'a self, id: &'a str, fits: &'a Fits) -> Answer<'a, Option<Vec<Build>>> {
+        self.looked_at.lock().unwrap().push(fits.clone());
+        let one = self.projects.iter().find(|(one, _)| *one == id);
+        let builds = one.map(|(_, builds)| builds.clone());
+        Box::pin(async move { Ok(builds) })
+    }
+
+    fn builds_for<'a>(
+        &'a self,
+        _: &'a str,
+        _: LoaderKind,
+        _: &'a [String],
+    ) -> Answer<'a, Option<Vec<Build>>> {
+        unreachable!()
+    }
+
+    fn build<'a>(&'a self, _: &'a str) -> Answer<'a, Option<Build>> {
+        unreachable!()
+    }
+
+    fn builds_of<'a>(&'a self, _: &'a [String]) -> Answer<'a, HashMap<String, Build>> {
+        unreachable!()
+    }
+
+    fn newest_of<'a>(
+        &'a self,
+        _: &'a [String],
+        _: &'a Fits,
+        _: Stage,
+    ) -> Answer<'a, HashMap<String, Build>> {
+        unreachable!()
+    }
+}
+
+const GAME: &str = "26.4.1";
+
+fn wanted() -> PackSearch {
+    serde_json::from_value(json!({
+        "words": "", "styles": [], "resolutions": [], "order": "downloads", "page": 0, "older": false,
+        "without": [],
+    }))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_pack_says_what_would_be_installed_of_it() {
+    let shelf = Arc::new(Shelf {
+        projects: vec![
+            (
+                "both",
+                vec![
+                    build("beta.zip", Stage::Beta, 9, &[GAME]),
+                    build("old.zip", Stage::Release, 8, &["26.3"]),
+                    build("new.zip", Stage::Release, 7, &["26.3", GAME]),
+                    build("first.zip", Stage::Release, 6, &[GAME]),
+                ],
+            ),
+            ("early", vec![build("a.zip", Stage::Alpha, 1, &[GAME])]),
+            ("none", vec![]),
+            // The game reads neither of them.
+            ("jar", vec![build("a.jar", Stage::Release, 1, &[GAME])]),
+            ("large", vec![build("a.ZIP", Stage::Release, 1, &[GAME])]),
+        ],
+        counts: (42, 99, 3),
+        ..Shelf::default()
+    });
+
+    let found = find(shelf.clone(), GAME, wanted()).await.unwrap();
+
+    let seen: Vec<_> = found
+        .packs
+        .iter()
+        .map(|one| (one.id.as_str(), one.stage, one.size, &one.newest_for))
+        .collect();
+    let expected = [
+        ("both", Stage::Release, 4_000_007, &None),
+        ("early", Stage::Alpha, 4_000_001, &None),
+    ];
+    assert_eq!(seen, expected);
+    let first = &found.packs[0];
+    assert_eq!(
+        (first.name.as_str(), first.summary.as_str()),
+        ("BOTH", "What both looks like.")
+    );
+    let known = [
+        PackCategory::VanillaLike,
+        PackCategory::UpTo8,
+        PackCategory::From512,
+    ];
+    assert_eq!(first.categories, known);
+    // Nothing is missing in a list that nobody searches, so nothing more is asked.
+    assert_eq!((found.total, found.there, found.older), (42, 0, 0));
+    assert_eq!(shelf.searched.lock().unwrap().len(), 1);
+    let looked_at = shelf.looked_at.lock().unwrap();
+    assert_eq!(looked_at.len(), 5);
+    assert!(looked_at.iter().all(|one| *one == fits(Some(GAME))));
+}
+
+#[tokio::test]
+async fn an_older_pack_says_which_version_its_newest_build_is_for() {
+    let old = |games| vec![build("a.zip", Stage::Release, 5, games)];
+    let shelf = Arc::new(Shelf {
+        projects: vec![
+            (
+                "old",
+                vec![
+                    build("a.zip", Stage::Release, 5, &["1.21.9", "1.21.11", "1.8"]),
+                    build("b.zip", Stage::Release, 4, &["26.2"]),
+                    build("c.zip", Stage::Beta, 6, &["26.3"]),
+                ],
+            ),
+            ("snapshot", old(&["26.4-snapshot-5", "26.4", "23w31a"])),
+            ("odd", old(&["23w31a\u{200b}"])),
+            ("nameless", old(&[])),
+            ("mine", old(&["1.8", GAME])),
+        ],
+        counts: (42, 99, 3),
+        ..Shelf::default()
+    });
+    let mut wanted = wanted();
+    wanted.older = true;
+    wanted.words = "stone".into();
+
+    let found = find(shelf.clone(), GAME, wanted).await.unwrap();
+
+    let versions = found.packs.iter().map(|one| one.newest_for.as_deref());
+    let expected = [Some("1.21.11"), Some("26.4"), Some("23w31a"), None, None];
+    assert_eq!(versions.collect::<Vec<_>>(), expected);
+    // They are in the list, so nobody has to know how many they are.
+    assert_eq!((found.total, found.older), (99, 0));
+    assert_eq!(shelf.searched.lock().unwrap()[0].fits, fits(None));
+    let looked_at = shelf.looked_at.lock().unwrap();
+    assert!(looked_at.iter().all(|one| *one == fits(None)));
+}
+
+#[tokio::test]
+async fn a_search_says_how_many_others_fit_it() {
+    let look = async |change: fn(&mut PackSearch), counts| {
+        let shelf = Arc::new(Shelf {
+            counts,
+            ..Shelf::default()
+        });
+        let mut wanted = wanted();
+        change(&mut wanted);
+        let found = find(shelf, GAME, wanted).await.unwrap();
+        (found.total, found.there, found.older)
+    };
+    let of_a_word = |one: &mut PackSearch| {
+        one.words = "stone".into();
+        one.without = vec!["mine".into()];
+    };
+    assert_eq!(look(of_a_word, (2, 9, 1)).await, (2, 1, 7));
+    // Nothing else is there.
+    let of_nothing = |one: &mut PackSearch| one.without = vec!["mine".into()];
+    assert_eq!(look(of_nothing, (0, 9, 1)).await, (0, 1, 9));
+    // Without anything that is left out the player is told of nothing.
+    assert_eq!(look(|_| {}, (0, 0, 1)).await, (0, 0, 0));
+}
+
+#[tokio::test]
+async fn the_search_is_the_one_of_the_player() {
+    let shelf = Arc::new(Shelf {
+        counts: (42, 99, 3),
+        ..Shelf::default()
+    });
+    let wanted = PackSearch {
+        words: format!("  é{}", "x".repeat(200)),
+        styles: vec![PackCategory::Themed, PackCategory::VanillaLike],
+        resolutions: vec![PackCategory::UpTo8, PackCategory::Of16],
+        order: Order::Updated,
+        page: 3,
+        older: false,
+        without: vec!["mine".into()],
+    };
+
+    find(shelf.clone(), GAME, wanted).await.unwrap();
+
+    let first = Search {
+        words: format!("é{}", "x".repeat(99)),
+        fits: fits(Some(GAME)),
+        categories: vec![
+            vec!["themed".into(), "vanilla-like".into()],
+            vec!["8x-".into(), "16x".into()],
+        ],
+        without: vec!["mine".into()],
+        among: vec![],
+        order: Order::Updated,
+        skip: 30,
+        take: 10,
+    };
+    let searched = shelf.searched.lock().unwrap();
+    assert_eq!(searched[0], first);
+    // The other two only count.
+    let counts = Search {
+        skip: 0,
+        take: 1,
+        ..first
+    };
+    let there = Search {
+        without: vec![],
+        among: vec!["mine".into()],
+        ..counts.clone()
+    };
+    assert!(searched.contains(&there));
+    let anywhere = Search {
+        fits: fits(None),
+        ..counts
+    };
+    assert!(searched.contains(&anywhere));
+    assert_eq!(searched.len(), 3);
+}

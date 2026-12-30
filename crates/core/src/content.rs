@@ -36,6 +36,12 @@ use crate::loader::LoaderKind;
 use crate::net::{Download, Expected};
 use crate::text::say;
 
+/// How many a page of what was found has at most. The UI has it from the bindings.
+pub const FOUND_ON_A_PAGE: u32 = 10;
+
+/// How much of what the player types is looked for. An address has no room for a whole book.
+const LONGEST_WORDS: usize = 100;
+
 /// Where the sources are asked.
 #[derive(Debug, Clone)]
 pub struct Services {
@@ -119,8 +125,8 @@ pub enum Order {
 pub struct Search {
     pub words: String,
     pub fits: Fits,
-    /// The names that the source has for them. A project has to be in one of these, when there are any.
-    pub categories: Vec<String>,
+    /// Groups of the names that the source has for them. A project has to be in one of each group that has any.
+    pub categories: Vec<Vec<String>>,
     /// The IDs of projects that are not wanted.
     pub without: Vec<String>,
     /// The IDs of the only ones that are, when there are any.
@@ -189,6 +195,8 @@ pub struct Build {
     pub published: i64,
     pub games: Vec<String>,
     pub file: BuildFile,
+    /// Whether that is what is installed of it, and not one that is there beside it.
+    pub is_main: bool,
     pub needs: Vec<Dependency>,
 }
 

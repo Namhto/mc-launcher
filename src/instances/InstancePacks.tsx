@@ -1,18 +1,23 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { type AddedPacks, commands, type CoreError, type InstancePack, type PackFault, type RefusedPack, type Task } from "../core/bindings";
-import { Button } from "../parts/Button";
+import { Button, ButtonLink } from "../parts/Button";
 import { DropFiles } from "../parts/DropFiles";
 import { Icon } from "../parts/Icon";
 import { ModName, ModPicture } from "../parts/ModLooks";
-import { MoreMenu } from "../parts/MoreMenu";
+import { type MenuAction, MoreMenu } from "../parts/MoreMenu";
 import { Problem } from "../parts/Problem";
 import { Search } from "../parts/Search";
-import { Table } from "../parts/Table";
-import { isGoing, whyNotBegun } from "../tasks/going";
+import { someOf } from "../parts/someOf";
+import { type Column, Table } from "../parts/Table";
+import { UpdateButton } from "../parts/UpdateButton";
+import { openHere } from "../shell/openHere";
+import { addressOfAddPacks } from "../shell/route";
+import { inShort, isGoing, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
 import { lastEnding } from "../tasks/useTasks";
 import { say } from "../text/say";
 import "./instanceMods.css";
+import type { Known } from "./ModRow";
 import { useInstancePacks } from "./useInstancePacks";
 
 interface Props {
@@ -58,12 +63,24 @@ function Format({ of: { formats } }: { of: InstancePack }) {
   return <code>{from === to ? from : `${from}–${to}`}</code>;
 }
 
-/** The resource packs of one instance, and the ways to add one. */
+const columns = (hasDetails: boolean): Column[] => [
+  { name: say("instance-packs.pack") },
+  ...(hasDetails
+    ? [
+        { name: say("instance-packs.version"), width: "mods-wide mods-of-version" },
+        { name: say("instance-packs.format"), width: "mods-wide mods-of-source" },
+      ]
+    : []),
+  { name: say("instance-mods.status"), width: "mods-of-status" },
+  { name: say("more-menu.title"), width: "mods-of-menu", isQuiet: true },
+];
+
+/** The resource packs of one instance, the ways to add one, and which have a newer version. */
 export function InstancePacks({ id, tasks, count }: Props) {
   const ending = lastEnding(tasks);
-  const { packs, of, problem, lookAgain } = useInstancePacks(id, ending);
+  const { packs, of, updates, isChecked, problem, notChecked, lookAgain, checkNow } = useInstancePacks(id, ending);
   const [typed, setTyped] = useState("");
-  const [hasFormats, setHasFormats] = useState(false);
+  const [hasDetails, setHasDetails] = useState(false);
   const [refused, setRefused] = useState("");
   /** Counts the answers, because the same one can come twice and is news each time. */
   const [answers, setAnswers] = useState(0);
@@ -76,11 +93,26 @@ export function InstancePacks({ id, tasks, count }: Props) {
   const [started, setStarted] = useState<number>();
   const search = useRef<HTMLInputElement>(null);
   const part = useRef<HTMLElement>(null);
+  /** The player has begun an update, and its button goes away once there is nothing more to do with it. */
+  const wasPressed = useRef(false);
+  useLayoutEffect(() => {
+    if (!wasPressed.current || document.activeElement !== document.body) return;
+    wasPressed.current = false;
+    part.current?.focus({ preventScroll: true });
+  });
 
   const all = packs ?? [];
   const isEmpty = !problem && (packs ? all.length === 0 : count === 0);
   const words = typed.trim().toLowerCase();
   const listed = all.filter(({ name }) => name.toLowerCase().includes(words));
+  const knownOf = ({ file }: InstancePack): Known =>
+    notChecked ? "notAsked" : updates?.known.includes(file) ? "yes" : updates?.unknown.includes(file) ? "no" : "asking";
+  const isNewer = (pack: InstancePack) => !!pack.project && !!updates?.newer.includes(pack.project) && knownOf(pack) !== "no";
+  const newer = all.filter(isNewer);
+  const updating = tasks.filter(({ instance }) => instance?.id === id && instance.work === "updatePacks").filter(isGoing);
+  /** Its row stays the same one when an update brings another file. A strange lockfile can name a project twice. */
+  const keyOf = ({ project, file }: InstancePack) =>
+    project && all.filter((pack) => pack.project === project).length === 1 ? `/${project}` : file;
   const last = tasks.find((task) => task.id === started);
   const failed = last?.state.type === "failed" ? lineOf(last) : "";
   const news = last && !isGoing(last) && !failed ? lineOf(last) : "";
@@ -117,7 +149,37 @@ export function InstancePacks({ id, tasks, count }: Props) {
     // The button of the empty list goes away with it.
     if (begun && isEmpty) part.current?.focus({ preventScroll: true });
   };
+  const update = async (project: string | null) => {
+    wasPressed.current = true;
+    before.current = undefined;
+    setNotShown("");
+    const answer = await commands.updatePacks(id, project);
+    setAnswers((before) => before + 1);
+    setRefused(whyNotBegun(answer));
+    setStarted(answer.status === "ok" && answer.data.type === "task" ? answer.data.data : undefined);
+  };
+  /** What was said before is not the answer to what comes now. A task that goes on will still say how it went. */
+  const check = () => {
+    setNotShown("");
+    setRefused("");
+    if (last && !isGoing(last)) setStarted(undefined);
+    checkNow();
+  };
+  const sayHow = (answer: { status: "ok" } | { status: "error"; error: CoreError }) => {
+    // What was said before stays in its place.
+    if (answer.status === "error") setAnswers((before) => before + 1);
+    setNotShown(answer.status === "ok" ? "" : answer.error.message);
+  };
   const choose = () => void add(() => commands.choosePacks(id));
+
+  const browse = (
+    <ButtonLink href={addressOfAddPacks(id)} onClick={openHere}>
+      <Icon size={16} strokeWidth={2.5}>
+        <path d="M12 5v14M5 12h14" />
+      </Icon>
+      {say("instance-packs.browse")}
+    </ButtonLink>
+  );
 
   return (
     <section ref={part} tabIndex={-1} aria-label={say("instance-packs.title")} className="instance-mods">
@@ -132,23 +194,30 @@ export function InstancePacks({ id, tasks, count }: Props) {
           list={say("instance-packs.title")}
           groups={[
             // The empty list has a button for it.
-            isEmpty ? [] : [{ name: say("instance-packs.add"), onChoose: choose }],
+            isEmpty
+              ? []
+              : [
+                  { name: say("instance-packs.add"), onChoose: choose },
+                  ...(all.length > 0 ? [{ name: say("instance-mods.check"), onChoose: check }] : []),
+                ],
             [
-              ...(all.length > 0 ? [{ name: say("instance-packs.show-formats"), on: hasFormats, onChange: setHasFormats }] : []),
+              ...(all.length > 0 ? [{ name: say("instance-packs.show-details"), on: hasDetails, onChange: setHasDetails }] : []),
               {
                 name: say("instance-packs.open-folder"),
-                onChoose: () => void commands.showPacksFolder(id).then((answer) => setNotShown(answer.status === "ok" ? "" : answer.error.message)),
+                onChoose: () => void commands.showPacksFolder(id).then(sayHow),
               },
             ],
           ]}
         />
+        {!isEmpty && browse}
       </div>
       <Problem key={answers} toView>
         {notShown || [refused, failed].filter(Boolean).join("\n")}
       </Problem>
+      {/* Without an answer about updates the packs are there all the same. */}
       <div className="problem-and-button">
-        <Problem>{problem}</Problem>
-        {problem && (
+        <Problem>{problem || notChecked}</Problem>
+        {(problem || notChecked) && (
           <Button
             onClick={() => {
               // The button goes away.
@@ -160,21 +229,32 @@ export function InstancePacks({ id, tasks, count }: Props) {
           </Button>
         )}
       </div>
+      {newer.length > 0 && (
+        <div className="instance-mods-notice">
+          <p>
+            <strong>{say("instance-mods.updates", { count: newer.length })}</strong> {someOf(newer.map(({ name }) => name))}
+          </p>
+          <UpdateButton
+            words={say("instance-mods.update-all")}
+            label={say("instance-mods.update-all")}
+            name={say("instance-packs.title")}
+            task={updating.find((task) => !task.instance?.project)}
+            isWaiting={updating.length > 0}
+            onUpdate={() => void update(null)}
+          />
+        </div>
+      )}
       {/* It stays, so that a screen reader hears what appears in it. */}
       <p role="status" className="instance-mods-news">
-        {news}
+        {news || (isChecked && newer.length === 0 && say("instance-mods.none-newer"))}
       </p>
       {isEmpty && (
         <div className="not-here-yet">
           <p>
             {say("instance-packs.none")} {say("instance-packs.none.how")}
           </p>
-          <Button onClick={choose}>
-            <Icon size={16} strokeWidth={2.5}>
-              <path d="M12 5v14M5 12h14" />
-            </Icon>
-            {say("instance-packs.add")}
-          </Button>
+          {browse}
+          <Button onClick={choose}>{say("instance-packs.add")}</Button>
         </div>
       )}
       {all.length > 0 && listed.length === 0 && (
@@ -194,13 +274,22 @@ export function InstancePacks({ id, tasks, count }: Props) {
       {listed.length > 0 && (
         <Table
           label={say("instance-packs.title")}
-          columns={[
-            { name: say("instance-packs.pack") },
-            ...(hasFormats ? [{ name: say("instance-packs.format"), width: "mods-wide mods-of-source" }] : []),
-          ]}
+          columns={columns(hasDetails)}
         >
           {listed.map((pack) => (
-            <PackRow key={pack.file} instance={id} pack={pack} hasFormats={hasFormats} isNew={pack.file === arrived} />
+            <PackRow
+              key={keyOf(pack)}
+              instance={id}
+              pack={pack}
+              hasDetails={hasDetails}
+              isNew={pack.file === arrived}
+              isNewer={isNewer(pack)}
+              known={knownOf(pack)}
+              task={updating.find((task) => task.instance?.project && task.instance.project === pack.project)}
+              isWaiting={updating.length > 0}
+              onUpdate={() => void update(pack.project ?? null)}
+              onPage={() => void commands.openModPage(pack.project!).then(sayHow)}
+            />
           ))}
         </Table>
       )}
@@ -211,13 +300,32 @@ export function InstancePacks({ id, tasks, count }: Props) {
 interface RowProps {
   instance: string;
   pack: InstancePack;
-  hasFormats: boolean;
+  /** Whether the versions and formats are shown. */
+  hasDetails: boolean;
   /** Whether it was just added. */
   isNew: boolean;
+  /** Whether it has a newer build. */
+  isNewer: boolean;
+  known: Known;
+  /** The update of this pack alone, while it goes on. */
+  task: Task | undefined;
+  /** Another update goes on. */
+  isWaiting: boolean;
+  onUpdate: () => void;
+  onPage: () => void;
 }
 
-function PackRow({ instance, pack, hasFormats, isNew }: RowProps) {
-  const { file, name, description, fault, stamp } = pack;
+function statusOf({ project }: InstancePack, known: Known): string {
+  if (!project) return say("instance-mods.by-hand");
+  if (known === "yes") return say("instance-mods.up-to-date");
+  if (known === "no") return say("instance-mods.not-known");
+  return known === "asking" ? say("instance-mods.looking") : say("mods.installed");
+}
+
+function PackRow({ instance, pack, hasDetails, isNew, isNewer, known, task, isWaiting, onUpdate, onPage }: RowProps) {
+  const { file, name, description, fault, stamp, project, version, shownFile, stage } = pack;
+  const actions: MenuAction[] = isNewer && !isWaiting ? [{ name: say("instance-packs.update-this"), onChoose: onUpdate }] : [];
+  if (project && known !== "no") actions.push({ name: say("instance-mods.open-page"), onChoose: onPage });
   const format = <Format of={pack} />;
   const row = useRef<HTMLTableRowElement>(null);
   useLayoutEffect(() => {
@@ -229,7 +337,7 @@ function PackRow({ instance, pack, hasFormats, isNew }: RowProps) {
         <div className="mods-name">
           <ModPicture of={{ instance, pack: file, stamp }} />
           <div>
-            <ModName name={name} />
+            <ModName name={name} stage={stage} />
             {fault ? (
               <span className="mods-line packs-fault">{FAULTS[fault]()}</span>
             ) : (
@@ -239,9 +347,11 @@ function PackRow({ instance, pack, hasFormats, isNew }: RowProps) {
                 </span>
               )
             )}
-            {/* A narrow window has no room for one more column. */}
-            {hasFormats && (
+            {/* A narrow window has no room for two more columns. */}
+            {hasDetails && (
               <span className="mods-line mods-narrow">
+                {version && <code>{version}</code>}
+                <code>{shownFile}</code>
                 <span>
                   {say("instance-packs.format")}: {format}
                 </span>
@@ -250,7 +360,23 @@ function PackRow({ instance, pack, hasFormats, isNew }: RowProps) {
           </div>
         </div>
       </th>
-      {hasFormats && <td className="mods-wide mods-quiet">{format}</td>}
+      {hasDetails && (
+        <>
+          <td className="mods-wide">
+            <span className="mods-version">
+              {version && <code>{version}</code>}
+              <code>{shownFile}</code>
+            </span>
+          </td>
+          <td className="mods-wide mods-quiet">{format}</td>
+        </>
+      )}
+      <td className="mods-quiet">
+        <span className={isNewer && !task ? "mods-state mods-newer" : "mods-state"}>
+          {task ? inShort(task) : isNewer ? say("instance-mods.newer") : statusOf(pack, known)}
+        </span>
+      </td>
+      <td>{actions.length > 0 && <MoreMenu of={name} groups={[actions]} />}</td>
     </tr>
   );
 }

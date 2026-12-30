@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { AddedPacks, CoreError, Drag, InstancePack, RefusedPack, Task } from "../core/bindings";
+import type { AddedPacks, Begun, CoreError, Drag, InstancePack, PackUpdates, RefusedPack, Task } from "../core/bindings";
 import { iconsInTests } from "../parts/icons-in-tests";
 import { useTasks } from "../tasks/useTasks";
 import { InstancePacks } from "./InstancePacks";
@@ -11,11 +11,15 @@ import { InstancePacks } from "./InstancePacks";
 let packs: InstancePack[] | CoreError;
 let added: AddedPacks | CoreError;
 let asked: string[];
+/** Which packs have a newer build, whether that was asked anew each time, and what comes of an update. */
+let updates: PackUpdates | CoreError;
+let isAnew: boolean[];
+let updated: Begun | CoreError;
 let icons: ReturnType<typeof iconsInTests>;
 /** How many packs the screen knows of before the tab has looked. */
 let count: number;
 
-const pack = (name: string, more: Partial<InstancePack> = {}): InstancePack => ({ file: `${name}.zip`, name, description: `What ${name} draws`, formats: { from: "15", to: "15" }, fault: null, stamp: "1", ...more });
+const pack = (name: string, more: Partial<InstancePack> = {}): InstancePack => ({ file: `${name}.zip`, name, shownFile: `${name}.zip`, project: null, version: "", stage: null, description: `What ${name} draws`, formats: { from: "15", to: "15" }, fault: null, stamp: "1", ...more });
 const refuses = (...refused: RefusedPack[]): AddedPacks => ({ begun: null, refused });
 const begins: AddedPacks = { begun: { type: "task", data: 7 }, refused: [] };
 
@@ -28,11 +32,26 @@ beforeEach(() => {
   added = begins;
   asked = [];
   count = 2;
+  updates = { newer: [], known: [], unknown: [], joined: false };
+  isAnew = [];
+  updated = { type: "task", data: 7 };
   icons = iconsInTests({ "Fancy.zip": { picture: "data:image/png;base64,AA" } });
   mockIPC((command, args) => {
     if (command === "tasks") return [];
     if (command === "icons") return icons.answer(args);
     if (command === "instance_packs") return "code" in packs ? fail(packs) : packs;
+    if (command === "pack_updates") {
+      isAnew.push((args as { anew: boolean }).anew);
+      return "code" in updates ? fail(updates) : updates;
+    }
+    if (command === "update_packs") {
+      asked.push(`update_packs ${(args as { project: string | null }).project}`);
+      return "code" in updated ? fail(updated) : updated;
+    }
+    if (command === "open_mod_page") {
+      asked.push(`open_mod_page ${(args as { project: string }).project}`);
+      return null;
+    }
     asked.push(`${command} ${(args as { instance: string }).instance}`);
     if (command === "show_packs_folder") return null;
     return "code" in added ? fail(added) : added;
@@ -64,23 +83,25 @@ test("each pack has its name, its description and its picture", async () => {
 
   expect(names()).toEqual(["Fancy", "Plain"]);
   const fancy = screen.getByRole("row", { name: "Fancy" });
-  expect(fancy.textContent).toBe("FancyWhat Fancy draws");
+  expect(fancy.textContent).toBe("FancyWhat Fancy drawsAdded by hand");
   expect(fancy.querySelector("img")!.getAttribute("src")).toBe("data:image/png;base64,AA");
   expect(screen.getByRole("row", { name: "Plain" }).querySelector("img")).toBeNull();
   expect(icons.asked).toEqual(["Fancy.zip", "Plain.zip"].map((file) => ({ type: "pack", data: { instance: "pvp", file } })));
 });
 
-test("the pack formats are shown when the player asks for them", async () => {
-  packs = [pack("Fancy"), pack("Newer", { formats: { from: "88.1", to: "104" } }), pack("Silent", { formats: null })];
+test("the versions and formats are shown when the player asks for them", async () => {
+  packs = [pack("Fancy", { project: "fancy", version: "1.2" }), pack("Newer", { formats: { from: "88.1", to: "104" } }), pack("Silent", { formats: null })];
   await open();
   expect(screen.queryByRole("columnheader", { name: "Pack format" })).toBeNull();
 
-  await choose("Show pack formats", "menuitemcheckbox");
+  await choose("Show versions and formats", "menuitemcheckbox");
 
   expect(screen.getByRole("columnheader", { name: "Pack format" })).toBeTruthy();
-  expect(screen.getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["15", "88.1–104", "Not given"]);
+  const rows = screen.getAllByRole("row").slice(1);
+  const cells = rows.map((row) => [...row.querySelectorAll("td")].slice(0, 2).map((cell) => cell.textContent));
+  expect(cells).toEqual([["1.2Fancy.zip", "15"], ["Newer.zip", "88.1–104"], ["Silent.zip", "Not given"]]);
   // In a narrow window it stands below the name.
-  expect([...document.querySelectorAll(".mods-narrow")].map((line) => line.textContent)).toEqual(["Pack format: 15", "Pack format: 88.1–104", "Pack format: Not given"]);
+  expect([...document.querySelectorAll(".mods-narrow")].map((line) => line.textContent)).toEqual(["1.2Fancy.zipPack format: 15", "Newer.zipPack format: 88.1–104", "Silent.zipPack format: Not given"]);
 });
 
 test("a pack that the game may not use says why", async () => {
@@ -118,6 +139,8 @@ test("an instance without packs says what they are and offers to add one", async
   fireEvent.click(screen.getByRole("button", { name: "More for Resource packs" }));
   expect(screen.getAllByRole("menuitem").map((entry) => entry.textContent)).toEqual(["Open the resource packs folder"]);
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+
+  expect(screen.getAllByRole("link", { name: "Browse packs" }).map((link) => link.getAttribute("href"))).toEqual(["#/add-resource-packs/pvp"]);
 
   const button = screen.getByRole("button", { name: "Add a file from this computer" });
   button.focus();
@@ -283,4 +306,133 @@ test("a pack that another one took the place of gets its new picture", async () 
   await settle();
 
   expect(icons.asked.slice(before)).toEqual([{ type: "pack", data: { instance: "pvp", file: "Fancy.zip" } }]);
+});
+
+const stones = (more: Partial<InstancePack> = {}) => pack("Stones", { project: "stones", version: "7", ...more });
+const trees = (more: Partial<InstancePack> = {}) => pack("Trees", { project: "trees", version: "1", ...more });
+/** What the status of each pack says. */
+const states = () => [...document.querySelectorAll(".mods-state")].map((one) => one.textContent);
+const comeBack = async () => {
+  await act(() => window.dispatchEvent(new Event("focus")));
+  await settle();
+};
+const ofUpdate = (project: string | null = null) => ({ instance: { id: "pvp", work: "updatePacks" as const, project } });
+
+test("each pack says whether it is up to date", async () => {
+  packs = [stones(), trees(), pack("Third", { project: "third" }), pack("Fourth", { project: "fourth" }), pack("Mine")];
+  updates = { newer: ["trees", "third"], known: ["Stones.zip", "Trees.zip"], unknown: ["Third.zip"], joined: false };
+  await open();
+
+  // Another file than the lockfile says is no older build of that pack.
+  expect(states()).toEqual(["Up to date", "Update available", "Not known to Modrinth", "Looking for updates", "Added by hand"]);
+  expect(isAnew).toEqual([false]);
+  expect(document.querySelector(".instance-mods-notice p")!.textContent).toBe("1 update available. Trees");
+  // Those without anything to do have no menu.
+  const menus = screen.getAllByRole("button", { name: /^More for / }).map((one) => one.getAttribute("aria-label"));
+  expect(menus).toEqual(["More for Resource packs", "More for Stones", "More for Trees", "More for Fourth"]);
+  fireEvent.click(screen.getByRole("button", { name: "More for Stones" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Open its page on Modrinth" }));
+  expect(asked).toEqual(["open_mod_page stones"]);
+
+  // Without an answer they are there all the same.
+  updates = { code: "network", message: "You are offline." };
+  await comeBack();
+  expect(problems()).toBe("You are offline.");
+  expect(states()).toEqual(["Installed", "Installed", "Installed", "Installed", "Added by hand"]);
+  updates = { newer: [], known: ["Stones.zip", "Trees.zip"], unknown: [], joined: false };
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await settle();
+  expect(problems()).toBe("");
+  expect(states().slice(0, 2)).toEqual(["Up to date", "Up to date"]);
+});
+
+test("one pack or all of them are updated", async () => {
+  packs = [stones(), trees()];
+  updates = { newer: ["stones", "trees"], known: ["Stones.zip", "Trees.zip"], unknown: [], joined: false };
+  await open();
+  const all = screen.getByRole("button", { name: "Update all" });
+  expect(screen.getByText("2 updates available.")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "More for Trees" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Update this pack" }));
+  await settle();
+  expect(asked).toEqual(["update_packs trees"]);
+  await send({ ...ofUpdate("trees"), percent: 40 });
+  expect(states()).toEqual(["Update available", "Updating 40%"]);
+  // One update waits for the other.
+  fireEvent.click(all);
+  expect(asked).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "More for Stones" }));
+  expect(screen.queryByRole("menuitem", { name: "Update this pack" })).toBeNull();
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+
+  // The new file has no newer build, also before Modrinth has said so.
+  const row = screen.getByRole("row", { name: "Trees" });
+  packs = [stones(), trees({ file: "Trees 2.zip" })];
+  updates = new Promise(() => {}) as unknown as PackUpdates;
+  await send({ ...ofUpdate("trees"), state: { type: "finished" }, stage: "Updated: Trees", ending: 1 });
+  await settle();
+  expect(states()).toEqual(["Update available", "Looking for updates"]);
+  expect(screen.getByRole("row", { name: "Trees" })).toBe(row);
+  expect(screen.getByRole("status").textContent).toBe("Updated: Trees");
+
+  all.focus();
+  fireEvent.click(all);
+  await settle();
+  expect(asked.at(-1)).toBe("update_packs null");
+  await send({ ...ofUpdate(), percent: 5 });
+  expect(screen.getByRole("button", { name: "Updating 5%: Resource packs. Open tasks" })).toBe(all);
+  updates = { newer: [], known: ["Stones.zip", "Trees 2.zip"], unknown: [], joined: false };
+  await send({ ...ofUpdate(), state: { type: "finished" }, stage: "Updated: Stones", ending: 2 });
+  await settle();
+  expect(states()).toEqual(["Up to date", "Up to date"]);
+  // Its button is gone, and the keyboard stays here.
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Resource packs" }));
+});
+
+test("why an update did not begin or failed is said", async () => {
+  packs = [stones()];
+  updates = { newer: ["stones"], known: ["Stones.zip"], unknown: [], joined: false };
+  updated = { type: "inTheWay", data: "game" };
+  await open();
+  const all = () => screen.getByRole("button", { name: "Update all" });
+  fireEvent.click(all());
+  await settle();
+  expect(problems()).toBe("The game of this instance is running. Stop it first, then try again.");
+
+  updated = { type: "task", data: 7 };
+  fireEvent.click(all());
+  await settle();
+  expect(problems()).toBe("");
+  await send({ ...ofUpdate(), state: { type: "failed", error: { code: "network", message: "Modrinth is busy." } } });
+  expect(problems()).toBe("Modrinth is busy.");
+  expect(all()).toBeTruthy();
+});
+
+test("the player can ask for updates anew, and reads when there are none", async () => {
+  packs = [stones()];
+  updates = { newer: [], known: ["Stones.zip"], unknown: [], joined: false };
+  await open();
+  expect(screen.getByRole("status").textContent).toBe("");
+  await choose("Check for updates now");
+  expect(isAnew).toEqual([false, true]);
+  expect(screen.getByRole("status").textContent).toBe("No newer versions found.");
+  // Nobody has asked for this one.
+  await comeBack();
+  expect(isAnew).toEqual([false, true, false]);
+  expect(screen.getByRole("status").textContent).toBe("");
+});
+
+test("a pack that Modrinth knows gets its name without another word", async () => {
+  packs = [pack("my stones")];
+  let answer: (updates: PackUpdates) => void = () => {};
+  updates = new Promise((done) => (answer = done)) as unknown as PackUpdates;
+  await open();
+  expect(names()).toEqual(["my stones"]);
+
+  packs = [stones({ file: "my stones.zip" })];
+  answer({ newer: [], known: ["my stones.zip"], unknown: [], joined: true });
+  await settle();
+  expect(names()).toEqual(["Stones"]);
+  expect(states()).toEqual(["Up to date"]);
 });

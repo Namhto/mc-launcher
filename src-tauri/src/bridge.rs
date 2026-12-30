@@ -10,13 +10,16 @@ use std::thread;
 
 use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::busy::Begun;
+use mc_launcher_core::content::FOUND_ON_A_PAGE;
 use mc_launcher_core::content::change::{ModChange, ModRemoval};
 use mc_launcher_core::content::choose::{ModVersion, VersionDoubts};
 use mc_launcher_core::content::faults::ModFinding;
 use mc_launcher_core::content::icons::{Icon, IconOf};
-use mc_launcher_core::content::mods::{FoundMods, MODS_ON_A_PAGE, ModSearch};
+use mc_launcher_core::content::mods::{FoundMods, ModSearch};
 use mc_launcher_core::content::packs::InstancePack;
 use mc_launcher_core::content::packs::add::AddedPacks;
+use mc_launcher_core::content::packs::find::{FoundPacks, PackSearch};
+use mc_launcher_core::content::packs::online::PackUpdates;
 use mc_launcher_core::content::plan::ModPlan;
 use mc_launcher_core::content::portable::Portable;
 use mc_launcher_core::content::update::{InstanceMods, ModUpdates};
@@ -390,6 +393,52 @@ fn show_mods_folder(core: State<'_, Core>, instance: String) -> Result<()> {
 async fn instance_packs(core: State<'_, Core>, instance: String) -> Result<Vec<InstancePack>> {
     core.answer_async("instance_packs", core.instance_packs(&instance))
         .await
+}
+
+/// A page of the resource packs that an instance can have. It asks Modrinth and waits for the answer.
+#[tauri::command]
+async fn find_packs(
+    core: State<'_, Core>,
+    instance: String,
+    wanted: PackSearch,
+) -> Result<FoundPacks> {
+    core.answer_async("find_packs", core.find_packs(&instance, wanted))
+        .await
+}
+
+/// The projects of the resource packs that are in an instance. It reads its files the first time, and asks Modrinth
+/// about those that the launcher has not put there.
+#[tauri::command]
+async fn packs_there(core: State<'_, Core>, instance: String) -> Result<Vec<String>> {
+    core.answer_async("packs_there", core.packs_there(&instance))
+        .await
+}
+
+/// Which resource packs of an instance have a newer build. It asks Modrinth and waits for the answer. `anew` asks also
+/// when the last answer is only minutes old.
+#[tauri::command]
+async fn pack_updates(core: State<'_, Core>, instance: String, anew: bool) -> Result<PackUpdates> {
+    core.answer_async("pack_updates", core.pack_updates(&instance, anew))
+        .await
+}
+
+/// Begins to add a resource pack from Modrinth to an instance.
+#[tauri::command]
+async fn install_pack(core: State<'_, Core>, instance: String, project: String) -> Result<Begun> {
+    core.answer_async("install_pack", core.install_pack(&instance, &project))
+        .await
+}
+
+/// Begins to update a resource pack of an instance, or all of them when none is named.
+#[tauri::command]
+async fn update_packs(
+    core: State<'_, Core>,
+    instance: String,
+    project: Option<String>,
+) -> Result<Begun> {
+    core.answer("update_packs", || {
+        core.update_packs(&instance, project.as_deref())
+    })
 }
 
 /// Lets the player choose files and adds them to the resource packs of an instance. It waits for the player. When
@@ -829,6 +878,11 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             open_mod_page,
             show_mods_folder,
             instance_packs,
+            find_packs,
+            packs_there,
+            pack_updates,
+            install_pack,
+            update_packs,
             choose_packs,
             add_dropped_packs,
             show_packs_folder,
@@ -873,7 +927,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
         ])
         .events(collect_events![CoreEvent])
         // What both sides go by is written down in the core alone.
-        .constant("MODS_ON_A_PAGE", MODS_ON_A_PAGE)
+        .constant("FOUND_ON_A_PAGE", FOUND_ON_A_PAGE)
         .constant("LONGEST_INSTANCE_NAME", LONGEST_NAME)
         .error_handling(ErrorHandlingMode::Result)
         .typed_error_impl(TYPED_ERROR)
@@ -1422,6 +1476,78 @@ mod tests {
             assert!(Instant::now() < deadline, "{task} goes on");
             thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    fn packs_are_found_installed_and_updated() {
+        use mc_launcher_test_server::{Answer, Server};
+
+        let server = Server::start();
+        let mut outside = Outside::default();
+        outside.net.http_to_this_computer = true;
+        outside.content.modrinth = server.url("/v2");
+        outside.content.hosts = vec!["127.0.0.1".into()];
+        let pack = include_bytes!("../tests/pack.zip");
+        // `sha1sum pack.zip` and `sha512sum pack.zip`
+        let sha1 = "a524568da07a097b58e5e50eab69147ce08643e2";
+        let sha512 = concat!(
+            "436a2e4e15e0c96fcd3485ff57fc0c2f77c7b8a164ae23e2e724e18dad0ae4e0",
+            "db5b3bd87fdc7d37957350b5e724ddbccecfd6245764b5ac285d33cb5a4b0a25"
+        );
+        let project = json!({ "project_id": "50dA9Sha", "slug": "fancy", "title": "Fancy", "downloads": 9,
+            "description": "Shiny blocks.", "categories": ["minecraft", "16x"], "game_versions": [],
+            "updated": "2026-12-01T00:00:00Z" });
+        let file = json!({ "url": server.url("/fancy.zip"), "filename": "Fancy.zip", "size": pack.len(),
+            "hashes": { "sha1": sha1, "sha512": sha512 } });
+        let build = json!({ "id": "b1", "project_id": "50dA9Sha", "version_number": "1.2",
+            "version_type": "release", "date_published": "2026-12-01T00:00:00Z",
+            "game_versions": ["1.8.9"], "files": [file] });
+        for (path, answer) in [
+            ("/v2/search", json!({ "hits": [project], "total_hits": 1 })),
+            ("/v2/project/50dA9Sha", project),
+            ("/v2/project/50dA9Sha/version", json!([build])),
+            ("/v2/version_files", json!({ sha512: build })),
+            ("/v2/version_files/update", json!({ sha512: build })),
+        ] {
+            server.serve(path, [Answer::status(200).body(answer.to_string())]);
+        }
+        server.serve("/fancy.zip", [Answer::status(200).body(pack.to_vec())]);
+        let (window, _events, folder) = window_with(outside);
+        let instance = folder.path().join("instances/pvp");
+        fs::create_dir_all(&instance).unwrap();
+        let kept = json!({ "schema": 1, "name": "PvP", "game": { "version": "1.8.9", "type": "release" } });
+        fs::write(instance.join("instance.json"), kept.to_string()).unwrap();
+        let ask = |command: &str, more: Value| {
+            let mut args = json!({ "instance": "pvp" });
+            args.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            call(&window, command, args).unwrap()
+        };
+
+        let wanted = json!({ "words": "", "styles": ["realistic"], "resolutions": ["16x", "512x+"],
+            "order": "relevance", "page": 0, "older": true, "without": [] });
+        let one = json!({ "id": "50dA9Sha", "name": "Fancy", "summary": "Shiny blocks.",
+            "categories": ["16x"], "stage": "release", "size": pack.len(), "newestFor": null });
+        let all = json!({ "packs": [one], "total": 1, "there": 0, "older": 0 });
+        assert_eq!(ask("find_packs", json!({ "wanted": wanted })), all);
+        assert_eq!(ask("packs_there", json!({})), json!([]));
+        let begun = ask("install_pack", json!({ "project": "50dA9Sha" }));
+        assert_eq!(end_of(&window, &begun)["stage"], "Added: Fancy");
+        assert_eq!(ask("packs_there", json!({})), json!(["50dA9Sha"]));
+        let pack = &ask("instance_packs", json!({}))[0];
+        assert_eq!(
+            (&pack["project"], &pack["version"], &pack["stage"]),
+            (&json!("50dA9Sha"), &json!("1.2"), &json!("release"))
+        );
+        assert_eq!(pack["shownFile"], "Fancy.zip");
+        let updates =
+            json!({ "newer": [], "known": ["Fancy.zip"], "unknown": [], "joined": false });
+        assert_eq!(ask("pack_updates", json!({ "anew": true })), updates);
+        let begun = ask("update_packs", json!({ "project": null }));
+        let task = end_of(&window, &begun);
+        assert_eq!(task["instance"]["work"], "updatePacks");
+        assert_eq!(task["stage"], "Every resource pack is up to date");
     }
 
     #[test]

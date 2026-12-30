@@ -55,9 +55,12 @@ use content::choose::{ModVersion, VersionDoubts};
 use content::faults::ModFinding;
 use content::icons::{self, Icon, IconOf, Icons};
 use content::left::LeftOut;
+use content::lock::Lock;
 use content::modrinth::{Modrinth, page_of};
 use content::mods::{self, FoundMods, ModSearch};
 use content::packs::add::{self as add_packs, AddedPacks};
+use content::packs::find::{self as find_packs, FoundPacks, PackSearch};
+use content::packs::online::{Hashes, PackUpdates, Packer};
 use content::packs::{self, InstancePack};
 use content::plan::ModPlan;
 use content::portable::Portable;
@@ -313,8 +316,11 @@ pub struct Core {
     content: content::Services,
     /// It is made when it is first asked for. There is one, because it counts its requests.
     modrinth: OnceLock<Arc<Modrinth>>,
-    /// Mods are added one after another.
+    /// Mods are added one after another, and so are resource packs.
     mods_turn: Arc<tokio::sync::Mutex<()>>,
+    packs_turn: Arc<tokio::sync::Mutex<()>>,
+    /// What the files of the resource packs are.
+    pack_hashes: Arc<Hashes>,
     /// One at a time asks for which versions the presets are ready.
     matrix_turn: tokio::sync::Mutex<()>,
     /// How many have asked so far. Only the last one is still wanted.
@@ -418,6 +424,8 @@ impl Core {
             content,
             modrinth: OnceLock::new(),
             mods_turn: Arc::default(),
+            packs_turn: Arc::default(),
+            pack_hashes: Arc::default(),
             matrix_turn: tokio::sync::Mutex::default(),
             matrix_looks: AtomicU64::new(0),
             mods_left: Arc::default(),
@@ -1358,7 +1366,11 @@ impl Core {
     /// The resource packs in the folder of an instance. It runs inside a tokio runtime.
     pub async fn instance_packs(&self, id: &str) -> Result<Vec<InstancePack>> {
         let id = id.to_owned();
-        let look = move |root: &Path| packs::packs_in(&instance::packs_of(root, &id)?);
+        let look = move |root: &Path| {
+            // Without it the packs are there all the same. Whoever looks for updates says what is wrong with it.
+            let lock = Lock::read(&instance::folder_of(root, &id)?).unwrap_or_default();
+            packs::packs_in(&instance::packs_of(root, &id)?, &lock)
+        };
         store::on_the_disk(self.data.root(), look).await
     }
 
@@ -1393,6 +1405,70 @@ impl Core {
                 })
                 .await
             }
+        })
+    }
+
+    /// A page of the resource packs that an instance can have. It runs inside a tokio runtime.
+    pub async fn find_packs(&self, id: &str, wanted: PackSearch) -> Result<FoundPacks> {
+        let game = instance::one(self.data.root(), id)?.played().game;
+        find_packs::find(self.content(SourceId::Modrinth)?, &game, wanted).await
+    }
+
+    /// The projects of the resource packs that are in an instance. It runs inside a tokio runtime.
+    pub async fn packs_there(&self, id: &str) -> Result<Vec<String>> {
+        self.packer()?.there(id).await
+    }
+
+    /// Which resource packs of an instance have a newer build for its version of the game. `anew` asks also when the
+    /// last answer is only minutes old. It runs inside a tokio runtime.
+    pub async fn pack_updates(&self, id: &str, anew: bool) -> Result<PackUpdates> {
+        self.packer()?.updates(id, anew).await
+    }
+
+    /// Adds a resource pack of a project to an instance, as a task. It runs inside a tokio runtime.
+    pub async fn install_pack(&self, id: &str, project: &str) -> Result<Begun> {
+        let instance = instance::one(self.data.root(), id)?;
+        let packer = self.packer()?;
+        let name = packer.name_of(project).await?;
+        let title = fill("mods.title", &[("name", &instance.name), ("mod", &name)]);
+        let (id, project) = (id.to_owned(), project.to_owned());
+        let of = ForInstance {
+            id: id.clone(),
+            work: InstanceWork::Packs,
+            project: Some(project.clone()),
+        };
+        self.tasks.start_for(of, title, move |step| {
+            let (packer, id) = (packer.clone(), id.clone());
+            let (project, name) = (project.clone(), name.clone());
+            async move { packer.add(&id, &project, &name, &step).await }
+        })
+    }
+
+    /// Updates a resource pack of an instance, or all of them, as a task.
+    pub fn update_packs(&self, id: &str, project: Option<&str>) -> Result<Begun> {
+        let instance = instance::one(self.data.root(), id)?;
+        let packer = self.packer()?;
+        let title = fill("packs.updating", &[("name", &instance.name)]);
+        let (id, project) = (id.to_owned(), project.map(String::from));
+        let of = ForInstance {
+            id: id.clone(),
+            work: InstanceWork::UpdatePacks,
+            project: project.clone(),
+        };
+        self.tasks.start_for(of, title, move |step| {
+            let (packer, id, project) = (packer.clone(), id.clone(), project.clone());
+            async move { packer.update(&id, project.as_deref(), &step).await }
+        })
+    }
+
+    fn packer(&self) -> Result<Packer> {
+        Ok(Packer {
+            source: self.content(SourceId::Modrinth)?,
+            net: self.net()?.clone(),
+            root: self.data.root().to_owned(),
+            out: Arc::clone(&self.out),
+            turn: Arc::clone(&self.packs_turn),
+            hashes: Arc::clone(&self.pack_hashes),
         })
     }
 
