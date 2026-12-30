@@ -1,7 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import type { AddedPacks, CoreError, Drag, InstancePack, RefusedPack, Task } from "../core/bindings";
 import { iconsInTests } from "../parts/icons-in-tests";
 import { useTasks } from "../tasks/useTasks";
@@ -114,6 +114,10 @@ test("an instance without packs says what they are and offers to add one", async
   await open();
   expect(screen.getByText(/^No resource packs yet\./)).toBeTruthy();
   expect(screen.queryByRole("searchbox")).toBeNull();
+  // The button is there once.
+  fireEvent.click(screen.getByRole("button", { name: "More for Resource packs" }));
+  expect(screen.getAllByRole("menuitem").map((entry) => entry.textContent)).toEqual(["Open the resource packs folder"]);
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
 
   const button = screen.getByRole("button", { name: "Add a file from this computer" });
   button.focus();
@@ -121,7 +125,8 @@ test("an instance without packs says what they are and offers to add one", async
   await settle();
   expect(asked).toEqual(["choose_packs pvp"]);
   await send({ percent: 40 });
-  expect(screen.getByRole("status").textContent).toBe("Adding packs 40%");
+  // Play says how far it is.
+  expect(screen.getByRole("status").textContent).toBe("");
 
   packs = [pack("Fancy")];
   await send({ state: { type: "finished" }, stage: "Added: Fancy", ending: 1 });
@@ -137,7 +142,7 @@ test("files that are no packs are named with the reason, and the first ones only
   await open();
   await choose("Add a file from this computer");
 
-  expect(problems()).toMatch(/^a\.rar was not added\. A resource pack is a zip file\..* b\.zip was not added\. Some of its files .* c\.zip was not added\. It has no pack\.mcmeta .* 2 more files were not added\.$/);
+  expect(problems()).toMatch(/^a\.rar was not added\. A resource pack is a zip file\..*\nb\.zip was not added\. Some of its files .*\nc\.zip was not added, because the game .*\n2 more files were not added\.$/);
 
   // A closed dialog changes nothing, and the next file does.
   const before = problems();
@@ -179,16 +184,96 @@ test("what goes wrong is said", async () => {
   expect(problems()).toBe("The disk is full.");
   expect(screen.getByRole("status").textContent).toBe("");
 
+  const there = packs;
   packs = { code: "storage", message: "The folder cannot be read." };
   await act(() => window.dispatchEvent(new Event("focus")));
   await settle();
   // What was there is still shown.
   expect(problems()).toBe("The disk is full.The folder cannot be read.");
   expect(names()).toEqual(["Fancy", "Plain"]);
+
+  packs = there;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await settle();
+  expect(problems()).toBe("The disk is full.");
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Resource packs" }));
+});
+
+test("a folder that cannot be read is not called empty", async () => {
+  packs = { code: "storage", message: "The folder cannot be read." };
+  count = 0;
+  await open();
+  expect(problems()).toBe("The folder cannot be read.");
+  expect(screen.queryByText(/^No resource packs yet\./)).toBeNull();
+});
+
+test("a pack that was added comes into view, also when the filter hides it", async () => {
+  const seen: string[] = [];
+  vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+    seen.push(this.getAttribute("aria-label") ?? this.textContent);
+  });
+  await open();
+  const search = screen.getByRole<HTMLInputElement>("searchbox");
+  fireEvent.change(search, { target: { value: "fancy" } });
+  await choose("Add a file from this computer");
+  // The list can be looked at meanwhile.
+  await act(() => window.dispatchEvent(new Event("focus")));
+  await settle();
+  packs = [pack("Fancy"), pack("Plain"), pack("Yankee"), pack("Zulu")];
+
+  await send({ state: { type: "finished" }, stage: "Added: Yankee, Zulu", ending: 1 });
+  await settle();
+  expect(search.value).toBe("");
+  expect(seen).toEqual(["Yankee"]);
+
+  // One that is there already moves nothing, and a file that the player puts there later neither.
+  await choose("Add a file from this computer");
+  await send({ id: 7, state: { type: "finished" }, stage: "In this instance already: Zulu", ending: 2 });
+  await settle();
+  packs = [pack("Another"), ...packs];
+  await act(() => window.dispatchEvent(new Event("focus")));
+  await settle();
+  expect(names()).toContain("Another");
+  expect(seen).toEqual(["Yankee"]);
+
+  // The same refusal is news each time, and what was added does not take it out of view.
+  added = { ...begins, refused: [{ name: "a.rar", why: "noZip" }] };
+  for (const time of [1, 2]) {
+    await choose("Add a file from this computer");
+    expect(seen.filter((one) => one.startsWith("a.rar"))).toHaveLength(time);
+  }
+  packs = [...packs, pack("Last")];
+  await send({ state: { type: "finished" }, stage: "Added: Last", ending: 3 });
+  await settle();
+  expect(names()).toContain("Last");
+  expect(seen.at(-1)).toMatch(/^a\.rar/);
 });
 
 test("the folder opens from the menu", async () => {
   await open();
   await choose("Open the resource packs folder");
   expect(asked).toEqual(["show_packs_folder pvp"]);
+});
+
+test("opening the folder leaves what was said about the files", async () => {
+  added = { begun: null, refused: [{ name: "a.rar", why: "noZip" }] };
+  await open();
+  await choose("Add a file from this computer");
+  const said = problems();
+  expect(said).toContain("a.rar was not added.");
+
+  await choose("Open the resource packs folder");
+
+  expect(problems()).toBe(said);
+});
+
+test("a pack that another one took the place of gets its new picture", async () => {
+  await open();
+  const before = icons.asked.length;
+  packs = [{ ...pack("Fancy"), stamp: "2" }, pack("Plain")];
+
+  await act(() => window.dispatchEvent(new Event("focus")));
+  await settle();
+
+  expect(icons.asked.slice(before)).toEqual([{ type: "pack", data: { instance: "pvp", file: "Fancy.zip" } }]);
 });

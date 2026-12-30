@@ -40,7 +40,7 @@ test.skipIf(!inject("testBuild"))("G3-7 Resource packs are listed, chosen and dr
   await row("Fancy").getByText("Shiny blocks", { exact: true }).waitFor();
   await row("Fancy").locator("img").waitFor();
   const refused = await main.getByRole("alert").allInnerTexts();
-  expect(refused.join(" ")).toMatch(/evil\.zip was not added\. Some of its files .*notes\.txt was not added\. A resource pack is a zip file\./);
+  expect(refused.join(" ")).toMatch(/evil\.zip was not added\. Some of its files .*\nnotes\.txt was not added\. A resource pack is a zip file\./);
   expect(await readdir(packs)).toEqual(["Fancy.zip"]);
   expect(await readFile(path.join(packs, "Fancy.zip"))).toEqual(fancy);
   await expect.poll(() => main.getByRole("link", { name: /^Resource packs/ }).innerText()).toMatch(/1$/);
@@ -66,6 +66,17 @@ test.skipIf(!inject("testBuild"))("G3-7 Resource packs are listed, chosen and dr
   await news("Added: Fancy (1)");
   await row("Fancy (1)").waitFor();
   expect((await readdir(packs)).sort()).toEqual(["Fancy (1).zip", "Fancy.zip", "Newer.zip"]);
+
+  // A long name moves nothing out of the window, and saying it twice brings it into view twice.
+  await page.setViewportSize({ width: 960, height: 600 });
+  const long = await file(`${"n".repeat(130)}.txt`, "no pack");
+  for (let time = 0; time < 2; time++) {
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await app.drags("dropped", long);
+    await expect.poll(() => main.getByRole("alert").filter({ hasText: "nnn" }).evaluate((one) => one.getBoundingClientRect().top)).toBeGreaterThanOrEqual(0);
+    expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
 
   // What the player puts there is listed when they come back. A folder is a pack as well, and wide words stay in the window.
   await mkdir(path.join(packs, "W".repeat(120)));

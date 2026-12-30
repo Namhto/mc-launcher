@@ -2293,6 +2293,32 @@ mod tests {
         assert!(!folder.path().join("instances/test").exists());
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn resource_packs_that_are_cancelled_do_not_come() {
+        let folder = with_survival();
+        let core = Core::new(DataFolder::open(folder.path()).unwrap(), |_| {});
+        let own = tempfile::tempdir().unwrap();
+        let file = own.path().join("Good.zip");
+        std::fs::write(&file, content::packs::tests::a_pack("Good", 15)).unwrap();
+        let survival = instance::one(folder.path(), "survival").unwrap();
+        // The copy waits for the file until it was cancelled.
+        let in_use = kept_from_others(&file);
+
+        let begun = core.copy_packs(&survival, vec![file.clone()]).unwrap();
+        let id = begun.task().unwrap();
+        core.tasks().cancel(id);
+        drop(in_use);
+
+        let state = || core.tasks().list()[0].state.clone();
+        wait_until("the packs did not end", || !state().is_going());
+        assert_eq!(state(), task::TaskState::Cancelled);
+        let packs = instance::packs_of(folder.path(), "survival").unwrap();
+        assert!(!packs.join("Good.zip").exists());
+        let aside = std::fs::read_dir(folder.path().join(store::aside::PACKS));
+        assert!(aside.map_or(true, |mut left| left.next().is_none()));
+    }
+
     #[test]
     fn an_instance_is_not_deleted_while_it_is_copied() {
         let folder = with_survival();

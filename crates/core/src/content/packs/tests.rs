@@ -129,8 +129,27 @@ fn the_formats_of_a_pack_are_read_in_every_way_they_are_written() {
         let expected = expected.map(|(from, to)| (from.to_owned(), to.to_owned()));
         assert_eq!((formats, pack_found.fault), (expected, None), "{pack}");
     }
-    let sent = serde_json::to_value(found(r#"{ "pack_format": 15 }"#).formats).unwrap();
-    assert_eq!(sent, serde_json::json!({ "from": "15", "to": "15" }));
+    for (pack, from, to) in [
+        (r#"{ "pack_format": 15 }"#, "15", "15"),
+        (
+            r#"{ "min_format": [88, 1], "max_format": 104 }"#,
+            "88.1",
+            "104",
+        ),
+        (
+            r#"{ "min_format": [88, 1], "max_format": 88 }"#,
+            "88.1",
+            "88.x",
+        ),
+        (
+            r#"{ "min_format": [88, 1], "max_format": [88, 1] }"#,
+            "88.1",
+            "88.1",
+        ),
+    ] {
+        let sent = serde_json::to_value(found(pack).formats).unwrap();
+        assert_eq!(sent, serde_json::json!({ "from": from, "to": to }));
+    }
 }
 
 #[test]

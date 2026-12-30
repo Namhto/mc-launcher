@@ -2,13 +2,14 @@
 //! copies are made aside and go into the folder when all of them are there.
 
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
+use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use serde::Serialize;
 use specta::Type;
 use tokio_util::sync::CancellationToken;
+use zip::ZipArchive;
 
 use super::{ENDING, PackFault, about, name_of, open};
 use crate::busy::Begun;
@@ -22,6 +23,9 @@ use crate::text::{Text, fill, say};
 
 /// How much is copied between two looks whether the player has stopped it.
 const PIECE: usize = 1024 * 1024;
+
+/// How many names stand in a sentence.
+const NAMED: usize = 3;
 
 /// What came of the files that a player has chosen.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Type)]
@@ -60,7 +64,17 @@ fn check(file: &Path) -> std::result::Result<(), PackFault> {
     if name_for(file).is_none() || file.is_dir() {
         return Err(PackFault::NoZip);
     }
-    if open(file)?.file_names_raw().any(leads_out) {
+    check_content(file)
+}
+
+/// Whether what is in a file is a pack that can be added, whatever its name is.
+fn check_content(file: &Path) -> std::result::Result<(), PackFault> {
+    let archive = open(file)?;
+    let written = written_names(file, &archive).map_err(|_| PackFault::Damaged)?;
+    let mut names = archive
+        .file_names_raw()
+        .chain(written.iter().map(Vec::as_slice));
+    if names.any(leads_out) {
         return Err(PackFault::Unsafe);
     }
     match about(file) {
@@ -68,6 +82,39 @@ fn check(file: &Path) -> std::result::Result<(), PackFault> {
         Err(PackFault::Unclear) => Ok(()),
         about => about.map(drop),
     }
+}
+
+/// Every name that stands in an archive, as it stands there. A file has one in the list of the archive and one in
+/// front of its content, and can have a third one that takes the place of both. Two files can also have the same
+/// name. The archive as it was opened knows one name for each file, and another program may go by any of them.
+fn written_names<R: Read + Seek>(file: &Path, archive: &ZipArchive<R>) -> io::Result<Vec<Vec<u8>>> {
+    let mut file = BufReader::new(File::open(file)?);
+    let mut names = Vec::new();
+    let mut starts = Vec::new();
+    file.seek(SeekFrom::Start(archive.central_directory_start()))?;
+    loop {
+        let mut head = [0; 46];
+        // The list ends with something else, which can be shorter.
+        if file.read_exact(&mut head).is_err() || !head.starts_with(b"PK\x01\x02") {
+            break;
+        }
+        let long = |at: usize| usize::from(u16::from_le_bytes([head[at], head[at + 1]]));
+        let mut rest = vec![0; long(28) + long(30) + long(32)];
+        file.read_exact(&mut rest)?;
+        rest.truncate(long(28));
+        names.push(rest);
+        let start = u32::from_le_bytes([head[42], head[43], head[44], head[45]]);
+        starts.push(archive.offset() + u64::from(start));
+    }
+    for start in starts {
+        let mut head = [0; 30];
+        file.seek(SeekFrom::Start(start))?;
+        file.read_exact(&mut head)?;
+        let mut name = vec![0; usize::from(u16::from_le_bytes([head[26], head[27]]))];
+        file.read_exact(&mut name)?;
+        names.push(name);
+    }
+    Ok(names)
 }
 
 /// The name that a file gets as a pack, whose ending the game wants in small letters.
@@ -113,20 +160,43 @@ pub(crate) fn add(
             // The rest is for the end.
             percent((done * 99).checked_div(total).unwrap_or(99).min(99) as u8);
         })?;
+        // The file can be another one by now, above all when the player tries again later.
+        check_content(&copy).map_err(|why| has_changed(pack, why))?;
         copies.push((copy, name_for(pack).unwrap_or_default()));
     }
     fs::create_dir_all(&folder).map_err(|error| not_added(&folder, &error))?;
     let (mut added, mut there) = (Vec::new(), Vec::new());
+    let mut placed = Vec::new();
     for (copy, name) in copies {
-        let (name, is_new) = settle(&copy, &folder, &name)?;
+        let settled = settle(&copy, &folder, &name).inspect_err(|_| {
+            // All of them or none, as the message says.
+            for (path, copy) in &placed {
+                let _ = patiently(|| fs::rename(path, copy));
+            }
+        });
+        let (name, is_new) = settled?;
+        if is_new {
+            placed.push((folder.join(&name), copy));
+        }
         if is_new { &mut added } else { &mut there }.push(name_of(&name));
     }
-    let (added, there) = (added.join(", "), there.join(", "));
+    let (added, there) = (some_of(&added), some_of(&there));
     Ok(match (added.as_str(), there.as_str()) {
         (added, "") => fill("packs.added", &[("names", added)]),
         ("", there) => fill("packs.there", &[("names", there)]),
         (added, there) => fill("packs.added-but", &[("names", added), ("others", there)]),
     })
+}
+
+/// "Fancy, Plain, Shiny and 4 more", as `src/parts/someOf.ts` has it. The list of the packs has them all.
+fn some_of(names: &[String]) -> String {
+    match names.len().checked_sub(NAMED) {
+        None | Some(0 | 1) => names.join(", "),
+        Some(more) => {
+            let (names, more) = (names[..NAMED].join(", "), more.to_string());
+            fill("packs.and-more", &[("names", &names), ("count", &more)]).to_string()
+        }
+    }
 }
 
 /// Copies a file piece by piece, and tells how many bytes each piece had.
@@ -183,6 +253,13 @@ fn is_same(one: &Path, other: &Path) -> io::Result<bool> {
     Ok(is_as_long && sha512_of(one)? == sha512_of(other)?)
 }
 
+fn has_changed(pack: &Path, why: PackFault) -> Error {
+    let name = pack.file_name().unwrap_or_default().to_string_lossy();
+    let detail = format!("{}: {why:?}", pack.display());
+    let message = fill("packs.changed", &[("name", &seen(&name))]);
+    Error::new(ErrorCode::InvalidInput, message, detail)
+}
+
 fn not_added(path: &Path, error: &io::Error) -> Error {
     let detail = format!("{}: {error}", path.display());
     Error::new(ErrorCode::Storage, say("packs.not-added"), detail)
@@ -193,6 +270,7 @@ mod tests {
     use std::cell::RefCell;
 
     use tempfile::TempDir;
+    use zip::write::{FullFileOptions, SimpleFileOptions, ZipWriter};
 
     use super::super::tests::{a_pack, zip};
     use super::*;
@@ -313,6 +391,20 @@ mod tests {
     }
 
     #[test]
+    fn a_sentence_names_a_few_packs_and_counts_the_rest() {
+        let trial = Trial::new();
+        let files: Vec<_> = ["A", "B", "C", "D", "E"]
+            .map(|name| trial.file(&format!("{name}.zip"), &a_pack(name, 15)))
+            .into();
+
+        assert_eq!(trial.add(&files[..4]).unwrap(), "Added: A, B, C, D");
+        let said = trial.add(&files).unwrap();
+        assert_eq!(said, "Added: E. In this instance already: A, B, C, D");
+        let said = trial.add(&files).unwrap();
+        assert_eq!(said, "In this instance already: A, B, C and 2 more");
+    }
+
+    #[test]
     fn no_pack_is_replaced_and_the_same_one_does_not_come_twice() {
         let trial = Trial::new();
         let first = trial.file("Good.zip", &a_pack("First", 15));
@@ -360,6 +452,118 @@ mod tests {
         let error = trial.add(&[good, gone]).unwrap_err();
         assert_eq!(error.code, ErrorCode::Storage);
         assert_eq!(trial.names(), [] as [&str; 0]);
+        assert!(trial.nothing_aside());
+    }
+
+    /// The archive with another name in place of `from`, which is as long, where it stands for the time `at`.
+    fn renamed(archive: &[u8], from: &str, to: &str, at: usize) -> Vec<u8> {
+        assert_eq!(from.len(), to.len());
+        let mut found = (0..archive.len()).filter(|&at| archive[at..].starts_with(from.as_bytes()));
+        let at = found.nth(at).unwrap();
+        let mut archive = archive.to_vec();
+        archive[at..at + to.len()].copy_from_slice(to.as_bytes());
+        archive
+    }
+
+    #[test]
+    fn a_path_that_leads_out_is_found_wherever_the_archive_has_it() {
+        let trial = Trial::new();
+        let good = zip(&[("pack.mcmeta", b"{}"), ("assets/evil.dll", b"")]);
+        let (inside, out) = ("assets/evil.dll", "../../.evil.dll");
+        let twice = zip(&[
+            ("pack.mcmeta", b"{}"),
+            ("assets/a.png", b""),
+            ("assets/b.png", b""),
+        ]);
+        let twice = renamed(&twice, "assets/b.png", "assets/a.png", 1);
+        // The archive can stand behind something else.
+        let behind = |archive: &[u8]| [b"something else", archive].concat();
+
+        let of = |archive: &[u8]| check(&trial.file("Good.zip", archive));
+        assert_eq!(of(&good), Ok(()));
+        assert_eq!(of(&behind(&good)), Ok(()));
+        // In front of the content, then in the list.
+        for at in [0, 1] {
+            let bad = renamed(&good, inside, out, at);
+            assert_eq!(of(&bad), Err(PackFault::Unsafe), "{at}");
+            assert_eq!(of(&behind(&bad)), Err(PackFault::Unsafe), "{at}");
+        }
+        // Two files have the same name in the list, and one of them has another one in front of it.
+        let bad = renamed(&twice, "assets/b.png", "../../b.png0", 0);
+        assert_eq!(of(&bad), Err(PackFault::Unsafe));
+    }
+
+    #[test]
+    fn a_name_that_takes_the_place_of_another_hides_nothing() {
+        let trial = Trial::new();
+        let mut archive = ZipWriter::new(io::Cursor::new(Vec::new()));
+        archive
+            .start_file("pack.mcmeta", SimpleFileOptions::default())
+            .unwrap();
+        archive.write_all(b"{}").unwrap();
+        // The field of Info-ZIP for a name in Unicode: a version, a sum of the other name, and the name.
+        let other = "../../evil.dll";
+        let sum = crc_of(other.as_bytes()).to_le_bytes();
+        let field = [&[1], &sum[..], b"assets/a.png"].concat();
+        let mut options = FullFileOptions::default();
+        options.add_extra_field(0x7075, field, false).unwrap();
+        let started = archive.start_file(other, options);
+        started.unwrap();
+        let archive = archive.finish().unwrap().into_inner();
+        let file = trial.file("Good.zip", &archive);
+        let opened = open(&file).unwrap();
+        assert!(opened.file_names_raw().any(|name| name == b"assets/a.png"));
+
+        assert_eq!(check(&file), Err(PackFault::Unsafe));
+    }
+
+    /// The sum that archives have of their content.
+    fn crc_of(bytes: &[u8]) -> u32 {
+        !bytes.iter().fold(!0, |sum, byte| {
+            (0..8).fold(sum ^ u32::from(*byte), |sum, _| {
+                (sum >> 1) ^ (0xedb8_8320 & (sum & 1).wrapping_neg())
+            })
+        })
+    }
+
+    #[test]
+    fn a_file_that_changed_after_it_was_chosen_is_not_added() {
+        let trial = Trial::new();
+        let good = trial.file("Good.zip", &a_pack("Good", 15));
+        let other = trial.file("Other.zip", &a_pack("Other", 15));
+        let files = vec![good, other];
+        assert_eq!(sort_out(files.clone()), (files.clone(), vec![]));
+
+        trial.file(
+            "Other.zip",
+            &zip(&[("pack.mcmeta", b"{}"), ("../../evil.dll", b"")]),
+        );
+        let error = trial.add(&files).unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+        assert_eq!(
+            error.message,
+            "Nothing was added. Other.zip has changed since you chose it, and it is no resource pack that can be added."
+        );
+        assert_eq!(trial.names(), [] as [&str; 0]);
+        assert!(trial.nothing_aside());
+    }
+
+    #[test]
+    fn when_one_of_them_finds_no_place_none_is_added() {
+        let trial = Trial::new();
+        // The next free name after this one is too long for a file.
+        let long = format!("{}.zip", "a".repeat(251));
+        trial
+            .add(&[trial.file(&long, &a_pack("First", 15))])
+            .unwrap();
+        let good = trial.file("Good.zip", &a_pack("Good", 15));
+        let second = trial.file(&long, &a_pack("Second", 15));
+
+        let error = trial.add(&[good, second]).unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::Storage);
+        assert_eq!(trial.names(), [long]);
         assert!(trial.nothing_aside());
     }
 

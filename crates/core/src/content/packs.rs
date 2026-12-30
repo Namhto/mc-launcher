@@ -9,7 +9,8 @@ use std::io::{self, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use serde::{Deserialize, Serialize};
+use serde::ser::SerializeStruct;
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 use specta::Type;
 use zip::ZipArchive;
@@ -17,9 +18,9 @@ use zip::result::ZipError;
 
 use super::about::{LARGEST, from_json, line_of, seen};
 use super::picture;
-use crate::error::Result;
+use crate::error::{Error, ErrorCode, Result};
 use crate::signs::without_colours;
-use crate::store::unreadable;
+use crate::text::say;
 
 /// What the name of a pack ends in when it is one file. The game looks for small letters only.
 const ENDING: &str = ".zip";
@@ -63,7 +64,7 @@ pub enum PackFault {
 }
 
 /// The formats that a pack is made for, from the first to the last.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Type)]
 pub struct Formats {
     #[specta(type = String)]
     pub from: Format,
@@ -71,9 +72,25 @@ pub struct Formats {
     pub to: Format,
 }
 
+impl Serialize for Formats {
+    /// As a player reads them.
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        let Self { from, to } = self;
+        // From 88.1 to every 88 there is.
+        let is_the_rest = from.major == to.major && from.minor > 0 && to.minor == ANY;
+        let to = match is_the_rest {
+            true => format!("{}.x", to.major),
+            false => to.to_string(),
+        };
+        let mut both = serializer.serialize_struct("Formats", 2)?;
+        both.serialize_field("from", &from.to_string())?;
+        both.serialize_field("to", &to)?;
+        both.end()
+    }
+}
+
 /// A version of the format that packs have, such as 34 or 88.1.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[serde(into = "String")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Format {
     major: u32,
     /// The largest number stands for every one.
@@ -89,12 +106,6 @@ impl fmt::Display for Format {
             0 | ANY => write!(f, "{}", self.major),
             minor => write!(f, "{}.{minor}", self.major),
         }
-    }
-}
-
-impl From<Format> for String {
-    fn from(format: Format) -> Self {
-        format.to_string()
     }
 }
 
@@ -207,7 +218,10 @@ pub(crate) fn count(folder: &Path) -> u32 {
 
 /// The packs in a folder, in the order of their names. It opens each of them, and blocks.
 pub(crate) fn packs_in(folder: &Path) -> Result<Vec<InstancePack>> {
-    let packs = in_folder(folder).map_err(|error| unreadable(folder, &error))?;
+    let packs = in_folder(folder).map_err(|error| {
+        let detail = format!("{}: {error}", folder.display());
+        Error::new(ErrorCode::Storage, say("packs.not-read"), detail)
+    })?;
     let mut packs: Vec<InstancePack> = packs
         .into_iter()
         .map(|(file, path)| look(file, &path))

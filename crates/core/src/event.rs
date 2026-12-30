@@ -32,7 +32,7 @@ pub enum Event {
     FirstInstance,
     /// The player wants to close the launcher while tasks run, so the UI asks what they want.
     CloseAsked,
-    /// The player drags files over the window. Their paths stay with the app.
+    /// The player drags files over the window. The event has no paths, and the page needs none.
     Drag(Drag),
 }
 

@@ -1,5 +1,6 @@
 //! Files that the player gives to the launcher, by the dialog of the system or by dragging them over the window. Their
-//! paths stay here and in the core. The page hears that there are some and says what they are for.
+//! paths are kept here for the core. The page hears that there are some and says what they are for, so it cannot name
+//! a file of its own choice. Tauri tells the page the paths of what is dragged all the same, in events of its own.
 
 use std::future::Future;
 use std::path::PathBuf;

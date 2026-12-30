@@ -757,6 +757,8 @@ inBoth("nothing says that an instance is ready while its button shows work: %s",
   // The day of the last game holds also while mods are added.
   for (const at of [0, 1, 2]) await send(at, { percent: 7 }, "mods");
   for (const at of [0, 2]) expect(looks(at)).toContain("Changing its mods");
+  for (const at of [0, 1, 2]) await send(at, { percent: 7 }, "packs");
+  for (const at of [0, 2]) expect(looks(at)).toContain("Adding resource packs");
   for (const at of [0, 2]) expect(looks(at)).not.toMatch(/Ready to play|Play downloads/);
   expect(looks(1)).toContain("Played today");
 });

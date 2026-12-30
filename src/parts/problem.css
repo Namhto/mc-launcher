@@ -11,6 +11,9 @@
 .problem > span {
   display: block;
   max-width: var(--width-text);
+  /* The name of a file can be long and have no spaces, and several things can go wrong at once. */
+  overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 
 .problem:empty {

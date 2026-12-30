@@ -460,7 +460,7 @@ export type Event =
 { type: "firstInstance" } | 
 /**  The player wants to close the launcher while tasks run, so the UI asks what they want. */
 { type: "closeAsked" } | 
-/**  The player drags files over the window. Their paths stay with the app. */
+/**  The player drags files over the window. The event has no paths, and the page needs none. */
 { type: "drag"; data: Drag };
 
 /**  One further option, in the order in which Java gets them. */
