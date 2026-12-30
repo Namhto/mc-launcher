@@ -1,13 +1,14 @@
 //! Starts Java without a game, to hear whether it starts at all and with the options that it would get. Each launch
 //! does it before the game, and the player with Test.
 
+use std::future::Future;
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
 use tokio::io::AsyncReadExt;
 use tokio::process::Command as Program;
-use tokio::time::timeout;
+use tokio::time::sleep;
 
 #[cfg(windows)]
 use super::launcher::NO_WINDOW;
@@ -138,7 +139,8 @@ impl Launcher {
             instance::game_of(root, &this).or_else(|_| instance::folder_of(root, &this))
         };
         let game = on_the_disk(&self.installer.root, place).await?;
-        let start = |options: Vec<String>| start(java, options, &game, PATIENCE_WITH_JAVA, stop);
+        let start =
+            |options: Vec<String>| start(java, options, &game, sleep(PATIENCE_WITH_JAVA), stop);
 
         let launches = &self.launches;
         if is_enough_once && launches.has_started_with(id, java, &with) {
@@ -206,13 +208,13 @@ fn needs_no_test(option: &str) -> bool {
         || option == "-XX:+AlwaysPreTouch"
 }
 
-/// Lets Java say its version, with these options. It runs in the folder of the instance, which cannot be deleted
+/// Lets Java say its version, with these options, until `is_too_long` is over. It runs in the folder of the instance, which cannot be deleted
 /// meanwhile, so it has ended when this answers, whatever came of it.
 async fn start(
     java: &Path,
     options: Vec<String>,
     folder: &Path,
-    patience: Duration,
+    is_too_long: impl Future<Output = ()>,
     stop: &CancellationToken,
 ) -> Result<Started> {
     let mut program = Program::new(java);
@@ -246,17 +248,18 @@ async fn start(
     let answer = tokio::select! {
         biased;
         () = stop.cancelled() => None,
-        answer = timeout(patience, answer) => Some(answer),
+        answer = answer => Some(answer.map(Some)),
+        () = is_too_long => Some(Ok(None)),
     };
-    if !matches!(answer, Some(Ok(Ok(_)))) {
+    if !matches!(answer, Some(Ok(Some(_)))) {
         // One that has ended meanwhile cannot be killed, and that is as good.
         let _ = child.kill().await;
     }
     Ok(match answer {
         None => return Err(Error::cancelled()),
-        Some(Err(_)) => Started::NoAnswer("it did not answer in time".to_owned()),
-        Some(Ok(Err(error))) => Started::NotAtAll(error.to_string()),
-        Some(Ok(Ok((_, _, status)))) => {
+        Some(Ok(None)) => Started::NoAnswer("it did not answer in time".to_owned()),
+        Some(Err(error)) => Started::NotAtAll(error.to_string()),
+        Some(Ok(Some((_, _, status)))) => {
             said.push(b'\n');
             said.append(&mut more);
             let said = String::from_utf8_lossy(&said).trim().to_owned();
@@ -285,6 +288,8 @@ fn does_not_start(java: &Path, said: &str) -> Error {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
 
     /// The stand-in waits for two minutes.
@@ -294,16 +299,20 @@ mod tests {
         let hangs = vec!["-Dstand-in.hang=hang.txt".to_owned()];
         let java = folder.path().join("java.exe");
         std::fs::write(&java, mc_launcher_test_server::STAND_IN_JAVA).unwrap();
-        // The first start of a new program can take a while.
-        let patience = Duration::from_secs(5);
+        let process = Cell::new(0);
+        let hangs_now = async {
+            while process.get() == 0 {
+                sleep(Duration::from_millis(5)).await;
+                let said = std::fs::read_to_string(folder.path().join("hang.txt"));
+                process.set(said.unwrap_or_default().parse().unwrap_or(0));
+            }
+        };
 
         let stop = CancellationToken::new();
-        let started = start(&java, hangs, folder.path(), patience, &stop).await;
+        let started = start(&java, hangs, folder.path(), hangs_now, &stop).await;
 
         assert!(matches!(started, Ok(Started::NoAnswer(_))));
-        let process = std::fs::read_to_string(folder.path().join("hang.txt")).unwrap();
-        let process = process.parse().unwrap();
-        assert_eq!(crate::launch::running::Running::look(process), None);
+        assert_eq!(crate::launch::running::Running::look(process.get()), None);
     }
 
     #[test]

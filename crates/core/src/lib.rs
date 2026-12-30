@@ -121,6 +121,9 @@ const LONGEST_ERROR_SHOWN: usize = 1000;
 /// How long the tasks have to tidy up before the launcher ends. Most need far less than a second.
 const LAST_PATIENCE: Duration = Duration::from_secs(10);
 
+/// How long a test of Java may take to end when the launcher closes. The window stands still meanwhile.
+const PATIENCE_WITH_A_TEST: Duration = Duration::from_secs(2);
+
 /// How long a preset waits for the names of the pages of its mods.
 const PATIENCE_FOR_PAGES: Duration = Duration::from_secs(3);
 
@@ -482,6 +485,23 @@ impl Core {
         self.test_java_next("", net::CancellationToken::new());
     }
 
+    /// Ends that test and waits until its Java has ended, so that none outlives the launcher. It blocks for a moment.
+    fn end_java_test(&self) {
+        let now = self
+            .testing_java
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let id = now.0.clone();
+        drop(now);
+        self.stop_java_test();
+        let began = Instant::now();
+        while self.busy.goes_on(&id, InstanceWork::TestJava)
+            && began.elapsed() < PATIENCE_WITH_A_TEST
+        {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     fn test_java_next(&self, id: &str, stop: net::CancellationToken) {
         let mut now = self
             .testing_java
@@ -813,6 +833,8 @@ impl Core {
         let is_going = self.tasks.are_going();
         if is_going {
             self.send(Event::CloseAsked);
+        } else {
+            self.end_java_test();
         }
         is_going
     }
@@ -820,6 +842,7 @@ impl Core {
     /// Cancels what still runs and waits until nothing half done is left of it. It blocks.
     pub fn end(&self) {
         self.tasks.end_all(LAST_PATIENCE);
+        self.end_java_test();
     }
 
     /// Tells the listener what happened. It must not take long: it runs in the caller's thread.
@@ -1845,6 +1868,11 @@ mod tests {
             events.try_recv().unwrap(),
             error_line("rename: InvalidInput: Type a name. (name was empty)")
         );
+
+        // What the player has stopped is no fault.
+        let stopped = core.answer::<()>("test_java_options", || Err(Error::cancelled()));
+        assert_eq!(stopped.unwrap_err().code, ErrorCode::Cancelled);
+        assert!(events.try_recv().is_err());
     }
 
     #[tokio::test]

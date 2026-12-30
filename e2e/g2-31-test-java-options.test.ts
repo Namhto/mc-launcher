@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
 import { mojang } from "./mojang";
+import { runs } from "./processes";
 import { frameProblems, WIDTHS, WINDOWS } from "./screen-rules";
 
 test.skipIf(!inject("testBuild"))("G2-31 A wrong Java option is said before the game, and can be left out once", async () => {
@@ -77,8 +78,25 @@ test.skipIf(!inject("testBuild"))("G2-31 A wrong Java option is said before the 
 
   // Without the wrong one Java takes them.
   await page.evaluate(() => void (window.location.hash = "#/instance/tuned/java"));
+  // A test of the options from before ends when they change, so it is pressed once they have.
   await main.getByRole("button", { name: `Remove ${long}` }).click();
-  await said.getByText("Starts Java with them").waitFor();
+  await main.getByRole("button", { name: `Remove ${long}` }).waitFor({ state: "detached" });
   await test.click();
   await said.getByText("Java 8 accepts them.").waitFor({ timeout: 20_000 });
+
+  // A Java that does not answer ends when the player leaves the screen.
+  await main.getByRole("textbox", { name: "Add a Java option" }).fill("-Dstand-in.hang=hang.txt");
+  await page.keyboard.press("Enter");
+  await main.getByRole("button", { name: "Remove -Dstand-in.hang=hang.txt" }).waitFor();
+  await test.click();
+  await said.getByText("Java is starting").waitFor();
+  const hangs = async () => Number(await readFile(path.join(folder, ".minecraft", "hang.txt"), "utf8").catch(() => 0));
+  await expect.poll(hangs).toBeGreaterThan(0);
+  const hanging = await hangs();
+  expect(runs(hanging)).toBe(true);
+  await main.getByRole("link", { name: "Settings" }).first().click();
+  await expect.poll(() => runs(hanging)).toBe(false);
+  await page.evaluate(() => void (window.location.hash = "#/instance/tuned/java"));
+  await said.getByText("Starts Java with them").waitFor();
+  expect(await test.getAttribute("aria-disabled")).not.toBe("true");
 });

@@ -2095,12 +2095,12 @@ fn a_test_of_java_ends_when_nobody_waits_for_it_and_before_its_instance_is_delet
     bench.play();
     bench.until_the_game_has_ended();
     has_java(&bench, json!({ "extraArgs": [HANGS] }));
-    let while_it_hangs = |ends_it: &dyn Fn()| {
+    let while_it_hangs = |ends_it: &dyn Fn(u32)| {
         std::thread::scope(|scope| {
             let test = scope.spawn(|| bench.test_java());
             let java = hangs(&bench);
             assert!(bench.core.busy.goes_on("first", InstanceWork::TestJava));
-            ends_it();
+            ends_it(java);
             assert_eq!(test.join().unwrap().unwrap_err().code, ErrorCode::Cancelled);
             assert_eq!(Running::look(java), None);
             assert!(!bench.core.busy.goes_on("first", InstanceWork::TestJava));
@@ -2108,9 +2108,18 @@ fn a_test_of_java_ends_when_nobody_waits_for_it_and_before_its_instance_is_delet
         let _ = fs::remove_file(bench.first().join(".minecraft/hang.txt"));
     };
 
-    while_it_hangs(&|| bench.core.stop_java_test());
+    while_it_hangs(&|_| bench.core.stop_java_test());
+    // The window closes right after either of these.
+    while_it_hangs(&|java| {
+        assert!(!bench.core.asks_before_the_end());
+        assert_eq!(Running::look(java), None);
+    });
+    while_it_hangs(&|java| {
+        bench.core.end();
+        assert_eq!(Running::look(java), None);
+    });
     // Its folder is the one that Java runs in, and Windows deletes none that a program is in.
-    while_it_hangs(&|| {
+    while_it_hangs(&|_| {
         bench.core.delete_instance("first", "").unwrap();
         assert!(!bench.first().exists());
     });
