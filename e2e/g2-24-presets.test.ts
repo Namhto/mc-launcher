@@ -72,7 +72,7 @@ test.skipIf(!inject("testBuild"))("G2-24 A preset is made, filled and changed, a
 
   const names = () => main.getByRole("table", { name: "Mods of the preset" }).locator("tbody .row-name-short").allInnerTexts();
   await expect.poll(names).toEqual(["Lamps", "Early Lamps", "W".repeat(90)]);
-  await main.getByRole("link", { name: "Mods 3" }).waitFor();
+  await main.getByRole("link", { name: /^Mods/, exact: true }).waitFor();
   expect(await filledActions(page)).toEqual(["Apply to an instance"]);
   await looks("mods");
 

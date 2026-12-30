@@ -55,7 +55,7 @@ test("a preset has a screen like the one of an instance", async () => {
   await open();
 
   expect(title()).toBe("Name of a");
-  screen.getByText("For houses");
+  expect(screen.getByText("For houses").title).toBe("For houses");
   expect(screen.getByRole("link", { name: "Presets" }).getAttribute("href")).toBe("#/presets");
   expect(apply()!.getAttribute("href")).toBe("#/apply-preset/a");
   expect(apply()!.className).toContain("button-primary");

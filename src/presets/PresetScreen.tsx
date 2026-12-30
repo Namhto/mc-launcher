@@ -37,7 +37,7 @@ export function PresetScreen({ id, heading }: Props) {
     <>
       <ScreenHead
         name={preset?.name ?? id}
-        line={preset?.description || undefined}
+        ownLine={preset?.description ?? ""}
         from={{ name: say(ABOUT.presets.name), address: addressOf("presets") }}
         heading={heading}
       >

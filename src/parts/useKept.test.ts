@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { makeKept } from "./useKept";
 
 const REFUSED = "refused";
@@ -13,7 +13,12 @@ beforeEach(() => {
   disk = "old";
   begun = [];
   letGo = [];
-  ({ useKept } = makeKept<string, string, string>({
+  ({ useKept } = make());
+});
+
+const make = (isOnManyScreens?: boolean) =>
+  makeKept<string, string, string>({
+    isOnManyScreens,
     read: () => Promise.resolve({ state: disk }),
     save: async (_, change) => {
       begun.push(change);
@@ -23,8 +28,9 @@ beforeEach(() => {
       return "";
     },
     changed: (_, change) => change,
-  }));
-});
+  });
+
+afterEach(() => vi.restoreAllMocks());
 
 const wait = () => act(() => new Promise((done) => setTimeout(done)));
 const open = async () => {
@@ -78,5 +84,23 @@ test("whoever asked says why it was refused, and the screen says it when they ar
   const again = await open();
   expect(again.result.current.refused).toBe("It was refused.");
   again.unmount();
+  expect((await open()).result.current.refused).toBe("");
+});
+
+test("with several screens the next one says a refusal that nobody had time to read", async () => {
+  ({ useKept } = make(true));
+  const now = vi.spyOn(Date, "now").mockReturnValue(100_000);
+  const first = await open();
+  act(() => first.result.current.change(REFUSED));
+  await wait();
+  await save();
+  expect(first.result.current.refused).toBe("It was refused.");
+
+  now.mockReturnValue(101_000);
+  first.unmount();
+  const second = await open();
+  expect(second.result.current.refused).toBe("It was refused.");
+  now.mockReturnValue(104_000);
+  second.unmount();
   expect((await open()).result.current.refused).toBe("");
 });

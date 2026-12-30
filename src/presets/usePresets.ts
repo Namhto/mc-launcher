@@ -38,6 +38,7 @@ const { useKept, whenSaved } = makeKept<undefined, PresetsSeen, Edit>({
     ...presets,
     all: presets.all.map((one) => (one.id === preset ? changed(one, change) : one)),
   }),
+  isOnManyScreens: true,
 });
 
 /** Does something else with the presets, after the changes that wait. */

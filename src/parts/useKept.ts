@@ -8,14 +8,22 @@ interface Kept<Of, State, Change> {
   save: (of: Of, change: Change) => Promise<string>;
   /** The state as it will be. */
   changed: (state: State, change: Change) => State;
+  /**
+   * Whether several screens show this state. A press on a link takes the keyboard from a field, whose text is refused
+   * while the button is still down. The next screen says again then what nobody had time to read.
+   */
+  isOnManyScreens?: boolean;
 }
+
+/** How long a message has to be on the screen, in milliseconds, before the player can have read it. */
+const TIME_TO_READ = 2000;
 
 /**
  * Makes the hook of a screen whose changes apply at once. A change is seen at once. When it cannot be
  * saved, the old value is back and `problem` says why, until the next change is saved. `whenSaved` is done
  * when no change waits any more.
  */
-export function makeKept<Of, State, Change>({ read, save, changed }: Kept<Of, State, Change>) {
+export function makeKept<Of, State, Change>({ read, save, changed, isOnManyScreens = false }: Kept<Of, State, Change>) {
   /** The change that is being saved, and those before it. They are saved one after the other. */
   let saving: Promise<unknown> = Promise.resolve();
   let changes = 0;
@@ -37,6 +45,8 @@ export function makeKept<Of, State, Change>({ read, save, changed }: Kept<Of, St
     const [refused, setRefused] = useState("");
     /** Shows what holds. */
     const show = useRef(async () => {});
+    /** The refusal that was shown last, and when. */
+    const said = useRef<{ news: typeof refusal; at: number }>(undefined);
 
     useEffect(() => {
       let active = true;
@@ -51,6 +61,7 @@ export function makeKept<Of, State, Change>({ read, save, changed }: Kept<Of, St
         const news = refusalOf(of);
         if (!news) return;
         setRefused(news.why);
+        said.current = { news, at: Date.now() };
         refusal = undefined;
       };
       // The screen may have been left and opened again while a change is still being saved.
@@ -59,6 +70,14 @@ export function makeKept<Of, State, Change>({ read, save, changed }: Kept<Of, St
         active = false;
       };
     }, [of, again]);
+
+    useEffect(
+      () => () => {
+        const last = said.current;
+        if (isOnManyScreens && last && Date.now() - last.at < TIME_TO_READ) refusal ??= last.news;
+      },
+      [],
+    );
 
     const change = (change: Change) => {
       // `false` is a state as well.

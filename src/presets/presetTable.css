@@ -63,6 +63,11 @@
   font-size: var(--size-secondary);
 }
 
+/* It ends where the table ends. */
+.preset-about-games > .button:last-child {
+  margin-left: auto;
+}
+
 .preset-about-games > p:focus {
   outline: none;
 }
