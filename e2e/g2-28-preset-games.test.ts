@@ -29,8 +29,10 @@ test.skipIf(!inject("testBuild"))("G2-28 A preset says for which game versions o
     await writeFile(path.join(dataFolder, "instances", id, "instance.json"), JSON.stringify({ schema: 1, name: id, game: { version, type: "release" }, loader }));
   };
   const openPresets = async () => {
-    await page.getByRole("link", { name: "Instances" }).click();
-    await page.getByRole("link", { name: "Presets" }).click();
+    // The way back of the preset is there for a moment longer, and is called the same.
+    const sidebar = page.getByRole("navigation", { name: "Main" });
+    await sidebar.getByRole("link", { name: "Instances" }).click();
+    await sidebar.getByRole("link", { name: "Presets" }).click();
     await main.getByRole("link", { name: "Mine" }).click();
     await main.getByRole("heading", { level: 1, name: "Mine" }).waitFor();
   };
