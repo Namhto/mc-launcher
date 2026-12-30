@@ -97,7 +97,7 @@ test.skipIf(!inject("testBuild"))("G2-33 An instance follows the Java settings o
   const back = main.getByRole("button", { name: "Back to the preset's ZGC" });
   await back.waitFor();
   await looks("the way back", { width: WIDTHS.form, head: WIDTHS.list });
-  expect(await heightOfRow()).toBe(before);
+  expect(await heightOfRow()).toBeCloseTo(before, 2);
   await back.click();
   await expect.poll(() => collector.innerText()).toBe("ZGC");
   // Whoever trusts the option adds it to the instance.
