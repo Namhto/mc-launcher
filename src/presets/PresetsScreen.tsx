@@ -3,7 +3,7 @@ import { commands, type PresetSeen, type UnusablePreset } from "../core/bindings
 import { Button } from "../parts/Button";
 import { Icon } from "../parts/Icon";
 import { Problem } from "../parts/Problem";
-import { goToPreset, useShownId } from "../shell/route";
+import { goToPreset, nameThePreset, useShownId } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { say } from "../text/say";
@@ -31,11 +31,15 @@ export function PresetsScreen({ heading }: { heading: RefObject<HTMLHeadingEleme
   const list = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
-    if (!shown) return;
-    list.current?.querySelector("[aria-pressed=true]")?.scrollIntoView({ block: "nearest" });
     // After one that was longer than the window, the next one is seen from its beginning.
-    if (title.current && title.current.getBoundingClientRect().top < 0) document.documentElement.scrollTop = 0;
+    if (shown && title.current && title.current.getBoundingClientRect().top < 0) document.documentElement.scrollTop = 0;
   }, [shown]);
+  // Another name can move it in the list. The window stays where it is then, because the player may be typing further down.
+  const place = shown ? ids.indexOf(shown) : -1;
+  useLayoutEffect(() => {
+    const entry = list.current?.children[place] as HTMLElement | undefined;
+    if (entry) scrollInside(list.current!, entry);
+  }, [shown, place]);
 
   /** The preset that was just made or deleted. The keyboard goes on from the new one, or from the one that is shown then. */
   const moves = useRef<{ made?: string; deleted?: string }>({});
@@ -48,7 +52,7 @@ export function PresetsScreen({ heading }: { heading: RefObject<HTMLHeadingEleme
   });
   // The address says which one is shown. Else a new name, or another file, would put another one in its place.
   useEffect(() => {
-    if (shown && shown !== wanted && moves.current.made !== wanted) goToPreset(shown);
+    if (shown && shown !== wanted && moves.current.made !== wanted) nameThePreset(shown, wanted);
   }, [shown, wanted]);
 
   const isMade = (id: string) => {
@@ -83,7 +87,8 @@ export function PresetsScreen({ heading }: { heading: RefObject<HTMLHeadingEleme
       <ScreenHead name={say(name)} line={line && say(line)} heading={heading}>
         {!isEmpty && newPreset}
       </ScreenHead>
-      <Problem toView>{problem}</Problem>
+      {/* What is said about a preset stands beside the list. A press on another one would miss it if the list moved. */}
+      {ids.length === 0 && <Problem>{problem}</Problem>}
       {isEmpty && (
         <div className="not-here-yet">
           <Icon size={26}>{drawing}</Icon>
@@ -101,19 +106,22 @@ export function PresetsScreen({ heading }: { heading: RefObject<HTMLHeadingEleme
               <Choice key={id} id={id} name={id} line={say("presets.unusable")} isBroken isShown={id === shown} />
             ))}
           </div>
-          {preset && (
-            <PresetPart
-              key={preset.id}
-              preset={preset}
-              title={title}
-              onChange={(wanted) => change({ preset: preset.id, name: preset.name, change: wanted })}
-              // The screen says why it was refused, because the part may be gone by then.
-              onAsk={(wanted) => ask({ preset: preset.id, name: preset.name, change: wanted }, () => false)}
-              onDuplicate={() => setAsked({ about: "copy", preset })}
-              onDelete={() => setAsked({ about: "delete", preset })}
-            />
-          )}
-          {broken && <Broken key={broken.id} preset={broken} onDelete={() => setAsked({ about: "delete", preset: { id: broken.id, name: broken.id } })} />}
+          <div className="presets-shown">
+            <Problem toView>{problem}</Problem>
+            {preset && (
+              <PresetPart
+                key={preset.id}
+                preset={preset}
+                title={title}
+                onChange={(wanted) => change({ preset: preset.id, name: preset.name, change: wanted })}
+                // The screen says why it was refused, because the part may be gone by then.
+                onAsk={(wanted) => ask({ preset: preset.id, name: preset.name, change: wanted }, () => false)}
+                onDuplicate={() => setAsked({ about: "copy", preset })}
+                onDelete={() => setAsked({ about: "delete", preset })}
+              />
+            )}
+            {broken && <Broken key={broken.id} preset={broken} onDelete={() => setAsked({ about: "delete", preset: { id: broken.id, name: broken.id } })} />}
+          </div>
         </div>
       )}
       {asked?.about === "new" && <NewPreset onClose={() => setAsked(undefined)} onDone={isMade} />}
@@ -123,6 +131,13 @@ export function PresetsScreen({ heading }: { heading: RefObject<HTMLHeadingEleme
       )}
     </>
   );
+}
+
+/** Scrolls a list so far that all of an entry can be seen in it, and nothing around the list. */
+function scrollInside(list: HTMLElement, entry: HTMLElement) {
+  const [room, place] = [list.getBoundingClientRect(), entry.getBoundingClientRect()];
+  if (place.top < room.top) list.scrollTop -= room.top - place.top;
+  else if (place.bottom > room.bottom) list.scrollTop += place.bottom - room.bottom;
 }
 
 /** How many of each it has. */

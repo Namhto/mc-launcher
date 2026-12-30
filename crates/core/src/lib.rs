@@ -42,6 +42,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use sysinfo::{MemoryRefreshKind, System};
+use tokio::time::timeout;
 
 pub use about::{AppInfo, Page, app_info};
 use auth::{Auth, Kept, SignIn, Way};
@@ -56,6 +57,7 @@ use content::left::LeftOut;
 use content::modrinth::{Modrinth, page_of};
 use content::mods::{self, FoundMods, ModSearch};
 use content::plan::ModPlan;
+use content::portable::Portable;
 use content::update::{InstanceMods, ModUpdates};
 use content::{Source, SourceId};
 use credentials::{CredentialStore, InMemory};
@@ -112,6 +114,9 @@ const LONGEST_ERROR_SHOWN: usize = 1000;
 
 /// How long the tasks have to tidy up before the launcher ends. Most need far less than a second.
 const LAST_PATIENCE: Duration = Duration::from_secs(10);
+
+/// How long a preset waits for the names of the pages of its mods.
+const PATIENCE_FOR_PAGES: Duration = Duration::from_secs(3);
 
 /// Where every event leaves the core, whichever part of it has something to say. Nothing gets past
 /// the filter here, neither to the listener nor into the file of the launcher log.
@@ -960,7 +965,7 @@ impl Core {
 
     /// A new preset with nothing in it.
     pub fn create_preset(&self, name: &str) -> Result<PresetSeen> {
-        preset::begin(self.data.root(), name).map(PresetSeen::from)
+        preset::begin(self.data.root(), name, Vec::new()).map(PresetSeen::from)
     }
 
     /// A copy of a preset, under another name.
@@ -980,17 +985,60 @@ impl Core {
 
     /// Adds a mod of Modrinth to a preset. It runs inside a tokio runtime.
     pub async fn add_to_preset(&self, id: &str, project: &str) -> Result<PresetSeen> {
-        let mut entry = Entry::new(SourceId::Modrinth, project);
-        // The name of its page is for a person who reads the file, so the mod is added without it as well.
-        let known = self.content(SourceId::Modrinth)?;
-        let known = known.projects_of(&[project.to_owned()]).await;
-        entry.slug = known
-            .ok()
-            .and_then(|mut all| Some(all.remove(project)?.slug));
+        let mut entries = vec![Entry::new(SourceId::Modrinth, project)];
+        self.name_the_pages(&mut entries).await?;
         let id = id.to_owned();
-        let work = move |root: &Path| preset::add(root, &id, entry);
+        let work = move |root: &Path| {
+            let entry = entries.remove(0);
+            preset::add(root, &id, entry)
+        };
         let saved = store::on_the_disk(self.data.root(), work).await?;
         Ok(saved.into())
+    }
+
+    /// What of the mods of an instance goes into a preset, and what does not. It asks nobody. It runs inside a
+    /// tokio runtime.
+    pub async fn mods_for_preset(&self, id: &str) -> Result<Portable> {
+        Ok(self.adder()?.portable(id).await?.1)
+    }
+
+    /// Saves the mods that the player chose for an instance as a new preset. It runs inside a tokio runtime.
+    pub async fn save_as_preset(&self, id: &str, name: &str) -> Result<PresetSeen> {
+        let (chosen, _) = self.adder()?.portable(id).await?;
+        // Nobody waits for Modrinth when the preset cannot be saved.
+        preset::can_begin(name, chosen.len())?;
+        let mut entries: Vec<_> = chosen.into_iter().map(Entry::from).collect();
+        if entries.is_empty() {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                say("preset.nothing"),
+                id,
+            ));
+        }
+        self.name_the_pages(&mut entries).await?;
+        let name = name.to_owned();
+        let work = move |root: &Path| preset::begin(root, &name, entries);
+        let saved = store::on_the_disk(self.data.root(), work).await?;
+        Ok(saved.into())
+    }
+
+    /// Gives new entries the names of their pages. They are for a person who reads the file, so nobody waits long
+    /// for them, and without an answer an entry stays as it is.
+    async fn name_the_pages(&self, entries: &mut [Entry]) -> Result<()> {
+        let source = self.content(SourceId::Modrinth)?;
+        let projects: Vec<String> = entries.iter().map(|one| one.project.clone()).collect();
+        let mut known = source.told_about(&projects);
+        let new = projects.into_iter().filter(|id| !known.contains_key(id));
+        let new: Vec<String> = new.collect();
+        if !new.is_empty()
+            && let Ok(Ok(told)) = timeout(PATIENCE_FOR_PAGES, source.projects_of(&new)).await
+        {
+            known.extend(told);
+        }
+        for entry in entries {
+            entry.slug = known.remove(&entry.project).map(|one| one.slug);
+        }
+        Ok(())
     }
 
     /// Shows the player the folder with the presets.

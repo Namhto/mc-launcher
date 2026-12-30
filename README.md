@@ -79,7 +79,7 @@ The second milestone is done: the launcher installs vanilla Minecraft and starts
 - updates for one mod or for all of them, with a way back to the files from before, and any other version of a mod by choice
 - mod files that the player puts into the folder by hand: those that Modrinth knows are updated like the others
 - a switch that turns a mod off and on, and Remove, which says which other mods need that one and offers the libraries that nothing else needs
-- presets: lists of mods to put together on the Presets screen. Applying one to an instance comes next
+- presets: lists of mods to put together on the Presets screen, or to save from an instance. Applying one to an instance comes next
 - a check of the mods before a game with Fabric starts. It names a mod that is missing, too old, made for another version or in the way of another one, with a button that helps, before the game would stop because of it
 - a slider for the memory of the game, for all instances or for one of them, and the size of the game's window
 - the log of a game while it runs, and a sentence in plain words when a game did not start or ended with an error, with its log one step away. While a game runs, the launcher stays, is minimised or closes, as the player likes, and a minimised one comes back when the game crashes

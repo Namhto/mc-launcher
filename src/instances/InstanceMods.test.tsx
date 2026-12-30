@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
-import type { Begun, CoreError, InstanceMod, InstanceMods as Mods, ModRemoval, ModUpdates, ModVersion, RunningGame, Task, VersionDoubts } from "../core/bindings";
+import type { Begun, CoreError, InstanceMod, InstanceMods as Mods, ModRemoval, ModUpdates, ModVersion, Portable, RunningGame, Task, VersionDoubts } from "../core/bindings";
 import { iconsInTests } from "../parts/icons-in-tests";
 import { OPEN_TRAY } from "../tasks/going";
 import { useTasks } from "../tasks/useTasks";
@@ -41,8 +41,10 @@ let changes: () => Promise<null>;
 /** And when a mod may be updated again. */
 let letting: () => null;
 /** What it says when it opens something. */
-let opening: () => null;
+let opening: () => null | Promise<null>;
 let icons: ReturnType<typeof iconsInTests>;
+/** What of the mods goes into a preset. */
+let portable: Portable | CoreError;
 
 function fail(answer: unknown): never {
   throw answer;
@@ -85,6 +87,8 @@ beforeEach(() => {
   letting = () => null;
   opening = () => null;
   icons = iconsInTests();
+  portable = { mods: ["Jade", "Sodium"], pinned: [], local: [], off: [], libraries: false, strays: [] };
+  window.location.hash = "#/instance/modded/mods";
   mockIPC(async (command, args) => {
     if (command === "tasks") return [];
     if (command === "icons") return icons.answer(args);
@@ -106,18 +110,20 @@ beforeEach(() => {
       if (typeof updates === "function") return updates().then(of);
       return "code" in updates ? fail(updates) : of(updates);
     }
+    if (command === "mods_for_preset") return "code" in portable ? fail(portable) : portable;
     if (command === "mod_removal") return "code" in removal ? fail(removal) : removal;
     if (command === "mod_versions") return "code" in versions ? fail(versions) : versions;
     if (command === "version_doubts") return "code" in doubts ? fail(doubts) : doubts;
     begun.push([command, args]);
     if (command === "change_mods") return changes();
+    if (command === "save_as_preset") return Promise.resolve(opening()).then(() => ({ id: "shaders and more", name: "", description: "", builds: "release", entries: [] }));
     if (command === "let_mod_update") return letting();
     if (command === "open_mod_page" || command === "show_mods_folder") return opening();
     return begins;
   }, { shouldMockEvents: true });
 });
 
-const Tab = () => <InstanceMods id="modded" tasks={useTasks()} game={game} count={1} takesKeyboard={false} onRemoved={() => removals++} />;
+const Tab = () => <InstanceMods id="modded" name="Fabric Performance" tasks={useTasks()} game={game} count={1} takesKeyboard={false} onRemoved={() => removals++} />;
 const open = async () => {
   render(<Tab />);
   // The events are heard once the tasks were asked for.
@@ -955,4 +961,60 @@ test("a mod with another file is not the one that had an update, also when a sec
   fireEvent.focus(window);
   await settle();
   expect(line("Jade")).not.toContain("Update available");
+});
+
+const SAVE = "Save these mods as a preset";
+/** What the question about the preset says, line by line. */
+const lines = () => [...screen.getByRole("dialog", { name: SAVE }).querySelectorAll(".dialog-content > p:not([role])")].map((one) => one.textContent);
+
+test("the mods become a preset, which is shown then", async () => {
+  portable = { mods: ["Jade", "Sodium", "Iris", "Lamps", "Candles"], pinned: ["Iris"], local: ["mine.jar", "other.jar"], off: ["Torches"], libraries: true, strays: ["Glass"] };
+  await open();
+  await choose("Mods", SAVE);
+  expect(lines()).toEqual([
+    "5 mods go into the preset: Jade, Sodium, Iris and 2 more",
+    "The libraries that they need come again when you apply the preset.",
+    "On the version that you chose: Iris",
+    "Added by hand, so a preset cannot hold them: mine.jar, other.jar",
+    "Turned off, so they stay out: Torches",
+    "Libraries that came with other mods. They come again if a mod of the preset needs them: Glass",
+  ]);
+  const name = screen.getByRole<HTMLInputElement>("textbox", { name: "Name of the preset" });
+  expect(document.activeElement).toBe(name);
+  expect(name.value).toBe("Fabric Performance");
+
+  opening = () => fail({ code: "invalidInput", message: "Give the preset a name." });
+  await press("Save");
+  await screen.findByText("Give the preset a name.");
+
+  // While it is saved the question says so and stays, because Cancel would not stop it.
+  let answer = () => {};
+  opening = () =>
+    new Promise<null>((resolve) => {
+      answer = () => resolve(null);
+    });
+  fireEvent.change(name, { target: { value: "Shaders" } });
+  await press("Save");
+  screen.getByText("The preset is being saved.");
+  await press("Cancel");
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  screen.getByRole("dialog", { name: SAVE });
+  answer();
+  expect(begun.at(-1)).toEqual(["save_as_preset", { instance: "modded", name: "Shaders" }]);
+  await waitFor(() => expect(window.location.hash).toBe("#/presets/shaders%20and%20more"));
+});
+
+test("without a mod for a preset the question only says why", async () => {
+  portable = { mods: [], pinned: [], local: ["mine.jar"], off: [], libraries: false, strays: [] };
+  await open();
+  await choose("Mods", SAVE);
+  expect(lines()).toEqual(["None of these mods can go into a preset.", "Added by hand, so a preset cannot hold them: mine.jar"]);
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  await press("Close");
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  portable = busy;
+  await choose("Mods", SAVE);
+  screen.getByText(busy.message);
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

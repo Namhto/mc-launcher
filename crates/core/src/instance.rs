@@ -472,7 +472,7 @@ pub(crate) fn checked_or(name: &str, unnamed: Text) -> Result<String> {
 }
 
 /// The beginning of what the player typed. A name that is much too long would fill the log.
-fn for_the_log(typed: &str) -> String {
+pub(crate) fn for_the_log(typed: &str) -> String {
     let begins: String = typed.chars().take(2 * LONGEST_NAME).collect();
     format!("{begins:?}, {} characters", typed.chars().count())
 }
