@@ -2,7 +2,7 @@
 //! player has put there and a source knows. With it the same files
 //! can be had again, and nothing that the player chose is taken for a library that nobody needs any more.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -111,12 +111,16 @@ pub(crate) struct FromPreset {
     pub id: String,
     /// What it was called then.
     pub name: String,
-    /// The instance did not have it before.
-    pub is_new: bool,
+    /// The presets that the instance had before, in the order in which they were applied.
+    #[serde(default)]
+    pub before: Vec<String>,
     /// The projects that were there as libraries and count as mods of the preset since then, each with the project
     /// that needed it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub adopted: BTreeMap<String, String>,
+    /// The projects that were there and that no update changes since then, because the preset names their build.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub held: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -448,6 +452,22 @@ mod tests {
         for hash in ["", "AB", &"AB".repeat(64), &"xy".repeat(64)] {
             let error = read(&with("sha512", json!(hash))).unwrap_err();
             assert_eq!(error.code, ErrorCode::DamagedFile, "{hash}");
+        }
+        // Nor does one that went away with the last update come from there.
+        for (place, is_fine) in [("mods/../evil.jar", false), ("mods/old.jar", true)] {
+            let mut lock = with("file", json!(place));
+            let removed = std::mem::replace(&mut lock["content"], json!([]));
+            lock["lastUpdate"] =
+                json!({ "at": 1, "folder": "a", "mods": [], "brought": [], "removed": removed });
+            assert_eq!(read(&lock).is_ok(), is_fine, "{place}");
+        }
+        // Nor does one that went away with the last update come from there.
+        for (place, is_fine) in [("mods/../evil.jar", false), ("mods/old.jar", true)] {
+            let mut lock = with("file", json!(place));
+            let removed = std::mem::replace(&mut lock["content"], json!([]));
+            lock["lastUpdate"] =
+                json!({ "at": 1, "folder": "a", "mods": [], "brought": [], "removed": removed });
+            assert_eq!(read(&lock).is_ok(), is_fine, "{place}");
         }
         assert!(read(&with("file", json!("mods/My Mod.JAR"))).is_ok());
     }

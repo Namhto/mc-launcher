@@ -1,12 +1,13 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createRef } from "react";
 import { beforeEach, expect, test } from "vitest";
 import type { Begun, CoreError, Instance, PlannedMod, PlannedResult, PresetPlanSeen, PresetSeen, Task } from "../core/bindings";
 import { choose, entriesOf } from "../parts/dropdown-in-tests";
 import { iconsInTests } from "../parts/icons-in-tests";
 import { ApplyPreset } from "./ApplyPreset";
+import { setLastApplied } from "./lastApplied";
 
 const wrong = (message: string): CoreError => ({ code: "storage", message });
 
@@ -23,6 +24,8 @@ let begins: Begun | CoreError;
 /** For which instance, preset and skipped mods the core was asked what will happen. */
 let looked: unknown[];
 let applied: unknown[];
+/** The projects whose page was opened. */
+let pages: string[];
 
 function fail(answer: CoreError): never {
   // eslint-disable-next-line @typescript-eslint/only-throw-error -- as the bridge does
@@ -30,12 +33,14 @@ function fail(answer: CoreError): never {
 }
 
 beforeEach(() => {
+  setLastApplied(undefined);
   presets = [preset("mine"), preset("other")];
   instances = [instance("modded"), instance("plain", { loader: null }), instance("second")];
   plan = () => planOf([mod("Sodium")]);
   begins = { type: "task", data: 7 };
   looked = [];
   applied = [];
+  pages = [];
   window.location.hash = "#/apply-preset/mine";
   const icons = iconsInTests();
   mockIPC(async (command, args) => {
@@ -53,6 +58,7 @@ beforeEach(() => {
       applied.push(args);
       return "code" in begins ? fail(begins) : begins;
     }
+    if (command === "open_mod_page") pages.push((args as { project: string }).project);
     return null;
   }, { shouldMockEvents: true });
 });
@@ -68,6 +74,7 @@ const open = async (from: { preset?: string; instance?: string } = { preset: "mi
 };
 const press = (name: string | RegExp) => settled(() => fireEvent.click(screen.getByRole("button", { name })));
 const send = (more?: Partial<Task>) => settled(() => emit("core-event", { type: "task", data: task(more) }));
+const clear = () => settled(() => emit("core-event", { type: "tasksGone", data: [7] }));
 const box = (name: string) => screen.getByRole("combobox", { name });
 /** The lines of "What will happen". */
 const lines = () => [...screen.getByRole("region", { name: "What will happen" }).querySelectorAll(".row")].map((row) => [row.querySelector(".row-name")!.textContent, row.querySelector(".row-line")?.textContent]);
@@ -92,7 +99,7 @@ test("the plan says in a few lines what will happen, and each mod is one step de
     );
   await open();
   screen.getByRole("heading", { level: 1, name: "Apply Name of mine" });
-  screen.getByText("Nothing changes until you press Install.");
+  screen.getByText("You see what will happen before anything changes.");
   expect(lines()).toEqual([
     ["2 mods are ready", "Each one has a build for 26.4.1."],
     ["Mod Menu has only a beta for 26.4.1", "Version 22.0.0-rc.3."],
@@ -138,7 +145,6 @@ test("what is not a new mod has a line of its own", async () => {
     );
   await open();
   expect(lines()).toEqual([
-    ["1 mod is ready", "It has a build for 26.4.1."],
     ["1 mod comes in another version", "The preset names a version that is not for 26.4.1: Another"],
     ["1 mod gets the version that the preset names", "Changed"],
     ["2 mods are turned on", "Off, Library"],
@@ -166,7 +172,7 @@ test("the player decides about a beta and about an optional mod, and the plan fo
   plan = (skipped) =>
     planOf(
       [
-        mod("Alpha", skipped.includes("alpha") ? { type: "skipped", data: { stage: "alpha" } } : { type: "unfinished", data: { stage: "alpha" } }),
+        mod("Alpha", skipped.includes("alpha") ? { type: "skipped", data: { stage: "alpha", neededBy: null } } : { type: "unfinished", data: { stage: "alpha" } }),
         mod("Extra", skipped.includes("extra") ? { type: "skipped", data: { stage: null } } : undefined, { isOptional: true }),
       ],
       { files: 2 - skipped.length, changes: skipped.length < 2, token: `without ${skipped.join()}` },
@@ -216,7 +222,7 @@ test("the install is followed on the screen, and then the mods of the instance a
   screen.getByRole("button", { name: /^Applying/ });
   expect(screen.queryByRole("button", { name: "Install 1 mod" })).toBeNull();
   expect(window.location.hash).toBe("#/apply-preset/mine");
-  await send({ state: { type: "finished", data: { note: null } } as Task["state"], ending: 1 });
+  await send({ state: { type: "finished" }, ending: 1 });
   expect(window.location.hash).toBe("#/instance/modded/mods");
 });
 
@@ -225,7 +231,7 @@ test("a failure is said on the screen, and what will happen is found out anew", 
   await press("Install 1 mod");
   await send();
   expect(looked).toHaveLength(1);
-  await send({ state: { type: "failed", error: wrong("The disk is full.") } as Task["state"], ending: 1 });
+  await send({ state: { type: "failed", error: wrong("The disk is full.") }, ending: 1 });
   screen.getByText("The disk is full.");
   expect(looked).toHaveLength(2);
   expect(window.location.hash).toBe("#/apply-preset/mine");
@@ -309,4 +315,86 @@ test("an empty preset leads to its mods", async () => {
   await open();
   expect(screen.getByRole("link", { name: "Add mods" }).getAttribute("href")).toBe("#/add-to-preset/mine");
   expect(looked).toEqual([]);
+});
+
+test("what came of the install stays there when the player clears the tray", async () => {
+  await open();
+  await press("Install 1 mod");
+  await send();
+  await send({ state: { type: "failed", error: wrong("The disk is full.") }, ending: 1 });
+  await clear();
+  screen.getByText("The disk is full.");
+  screen.getByRole("button", { name: "Install 1 mod" });
+  begins = { type: "task", data: 8 };
+  await press("Install 1 mod");
+  expect(applied).toHaveLength(2);
+  expect(screen.queryByText("The disk is full.")).toBeNull();
+});
+
+test("an install that the player has stopped is no problem", async () => {
+  await open();
+  await press("Install 1 mod");
+  await send();
+  await send({ state: { type: "cancelled" }, ending: 1 });
+  expect(screen.getByText("Cancelled by you. No half file was left behind.").closest("[role=status]")).not.toBeNull();
+  screen.getByRole("button", { name: "Install 1 mod" });
+});
+
+test("a player who comes back finds the install that goes on, and is led to the mods when it is done", async () => {
+  await open();
+  await press("Install 1 mod");
+  cleanup();
+  window.location.hash = "#/apply-preset/mine";
+  await open();
+  await send();
+  screen.getByRole("button", { name: /^Applying/ });
+  expect(screen.queryByRole("button", { name: /^Install/ })).toBeNull();
+  await send({ state: { type: "finished" }, ending: 1 });
+  expect(window.location.hash).toBe("#/instance/modded/mods");
+});
+
+test("while another preset is applied to the instance nothing can begin, and the player stays", async () => {
+  await open();
+  await send();
+  screen.getByRole("button", { name: /^Applying/ });
+  await send({ state: { type: "finished" }, ending: 1 });
+  // The plan is another one then.
+  expect(looked).toHaveLength(2);
+  screen.getByRole("button", { name: "Install 1 mod" });
+  expect(window.location.hash).toBe("#/apply-preset/mine");
+});
+
+test("the keyboard stays on the screen when the button that it was on goes away", async () => {
+  const heading = createRef<HTMLHeadingElement>();
+  render(<ApplyPreset preset="mine" heading={heading} />);
+  await settled();
+  const button = screen.getByRole("button", { name: "Install 1 mod" });
+  button.focus();
+  plan = () => planOf([mod("Sodium", { type: "there" })], { files: 0, bytes: 0, changes: false });
+  begins = wrong("Something about these mods has changed meanwhile.");
+  await press("Install 1 mod");
+  expect(screen.queryByRole("button", { name: /Install/ })).toBeNull();
+  expect(document.activeElement).toBe(heading.current);
+});
+
+test("a skipped mod that another one needs says so, once", async () => {
+  plan = () =>
+    planOf([mod("Library", { type: "skipped", data: { stage: "beta", neededBy: "Sodium" } }), mod("Sodium")], {
+      problems: [{ type: "unfinished", data: { needed: { project: "library", name: "Library" }, stage: "beta" } }],
+    });
+  await open();
+  expect(lines()).toEqual([
+    ["1 mod is ready", "It has a build for 26.4.1."],
+    ["Library has only a beta for 26.4.1", "Sodium needs it, so it comes all the same."],
+  ]);
+  expect(table()[0]!.at(-1)).toBe("Added for Sodium");
+});
+
+test("each mod leads to its page, except one that has none any more", async () => {
+  plan = () => planOf([mod("Sodium"), mod("Old", { type: "gone" })]);
+  await open();
+  const links = [...document.querySelectorAll("table [role=link]")];
+  expect(links.map((link) => link.getAttribute("aria-label"))).toEqual(["Open the page of Sodium on Modrinth"]);
+  await settled(() => fireEvent.click(links[0]!));
+  expect(pages).toEqual(["sodium"]);
 });

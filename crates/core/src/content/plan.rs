@@ -213,12 +213,12 @@ impl<'a> Names<'a> {
         }
     }
 
-    /// The name of a project, or its ID, which leads to its page and is better than nothing.
+    /// The name of a project. The player reads no ID when the source does not have it any more.
     pub fn of(&mut self, project: &str) -> String {
         let kept = self.there.get(project).and_then(|one| one.name.as_ref());
         match (kept, self.told.names.get(project)) {
             (Some(name), _) | (None, Some(Some(name))) => return name.clone(),
-            (None, Some(None)) => {}
+            (None, Some(None)) => return say("mods.unknown").to_string(),
             (None, None) => {
                 let project = project.to_owned();
                 self.unknown.insert(Question::Name(project));

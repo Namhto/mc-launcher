@@ -79,16 +79,16 @@ export function PresetPart({ preset, usedBy, title, onChange, onAsk, onDuplicate
           </h2>
           {description && <p>{description}</p>}
         </div>
-        {entries.length > 0 && (
-          <ButtonLink primary href={addressOfApplyPreset(id)} onClick={openHere}>
-            {say("apply.to-an-instance")}
-          </ButtonLink>
-        )}
         <MoreMenu
           list={name}
           groups={[entries.length > 0 ? [{ name: addMods, onChoose: openAddMods }] : [], [{ name: say("duplicate.menu"), onChoose: onDuplicate }]]}
           danger={[{ name: say("delete.menu"), onChoose: onDelete }]}
         />
+        {entries.length > 0 && (
+          <ButtonLink primary href={addressOfApplyPreset(id)} onClick={openHere}>
+            {say("apply.to-an-instance")}
+          </ButtonLink>
+        )}
       </div>
       <Problem toView>{notOpened}</Problem>
       {/* It stays, so that a screen reader hears what appears in it. */}
@@ -134,11 +134,11 @@ export function PresetPart({ preset, usedBy, title, onChange, onAsk, onDuplicate
           })}
         </Table>
       )}
-      <MoreOptions rows hint={say("presets.more")} changed={builds !== "release"}>
+      <MoreOptions rows hint={say(usedBy.length > 0 ? "presets.more-and-use" : "presets.more")} changed={builds !== "release"}>
         <TextRow name={say("presets.name")} value={name} onChange={(data) => onChange({ type: "name", data })} />
         <TextRow name={say("presets.description")} value={description} onChange={(data) => onChange({ type: "description", data })} />
         <Builds value={builds} onChange={(data) => onChange({ type: "builds", data })} />
-        <Row name={say("presets.used-by")} line={usedBy.join(", ") || say("presets.used-by.none")} />
+        {usedBy.length > 0 && <Row name={say("presets.used-by")} line={usedBy.join(", ")} />}
       </MoreOptions>
     </section>
   );

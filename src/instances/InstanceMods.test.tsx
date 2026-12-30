@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { beforeEach, expect, test } from "vitest";
 import type { Begun, CoreError, InstanceMod, InstanceMods as Mods, ModRemoval, ModUpdates, ModVersion, Portable, RunningGame, Task, VersionDoubts } from "../core/bindings";
 import { iconsInTests } from "../parts/icons-in-tests";
+import { setLastApplied } from "../presets/lastApplied";
 import { OPEN_TRAY } from "../tasks/going";
 import { useTasks } from "../tasks/useTasks";
 import { InstanceMods } from "./InstanceMods";
@@ -224,6 +225,17 @@ test("an applied preset is named as what the player can go back from", async () 
   screen.getByText(/^My mods was applied on \d+ Dec 2026\. The files from before are kept until the next update\.$/);
   await press("Go back to the mods from before the preset");
   expect(begun).toEqual([["undo_update", { instance: "modded" }]]);
+});
+
+test("the tab says how the preset went that the player has just applied, once", async () => {
+  setLastApplied({ task: 7, instance: "modded", preset: "mine" });
+  await open();
+  await send({ instance: { id: "modded", work: "apply", project: null }, state: { type: "finished" }, stage: "My mods is applied.", ending: 1 });
+  screen.getByText("My mods is applied.");
+  cleanup();
+  await open();
+  await send({ instance: { id: "modded", work: "apply", project: null }, state: { type: "finished" }, stage: "My mods is applied.", ending: 1 });
+  expect(screen.queryByText("My mods is applied.")).toBeNull();
 });
 
 test("the More menu leads to the choice of a preset", async () => {

@@ -224,7 +224,7 @@ fn what_is_there_what_is_gone_and_what_is_no_mod_is_said() {
         .collect();
     let expected = [
         ("Sodium".into(), Gives::There),
-        ("gone".into(), Gives::Gone),
+        ("Unknown mod".into(), Gives::Gone),
         ("A pack".into(), Gives::NotAMod),
     ];
     assert_eq!(gives, expected);
@@ -712,7 +712,10 @@ fn what_the_player_skips_stays_out_with_its_libraries() {
 
     here.skipped.insert("menu".into());
     let plan = planned_for(&preset, &told, &here);
-    let skipped = Gives::Skipped(Some(Box::new(menu.clone())));
+    let skipped = Gives::Skipped {
+        build: Some(Box::new(menu.clone())),
+        needed_by: None,
+    };
     assert_eq!(plan.entries[0].gives, skipped);
     assert_eq!((plan.added, plan.steps), (vec![], vec![]));
 
@@ -727,4 +730,45 @@ fn what_the_player_skips_stays_out_with_its_libraries() {
     let plan = planned_for(&preset, &told, &here);
     assert_eq!(plan.entries[0].gives, Gives::TurnedOn);
     assert_eq!(plan.steps.len(), 2);
+}
+
+#[test]
+fn a_skipped_mod_that_another_one_needs_is_there_once_and_says_why() {
+    let text = beta(build("text1", "text", &[]));
+    let told = told_of([build("menu1", "menu", &[("text", None)]), text.clone()]);
+    let mut here = Here::default();
+    here.skipped.insert("text".into());
+
+    let plan = planned_for(
+        &preset([entry("text", None), entry("menu", None)]),
+        &told,
+        &here,
+    );
+
+    let NamedMod { name, .. } = match &plan.entries[0].gives {
+        Gives::Skipped {
+            build: Some(build),
+            needed_by: Some(by),
+        } if **build == text => by.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(name, "MENU");
+    assert_eq!((plan.added, plan.steps.len()), (vec![], 2));
+}
+
+#[test]
+fn what_modrinth_has_no_more_is_called_as_the_preset_says() {
+    let mut told = told_of([]);
+    for gone in ["one", "two", "pack"] {
+        told.names.insert(gone.into(), None);
+        told.builds.insert(gone.into(), vec![]);
+    }
+    let mut entries = [entry("one", None), entry("two", None), entry("pack", None)];
+    entries[0].slug = Some("the-first".into());
+    entries[2].kind = Kind::DataPack;
+
+    let plan = planned_for(&preset(entries), &told, &Here::default());
+
+    let names: Vec<_> = plan.entries.iter().map(|one| one.name.as_str()).collect();
+    assert_eq!(names, ["the-first", "Unknown mod", "Unknown data pack"]);
 }

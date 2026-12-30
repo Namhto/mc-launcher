@@ -152,6 +152,8 @@ pub(crate) struct Applied {
     pub about: FromPreset,
     /// The projects of which the preset names the build that comes.
     pub pinned: BTreeSet<String>,
+    /// The projects that the preset gives. One of them is no library, also when another mod needs it.
+    pub mods: BTreeSet<String>,
 }
 
 impl Adder {
@@ -382,8 +384,13 @@ impl Adder {
                     entry.reason = Reason::Dependency { id: by.clone() };
                 }
             }
+            for project in &preset.held {
+                if let Some(entry) = lock.of_mut(Kind::Mod, project) {
+                    entry.pinned = false;
+                }
+            }
         }
-        let had_none = last.preset.filter(|one| one.is_new).map(|one| one.id);
+        let presets = last.preset.map(|one| one.before);
         for sha512 in &last.brought {
             let is_it = |one: &Entry| one.kind == Kind::Mod && one.sha512 == *sha512;
             // The player may have asked for it since.
@@ -406,9 +413,9 @@ impl Adder {
             }
             let moves = folder::moves(&changes, aside.path(), &mods)?;
             folder::put(&moves, &mods, || lock.write(instance))?;
-            if let Some(preset) = &had_none {
+            if let Some(presets) = presets {
                 // The mods are back, and what is left is only that the preset still names this instance.
-                let _ = instance::has_preset(&root, &this_id, preset, false);
+                let _ = instance::set_presets(&root, &this_id, presets);
             }
             // Behind it is nothing any more that somebody could go back to.
             let _ = patiently(|| fs::remove_dir_all(&kept));
@@ -626,9 +633,15 @@ impl Adder {
             ..
         } = settled;
         // One that is off, and that an updated mod needs now, comes in on.
-        let (turned_on, steps): (Vec<_>, Vec<_>) = steps
+        let (turned_on, mut steps): (Vec<_>, Vec<_>) = steps
             .into_iter()
             .partition(|one| builds.contains_key(&one.project));
+        if let Some(preset) = &preset {
+            let mut own = steps.iter_mut();
+            while let Some(one) = own.find(|one| preset.mods.contains(&one.project)) {
+                one.by = None;
+            }
+        }
         let aside = Aside::new(&self.root, MODS);
         let folder = format!("{:016x}", fastrand::u64(..));
         let mut last = Update {
@@ -705,10 +718,17 @@ impl Adder {
             lock.put(entry);
         }
         for project in &removed {
+            let entry = lock.of_mut(Kind::Mod, project);
+            let sha512 = entry.map(|one| one.sha512.clone());
+            let copies = copies_of(&files, &sha512.unwrap_or_default());
+            // Only the first one is kept under the name that the entry says.
+            if let Some(file) = copies.first() {
+                lock.is_as(file);
+            }
             let Some(before) = lock.of_mut(Kind::Mod, project).cloned() else {
                 continue;
             };
-            for (at, copy) in copies_of(&files, &before.sha512).into_iter().enumerate() {
+            for (at, copy) in copies.into_iter().enumerate() {
                 let name = match at {
                     0 => before.name_now(),
                     _ => copy.name_now(),
@@ -720,13 +740,13 @@ impl Adder {
             last.removed.push(before);
         }
         let applied = preset.as_ref().map(|one| one.about.clone());
-        if let Some(Applied { about, pinned }) = preset {
+        if let Some(Applied { about, pinned, .. }) = preset {
             for project in about.adopted.keys() {
                 if let Some(entry) = lock.of_mut(Kind::Mod, project) {
                     entry.reason = wanted.clone();
                 }
             }
-            for project in &pinned {
+            for project in pinned.iter().chain(&about.held) {
                 if let Some(entry) = lock.of_mut(Kind::Mod, project) {
                     entry.pinned = true;
                 }
@@ -739,13 +759,16 @@ impl Adder {
         let place = kept.clone();
         let done = self.fetch(aside, changes, downloads, places, step, move |instance| {
             let id = instance.file_name().unwrap_or_default().to_string_lossy();
-            let new = applied.filter(|one| one.is_new).map(|one| one.id);
-            if let Some(preset) = &new {
-                instance::has_preset(&root, &id, preset, true)?;
+            if let Some(one) = &applied {
+                // The one that was applied last comes last.
+                let mut presets = one.before.clone();
+                presets.retain(|preset| *preset != one.id);
+                presets.push(one.id.clone());
+                instance::set_presets(&root, &id, presets)?;
             }
             lock.write(instance).inspect_err(|_| {
-                if let Some(preset) = &new {
-                    let _ = instance::has_preset(&root, &id, preset, false);
+                if let Some(one) = &applied {
+                    let _ = instance::set_presets(&root, &id, one.before.clone());
                 }
             })?;
             if let Some(older) = older {

@@ -311,13 +311,10 @@ pub(crate) fn change(root: &Path, id: &str, change: InstanceChange) -> Result<In
     })
 }
 
-/// Notes that a preset was applied to an instance, or that it was taken back. It blocks.
-pub(crate) fn has_preset(root: &Path, id: &str, preset: &str, has_it: bool) -> Result<()> {
+/// Notes which presets were applied to an instance, in this order. It blocks.
+pub(crate) fn set_presets(root: &Path, id: &str, presets: Vec<String>) -> Result<()> {
     edit(root, id, |kept| {
-        kept.presets.retain(|one| one != preset);
-        if has_it {
-            kept.presets.push(preset.to_owned());
-        }
+        kept.presets = presets;
         Ok(())
     })
     .map(drop)

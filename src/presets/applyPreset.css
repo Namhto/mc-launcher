@@ -27,6 +27,12 @@
   color: var(--attention);
 }
 
+/* They are read as sentences. The heading above them is the one that stands out. */
+.plan-sign + .row-words .row-name {
+  font-size: var(--size-text);
+  font-weight: var(--weight-normal);
+}
+
 .plan-mod {
   display: flex;
   align-items: center;
@@ -68,4 +74,9 @@
   color: var(--attention);
   font-size: var(--size-secondary);
   font-weight: var(--weight-strong);
+}
+
+/* The sign belongs to the name, and its press area is wider than it looks. */
+.plan-mod .out-sign {
+  margin-left: calc(0px - var(--space-6));
 }

@@ -384,9 +384,11 @@ test("a preset can be applied once it has mods, and says which instances it was 
   open();
   await screen.findByRole("heading", { level: 2, name: "Name of empty" });
   expect(screen.queryByRole("link", { name: "Apply to an instance" })).toBeNull();
-  screen.getByText("No instance yet");
+  expect(screen.queryByText("Used by")).toBeNull();
+  screen.getByText("Name, description and builds");
 
   await press(/^Name of full/);
   expect(screen.getByRole("link", { name: "Apply to an instance" }).getAttribute("href")).toBe("#/apply-preset/full");
   screen.getByText("Survival, Building");
+  screen.getByText("Name, description, builds, and where the preset is used");
 });

@@ -16,6 +16,7 @@ use crate::content::resolve::{
 };
 use crate::content::{Build, Fits, Kind, Source};
 use crate::error::Result;
+use crate::text::say;
 
 /// The instance that gets a preset. A new one has nothing yet.
 #[derive(Debug, Default)]
@@ -27,6 +28,8 @@ pub(crate) struct Here {
     pub others: HashSet<String>,
     /// The entries that the player does without.
     pub skipped: BTreeSet<String>,
+    /// A file is there of which nobody can say what it needs. It may be any library.
+    pub is_unsure: bool,
 }
 
 /// What a preset gives.
@@ -49,7 +52,7 @@ pub struct PresetPlan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlannedEntry {
     pub project: String,
-    /// What it is called, or its ID when nobody says.
+    /// What it is called.
     pub name: String,
     pub gives: Gives,
     /// The player decides about it each time.
@@ -77,8 +80,11 @@ pub enum Gives {
     There,
     /// The instance has it turned off.
     TurnedOn,
-    /// The player does without it. This is what would come.
-    Skipped(Option<Box<Build>>),
+    /// The player does without it. `build` is what would come, or what comes all the same because this mod needs it.
+    Skipped {
+        build: Option<Box<Build>>,
+        needed_by: Option<NamedMod>,
+    },
     /// It has no build that fits, but maybe one for another version of the game, of which this is the newest.
     Missing { newest_game: Option<String> },
     /// The source does not have it any more.
@@ -175,12 +181,15 @@ fn work_out(
 
     let mut names = Names::new(&here.there, told);
     let entries = preset.entries.iter().map(|one| PlannedEntry {
-        name: names.of(&one.project),
+        name: called(one, &mut names),
         gives: match one.kind {
             Kind::Mod if is_skipped(&one.project) => {
                 let builds = told.builds.get(&one.project);
                 let best = builds.and_then(|all| best(all, preset.builds));
-                Gives::Skipped(best.cloned().map(Box::new))
+                Gives::Skipped {
+                    build: best.cloned().map(Box::new),
+                    needed_by: None,
+                }
             }
             Kind::Mod => gives(one, preset, &outcome, games, &mut names, &changed),
             _ => Gives::NotAMod,
@@ -189,7 +198,7 @@ fn work_out(
         is_optional: one.optional,
         is_pinned: one.version.is_some(),
     });
-    let entries = entries.collect();
+    let mut entries: Vec<PlannedEntry> = entries.collect();
     let torn = outcome.torn.clone();
     let (steps, problems) = steps_of(outcome, &wanted, preset.builds, &mut names);
     let is_wanted = |project: &str| wanted.iter().any(|one| one.project == project);
@@ -207,7 +216,20 @@ fn work_out(
             What::TurnOn(..) => None,
         },
     });
-    let added = added.collect();
+    let mut added: Vec<AddedMod> = added.collect();
+    // One that the player skips and that another mod needs has its own place already.
+    for one in &mut entries {
+        let at = added.iter().position(|other| other.project == one.project);
+        if let (Gives::Skipped { .. }, Some(at)) = (&one.gives, at) {
+            let AddedMod {
+                needed_by, build, ..
+            } = added.remove(at);
+            one.gives = Gives::Skipped {
+                build,
+                needed_by: Some(needed_by),
+            };
+        }
+    }
     let torn = torn.into_iter().map(|one| Torn {
         what: names.named(&one.project),
         wanted_by: one.by.iter().map(|by| names.named(by)).collect(),
@@ -279,9 +301,10 @@ impl Here {
             dropped.contains(project) || is_library(project) && below.contains(project)
         };
         let stay = projects().filter(|project| !may_go(project));
-        let (needed, is_sure) = self.needed_by(stay.chain(reached.iter().copied()).collect());
+        let (needed, are_known) = self.needed_by(stay.chain(reached.iter().copied()).collect());
+        let is_sure = are_known && !self.is_unsure;
         let goes = |project: &&str| {
-            // A mod can need a build of which nobody says whose it is. It may be that of a library.
+            // It may be the library that such a file needs, or a build of which nobody says whose it is.
             may_go(project) && !needed.contains(*project) && (is_sure || !is_library(project))
         };
         projects().filter(goes).map(str::to_owned).collect()
@@ -309,6 +332,19 @@ impl Here {
         }
         (found, is_sure)
     }
+}
+
+/// What an entry is called: by the source, by the preset when the source has it no more, or by nobody.
+fn called(entry: &super::Entry, names: &mut Names) -> String {
+    let name = names.of(&entry.project);
+    if !names.is_gone(&entry.project) {
+        return name;
+    }
+    let unknown = match entry.kind {
+        Kind::DataPack => say("mods.unknown-pack"),
+        _ => say("mods.unknown"),
+    };
+    entry.slug.clone().unwrap_or_else(|| unknown.to_string())
 }
 
 fn gives(

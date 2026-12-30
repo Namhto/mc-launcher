@@ -12,8 +12,10 @@ use specta::Type;
 
 use super::plan::{Gives, Here, PlannedEntry, PresetPlan, Torn, plan};
 use super::{Preset, find, one};
+use crate::content::about::shown;
 use crate::content::add::Adder;
 use crate::content::lock::{Entry, FromPreset, Reason};
+use crate::content::modrinth::is_id;
 use crate::content::plan::{ModProblem, NamedMod, Present, What};
 use crate::content::resolve::by_project;
 use crate::content::update::{Applied, Seen, Settled, nothing_changed};
@@ -79,8 +81,11 @@ pub enum PlannedResult {
     There,
     /// It is there and is turned on.
     TurnedOn,
-    /// The player does without it.
-    Skipped { stage: Option<Stage> },
+    /// The player does without it, but it comes when this other mod needs it.
+    Skipped {
+        stage: Option<Stage>,
+        needed_by: Option<String>,
+    },
     /// It has no build that fits. This is the newest version of the game that it has one for.
     Missing { newest_game: Option<String> },
     /// The source does not have it any more.
@@ -147,8 +152,9 @@ pub(crate) async fn apply(adder: &Adder, wish: &Wish, token: &str, step: &Step) 
     let about = FromPreset {
         id: wish.preset.clone(),
         name: preset.name.clone(),
-        is_new: !presets.contains(&wish.preset),
+        before: presets,
         adopted: adopted(&preset, &here),
+        held: held(&preset, &here),
     };
     let settled = settled(plan, about);
     adder
@@ -157,6 +163,17 @@ pub(crate) async fn apply(adder: &Adder, wish: &Wish, token: &str, step: &Step) 
         .map_err(nothing_changed)?;
     adder.out.log(LogLevel::Info, line);
     Ok(fill("preset.applied", &[("preset", &preset.name)]))
+}
+
+/// The mods that are there, that the player did not choose, and of which the preset names the build that they have.
+fn held(preset: &Preset, here: &Here) -> BTreeSet<String> {
+    let mods = preset.entries.iter().filter(|one| one.kind == Kind::Mod);
+    let held = mods.filter(|one| {
+        let there = here.there.get(&one.project);
+        let is_theirs = matches!(here.why.get(&one.project), None | Some(Reason::User));
+        !is_theirs && there.map(|there| &there.build.id) == one.version.as_ref()
+    });
+    held.map(|one| one.project.clone()).collect()
 }
 
 /// The libraries that the preset names itself, each with the project that needed it.
@@ -171,8 +188,11 @@ fn adopted(preset: &Preset, here: &Here) -> BTreeMap<String, String> {
 
 fn settled(plan: PresetPlan, about: FromPreset) -> Settled {
     let mut builds = BTreeMap::new();
-    let mut pinned = BTreeSet::new();
+    let (mut pinned, mut mods) = (BTreeSet::new(), BTreeSet::new());
     for one in plan.entries {
+        if !matches!(one.gives, Gives::Skipped { .. }) {
+            mods.insert(one.project.clone());
+        }
         match one.gives {
             Gives::Changed { build, .. } => {
                 pinned.insert(one.project.clone());
@@ -190,7 +210,11 @@ fn settled(plan: PresetPlan, about: FromPreset) -> Settled {
         builds,
         steps: plan.steps,
         removed: plan.removed.into_iter().map(|one| one.project).collect(),
-        preset: Some(Applied { about, pinned }),
+        preset: Some(Applied {
+            about,
+            pinned,
+            mods,
+        }),
         ..Settled::default()
     }
 }
@@ -213,9 +237,15 @@ async fn look(adder: &Adder, wish: &Wish) -> Result<Look> {
     });
     let (preset, others, presets) = read.await?;
     let fits = adder.fits(&wish.instance).await?;
-    let seen = adder.see(&wish.instance).await?;
+    let mut seen = adder.see(&wish.instance).await?;
+    let known = adder.known(&seen.2).await?;
+    // The lockfile can come from somebody else. An entry that calls a file another mod than it is stands for nothing.
+    seen.0.content.retain(|entry| {
+        let build = known.get(&entry.sha512);
+        let is_true = build.is_none_or(|build| build.project == entry.project);
+        entry.kind != Kind::Mod || is_true && is_id(&entry.project)
+    });
     let (lock, _, files) = &seen;
-    let known = adder.known(files).await?;
     let mut why = HashMap::new();
     let mut present = Vec::new();
     for file in files {
@@ -225,8 +255,7 @@ async fn look(adder: &Adder, wish: &Wish) -> Result<Look> {
         let Some(build) = known.get(&file.sha512).cloned().or(locked) else {
             continue;
         };
-        // A strange lockfile can call a file another project.
-        if let Some(entry) = entry.filter(|entry| entry.project == build.project) {
+        if let Some(entry) = entry {
             why.insert(build.project.clone(), entry.reason.clone());
         }
         present.push(Present {
@@ -243,6 +272,7 @@ async fn look(adder: &Adder, wish: &Wish) -> Result<Look> {
         why,
         others,
         skipped: wish.skipped.clone(),
+        is_unsure: files.iter().any(|file| !known.contains_key(&file.sha512)),
     };
     let source = Arc::clone(&adder.source);
     let about = (wish.preset.as_str(), &preset);
@@ -285,7 +315,7 @@ impl PresetPlanSeen {
                 needed_by: one.needed_by.name,
                 is_there: one.build.is_none(),
             },
-            version: one.build.as_ref().map(|build| build.version.clone()),
+            version: one.build.as_ref().map(|build| shown(&build.version)),
             bytes: one.build.as_ref().map(|build| build.file.size),
             project: one.project,
             name: one.name,
@@ -313,7 +343,7 @@ impl PlannedMod {
             Gives::NotAMod => Kind::DataPack,
             _ => Kind::Mod,
         };
-        let about = |build: &Build| (Some(build.version.clone()), Some(build.file.size));
+        let about = |build: &Build| (Some(shown(&build.version)), Some(build.file.size));
         let ((version, bytes), result) = match one.gives {
             Gives::Ready { build, is_another } => {
                 (about(&build), PlannedResult::Ready { is_another })
@@ -322,13 +352,21 @@ impl PlannedMod {
                 let stage = build.stage;
                 (about(&build), PlannedResult::Unfinished { stage })
             }
-            Gives::Changed { build, from } => (about(&build), PlannedResult::Changed { from }),
+            Gives::Changed { build, from } => {
+                let from = shown(&from);
+                (about(&build), PlannedResult::Changed { from })
+            }
             Gives::There => ((None, None), PlannedResult::There),
             Gives::TurnedOn => ((None, None), PlannedResult::TurnedOn),
-            Gives::Skipped(build) => {
+            Gives::Skipped { build, needed_by } => {
                 let stage = build.as_ref().map(|build| build.stage);
-                let version = build.map(|build| build.version);
-                ((version, None), PlannedResult::Skipped { stage })
+                let needed_by = needed_by.map(|one| one.name);
+                let (version, bytes) = build.as_deref().map_or((None, None), about);
+                let bytes = bytes.filter(|_| needed_by.is_some());
+                (
+                    (version, bytes),
+                    PlannedResult::Skipped { stage, needed_by },
+                )
             }
             Gives::Missing { newest_game } => {
                 ((None, None), PlannedResult::Missing { newest_game })

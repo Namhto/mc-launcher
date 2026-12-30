@@ -5,6 +5,7 @@ import { Fold } from "../parts/Fold";
 import { Icon } from "../parts/Icon";
 import { problemInWords } from "../parts/InstallQuestion";
 import { ModPicture } from "../parts/ModLooks";
+import { OutSign } from "../parts/OutLink";
 import { Group, Row } from "../parts/Rows";
 import { someOf } from "../parts/someOf";
 import { Table } from "../parts/Table";
@@ -40,12 +41,16 @@ export function PlanInShort({ plan, skipped, onDecide }: Props) {
   // A decision has a line of its own, and stays there whatever the player decides.
   const isAsked = ({ result, isOptional }: PlannedMod) =>
     result.type === "unfinished" || result.type === "skipped" || (isOptional && result.type === "ready");
-  const ready = of("ready").filter((mod) => !isAsked(mod));
-  const others = of("ready").filter(({ result }) => result.type === "ready" && result.data.isAnother);
+  const isAnother = ({ result }: PlannedMod) => result.type === "ready" && result.data.isAnother;
+  const ready = of("ready").filter((mod) => !isAsked(mod) && !isAnother(mod));
+  const others = of("ready").filter(isAnother);
   const added = of("added").filter(({ result }) => result.type === "added" && !result.data.isThere);
   const turnedOn = of("turnedOn", "added").filter((mod) => !added.includes(mod));
   const [changed, there, missing, gone, packs] = [of("changed"), of("there"), of("missing"), of("gone"), of("notAMod")];
 
+  // Its line above says it already.
+  const isSaid = (problem: ModProblem) =>
+    problem.type === "unfinished" && mods.some((mod) => mod.project === problem.data.needed.project && isAsked(mod));
   const hasAll = !changes && problems.length === 0 && there.length === mods.length;
 
   /** One line for all of these, when there are any. */
@@ -64,7 +69,7 @@ export function PlanInShort({ plan, skipped, onDecide }: Props) {
     ...about(missing, "missing", "look", say("apply.missing", count(missing)), say("apply.missing.line", { ...count(missing), names: names(missing), version })),
     ...about(gone, "gone", "look", say("apply.gone", count(gone)), names(gone)),
     ...about(packs, "packs", "look", say("apply.packs", count(packs)), say("apply.packs.line")),
-    ...problems.map((problem) => inTheWay(problem, version)),
+    ...problems.filter((problem) => !isSaid(problem)).map((problem) => inTheWay(problem, version)),
     ...torn.map(twoVersions),
   ];
   return (
@@ -102,13 +107,14 @@ const PlanSign = ({ sign }: { sign: Sign }) => (
 function decision(mod: PlannedMod, version: string, isWanted: boolean, onDecide: (isWanted: boolean) => void): Line {
   const { project, name, result } = mod;
   const stage = result.type === "unfinished" || result.type === "skipped" ? result.data.stage : null;
+  const neededBy = result.type === "skipped" ? result.data.neededBy : null;
   const isAlpha = stage === "alpha";
   const isUnfinished = isAlpha || stage === "beta";
   return {
     key: `decision-${project}`,
     sign: isUnfinished ? "look" : "more",
     name: isUnfinished ? say(isAlpha ? "apply.only-alpha" : "apply.only-beta", { name, version }) : say("apply.optional", { name }),
-    line: mod.version ? say("apply.version", { version: mod.version }) : undefined,
+    line: neededBy ? say("apply.needed-by", { name: neededBy }) : mod.version ? say("apply.version", { version: mod.version }) : undefined,
     control: (
       <Decision
         name={name}
@@ -168,8 +174,15 @@ const twoVersions = ({ what, wantedBy, isNamedByThePreset }: Torn): Line => ({
   line: say(isNamedByThePreset ? "apply.torn.preset" : "apply.torn.newer", { names: names(wantedBy) }),
 });
 
+interface OfAList {
+  plan: PresetPlanSeen;
+  /** Opens the page of a project. */
+  onPage: (project: string) => void;
+}
+
 /** Every mod of a plan with its version, its size and what becomes of it. */
-export function PlanInFull({ plan: { game: version, mods, removed } }: { plan: PresetPlanSeen }) {
+export function PlanInFull({ plan, onPage }: OfAList) {
+  const { game: version, mods, removed } = plan;
   const count = mods.length + removed.length;
   const columns = [
     { name: say("presets.mod") },
@@ -183,7 +196,7 @@ export function PlanInFull({ plan: { game: version, mods, removed } }: { plan: P
         {mods.map((mod) => {
           const { words, isToRead } = resultOf(mod);
           return (
-            <PlanRow key={`${mod.kind} ${mod.project}`} project={mod.project} name={mod.name}>
+            <PlanRow key={`${mod.kind} ${mod.project}`} name={mod.name} project={mod.project} onPage={mod.result.type === "gone" ? undefined : onPage}>
               <td className="plan-build">{buildOf(mod)}</td>
               <td className="plan-quiet">{mod.bytes != null && size(mod.bytes)}</td>
               <td className={isToRead ? "plan-to-read" : "plan-quiet"}>{words}</td>
@@ -191,7 +204,7 @@ export function PlanInFull({ plan: { game: version, mods, removed } }: { plan: P
           );
         })}
         {removed.map(({ project, name }) => (
-          <PlanRow key={`removed ${project}`} project={project} name={name}>
+          <PlanRow key={`removed ${project}`} name={name} project={project} onPage={onPage}>
             <td />
             <td />
             <td className="plan-to-read">{say("apply.result.removed")}</td>
@@ -202,7 +215,15 @@ export function PlanInFull({ plan: { game: version, mods, removed } }: { plan: P
   );
 }
 
-const PlanRow = ({ project, name, children }: { project: string; name: string; children: ReactNode }) => (
+interface OfARow {
+  project: string;
+  name: string;
+  /** Nothing when it has no page. */
+  onPage?: (project: string) => void;
+  children: ReactNode;
+}
+
+const PlanRow = ({ project, name, onPage, children }: OfARow) => (
   <tr>
     <th scope="row">
       <div className="plan-mod">
@@ -210,6 +231,7 @@ const PlanRow = ({ project, name, children }: { project: string; name: string; c
         <span className="row-name-short" title={name}>
           {name}
         </span>
+        {onPage && <OutSign label={say("mods.open-page", { name })} onClick={() => onPage(project)} />}
       </div>
     </th>
     {children}
@@ -236,6 +258,7 @@ function resultOf({ result }: PlannedMod): { words: string; isToRead: boolean } 
     case "turnedOn":
       return { words: say("apply.result.on"), isToRead: true };
     case "skipped":
+      if (result.data.neededBy) return { words: say("apply.result.added", { name: result.data.neededBy }), isToRead: true };
       return { words: say("apply.result.skipped"), isToRead: true };
     case "missing":
     case "gone":

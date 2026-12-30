@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useId, useRef, useState } from "react";
+import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { commands, type Instance, type PlannedMod, type PresetPlanSeen, type PresetSeen } from "../core/bindings";
 import { useInstances } from "../instances/useInstances";
 import { Button, ButtonLink } from "../parts/Button";
@@ -12,9 +12,11 @@ import { addressOf, addressOfAddToPreset, addressOfInstance, addressOfPreset, MO
 import { ScreenHead } from "../shell/ScreenHead";
 import { size } from "../tasks/format";
 import { inShort, isGoing, openTray, whyNotBegun } from "../tasks/going";
-import { useTasks } from "../tasks/useTasks";
+import { lineOf } from "../tasks/lineOf";
+import { lastEnding, useTasks } from "../tasks/useTasks";
 import { say } from "../text/say";
 import "./applyPreset.css";
+import { lastApplied, setLastApplied } from "./lastApplied";
 import { PlanInFull, PlanInShort } from "./PlanInWords";
 import { usePlan } from "./usePlan";
 import { usePresets } from "./usePresets";
@@ -76,7 +78,7 @@ export function ApplyPreset({ preset: from, instance: to, heading }: Props) {
           ) : preset.entries.length === 0 ? (
             <NotYet text={say("presets.empty")} button={say("mods.title")} address={addressOfAddToPreset(preset.id)} />
           ) : (
-            <Review key={JSON.stringify([preset.id, instance.id])} preset={preset} instance={instance} back={back.address} />
+            <Review key={JSON.stringify([preset.id, instance.id])} preset={preset} instance={instance} back={back.address} heading={heading} />
           )}
         </>
       )}
@@ -111,39 +113,83 @@ const NotYet = ({ text, button, address }: { text: string; button: string; addre
   </div>
 );
 
+/** What came of the task that the player began here. */
+interface Ending {
+  id: number;
+  isDone: boolean;
+  /** Why it failed. */
+  failed: string;
+  /** That the player stopped it. */
+  stopped: string;
+}
+
+interface OfAReview {
+  preset: PresetSeen;
+  instance: Instance;
+  /** Where the player came from. */
+  back: string;
+  heading: RefObject<HTMLHeadingElement | null>;
+}
+
 /** The plan for one preset and one instance. */
-function Review({ preset, instance, back }: { preset: PresetSeen; instance: Instance; back: string }) {
+function Review({ preset, instance, back, heading }: OfAReview) {
   /** The projects that the player does without. */
   const [skipped, setSkipped] = useState<string[]>([]);
   const [looks, setLooks] = useState(0);
+  const tasks = useTasks().filter((task) => task.instance?.id === instance.id);
+  // Whatever ended there can have changed the mods, so the plan is another one.
+  const { plan, problem, isAsking } = usePlan(instance.id, preset.id, skipped, `${looks} ${lastEnding(tasks)}`);
   const [refused, setRefused] = useState("");
-  /** The number of the task that the player began here. */
+  /** The number of the task that the player began here, and what came of it. It can leave the tray at any time. */
   const [started, setStarted] = useState<number>();
+  const [ending, setEnding] = useState<Ending>();
   const isBeginning = useRef(false);
   const isThere = useIsThere();
-  const task = useTasks().find(({ id }) => id === started);
-  const state = task?.state.type;
-  // When it has ended, the plan is another one.
-  const { plan, problem, isAsking } = usePlan(instance.id, preset.id, skipped, `${looks} ${task?.ending ?? 0}`);
+
+  const going = tasks.findLast((task) => task.instance?.work === "apply" && isGoing(task));
+  const last = lastApplied();
+  // The player has left the screen and is back.
+  if (going && going.id !== started && last?.task === going.id && last.preset === preset.id) setStarted(going.id);
+  const task = tasks.find(({ id }) => id === started);
+  if (task && !isGoing(task) && ending?.id !== task.id) {
+    const state = task.state.type;
+    setEnding({ id: task.id, isDone: state === "finished", failed: state === "failed" ? lineOf(task) : "", stopped: state === "cancelled" ? lineOf(task) : "" });
+  }
+  const end = started !== undefined && ending?.id === started ? ending : undefined;
+  const isWorking = going !== undefined || (started !== undefined && !end) || end?.isDone === true;
 
   useEffect(() => {
-    if (state === "finished") window.location.hash = addressOfInstance(instance.id, "mods");
-  }, [state, instance.id]);
+    if (end?.isDone) window.location.hash = addressOfInstance(instance.id, "mods");
+    // It is said here, and not once more in the mods.
+    else if (end) setLastApplied(undefined);
+  }, [end, instance.id]);
 
-  const isWorking = started !== undefined && (!task || isGoing(task) || state === "finished");
-  const failed = task?.state.type === "failed" ? task.state.error.message : "";
+  /** The player has pressed something here, which can go away with what comes of it. */
+  const wasPressed = useRef(false);
+  useLayoutEffect(() => {
+    if (!wasPressed.current || document.activeElement !== document.body) return;
+    wasPressed.current = false;
+    heading.current?.focus({ preventScroll: true });
+  });
 
+  /** What was said before is not the answer to what comes now. */
+  const forget = () => {
+    setRefused("");
+    setStarted(undefined);
+    wasPressed.current = true;
+  };
   const decide = ({ project }: PlannedMod, isWanted: boolean) => {
     if (isWorking) return;
-    setRefused("");
+    forget();
     setSkipped((before) => [...before.filter((one) => one !== project), ...(isWanted ? [] : [project])]);
   };
   const apply = async () => {
     if (!plan || isAsking || isBeginning.current) return;
     isBeginning.current = true;
-    setRefused("");
+    forget();
     const answer = await commands.applyPreset(instance.id, preset.id, skipped, plan.token);
     isBeginning.current = false;
+    if (answer.status === "ok" && answer.data.type === "task") setLastApplied({ task: answer.data.data, instance: instance.id, preset: preset.id });
     if (!isThere()) return;
     const why = whyNotBegun(answer);
     setRefused(why);
@@ -151,31 +197,38 @@ function Review({ preset, instance, back }: { preset: PresetSeen; instance: Inst
     if (why) setLooks((before) => before + 1);
     if (answer.status === "ok" && answer.data.type === "task") setStarted(answer.data.data);
   };
+  const shown = going ?? task;
+  const words = shown && isGoing(shown) ? inShort(shown) : say("task.applying");
 
   return (
     <>
-      <Problem toView>{refused || failed}</Problem>
+      <Problem toView>{refused || end?.failed}</Problem>
       <div className="apply-news">
         <Problem>{problem}</Problem>
-        {problem && <Button onClick={() => setLooks((before) => before + 1)}>{say("browse.try-again")}</Button>}
+        {problem && (
+          <Button
+            onClick={() => {
+              wasPressed.current = true;
+              setLooks((before) => before + 1);
+            }}
+          >
+            {say("browse.try-again")}
+          </Button>
+        )}
         {/* It stays, so that a screen reader hears what appears in it. */}
-        <p role="status">{isAsking && !plan && say("apply.looking")}</p>
+        <p role="status">{end?.stopped || (isAsking && !plan && say("apply.looking"))}</p>
       </div>
       {plan && (
         <>
           <PlanInShort plan={plan} skipped={skipped} onDecide={decide} />
-          <PlanInFull plan={plan} />
+          <PlanInFull plan={plan} onPage={(project) => void commands.openModPage(project).then((answer) => setRefused(answer.status === "ok" ? "" : answer.error.message))} />
           <FormFoot line={isAsking ? say("apply.looking") : whatComes(plan)}>
             <ButtonLink href={back} onClick={openHere}>
               {say("dialog.cancel")}
             </ButtonLink>
             {isWorking ? (
-              <Button
-                progress={task?.percent ?? null}
-                aria-label={say("task.open-tray", { task: task ? inShort(task) : say("task.applying"), name: preset.name })}
-                onClick={openTray}
-              >
-                <span>{task ? inShort(task) : say("task.applying")}</span>
+              <Button progress={shown?.percent ?? null} aria-label={say("task.open-tray", { task: words, name: preset.name })} onClick={openTray}>
+                <span>{words}</span>
               </Button>
             ) : (
               plan.changes && (

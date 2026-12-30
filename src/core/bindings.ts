@@ -1004,9 +1004,10 @@ export type PlannedResult =
 { type: "there" } | 
 /**  It is there and is turned on. */
 { type: "turnedOn" } | 
-/**  The player does without it. */
+/**  The player does without it, but it comes when this other mod needs it. */
 { type: "skipped"; data: {
 	stage?: Stage | null,
+	neededBy?: string | null,
 } } | 
 /**  It has no build that fits. This is the newest version of the game that it has one for. */
 { type: "missing"; data: {

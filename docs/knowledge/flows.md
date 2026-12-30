@@ -101,14 +101,15 @@ Steps 1 to 5 are the plan (`crates/core/src/preset/plan.rs`). They change nothin
 3. Collect the required dependencies of the chosen builds and resolve them the same way, until no new project appears.
 4. Report conflicts: two mods that declare each other incompatible, or one project of which two builds that fit are named. The build that the preset names comes then, and else the newer one. A needed mod that cannot be had, or has only a less finished build, is reported too.
 5. Compare with what is in the instance:
-   - A mod that the player chose or put there stays as it is, whatever the preset says about its version. So does a file that Modrinth does not know.
-   - A mod that came with a preset or for another mod stays too, except that it gets the version that the preset names when it has another one. Newer builds are for "Update all".
+   - A mod that the player added or put there stays as it is, whatever the preset says about its version. So does a file that Modrinth does not know.
+   - A mod that came with a preset or for another mod stays too, except that it gets the version that the preset names when it has another one, also when the player has chosen that other one since. A version that the preset names stays: no update changes it. Newer builds are for "Update all".
    - One that is turned off is turned on, whoever turned it off, because the preset asks for it.
-   - A mod that came with this preset and is no more in it goes away, with the libraries that nothing else needs. It stays when another mod needs it, or when another preset that was applied has it.
-   - An entry that the player skips stays out, with the libraries that only it needs. The choice is not kept: the next plan asks again.
+   - A mod that came with this preset and is no more in it goes away, with the libraries that nothing else needs. The libraries stay when a file is there that Modrinth does not know, because nobody can say what it needs. A mod stays when another mod needs it, or when another preset that was applied has it.
+   - An entry that the player skips stays out, with the libraries that only it needs. When another mod needs the skipped one, it comes all the same, and its line says so.
+   - A mod that the preset names is one of its mods and no library, also when another one needs it. The choice is not kept: the next plan asks again.
 6. Show the plan. The player can apply it as they see it, and nothing else: with Install the screen gives back a mark that stands for the whole plan, the plan is worked out once more, and when it is another one by now nothing happens and the new one is shown.
-7. Fetch and check the files, then move them in, take the old ones out and write the lockfile in one change, as an update does ("Update mods"). Any failure, and Cancel, leaves the instance as it was. The ID of the preset is added to `presets` in `instance.json`.
-8. Go back in the Mods tab undoes it like an update: mods that went away are there again, what came is gone, and the preset is taken off the instance when it was not applied before.
+7. Fetch and check the files, then move them in, take the old ones out and write the lockfile in one change, as an update does ("Update mods"). Any failure, and Cancel, leaves the instance as it was. The ID of the preset becomes the last one of `presets` in `instance.json`. When nothing about the mods would change, there is nothing to press, and the instance does not get the preset either.
+8. Go back in the Mods tab undoes it like an update: mods that went away are there again, what came is gone, and `presets` is as before.
 
 An entry that is a data pack is named and left out until E23. A preset can be applied to an instance with Fabric; one that makes a new instance comes with E9-7.
 

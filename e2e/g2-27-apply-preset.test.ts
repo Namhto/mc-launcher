@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
@@ -91,6 +91,7 @@ test.skipIf(!inject("testBuild"))("G2-27 A preset is applied to an instance, all
 
   // One press brings it all, and what was there is as it was.
   await main.getByRole("button", { name: "Install 3 mods" }).click();
+  await main.getByText("Lights is applied.").waitFor();
   await main.getByText(/^Lights was applied on /).waitFor();
   await expect.poll(rows).toEqual(["Candles", "Early Lamps", "Glass", "Lamps", "mine.jar"]);
   const after = await onDisk();
@@ -109,6 +110,9 @@ test.skipIf(!inject("testBuild"))("G2-27 A preset is applied to an instance, all
   await looks("a failure");
   expect(await onDisk()).toEqual(after);
 
+  // Nobody knows what that file needs, so its libraries would stay.
+  await rm(path.join(mods, "mine.jar"));
+  const known = await onDisk();
   // A preset that has lost a mod takes it away with its library, and Go back brings both again.
   await save("lights", "Lights", ["Early Lamps", "Candles"]);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -116,11 +120,11 @@ test.skipIf(!inject("testBuild"))("G2-27 A preset is applied to an instance, all
   await expect.poll(lines).toEqual(["2 mods are there already", "2 mods go away"]);
   await main.getByRole("button", { name: "Apply" }).click();
   await main.getByText(/^Lights was applied on /).waitFor();
-  await expect.poll(rows).toEqual(["Candles", "Early Lamps", "mine.jar"]);
-  expect((await onDisk()).files).toEqual(["early-lamps.jar", "mine.jar", "my candles.jar"]);
+  await expect.poll(rows).toEqual(["Candles", "Early Lamps"]);
+  expect((await onDisk()).files).toEqual(["early-lamps.jar", "my candles.jar"]);
   await main.getByRole("button", { name: "Go back to the mods from before the preset" }).click();
-  await expect.poll(rows).toEqual(["Candles", "Early Lamps", "Glass", "Lamps", "mine.jar"]);
-  await expect.poll(onDisk).toEqual(after);
+  await expect.poll(rows).toEqual(["Candles", "Early Lamps", "Glass", "Lamps"]);
+  await expect.poll(onDisk).toEqual(known);
 
   await page.getByRole("link", { name: "Presets" }).click();
   await main.getByRole("button", { name: /^Lights/ }).click();
