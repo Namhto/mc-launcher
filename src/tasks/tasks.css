@@ -35,6 +35,21 @@
   font-weight: var(--weight-strong);
 }
 
+.task-tray-sign {
+  display: none;
+}
+
+.sidebar-collapsed .task-tray-sign {
+  display: flex;
+  font-weight: var(--weight-strong);
+  line-height: var(--leading-title);
+}
+
+.sidebar-collapsed .task-tray-button > .task-bar {
+  width: 24px;
+  height: 4px;
+}
+
 .task-tray-failed,
 .task-group.task-group-needs-you {
   color: var(--attention);

@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commands, type RunningGame } from "../core/bindings";
+import { Block } from "../instances/Block";
 import { Button } from "../parts/Button";
 import { Dialog } from "../parts/Dialog";
 import { Icon } from "../parts/Icon";
@@ -24,10 +25,13 @@ function InSidebar({ game }: Props) {
   const time = useRunTime(game.since);
   return (
     <a className="running-game" href={addressOfLogs(game.instance)} onClick={openHere}>
-      <span className="running-word">
-        {game.stopping ? say("game.stopping") : time ? say("game.running-time", { time }) : say("game.running")}
-      </span>{" "}
-      <span className="running-name">{game.name}</span>
+      <Block colour={game.colour} size={24} />
+      <span className="sidebar-label">
+        <span className="running-word">
+          {game.stopping ? say("game.stopping") : time ? say("game.running-time", { time }) : say("game.running")}
+        </span>{" "}
+        <span className="running-name">{game.name}</span>
+      </span>
     </a>
   );
 }

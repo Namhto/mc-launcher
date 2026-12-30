@@ -110,6 +110,7 @@ The settings of the launcher as a whole (`crates/core/src/settings.rs`).
   "java": { "memoryMb": 4096 },
   "layout": "cards",
   "searchWorldNames": true,
+  "collapsedSidebar": false,
   "firstSignIn": { "instance": "minecraft-26-4-1" }
 }
 ```
@@ -119,6 +120,7 @@ The settings of the launcher as a whole (`crates/core/src/settings.rs`).
 - `java` is what holds for every instance that sets nothing else, with the same values as `java` in `instance.json`. The Settings screen sets `memoryMb` (E6-7).
 - `layout` is `cards` or `list`: how the Instances screen shows the instances (E26-8).
 - `searchWorldNames` is whether the search of that screen looks at the names of the worlds too (E26-9). It is `true` without a value.
+- `collapsedSidebar` is whether the sidebar shows signs alone (E26-12). It is `false` without a value. The size of the window never changes it.
 - `firstSignIn` is there once somebody has signed in. `instance` is the ID of the instance that was made for them (E6-9), or `null` when there was one already. With it no other is made, also when that one is deleted.
 - A setting that the file does not have has its usual value, so a story that adds one does not change the schema. The price is accepted: when a player goes back to an older launcher and changes a setting there, the settings that launcher does not know are lost, and a value it does not know makes the file a damaged one for it.
 - The file appears with the first sign-in or the first change, whichever comes first. For whoever is signed in from before E6-9 that is the next start. It is read whenever the settings are asked for.

@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { commands, type Task } from "../core/bindings";
 import { Button } from "../parts/Button";
 import { Icon } from "../parts/Icon";
+import { NeedsMark } from "../shell/NeedsMark";
 import { say } from "../text/say";
 import { clock, progress } from "./format";
 import "./tasks.css";
@@ -305,19 +306,26 @@ export function TaskTray({ onGone }: { onGone?: () => void }) {
         aria-controls="task-tray"
         onClick={() => setOpen(!open)}
       >
-        <span className="task-tray-counts">
-          <span>
-            {going.length === 0
-              ? say("tasks.title")
-              : say("tasks.running-count", { count: going.length })}
-          </span>{" "}
-          {failed.length > 0 && (
-            <span className="task-tray-failed">
-              {say("tasks.failed-count", { count: failed.length })}
-            </span>
-          )}
+        {/* What the collapsed sidebar has in the place of the words. */}
+        <span aria-hidden="true" className="task-tray-sign">
+          {going.length > 0 ? going.length : <Icon size={18}>{DRAWINGS.running}</Icon>}
+        </span>
+        <span className="sidebar-label">
+          <span className="task-tray-counts">
+            <span>
+              {going.length === 0
+                ? say("tasks.title")
+                : say("tasks.running-count", { count: going.length })}
+            </span>{" "}
+            {failed.length > 0 && (
+              <span className="task-tray-failed">
+                {say("tasks.failed-count", { count: failed.length })}
+              </span>
+            )}
+          </span>
         </span>
         {going.length > 0 && <Bar name={say("tasks.all-running")} percent={overall} />}
+        {failed.length > 0 && <NeedsMark />}
       </button>
       {open && (
         <section ref={tray} id="task-tray" aria-label={say("tasks.title")} tabIndex={-1} className="task-tray">

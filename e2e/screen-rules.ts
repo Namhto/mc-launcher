@@ -46,6 +46,14 @@ export function frameProblems(page: Page, { width, head = width }: Frame) {
       const seen = [...document.querySelectorAll("body *")].filter((part) => isSeen(part) && !part.closest("svg svg, svg > *"));
 
       if (root.scrollWidth > room) problems.push(`scrolls sideways by ${root.scrollWidth - room}`);
+      // What stands beside the sidebar on purpose would look like something that its part is too narrow for.
+      // `nameBeside` looks at the names.
+      const beside = [...document.querySelectorAll<HTMLElement>(".sidebar-arrow, .sidebar-collapsed :is(.sidebar-label, .brand-name)")];
+      for (const part of beside) {
+        const { left, right } = part.getBoundingClientRect();
+        if (left < -0.5 || right > room + 0.5) problems.push(`outside of the window: ${named(part)}`);
+        part.style.display = "none";
+      }
       for (const part of seen) {
         const { left, right } = part.getBoundingClientRect();
         if (left < -0.5 || right > room + 0.5) problems.push(`outside of the window: ${named(part)}`);
@@ -57,6 +65,7 @@ export function frameProblems(page: Page, { width, head = width }: Frame) {
         if (!hasDots && ["hidden", "clip"].includes(overflowY) && part.scrollHeight > part.clientHeight + 1) problems.push(`cut off below: ${named(part)}`);
         if (overflowX === "scroll") problems.push(`scrolls sideways: ${named(part)}`);
       }
+      for (const part of beside) part.style.display = "";
 
       // An empty field has its name inside, and a name that is too long ends without a sign.
       const pen = document.createElement("canvas").getContext("2d")!;
@@ -131,8 +140,11 @@ export function frameProblems(page: Page, { width, head = width }: Frame) {
       }
       const tasks = document.querySelector(".task-tray-button");
       if (tasks) {
-        const [box, first, last] = [tasks, tasks.firstElementChild!, tasks.lastElementChild!].map((part) => part.getBoundingClientRect());
-        if (Math.abs(first!.top - box!.top - (box!.bottom - last!.bottom)) > 1) problems.push("the button of the tasks has its words not in the middle");
+        const box = tasks.getBoundingClientRect();
+        // Collapsed, the words stand beside the button, and the number of the tasks is in it.
+        const isCollapsed = document.querySelector(".sidebar-collapsed") !== null;
+        const inside = [...tasks.querySelectorAll(`${isCollapsed ? ".task-tray-sign" : ".task-tray-counts"}, .task-bar`)].map((part) => part.getBoundingClientRect());
+        if (Math.abs(inside[0]!.top - box.top - (box.bottom - inside.at(-1)!.bottom)) > 1) problems.push("the button of the tasks has its words not in the middle");
       }
 
       // The log of a game keeps its lines, and the command is no sentence.
@@ -153,6 +165,10 @@ export function frameProblems(page: Page, { width, head = width }: Frame) {
 }
 
 /** Whether a button of the screen that is open can be pressed without scrolling, above the notice. */
+/** Collapses the sidebar without the arrow, which would close what is open, or expands it again. */
+export const setCollapsed = (page: Page, collapsed: boolean) =>
+  page.evaluate((collapsed) => document.querySelector(".sidebar")!.classList.toggle("sidebar-collapsed", collapsed), collapsed);
+
 export async function isInView(page: Page, name: string) {
   const { y, height } = (await page.getByRole("main").getByRole("button", { name }).boundingBox())!;
   return y >= 0 && y + height <= page.viewportSize()!.height - 36;
@@ -200,3 +216,29 @@ export const TECHNICAL = new RegExp(
     .join("|"),
   "i",
 );
+
+/**
+ * The name that stands beside a sign of the collapsed sidebar now, when it is in the middle of its item, close to it
+ * and nothing covers it or cuts it off. Nothing when there is none.
+ */
+export function nameBeside(page: Page) {
+  return page.evaluate(async () => {
+    // Where the browser scrolled to an item, its name follows with the next picture.
+    await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
+    const shown = [...document.querySelectorAll<HTMLElement>(".sidebar-label")].filter((name) => getComputedStyle(name).display !== "contents" && getComputedStyle(name).opacity === "1");
+    if (shown.length === 0) return undefined;
+    if (shown.length > 1) return `${shown.length} names at once`;
+    const [name] = shown as [HTMLElement];
+    const [box, item] = [name, name.parentElement!].map((part) => part.getBoundingClientRect()) as [DOMRect, DOMRect];
+    const words = name.innerText.replace(/\s+/g, " ").trim();
+    const off = (box.top + box.bottom - item.top - item.bottom) / 2;
+    if (Math.abs(off) > 1) return `${words}, ${off} px from the middle of its item`;
+    if (box.left < item.right || box.left > item.right + 8) return `${words}, ${box.left - item.right} px beside its item`;
+    if (box.top < 0 || box.bottom > innerHeight) return `${words}, not whole in the window`;
+    // The pointer goes through it, and so would a look at what is there.
+    name.style.pointerEvents = "auto";
+    const isWhole = [box.left + 2, box.right - 2].every((x) => [box.top + 4, box.bottom - 4].every((y) => name.contains(document.elementFromPoint(x, y))));
+    name.style.pointerEvents = "";
+    return isWhole ? words : `${words}, covered or cut off`;
+  });
+}

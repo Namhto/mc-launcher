@@ -9,7 +9,7 @@ beforeEach(() => mockIPC(() => [], { shouldMockEvents: true }));
 const player = { name: "PixelMarten", face: null };
 const because = (code: ErrorCode) => ({ code, message: "Why." });
 const sidebar = (signIn: SignIn | undefined, open: "instances" | "settings" = "instances") => (
-  <Sidebar open={open} signIn={signIn} current={null} onTrayGone={() => undefined} />
+  <Sidebar open={open} signIn={signIn} isCollapsed={false} onCollapse={() => undefined} refused="" current={null} onTrayGone={() => undefined} />
 );
 
 test("the account button says how it stands, and what needs the player stands out", () => {
@@ -29,6 +29,8 @@ test("the account button says how it stands, and what needs the player stands ou
   for (const [signIn, words, standsOut] of cases) {
     rerender(sidebar(signIn));
     expect([signIn, line().textContent, line().classList.contains("sidebar-account-needs")]).toEqual([signIn, words, standsOut]);
+    // The collapsed sidebar has a mark in the place of those words.
+    expect([signIn, document.querySelector(".sidebar-account .needs-mark") !== null]).toEqual([signIn, standsOut]);
   }
 });
 

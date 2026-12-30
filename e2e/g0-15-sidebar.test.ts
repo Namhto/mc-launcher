@@ -6,6 +6,7 @@ import type { Page } from "playwright-core";
 import { expect, inject, onTestFinished, test } from "vitest";
 import { startApp } from "./app";
 import { mojang } from "./mojang";
+import { nameBeside } from "./screen-rules";
 
 /** Where the parts of the sidebar are, and which part of it scrolls. */
 const layout = (page: Page) =>
@@ -119,6 +120,46 @@ test.skipIf(!inject("testBuild"))("G0-15 The sidebar stays, with games and tasks
     );
   }
   expect(reached).toEqual([...Array<string>(5).fill("sidebar-screen"), ...Array<string>(4).fill("running-game")]);
+
+  // Collapsed, the same part scrolls, and each game is its picture with its name beside it.
+  await setHeight(600);
+  await page.locator(".sidebar-middle").evaluate((part) => (part.scrollTop = 0));
+  const heights = () => page.locator(".sidebar-screen > svg").evaluateAll((signs) => signs.map((sign) => sign.getBoundingClientRect().top));
+  const whenOpen = await heights();
+  await sidebar.getByRole("button", { name: "Collapse sidebar", expanded: true }).click();
+  const collapsed = { ...good, sidebar: [0, 0, 68], account: [12, 12, 11], scrolls: ["sidebar-middle"] };
+  await expect.poll(() => layout(page)).toEqual(collapsed);
+  expect(await heights()).toEqual(whenOpen);
+  // The arrow has the keyboard.
+  const named = [];
+  for (let press = 0; press < 12; press++) {
+    await page.keyboard.press("Tab");
+    named.push(await nameBeside(page));
+  }
+  const games = await sidebar.getByRole("link", { name: /^Running/ }).allInnerTexts();
+  const lines = (text: string) => text.replace(/\s+/g, " ").trim();
+  expect(named).toEqual([
+    ...["Instances", "Presets", "Modpacks", "Servers", "Screenshots", "Settings"],
+    ...games.map(lines),
+    "2 tasks running",
+    "Account Not signed in",
+  ]);
+  expect(games.map(lines).sort()[0]).toMatch(/^Running( · \d+ min)? Vanilla\+ W+$/);
+  // With the pointer as well, also on an item that was scrolled to.
+  await last.hover();
+  expect(await nameBeside(page)).toBe(lines(games.at(-1)!));
+  expect(await last.locator(".block").boundingBox()).toMatchObject({ width: 24, height: 24 });
+
+  // The button of the tasks shows their number, and the tray opens beside it.
+  const tasks = sidebar.getByRole("button", { name: "2 tasks running" });
+  expect(await tasks.locator(".task-tray-sign").innerText()).toBe("2");
+  expect((await tasks.getByRole("progressbar").boundingBox())!.width).toBe(24);
+  await tasks.click();
+  expect((await page.locator(".task-tray").boundingBox())!.x).toBe(76);
+  expect(await nameBeside(page)).toBeUndefined();
+  await page.keyboard.press("Escape");
+  await sidebar.getByRole("button", { name: "Expand sidebar", expanded: false }).click();
+  await expect.poll(() => layout(page)).toEqual({ ...good, scrolls: ["sidebar-middle"] });
 
   // The longest name that a player can have ends in dots as well.
   await sidebar.getByText("Account", { exact: true }).evaluate((name) => (name.textContent = "W".repeat(40)));

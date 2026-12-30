@@ -1305,6 +1305,8 @@ export type RunningGame = {
 	instance: string,
 	/**  What the instance was called when its game started. */
 	name: string,
+	/**  The colour of its picture then. */
+	colour: Colour,
 	/**  When it started, in seconds since 1970. */
 	since: number,
 	/**  Whether the player is stopping it. */
@@ -1317,7 +1319,7 @@ export type RunningGame = {
  */
 export type SettingChange = { type: "whenGameStarts"; data: WhenGameStarts } | 
 /**  The memory for the game, in megabytes, which is a part of [`Settings::java`]. */
-{ type: "memory"; data: number } | { type: "layout"; data: Layout } | { type: "searchWorldNames"; data: boolean };
+{ type: "memory"; data: number } | { type: "layout"; data: Layout } | { type: "searchWorldNames"; data: boolean } | { type: "collapsedSidebar"; data: boolean };
 
 /**
  *  What the player can set for the whole launcher. A field that a file does not have yet has its
@@ -1336,6 +1338,8 @@ export type Settings = {
 	layout?: Layout,
 	/**  Whether the search of the Instances screen finds an instance by its worlds too. */
 	searchWorldNames?: boolean,
+	/**  Whether the sidebar shows signs alone. Only the player changes it, with the arrow on its edge. */
+	collapsedSidebar?: boolean,
 	/**  What came of the first sign-in. No screen changes it. */
 	firstSignIn?: FirstSignIn | null,
 };

@@ -144,6 +144,7 @@
   /* Sizes that more than one part has to know. */
   --target: 44px;
   --sidebar-width: 216px;
+  --sidebar-collapsed: 68px;
   --notice-height: 36px;
   /* The end of a form, with its line: a button, and 14px above and below it. */
   --foot-height: 73px;

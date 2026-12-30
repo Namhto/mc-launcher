@@ -20,7 +20,7 @@ function fail(answer: unknown): never {
 beforeEach(() => {
   asked = [];
   copied = [];
-  answers = { sign_in_state: () => signedIn, player_id: () => "0a1b2c3d-0000-4000-8000-000000000001", tasks: () => [], running_games: () => [] };
+  answers = { sign_in_state: () => signedIn, player_id: () => "0a1b2c3d-0000-4000-8000-000000000001", tasks: () => [], running_games: () => [], settings: () => ({ settings: { whenGameStarts: "keepOpen", java: {} }, problem: null }) };
   window.history.replaceState(null, "", "#/account");
   mockIPC(
     (command) => {

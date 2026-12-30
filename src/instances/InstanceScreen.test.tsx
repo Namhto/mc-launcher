@@ -550,7 +550,7 @@ test("while the game starts, the button says so and leads to the logs", async ()
 test("a game that runs is stopped after a question", async () => {
   await open();
   const since = Date.now() / 1000 - 65 * 60;
-  const game = { instance: "survival", name: "Survival", since, stopping: false };
+  const game: RunningGame = { instance: "survival", name: "Survival", colour: "violet", since, stopping: false };
   const tell = (games: RunningGame[]) => act(() => emit("core-event", { type: "games", data: games }));
   const pressed = async (name: string) => {
     fireEvent.click(screen.getByRole("button", { name }));
@@ -596,7 +596,7 @@ test("a game that runs is stopped after a question", async () => {
 
 test("the question goes when the game ends by itself", async () => {
   await open();
-  const game = { instance: "survival", name: "Survival", since: 0, stopping: false };
+  const game = { instance: "survival", name: "Survival", colour: "violet", since: 0, stopping: false };
   await act(() => emit("core-event", { type: "games", data: [game] }));
   fireEvent.click(screen.getByRole("button", { name: "Stop game" }));
   screen.getByRole("dialog");
@@ -990,7 +990,7 @@ test("a question that is open when Fabric is there stays open", async () => {
 
 test("so does the question whether a game is stopped", async () => {
   await openMods();
-  await act(() => emit("core-event", { type: "games", data: [{ instance: "survival", name: "Survival", since: 0, stopping: false }] }));
+  await act(() => emit("core-event", { type: "games", data: [{ instance: "survival", name: "Survival", colour: "violet", since: 0, stopping: false }] }));
   fireEvent.click(screen.getByRole("button", { name: "Add Fabric and choose mods" }));
   fireEvent.click(screen.getByRole("button", { name: "Stop game" }));
   await screen.findByRole("link", { name: "Add mods" });

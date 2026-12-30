@@ -1120,7 +1120,7 @@ mod tests {
         let (window, _events, folder) = window();
         let settings = |value: &str| {
             let settings = json!({ "whenGameStarts": value, "gameWindow": "maximised", "java": {},
-                "layout": "cards", "searchWorldNames": true });
+                "layout": "cards", "searchWorldNames": true, "collapsedSidebar": false });
             Ok(json!({ "settings": settings, "problem": null }))
         };
         assert_eq!(call(&window, "settings", json!({})), settings("keepOpen"));

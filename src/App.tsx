@@ -17,6 +17,7 @@ import { ScreenHead } from "./shell/ScreenHead";
 import { ABOUT } from "./shell/screens";
 import "./shell/shell.css";
 import { Sidebar } from "./shell/Sidebar";
+import { useCollapsed } from "./shell/useCollapsed";
 import { SignInScreen } from "./sign-in/SignInScreen";
 import { useSignIn } from "./sign-in/useSignIn";
 import { ClosingQuestion } from "./tasks/ClosingQuestion";
@@ -38,6 +39,7 @@ function Screens() {
   const open = useScreen();
   const shownId = useShownId();
   const signIn = useSignIn();
+  const { isCollapsed, refused, change } = useCollapsed();
   // Where the Play of that instance is. A player who has gone elsewhere is not taken away from there: the tray
   // has it as well.
   useFailedLaunch((failed) => open === "instances" || (open === INSTANCE && shownId === failed));
@@ -67,11 +69,13 @@ function Screens() {
     heading.current?.focus();
   }, [place]);
 
+  // Otherwise a collapsed sidebar would be open for a moment at each start.
+  if (isCollapsed === undefined) return null;
   const screen = sidebarOf(open);
   const { name, line, width, drawing } = ABOUT[screen];
   return (
     <>
-      <Sidebar open={screen} signIn={signIn} current={current} onTrayGone={() => current.current?.focus()} />
+      <Sidebar open={screen} signIn={signIn} isCollapsed={isCollapsed} onCollapse={change} refused={refused} current={current} onTrayGone={() => current.current?.focus()} />
       <main aria-label={say("app.name")} className={[NEW_INSTANCE, APPLY_PRESET, APPLY_TO_INSTANCE].includes(open) ? "as-form" : open === INSTANCE || open === ADD_MODS ? undefined : width}>
         {open === NEW_INSTANCE ? (
           <NewInstance preset={givenPreset} heading={heading} />

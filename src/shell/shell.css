@@ -5,6 +5,11 @@
   min-height: 100vh;
 }
 
+/* What stands beside the sidebar goes by the same width. */
+:root:has(.sidebar-collapsed) {
+  --sidebar-width: var(--sidebar-collapsed);
+}
+
 /* As high as the window, and it stays in place while a long screen scrolls. It is
    above the screen beside it, because the task tray opens out of it and over that screen. */
 .sidebar {
@@ -154,6 +159,174 @@
 .sidebar-account-needs {
   color: var(--attention);
   font-weight: var(--weight-strong);
+}
+
+/* The words of an item. They stand in it while the sidebar is open. */
+.sidebar-label {
+  display: contents;
+}
+
+/* In the middle of the edge, beside the name of the app. */
+.sidebar-arrow {
+  position: absolute;
+  top: var(--space-5);
+  left: 100%;
+  translate: -50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--target);
+  height: var(--target);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.sidebar-arrow-sign {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+}
+
+.sidebar-arrow:hover .sidebar-arrow-sign {
+  background: var(--line);
+  color: var(--text);
+}
+
+.sidebar-arrow:focus-visible {
+  outline: none;
+}
+
+.sidebar-arrow:focus-visible .sidebar-arrow-sign {
+  outline: var(--focus-ring);
+  outline-offset: var(--space-1);
+}
+
+.sidebar-refused,
+.sidebar-label .sidebar-account-needs {
+  color: var(--attention);
+}
+
+/* Beside a sign: what it is called. A screen reader reads it at any time. It lies over the task tray too. */
+:is(.sidebar-collapsed, .sidebar-arrow) .sidebar-label {
+  position: absolute;
+  z-index: 6;
+  top: 50%;
+  left: calc(100% + var(--space-4));
+  translate: 0 -50%;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  max-width: 260px;
+  padding: var(--space-3) var(--space-6);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+  box-shadow: var(--shadow-menu);
+  color: var(--text);
+  font-size: var(--size-secondary);
+  font-weight: var(--weight-medium);
+  text-align: left;
+  overflow-wrap: anywhere;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The sign of the arrow ends before its button does. */
+.sidebar .sidebar-arrow .sidebar-label {
+  left: 100%;
+}
+
+:is(.sidebar a, .task-tray-button, .sidebar-arrow):is(:hover, :focus-visible) > .sidebar-label,
+.sidebar-arrow:focus > .sidebar-label:has(.sidebar-refused) {
+  opacity: 1;
+}
+
+/* One name at a time, that of the pointer first. The tray itself says what its button would. */
+.sidebar:has(:is(a, button):hover) :is(a, button):not(:hover) > .sidebar-label,
+.sidebar .task-tray-button[aria-expanded="true"] > .sidebar-label {
+  opacity: 0;
+}
+
+/* There is room for all of it. */
+.sidebar-collapsed :is(.running-name, .sidebar-account-name) {
+  white-space: normal;
+}
+
+.needs-mark,
+.running-game > .block {
+  display: none;
+}
+
+.sidebar-collapsed .brand {
+  justify-content: center;
+  height: var(--size-brand);
+  padding: 0;
+}
+
+.sidebar-collapsed .brand-name {
+  position: absolute;
+  left: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* An item is a square, and the scrollbar begins where it ends. */
+.sidebar-collapsed .sidebar-middle {
+  width: calc(var(--target) + var(--bar-part));
+  margin-right: 0;
+}
+
+.sidebar-collapsed :is(.sidebar-screen, .running-game, .task-tray-button, .sidebar-account) {
+  align-items: center;
+  justify-content: center;
+  width: var(--target);
+  height: var(--target);
+  padding: 0;
+}
+
+/* The part that scrolls would cut its names off. They belong to the sidebar around it, so it does not, and each
+   follows its item when that is scrolled. */
+.sidebar-collapsed .sidebar-middle a {
+  anchor-name: --item;
+  anchor-scope: --item;
+}
+
+.sidebar-collapsed .sidebar-middle .sidebar-label {
+  position-anchor: --item;
+  top: anchor(center);
+  left: calc(var(--space-6) + var(--target) + var(--space-4));
+}
+
+.sidebar-collapsed .sidebar-low > :is(a, button) {
+  position: relative;
+}
+
+.sidebar-collapsed .running-game > .block {
+  display: block;
+}
+
+.sidebar-collapsed .needs-mark {
+  forced-color-adjust: none;
+  position: absolute;
+  top: calc(0px - var(--space-3));
+  right: calc(0px - var(--space-3));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-bar);
+  background: var(--attention);
+  color: var(--on-accent);
 }
 
 /* What a screen lays over itself stays inside it, and below the task tray. */

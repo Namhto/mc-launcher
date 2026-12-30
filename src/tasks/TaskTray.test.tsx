@@ -1,6 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 import type { CoreError, CoreEvent, Task } from "../core/bindings";
 import { clock } from "./format";
@@ -116,11 +116,31 @@ async function openTray(tasks: Task[]) {
   return { asked, button, tray: screen.getByRole("region", { name: "Tasks" }) };
 }
 
+/** What the button says, without the number that only the collapsed sidebar shows. */
+const wordsOf = (button: HTMLElement) => button.querySelector(".task-tray-counts")!.textContent.trim();
+
 const rowOf = (title: string) => screen.getByText(title).closest("li")!;
 
 /** The titles of the rows, from the top of the tray to its bottom. */
 const titles = () =>
   screen.getAllByRole("listitem").map((row) => row.querySelector(".task-title")?.textContent);
+
+test("the collapsed sidebar has the number of running tasks, and a mark when one failed", async () => {
+  const cases: [Task[], string, boolean][] = [
+    [[game, mods], "2", false],
+    [[game, jade], "1", true],
+    [[jade], "", true],
+    [[backup], "", false],
+  ];
+  for (const [tasks, number, isMarked] of cases) {
+    const { button } = await trayButton(tasks);
+    const sign = button.querySelector(".task-tray-sign")!;
+    // Without a running task it is a drawing.
+    expect([sign.textContent, sign.querySelector("svg") === null]).toEqual([number, number !== ""]);
+    expect(button.querySelector(".needs-mark") !== null).toBe(isMarked);
+    cleanup();
+  }
+});
 
 test("nothing is drawn while the launcher has no task", async () => {
   let asked = false;
@@ -141,7 +161,7 @@ test("nothing is drawn while the launcher has no task", async () => {
 test("the button says how many tasks run, how many failed, and how far the running ones are", async () => {
   const { button } = await trayButton([game, mods, jade, backup]);
 
-  expect(button.textContent).toBe("2 tasks running 1 failed");
+  expect(wordsOf(button)).toBe("2 tasks running 1 failed");
   const bar = within(button).getByRole("progressbar", {
     name: "All running tasks",
   });
@@ -152,14 +172,14 @@ test("the button says how many tasks run, how many failed, and how far the runni
 
 test("the button counts one task in the singular and has no bar when nothing runs", async () => {
   const { button } = await trayButton([game]);
-  expect(button.textContent?.trim()).toBe("1 task running");
+  expect(wordsOf(button)).toBe("1 task running");
 
   await send({
     type: "task",
     data: { ...game, state: { type: "finished" }, ended: 1 },
   });
 
-  expect(button.textContent?.trim()).toBe("Tasks");
+  expect(wordsOf(button)).toBe("Tasks");
   expect(within(button).queryByRole("progressbar")).toBeNull();
 });
 
@@ -235,7 +255,7 @@ test("a task that gets further, a new one and one that ends are drawn as the cor
   within(rowOf(game.title)).getByText("80% · 191 of 239 MB");
 
   await send({ type: "task", data: { ...mods, percent: null, stage: "" } });
-  expect(button.textContent?.trim()).toBe("2 tasks running");
+  expect(wordsOf(button)).toBe("2 tasks running");
   // The tasks stay in the order they were started in, whichever of them the core speaks of.
   await send({ type: "task", data: { ...game, percent: 81 } });
   expect(titles()).toEqual([game.title, mods.title]);
@@ -244,7 +264,7 @@ test("a task that gets further, a new one and one that ends are drawn as the cor
     type: "task",
     data: { ...game, state: jade.state, ended: 1_798_208_400 },
   });
-  expect(button.textContent).toBe("1 task running 1 failed");
+  expect(wordsOf(button)).toBe("1 task running 1 failed");
   within(rowOf(game.title)).getByRole("button", {
     name: `Retry ${game.title}`,
   });
@@ -529,7 +549,7 @@ test("what an event said while the list was on its way counts more than the list
   });
 
   const button = screen.getByRole("button");
-  expect(button.textContent?.trim()).toBe("1 task running");
+  expect(wordsOf(button)).toBe("1 task running");
   fireEvent.click(button);
   expect(titles()).toEqual([mods.title, game.title]);
   within(rowOf(game.title)).getByText("Done");

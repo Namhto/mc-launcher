@@ -25,7 +25,7 @@ use crate::busy::{Busy, Held, InstanceWork};
 use crate::content::change::Changer;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
-use crate::instance::Instance;
+use crate::instance::{Colour, Instance};
 use crate::secret::Secret;
 use crate::settings::WhenGameStarts;
 use crate::store::{apart, patiently};
@@ -44,6 +44,8 @@ pub struct RunningGame {
     pub instance: String,
     /// What the instance was called when its game started.
     pub name: String,
+    /// The colour of its picture then.
+    pub colour: Colour,
     /// When it started, in seconds since 1970.
     pub since: u64,
     /// Whether the player is stopping it.
@@ -225,6 +227,7 @@ impl Games {
         let game = RunningGame {
             instance: instance.id.clone(),
             name: self.out.clean(&instance.name),
+            colour: instance.colour,
             since: running.started,
             stopping: false,
         };

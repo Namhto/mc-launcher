@@ -3,7 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
-import type { Task } from "./core/bindings";
+import type { CoreError, SettingChange, Task } from "./core/bindings";
 
 const backup: Task = {
   id: 4,
@@ -19,13 +19,31 @@ const backup: Task = {
 
 afterEach(() => window.history.replaceState(null, "", "/"));
 
+/** What the core keeps of the sidebar, and what it does when it is asked. */
+interface Sidebar {
+  collapsed: boolean;
+  waits?: Promise<void>;
+  refusal?: CoreError;
+}
+
 /** Draws the window of a core that has these tasks. */
-async function openWindow(tasks: Task[] = []) {
+async function openWindow(tasks: Task[] = [], sidebar: Sidebar = { collapsed: false }) {
   let asked = false;
   mockIPC(
-    (command) => {
+    (command, args) => {
       asked ||= command === "tasks";
-      if (command === "settings") return { settings: { whenGameStarts: "keepOpen", java: {}, layout: "cards" }, problem: null };
+      if (command === "settings") {
+        const now = () => ({ settings: { whenGameStarts: "keepOpen", java: {}, layout: "cards", collapsedSidebar: sidebar.collapsed }, problem: null });
+        return sidebar.waits ? sidebar.waits.then(now) : now();
+      }
+      if (command === "change_setting") {
+        // Tauri fails with the plain answer, not with an `Error`.
+        // eslint-disable-next-line @typescript-eslint/only-throw-error
+        if (sidebar.refusal) throw sidebar.refusal;
+        const { change } = args as { change: SettingChange };
+        if (change.type === "collapsedSidebar") sidebar.collapsed = change.data;
+        return null;
+      }
       if (command === "data_folder") return "";
       if (command === "presets") return { all: ["a", "b"].map((id) => ({ id, name: id, description: "", builds: "release", java: { memoryMb: null, gc: null, options: "", count: 0, off: 0 }, entries: [] })), unusable: [] };
       if (command === "preset_games") return { games: [], mods: 0, entries: [], problem: null };
@@ -75,7 +93,60 @@ test("the window opens on the instances, with the way to every screen beside it"
   main.getByRole("heading", { level: 1, name: "Instances" });
   // Nothing has the keyboard before the player does something, and there is no task to show.
   expect(document.activeElement).toBe(document.body);
-  expect(sidebar().queryByRole("button")).toBeNull();
+  expect(sidebar().getAllByRole("button").map((button) => button.textContent)).toEqual(["Collapse sidebar"]);
+});
+
+const arrow = (name: string, expanded: boolean) => sidebar().getByRole("button", { name, expanded });
+const isCollapsed = () => document.querySelector(".sidebar")!.classList.contains("sidebar-collapsed");
+
+test("the arrow collapses the sidebar and expands it, and every item keeps its name", async () => {
+  const kept: Sidebar = { collapsed: false };
+  await openWindow([], kept);
+  const names = () => links().map((link) => link.textContent);
+  const before = names();
+  const button = arrow("Collapse sidebar", true);
+  button.focus();
+
+  fireEvent.click(button);
+
+  // It is seen at once, and the same button has the keyboard.
+  expect(arrow("Expand sidebar", false)).toBe(document.activeElement);
+  expect(isCollapsed()).toBe(true);
+  expect(names()).toEqual(before);
+  await expect.poll(() => kept.collapsed).toBe(true);
+
+  // Another screen does not change it.
+  await go("#/presets");
+  expect(isCollapsed()).toBe(true);
+  fireEvent.click(arrow("Expand sidebar", false));
+  expect(isCollapsed()).toBe(false);
+  await expect.poll(() => kept.collapsed).toBe(false);
+});
+
+test("a sidebar that was left collapsed is never open for a moment", async () => {
+  let answer = () => {};
+  const waits = new Promise<void>((done) => (answer = done));
+  const drawn = openWindow([], { collapsed: true, waits });
+  await act(async () => {});
+  expect(screen.queryByRole("navigation")).toBeNull();
+
+  answer();
+  await drawn;
+  expect(isCollapsed()).toBe(true);
+});
+
+test("a width that cannot be kept goes back, and the arrow says why", async () => {
+  const kept: Sidebar = { collapsed: false, refusal: { code: "newerFile", message: "The settings are from a newer launcher." } };
+  await openWindow([], kept);
+
+  fireEvent.click(arrow("Collapse sidebar", true));
+
+  expect((await screen.findByText("The settings are from a newer launcher.")).role).toBe("alert");
+  expect(isCollapsed()).toBe(false);
+  kept.refusal = undefined;
+  fireEvent.click(screen.getByRole("button", { name: /^Collapse sidebar/ }));
+  await expect.poll(() => screen.queryByText("The settings are from a newer launcher.")).toBeNull();
+  expect(isCollapsed()).toBe(true);
 });
 
 test("each link opens its screen, whose title takes the keyboard", async () => {
@@ -272,14 +343,14 @@ test("each game that runs is in the sidebar, and leads to its logs", async () =>
   await openWindow();
   const since = Date.now() / 1000;
   const games = [
-    { instance: "pvp", name: "PvP", since: since - 720, stopping: false },
-    { instance: "survival", name: "Survival", since, stopping: false },
+    { instance: "pvp", name: "PvP", colour: "violet", since: since - 720, stopping: false },
+    { instance: "survival", name: "Survival", colour: "green", since, stopping: false },
   ];
 
   await act(() => emit("core-event", { type: "games", data: games }));
 
   expect(sidebar().getByRole("link", { name: "Running · 12 min PvP" }).getAttribute("href")).toBe("#/instance/pvp/logs");
-  sidebar().getByRole("link", { name: "Running Survival" });
+  expect(sidebar().getByRole("link", { name: "Running Survival" }).querySelector(".block-green")).not.toBeNull();
   await act(() => emit("core-event", { type: "games", data: [] }));
   expect(sidebar().queryByRole("link", { name: /Running/ })).toBeNull();
 });
