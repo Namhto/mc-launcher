@@ -32,6 +32,7 @@ On Windows it is `%LOCALAPPDATA%\io.github.namhto.mc-launcher-data`: on this com
 │  ├─ downloads/          unfinished downloads, <hash>.part
 │  ├─ icons/              small pictures of mods, one for each project
 │  ├─ mods/               the files of a change to the mods until all of them are there
+│  ├─ packs/              resource packs that are being added, until all of them are there
 │  └─ copies/             a copy of an instance while it is made
 ├─ logs/                  launcher.log, and the full ones launcher.1.log to launcher.3.log
 ├─ presets/vanilla-essentials.json

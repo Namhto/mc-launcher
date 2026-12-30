@@ -69,6 +69,15 @@ It does not begin while the game of the instance starts or runs.
 2. Modrinth is asked about all files at once. A file that it knows gets its name, joins the lockfile and is offered updates like any other mod.
 3. One that it does not know stays "Added by hand", and so does a second build of a mod that is there already. It can be turned off, on and removed, and no update touches it.
 
+## Add a resource pack from a file
+
+1. The player presses "Add a file from this computer" on the Resource packs tab, which opens the dialog of Windows for zip files, or drags files onto the window while the tab is open. The app keeps the paths of the files for the core (`src-tauri/src/files.rs`): the page only hears that something is over the window or was dropped, and asks for it to be added to its instance.
+2. Each file is looked at before anything is copied (`crates/core/src/content/packs/add.rs`). It is refused, by name and with the reason, when it is no zip file or a folder, cannot be read, has no `pack.mcmeta` at its top, or has a path inside that leads out of its folder: `..` between slashes of either kind, a path from the root, or a drive. Every name that the archive has for a file counts, because it can have three. One whose files share long names, which an honest archive never does, is refused as damaged, so that a small file cannot keep the launcher busy. Nothing is ever unpacked, neither here nor by the game, so this keeps a file away that was made to do harm elsewhere. A pack whose `pack.mcmeta` the launcher cannot make sense of comes in, because the game reads some that the launcher does not, and its row says so.
+3. The good files are copied as one task, which can be cancelled, into `cache/packs/`. Each copy is looked at once more in the same way, because the file can have changed since, above all before a Retry. They go into `resourcepacks` when all of them are there, and when one of them finds no place there, none stays. The file of the player stays where it is. A game that runs is no hindrance: it finds the pack when its own list is opened.
+4. No file is replaced. The same content under the same name is there already, and the launcher says so. Another content gets the next free name, such as "Fancy (1)". The game looks for `.zip` in small letters only, so the copy has it so.
+
+The tab lists what the game takes for a pack: every `.zip`, and every folder with a `pack.mcmeta`. The name is that of the file, as in the game. The description and the pack format come from `pack.mcmeta`, in every form that the versions of the game have had: `pack_format`, `supported_formats` (1.20.2 to 1.21.8), and `min_format` with `max_format` (since 1.21.9, which can be numbers like 88.1). The list is read anew when a task ends and when the player comes back to the window. Versions before 1.6 have texture packs in another folder and another form. The launcher does not know them.
+
 ## Turn a mod off or on, or remove it
 
 1. The switch in the row of a mod gives its file another name, or the one from before. The row says "Turned off".

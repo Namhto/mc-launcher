@@ -14,6 +14,7 @@ const instance = (id: string, name: string, version: string, more: Partial<Insta
   loader: null,
   worlds: 0,
   mods: 0,
+  resourcePacks: 0,
   lastPlayed: null,
   java: {},
   installed: true,
@@ -27,6 +28,7 @@ const pvp = instance("pvp-1-8-9", "PvP 1.8.9", "1.8.9");
 const performance = instance("performance", "Fabric Performance", "26.4.1", {
   loader: { kind: "fabric", version: "0.20.1" },
   mods: 14,
+  resourcePacks: 0,
   worlds: 3,
 });
 const signedIn: SignIn = { type: "signedIn", player: { name: "PixelMarten", face: null }, problem: null };
@@ -755,6 +757,8 @@ inBoth("nothing says that an instance is ready while its button shows work: %s",
   // The day of the last game holds also while mods are added.
   for (const at of [0, 1, 2]) await send(at, { percent: 7 }, "mods");
   for (const at of [0, 2]) expect(looks(at)).toContain("Changing its mods");
+  for (const at of [0, 1, 2]) await send(at, { percent: 7 }, "packs");
+  for (const at of [0, 2]) expect(looks(at)).toContain("Adding resource packs");
   for (const at of [0, 2]) expect(looks(at)).not.toMatch(/Ready to play|Play downloads/);
   expect(looks(1)).toContain("Played today");
 });

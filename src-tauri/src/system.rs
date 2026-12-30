@@ -2,7 +2,9 @@
 //! Windows only so far; macOS and Linux come with story E25-3.
 
 #[cfg(windows)]
-pub use self::windows::{bring_to_front, maximise, open_in_browser, show_error, show_folder};
+pub use self::windows::{
+    bring_to_front, choose_files, maximise, open_in_browser, show_error, show_folder,
+};
 
 #[cfg(not(windows))]
 pub fn bring_to_front(_process: u32) -> bool {
@@ -25,6 +27,14 @@ pub fn show_folder(_folder: &std::path::Path) -> std::io::Result<()> {
 }
 
 #[cfg(not(windows))]
+pub fn choose_files<R: tauri::Runtime>(
+    _over: Option<&tauri::WebviewWindow<R>>,
+    _question: crate::files::Question,
+) -> crate::files::Choosing {
+    Box::pin(std::future::ready(Vec::new()))
+}
+
+#[cfg(not(windows))]
 pub fn show_error(message: &str) {
     eprintln!("{message}");
 }
@@ -42,6 +52,7 @@ mod windows {
     use std::path::{Path, PathBuf};
     use std::ptr::{null, null_mut};
 
+    use tauri::{Runtime, WebviewWindow};
     use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
     use windows_sys::Win32::System::Com::{
         COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
@@ -58,6 +69,32 @@ mod windows {
         WS_MAXIMIZEBOX,
     };
     use windows_sys::core::BOOL;
+
+    use crate::files::{Choosing, Question};
+
+    /// Lets the player choose files in the dialog of Windows. The launcher waits behind it.
+    pub fn choose_files<R: Runtime>(
+        over: Option<&WebviewWindow<R>>,
+        question: Question,
+    ) -> Choosing {
+        let Question {
+            title,
+            kind,
+            ending,
+        } = question;
+        let dialog = rfd::AsyncFileDialog::new()
+            .set_title(title.to_string())
+            .add_filter(kind.to_string(), &[ending]);
+        let dialog = match over {
+            Some(window) => dialog.set_parent(window),
+            None => dialog,
+        };
+        let chosen = dialog.pick_files();
+        Box::pin(async move {
+            let files = chosen.await.unwrap_or_default();
+            files.iter().map(|file| file.path().to_owned()).collect()
+        })
+    }
 
     /// Puts the window of another launcher in front of all others, and says whether that process is
     /// a launcher and has a window. Windows allows this to the program that the user has just started, which is the one that

@@ -66,6 +66,7 @@ beforeEach(() => {
       loader: null,
       worlds: 0,
       mods: 0,
+      resourcePacks: 0,
       lastPlayed: null,
       window: null,
       java: {},
@@ -87,6 +88,7 @@ beforeEach(() => {
   mockIPC(async (command, args) => {
     if (command === "tasks" || command === "running_games") return [];
     if (command === "instance_mods") return { mods: [], lastUpdate: null };
+    if (command === "instance_packs") return [];
     if (command === "mod_updates") return { newer: [], left: [], known: [], unknown: [], joined: false };
     if (command === "game_log") return { lines: [], first: 0, next: 0 };
     if (command === "memory") return { ...memory(16), ...(presetMemory && { inherited: { value: presetMemory, origin: { type: "preset", data: "heavy" } } }) };
@@ -903,6 +905,18 @@ test("a player who leaves a Vanilla instance is not taken back to its settings",
   expect(window.location.hash).toBe("#/instances");
 });
 
+test("a Vanilla instance has resource packs too, and its tab says how many", async () => {
+  saved = [{ ...saved[0]!, resourcePacks: 1234 }];
+  await open();
+
+  const tab = screen.getByRole("link", { name: "Resource packs 1,234" });
+  fireEvent.click(tab);
+
+  await screen.findByRole("region", { name: "Resource packs" });
+  expect(window.location.hash).toBe("#/instance/survival/resource-packs");
+  expect(tab.getAttribute("aria-current")).toBe("page");
+});
+
 test("an instance with Fabric opens with its mods, and a Vanilla one with its settings", async () => {
   window.location.hash = addressOfInstance("survival");
   await open();
@@ -921,7 +935,7 @@ test("an instance with Fabric opens with its mods, and a Vanilla one with its se
   saved = [{ ...saved[0]!, loader: { kind: "fabric", version: "0.20.1" } }];
   await open();
   const tabs = within(screen.getByRole("navigation", { name: "Parts of this instance" }));
-  expect(tabs.getAllByRole("link").map((tab) => tab.textContent)).toEqual(["Mods", "Settings"]);
+  expect(tabs.getAllByRole("link").map((tab) => tab.textContent)).toEqual(["Mods", "Resource packs", "Settings"]);
   await screen.findByRole("link", { name: "Add mods" });
   fireEvent.click(tabs.getByRole("link", { name: "Settings" }));
   await waitFor(() => expect(name().value).toBe("Survival"));

@@ -32,6 +32,19 @@ pub enum Event {
     FirstInstance,
     /// The player wants to close the launcher while tasks run, so the UI asks what they want.
     CloseAsked,
+    /// The player drags files over the window. The event has no paths, and the page needs none.
+    Drag(Drag),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Drag {
+    /// They are over the window.
+    Over,
+    /// They have left it again.
+    Gone,
+    /// The player has let go of them.
+    Dropped,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]

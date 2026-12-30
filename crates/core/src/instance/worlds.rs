@@ -11,6 +11,7 @@ use specta::Type;
 
 use super::{FOLDER, GAME, WORLDS, find, has_level};
 use crate::error::Result;
+use crate::signs::without_colours;
 
 /// The worlds of one instance.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -59,16 +60,7 @@ fn names_in(worlds: &Path) -> Vec<String> {
 fn shown_name(level: &Path) -> Option<String> {
     let unpacked = GzDecoder::new(BufReader::new(File::open(level).ok()?)).take(LARGEST);
     let name = level_name(&mut BufReader::new(unpacked)).ok().flatten()?;
-    // A sign of paragraph and the one after it say how the game draws the name.
-    let mut signs = name.chars();
-    let mut plain = String::new();
-    while let Some(sign) = signs.next() {
-        if sign == '§' {
-            signs.next();
-        } else if !sign.is_control() {
-            plain.push(sign);
-        }
-    }
+    let plain = without_colours(&name).replace(char::is_control, "");
     let plain: String = plain.trim().chars().take(LONGEST).collect();
     (!plain.is_empty()).then_some(plain)
 }

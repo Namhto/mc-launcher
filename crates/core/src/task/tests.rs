@@ -11,7 +11,6 @@ use sha1::{Digest, Sha1};
 use tempfile::TempDir;
 
 use super::*;
-use crate::busy::InstanceWork;
 use crate::event::LogLine;
 use crate::net::{Download, Expected, Net, Settings};
 
@@ -425,6 +424,34 @@ fn an_instance_has_one_task_at_a_time_and_a_new_try_replaces_a_failed_one() {
     assert_eq!(bench.tasks.list()[0].instance, Some(of("pvp")));
     assert_eq!(begin("pvp"), Begun::InTheWay(InstanceWork::Install));
     go_on.send(true).unwrap();
+}
+
+#[test]
+fn resource_packs_and_the_game_leave_what_failed_of_the_other() {
+    let bench = Bench::new();
+    let fail = |work| {
+        let fails = |_| async { Err(Error::new(ErrorCode::Network, "no answer", "")) };
+        let of = ForInstance {
+            work,
+            ..of("survival")
+        };
+        let begun = bench.tasks.start_for(of, "Work", fails).unwrap();
+        let id = begun.task().unwrap();
+        bench.ended(id);
+        id
+    };
+    let left = || {
+        let left = bench.tasks.list();
+        left.iter().map(|task| task.id).collect::<Vec<_>>()
+    };
+
+    let install = fail(InstanceWork::Install);
+    let packs = fail(InstanceWork::Packs);
+    assert_eq!(left(), [install, packs]);
+    let again = fail(InstanceWork::Packs);
+    assert_eq!(left(), [install, again]);
+    let launch = fail(InstanceWork::Launch);
+    assert_eq!(left(), [again, launch]);
 }
 
 #[test]

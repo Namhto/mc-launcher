@@ -14,7 +14,7 @@ import { openHere } from "../shell/openHere";
 import { addressOf, addressOfInstance, addressOfLogs, MODDED, NEW_INSTANCE, useNewInstanceId } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
-import { goingFor, isFetching, isForMods } from "../tasks/going";
+import { goingFor, isFetching, isForContent, isForMods } from "../tasks/going";
 import { lastEnding, useTasks } from "../tasks/useTasks";
 import { say, sayAround } from "../text/say";
 import { Block } from "./Block";
@@ -110,7 +110,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
 
   /** How the last task for the game of an instance stands, while there is one in the tray, and what goes on now. */
   const tasksOf = (id: string) => ({
-    task: tasks.findLast((task) => task.instance?.id === id && !isForMods(task)),
+    task: tasks.findLast((task) => task.instance?.id === id && !isForContent(task)),
     going: goingFor(tasks, id),
   });
 
@@ -259,7 +259,7 @@ function about(instance: Instance, { task, going }: Pick<CardProps, "task" | "go
   ];
   const facts = installed ? [...kind, ...counted] : [...kind, say("instances.not-installed"), ...(worlds + mods > 0 ? counted : [])];
   // The button shows it too, and nothing can be played meanwhile.
-  if (going && !isForMods(going)) {
+  if (going && !isForContent(going)) {
     if (going.instance?.work === "verify") return { facts, state: say("instances.being-checked") };
     return { facts, state: say(isFetching(going) ? "instances.getting-it" : "instances.starting") };
   }
@@ -269,7 +269,7 @@ function about(instance: Instance, { task, going }: Pick<CardProps, "task" | "go
   }
   if (installed && isBroken) return { facts, state: <WhyInLogs of={instance}>{say("instances.broke")}</WhyInLogs>, needsYou: true };
   if (installed && lastPlayed != null) return { facts, state: played(lastPlayed) };
-  if (going) return { facts, state: say("instances.changing-mods") };
+  if (going) return { facts, state: say(isForMods(going) ? "instances.changing-mods" : "instances.adding-packs") };
   return { facts, state: say(installed ? "instances.ready" : "instances.gets-it-first") };
 }
 

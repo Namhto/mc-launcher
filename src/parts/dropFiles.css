@@ -1,0 +1,37 @@
+/* The mockup "ImportWorldDrop". It covers the window while files are over it, and takes no press itself. */
+.drop-files {
+  box-sizing: border-box;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: var(--space-11);
+  border: 0;
+  background: var(--behind);
+  color: var(--text);
+  pointer-events: none;
+}
+
+.drop-files > div {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-6);
+  height: 100%;
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius-card);
+  background: var(--accent-soft);
+  text-align: center;
+}
+
+.drop-files p {
+  margin: 0;
+  max-width: 460px;
+}
+
+.drop-files .drop-files-title {
+  max-width: none;
+  font-size: var(--size-heading);
+  font-weight: var(--weight-strong);
+}

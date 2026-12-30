@@ -13,7 +13,7 @@ use tokio::time::timeout;
 
 use super::about::icon_in;
 use super::picture::{self, address_of};
-use super::{Source, folder, side_by_side};
+use super::{Source, folder, packs, side_by_side};
 use crate::Outlet;
 use crate::error::Result;
 use crate::event::LogLevel;
@@ -32,6 +32,8 @@ pub enum IconOf {
     Project(String),
     /// A mod in the folder of an instance, by the name of its file.
     File { instance: String, file: String },
+    /// A resource pack in the folder of an instance, by the name of its file or folder.
+    Pack { instance: String, file: String },
 }
 
 /// What is known of an icon without asking anybody.
@@ -162,6 +164,14 @@ impl IconOf {
                 let folder = instance::mods_of(root, instance).ok();
                 let path = folder.and_then(|mods| folder::path_of(&mods, file));
                 let picture = path.and_then(|(path, ..)| icon_in(&path));
+                Icon {
+                    picture: picture.and_then(|picture| address_of(&picture)),
+                    is_fresh: true,
+                }
+            }
+            Self::Pack { instance, file } => {
+                let folder = instance::packs_of(root, instance).ok();
+                let picture = folder.and_then(|packs| packs::picture_of(&packs, file));
                 Icon {
                     picture: picture.and_then(|picture| address_of(&picture)),
                     is_fresh: true,

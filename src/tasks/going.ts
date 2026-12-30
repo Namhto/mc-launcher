@@ -6,13 +6,16 @@ export const isGoing = (task: Task) => task.state.type === "running" || task.sta
 /** Whether mods are added, updated or put back, one by one or with a preset. That says nothing about the game of the instance. */
 export const isForMods = ({ instance }: Task) => instance != null && ["mods", "update", "undo", "apply"].includes(instance.work);
 
+/** Whether something is done to what the player has put into the instance, which says nothing about its game either. */
+export const isForContent = (task: Task) => isForMods(task) || task.instance?.work === "packs";
+
 /**
  * The work that goes on for an instance now. New work may begin while the one before it is still being cancelled.
- * Work on mods comes last, because the rest is what the player waits for.
+ * Work on mods and packs comes last, because the rest is what the player waits for.
  */
 export function goingFor(tasks: Task[], instance: string): Task | undefined {
   const going = tasks.filter((task) => task.instance?.id === instance && isGoing(task));
-  return going.findLast((task) => !isForMods(task)) ?? going.at(-1);
+  return going.findLast((task) => !isForContent(task)) ?? going.at(-1);
 }
 
 /** Why the work that somebody asked for did not begin, or nothing when it did. */
@@ -37,6 +40,7 @@ export function inShort(task: Task): string {
     update: say("task.updating"),
     undo: say("task.going-back"),
     apply: say("task.applying"),
+    packs: say("task.adding-packs"),
     launch: isFetching(task) ? say("task.downloading") : say("task.starting"),
   };
   const word = (instance && words[instance.work]) ?? say("task.running");

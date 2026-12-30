@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -45,6 +45,10 @@ export interface App {
   opensOutside(button: Locator, address: string): Promise<void>;
   /** The folder that gets what this app deletes, in place of the recycle bin of whoever runs the tests. */
   recycleBin: string;
+  /** What the player chooses in the dialog of Windows that asks for files, which a test build does not open. */
+  chooses(...files: string[]): Promise<void>;
+  /** Drags files over the window, lets go of them there, or takes them away again. */
+  drags(how: "over" | "dropped" | "gone", ...files: string[]): Promise<void>;
   /** What the entries of this app are called in the credential store of Windows. */
   credentials: string;
   /** The title of the visible window, or an empty string when there is none. */
@@ -91,12 +95,15 @@ export async function startApp(
   cleanups.push(() => removeCredentials(credentials));
   const recycleBin = path.join(folder, "recycle-bin");
   await mkdir(recycleBin);
+  const givenFiles = path.join(folder, "files");
+  await mkdir(givenFiles);
   const program = startHidden(executable, {
     ...process.env,
     ...more,
     MC_LAUNCHER_TEST_BROWSER: browserFile,
     MC_LAUNCHER_TEST_CREDENTIALS: credentials,
     MC_LAUNCHER_TEST_RECYCLE_BIN: recycleBin,
+    MC_LAUNCHER_TEST_FILES: givenFiles,
     MC_LAUNCHER_DATA: dataFolder,
     WEBVIEW2_USER_DATA_FOLDER: folder,
     // Port 0 lets the system pick a free one. The web view writes it to a file in its profile.
@@ -130,6 +137,14 @@ export async function startApp(
       await expect.poll(() => readFile(browserFile, "utf8").catch(() => "")).toContain(address);
     },
     recycleBin,
+    chooses: (...files) => writeFile(path.join(givenFiles, "chosen.txt"), files.join("\n")),
+    drags: async (how, ...files) => {
+      // By a rename, so that the app never reads the half of it.
+      const drag = path.join(givenFiles, "drag.txt");
+      await writeFile(`${drag}.new`, [how, ...files].join("\n"));
+      await rename(`${drag}.new`, drag);
+      await expect.poll(() => stat(drag).then(() => "waits", () => "done")).toBe("done");
+    },
     credentials,
     windowTitle: () => program.title(),
     isMinimized: () => program.isMinimized(),

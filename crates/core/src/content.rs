@@ -12,6 +12,7 @@ pub(crate) mod left;
 pub(crate) mod lock;
 pub mod modrinth;
 pub mod mods;
+pub mod packs;
 pub(crate) mod picture;
 pub mod plan;
 pub mod portable;

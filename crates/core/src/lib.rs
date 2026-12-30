@@ -57,6 +57,8 @@ use content::icons::{self, Icon, IconOf, Icons};
 use content::left::LeftOut;
 use content::modrinth::{Modrinth, page_of};
 use content::mods::{self, FoundMods, ModSearch};
+use content::packs::add::{self as add_packs, AddedPacks};
+use content::packs::{self, InstancePack};
 use content::plan::ModPlan;
 use content::portable::Portable;
 use content::update::{InstanceMods, ModUpdates};
@@ -167,6 +169,7 @@ impl Outlet {
             }
             // The texts of a launch and of a game are filtered where they are kept.
             Event::CloseAsked
+            | Event::Drag(_)
             | Event::FirstInstance
             | Event::Launch(_)
             | Event::Games(_)
@@ -1336,15 +1339,66 @@ impl Core {
 
     /// Shows the player the folder with the mods of an instance.
     pub fn show_mods_folder(&self, id: &str) -> Result<()> {
+        self.show_content(id, instance::mods_of)
+    }
+
+    /// Shows a folder of an instance that the game or a loader reads.
+    fn show_content(&self, id: &str, of: fn(&Path, &str) -> Result<PathBuf>) -> Result<()> {
         // An instance that is gone does not come back.
         instance::game_of(self.data.root(), id)?;
-        let mods = instance::mods_of(self.data.root(), id)?;
-        // An instance without mods may not have it yet.
-        let shown = std::fs::create_dir_all(&mods).and_then(|()| (self.show_folder)(&mods));
+        let folder = &of(self.data.root(), id)?;
+        // Without anything in it the instance may not have it yet.
+        let shown = std::fs::create_dir_all(folder).and_then(|()| (self.show_folder)(folder));
         shown.map_err(|error| {
-            let detail = format!("the folder of the mods of {id:?}: {error}");
+            let detail = format!("{}: {error}", folder.display());
             Error::new(ErrorCode::Unavailable, say("log.folder-not-shown"), detail)
         })
+    }
+
+    /// The resource packs in the folder of an instance. It runs inside a tokio runtime.
+    pub async fn instance_packs(&self, id: &str) -> Result<Vec<InstancePack>> {
+        let id = id.to_owned();
+        let look = move |root: &Path| packs::packs_in(&instance::packs_of(root, &id)?);
+        store::on_the_disk(self.data.root(), look).await
+    }
+
+    /// Adds files of the player to the resource packs of an instance, as a task. Those that are no packs are left
+    /// out, and the answer says why. It runs inside a tokio runtime.
+    pub async fn add_packs(&self, id: &str, files: Vec<PathBuf>) -> Result<AddedPacks> {
+        let instance = instance::one(self.data.root(), id)?;
+        let sort_out = move |_: &Path| Ok(add_packs::sort_out(files));
+        let (packs, refused) = store::on_the_disk(self.data.root(), sort_out).await?;
+        let begun = match packs.is_empty() {
+            true => None,
+            false => Some(self.copy_packs(&instance, packs)?),
+        };
+        Ok(AddedPacks { begun, refused })
+    }
+
+    fn copy_packs(&self, instance: &Instance, packs: Vec<PathBuf>) -> Result<Begun> {
+        let title = fill("packs.adding", &[("name", &instance.name)]);
+        let (root, id) = (self.data.root().to_owned(), instance.id.clone());
+        let of = ForInstance {
+            id: id.clone(),
+            work: InstanceWork::Packs,
+            project: None,
+        };
+        self.tasks.start_for(of, title, move |step| {
+            let (root, id, packs) = (root.clone(), id.clone(), packs.clone());
+            async move {
+                step.stage(say("packs.copying"));
+                store::on_the_disk(&root, move |root| {
+                    let percent = |percent| step.percent(percent);
+                    add_packs::add(root, &id, &packs, percent, step.stop())
+                })
+                .await
+            }
+        })
+    }
+
+    /// Shows the player the folder with the resource packs of an instance.
+    pub fn show_packs_folder(&self, id: &str) -> Result<()> {
+        self.show_content(id, instance::packs_of)
     }
 
     /// Turns mods of an instance on or off, or removes them, by the names of their files. While the game of the
@@ -2237,6 +2291,32 @@ mod tests {
             !core.busy.goes_on("survival", InstanceWork::Copy)
         });
         assert!(!folder.path().join("instances/test").exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn resource_packs_that_are_cancelled_do_not_come() {
+        let folder = with_survival();
+        let core = Core::new(DataFolder::open(folder.path()).unwrap(), |_| {});
+        let own = tempfile::tempdir().unwrap();
+        let file = own.path().join("Good.zip");
+        std::fs::write(&file, content::packs::tests::a_pack("Good", 15)).unwrap();
+        let survival = instance::one(folder.path(), "survival").unwrap();
+        // The copy waits for the file until it was cancelled.
+        let in_use = kept_from_others(&file);
+
+        let begun = core.copy_packs(&survival, vec![file.clone()]).unwrap();
+        let id = begun.task().unwrap();
+        core.tasks().cancel(id);
+        drop(in_use);
+
+        let state = || core.tasks().list()[0].state.clone();
+        wait_until("the packs did not end", || !state().is_going());
+        assert_eq!(state(), task::TaskState::Cancelled);
+        let packs = instance::packs_of(folder.path(), "survival").unwrap();
+        assert!(!packs.join("Good.zip").exists());
+        let aside = std::fs::read_dir(folder.path().join(store::aside::PACKS));
+        assert!(aside.map_or(true, |mut left| left.next().is_none()));
     }
 
     #[test]

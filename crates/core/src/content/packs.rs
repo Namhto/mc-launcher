@@ -1,0 +1,306 @@
+//! The resource packs of an instance: what is in its folder, and how a file of the player gets there. The game reads
+//! a pack as it is, so nothing is ever unpacked.
+
+pub mod add;
+
+use std::fmt;
+use std::fs::{self, File};
+use std::io::{self, BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use serde::ser::SerializeStruct;
+use serde::{Deserialize, Serialize, Serializer};
+use serde_json::Value;
+use specta::Type;
+use zip::ZipArchive;
+use zip::result::ZipError;
+
+use super::about::{LARGEST, from_json, line_of, seen};
+use super::picture;
+use crate::error::{Error, ErrorCode, Result};
+use crate::signs::without_colours;
+use crate::text::say;
+
+/// What the name of a pack ends in when it is one file. The game looks for small letters only.
+const ENDING: &str = ".zip";
+
+/// The file that makes a pack one, at its top, and its picture beside that.
+const ABOUT: &str = "pack.mcmeta";
+const PICTURE: &str = "pack.png";
+
+/// A resource pack in the folder of an instance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct InstancePack {
+    /// The name of its file or of its folder.
+    pub file: String,
+    /// What the player calls it: the name of its file without the ending, as in the game.
+    pub name: String,
+    /// What it says about itself, on one line. It can be empty.
+    pub description: String,
+    /// The formats that it is made for, when it says so.
+    pub formats: Option<Formats>,
+    /// Why the game may not use it.
+    pub fault: Option<PackFault>,
+    /// Changes when the file does.
+    pub stamp: String,
+}
+
+/// What is wrong with a file that should be a resource pack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PackFault {
+    /// It is a folder or a file of another kind.
+    NoZip,
+    /// The archive cannot be read.
+    Damaged,
+    /// A path in the archive leads out of the folder that it would be unpacked in.
+    Unsafe,
+    /// It has no `pack.mcmeta` at its top.
+    NoPack,
+    /// Its `pack.mcmeta` makes no sense to the launcher. The game reads some that the launcher does not.
+    Unclear,
+}
+
+/// The formats that a pack is made for, from the first to the last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Type)]
+pub struct Formats {
+    #[specta(type = String)]
+    pub from: Format,
+    #[specta(type = String)]
+    pub to: Format,
+}
+
+impl Serialize for Formats {
+    /// As a player reads them.
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        let Self { from, to } = self;
+        // From 88.1 to every 88 there is.
+        let is_the_rest = from.major == to.major && from.minor > 0 && to.minor == ANY;
+        let to = match is_the_rest {
+            true => format!("{}.x", to.major),
+            false => to.to_string(),
+        };
+        let mut both = serializer.serialize_struct("Formats", 2)?;
+        both.serialize_field("from", &from.to_string())?;
+        both.serialize_field("to", &to)?;
+        both.end()
+    }
+}
+
+/// A version of the format that packs have, such as 34 or 88.1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Format {
+    major: u32,
+    /// The largest number stands for every one.
+    minor: u32,
+}
+
+/// Every minor version of a format.
+const ANY: u32 = u32::MAX;
+
+impl fmt::Display for Format {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.minor {
+            0 | ANY => write!(f, "{}", self.major),
+            minor => write!(f, "{}.{minor}", self.major),
+        }
+    }
+}
+
+/// What is in `pack.mcmeta`. The words are of anybody, so each is looked at by itself.
+#[derive(Deserialize)]
+struct About {
+    pack: Section,
+}
+
+#[derive(Deserialize)]
+struct Section {
+    #[serde(default)]
+    description: Value,
+    #[serde(default)]
+    pack_format: Value,
+    /// Between 1.20.2 and 1.21.8, beside the one above.
+    #[serde(default)]
+    supported_formats: Value,
+    /// Since 1.21.9.
+    #[serde(default)]
+    min_format: Value,
+    #[serde(default)]
+    max_format: Value,
+}
+
+impl Section {
+    fn formats(&self) -> Option<Formats> {
+        let supported = &self.supported_formats;
+        let either = |at: usize, name: &str| match supported {
+            Value::Array(both) if both.len() == 2 => &both[at],
+            Value::Object(both) => both.get(name).unwrap_or(&Value::Null),
+            one => one,
+        };
+        let pairs = [
+            (&self.min_format, &self.max_format),
+            (either(0, "min_inclusive"), either(1, "max_inclusive")),
+            (&self.pack_format, &self.pack_format),
+        ];
+        let mut said = pairs.into_iter().filter_map(|(from, to)| {
+            let (from, to) = (format(from, 0)?, format(to, ANY)?);
+            (from <= to).then_some(Formats { from, to })
+        });
+        said.next()
+    }
+}
+
+/// A format, as a number or as a list of its two numbers. `minor` is the second one when only the first is given.
+fn format(value: &Value, minor: u32) -> Option<Format> {
+    let number = |value: &Value| value.as_u64().and_then(|number| u32::try_from(number).ok());
+    let (major, minor) = match value.as_array().map(Vec::as_slice) {
+        None => (number(value)?, minor),
+        Some([major]) => (number(major)?, minor),
+        Some([major, minor]) => (number(major)?, number(minor)?),
+        Some(_) => return None,
+    };
+    Some(Format { major, minor })
+}
+
+/// The words of a text of the game, which can be made of several with colours of their own. Those that stand in the
+/// language files of the game are not known here.
+fn words_of(text: &Value, words: &mut String) {
+    match text {
+        Value::String(text) => words.push_str(text),
+        Value::Array(parts) => parts.iter().for_each(|part| words_of(part, words)),
+        Value::Object(part) => {
+            for name in ["text", "fallback", "extra"] {
+                words_of(part.get(name).unwrap_or(&Value::Null), words);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What the player reads of a file name, which can have the colours of the game in it.
+fn name_of(file: &str) -> String {
+    let name = file.strip_suffix(ENDING).unwrap_or(file);
+    let plain = seen(&without_colours(name));
+    if plain.is_empty() { seen(file) } else { plain }
+}
+
+/// The packs in a folder with the names of their files. A folder that is not there has none. It blocks.
+fn in_folder(folder: &Path) -> io::Result<Vec<(String, PathBuf)>> {
+    let entries = match fs::read_dir(folder) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        entries => entries?,
+    };
+    let mut packs = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        // The name goes to the UI and comes back, so it has to be a text.
+        if let Ok(name) = entry.file_name().into_string()
+            && is_pack(&entry.path(), &name)
+        {
+            packs.push((name, entry.path()));
+        }
+    }
+    Ok(packs)
+}
+
+/// Whether the game takes this for a pack, as far as that can be seen from outside.
+fn is_pack(path: &Path, name: &str) -> bool {
+    name.ends_with(ENDING) && path.is_file() || path.join(ABOUT).is_file()
+}
+
+/// How many packs are in a folder. One that cannot be read has none. It blocks.
+pub(crate) fn count(folder: &Path) -> u32 {
+    let packs = in_folder(folder).unwrap_or_default();
+    u32::try_from(packs.len()).unwrap_or(u32::MAX)
+}
+
+/// The packs in a folder, in the order of their names. It opens each of them, and blocks.
+pub(crate) fn packs_in(folder: &Path) -> Result<Vec<InstancePack>> {
+    let packs = in_folder(folder).map_err(|error| {
+        let detail = format!("{}: {error}", folder.display());
+        Error::new(ErrorCode::Storage, say("packs.not-read"), detail)
+    })?;
+    let mut packs: Vec<InstancePack> = packs
+        .into_iter()
+        .map(|(file, path)| look(file, &path))
+        .collect();
+    packs.sort_by_cached_key(|pack| (pack.name.to_lowercase(), pack.file.clone()));
+    Ok(packs)
+}
+
+fn look(file: String, path: &Path) -> InstancePack {
+    let (about, fault) = match about(path) {
+        Ok(section) => (Some(section), None),
+        Err(fault) => (None, Some(fault)),
+    };
+    let mut words = String::new();
+    if let Some(about) = &about {
+        words_of(&about.description, &mut words);
+    }
+    InstancePack {
+        name: name_of(&file),
+        description: line_of(&without_colours(&words)),
+        formats: about.and_then(|about| about.formats()),
+        fault,
+        stamp: stamp_of(path),
+        file,
+    }
+}
+
+/// What a pack says about itself, or why it says nothing.
+fn about(path: &Path) -> std::result::Result<Section, PackFault> {
+    let content = read(path, ABOUT, LARGEST)?;
+    let about = from_json::<About>(content).map_err(|_| PackFault::Unclear)?;
+    Ok(about.pack)
+}
+
+/// The picture of a pack, which can be anything that has the size of one.
+pub(crate) fn picture_of(folder: &Path, file: &str) -> Option<Vec<u8>> {
+    let path = folder.join(file);
+    let is_name = Path::new(file).file_name().is_some_and(|name| name == file);
+    let is_one = is_name && is_pack(&path, file);
+    // One byte more shows that it is too large.
+    let most = picture::LARGEST as u64 + 1;
+    is_one.then(|| read(&path, PICTURE, most).ok()).flatten()
+}
+
+/// Reads a file at the top of a pack, up to so many bytes.
+fn read(path: &Path, name: &str, most: u64) -> std::result::Result<Vec<u8>, PackFault> {
+    let mut content = Vec::new();
+    let read = if path.is_dir() {
+        let file = File::open(path.join(name)).map_err(|_| PackFault::NoPack)?;
+        file.take(most).read_to_end(&mut content)
+    } else {
+        let mut archive = open(path)?;
+        let entry = archive.by_name(name).map_err(|error| match error {
+            ZipError::FileNotFound => PackFault::NoPack,
+            _ => PackFault::Damaged,
+        })?;
+        entry.take(most).read_to_end(&mut content)
+    };
+    read.map(|_| content).map_err(|_| PackFault::Damaged)
+}
+
+fn open(path: &Path) -> std::result::Result<ZipArchive<BufReader<File>>, PackFault> {
+    let file = File::open(path).map_err(|_| PackFault::Damaged)?;
+    ZipArchive::new(BufReader::new(file)).map_err(|_| PackFault::Damaged)
+}
+
+/// Another text for another content, without reading all of it: a pack can have hundreds of megabytes.
+fn stamp_of(path: &Path) -> String {
+    let about = |path: &Path| {
+        let about = fs::metadata(path).ok()?;
+        let since = about.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+        Some(format!("{}-{}", since.as_millis(), about.len()))
+    };
+    // A folder has the time of its own entries, and not that of a new picture.
+    let picture = path.is_dir().then(|| about(&path.join(PICTURE))).flatten();
+    [about(path), picture]
+        .map(Option::unwrap_or_default)
+        .concat()
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

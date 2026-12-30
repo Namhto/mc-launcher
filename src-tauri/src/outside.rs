@@ -4,6 +4,7 @@
 
 use mc_launcher_core::{Outside, credentials};
 
+use crate::files::Chooser;
 use crate::system;
 
 /// Names the server that stands in for the services of the sign-in and for Mojang, such as `http://127.0.0.1:5000`.
@@ -27,6 +28,12 @@ pub const DEMO_VARIABLE: &str = "MC_LAUNCHER_TEST_DEMO";
 #[cfg(debug_assertions)]
 pub const RECYCLE_BIN_VARIABLE: &str = "MC_LAUNCHER_TEST_RECYCLE_BIN";
 
+/// Names the folder with the files that a test gives. `chosen.txt` in it has their paths in place of the dialog, one
+/// per line. `drag.txt` drags some over the window: `over`, `dropped` or `gone` in the first line, and then their
+/// paths. It is removed once that is done.
+#[cfg(debug_assertions)]
+pub const FILES_VARIABLE: &str = "MC_LAUNCHER_TEST_FILES";
+
 /// What the entries of the launcher are called there.
 const CREDENTIALS: &str = "io.github.namhto.mc-launcher";
 
@@ -42,6 +49,61 @@ pub fn outside() -> Outside {
     #[cfg(debug_assertions)]
     let real = with_stand_ins(real, |name| std::env::var(name).ok());
     real
+}
+
+/// What stands in for the dialog that asks for files, in a test build that is told so.
+pub fn chooser() -> Option<Chooser> {
+    #[cfg(debug_assertions)]
+    if let Some(folder) = std::env::var_os(FILES_VARIABLE) {
+        return Some(chooser_of_a_test(folder.into()));
+    }
+    None
+}
+
+#[cfg(debug_assertions)]
+pub fn chooser_of_a_test(folder: std::path::PathBuf) -> Chooser {
+    Box::new(move |_| {
+        let files = std::fs::read_to_string(folder.join("chosen.txt")).unwrap_or_default();
+        Box::pin(std::future::ready(files.lines().map(Into::into).collect()))
+    })
+}
+
+/// Drags files over the window when a test says so. Nobody can do that on the desktop that a test runs on.
+#[cfg(debug_assertions)]
+pub fn with_drags_of_a_test<R: tauri::Runtime>(app: tauri::Builder<R>) -> tauri::Builder<R> {
+    let Some(folder) = std::env::var_os(FILES_VARIABLE).map(std::path::PathBuf::from) else {
+        return app;
+    };
+    let plugin = tauri::plugin::Builder::<R>::new("drags").on_webview_ready(move |webview| {
+        let (app, folder) = (tauri::Manager::app_handle(&webview).clone(), folder.clone());
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                if let Some(drag) = drag_in(&folder) {
+                    crate::files::dragged(&app, &drag);
+                }
+            }
+        });
+    });
+    app.plugin(plugin.build())
+}
+
+#[cfg(debug_assertions)]
+fn drag_in(folder: &std::path::Path) -> Option<tauri::DragDropEvent> {
+    use tauri::DragDropEvent;
+
+    let file = folder.join("drag.txt");
+    let text = std::fs::read_to_string(&file).ok()?;
+    std::fs::remove_file(&file).ok()?;
+    let mut lines = text.lines();
+    let how = lines.next()?;
+    let paths = lines.map(Into::into).collect();
+    let position = tauri::PhysicalPosition::default();
+    match how {
+        "over" => Some(DragDropEvent::Enter { paths, position }),
+        "dropped" => Some(DragDropEvent::Drop { paths, position }),
+        _ => Some(DragDropEvent::Leave),
+    }
 }
 
 #[cfg(debug_assertions)]
@@ -161,6 +223,24 @@ mod tests {
                 folder.path().display()
             )
         );
+    }
+
+    #[test]
+    fn a_test_drags_what_its_file_says_once() {
+        use tauri::DragDropEvent;
+
+        let folder = tempfile::tempdir().unwrap();
+        let drag = |text: &str| {
+            std::fs::write(folder.path().join("drag.txt"), text).unwrap();
+            drag_in(folder.path()).unwrap()
+        };
+
+        let over = drag("over\nC:/a b.zip\nC:/c.zip\n");
+        assert!(matches!(over, DragDropEvent::Enter { paths, .. } if paths.len() == 2));
+        let dropped = drag("dropped\nC:/a b.zip");
+        assert!(matches!(dropped, DragDropEvent::Drop { paths, .. } if paths.len() == 1));
+        assert!(matches!(drag("gone"), DragDropEvent::Leave));
+        assert!(drag_in(folder.path()).is_none());
     }
 
     #[cfg(windows)]

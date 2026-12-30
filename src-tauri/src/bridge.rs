@@ -15,6 +15,8 @@ use mc_launcher_core::content::choose::{ModVersion, VersionDoubts};
 use mc_launcher_core::content::faults::ModFinding;
 use mc_launcher_core::content::icons::{Icon, IconOf};
 use mc_launcher_core::content::mods::{FoundMods, MODS_ON_A_PAGE, ModSearch};
+use mc_launcher_core::content::packs::InstancePack;
+use mc_launcher_core::content::packs::add::AddedPacks;
 use mc_launcher_core::content::plan::ModPlan;
 use mc_launcher_core::content::portable::Portable;
 use mc_launcher_core::content::update::{InstanceMods, ModUpdates};
@@ -34,11 +36,15 @@ use mc_launcher_core::preset::{PresetChange, PresetSeen, PresetsSeen};
 use mc_launcher_core::settings::{CurrentSettings, SettingChange};
 use mc_launcher_core::store::DataFolder;
 use mc_launcher_core::task::Task;
+use mc_launcher_core::text::say;
 use mc_launcher_core::{AppInfo, Core, Outside, Page};
 use serde::Serialize;
 use specta::Type;
 use tauri::{AppHandle, Manager, Runtime, State, Window, WindowEvent};
 use tauri_specta::{ErrorHandlingMode, Event as _, collect_commands, collect_events};
+
+use crate::files::{Chooser, Files, Question, hear_drags};
+use crate::system;
 
 /// Gives the UI an answer of the core as a value it has to look at, error or not. Anything else that
 /// goes wrong, such as a command that does not exist, is a mistake in the program and is thrown.
@@ -377,6 +383,49 @@ fn open_mod_page(core: State<'_, Core>, project: String) -> Result<()> {
 #[tauri::command(async)]
 fn show_mods_folder(core: State<'_, Core>, instance: String) -> Result<()> {
     core.answer("show_mods_folder", || core.show_mods_folder(&instance))
+}
+
+/// The resource packs in the folder of an instance.
+#[tauri::command]
+async fn instance_packs(core: State<'_, Core>, instance: String) -> Result<Vec<InstancePack>> {
+    core.answer_async("instance_packs", core.instance_packs(&instance))
+        .await
+}
+
+/// Lets the player choose files and adds them to the resource packs of an instance. It waits for the player. When
+/// they choose nothing, nothing happens.
+#[tauri::command]
+async fn choose_packs(
+    core: State<'_, Core>,
+    files: State<'_, Files>,
+    instance: String,
+) -> Result<AddedPacks> {
+    let work = async {
+        let chosen = (files.choose)(Question {
+            title: say("packs.choose"),
+            kind: say("packs.files"),
+            ending: "zip",
+        });
+        core.add_packs(&instance, chosen.await).await
+    };
+    core.answer_async("choose_packs", work).await
+}
+
+/// Adds the files that the player has dropped on the window to the resource packs of an instance.
+#[tauri::command]
+async fn add_dropped_packs(
+    core: State<'_, Core>,
+    files: State<'_, Files>,
+    instance: String,
+) -> Result<AddedPacks> {
+    let work = core.add_packs(&instance, files.take_dropped());
+    core.answer_async("add_dropped_packs", work).await
+}
+
+/// Shows the player the folder with the resource packs of an instance.
+#[tauri::command(async)]
+fn show_packs_folder(core: State<'_, Core>, instance: String) -> Result<()> {
+    core.answer("show_packs_folder", || core.show_packs_folder(&instance))
 }
 
 /// Turns mods of an instance on or off, or removes them. While its game runs, that waits for the end.
@@ -779,6 +828,10 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             mod_updates,
             open_mod_page,
             show_mods_folder,
+            instance_packs,
+            choose_packs,
+            add_dropped_packs,
+            show_packs_folder,
             change_mods,
             mod_removal,
             update_mods,
@@ -831,15 +884,17 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
 }
 
 /// Adds the commands and the core to the app. It uses the one setup hook that Tauri has, so anything
-/// else that has to happen at the start goes in here too.
+/// else that has to happen at the start goes in here too. `chooser` asks for files in place of the dialog of the system.
 pub fn connect<R: Runtime>(
     app: tauri::Builder<R>,
     data: DataFolder,
     outside: Outside,
+    chooser: Option<Chooser>,
 ) -> tauri::Builder<R> {
     let definition = definition();
     app.invoke_handler(definition.invoke_handler())
         .on_window_event(ask_before_closing)
+        .on_window_event(hear_drags)
         .setup(move |app| {
             definition.mount_events(app)?;
             let handle = app.handle().clone();
@@ -855,6 +910,13 @@ pub fn connect<R: Runtime>(
             });
             let look = core.is_to_look_for_games();
             app.manage(core);
+            let handle = app.handle().clone();
+            app.manage(Files::new(chooser.unwrap_or_else(|| {
+                Box::new(move |question| {
+                    let window = handle.webview_windows().into_values().next();
+                    system::choose_files(window.as_ref(), question)
+                })
+            })));
             let handle = app.handle().clone();
             // This is the thread of the window, and it draws nothing before the hook has ended.
             thread::spawn(move || {
@@ -915,7 +977,8 @@ mod tests {
         folder: &Path,
     ) -> (WebviewWindow<MockRuntime>, mpsc::Receiver<Value>) {
         let data = DataFolder::open(folder).expect("the data folder opens");
-        let mut app = connect(mock_builder(), data, outside)
+        let chooser = crate::outside::chooser_of_a_test(folder.to_owned());
+        let mut app = connect(mock_builder(), data, outside, Some(chooser))
             .build(mock_context(noop_assets()))
             .expect("the app builds");
         // The setup runs with the first turn of the event loop.
@@ -1346,6 +1409,97 @@ mod tests {
         );
     }
 
+    /// The end of the task that a command has begun.
+    fn end_of(window: &WebviewWindow<MockRuntime>, begun: &Value) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let tasks = call(window, "tasks", json!({})).unwrap();
+            let mut tasks = tasks.as_array().unwrap().iter();
+            let task = tasks.find(|task| task["id"] == begun["data"]).unwrap();
+            if task["state"]["type"] != "running" {
+                return task.clone();
+            }
+            assert!(Instant::now() < deadline, "{task} goes on");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn packs_that_the_player_chooses_or_drops_go_into_the_instance() {
+        use tauri::{DragDropEvent, PhysicalPosition};
+
+        let (window, events, folder) = window();
+        let instance = folder.path().join("instances/pvp");
+        fs::create_dir_all(&instance).unwrap();
+        let kept = json!({ "schema": 1, "name": "PvP", "game": { "version": "1.8.9", "type": "release" } });
+        fs::write(instance.join("instance.json"), kept.to_string()).unwrap();
+        // The archive of the tests of the core, with nothing but `pack.mcmeta` in it.
+        let pack = folder.path().join("Fancy.zip");
+        fs::write(&pack, include_bytes!("../tests/pack.zip")).unwrap();
+        let other = folder.path().join("other.zip");
+        fs::write(&other, "no archive").unwrap();
+        let ask = |command: &str| call(&window, command, json!({ "instance": "pvp" })).unwrap();
+
+        // The player closes the dialog without a file.
+        let nothing = json!({ "begun": null, "refused": [] });
+        assert_eq!(ask("choose_packs"), nothing);
+        assert_eq!(ask("add_dropped_packs"), nothing);
+
+        let chosen = format!("{}\n{}\n", pack.display(), other.display());
+        fs::write(folder.path().join("chosen.txt"), chosen).unwrap();
+        let answer = ask("choose_packs");
+        assert_eq!(
+            answer["refused"],
+            json!([{ "name": "other.zip", "why": "damaged" }])
+        );
+        assert_eq!(end_of(&window, &answer["begun"])["stage"], "Added: Fancy");
+        let packs = ask("instance_packs");
+        assert_eq!(packs[0]["name"], "Fancy");
+        assert_eq!(packs[0]["description"], "A pack for tests");
+        assert_eq!(packs[0]["formats"], json!({ "from": "15", "to": "15" }));
+
+        let app = window.app_handle();
+        let position = PhysicalPosition::default();
+        let paths = vec![pack];
+        let none = Vec::new();
+        let _ = events.try_iter().count();
+        crate::files::dragged(
+            app,
+            &DragDropEvent::Enter {
+                paths: none,
+                position,
+            },
+        );
+        let enter = |paths| DragDropEvent::Enter { paths, position };
+        crate::files::dragged(app, &enter(paths.clone()));
+        crate::files::dragged(app, &DragDropEvent::Leave);
+        crate::files::dragged(
+            app,
+            &DragDropEvent::Drop {
+                paths: paths.clone(),
+                position,
+            },
+        );
+        let drags = events.try_iter().filter(|event| event["type"] == "drag");
+        let drags: Vec<_> = drags.map(|event| event["data"].clone()).collect();
+        assert_eq!(drags, ["over", "gone", "dropped"]);
+
+        let answer = ask("add_dropped_packs");
+        let task = end_of(&window, &answer["begun"]);
+        assert_eq!(task["stage"], "In this instance already: Fancy");
+        // They are for one screen, once, and a new drag forgets them.
+        assert_eq!(ask("add_dropped_packs"), nothing);
+        crate::files::dragged(
+            app,
+            &DragDropEvent::Drop {
+                paths: paths.clone(),
+                position,
+            },
+        );
+        crate::files::dragged(app, &enter(paths));
+        assert_eq!(ask("add_dropped_packs"), nothing);
+    }
+
     #[test]
     fn a_page_about_the_launcher_opens_in_the_browser() {
         let opened = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -1397,7 +1551,7 @@ mod tests {
             instances,
             json!({ "all": [{ "id": "survival", "name": "Survival",
                 "game": { "version": "26.4.1", "type": "release" }, "loader": null, "worlds": 0,
-                "mods": 0, "lastPlayed": null, "window": null, "java": {}, "installed": false, "colour": "green", "presets": [], "modpack": false }], "unusable": [] })
+                "mods": 0, "resourcePacks": 0, "lastPlayed": null, "window": null, "java": {}, "installed": false, "colour": "green", "presets": [], "modpack": false }], "unusable": [] })
         );
         let world = one.join(".minecraft/saves/Oakridge");
         std::fs::create_dir_all(&world).unwrap();

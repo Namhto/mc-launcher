@@ -43,6 +43,8 @@ pub enum InstanceWork {
     Undo,
     /// A preset is applied to it, which can take mods away.
     Apply,
+    /// Resource packs are added to it.
+    Packs,
     /// Mods that are there are turned on or off, or removed. That is no task and takes a moment.
     Change,
     /// Its Java is tried with its options, without the game. That is no task, and the player waits for it.
@@ -80,6 +82,8 @@ impl InstanceWork {
             (Delete, _) => true,
             // Java only says its version. A delete ends it, and the trial of a launch is one of its own.
             (TestJava, _) | (_, TestJava) => false,
+            // Each pack comes whole and is no part of anything else. A delete ends this itself.
+            (Packs, _) | (_, Packs) => false,
             // They have the folder of the instance open.
             (Copy | Game, Delete) => true,
             // A copy would get half of what belongs together.
@@ -264,8 +268,9 @@ mod tests {
     use super::InstanceWork::*;
     use super::*;
 
-    const ALL: [InstanceWork; 12] = [
-        Install, Verify, Launch, Game, Copy, Mods, Update, Undo, Apply, Change, TestJava, Delete,
+    const ALL: [InstanceWork; 13] = [
+        Install, Verify, Launch, Game, Copy, Mods, Update, Undo, Apply, Packs, Change, TestJava,
+        Delete,
     ];
 
     #[test]
@@ -315,23 +320,26 @@ mod tests {
     fn what_goes_on_says_what_may_begin_beside_it() {
         for work in [Install, Verify] {
             let expected = [
-                Game, Copy, Mods, Update, Undo, Apply, Change, TestJava, Delete,
+                Game, Copy, Mods, Update, Undo, Apply, Packs, Change, TestJava, Delete,
             ];
             assert_eq!(beside(work, false), expected, "{work:?}");
             assert_eq!(beside(work, true), ALL, "{work:?}");
         }
-        assert_eq!(beside(Launch, false), [Game, Copy, Mods, TestJava, Delete]);
+        assert_eq!(
+            beside(Launch, false),
+            [Game, Copy, Mods, Packs, TestJava, Delete]
+        );
         assert_eq!(beside(Launch, true), ALL);
         assert_eq!(
             beside(Game, false),
-            [Install, Verify, Copy, Mods, Change, TestJava]
+            [Install, Verify, Copy, Mods, Packs, Change, TestJava]
         );
         let all_but_a_copy = [
-            Install, Verify, Launch, Game, Mods, Update, Undo, Apply, TestJava, Delete,
+            Install, Verify, Launch, Game, Mods, Update, Undo, Apply, Packs, TestJava, Delete,
         ];
         assert_eq!(beside(Mods, false), all_but_a_copy);
         let without_a_launch = [
-            Install, Verify, Game, Mods, Update, Undo, Apply, TestJava, Delete,
+            Install, Verify, Game, Mods, Update, Undo, Apply, Packs, TestJava, Delete,
         ];
         assert_eq!(beside(Update, false), without_a_launch);
         assert_eq!(beside(Undo, false), without_a_launch);
@@ -339,9 +347,10 @@ mod tests {
         assert_eq!(beside(Change, false), all_but_a_copy.collect::<Vec<_>>());
         assert_eq!(
             beside(Copy, false),
-            [Install, Verify, Launch, Game, Copy, TestJava]
+            [Install, Verify, Launch, Game, Copy, Packs, TestJava]
         );
         assert_eq!(beside(TestJava, false), ALL);
+        assert_eq!(beside(Packs, false), ALL);
         assert_eq!(beside(Delete, false), []);
     }
 

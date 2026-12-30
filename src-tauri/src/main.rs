@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
+mod files;
 mod navigation;
 mod outside;
 mod start;
@@ -21,7 +22,9 @@ fn main() -> ExitCode {
     match started {
         Ok(Start::First(data)) => {
             let app = tauri::Builder::default().plugin(navigation::guard());
-            bridge::connect(app, data, outside::outside())
+            #[cfg(debug_assertions)]
+            let app = outside::with_drags_of_a_test(app);
+            bridge::connect(app, data, outside::outside(), outside::chooser())
                 .run(context)
                 .expect("the app could not start");
             ExitCode::SUCCESS
