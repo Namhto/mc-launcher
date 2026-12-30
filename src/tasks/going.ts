@@ -6,8 +6,11 @@ export const isGoing = (task: Task) => task.state.type === "running" || task.sta
 /** Whether mods are added, updated or put back, one by one or with a preset. That says nothing about the game of the instance. */
 export const isForMods = ({ instance }: Task) => instance != null && ["mods", "update", "undo", "apply"].includes(instance.work);
 
+/** Whether resource packs are added or updated. */
+export const isForPacks = ({ instance }: Task) => instance != null && ["packs", "updatePacks"].includes(instance.work);
+
 /** Whether something is done to what the player has put into the instance, which says nothing about its game either. */
-export const isForContent = (task: Task) => isForMods(task) || task.instance?.work === "packs";
+export const isForContent = (task: Task) => isForMods(task) || isForPacks(task);
 
 /**
  * The work that goes on for an instance now. New work may begin while the one before it is still being cancelled.
@@ -41,6 +44,7 @@ export function inShort(task: Task): string {
     undo: say("task.going-back"),
     apply: say("task.applying"),
     packs: say("task.adding-packs"),
+    updatePacks: say("task.updating"),
     launch: isFetching(task) ? say("task.downloading") : say("task.starting"),
   };
   const word = (instance && words[instance.work]) ?? say("task.running");

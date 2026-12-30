@@ -448,6 +448,8 @@ fn resource_packs_and_the_game_leave_what_failed_of_the_other() {
     let install = fail(InstanceWork::Install);
     let packs = fail(InstanceWork::Packs);
     assert_eq!(left(), [install, packs]);
+    let update = fail(InstanceWork::UpdatePacks);
+    assert_eq!(left(), [install, update]);
     let again = fail(InstanceWork::Packs);
     assert_eq!(left(), [install, again]);
     let launch = fail(InstanceWork::Launch);

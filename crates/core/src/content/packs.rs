@@ -2,6 +2,9 @@
 //! a pack as it is, so nothing is ever unpacked.
 
 pub mod add;
+pub mod find;
+pub mod online;
+mod options;
 
 use std::fmt;
 use std::fs::{self, File};
@@ -16,9 +19,11 @@ use specta::Type;
 use zip::ZipArchive;
 use zip::result::ZipError;
 
-use super::about::{LARGEST, from_json, line_of, seen};
-use super::picture;
+use super::about::{LARGEST, from_json, line_of, seen, shown};
+use super::lock::Lock;
+use super::{Stage, picture};
 use crate::error::{Error, ErrorCode, Result};
+use crate::meta::description::is_file_name;
 use crate::signs::without_colours;
 use crate::text::say;
 
@@ -35,8 +40,16 @@ const PICTURE: &str = "pack.png";
 pub struct InstancePack {
     /// The name of its file or of its folder.
     pub file: String,
-    /// What the player calls it: the name of its file without the ending, as in the game.
+    /// What the player calls it: the name of its project, or that of its file without the ending, as in the game.
     pub name: String,
+    /// The name of its file for the player to read, without its colours and the signs that nobody can see.
+    pub shown_file: String,
+    /// The ID of its project. The launcher knows it for the packs that are in the lockfile.
+    pub project: Option<String>,
+    /// What the player reads for its version. It is empty without a project.
+    pub version: String,
+    /// How finished its build is, when somebody has said so.
+    pub stage: Option<Stage>,
     /// What it says about itself, on one line. It can be empty.
     pub description: String,
     /// The formats that it is made for, when it says so.
@@ -205,6 +218,11 @@ fn in_folder(folder: &Path) -> io::Result<Vec<(String, PathBuf)>> {
     Ok(packs)
 }
 
+/// Whether a text can be the name of the file of a pack that the launcher has put there.
+pub(crate) fn is_pack_name(name: &str) -> bool {
+    is_file_name(name) && name.len() > ENDING.len() && name.ends_with(ENDING)
+}
+
 /// Whether the game takes this for a pack, as far as that can be seen from outside.
 fn is_pack(path: &Path, name: &str) -> bool {
     name.ends_with(ENDING) && path.is_file() || path.join(ABOUT).is_file()
@@ -216,21 +234,24 @@ pub(crate) fn count(folder: &Path) -> u32 {
     u32::try_from(packs.len()).unwrap_or(u32::MAX)
 }
 
-/// The packs in a folder, in the order of their names. It opens each of them, and blocks.
-pub(crate) fn packs_in(folder: &Path) -> Result<Vec<InstancePack>> {
-    let packs = in_folder(folder).map_err(|error| {
-        let detail = format!("{}: {error}", folder.display());
-        Error::new(ErrorCode::Storage, say("packs.not-read"), detail)
-    })?;
+/// The packs in a folder, in the order of their names, with what the lockfile knows about them. It opens each of
+/// them, and blocks.
+pub(crate) fn packs_in(folder: &Path, lock: &Lock) -> Result<Vec<InstancePack>> {
+    let packs = in_folder(folder).map_err(|error| not_read(folder, &error))?;
     let mut packs: Vec<InstancePack> = packs
         .into_iter()
-        .map(|(file, path)| look(file, &path))
+        .map(|(file, path)| look(file, &path, lock))
         .collect();
     packs.sort_by_cached_key(|pack| (pack.name.to_lowercase(), pack.file.clone()));
     Ok(packs)
 }
 
-fn look(file: String, path: &Path) -> InstancePack {
+fn not_read(folder: &Path, error: &io::Error) -> Error {
+    let detail = format!("{}: {error}", folder.display());
+    Error::new(ErrorCode::Storage, say("packs.not-read"), detail)
+}
+
+fn look(file: String, path: &Path, lock: &Lock) -> InstancePack {
     let (about, fault) = match about(path) {
         Ok(section) => (Some(section), None),
         Err(fault) => (None, Some(fault)),
@@ -239,8 +260,19 @@ fn look(file: String, path: &Path) -> InstancePack {
     if let Some(about) = &about {
         words_of(&about.description, &mut words);
     }
+    // To read all of it would take too long here. Whoever looks for updates does that.
+    let size = path.is_file().then(|| fs::metadata(path).ok()).flatten();
+    let size = size.map(|about| about.len());
+    let mut packs = lock.packs();
+    let entry = packs.find(|one| one.file_name() == file && Some(one.size) == size);
     InstancePack {
-        name: name_of(&file),
+        name: entry.map_or_else(|| name_of(&file), |entry| entry.name.clone()),
+        shown_file: seen(&without_colours(&file)),
+        project: entry.map(|entry| entry.project.clone()),
+        version: entry
+            .map(|entry| shown(&entry.version_name))
+            .unwrap_or_default(),
+        stage: entry.and_then(|entry| entry.stage),
         description: line_of(&without_colours(&words)),
         formats: about.and_then(|about| about.formats()),
         fault,

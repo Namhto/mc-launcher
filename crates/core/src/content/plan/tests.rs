@@ -136,6 +136,7 @@ fn release(id: &str) -> Build {
             sha1: String::new(),
             sha512: String::new(),
         },
+        is_main: true,
         needs: vec![],
     }
 }

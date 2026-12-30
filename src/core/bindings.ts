@@ -135,6 +135,22 @@ export const commands = {
 	showModsFolder: (instance: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("show_mods_folder", { instance }, options)),
 	/** The resource packs in the folder of an instance. */
 	instancePacks: (instance: string, options?: InvokeOptions) => typedError<InstancePack[], CoreError>(__TAURI_INVOKE("instance_packs", { instance }, options)),
+	/** A page of the resource packs that an instance can have. It asks Modrinth and waits for the answer. */
+	findPacks: (instance: string, wanted: PackSearch, options?: InvokeOptions) => typedError<FoundPacks, CoreError>(__TAURI_INVOKE("find_packs", { instance, wanted }, options)),
+	/**
+	 * The projects of the resource packs that are in an instance. It reads its files the first time, and asks Modrinth
+	 * about those that the launcher has not put there.
+	 */
+	packsThere: (instance: string, options?: InvokeOptions) => typedError<string[], CoreError>(__TAURI_INVOKE("packs_there", { instance }, options)),
+	/**
+	 * Which resource packs of an instance have a newer build. It asks Modrinth and waits for the answer. `anew` asks also
+	 * when the last answer is only minutes old.
+	 */
+	packUpdates: (instance: string, anew: boolean, options?: InvokeOptions) => typedError<PackUpdates, CoreError>(__TAURI_INVOKE("pack_updates", { instance, anew }, options)),
+	/** Begins to add a resource pack from Modrinth to an instance. */
+	installPack: (instance: string, project: string, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("install_pack", { instance, project }, options)),
+	/** Begins to update a resource pack of an instance, or all of them when none is named. */
+	updatePacks: (instance: string, project: string | null, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("update_packs", { instance, project }, options)),
 	/**
 	 * Lets the player choose files and adds them to the resource packs of an instance. It waits for the player. When
 	 * they choose nothing, nothing happens.
@@ -276,9 +292,9 @@ export const tauriEvents = {
 };
 
 /* Constants */
-export const LONGEST_INSTANCE_NAME = 60 as const;
+export const FOUND_ON_A_PAGE = 10 as const;
 
-export const MODS_ON_A_PAGE = 10 as const;
+export const LONGEST_INSTANCE_NAME = 60 as const;
 
 /* Types */
 /**  What came of the files that a player has chosen. */
@@ -538,7 +554,7 @@ export type ForInstance = {
 	/**  The ID of the instance. */
 	id: string,
 	work: InstanceWork,
-	/**  The project of the mod that is added. */
+	/**  The project of the mod or the resource pack that is added or updated. */
 	project?: string | null,
 };
 
@@ -573,6 +589,36 @@ export type FoundMods = {
 	 *  certain words, or nothing else is found.
 	 */
 	there: number,
+};
+
+export type FoundPack = {
+	/**  The ID of the project. */
+	id: string,
+	name: string,
+	/**  One line about it, in the words of its authors. */
+	summary: string,
+	/**  Those that the launcher knows. */
+	categories: PackCategory[],
+	/**  How finished the build is that would be installed. */
+	stage: Stage,
+	/**  How many bytes its file has. */
+	size: number,
+	/**  The version of the game that its newest build is for, when none is for that of the instance. */
+	newestFor?: string | null,
+};
+
+/**  One page of resource packs. */
+export type FoundPacks = {
+	packs: FoundPack[],
+	/**  How many Modrinth has on all pages. A few of them may turn out to have no file that the game reads. */
+	total: number,
+	/**
+	 *  How many of those that are not wanted fit as well, when that explains what is missing: the player looks for
+	 *  certain words, or nothing else is found.
+	 */
+	there: number,
+	/**  How many more there would be with those for other versions of the game, when that explains it. */
+	older: number,
 };
 
 /**  The version of the game that an instance plays. */
@@ -769,8 +815,16 @@ export type InstanceMods = {
 export type InstancePack = {
 	/**  The name of its file or of its folder. */
 	file: string,
-	/**  What the player calls it: the name of its file without the ending, as in the game. */
+	/**  What the player calls it: the name of its project, or that of its file without the ending, as in the game. */
 	name: string,
+	/**  The name of its file for the player to read, without its colours and the signs that nobody can see. */
+	shownFile: string,
+	/**  The ID of its project. The launcher knows it for the packs that are in the lockfile. */
+	project?: string | null,
+	/**  What the player reads for its version. It is empty without a project. */
+	version: string,
+	/**  How finished its build is, when somebody has said so. */
+	stage?: Stage | null,
 	/**  What it says about itself, on one line. It can be empty. */
 	description: string,
 	/**  The formats that it is made for, when it says so. */
@@ -802,6 +856,8 @@ export type InstanceWork =
 "apply" | 
 /**  Resource packs are added to it. */
 "packs" | 
+/**  Newer builds take the place of its resource packs. */
+"updatePacks" | 
 /**  Mods that are there are turned on or off, or removed. That is no task and takes a moment. */
 "change" | 
 /**  Its Java is tried with its options, without the game. That is no task, and the player waits for it. */
@@ -1190,6 +1246,12 @@ export type Others =
 /**  The same, because the description of the version cannot be read. */
 { type: "unreadable" };
 
+/**
+ *  What a resource pack looks like, and how many pixels a side of its blocks has. The names are those of Modrinth,
+ *  which has more.
+ */
+export type PackCategory = "vanilla-like" | "realistic" | "simplistic" | "themed" | "8x-" | "16x" | "32x" | "48x" | "64x" | "128x" | "256x" | "512x+";
+
 /**  What is wrong with a file that should be a resource pack. */
 export type PackFault = 
 /**  It is a folder or a file of another kind. */
@@ -1202,6 +1264,33 @@ export type PackFault =
 "noPack" | 
 /**  Its `pack.mcmeta` makes no sense to the launcher. The game reads some that the launcher does not. */
 "unclear";
+
+/**  What the player wants to see. */
+export type PackSearch = {
+	words: string,
+	/**  A pack has to be in one of each of the two, when there are any. */
+	styles: PackCategory[],
+	resolutions: PackCategory[],
+	order: Order,
+	/**  The first one is 0. */
+	page: number,
+	/**  Whether packs are wanted as well that have no build for this version of the game. */
+	older: boolean,
+	/**  The projects that are not wanted, because the player has them already. */
+	without: string[],
+};
+
+/**  What the source says about the resource packs of an instance. */
+export type PackUpdates = {
+	/**  The projects with a newer build for the version of the game. */
+	newer: string[],
+	/**  The names of the files that the source knows as the project of the lockfile. */
+	known: string[],
+	/**  Those of the lockfile that it does not know, not any more, or as another project. */
+	unknown: string[],
+	/**  The lockfile says something else about the files now, so the packs are worth another look. */
+	joined: boolean,
+};
 
 /**  A page about the launcher. The window names it, and the address is known here only. */
 export type Page = "website" | 

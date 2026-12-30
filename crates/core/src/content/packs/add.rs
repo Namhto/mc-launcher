@@ -262,7 +262,7 @@ fn copy_to(
 
 /// Gives a copy its place, below the first name that is free. Nothing of the player is replaced. The answer is its
 /// name and whether it is new: the same pack does not come twice.
-fn settle(copy: &Path, folder: &Path, name: &str) -> Result<(String, bool)> {
+pub(super) fn settle(copy: &Path, folder: &Path, name: &str) -> Result<(String, bool)> {
     // Two that come at the same time would find the same name free.
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
@@ -295,7 +295,7 @@ fn has_changed(pack: &Path, why: PackFault) -> Error {
     Error::new(ErrorCode::InvalidInput, message, detail)
 }
 
-fn not_added(path: &Path, error: &io::Error) -> Error {
+pub(super) fn not_added(path: &Path, error: &io::Error) -> Error {
     let detail = format!("{}: {error}", path.display());
     Error::new(ErrorCode::Storage, say("packs.not-added"), detail)
 }

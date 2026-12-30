@@ -4,12 +4,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::change::ModChange;
 use super::folder::{self, ENDING, ModFile};
+use super::packs::is_pack_name;
 use super::{Build, BuildFile, Kind, SourceId, Stage};
 use crate::error::{ErrorCode, Result};
 use crate::meta::description::is_file_name;
@@ -22,8 +24,13 @@ pub(crate) const FILE: &str = "content.lock.json";
 /// Where the files from before an update are, in the folder of the instance.
 pub(crate) const KEPT: &str = "history";
 
-/// The folder of the mods, as the file names it: seen from the folder of the game.
+/// The folders of the mods and of the resource packs, as the file names them: seen from the folder of the game.
 const MODS: &str = "mods/";
+const PACKS: &str = "resourcepacks/";
+
+/// Whoever has it writes the file. Work with mods and work with packs go on side by side, and each keeps what the other
+/// has written.
+static ONE_WRITER: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -65,12 +72,14 @@ pub(crate) struct Entry {
     /// How finished the build is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage: Option<Stage>,
-    /// Its place in the folder of the game while it is on: `mods/sodium.jar`.
+    /// Its place in the folder of the game: `resourcepacks/Fancy.zip`, or `mods/sodium.jar`, which is the one that a mod
+    /// has while it is on.
     pub file: String,
     pub size: u64,
     /// In small letters.
     pub sha512: String,
     pub reason: Reason,
+    /// Whether a mod is on. The game itself knows which packs are, so a pack always says so.
     pub enabled: bool,
     /// The player has chosen this version, so no update takes its place.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -182,18 +191,68 @@ impl Lock {
         Ok(lock)
     }
 
-    /// A damaged file is put aside, so nothing of it is lost, and one of a later launcher stays. It blocks.
+    /// Writes what whoever works with the mods knows. The packs stay as they are in the file, because some can have come
+    /// meanwhile. A damaged file is put aside, so nothing of it is lost, and one of a later launcher stays. It blocks.
     pub fn write(&self, instance: &Path) -> Result<()> {
+        let _alone = ONE_WRITER.lock().unwrap_or_else(PoisonError::into_inner);
         let path = instance.join(FILE);
-        match Self::read(instance) {
-            Err(error) if error.code == ErrorCode::DamagedFile => store::set_aside(&path)?,
-            before => drop(before?),
+        let before = match Self::read(instance) {
+            Err(error) if error.code == ErrorCode::DamagedFile => {
+                store::set_aside(&path)?;
+                Self::default()
+            }
+            before => before?,
+        };
+        let packs = before
+            .content
+            .into_iter()
+            .filter(|one| one.kind != Kind::Mod);
+        let content = self.mods().cloned().chain(packs).collect();
+        let now = Self {
+            content,
+            ..self.clone()
+        };
+        store::write(&path, &now)
+    }
+
+    /// Changes what is known about the resource packs of an instance, and leaves the rest. A damaged file is put aside
+    /// as above. It blocks.
+    pub fn change_packs(instance: &Path, change: impl FnOnce(&mut Self)) -> Result<()> {
+        let _alone = ONE_WRITER.lock().unwrap_or_else(PoisonError::into_inner);
+        let path = instance.join(FILE);
+        let (mut lock, is_damaged) = match Self::read(instance) {
+            Err(error) if error.code == ErrorCode::DamagedFile => (Self::default(), true),
+            before => (before?, false),
+        };
+        let before = lock.clone();
+        change(&mut lock);
+        if lock == before {
+            return Ok(());
         }
-        store::write(&path, self)
+        if is_damaged {
+            store::set_aside(&path)?;
+        }
+        store::write(&path, &lock)
+    }
+
+    pub fn packs(&self) -> impl Iterator<Item = &Entry> {
+        let content = self.content.iter();
+        content.filter(|one| one.kind == Kind::ResourcePack)
     }
 
     pub fn mods(&self) -> impl Iterator<Item = &Entry> {
         self.content.iter().filter(|one| one.kind == Kind::Mod)
+    }
+
+    pub fn packs_mut(&mut self) -> impl Iterator<Item = &mut Entry> {
+        let content = self.content.iter_mut();
+        content.filter(|one| one.kind == Kind::ResourcePack)
+    }
+
+    /// These are all the resource packs.
+    pub fn has_packs(&mut self, packs: Vec<Entry>) {
+        self.content.retain(|one| one.kind != Kind::ResourcePack);
+        self.content.extend(packs);
     }
 
     /// The entry of a file that is there. One that was replaced by hand has none.
@@ -292,15 +351,25 @@ impl Update {
 impl Entry {
     /// A mod from a build. `file` is the name of its file while it is on.
     pub fn of_mod(build: &Build, name: &str, file: &str, reason: Reason) -> Self {
+        Self::of(Kind::Mod, build, name, format!("{MODS}{file}"), reason)
+    }
+
+    /// A resource pack from a build, with the name that its file has in the instance.
+    pub fn of_pack(build: &Build, name: &str, file: &str) -> Self {
+        let place = format!("{PACKS}{file}");
+        Self::of(Kind::ResourcePack, build, name, place, Reason::User)
+    }
+
+    fn of(kind: Kind, build: &Build, name: &str, file: String, reason: Reason) -> Self {
         Self {
-            kind: Kind::Mod,
+            kind,
             source: SourceId::Modrinth,
             project: build.project.clone(),
             version: build.id.clone(),
             name: name.to_owned(),
             version_name: build.version.clone(),
             stage: Some(build.stage),
-            file: format!("{MODS}{file}"),
+            file,
             size: build.file.size,
             sha512: build.file.sha512.clone(),
             reason,
@@ -315,9 +384,20 @@ impl Entry {
         folder::file_name(self.file_name(), self.enabled)
     }
 
-    /// The name of the file while it is on.
+    /// The name of the file, for a mod the one that it has while it is on.
     pub fn file_name(&self) -> &str {
-        self.file.strip_prefix(MODS).unwrap_or(&self.file)
+        let folder = match self.kind {
+            Kind::ResourcePack => PACKS,
+            _ => MODS,
+        };
+        self.file.strip_prefix(folder).unwrap_or(&self.file)
+    }
+
+    /// Notes another name of the file of a pack, unless it would make the lockfile a damaged one.
+    pub fn is_called(&mut self, name: &str) {
+        if is_pack_name(name) {
+            self.file = format!("{PACKS}{name}");
+        }
     }
 
     /// What is known of its build without asking the source, which may not have it any more.
@@ -336,6 +416,7 @@ impl Entry {
                 sha1: String::new(),
                 sha512: self.sha512.clone(),
             },
+            is_main: true,
             needs: Vec::new(),
         }
     }
@@ -348,6 +429,7 @@ impl Entry {
                 .all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'));
         let is_place = match self.kind {
             Kind::Mod => self.file.strip_prefix(MODS).is_some_and(is_mod_name),
+            Kind::ResourcePack => self.file.strip_prefix(PACKS).is_some_and(is_pack_name),
             // Nothing does anything with those yet.
             _ => true,
         };
@@ -462,6 +544,79 @@ mod tests {
             assert_eq!(read(&lock).is_ok(), is_fine, "{place}");
         }
         assert!(read(&with("file", json!("mods/My Mod.JAR"))).is_ok());
+    }
+
+    /// An entry of a resource pack with this place.
+    fn a_pack(place: &str) -> Value {
+        let mut entry = sodium();
+        entry["kind"] = json!("resourcepack");
+        entry["file"] = json!(place);
+        entry["reason"] = json!({ "type": "user" });
+        entry
+    }
+
+    #[test]
+    fn a_place_outside_the_folder_of_the_packs_is_refused() {
+        let read_one = |place: &str| read(&json!({ "schema": 1, "content": [a_pack(place)] }));
+        for place in [
+            "resourcepacks/../evil.zip",
+            "resourcepacks/..\\evil.zip",
+            "resourcepacks/a/b.zip",
+            "resourcepacks/C:evil.zip",
+            "resourcepacks/run.exe",
+            "resourcepacks/Large.ZIP",
+            "resourcepacks/.zip",
+            "resourcepacks/nul.zip",
+            "mods/a.zip",
+            "a.zip",
+        ] {
+            let error = read_one(place).unwrap_err();
+            assert_eq!(error.code, ErrorCode::DamagedFile, "{place}");
+        }
+        let lock = read_one("resourcepacks/§6[Border]§r (1).zip").unwrap();
+        assert_eq!(
+            lock.packs().next().unwrap().file_name(),
+            "§6[Border]§r (1).zip"
+        );
+        assert_eq!(lock.mods().count(), 0);
+    }
+
+    #[test]
+    fn mods_and_packs_do_not_write_over_each_other() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path();
+        let mut content = with("later", json!(1));
+        content["content"]
+            .as_array_mut()
+            .unwrap()
+            .push(a_pack("resourcepacks/a.zip"));
+        fs::write(path.join(FILE), content.to_string()).unwrap();
+        // Somebody looks at the mods, and then the packs change.
+        let mut mods = Lock::read(path).unwrap();
+        Lock::change_packs(path, |lock| {
+            lock.packs_mut().for_each(|one| one.is_called("b.zip"));
+        })
+        .unwrap();
+        mods.content[0].pinned = true;
+        mods.write(path).unwrap();
+
+        let now = Lock::read(path).unwrap();
+        assert!(now.mods().all(|one| one.pinned) && now.mods().count() == 1);
+        assert_eq!(now.packs().next().unwrap().file, "resourcepacks/b.zip");
+
+        // Without a change nothing is written.
+        fs::write(path.join(FILE), content.to_string()).unwrap();
+        Lock::change_packs(path, |_| {}).unwrap();
+        let kept = fs::read_to_string(path.join(FILE)).unwrap();
+        assert_eq!(kept, content.to_string());
+        fs::write(path.join(FILE), "{ half").unwrap();
+        Lock::change_packs(path, |_| {}).unwrap();
+        assert_eq!(fs::read_to_string(path.join(FILE)).unwrap(), "{ half");
+        let entry: Entry = serde_json::from_value(a_pack("resourcepacks/a.zip")).unwrap();
+        Lock::change_packs(path, |lock| lock.put(entry)).unwrap();
+        let aside = path.join("content.lock.json.damaged");
+        assert_eq!(fs::read_to_string(aside).unwrap(), "{ half");
+        assert_eq!(Lock::read(path).unwrap().packs().count(), 1);
     }
 
     #[test]

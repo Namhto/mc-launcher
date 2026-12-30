@@ -1,13 +1,14 @@
 import { expect, test } from "vitest";
-import { ADD_MODS, ADD_TO_PRESET, addressOf, addressOfAddToPreset, addressOfApplyPreset, addressOfApplyTo, addressOfInstance, addressOfNewWith, addressOfPreset, APPLY_PRESET, APPLY_TO_INSTANCE, idAt, INSTANCE, MODDED, nameThePreset, NEW_INSTANCE, partAt, presetAt, screenAt, SCREENS, sidebarOf, SIGN_IN } from "./route";
+import { ADD_MODS, ADD_PACKS, ADD_TO_PRESET, addressOf, addressOfAddToPreset, addressOfApplyPreset, addressOfApplyTo, addressOfInstance, addressOfNewWith, addressOfPreset, APPLY_PRESET, APPLY_TO_INSTANCE, idAt, INSTANCE, MODDED, nameThePreset, NEW_INSTANCE, partAt, presetAt, screenAt, SCREENS, sidebarOf, SIGN_IN } from "./route";
 
 test("an address leads to its screen, and any other to the instances", () => {
-  for (const screen of [...SCREENS, SIGN_IN, NEW_INSTANCE, INSTANCE, ADD_MODS, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE] as const) expect(screenAt(addressOf(screen))).toBe(screen);
+  for (const screen of [...SCREENS, SIGN_IN, NEW_INSTANCE, INSTANCE, ADD_MODS, ADD_PACKS, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE] as const) expect(screenAt(addressOf(screen))).toBe(screen);
 
   expect(sidebarOf(NEW_INSTANCE)).toBe("instances");
   expect(screenAt(MODDED)).toBe(NEW_INSTANCE);
   expect(sidebarOf(INSTANCE)).toBe("instances");
   expect(sidebarOf(ADD_MODS)).toBe("instances");
+  expect(sidebarOf(ADD_PACKS)).toBe("instances");
   expect(sidebarOf(ADD_TO_PRESET)).toBe("presets");
   expect(sidebarOf(APPLY_PRESET)).toBe("presets");
   expect(sidebarOf(APPLY_TO_INSTANCE)).toBe("instances");

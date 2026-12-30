@@ -78,7 +78,8 @@ impl Task {
     /// packs that of resource packs, and everything else that of everything else.
     fn is_before(&self, next: &ForInstance) -> bool {
         let this = self.instance.as_ref();
-        let is_for_packs = |one: &ForInstance| one.work == InstanceWork::Packs;
+        let is_for_packs =
+            |one: &ForInstance| matches!(one.work, InstanceWork::Packs | InstanceWork::UpdatePacks);
         this.is_some_and(|this| {
             let is_alike = is_for_packs(this) == is_for_packs(next);
             this.id == next.id && this.project == next.project && is_alike

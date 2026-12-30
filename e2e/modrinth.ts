@@ -1,12 +1,16 @@
 import { createHash } from "node:crypto";
 import type { RequestListener } from "node:http";
 
-/** A mod as this Modrinth has it. */
+/** A mod or a resource pack as this Modrinth has it. */
 export interface Mod {
   name: string;
+  /** Its builds are for the loader `minecraft` then, and its files are zip files. */
+  isPack?: boolean;
   category?: string;
+  /** The others that it has. */
+  categories?: string[];
   downloads?: number;
-  /** How finished its builds are, each for one version of the game. A loader other than Fabric is named. */
+  /** How finished its builds are, each for one version of the game. A loader other than the usual one of its kind is named. */
   builds?: { stage?: "release" | "beta" | "alpha"; game?: string; loader?: string }[];
   /** The names of the mods that it needs, and of those that it does not run with. */
   needs?: string[];
@@ -42,8 +46,8 @@ export function modrinth(mods: Mod[]) {
   let quiet = 0;
   let until = 0;
   const id = (at: number) => `mod${String(at).padStart(5, "0")}`;
-  const builds = ({ builds = [{}] }: Mod) =>
-    builds.map(({ stage = "release", game = "1.1", loader = "fabric" }) => ({ stage, game, loader }));
+  const builds = ({ builds = [{}], isPack }: Mod) =>
+    builds.map(({ stage = "release", game = "1.1", loader = isPack ? "minecraft" : "fabric" }) => ({ stage, game, loader }));
 
   const iconOf = (at: number, host: string | undefined) => (mods[at]!.icon ? `http://${host}/modrinth/icons/${id(at)}` : null);
 
@@ -63,9 +67,9 @@ export function modrinth(mods: Mod[]) {
     if (path === "/search") {
       const facets = JSON.parse(url.searchParams.get("facets")!) as string[][];
       const facts = (mod: Mod, at: number) => [
-        "project_type:mod",
+        `project_type:${mod.isPack ? "resourcepack" : "mod"}`,
         `project_id:${id(at)}`,
-        `categories:${mod.category}`,
+        ...[mod.category, ...(mod.categories ?? [])].map((category) => `categories:${category}`),
         ...builds(mod).flatMap(({ game, loader }) => [`versions:${game}`, `categories:${loader}`]),
       ];
       const words = url.searchParams.get("query")!.toLowerCase();
@@ -84,7 +88,7 @@ export function modrinth(mods: Mod[]) {
         description: `What ${mod.name} does.`,
         icon_url: iconOf(at, request.headers.host),
         downloads: mod.downloads ?? 0,
-        categories: ["fabric", mod.category].filter(Boolean),
+        categories: [mod.isPack ? "minecraft" : "fabric", mod.category, ...(mod.categories ?? [])].filter(Boolean),
       }));
       return send({ hits, total_hits: found.length });
     }
@@ -107,7 +111,7 @@ export function modrinth(mods: Mod[]) {
           files: [
             {
               url: `http://${request.headers.host}/modrinth/files/${id(at)}${newer}.jar`,
-              filename: `${mod.name.toLowerCase().replaceAll(" ", "-")}${newer}.jar`,
+              filename: `${mod.name.toLowerCase().replaceAll(" ", "-")}${newer}.${mod.isPack ? "zip" : "jar"}`,
               size: content.length,
               hashes: { sha1: hash("sha1", content), sha512: hash("sha512", content) },
             },

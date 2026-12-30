@@ -164,9 +164,10 @@ impl Modrinth {
         })
     }
 
-    /// The build with its main file, or with the one that has this hash when it has such a one.
-    fn build_of(&self, sent: Value, wanted: Option<&str>) -> Option<Build> {
-        build_from(sent, wanted, &self.services.hosts)
+    /// The build with the file that is installed for this loader, or with the one that has this hash when it has such
+    /// a one.
+    fn build_of(&self, sent: Value, loader: Option<&str>, wanted: Option<&str>) -> Option<Build> {
+        build_from(sent, loader, wanted, &self.services.hosts)
     }
 
     /// The builds of a project for a loader and for any of these versions of the game. Without any, all of them.
@@ -179,25 +180,31 @@ impl Modrinth {
         if !is_id(project) {
             return Ok(None);
         }
-        let loader = loader.map(|loader| json!([loader]).to_string());
+        let loaders = loader.map(|loader| json!([loader]).to_string());
         let games = (!games.is_empty()).then(|| json!(games).to_string());
         // What has changed in each build is most of the answer, and nobody reads it here.
         let mut query = vec![("include_changelog", "false")];
-        query.extend(loader.as_deref().map(|loader| ("loaders", loader)));
+        query.extend(loaders.as_deref().map(|loaders| ("loaders", loaders)));
         query.extend(games.as_deref().map(|games| ("game_versions", games)));
         let address = format!("{}/project/{project}/version", self.services.modrinth);
         let address = with_query(&address, &query);
         let read = |body: Option<&[u8]>| body.map(understood::<Vec<Value>>).transpose();
         let sent = self.asked(address.as_str(), None, read).await?;
         Ok(sent.map(|sent| {
-            let mut builds = self.usable("builds", sent, |build| self.build_of(build, None));
+            let mut builds =
+                self.usable("builds", sent, |build| self.build_of(build, loader, None));
             builds.sort_by_key(|build| std::cmp::Reverse(build.published));
             builds
         }))
     }
 
     /// Builds by the hash of a file, as both questions about files answer them.
-    async fn by_hash(&self, path: &str, question: Value) -> Result<HashMap<String, Build>> {
+    async fn by_hash(
+        &self,
+        path: &str,
+        loader: Option<&str>,
+        question: Value,
+    ) -> Result<HashMap<String, Build>> {
         let address = format!("{}/{path}", self.services.modrinth);
         // It answers with an empty list when it knows none of them.
         let read = |body: Option<&[u8]>| {
@@ -207,7 +214,7 @@ impl Modrinth {
         let sent = sent.into_iter().collect();
         let builds = self.usable("builds", sent, |(hash, build)| {
             let hash = sha512(&hash)?;
-            let build = self.build_of(build, Some(&hash))?;
+            let build = self.build_of(build, loader, Some(&hash))?;
             Some((hash, build))
         });
         Ok(builds.into_iter().collect())
@@ -331,7 +338,7 @@ impl Source for Modrinth {
             let read = |body: Option<&[u8]>| body.map(understood::<Value>).transpose();
             let sent = self.asked(&address, None, read).await?;
             let builds = self.usable("builds", sent.into_iter().collect(), |one| {
-                self.build_of(one, None)
+                self.build_of(one, None, None)
             });
             Ok(builds.into_iter().next())
         })
@@ -343,7 +350,7 @@ impl Source for Modrinth {
                 return Ok(HashMap::new());
             }
             let question = json!({ "hashes": sha512, "algorithm": "sha512" });
-            let mut builds = self.by_hash("version_files", question).await?;
+            let mut builds = self.by_hash("version_files", None, question).await?;
             // A build without the file that was asked about says nothing about it.
             builds.retain(|hash, build| build.file.sha512 == *hash);
             Ok(builds)
@@ -367,13 +374,14 @@ impl Source for Modrinth {
                 "algorithm": "sha512",
                 "version_types": stages,
             });
-            if let Some(loader) = loader_of_a_build(fits) {
+            let loader = loader_of_a_build(fits);
+            if let Some(loader) = loader {
                 question["loaders"] = json!([loader]);
             }
             if let Some(game) = &fits.game {
                 question["game_versions"] = json!([game]);
             }
-            self.by_hash("version_files/update", question).await
+            self.by_hash("version_files/update", loader, question).await
         })
     }
 }
@@ -407,15 +415,31 @@ struct SentPage {
 }
 
 /// A build, unless there is something in it that is not safe to use.
-fn build_from(sent: Value, wanted: Option<&str>, hosts: &[String]) -> Option<Build> {
+fn build_from(
+    sent: Value,
+    loader: Option<&str>,
+    wanted: Option<&str>,
+    hosts: &[String],
+) -> Option<Build> {
     let sent: SentBuild = serde_json::from_value(sent).ok()?;
     let mut files = sent.files;
+    // One build can be a data pack and a resource pack, each in a file of its own. The first is the main one. A build
+    // that is only a resource pack can have more of them beside the main one, which add to it.
+    let is_both = sent.loaders.iter().any(|one| one == "datapack");
+    let is_pack = |file: &SentFile| {
+        let kind = file.file_type.as_deref();
+        kind.is_some_and(|kind| kind.ends_with("resource-pack"))
+    };
+    let pack = files.iter().position(is_pack).filter(|_| is_both);
     let asked = wanted.and_then(|asked| {
         let is_it = |file: &SentFile| file.hashes.sha512.eq_ignore_ascii_case(asked);
         files.iter().position(is_it)
     });
-    let main = || files.iter().position(|file| file.primary).unwrap_or(0);
-    let main = asked.unwrap_or_else(main);
+    let primary = files.iter().position(|file| file.primary).unwrap_or(0);
+    let is_for_packs = loader == loader_for(Kind::ResourcePack, None);
+    let main = pack.filter(|_| is_for_packs).unwrap_or(primary);
+    let main = asked.unwrap_or(main);
+    let is_main = main == primary || Some(main) == pack;
     let file = (main < files.len()).then(|| files.swap_remove(main))?;
     let is_safe = is_id(&sent.id)
         && is_id(&sent.project_id)
@@ -438,6 +462,7 @@ fn build_from(sent: Value, wanted: Option<&str>, hosts: &[String]) -> Option<Bui
             sha1: sha1(&file.hashes.sha1)?,
             sha512: sha512(&file.hashes.sha512)?,
         },
+        is_main,
         needs: dependencies(sent.dependencies)?,
     })
 }
@@ -446,7 +471,9 @@ fn build_from(sent: Value, wanted: Option<&str>, hosts: &[String]) -> Option<Bui
 #[cfg(test)]
 pub(crate) fn recorded(sent: Vec<Value>) -> Vec<Build> {
     let hosts = Services::default().hosts;
-    let builds = sent.into_iter().map(|one| build_from(one, None, &hosts));
+    let builds = sent
+        .into_iter()
+        .map(|one| build_from(one, None, None, &hosts));
     builds.collect::<Option<_>>().expect("each can be used")
 }
 
@@ -458,6 +485,8 @@ struct SentBuild {
     version_type: Stage,
     date_published: String,
     game_versions: Vec<String>,
+    #[serde(default)]
+    loaders: Vec<String>,
     files: Vec<SentFile>,
     #[serde(default)]
     dependencies: Vec<SentDependency>,
@@ -469,6 +498,9 @@ struct SentFile {
     filename: String,
     #[serde(default)]
     primary: bool,
+    /// What it is when it is another one than the main file.
+    #[serde(default)]
+    file_type: Option<String>,
     size: u64,
     hashes: SentHashes,
 }
@@ -547,14 +579,12 @@ fn facets(search: &Search) -> String {
         all.extend(loader.map(|loader| vec![format!("categories:{loader}")]));
     }
     all.extend(game.as_ref().map(|game| vec![format!("versions:{game}")]));
-    if !search.categories.is_empty() {
-        let categories = search.categories.iter();
-        all.push(
-            categories
-                .map(|category| format!("categories:{category}"))
-                .collect(),
-        );
-    }
+    let groups = search.categories.iter().filter(|group| !group.is_empty());
+    let one_of = |group: &Vec<String>| {
+        let names = group.iter().map(|name| format!("categories:{name}"));
+        names.collect()
+    };
+    all.extend(groups.map(one_of));
     // Something else as an ID could be a filter of another kind.
     let known = |ids: &[String]| -> Vec<String> {
         let ids = ids.iter().filter(|id| can_be_named(id)).take(MOST_NAMED);
@@ -596,7 +626,8 @@ fn loader_for(kind: Kind, loader: Option<LoaderKind>) -> Option<&'static str> {
     }
 }
 
-/// The page of a mod for the player to read. The ID leads there as well as the name in the address does.
+/// The page of a mod or a pack for the player to read. The ID leads there as well as the name in the address does, and
+/// Modrinth goes on from there to the page of a pack.
 pub(crate) fn page_of(project: &str) -> Option<String> {
     is_id(project).then(|| format!("https://modrinth.com/mod/{project}"))
 }

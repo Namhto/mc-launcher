@@ -6,11 +6,12 @@ import { MoreMenu } from "../parts/MoreMenu";
 import { Problem } from "../parts/Problem";
 import { Search } from "../parts/Search";
 import { type Column, Table } from "../parts/Table";
+import { UpdateButton } from "../parts/UpdateButton";
 import { openHere } from "../shell/openHere";
 import { SaveAsPreset } from "../presets/PresetDialogs";
 import { lastApplied, useSaysTheLastApplied } from "../presets/lastApplied";
 import { addressOfAddMods, addressOfPreset, goToApplyTo } from "../shell/route";
-import { inShort, isForMods, isGoing, openTray, whyNotBegun } from "../tasks/going";
+import { isForMods, isGoing, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
 import { lastEnding } from "../tasks/useTasks";
 import { day } from "../text/day";
@@ -366,35 +367,5 @@ export function InstanceMods({ id, name, tasks, game, count, takesKeyboard, onRe
         />
       )}
     </section>
-  );
-}
-
-interface UpdateProps {
-  /** What the button says, and what a screen reader reads for it. */
-  words: string;
-  label: string;
-  /** What is updated. */
-  name: string;
-  /** The task that it began. The button shows it and leads to the tray. */
-  task: Task | undefined;
-  /** Another update goes on. */
-  isWaiting: boolean;
-  onUpdate: () => void;
-}
-
-/** One button for all of it, so that it keeps the keyboard. That of Go back is one as well. */
-function UpdateButton({ words, label, name, task, isWaiting, onUpdate }: UpdateProps) {
-  if (!task) {
-    return (
-      <Button aria-label={label} aria-disabled={isWaiting} onClick={() => !isWaiting && onUpdate()}>
-        <span>{words}</span>
-      </Button>
-    );
-  }
-  const progress = inShort(task);
-  return (
-    <Button progress={task.percent ?? null} aria-label={say("task.open-tray", { task: progress, name })} onClick={openTray}>
-      <span>{progress}</span>
-    </Button>
   );
 }

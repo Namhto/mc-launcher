@@ -129,7 +129,7 @@ async fn a_search_asks_for_what_fits_and_gives_a_page() {
         &json!({ "hits": [hit()], "total_hits": 4420 }),
     );
     let wanted = Search {
-        categories: vec!["optimization".into(), "utility".into()],
+        categories: vec![vec!["optimization".into(), "utility".into()]],
         order: Order::Downloads,
         skip: 20,
         take: 500,
@@ -239,6 +239,22 @@ async fn each_kind_is_searched_and_its_builds_are_asked_for_in_its_own_way() {
             "any version of the game"
         );
     }
+}
+
+#[tokio::test]
+async fn a_project_has_to_be_in_one_of_each_group_of_categories() {
+    let trial = Trial::new();
+    trial.says("/v2/search", &json!({ "hits": [], "total_hits": 0 }));
+    let mut wanted = search(Kind::ResourcePack);
+    let group = |names: &[&str]| names.iter().copied().map(String::from).collect();
+    wanted.categories = vec![group(&["themed"]), group(&[]), group(&["8x-", "16x"])];
+
+    trial.modrinth.search(&wanted).await.unwrap();
+
+    assert_eq!(
+        query(&trial.asked()[0])["facets"],
+        r#"[["project_type:resourcepack"],["versions:26.4.1"],["categories:themed"],["categories:8x-","categories:16x"]]"#
+    );
 }
 
 #[tokio::test]
@@ -689,6 +705,62 @@ async fn a_build_comes_with_the_very_file_that_was_asked_about() {
     assert_eq!(builds.len(), 2);
     assert_eq!(builds[&main].file.name, FILE);
     assert_eq!(builds[&second].file.name, "other.jar");
+    assert!(builds[&main].is_main && !builds[&second].is_main);
+}
+
+#[tokio::test]
+async fn of_a_data_pack_with_a_resource_pack_each_kind_gets_its_own_file() {
+    let trial = Trial::new();
+    let mut build = build();
+    build["loaders"] = json!(["datapack", "minecraft"]);
+    let mut pack = build["files"][0].clone();
+    let sha512 = "ab".repeat(64);
+    pack["primary"] = json!(false);
+    pack["filename"] = json!("rp.zip");
+    pack["file_type"] = json!("required-resource-pack");
+    pack["hashes"]["sha512"] = json!(sha512);
+    build["files"].as_array_mut().unwrap().push(pack);
+    trial.says("/v2/project/AANobbMI/version", &json!([build]));
+    let newest = json!({ "00".repeat(64): build });
+    trial.says("/v2/version_files/update", &newest);
+    trial.says("/v2/version_files", &json!({ &sha512: build }));
+
+    let modrinth = &trial.modrinth;
+    for (kind, name) in [(Kind::ResourcePack, "rp.zip"), (Kind::DataPack, FILE)] {
+        let builds = modrinth.builds(SODIUM, &fits(kind)).await.unwrap().unwrap();
+        assert_eq!((&*builds[0].file.name, builds[0].is_main), (name, true));
+        let hashes = ["00".repeat(64)];
+        let fits = fits(kind);
+        let newest = modrinth.newest_of(&hashes, &fits, Stage::Release).await;
+        assert_eq!(newest.unwrap()[&hashes[0]].file.name, name);
+    }
+    let known = modrinth.builds_of(std::slice::from_ref(&sha512)).await;
+    assert!(known.unwrap()[&sha512].is_main);
+}
+
+#[tokio::test]
+async fn what_adds_to_a_resource_pack_does_not_stand_for_it() {
+    // As Patrix 32x is on Modrinth.
+    let trial = Trial::new();
+    let mut build = build();
+    build["loaders"] = json!(["minecraft"]);
+    build["files"][0]["filename"] = json!("basic.zip");
+    let mut more = build["files"][0].clone();
+    let sha512 = "ab".repeat(64);
+    more["primary"] = json!(false);
+    more["filename"] = json!("addon.zip");
+    more["file_type"] = json!("optional-resource-pack");
+    more["hashes"]["sha512"] = json!(sha512);
+    build["files"].as_array_mut().unwrap().push(more);
+    trial.says("/v2/project/AANobbMI/version", &json!([build]));
+    trial.says("/v2/version_files", &json!({ &sha512: build }));
+
+    let modrinth = &trial.modrinth;
+    let builds = modrinth.builds(SODIUM, &fits(Kind::ResourcePack)).await;
+    let first = &builds.unwrap().unwrap()[0];
+    assert_eq!((&*first.file.name, first.is_main), ("basic.zip", true));
+    let known = modrinth.builds_of(std::slice::from_ref(&sha512)).await;
+    assert!(!known.unwrap()[&sha512].is_main);
 }
 
 #[tokio::test]

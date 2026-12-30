@@ -558,10 +558,34 @@ fn g2_12_modrinth_says_what_it_has() {
 
     // A mod has to be in one of the categories, and not in all of them.
     let mut some = search(ContentKind::Mod, "");
-    some.categories = vec!["optimization".into()];
+    some.categories = vec![vec!["optimization".into()]];
     let of_one = answer!(modrinth.search(&some)).total;
-    some.categories.push("library".into());
+    some.categories[0].push("library".into());
     assert!(answer!(modrinth.search(&some)).total > of_one);
+    // And in one of each group.
+    some.categories.push(vec!["fabric".into()]);
+    some.categories.push(vec!["technology".into()]);
+    assert!(answer!(modrinth.search(&some)).total < of_one);
+
+    // The names that the filters of Browse packs go by.
+    let mut packs = search(ContentKind::ResourcePack, "");
+    for name in [
+        "vanilla-like",
+        "realistic",
+        "simplistic",
+        "themed",
+        "8x-",
+        "16x",
+        "32x",
+        "48x",
+        "64x",
+        "128x",
+        "256x",
+        "512x+",
+    ] {
+        packs.categories = vec![vec![name.into()]];
+        assert!(answer!(modrinth.search(&packs)).total > 0, "{name}");
+    }
 
     let mods = fits(ContentKind::Mod);
     let builds = answer!(modrinth.builds(&sodium.id, &mods)).expect("it is there");

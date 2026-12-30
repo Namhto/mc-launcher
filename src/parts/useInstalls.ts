@@ -16,7 +16,17 @@ export interface Install {
 
 const NOTHING: Install = { state: "none", problem: "" };
 
-/** What a task says about its mod. */
+/** How each kind comes into an instance, by the work that brings it. A resource pack brings nothing along to ask about. */
+const WAYS = {
+  mods: { there: commands.modsThere, plan: commands.planMod, add: commands.addMod },
+  packs: {
+    there: commands.packsThere,
+    plan: undefined,
+    add: (instance: string, project: string) => commands.installPack(instance, project),
+  },
+};
+
+/** What a task says about what it adds. */
 function told(task: Task): Install {
   if (isGoing(task)) return { state: "going", task, problem: "" };
   if (task.state.type === "finished") return { state: "done", problem: "" };
@@ -24,12 +34,13 @@ function told(task: Task): Install {
 }
 
 /**
- * Installs mods into an instance. A mod whose plan has a problem waits for the word of the player. What has become
- * of a mod stays here, also when its task is taken out of the tray.
+ * Installs mods or resource packs into an instance. A mod whose plan has a problem waits for the word of the player.
+ * What has become of each stays here, also when its task is taken out of the tray.
  */
-export function useInstalls(instance: string) {
+export function useInstalls(instance: string, kind: keyof typeof WAYS = "mods") {
+  const way = WAYS[kind];
   const [installs, setInstalls] = useState<Record<string, Install>>({});
-  /** The mods that are in the instance, once that is known. */
+  /** Those that are in the instance, once that is known. */
   const [there, setThere] = useState<string[]>();
   /** The mods that the player is asked about, one after another. */
   const [asked, setAsked] = useState<{ mod: string; plan: ModPlan }[]>([]);
@@ -40,7 +51,7 @@ export function useInstalls(instance: string) {
     let looks = 0;
     const look = async () => {
       const mine = ++looks;
-      const answer = await commands.modsThere(instance);
+      const answer = await WAYS[kind].there(instance);
       if (!active || mine !== looks) return;
       // Without an answer none is marked, and Install says what is wrong.
       if (answer.status === "error") return setThere((before) => before ?? []);
@@ -53,7 +64,7 @@ export function useInstalls(instance: string) {
     void look();
     // The player can have changed the files by hand.
     window.addEventListener("focus", onFocus);
-    const modOf = (task: Task) => (task.instance?.id === instance && task.instance.work === "mods" ? task.instance.project : null);
+    const modOf = (task: Task) => (task.instance?.id === instance && task.instance.work === kind ? task.instance.project : null);
     const { ready, stop } = onCoreEvent("task", (task) => {
       // Others may have come with it, also with an update.
       if (task.instance?.id === instance && task.state.type === "finished") void look();
@@ -79,18 +90,19 @@ export function useInstalls(instance: string) {
       window.removeEventListener("focus", onFocus);
       stop();
     };
-  }, [instance]);
+  }, [instance, kind]);
 
-  const begin = async (mod: string, plan: ModPlan, despite: boolean) => {
+  const begin = async (mod: string, plan: ModPlan | undefined, despite: boolean) => {
     // What comes along is on the screen before anything begins.
     put(mod, { state: "looking", plan, problem: "" });
-    const refused = whyNotBegun(await commands.addMod(instance, mod, despite));
+    const refused = whyNotBegun(await way.add(instance, mod, despite));
     if (refused) put(mod, { state: "none", problem: refused });
   };
 
   const install = async (mod: string) => {
+    if (!way.plan) return begin(mod, undefined, false);
     put(mod, { state: "looking", problem: "" });
-    const answer = await commands.planMod(instance, mod);
+    const answer = await way.plan(instance, mod);
     if (answer.status === "error") return put(mod, { state: "none", problem: answer.error.message });
     const plan = answer.data;
     // Also when it is there: it may have come as a library, and now the player wants it.
