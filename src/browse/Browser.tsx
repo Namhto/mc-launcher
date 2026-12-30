@@ -314,13 +314,14 @@ function FoundRow({ one, warning, about, problem, along, button }: Standing & { 
       line={
         <>
           <span className="browse-summary">{one.summary}</span>{" "}
-          {warning && along.length === 0 && (
-            <>
-              <span className="browse-warning">{warning}</span>
-              {line.length > 0 && " · "}
-            </>
-          )}
-          <span className={along.length > 0 ? "browse-along" : undefined}>{line.join(" · ")}</span>
+          <span className={along.length > 0 ? "browse-along" : undefined}>
+            {warning && along.length === 0 && (
+              <>
+                <span className="browse-warning">{warning}</span> ·{" "}
+              </>
+            )}
+            {line.join(" · ")}
+          </span>
         </>
       }
     >

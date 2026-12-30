@@ -146,7 +146,8 @@ test("older packs come when the player wants them, and each says what it is for"
   fireEvent.click(button("Show older packs"));
   // It stands out from what the pack is like.
   expect((await screen.findByText("Newest is for 1.20.4")).className).toBe("browse-warning");
-  expect(screen.getByText("Newest is for 1.20.4").parentElement!.textContent).toBe("What Old Library looks like. Newest is for 1.20.4 · 32x · 4.0 MB");
+  // All of it is one line, and each child of the row's line is one.
+  expect(screen.getByText("Newest is for 1.20.4").parentElement!.textContent).toBe("Newest is for 1.20.4 · 32x · 4.0 MB");
   expect(last()).toEqual({ ...usual, older: true });
   expect(box("Older packs too").checked).toBe(true);
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Resource packs" }));

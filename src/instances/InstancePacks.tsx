@@ -146,7 +146,7 @@ export function InstancePacks({ id, tasks, count }: Props) {
     const notBegun = begun ? whyNotBegun({ status: "ok", data: begun }) : "";
     setRefused([notBegun, whyRefused(refused)].filter(Boolean).join("\n"));
     setStarted(begun?.type === "task" ? begun.data : undefined);
-    // The button of the empty list goes away with it.
+    // What the empty list says goes away with it.
     if (begun && isEmpty) part.current?.focus({ preventScroll: true });
   };
   const update = async (project: string | null) => {

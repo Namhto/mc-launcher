@@ -79,7 +79,9 @@ test.skipIf(!inject("testBuild"))("G3-8 Resource packs are found on Modrinth, in
   await main.getByRole("searchbox").fill("library");
   await main.getByText("No resource pack for this game version fits. 1 that is made for another one does.").waitFor();
   await button("Show older packs").click();
-  await main.locator(".row").getByText(/Newest is for 1\.0 · Vanilla-like · 32x · /).first().waitFor();
+  const about = main.getByText(/^Newest is for 1\.0 · Vanilla-like · 32x · /);
+  await about.waitFor();
+  expect((await about.boundingBox())!.height).toBeLessThan(30);
   expect(await main.getByRole("checkbox", { name: "Older packs too" }).isChecked()).toBe(true);
   const installed = (name: string) => main.locator(".rows .row").filter({ hasText: name }).getByText("Installed", { exact: true }).waitFor();
   await button("Install Old Library").click();

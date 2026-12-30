@@ -513,13 +513,16 @@ fn exchange(
         })?;
         Ok(names)
     };
-    exchange().inspect_err(|_| {
-        for (now, before) in moved.iter().rev() {
-            // What cannot be moved can often still be read, and what stays aside is removed.
-            let _ = patiently(|| fs::rename(now, before))
-                .or_else(|_| fs::copy(now, before).map(|_| ()));
-        }
-    })
+    exchange().inspect_err(|_| take_back(&moved))
+}
+
+/// Puts files back that were moved, the last one first: where each is now, and where it was.
+fn take_back(moved: &[(PathBuf, PathBuf)]) {
+    for (now, before) in moved.iter().rev() {
+        // What cannot be moved can often still be read, and what stays aside is removed.
+        let _ =
+            patiently(|| fs::rename(now, before)).or_else(|_| fs::copy(now, before).map(|_| ()));
+    }
 }
 
 #[cfg(test)]

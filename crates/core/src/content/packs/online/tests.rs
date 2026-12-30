@@ -387,6 +387,26 @@ async fn a_failed_update_to_the_same_file_name_leaves_the_pack() {
     assert_eq!(fs::read(file).unwrap(), now.content);
 }
 
+#[cfg(windows)]
+#[test]
+fn a_pack_comes_back_while_another_program_reads_it() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let folder = tempfile::tempdir().unwrap();
+    let (now, before) = (folder.path().join("before-0"), folder.path().join("a.zip"));
+    fs::write(&now, b"a pack").unwrap();
+    // It lets others read the file, and not move it.
+    let _open = fs::File::options()
+        .read(true)
+        .share_mode(1)
+        .open(&now)
+        .unwrap();
+
+    take_back(&[(now, before.clone())]);
+
+    assert_eq!(fs::read(before).unwrap(), b"a pack");
+}
+
 #[tokio::test]
 async fn of_two_that_are_the_same_the_one_of_the_lockfile_is_updated() {
     let (now, next) = (pack("stones", 7), pack("stones", 9));
