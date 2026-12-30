@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
@@ -38,3 +38,16 @@ test("only the folders of the harness are removed, and only after a day", async 
   }
   // It starts several programs, which takes long on a busy computer.
 }, 60_000);
+
+test("only a scenario for test builds reads what would have been opened outside", async () => {
+  const names = (await readdir(import.meta.dirname)).filter((name) => /^g.*\.test\.ts$/.test(name));
+  expect(names).not.toEqual([]);
+  // One that also runs with the executable of the user would open it in front of them, and takes `opensOutside`.
+  const wrong = await Promise.all(
+    names.map(async (name) => {
+      const text = await readFile(path.join(import.meta.dirname, name), "utf8");
+      return text.includes("browserFile") && /^test\(/m.test(text) ? [name] : [];
+    }),
+  );
+  expect(wrong.flat()).toEqual([]);
+});

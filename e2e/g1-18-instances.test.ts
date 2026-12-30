@@ -42,8 +42,7 @@ test("G1-18 What the player does to the folders of the instances is what the lau
   expect(await readFile(path.join(folder, "survival - Copy", "instance.json"), "utf8")).toBe("{");
 
   // Its folder is one press away.
-  await page.getByRole("button", { name: "Open folder of survival - Copy" }).click();
-  await expect.poll(() => readFile(app.browserFile, "utf8").catch(() => "")).toContain(path.join(folder, "survival - Copy"));
+  await app.opensOutside(page.getByRole("button", { name: "Open folder of survival - Copy" }), path.join(folder, "survival - Copy"));
 
   // The next time the screen opens is a new look as well.
   await page.setViewportSize({ width: 960, height: 600 });

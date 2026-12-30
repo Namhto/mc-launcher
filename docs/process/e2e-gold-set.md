@@ -39,13 +39,14 @@ A switch exists in test builds only. A scenario that needs one runs against the 
 
 | Mark | Scenarios |
 |---|---|
-| Needs no switch, runs against the user's executable as well | G0-1, G0-7, G0-8, G0-10, G0-11, G0-12 (only there), G0-17, G1-10, G1-27 |
+| Needs no switch, runs against the user's executable as well | G0-1, G0-7, G0-8, G0-10, G0-11, G0-12 (only there), G0-17, G1-10, G1-18, G1-27. A step that opens a folder is left out there (`opensOutside` in `e2e/app.ts`), because the real folder would open |
 | Needs the stand-ins for Microsoft, Mojang and the browser (`MC_LAUNCHER_TEST_SERVICES`, `MC_LAUNCHER_TEST_BROWSER`) | G0-13, G0-14, G0-15, G0-16, G1-11, G1-12, G1-13, G1-14, G1-15, G1-16, G1-17, G1-19, G1-20, G1-22, G1-23, G1-24, G1-25, G1-9, G2-8, G2-10, G2-11, G2-13, G2-14, G2-16, G2-17, G2-18, G2-19, G2-20, G2-21, G2-22, G2-23, G2-24, G2-25, G2-27, G2-28, G2-29, G2-30, G2-31, G2-32, G2-33 |
 | Needs a folder in the place of the recycle bin (`MC_LAUNCHER_TEST_RECYCLE_BIN`) | G1-21, G2-17, G2-24 |
 | Needs the demo launch (`MC_LAUNCHER_TEST_DEMO`), because it starts the game without an account | G1-3, G1-4, G1-5 (with the stand-in for Mojang), G1-6, G2-1, G2-6, G2-9, G2-17 (with the stand-ins for Mojang and Modrinth), G3-6, G4-6, G4-7, G4-8, G5-2 |
+| Asks the real Modrinth, with a test build | G2-2 |
 | Needs a way past the sign-in screen or to the local test server, to be settled by its story | G2-5, G4-3, G5-4, G5-5, G6-2 |
-| Drives the command-line binary, which is not part of the installed app | every scenario of the kind Core but G1-4, and G2-2 |
-| Is a test of the core itself, with no executable | G1-2, G1-4 (beside the one with the real game), G1-8, G2-3, G2-7, G2-12, G2-15, G2-26 |
+| Drives the command-line binary, which is not part of the installed app | every scenario of the kind Core but G1-4 and G2-4 |
+| Is a test of the core itself, with no executable | G1-2, G1-4 (beside the one with the real game), G1-8, G2-3, G2-4, G2-7, G2-12, G2-15, G2-26 |
 | Done by hand on the milestone build | every scenario of the kind User |
 
 State of a scenario: **planned** (written here, not automated), **in part** (automated as far as its text says), **automated**, or **manual**.
@@ -108,10 +109,10 @@ State of a scenario: **planned** (written here, not automated), **in part** (aut
 
 | Id | Scenario | Passes when | Kind | State |
 |---|---|---|---|---|
-| G2-1 | A mod with its dependencies | A Fabric instance gets a mod from Modrinth, the mods it depends on come with it, and the game's log shows them loaded. | Live | planned |
-| G2-2 | One preset, two game versions | The same preset applied to two game versions installs, for each, the build of every mod made for that version. | Live | planned |
+| G2-1 | A mod with its dependencies | On the newest version of the game that Iris Shaders has a release for, Add mods installs it from Modrinth. Sodium, which it depends on, comes with it, and its row says so. The log of the demo names both, with the versions that are in their files. | Live | automated |
+| G2-2 | One preset, two game versions | A preset of four mods from Modrinth is applied to an instance of 1.20.1 and to one of 1.21.11. Each gets all four, the two get different builds of every mod, and what a mod depends on comes along. | Live | automated |
 | G2-3 | The lockfile rebuilds the instance | After G2-15 the game folder of the instance is deleted. Rebuilding from the lockfile gives the same files with the same hashes. It runs in one test with G2-15. | Live | automated |
-| G2-4 | Preset settings and instance overrides | A preset's memory and Java options reach the launch of an instance, and a value set on the instance wins over the preset's. | Core | planned |
+| G2-4 | Preset settings and instance overrides | A preset's memory and Java options reach the launch of an instance, and a value set on the instance wins over the preset's. The core test is `a_game_gets_what_its_presets_say_about_java`, and G2-33 does it in the app. | Core | automated |
 | G2-5 | A mod that is too old | A mod with no build for the instance's game version is reported as "Too old" and can still be switched on and off. | App | planned |
 | G2-6 | A mod is switched off and on | The demo of the newest release with Fabric names a mod among those it loads. The mod is switched off while the game runs, and its file has the same name until the game has ended. The next start does not name it, and the one after it is switched on again does. | Live | automated |
 | G2-7 | Fabric says what it supports | Fabric Meta names the loaders for a supported version of the game with the stable one among them, the same ones as when it is asked for that version alone, without those before 0.4. 1.8.9 is not supported, which is no error. The launch profile of the stable loader builds on the version and is in the cache. The one for 1.14 Pre-Release 5, a name with spaces, can be read too. | Live | automated |
