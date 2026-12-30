@@ -54,9 +54,14 @@ fn of_a_flag(name: &str) -> Option<Text> {
         "ThreadStackSize" => say("java.about.stack"),
         "ExitOnOutOfMemoryError" | "CrashOnOutOfMemoryError" => say("java.about.ends"),
         // The memory and the command have the token of the player in them.
-        "HeapDumpOnOutOfMemoryError" | "HeapDumpPath" => say("java.about.heap-dump"),
+        "HeapDumpOnOutOfMemoryError"
+        | "HeapDumpBeforeFullGC"
+        | "HeapDumpAfterFullGC"
+        | "HeapDumpPath" => say("java.about.heap-dump"),
         "StartFlightRecording" | "FlightRecorderOptions" => say("java.about.recording"),
         "OnError" | "OnOutOfMemoryError" => say("java.about.runs-command"),
+        // Each names a file with more options, which can be any.
+        "VMOptionsFile" | "Flags" => say("java.about.loads"),
         name if name.starts_with("G1") => say("java.about.g1-tuning"),
         _ => return None,
     })
@@ -68,6 +73,7 @@ fn of_a_property(name: &str) -> Option<Text> {
         "user.language" | "user.country" => say("java.about.language"),
         "java.net.preferIPv4Stack" => say("java.about.ipv4"),
         "java.net.preferIPv6Addresses" => say("java.about.ipv6"),
+        "java.system.class.loader" | "fabric.addMods" => say("java.about.loads"),
         "log4j2.formatMsgNoLookups" => say("java.about.log4j"),
         _ => return None,
     })
@@ -85,13 +91,22 @@ fn of_another(option: &str) -> Option<Text> {
     {
         return Some(say("java.about.runs-code"));
     }
-    if begins("-Xlog") {
-        // It writes the command of the game down, and so does all that there is.
-        let has_command = option.contains("arguments") || option.contains("all");
-        return Some(match has_command {
+    if let Some(log) = option.strip_prefix("-Xlog") {
+        // What is logged stands before the place it goes to. The two names bring the command of the game.
+        let what = log
+            .trim_start_matches(':')
+            .split(':')
+            .next()
+            .unwrap_or_default();
+        let mut tags = what.split(|sign: char| !sign.is_alphanumeric());
+        return Some(match tags.any(|tag| matches!(tag, "arguments" | "all")) {
             true => say("java.about.log-command"),
             false => say("java.about.log"),
         });
+    }
+    // It prints the properties of Java, and the command of the game is one of them.
+    if begins("-XshowSettings") {
+        return Some(say("java.about.log-command"));
     }
     if begins("-Xms") || begins("-ms") {
         return Some(say("java.about.start"));
@@ -103,6 +118,7 @@ fn of_another(option: &str) -> Option<Text> {
         "-verbose:gc" | "-Xloggc" => say("java.about.log"),
         "-server" => say("java.about.server"),
         "--add-opens" | "--add-exports" | "--add-reads" => say("java.about.opens"),
+        "--patch-module" | "--upgrade-module-path" | "--module-path" => say("java.about.loads"),
         "--add-modules" => say("java.about.modules"),
         "--enable-native-access" => say("java.about.native"),
         "--enable-preview" => say("java.about.preview"),
@@ -153,9 +169,38 @@ mod tests {
             "-Xlog:all",
             "-XX:+HeapDumpOnOutOfMemoryError",
             "-XX:HeapDumpPath=a.hprof",
+            "-XX:+HeapDumpBeforeFullGC",
+            "-XshowSettings",
+            "-XshowSettings:properties",
         ] {
             assert!(said(option).contains("do not share"), "{option}");
         }
-        assert!(!said("-Xlog:gc").contains("share"));
+        for option in [
+            "-Xlog",
+            "-Xlog:gc",
+            "-Xlog:gc+alloc=debug:file=C:/all/arguments.log",
+        ] {
+            assert!(!said(option).contains("share"), "{option}");
+        }
+    }
+
+    #[test]
+    fn what_brings_other_code_into_the_game_says_to_trust_it() {
+        for option in [
+            "-javaagent:C:/a.jar=x",
+            "-agentlib:jdwp=server=y",
+            "-agentpath:C:/a.dll",
+            "-Xrunjdwp:server=y",
+            "-Xbootclasspath/a:C:/a.jar",
+            "-XX:OnError=gdb %p",
+            "-XX:OnOutOfMemoryError=a.bat",
+            "-XX:VMOptionsFile=C:/a.txt",
+            "-XX:Flags=a.txt",
+            "--patch-module=java.base=C:/a",
+            "--module-path=C:/a",
+            "-Djava.system.class.loader=Mine",
+        ] {
+            assert!(said(option).contains("that you trust"), "{option}");
+        }
     }
 }

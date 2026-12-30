@@ -83,10 +83,7 @@ pub(crate) async fn describe(id: &str, from: &Sources<'_>) -> Result<Described> 
         next = description.inherits_from.clone();
         layers.push(description);
     }
-    let mut description = layers.pop().expect("the loop ran once");
-    while let Some(above) = layers.pop() {
-        description = above.over(description);
-    }
+    let description = laid_over(layers);
     if !not_understood.is_empty() {
         let shown = not_understood.iter().take(MOST_SHOWN);
         let shown: Vec<&str> = shown.map(String::as_str).collect();
@@ -106,6 +103,35 @@ pub(crate) async fn describe(id: &str, from: &Sources<'_>) -> Result<Described> 
         fetched: store.fetched,
         in_doubt: store.in_doubt,
     })
+}
+
+/// The same as the shared store has it, whatever Mojang has published since. Nobody is asked, so it takes no time and
+/// is right for a look. A launch goes by `describe`. It blocks.
+pub(crate) fn in_the_store(id: &str, root: &Path, hosts: &[String]) -> Result<Description> {
+    let mut layers: Vec<Description> = Vec::new();
+    let mut next = Some(id.to_owned());
+    while let Some(layer) = next.take() {
+        if layers.len() == MOST_LAYERS || !safe::is_name(&layer) {
+            return Err(unreadable(
+                id,
+                format!("it inherits from {:?}", cut(&layer)),
+            ));
+        }
+        let kept = kept(&file_of(root, &layer))?.ok_or_else(|| unknown(&layer))?;
+        let (description, _) = read(&kept, hosts).map_err(|fault| unreadable(&layer, fault))?;
+        next = description.inherits_from.clone();
+        layers.push(description);
+    }
+    Ok(laid_over(layers))
+}
+
+/// One description from several, of which each inherits from the next.
+fn laid_over(mut layers: Vec<Description>) -> Description {
+    let mut description = layers.pop().expect("there is one at least");
+    while let Some(above) = layers.pop() {
+        description = above.over(description);
+    }
+    description
 }
 
 /// One description as its file has it, and what of it was not understood. What became of its file goes

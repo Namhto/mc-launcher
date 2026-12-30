@@ -647,7 +647,6 @@ fn a_command_has_what_the_version_suggests_and_the_window_of_the_launcher() {
     assert_eq!(*shown.last().unwrap(), "--fullscreen");
 }
 
-/// A launch that was cancelled too late can do that. The native code that a game has open stays where it is.
 #[test]
 fn the_preview_of_the_java_options_is_what_the_game_gets() {
     let bench = Bench::with_an_instance().signed_in();
@@ -676,7 +675,7 @@ fn the_preview_of_the_java_options_is_what_the_game_gets() {
 
     // Before the game is there, nobody knows what its version adds, and Mojang is not asked.
     let before = seen();
-    assert_eq!(before.others, None);
+    assert_eq!(before.others, Others::NotInstalled);
     let runs: Vec<_> = before.runs.iter().map(|one| one.value.as_str()).collect();
     assert_eq!(runs, ["-Xmx3072M", "-Dall=1", "-Dmine=1", "-Down=1"]);
 
@@ -685,7 +684,10 @@ fn the_preview_of_the_java_options_is_what_the_game_gets() {
 
     let now = seen();
     let fates: Vec<_> = now.extra.iter().map(|one| one.fate).collect();
-    use crate::java::Fate::{Dropped, Owned, SetAsMemory, Used};
+    use crate::java::{
+        Fate::{Dropped, Owned, SetAsMemory, Used},
+        Others,
+    };
     assert_eq!(fates, [Used, Dropped, Owned, Used, SetAsMemory]);
     let runs: Vec<_> = now.runs.iter().map(|one| one.value.as_str()).collect();
     let expected = ["-Xss3M", "-XX:+UseZGC", "-Xmx3072M", "-Dall=1", "-Down=1"];
@@ -699,12 +701,32 @@ fn the_preview_of_the_java_options_is_what_the_game_gets() {
         .position(|one| one.starts_with("net.minecraft"));
     let others = &shown[expected.len()..class.unwrap()];
     let others = others.iter().filter(|one| one.starts_with('-')).count();
-    assert_eq!(now.others, u32::try_from(others).ok());
+    assert_eq!(now.others, Others::Known(others.try_into().unwrap()));
+
+    // A look asks nobody, also when Mojang has something newer or the list is gone.
+    let asked = bench.server.requests().len();
+    fs::remove_file(
+        bench
+            .folder
+            .path()
+            .join("data")
+            .join(crate::meta::versions::FILE),
+    )
+    .unwrap();
+    assert_eq!(seen(), now);
+    assert_eq!(bench.server.requests().len(), asked);
+    // The marks of the store say that it is whole, and this file is damaged since.
+    let file = crate::meta::description::kept::file_of(bench.core.data().root(), "1.5.2");
+    fs::write(file, "{").unwrap();
+    let unreadable = seen();
+    assert_eq!(unreadable.others, Others::Unreadable);
+    assert_eq!(unreadable.extra.len(), 5);
 
     let gone = runtime.block_on(bench.core.java_options("gone"));
     assert_eq!(gone.unwrap_err().code, ErrorCode::InvalidInput);
 }
 
+/// A launch that was cancelled too late can do that. The native code that a game has open stays where it is.
 #[test]
 fn a_game_that_another_launch_started_meanwhile_is_not_started_again() {
     let bench = Bench::with_an_instance().signed_in();

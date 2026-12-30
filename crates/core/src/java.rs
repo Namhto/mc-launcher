@@ -95,7 +95,7 @@ pub enum Fate {
     Dropped,
     /// The memory has a setting of its own.
     SetAsMemory,
-    /// It asks for more memory at the start than the setting allows at all, and Java would not start.
+    /// It asks for more memory than the setting allows at all, and Java would not start.
     AboveTheMemory,
     /// The garbage collector was chosen in the setting for it.
     SetAsCollector,
@@ -123,9 +123,19 @@ pub struct JavaOptions {
     pub extra: Vec<ExtraOption>,
     /// What Java gets of all that can be set, in this order.
     pub runs: Vec<Sourced<String>>,
-    /// How many options the game and the launcher add to that. Nothing while the game is not installed: then what
-    /// the version suggests is missing in `runs` too.
-    pub others: Option<u32>,
+    pub others: Others,
+}
+
+/// What the game and the launcher add to the options that can be set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(tag = "type", content = "data", rename_all = "camelCase")]
+pub enum Others {
+    /// So many options.
+    Known(u32),
+    /// Nobody knows before the game is installed, and what the version suggests is missing as well.
+    NotInstalled,
+    /// The same, because the description of the version cannot be read.
+    Unreadable,
 }
 
 /// The places that have Java settings.
@@ -235,7 +245,7 @@ fn fate_of(option: &str, gc: Collector, memory_mb: u32, owned: &[String]) -> Fat
         Fate::NotAnOption
     } else if sets_the_memory(option) {
         Fate::SetAsMemory
-    } else if begins_with(option).is_some_and(|bytes| bytes > u64::from(memory_mb) << 20) {
+    } else if bytes_of(option).is_some_and(|bytes| bytes > u64::from(memory_mb) << 20) {
         Fate::AboveTheMemory
     } else if sets_the_collector(option) && gc != Collector::Automatic {
         // The list has not every collector, so without a choice in it any can be named here.
@@ -320,9 +330,15 @@ fn sets_the_memory(option: &str) -> bool {
         )
 }
 
-/// How many bytes of memory the option wants to have at the start or at any time, when it says so.
-fn begins_with(option: &str) -> Option<u64> {
-    let forms = ["-Xms", "-ms", "-XX:InitialHeapSize=", "-XX:MinHeapSize="];
+/// How many bytes of memory the option asks for, of those that Java refuses above the most that it may take.
+fn bytes_of(option: &str) -> Option<u64> {
+    let forms = [
+        "-Xms",
+        "-ms",
+        "-XX:InitialHeapSize=",
+        "-XX:MinHeapSize=",
+        "-XX:SoftMaxHeapSize=",
+    ];
     let size = forms.iter().find_map(|form| option.strip_prefix(form))?;
     let digits = size.trim_end_matches(|sign: char| sign.is_ascii_alphabetic());
     let shift = match size[digits.len()..].to_ascii_lowercase().as_str() {
@@ -694,6 +710,10 @@ mod tests {
             (own.extra[0].fate, own.options(&texts(&SUGGESTED)))
         };
 
+        let short = settings(json!({ "gc": "g1", "extraArgs": ["-Xincgc", "-Xnoincgc"] }));
+        let now = resolved(&short, &[], &JavaSettings::default());
+        assert!(now.extra.iter().all(|one| one.fate == Fate::SetAsCollector));
+
         let (fate, options) = own(Some("g1"));
         assert_eq!(fate, Fate::SetAsCollector);
         let memory = "-Xmx3584M";
@@ -718,6 +738,7 @@ mod tests {
             "-ms1T",
             "-XX:InitialHeapSize=4g",
             "-XX:MinHeapSize=3758096385",
+            "-XX:SoftMaxHeapSize=6G",
             "-Xms99999999999999999G",
         ] {
             assert_eq!(fate(option), Fate::AboveTheMemory, "{option}");

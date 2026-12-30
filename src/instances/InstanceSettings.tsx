@@ -12,7 +12,7 @@ import { goingFor, inShort, isForMods, openTray, whyNotBegun } from "../tasks/go
 import { lineOf } from "../tasks/lineOf";
 import { say } from "../text/say";
 import { FabricOption } from "./FabricOption";
-import { countOfJavaOptions, javaInShort } from "./JavaOptions";
+import { hasJavaOptions, javaInShort } from "./JavaOptions";
 import { LoaderVersion } from "./LoaderVersion";
 import type { Ask } from "./useInstance";
 
@@ -34,7 +34,7 @@ export function InstanceSettings({ instance, tasks, change, ask }: Props) {
         <TextRow name={say("instance.name")} value={instance.name} onChange={(data) => change({ type: "name", data })} />
         <WindowSize value={instance.window ?? null} onChange={(data) => change({ type: "window", data })} />
       </Rows>
-      <MoreOptions rows hint={say(loader ? "instance.more.fabric" : "instance.more")} changed={countOfJavaOptions(instance) > 0}>
+      <MoreOptions rows hint={say(loader ? "instance.more.fabric" : "instance.more")} changed={hasJavaOptions(instance)}>
         <LinkRow href={addressOfInstance(instance.id, "java")} onClick={openHere} name={say("java.title")} line={javaInShort(instance)} />
         {/* It comes before the loader, so that it stays where it is when the row of the loader comes and goes. */}
         <FabricOption instance={instance} ask={ask} />

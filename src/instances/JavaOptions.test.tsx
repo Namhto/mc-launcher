@@ -1,7 +1,7 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ExtraOption, Instance, InstanceChange, JavaOptions, Origin } from "../core/bindings";
 import { addressOfInstance } from "../shell/route";
 import { InstanceScreen } from "./InstanceScreen";
@@ -13,6 +13,8 @@ let changes: InstanceChange[];
 let options: JavaOptions;
 /** Whether the core cannot say anything about them. */
 let isBroken: boolean;
+/** Whether the file of the instance cannot be written. */
+let isReadOnly: boolean;
 
 const one = (text: string, more: Partial<ExtraOption> = {}): ExtraOption => ({ text, origin: { type: "instance" }, fate: "used", about: null, ...more });
 const launcher: Origin = { type: "launcher" };
@@ -35,8 +37,9 @@ beforeEach(() => {
     presets: [],
   };
   changes = [];
-  options = { extra: [one("-Da=1")], runs: [{ value: "-Xmx4096M", origin: launcher }], others: 11 };
+  options = { extra: [one("-Da=1")], runs: [{ value: "-Xmx4096M", origin: launcher }], others: { type: "known", data: 11 } };
   isBroken = false;
+  isReadOnly = false;
   mockIPC((command, args) => {
     if (command === "tasks" || command === "running_games") return [];
     if (command === "instance") return structuredClone(saved);
@@ -48,6 +51,7 @@ beforeEach(() => {
     if (command === "settings") return { settings: { whenGameStarts: "keepOpen", gameWindow: "maximised" }, problem: null };
     if (command === "change_instance") {
       const { change } = args as { change: InstanceChange };
+      if (isReadOnly) throw { code: "storage", message: "MC Launcher could not save the file." } as unknown as Error;
       changes.push(change);
       if (change.data === "nothing") throw { code: "invalidInput", message: "There is no Java option in this." } as unknown as Error;
       const text = typeof change.data === "string" ? change.data : "";
@@ -95,12 +99,16 @@ test("More options of the settings lead to the Java options, and those back", as
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })));
 });
 
-test("without any extra option the settings say so", async () => {
-  saved.java = {};
+test.each([
+  [{}, "Nothing extra is set", false],
+  [{ droppedArgs: ["-Db=1"] }, "1 usual option left out", true],
+  [{ extraArgs: ["-Da=1", "-Dc=1"], droppedArgs: ["-Db=1"] }, "2 extra options, and 1 left out", true],
+])("the settings say in short what is set: %o", async (java, line, isChanged) => {
+  saved.java = java;
   await open("settings");
 
-  screen.getByRole("link", { name: "Java options Nothing extra is set" });
-  expect(screen.queryByText("Changed")).toBeNull();
+  screen.getByRole("link", { name: `Java options ${line}` });
+  expect(screen.queryByText("Changed") !== null).toBe(isChanged);
 });
 
 test("each option says what it does, where it comes from, or why it is ignored", async () => {
@@ -121,13 +129,15 @@ test("each option says what it does, where it comes from, or why it is ignored",
     "-Dall=1What it does.",
     "-Dstrange=1MC Launcher does not know this one. Java gets it as it stands.",
     "-Xmx8GIgnored: the memory is set with the slider. Go to the slider",
-    "-Xms8GIgnored: this is more memory at the start than the slider allows. Go to the slider",
+    "-Xms8GIgnored: this is more memory than the slider allows. Go to the slider",
     "-XX:+UseZGCIgnored: how Java cleans up the memory is chosen already.",
     "-XX:+UseG1GCIgnored: another option below says how Java cleans up the memory.",
     "-cp xIgnored: MC Launcher or the game sets this, so that the game starts.",
     "@fileIgnored: Java would not take this as an option.",
     "-Dnot=1Left out for this instance.",
   ]);
+  const struck = [...document.querySelectorAll("s.java-option")].map((option) => option.textContent);
+  expect(struck).toEqual(options.extra.filter(({ fate }) => fate !== "used").map(({ text }) => text));
   const origins = [...document.querySelectorAll(".java-from")].map((origin) => origin.textContent);
   expect(origins).toEqual(["As usual", "From the preset", ...Array<string>(6).fill("This instance"), "As usual"]);
   const [slider] = screen.getAllByRole("link", { name: "Go to the slider" });
@@ -138,14 +148,37 @@ test("a line goes to the core as it was typed, and one without an option stays i
   await open();
   add(" -Db=1  -Dc=1");
 
-  await waitFor(() => expect(news()).toBe("Added. It counts from the next start of the game."));
+  await waitFor(() => expect(news()).toBe("Added."));
   expect(changes).toEqual([{ type: "addJavaOptions", data: " -Db=1  -Dc=1" }]);
   expect(field().value).toBe("");
-  expect(rows()).toHaveLength(2);
+  await waitFor(() => expect(rows()).toHaveLength(2));
 
   add("nothing");
   await waitFor(() => expect(news()).toBe("There is no Java option in this."));
   expect(field().value).toBe("nothing");
+  // It is not true of what is typed next.
+  fireEvent.change(field(), { target: { value: "-Dd=1" } });
+  expect(news()).toBe("Of a whole launch command, MC Launcher takes only the Java options.");
+});
+
+test("why an option stays is said above the rows and in view, each time", async () => {
+  const scrolled = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+  isReadOnly = true;
+  await open();
+  const press = () => fireEvent.click(screen.getByRole("button", { name: "Remove -Da=1" }));
+  const problem = () => screen.getAllByRole("alert").map((alert) => alert.textContent).join("");
+  for (const time of [1, 2]) {
+    press();
+    await waitFor(() => expect(problem()).toBe("MC Launcher could not save the file."));
+    expect(scrolled).toHaveBeenCalledTimes(time);
+  }
+  expect(rows()).toHaveLength(1);
+  expect(news()).not.toContain("Removed");
+
+  isReadOnly = false;
+  press();
+  await waitFor(() => expect(rows()).toHaveLength(0));
+  expect(problem()).toBe("");
 });
 
 test("the lines of a text that is pasted stay apart", async () => {
@@ -211,10 +244,17 @@ test("the preview names every option with who set it, and counts the others", as
 });
 
 test("before the game is installed the preview says that something may be missing", async () => {
-  options.others = null;
+  options.others = { type: "notInstalled" };
   await open();
 
   screen.getByText("The game is not installed yet. Its version may add options of its own.");
+});
+
+test("a version that cannot be read is not said to be missing", async () => {
+  options.others = { type: "unreadable" };
+  await open();
+
+  screen.getByText("MC Launcher cannot read which options the version adds. Check the game files in the settings.");
 });
 
 test("why there is nothing to see is said", async () => {

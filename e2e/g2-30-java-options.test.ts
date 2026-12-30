@@ -34,14 +34,17 @@ test.skipIf(!inject("testBuild"))("G2-30 The Java options of an instance are wha
   // A line of a guide, as it is on the clipboard: more than Java's part of it, over two lines.
   const field = main.getByRole("textbox", { name: "Add a Java option" });
   const rows = main.locator(".java-row");
-  const guide = 'java -Xmx8G -XX:+AlwaysPreTouch \\\n -Dmy.name="two words" --strange:x=y -cp a.jar net.minecraft.client.main.Main --username Notch --accessToken abc';
-  await field.evaluate((field, text) => {
-    const clipboardData = new DataTransfer();
-    clipboardData.setData("text/plain", text);
-    (field as HTMLElement).focus();
-    field.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
-  }, guide);
-  await field.press("Enter");
+  /** As from the clipboard, which is the player's. Without a line that ends, the page itself would have to put it in. */
+  const paste = async (text: string) => {
+    await field.evaluate((field, text) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", text);
+      (field as HTMLElement).focus();
+      field.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    }, text);
+    await field.press("Enter");
+  };
+  await paste('java -Xmx8G -XX:+AlwaysPreTouch \\\n -Dmy.name="two words" --strange:x=y -cp a.jar net.minecraft.client.main.Main --username Notch --accessToken abc');
   await expect.poll(() => rows.count()).toBe(5);
   const says = (option: string) => rows.filter({ hasText: option }).innerText();
   expect(await says("-Xmx8G")).toContain("Ignored: the memory is set with the slider.");
@@ -51,6 +54,14 @@ test.skipIf(!inject("testBuild"))("G2-30 The Java options of an instance are wha
   expect(await says("-cp a.jar")).toContain("Ignored: MC Launcher or the game sets this");
   expect(await readFile(path.join(folder, "instance.json"), "utf8")).not.toContain("abc");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth)).toBe(0);
+
+  // The same for quotes that end in a backslash, which would hold the rest of the line together.
+  await paste(String.raw`java "-Dmy.path=C:\my natives\\" "Main" "--accessToken" "abc" --gameDir "C:\my games"` + "\n");
+  await expect.poll(() => rows.count()).toBe(6);
+  expect(await rows.last().locator(".java-option").innerText()).toBe("-Dmy.path=C:\\my natives\\");
+  expect(await readFile(path.join(folder, "instance.json"), "utf8")).not.toContain("abc");
+  await main.getByRole("button", { name: "Remove -Dmy.path" }).click();
+  await expect.poll(() => rows.count()).toBe(5);
 
   // Something that is no option stays in the field, with the reason.
   await field.fill("nothing");

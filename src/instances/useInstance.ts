@@ -8,7 +8,7 @@ export type Change = InstanceChange | { type: "addFabric" };
 export type Ask = (change: Change, isThere: () => boolean) => Promise<string>;
 
 /** The changes to the Java options. Only the core knows what comes of them. */
-const SEEN_WHEN_SAVED = ["addJavaOptions", "removeJavaOption", "dropJavaOption", "useJavaOption"];
+const SEEN_WHEN_SAVED: Change["type"][] = ["addJavaOptions", "removeJavaOption", "dropJavaOption", "useJavaOption"];
 
 const { useKept, whenSaved } = makeKept<string, Instance, Change>({
   read: async (id) => {

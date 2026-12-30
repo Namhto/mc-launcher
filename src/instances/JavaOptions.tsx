@@ -1,5 +1,5 @@
 import { type ClipboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { commands, type ExtraOption, type Instance, type JavaOptions as Options, type Origin } from "../core/bindings";
+import { commands, type ExtraOption, type Instance, type JavaOptions as Options, type Origin, type Others } from "../core/bindings";
 import { Button } from "../parts/Button";
 import { Fold } from "../parts/Fold";
 import { Icon } from "../parts/Icon";
@@ -63,13 +63,18 @@ export function JavaOptions({ instance, ask }: Props) {
               ))}
             </ol>
             <p className="java-others">
-              {options.others == null ? say("java.others.unknown") : say("java.others", { count: options.others })}
+              {othersInWords(options.others)}
             </p>
           </Fold>
         </>
       )}
     </div>
   );
+}
+
+function othersInWords(others: Others) {
+  if (others.type === "known") return say("java.others", { count: others.data });
+  return others.type === "notInstalled" ? say("java.others.unknown") : say("java.others.unreadable");
 }
 
 /** What the core says about the options. It is asked again with each look at the instance. */
@@ -95,27 +100,46 @@ function Extra({ id, extra, ask }: { id: string; extra: ExtraOption[]; ask: Ask 
   const isThere = useIsThere();
   const line = useId();
   const [typed, setTyped] = useState("");
-  /** What came of the last press. */
-  const [news, setNews] = useState<{ text: string; isProblem: boolean }>();
+  /** What came of the last press. It stands below the field. */
+  const [news, setNews] = useState("");
+  /** Why nothing was added. It stands there too, until the player goes on typing. */
+  const [refused, setRefused] = useState("");
+  /** Why an option stays as it is. Its row can be far above the field. */
+  const [problem, setProblem] = useState("");
   const part = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   /** Which row was taken away. */
   const removed = useRef<number>(undefined);
   // The keyboard goes on from the row that takes its place, or from the field below the last one.
   useLayoutEffect(() => {
-    if (removed.current === undefined || document.activeElement !== document.body) return;
-    const buttons = part.current!.querySelectorAll<HTMLElement>(".java-row button");
-    (buttons[removed.current] ?? field.current!).focus();
+    const at = removed.current;
     removed.current = undefined;
+    if (at === undefined || document.activeElement !== document.body) return;
+    const buttons = part.current!.querySelectorAll<HTMLElement>(".java-row button");
+    (buttons[at] ?? field.current!).focus();
   }, [extra]);
 
   const save = async (change: Change, done: string) => {
     const why = await ask(change, isThere);
-    setNews({ text: why || done, isProblem: why !== "" });
-    return why === "";
+    if (!why) setNews(done);
+    return why;
   };
   const add = async () => {
-    if (await save({ type: "addJavaOptions", data: typed }, say("java.added"))) setTyped((now) => (now === typed ? "" : now));
+    const why = await save({ type: "addJavaOptions", data: typed }, say("java.added"));
+    setRefused(why);
+    if (!why) setTyped((now) => (now === typed ? "" : now));
+  };
+  const turn = async (change: Change, done: string) => {
+    // The same reason a second time is news as well.
+    setProblem("");
+    const why = await save(change, done);
+    if (why) removed.current = undefined;
+    setProblem(why);
+  };
+  const type = (text: string) => {
+    setTyped(text);
+    setRefused("");
+    setNews("");
   };
   /** The field has one line, and the page would put the lines of a text together without a space. */
   const paste = (event: ClipboardEvent<HTMLInputElement>) => {
@@ -126,11 +150,12 @@ function Extra({ id, extra, ask }: { id: string; extra: ExtraOption[]; ask: Ask 
     // The sign at the end of a line says to a console that it goes on.
     const inOne = text.replace(/(\s[\\^`])?\s*[\r\n]+\s*/g, " ");
     input.setRangeText(inOne, input.selectionStart ?? 0, input.selectionEnd ?? 0, "end");
-    setTyped(input.value);
+    type(input.value);
   };
 
   return (
-    <div ref={part}>
+    <div ref={part} className="java-extra">
+      <Problem toView>{problem}</Problem>
       <Group title={say("java.extra")} hint={say("java.extra.hint")}>
         {extra.map((one, at) => (
           <OptionRow
@@ -139,10 +164,10 @@ function Extra({ id, extra, ask }: { id: string; extra: ExtraOption[]; ask: Ask 
             option={one}
             onRemove={() => {
               removed.current = at;
-              void save({ type: "removeJavaOption", data: one.text }, say("java.removed", { name: one.text }));
+              void turn({ type: "removeJavaOption", data: one.text }, say("java.removed", { name: one.text }));
             }}
-            onDrop={() => void save({ type: "dropJavaOption", data: one.text }, say("java.dropped", { name: one.text }))}
-            onUse={() => void save({ type: "useJavaOption", data: one.text }, say("java.used", { name: one.text }))}
+            onDrop={() => void turn({ type: "dropJavaOption", data: one.text }, say("java.dropped", { name: one.text }))}
+            onUse={() => void turn({ type: "useJavaOption", data: one.text }, say("java.used", { name: one.text }))}
           />
         ))}
         <form
@@ -162,14 +187,14 @@ function Extra({ id, extra, ask }: { id: string; extra: ExtraOption[]; ask: Ask 
               value={typed}
               spellCheck={false}
               autoComplete="off"
-              onChange={(event) => setTyped(event.target.value)}
+              onChange={(event) => type(event.target.value)}
               onPaste={paste}
             />
             <Button type="submit">{say("java.add")}</Button>
           </div>
           {/* It has its place from the beginning, so that nothing moves with the news. */}
-          <p id={line} role="status" className={news?.isProblem ? "java-refused" : undefined}>
-            {news?.text ?? say("java.add.line")}
+          <p id={line} role="status" className={refused ? "java-refused" : undefined}>
+            {refused || news || say("java.add.line")}
           </p>
         </form>
       </Group>
@@ -255,11 +280,12 @@ function whatOf({ fate, about }: ExtraOption, id: string): ReactNode {
   }
 }
 
-/** How many options an instance has or does without. */
-export const countOfJavaOptions = ({ java }: Instance) => (java.extraArgs?.length ?? 0) + (java.droppedArgs?.length ?? 0);
+/** Whether an instance has options of its own or does without a usual one. */
+export const hasJavaOptions = ({ java }: Instance) => !!java.extraArgs?.length || !!java.droppedArgs?.length;
 
 /** The row of More options that leads here says how many there are. */
 export function javaInShort({ java }: Instance) {
-  const count = java.extraArgs?.length ?? 0;
-  return count ? say("java.link.some", { count }) : say("java.link");
+  const [count, others] = [java.extraArgs?.length ?? 0, java.droppedArgs?.length ?? 0];
+  if (!others) return count ? say("java.link.some", { count }) : say("java.link");
+  return count ? say("java.link.both", { count, others }) : say("java.link.left-out", { count: others });
 }

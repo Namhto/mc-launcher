@@ -453,7 +453,7 @@ export type Fate =
 "dropped" | 
 /**  The memory has a setting of its own. */
 "setAsMemory" | 
-/**  It asks for more memory at the start than the setting allows at all, and Java would not start. */
+/**  It asks for more memory than the setting allows at all, and Java would not start. */
 "aboveTheMemory" | 
 /**  The garbage collector was chosen in the setting for it. */
 "setAsCollector" | 
@@ -717,11 +717,7 @@ export type JavaOptions = {
 	extra: ExtraOption[],
 	/**  What Java gets of all that can be set, in this order. */
 	runs: Sourced<string>[],
-	/**
-	 *  How many options the game and the launcher add to that. Nothing while the game is not installed: then what
-	 *  the version suggests is missing in `runs` too.
-	 */
-	others?: number | null,
+	others: Others,
 };
 
 /**  What one place says. Whatever it leaves open is taken from the next one. */
@@ -1050,6 +1046,15 @@ export type Origin = { type: "instance" } |
 { type: "launcher" } | 
 /**  Nobody has set it, so it is as the version of the game suggests. */
 { type: "game" };
+
+/**  What the game and the launcher add to the options that can be set. */
+export type Others = 
+/**  So many options. */
+{ type: "known"; data: number } | 
+/**  Nobody knows before the game is installed, and what the version suggests is missing as well. */
+{ type: "notInstalled" } | 
+/**  The same, because the description of the version cannot be read. */
+{ type: "unreadable" };
 
 /**  A page about the launcher. The window names it, and the address is known here only. */
 export type Page = "website" | 

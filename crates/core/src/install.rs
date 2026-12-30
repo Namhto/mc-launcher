@@ -118,6 +118,18 @@ impl Installer {
         kept::describe(id, &self.sources()).await
     }
 
+    /// What the shared store says of a version. Nobody is asked.
+    pub async fn described_in_the_store(
+        &self,
+        id: &str,
+    ) -> Result<crate::meta::description::Description> {
+        let (id, hosts) = (id.to_owned(), self.services.hosts.clone());
+        on_the_disk(&self.root, move |root| {
+            kept::in_the_store(&id, root, &hosts)
+        })
+        .await
+    }
+
     /// The program of the Java that a version runs on.
     pub async fn java_of(&self, resolved: &Resolved) -> Result<PathBuf> {
         let component = resolved.java.component.clone();

@@ -21,15 +21,24 @@
   color: var(--muted);
 }
 
+/* A problem has its room above the box, as elsewhere on the screen. */
+.java-extra {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
 .java-row + .java-row,
 .java-row + .java-add {
   border-top: 1px solid var(--line);
 }
 
-/* A class path that somebody pasted is as long as a page. */
+/* A class path that somebody pasted is as long as a page. A line is filled before the next one begins, or the hyphen
+   of a long option would stand alone. */
 .java-option {
   display: -webkit-box;
   overflow: hidden;
+  word-break: break-all;
   font-family: var(--font-mono);
   font-size: var(--size-secondary);
   -webkit-box-orient: vertical;
@@ -127,7 +136,7 @@ s.java-option {
 
 .java-runs code {
   min-width: 0;
-  overflow-wrap: anywhere;
+  word-break: break-all;
   font-family: var(--font-mono);
   font-size: var(--size-label);
 }

@@ -23,7 +23,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::install::{self, Installer};
 use crate::instance::{self, Instance};
-use crate::java::{self, JavaOptions, Layers, ResolvedJava};
+use crate::java::{self, JavaOptions, Layers, Others, ResolvedJava};
 use crate::meta::{Computer, Resolved};
 use crate::settings::{GameWindow, Settings, SettingsFile, WhenGameStarts};
 use crate::store::{apart, on_the_disk};
@@ -401,28 +401,43 @@ impl Launcher {
         java::resolve(&layers, owned)
     }
 
-    /// The options of Java for an instance as they are set now. Before its game is installed nobody is asked what the
-    /// version adds, because the answer can take long.
+    /// The options of Java for an instance as they are set now, for a look at them. No service is asked: before the game
+    /// is installed, nobody knows what its version adds.
     pub async fn java_options(&self, id: &str) -> Result<JavaOptions> {
         let set = self.as_set(id).await?;
         let resolved = match set.instance.installed {
-            true => self.resolved(&set).await.ok(),
+            true => Some(self.resolved_in_the_store(&set).await),
             false => None,
         };
         let (owned, suggested) = match &resolved {
-            Some(resolved) => (owned(resolved), &resolved.default_user_jvm[..]),
-            None => (Vec::new(), &[][..]),
+            Some(Ok(resolved)) => (owned(resolved), &resolved.default_user_jvm[..]),
+            _ => (Vec::new(), &[][..]),
         };
         let java = self.java_settings(&set, &owned);
-        // A value in a word of its own is none, and the launcher adds where a crash is written down.
-        let options = owned.iter().filter(|one| one.starts_with('-')).count() + 1;
+        let others = match &resolved {
+            Some(Ok(_)) => {
+                // A value in a word of its own is none, and the launcher adds where a crash is written down.
+                let options = owned.iter().filter(|one| one.starts_with('-')).count() + 1;
+                Others::Known(options.try_into().unwrap_or(u32::MAX))
+            }
+            Some(Err(error)) => {
+                let line = format!("the Java options of {id:?}: {error}");
+                self.installer.out.log(LogLevel::Warning, line);
+                Others::Unreadable
+            }
+            None => Others::NotInstalled,
+        };
         Ok(JavaOptions {
             runs: java.runs(suggested),
-            others: resolved
-                .is_some()
-                .then(|| options.try_into().unwrap_or(u32::MAX)),
+            others,
             extra: java.extra,
         })
+    }
+
+    async fn resolved_in_the_store(&self, set: &AsSet) -> Result<Resolved> {
+        let version = set.instance.played().id();
+        let description = self.installer.described_in_the_store(&version).await?;
+        description.resolve(&Computer::this(), &features(set.window(), self.is_demo))
     }
 }
 

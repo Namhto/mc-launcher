@@ -9,28 +9,27 @@ pub(crate) fn rows(line: &str) -> Vec<String> {
     let mut rows: Vec<String> = Vec::new();
     // Whether the last row has got the word that belongs to it, so that another one is no part of it.
     let mut is_whole = false;
-    for Word { gap, text } in words(line) {
-        let begins = text.starts_with('-') || text.starts_with('@');
-        // Nobody means to keep it, and what comes after it belongs to the game as well.
-        if text.starts_with("--accessToken") {
-            break;
-        }
-        if begins {
+    // Whether it is the command of a whole program. In one, an unquoted word that belongs to nothing is the class.
+    let mut is_command = false;
+    for Word { gap, text } in words(without_the_sign_in(line)) {
+        if text.starts_with('-') || text.starts_with('@') {
             rows.push(text);
             is_whole = false;
             continue;
         }
         let Some(last) = rows.last_mut() else {
+            is_command = true;
             continue;
         };
         if let Some(joined) = with_its_value(last, &text) {
             let ends = matches!(last.as_str(), "-jar" | "-m" | "--module");
+            is_command |= matches!(last.as_str(), "-cp" | "-classpath" | "--class-path");
             *last = joined;
             is_whole = true;
             if ends {
                 break;
             }
-        } else if is_whole || is_a_class(&text) {
+        } else if is_whole || is_command || is_a_class(&text) {
             break;
         } else {
             last.push_str(&gap);
@@ -40,55 +39,107 @@ pub(crate) fn rows(line: &str) -> Vec<String> {
     rows
 }
 
+/// The line up to the word that has the token of the player in it, or its name. This looks at the line as it is, so
+/// that it holds with any quotes. What comes after it belongs to the game.
+fn without_the_sign_in(line: &str) -> &str {
+    let small = line.to_ascii_lowercase();
+    let names = ["accesstoken", "access_token", "--session", "token:"];
+    let Some(at) = names.iter().filter_map(|name| small.find(name)).min() else {
+        return line;
+    };
+    let before = &line[..at];
+    &before[..before.rfind(char::is_whitespace).unwrap_or(0)]
+}
+
 /// A word of the line, and the space before it.
 struct Word {
     gap: String,
     text: String,
 }
 
+/// A sign of the line, and whether it can begin or end a quote.
+#[derive(Clone, Copy)]
+struct Sign {
+    sign: char,
+    is_quote: bool,
+}
+
 /// Quotes hold a word together and are no part of it, as on a command line.
 fn words(line: &str) -> Vec<Word> {
+    let signs = signs(line);
     let mut words = Vec::new();
     let (mut gap, mut text) = (String::new(), None::<String>);
-    let mut is_quoted = false;
-    let mut signs = line.chars().peekable();
-    while let Some(sign) = signs.next() {
-        // No option can have one of these, and Java would not start with some of them.
-        let sign = if sign.is_control() { ' ' } else { sign };
-        match sign {
-            '\\' if signs.peek() == Some(&'"') => {
-                signs.next();
-                text.get_or_insert_default().push('"');
+    // The sign that ends the quote that is open.
+    let mut open: Option<char> = None;
+    for (at, &Sign { sign, is_quote }) in signs.iter().enumerate() {
+        let rest = &signs[at + 1..];
+        if open == Some(sign) && is_quote && (sign == '"' || is_at_an_end(rest)) {
+            open = None;
+        } else if open.is_none() && is_quote && begins_a_quote(sign, text.as_deref(), rest) {
+            open = Some(sign);
+            text.get_or_insert_default();
+        } else if sign.is_whitespace() && open.is_none() {
+            if let Some(text) = text.take() {
+                let gap = std::mem::take(&mut gap);
+                words.push(Word { gap, text });
             }
-            // One without a second one is a sign like any other.
-            '"' if is_quoted || is_closed(signs.clone()) => {
-                is_quoted = !is_quoted;
-                text.get_or_insert_default();
-            }
-            _ if sign.is_whitespace() && !is_quoted => {
-                if let Some(text) = text.take() {
-                    let gap = std::mem::take(&mut gap);
-                    words.push(Word { gap, text });
-                }
-                gap.push(sign);
-            }
-            _ => text.get_or_insert_default().push(sign),
+            gap.push(sign);
+        } else {
+            text.get_or_insert_default().push(sign);
         }
     }
     words.extend(text.map(|text| Word { gap, text }));
     words
 }
 
-/// Whether a quote comes that ends the word, and is no sign of its own.
-fn is_closed(signs: impl Iterator<Item = char>) -> bool {
-    let mut before = ' ';
-    for sign in signs {
-        if sign == '"' && before != '\\' {
-            return true;
+/// The signs with their backslashes read as Windows does: before a quote two of them are one, and one alone makes
+/// the quote a sign like any other. Elsewhere they are what they are.
+fn signs(line: &str) -> Vec<Sign> {
+    let mut signs = Vec::new();
+    let mut slashes = 0;
+    for sign in line.chars() {
+        // No option can have one of these, and Java would not start with some of them.
+        let sign = if sign.is_control() { ' ' } else { sign };
+        if sign == '\\' {
+            slashes += 1;
+        } else {
+            let stay = if sign == '"' { slashes / 2 } else { slashes };
+            signs.extend(vec![
+                Sign {
+                    sign: '\\',
+                    is_quote: false
+                };
+                stay
+            ]);
+            let is_quote = sign == '\'' || sign == '"' && slashes % 2 == 0;
+            signs.push(Sign { sign, is_quote });
+            slashes = 0;
         }
-        before = sign;
     }
-    false
+    signs.extend(vec![
+        Sign {
+            sign: '\\',
+            is_quote: false
+        };
+        slashes
+    ]);
+    signs
+}
+
+/// One that nothing ends is a sign like any other. So is a single one inside of a word, as in a name.
+fn begins_a_quote(quote: char, text: Option<&str>, rest: &[Sign]) -> bool {
+    let is_the_same = |sign: &Sign| sign.is_quote && sign.sign == quote;
+    if quote == '"' {
+        return rest.iter().any(is_the_same);
+    }
+    let mut ends = (0..rest.len()).filter(|&at| is_the_same(&rest[at]));
+    text.is_none_or(|text| text.ends_with(['=', ':']))
+        && ends.any(|at| is_at_an_end(&rest[at + 1..]))
+}
+
+/// Whether a word ends before these signs.
+fn is_at_an_end(rest: &[Sign]) -> bool {
+    rest.first().is_none_or(|next| next.sign.is_whitespace())
 }
 
 /// An option that waits for its value together with this one. Java takes the value as a word of its own, and here an
@@ -151,6 +202,7 @@ mod tests {
             "-Dmy.path=C:/My  Folder/x.txt",
             "-XX:OnError=echo it broke",
             "-Dname=O\"Brien",
+            "-Dname=O'Brien and Co",
             "@C:/my options.txt",
             "-Dname=Zoë.日本",
         ] {
@@ -170,6 +222,11 @@ mod tests {
                 "-Dd=",
                 "-De=1"
             ]
+        );
+        // Those of a guide for Linux, and backslashes that belong to no quote.
+        assert_eq!(
+            rows(r#"'-Da=1 2' -Db='O'Brien x' -Dc=C:\\x\y"#),
+            ["-Da=1 2", "-Db=O'Brien x", r"-Dc=C:\\x\y"]
         );
     }
 
@@ -205,15 +262,42 @@ mod tests {
         ] {
             assert_eq!(rows(&format!("{line} {game}")), options, "{line}");
         }
-        // Not even behind a class that does not look like one.
-        assert_eq!(rows("-Da=1 --accessToken abc -Db=1"), ["-Da=1"]);
-        assert_eq!(rows("-Da=1 --accessToken=abc"), ["-Da=1"]);
+        // Behind the program or the class path no word can be a part of an option, whatever the class is called.
+        for line in ["java -Da=1 Main x", "-cp a.jar -Da=1 Main x"] {
+            assert_eq!(rows(line).last().unwrap(), "-Da=1", "{line}");
+        }
+    }
+
+    #[test]
+    fn the_sign_in_of_the_player_is_in_no_row_whatever_the_quotes_are() {
+        const COMMANDS: [&str; 9] = [
+            r#"java "-Da=C:\my natives\\" -Xmx2G -cp a.jar net.minecraft.client.main.Main --username N --accessToken SECRET --gameDir "C:\my games""#,
+            r#"java "-Da=C:\my natives\" -Xmx2G -cp a.jar net.minecraft.client.main.Main --accessToken SECRET --gameDir "C:\my games""#,
+            r#""java" "-Da=C:\x\\" "-Db=1" "Main" "--accessToken" "SECRET" "--gameDir" "C:\y\\""#,
+            "java -cp a.jar -Da=1 'net.minecraft.client.main.Main' '--username' 'N' '--accessToken' 'SECRET'",
+            "java -Da=1 Main N token:SECRET:id",
+            "-Da=1 --username N --session token:SECRET:id",
+            "-Da=1 --session SECRET",
+            "-Da=1 --accessToken=SECRET -Db=1",
+            "-Da=1 -Dminecraft.ACCESS_TOKEN=SECRET",
+        ];
+        for line in COMMANDS {
+            let rows = rows(line);
+            assert!(!rows.concat().contains("SECRET"), "{rows:?}");
+        }
+        assert_eq!(
+            rows(COMMANDS[0]),
+            ["-Da=C:\\my natives\\", "-Xmx2G", "-cp a.jar"]
+        );
+        assert_eq!(rows(COMMANDS[2]), ["-Da=C:\\x\\", "-Db=1"]);
+        assert_eq!(rows(COMMANDS[3]), ["-cp a.jar", "-Da=1"]);
+        assert_eq!(rows("--accessToken SECRET"), [""; 0]);
     }
 
     #[test]
     fn a_quote_that_nothing_closes_does_not_swallow_the_rest() {
-        let line = r#"java "-Da=C:\x\" -Db=1 net.minecraft.client.main.Main --accessToken abc"#;
-        assert_eq!(rows(line), ["-Db=1"]);
+        assert_eq!(rows(r#"-Da="C:/x -Db=1"#), ["-Da=\"C:/x", "-Db=1"]);
+        assert_eq!(rows("-Da='x -Db=1"), ["-Da='x", "-Db=1"]);
     }
 
     #[test]
