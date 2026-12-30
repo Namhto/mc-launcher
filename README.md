@@ -34,7 +34,7 @@ Windows comes first. macOS and Linux are planned for later.
 
 ## Mockups
 
-These are pictures of the design, not of the app. The sign-in is built as it is drawn. Instances, New instance and the settings of an instance are built without what the pictures show of packs, the preset that an instance has, the list and the import of worlds, game settings, the choice of a colour and the hint on a card that its mods have updates. Presets are built without data packs. Moving up is not built. The instances, versions and numbers on the pictures are example data, and the app may look different when it is finished.
+These are pictures of the design, not of the app. The sign-in is built as it is drawn. Instances, New instance and the settings of an instance are built without what the pictures show of packs, the preset that an instance has, the list and the import of worlds, game settings, the choice of a colour and the hint on a card that its mods have updates. Presets are built with mods alone. Moving up is not built. The instances, versions and numbers on the pictures are example data, and the app may look different when it is finished.
 
 | Instances | New instance |
 |---|---|

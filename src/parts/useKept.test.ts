@@ -102,5 +102,16 @@ test("with several screens the next one says a refusal that nobody had time to r
   expect(second.result.current.refused).toBe("It was refused.");
   now.mockReturnValue(104_000);
   second.unmount();
+  const third = await open();
+  expect(third.result.current.refused).toBe("");
+
+  // Whoever puts it right at once and goes on hears no more of it.
+  act(() => third.result.current.change(REFUSED));
+  await wait();
+  await save();
+  act(() => third.result.current.change("right"));
+  await wait();
+  await save();
+  third.unmount();
   expect((await open()).result.current.refused).toBe("");
 });

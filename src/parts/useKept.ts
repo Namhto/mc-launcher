@@ -71,6 +71,12 @@ export function makeKept<Of, State, Change>({ read, save, changed, isOnManyScree
       };
     }, [of, again]);
 
+    /** A later change was saved, so the message is no longer true. */
+    const isOver = () => {
+      setRefused("");
+      said.current = undefined;
+    };
+
     useEffect(
       () => () => {
         const last = said.current;
@@ -86,7 +92,7 @@ export function makeKept<Of, State, Change>({ read, save, changed, isOnManyScree
       const next = async () => {
         const why = await save(of, change);
         if (why) refusal = { of, why };
-        else if (!refusalOf(of)) setRefused("");
+        else if (!refusalOf(of)) isOver();
         if (number === changes) await show.current();
       };
       // After one that broke, the next one is still saved.
@@ -104,7 +110,7 @@ export function makeKept<Of, State, Change>({ read, save, changed, isOnManyScree
       saving = whenSaved().then(async () => {
         why = await save(of, change);
         if (why && !isThere()) refusal = { of, why };
-        else if (!why && !refusalOf(of)) setRefused("");
+        else if (!why && !refusalOf(of)) isOver();
         if (number === changes) await show.current();
       });
       await saving;
