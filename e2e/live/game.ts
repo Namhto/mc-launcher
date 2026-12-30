@@ -11,6 +11,9 @@ const NO_ANSWER: ErrorCode[] = ["network", "unavailable"];
 /** The version of these scenarios that is small, and the one whose log has the token in it. */
 export const OLD = "1.8.9";
 
+/** An extra option of each instance, so that the real Java is tried with it before the game starts. */
+export const EXTRA = "-Dfile.encoding=UTF-8";
+
 /** Of the hidden desktop the sound is heard, so the game has none. */
 const SILENCE = "soundCategory_master:0.0\nsoundCategory_music:0.0\nsound:0.0\nmusic:0.0\n";
 
@@ -28,7 +31,7 @@ export async function startDemo(instances: Record<string, string | { version: st
     const game = path.join(dataFolder, "instances", name.toLowerCase(), ".minecraft");
     await mkdir(game, { recursive: true });
     await writeFile(path.join(game, "options.txt"), SILENCE);
-    const content = { schema: 1, name, game: { version, type: "release" }, loader: loader && { kind: "fabric", version: loader } };
+    const content = { schema: 1, name, game: { version, type: "release" }, loader: loader && { kind: "fabric", version: loader }, java: { extraArgs: [EXTRA] } };
     await writeFile(path.join(game, "..", "instance.json"), JSON.stringify(content));
   }
   return startAgain(dataFolder, more);

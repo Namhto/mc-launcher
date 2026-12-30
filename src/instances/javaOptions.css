@@ -29,7 +29,8 @@
 }
 
 .java-row + .java-row,
-.java-row + .java-add {
+.java-row + .java-add,
+.java-test {
   border-top: 1px solid var(--line);
 }
 
@@ -52,6 +53,15 @@ s.java-option {
 .java-ignored,
 .java-refused {
   color: var(--attention);
+}
+
+.java-accepted {
+  color: var(--accent);
+}
+
+/* The way on stands below the reason. */
+.java-test .button-link {
+  display: block;
 }
 
 /* The mockup draws where an option comes from as a small tag. */

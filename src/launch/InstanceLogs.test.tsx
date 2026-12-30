@@ -12,7 +12,8 @@ const steps = [
   step("files", "Checking the game files", { type: "going" }),
   step("java", "Checking Java", { type: "waiting" }),
 ];
-const launch: Launch = { instance: "survival", steps, command: null, hasStarted: false };
+const wish = { despiteMods: false, withoutOptions: false };
+const launch: Launch = { instance: "survival", wish, steps, command: null, hasStarted: false };
 
 const signedIn: SignIn = { type: "signedIn", player: { name: "PixelMarten", face: null }, problem: null };
 
@@ -153,6 +154,28 @@ test("what the core told meanwhile is newer than its answer", async () => {
   expect(lines()).toHaveLength(4);
 });
 
+test("options that Java does not take can be left out once, and what the player said about the mods stays", async () => {
+  const nowIs = await open();
+  const message = "Java 25 does not know -XX:+Nonsense.";
+  const java = step("java", "Checking Java", { type: "failed", error: { code: "javaOptionsRefused", message } });
+
+  await tell({ ...launch, wish: { ...wish, despiteMods: true }, steps: [...steps.slice(0, 3), java] });
+  expect(launchSteps().getByRole("alert").textContent).toBe(message);
+  expect(launchSteps().getByRole("link", { name: "Java options" }).getAttribute("href")).toBe("#/instance/survival/java");
+  fireEvent.click(launchSteps().getByRole("button", { name: "Start once without the extra options" }));
+  expect(play).toHaveBeenLastCalledWith({ despiteMods: true, withoutOptions: true });
+
+  // Something else goes wrong on that way.
+  const files = step("files", "Checking the game files", { type: "failed", error: { code: "network", message: "No network." } });
+  await tell({ ...launch, wish: { ...wish, withoutOptions: true }, steps: [...steps.slice(0, 2), files] });
+  fireEvent.click(launchSteps().getByRole("button", { name: "Try again" }));
+  expect(play).toHaveBeenLastCalledWith({ despiteMods: false, withoutOptions: true });
+
+  nowIs({ type: "signedOut" });
+  launchSteps().getByRole("link", { name: "Sign in" });
+  expect(launchSteps().queryByRole("button")).toBeNull();
+});
+
 test("mods that stop the game are named with what helps, and who is signed out signs in", async () => {
   const nowIs = await open();
   findings = [{ problem: "otherGame", stopsTheGame: true, other: "26.4.1", needs: [], mods: [{ file: "a.jar", name: "Lights", version: "1" }], isEither: false, off: null, project: null }];
@@ -163,9 +186,9 @@ test("mods that stop the game are named with what helps, and who is signed out s
   launchSteps().getByText("Lights is not made for Minecraft 26.4.1.");
   expect(screen.queryByText("In the tray.")).toBeNull();
   fireEvent.click(launchSteps().getByRole("button", { name: "Start anyway" }));
-  expect(play).toHaveBeenLastCalledWith(true);
+  expect(play).toHaveBeenLastCalledWith({ despiteMods: true, withoutOptions: false });
   fireEvent.click(launchSteps().getByRole("button", { name: "Try again" }));
-  expect(play).toHaveBeenLastCalledWith(false);
+  expect(play).toHaveBeenLastCalledWith(wish);
 
   nowIs({ type: "signedOut" });
   launchSteps().getByRole("link", { name: "Sign in" });
@@ -257,4 +280,13 @@ test.each(["is open", "is being looked for"])("a question about installing a mod
   cancel();
   await wait();
   launchSteps();
+});
+
+test("too much memory leads to its slider", async () => {
+  await open();
+  const java = step("java", "Checking Java", { type: "failed", error: { code: "javaHasNoMemory", message: "Move the slider down." } });
+
+  await tell({ ...launch, steps: [...steps.slice(0, 3), java] });
+  expect(launchSteps().getByRole("link", { name: "Go to the slider" }).getAttribute("href")).toBe("#/instance/survival/settings");
+  launchSteps().getByRole("button", { name: "Try again" });
 });

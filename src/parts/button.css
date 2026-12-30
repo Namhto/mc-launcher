@@ -81,6 +81,7 @@
   color: var(--accent);
   font: inherit;
   font-weight: var(--weight-medium);
+  text-align: start;
   text-decoration: underline;
   cursor: pointer;
 }

@@ -775,7 +775,10 @@ fn a_wrong_hash_from_fabrics_server_does_not_stay() {
 fn nobody_plays_without_a_sign_in() {
     let bench = Bench::with_a_version();
 
-    let refused = bench.core.play("first", false).unwrap_err();
+    let refused = bench
+        .core
+        .play("first", crate::launch::LaunchWish::default())
+        .unwrap_err();
 
     assert_eq!(refused.code, ErrorCode::SignIn);
     assert_eq!(refused.message, "Sign in to play.");

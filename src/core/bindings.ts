@@ -173,7 +173,7 @@ export const commands = {
 	 */
 	createInstance: (wanted: NewInstance, options?: InvokeOptions) => typedError<Instance, CoreError>(__TAURI_INVOKE("create_instance", { wanted }, options)),
 	/** Plays an instance, as a task: checks what the game needs, and gets what is not there. */
-	play: (instance: string, despite: boolean, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("play", { instance, despite }, options)),
+	play: (instance: string, wish: LaunchWish, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("play", { instance, wish }, options)),
 	/** How the last launch of an instance got on, when there was one since the launcher was started. */
 	launchOf: (instance: string, options?: InvokeOptions) => __TAURI_INVOKE<Launch | null>("launch_of", { instance }, options),
 	/** The games that run now. */
@@ -194,6 +194,8 @@ export const commands = {
 	memory: (of: MemoryOf, options?: InvokeOptions) => typedError<Memory, CoreError>(__TAURI_INVOKE("memory", { of }, options)),
 	/** The further options of Java that an instance has, and what its Java gets in the end. */
 	javaOptions: (instance: string, options?: InvokeOptions) => typedError<JavaOptions, CoreError>(__TAURI_INVOKE("java_options", { instance }, options)),
+	/** What the Java of an instance says to its options. */
+	testJavaOptions: (instance: string, options?: InvokeOptions) => typedError<JavaTest, CoreError>(__TAURI_INVOKE("test_java_options", { instance }, options)),
 	/** Checks the game files of an instance, as a task. */
 	verifyInstance: (instance: string, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("verify_instance", { instance }, options)),
 	/** Copies an instance under another name, as a task whose number is the answer. */
@@ -362,6 +364,10 @@ export type ErrorCode =
 "instanceBusy" | 
 /**  The Java that a game needs is there and does not start. */
 "javaDoesNotStart" | 
+/**  That Java starts, but not with the further options that are set for it. */
+"javaOptionsRefused" | 
+/**  The computer cannot give Java as much memory as is set. */
+"javaHasNoMemory" | 
 /**  The game would stop at its start because of its mods. The core says which on request. */
 "modsDoNotFit" | 
 /**  The game ended with an error. */
@@ -462,7 +468,9 @@ export type Fate =
 /**  The launcher or the description of the game says it, and nobody else. */
 "owned" | 
 /**  Java would take it for something else, or the option after it for a part of it. */
-"notAnOption";
+"notAnOption" | 
+/**  Java only prints something with it and ends. */
+"endsJava";
 
 export type FaultyMod = {
 	/**  The name of its file as it is now. */
@@ -715,6 +723,8 @@ export type Instances = {
 /**  The further options of an instance and what Java gets in the end, for the screen about them. */
 export type JavaOptions = {
 	extra: ExtraOption[],
+	/**  Which Java it is, when the game is installed. */
+	version?: number | null,
 	/**  What Java gets of all that can be set, in this order. */
 	runs: Sourced<string>[],
 	others: Others,
@@ -729,6 +739,17 @@ export type JavaSettings = {
 	extraArgs?: string[],
 	/**  The options of a preset or of the launcher that an instance does without. Only an instance has them. */
 	droppedArgs?: string[],
+};
+
+/**  What the Java of an instance made of its options. */
+export type JavaTest = {
+	accepts: boolean,
+	/**  For the player: which option is wrong, and what helps. */
+	text: string,
+	/**  Whether it starts when the further options are left out. The game can be started like that once. */
+	startsWithout: boolean,
+	/**  Whether the slider for the memory helps. */
+	isMemory: boolean,
 };
 
 /**  What sort of version it is, for the player to filter by. */
@@ -753,6 +774,8 @@ export type LastUpdate = {
 export type Launch = {
 	/**  The ID of the instance. */
 	instance: string,
+	/**  So that another try can be the same but for one thing. */
+	wish: LaunchWish,
 	/**  All steps, in the order they are taken. */
 	steps: LaunchStep[],
 	/**  The command that starts the game, without the token. There is one once the checks have passed. */
@@ -795,6 +818,14 @@ export type LaunchStepState =
 { type: "stopped" } | 
 /**  This is why the game does not start. */
 { type: "failed"; error: CoreError };
+
+/**  What the player wants in spite of what a check of an earlier launch has found. */
+export type LaunchWish = {
+	/**  To start the game although its mods do not fit. */
+	despiteMods: boolean,
+	/**  To leave out the further options of Java, wherever they come from. What is set stays as it is. */
+	withoutOptions: boolean,
+};
 
 /**  The two ways to see the same instances. */
 export type Layout = "cards" | "list";

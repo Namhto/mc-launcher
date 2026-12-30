@@ -2,7 +2,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { ExtraOption, Instance, InstanceChange, JavaOptions, Origin } from "../core/bindings";
+import type { CoreError, ExtraOption, Instance, InstanceChange, JavaOptions, JavaTest, Origin, SignIn } from "../core/bindings";
 import { addressOfInstance } from "../shell/route";
 import { InstanceScreen } from "./InstanceScreen";
 
@@ -13,6 +13,9 @@ let changes: InstanceChange[];
 let options: JavaOptions;
 /** Whether the core cannot say anything about them. */
 let isBroken: boolean;
+/** What the Java of the instance says to them, and what the core was asked to play. */
+let tested: JavaTest | CoreError;
+let played: unknown[];
 /** Whether the file of the instance cannot be written. */
 let isReadOnly: boolean;
 
@@ -37,7 +40,9 @@ beforeEach(() => {
     presets: [],
   };
   changes = [];
-  options = { extra: [one("-Da=1")], runs: [{ value: "-Xmx4096M", origin: launcher }], others: { type: "known", data: 11 } };
+  options = { version: 25, extra: [one("-Da=1")], runs: [{ value: "-Xmx4096M", origin: launcher }], others: { type: "known", data: 11 } };
+  tested = { accepts: true, text: "Java 25 accepts them.", startsWithout: true, isMemory: false };
+  played = [];
   isBroken = false;
   isReadOnly = false;
   mockIPC((command, args) => {
@@ -46,6 +51,16 @@ beforeEach(() => {
     if (command === "java_options") {
       if (isBroken) throw { code: "storage", message: "The file is damaged." } as unknown as Error;
       return structuredClone(options);
+    }
+    if (command === "test_java_options") {
+      if ("code" in tested) throw tested as unknown as Error;
+      return tested;
+    }
+    if (command === "launch_of") return null;
+    if (command === "game_log") return { lines: [], first: 0, next: 0 };
+    if (command === "play") {
+      played.push((args as { wish: unknown }).wish);
+      return { type: "task", data: 1 };
     }
     if (command === "fabric_versions") return { support: { type: "notSupported" }, problem: null };
     if (command === "settings") return { settings: { whenGameStarts: "keepOpen", gameWindow: "maximised" }, problem: null };
@@ -66,10 +81,13 @@ beforeEach(() => {
   }, { shouldMockEvents: true });
 });
 
-const open = async (part: "java" | "settings" = "java") => {
+const signedIn: SignIn = { type: "signedIn", player: { name: "PixelMarten", face: null }, problem: null };
+/** Until the core has given what the screen asked it for. */
+const settle = () => act(() => new Promise((done) => setTimeout(done, 5)));
+const open = async (part: "java" | "settings" = "java", signIn?: SignIn) => {
   window.location.hash = addressOfInstance("survival", part);
-  render(<InstanceScreen id="survival" signIn={undefined} heading={createRef()} />);
-  await act(() => new Promise((done) => setTimeout(done, 5)));
+  render(<InstanceScreen id="survival" signIn={signIn} heading={createRef()} />);
+  await settle();
 };
 const rows = () => [...document.querySelectorAll(".java-row")].map((row) => row.querySelector(".row-words")!.textContent);
 const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Add a Java option" });
@@ -120,6 +138,7 @@ test("each option says what it does, where it comes from, or why it is ignored",
     one("-XX:+UseZGC", { fate: "setAsCollector" }),
     one("-XX:+UseG1GC", { fate: "replaced" }),
     one("-cp x", { fate: "owned" }),
+    one("-version", { fate: "endsJava" }),
     one("@file", { fate: "notAnOption" }),
     one("-Dnot=1", { origin: launcher, fate: "dropped" }),
   ];
@@ -133,13 +152,14 @@ test("each option says what it does, where it comes from, or why it is ignored",
     "-XX:+UseZGCIgnored: how Java cleans up the memory is chosen already.",
     "-XX:+UseG1GCIgnored: another option below says how Java cleans up the memory.",
     "-cp xIgnored: MC Launcher or the game sets this, so that the game starts.",
+    "-versionIgnored: with it, Java only prints something and starts no game.",
     "@fileIgnored: Java would not take this as an option.",
     "-Dnot=1Left out for this instance.",
   ]);
   const struck = [...document.querySelectorAll("s.java-option")].map((option) => option.textContent);
   expect(struck).toEqual(options.extra.filter(({ fate }) => fate !== "used").map(({ text }) => text));
   const origins = [...document.querySelectorAll(".java-from")].map((origin) => origin.textContent);
-  expect(origins).toEqual(["As usual", "From the preset", ...Array<string>(6).fill("This instance"), "As usual"]);
+  expect(origins).toEqual(["As usual", "From the preset", ...Array<string>(7).fill("This instance"), "As usual"]);
   const [slider] = screen.getAllByRole("link", { name: "Go to the slider" });
   expect(slider!.getAttribute("href")).toBe("#/instance/survival/settings");
 });
@@ -173,6 +193,8 @@ test("why an option stays is said above the rows and in view, each time", async 
     press();
     await waitFor(() => expect(problem()).toBe("MC Launcher could not save the file."));
     expect(scrolled).toHaveBeenCalledTimes(time);
+    // The options are read again after each change, also after a refused one. The next press comes after that.
+    await settle();
   }
   expect(rows()).toHaveLength(1);
   expect(news()).not.toContain("Removed");
@@ -271,7 +293,7 @@ test("what came of Add is brought into view, also below the rows that it has add
   // Nor does the page move when the player has scrolled away and comes back to the window.
   const once = scrolled.length;
   act(() => void window.dispatchEvent(new Event("focus")));
-  await act(() => new Promise((done) => setTimeout(done, 5)));
+  await settle();
   expect(scrolled).toHaveLength(once);
   add("nothing");
   await waitFor(() => expect(news()).toContain("There is no Java option"));
@@ -287,11 +309,13 @@ test("what came of Add is brought into view, also below the rows that it has add
 
 test("a version that cannot be read is not said to be missing", async () => {
   options.others = { type: "unreadable" };
+  options.version = null;
   await open();
 
-  screen.getByText("MC Launcher cannot read which options the version adds. Check game files, under More options, repairs that.");
-  const check = screen.getByRole("link", { name: "Go to the settings" });
-  expect(check.getAttribute("href")).toMatch(/settings$/);
+  // Below the options, and at the test, which has to wait for it.
+  expect(screen.getAllByText("MC Launcher cannot read which options the version adds. Check game files, under More options, repairs that.")).toHaveLength(2);
+  const checks = screen.getAllByRole("link", { name: "Go to the settings" });
+  expect(checks.map((check) => check.getAttribute("href"))).toEqual(Array(2).fill("#/instance/survival/settings"));
 });
 
 test("why there is nothing to see is said", async () => {
@@ -300,4 +324,71 @@ test("why there is nothing to see is said", async () => {
 
   await screen.findByText("The file is damaged.");
   expect(screen.queryByRole("textbox")).toBeNull();
+});
+
+const testRow = () => document.querySelector<HTMLElement>(".java-test")!;
+const pressTest = () => fireEvent.click(within(testRow()).getByRole("button", { name: "Test" }));
+const said = () => within(testRow()).getByRole("status").textContent;
+const START = { name: "Start once without the extra options" };
+
+test("Test says what Java makes of the options, until they change", async () => {
+  await open();
+  within(testRow()).getByText("Test the options with Java 25");
+  expect(said()).toBe("Starts Java with them, without the game");
+
+  pressTest();
+  await waitFor(() => expect(said()).toBe("Java 25 accepts them."));
+  expect(screen.queryByRole("button", START)).toBeNull();
+
+  options.runs.push({ value: "-Db=1", origin: { type: "instance" } });
+  add("-Db=1");
+  await waitFor(() => expect(said()).toBe("Starts Java with them, without the game"));
+});
+
+test("a failed test offers to start once without the options, and the logs show how that goes", async () => {
+  tested = { accepts: false, text: "Java 25 does not know -XX:+Nonsense.", startsWithout: true, isMemory: false };
+  await open("java", signedIn);
+
+  pressTest();
+  await waitFor(() => expect(said()).toBe("Java 25 does not know -XX:+Nonsense."));
+  fireEvent.click(screen.getByRole("button", START));
+
+  expect(played).toEqual([{ despiteMods: false, withoutOptions: true }]);
+  expect(window.location.hash).toBe("#/instance/survival/logs");
+});
+
+test.each([
+  ["nobody is signed in", undefined, true],
+  ["Java does not start without them either", signedIn, false],
+])("no start is offered when %s", async (_, signIn, startsWithout) => {
+  tested = { accepts: false, text: "The computer cannot give that much.", startsWithout, isMemory: true };
+  await open("java", signIn);
+
+  pressTest();
+  await waitFor(() => expect(said()).toBe("The computer cannot give that much."));
+  expect(within(testRow()).getByRole("link", { name: "Go to the slider" }).getAttribute("href")).toBe("#/instance/survival/settings");
+  expect(screen.queryByRole("button", START)).toBeNull();
+});
+
+test("a test that cannot be made says why", async () => {
+  tested = { code: "javaDoesNotStart", message: "Java cannot be started." };
+  await open();
+
+  pressTest();
+  await waitFor(() => expect(said()).toBe("Java cannot be started."));
+});
+
+test("there is a test only for options, and only once the Java is there", async () => {
+  options.version = null;
+  await open();
+  within(testRow()).getByText("Test the options");
+  expect(said()).toMatch(/^The game is not installed yet/);
+  const button = within(testRow()).getByRole("button", { name: "Test" });
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  pressTest();
+  expect(said()).toMatch(/^The game is not installed yet/);
+
+  options.extra = [];
+  fireEvent.click(screen.getByRole("button", { name: "Remove -Da=1" }));
+  await waitFor(() => expect(testRow()).toBeNull());
 });
