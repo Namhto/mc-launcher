@@ -143,6 +143,13 @@ pub(crate) async fn list(
     Ok(list.shown(problem))
 }
 
+/// The names of the versions in the list of the cache, the newest first. Mojang is not asked.
+pub(crate) async fn known(file: PathBuf, out: &Outlet) -> Vec<String> {
+    let kept: Option<Kept> = list::in_the_cache(&file, out).await;
+    let versions = kept.map(|list| list.versions).unwrap_or_default();
+    versions.into_iter().map(|one| one.id).collect()
+}
+
 /// Where Mojang has the description of one version, and the hash of that file. Both are as Mojang sent
 /// them: whoever uses them looks at them first.
 pub(super) struct Published {

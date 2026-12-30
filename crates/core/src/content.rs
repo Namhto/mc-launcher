@@ -239,6 +239,15 @@ pub trait Source: Send + Sync {
     /// The builds of a project that fit, the newest first, or nothing when the project is gone.
     fn builds<'a>(&'a self, project: &'a str, fits: &'a Fits) -> Answer<'a, Option<Vec<Build>>>;
 
+    /// The builds of a mod for any of these versions of the game, the newest first, or nothing when it is gone. There
+    /// can be some for other versions among them.
+    fn builds_for<'a>(
+        &'a self,
+        project: &'a str,
+        loader: LoaderKind,
+        games: &'a [String],
+    ) -> Answer<'a, Option<Vec<Build>>>;
+
     /// One build, by its ID, or nothing when it is gone.
     fn build<'a>(&'a self, id: &'a str) -> Answer<'a, Option<Build>>;
 
@@ -259,7 +268,7 @@ pub trait Source: Send + Sync {
 
 /// Asks a question about each of these, all at the same time, and gives the answers in the same order. When one
 /// fails, the others end with it.
-async fn side_by_side<T, U, F>(all: Vec<T>, ask: impl Fn(T) -> F) -> Result<Vec<U>>
+pub(crate) async fn side_by_side<T, U, F>(all: Vec<T>, ask: impl Fn(T) -> F) -> Result<Vec<U>>
 where
     U: Send + 'static,
     F: Future<Output = Result<U>> + Send + 'static,

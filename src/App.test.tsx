@@ -28,6 +28,7 @@ async function openWindow(tasks: Task[] = []) {
       if (command === "settings") return { settings: { whenGameStarts: "keepOpen", java: {}, layout: "cards" }, problem: null };
       if (command === "data_folder") return "";
       if (command === "presets") return { all: ["a", "b"].map((id) => ({ id, name: id, description: "", builds: "release", entries: [] })), unusable: [] };
+      if (command === "preset_games") return { games: [], mods: 0, entries: [], problem: null };
       if (command === "instances") return { all: [], unusable: [] };
       if (command === "game_versions") return { latest: "26.4.1", versions: [], updated: 0, problem: null };
       if (command === "sign_in_state") return { type: "signedOut", problem: null, failed: null };

@@ -4,6 +4,7 @@
 //! elsewhere, so the list is right whatever was done to the files meanwhile.
 
 pub mod apply;
+pub mod matrix;
 pub mod plan;
 
 use std::collections::HashSet;

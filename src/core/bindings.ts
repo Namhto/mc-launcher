@@ -98,6 +98,11 @@ export const commands = {
 	modsForPreset: (instance: string, options?: InvokeOptions) => typedError<Portable, CoreError>(__TAURI_INVOKE("mods_for_preset", { instance }, options)),
 	/** Saves the mods of an instance as a new preset. It can ask Modrinth for the names of their pages. */
 	saveAsPreset: (instance: string, name: string, options?: InvokeOptions) => typedError<PresetSeen, CoreError>(__TAURI_INVOKE("save_as_preset", { instance, name }, options)),
+	/**
+	 * For which versions of the player's instances a preset is ready. With `asks` it asks Modrinth about what is old or not
+	 * known, and waits for the answer. Without it the answer comes at once, with what was known before.
+	 */
+	presetGames: (preset: string, asks: boolean, options?: InvokeOptions) => typedError<PresetGames, CoreError>(__TAURI_INVOKE("preset_games", { preset, asks }, options)),
 	/** What a preset gives in an instance, before anything is done. The player does without the `skipped` projects. */
 	planPreset: (instance: string, preset: string, skipped: string[], options?: InvokeOptions) => typedError<PresetPlanSeen, CoreError>(__TAURI_INVOKE("plan_preset", { instance, preset, skipped }, options)),
 	/** Begins to apply a preset to an instance. `token` is that of the plan which the player has seen. */
@@ -272,6 +277,25 @@ export type Begun =
 /**  Nothing began, because this goes on for the instance. */
 { type: "inTheWay"; data: InstanceWork };
 
+/**  What an entry has for a version of the game. */
+export type Cell = 
+/**  A build that comes without a question: as finished as the preset asks for, or the one that it names. */
+{ type: "ready"; data: {
+	version: string,
+	stage: Stage,
+} } | 
+/**  Only less finished ones, of which this is the best. */
+{ type: "unfinished"; data: {
+	version: string,
+	stage: Stage,
+} } | { type: "missing" } | 
+/**  The source does not have the project any more. */
+{ type: "gone" } | 
+/**  The source has not said it yet. */
+{ type: "notKnown" } | 
+/**  It is not a mod, and nothing else can be applied yet. */
+{ type: "notAMod" };
+
 /**  How Java frees the memory that the game no longer uses. */
 export type Collector = 
 /**  As Mojang suggests for the version, or else as Java decides. */
@@ -303,6 +327,13 @@ export type CurrentSettings = {
 	settings: Settings,
 	/**  Why these are the usual settings and not the ones of the player: their file cannot be used. */
 	problem?: CoreError | null,
+};
+
+export type EntryGames = {
+	project: string,
+	kind: ContentKind,
+	/**  One for each of the versions, in their order. */
+	cells: Cell[],
 };
 
 /**  What a screen shows of an entry. */
@@ -1058,6 +1089,24 @@ export type PresetChange = { type: "name"; data: string } | { type: "description
 	project: string,
 	kind: ContentKind,
 } };
+
+export type PresetGame = {
+	id: string,
+	/**  How many of the mods are ready for it, or nothing as long as that is not known of all of them. */
+	ready?: number | null,
+};
+
+/**  For which versions of the game a preset is ready. */
+export type PresetGames = {
+	/**  The versions of the instances, the newest first. */
+	games: PresetGame[],
+	/**  How many mods the preset has. Data packs are not applied yet, so they do not count. */
+	mods: number,
+	/**  In the order of the preset. */
+	entries: EntryGames[],
+	/**  Why the source did not say something that it was asked. */
+	problem?: CoreError | null,
+};
 
 /**  What the player decides about before a preset is applied. */
 export type PresetPlanSeen = {

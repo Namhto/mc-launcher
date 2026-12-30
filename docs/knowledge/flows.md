@@ -92,6 +92,14 @@ No screen begins this yet. It is there for going back in the history (E20-2).
 3. A mod that the player keeps on a chosen version gets that build as its `version` in the preset. The others take the newest build that fits.
 4. Look again when the player saves, so what is in the folder by then counts. Ask Modrinth for the names of the pages for 3 seconds at most, which can fail without harm, and write the file. The question cannot be left meanwhile. When nothing can go in, or the name cannot be used, nobody is asked and nothing is saved.
 
+## For which game versions a preset is ready
+
+1. The columns are the versions of the player's instances, the newest first, in the order of Mojang's list as it is in the cache. A version that the list does not have comes last. Without an instance there are no columns.
+2. What Modrinth said before is in `cache/preset-builds.json` and is shown at once, however old it is (`crates/core/src/preset/matrix.rs`).
+3. Modrinth is asked about each mod whose answer is more than an hour old, or does not cover all of the versions: one question for each, for all versions together. A mod without an answer keeps the old one and takes nothing from the others. An answer that nobody has asked for again in thirty days goes.
+4. A cell is ready when a build comes without a question: one that is as finished as the preset asks for, or the one that the preset names. Otherwise it says how finished the best one is, that there is none yet, or that Modrinth does not have the mod any more. The build is chosen as in step 2 of "Apply a preset to a game version".
+5. The last row counts the mods that are ready. It says nothing for a version as long as one mod is not known. Libraries are not looked at: they are part of the plan. Data packs do not count until E23.
+
 ## Apply a preset to a game version
 
 Steps 1 to 5 are the plan (`crates/core/src/preset/plan.rs`). They change nothing. `Core::plan_preset` works it out for a new instance, `Core::plan_preset_for` for one that is there.

@@ -51,6 +51,8 @@ beforeEach(() => {
     if (command === "icons") return icons.answer(args);
     if (command === "instances") return { all: instances, unusable: [] };
     if (command === "presets") return unreadable ? fail(unreadable) : { ...there, all: there.all.toSorted((one, other) => one.name.localeCompare(other.name)) };
+    // Without an instance there is no version of the game to be ready for.
+    if (command === "preset_games") return { games: [], mods: 0, entries: [], problem: null };
     if (command === "mod_names") {
       const answer = names(given.projects);
       return "code" in answer ? fail(answer) : answer;
