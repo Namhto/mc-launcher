@@ -94,7 +94,7 @@ The screens Modpacks, Servers and Screenshots are still empty.
 
 The sign-in works with a real account, and the game has been played with one, with Fabric and mods. Mojang reviewed the app ID of the launcher and lets it use the sign-in of the game since 29 Dec 2026. That is a permission for the service and no endorsement of the launcher. The automated tests use a stand-in for the services, so that no test needs an account.
 
-The whole project was audited on 29 Dec 2026, by AI like the reviews: architecture, code, security and interface. The audit found nothing that has to be fixed at once, and 15 small things to improve. Most of them are corrected since, and the rest are planned. [The report](docs/audits/audit-2026-12-29.md) shows the state of the app on that day and is not changed afterwards.
+The whole project was audited on 29 Dec 2026, by AI like the reviews: architecture, code, security and interface. The audit found nothing that has to be fixed at once, and 15 small things to improve. Most of them are corrected since, and the rest are planned. [The report](docs/audits/audit-2026-12-29.md) shows the state of the app on that day and is not changed afterwards. From M3 on, every milestone is audited like this before its build.
 
 Next come resource packs and shader packs.
 

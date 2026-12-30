@@ -289,6 +289,9 @@ PUT /cards/c21 idList=r pos=131074"
 MILESTONES=1 board done E1-3 --force;         ok $rc "done answers: $out"
 case "$out" in *"Epic E"*) ok 1 "an epic with open stories is not called complete: $out";; *) ok 0 "no word of an epic";; esac
 TITLE=Story EPIC1=d board done E1-1 --force;  has "the last story of an epic asks for the architecture review" "Epic E1 is complete: every story is Done. Run the architecture review"
+MILESTONES=1 EPIC1=d board done E1-1 --force; has "the epic that completes a milestone leaves its architecture to the audit" "The audit of M0 looks at its architecture"
+has "and the milestone asks for the audit" "Milestone M0 is complete: every story is Done. Run the milestone routine in docs/process/workflow.md now, with the audit first"
+case "$out" in *"Run the architecture review"*) ok 1 "no review of its own is asked for: $out";; *) ok 0 "no review of its own";; esac
 TITLE="Tech debt: x" EPIC1=d board done E1-1 --force
 case "$out" in *"Epic E"*) ok 1 "a ticket of that review does not ask for the next one: $out";; *) ok 0 "no second review";; esac
 

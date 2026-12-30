@@ -7,9 +7,9 @@ The development process of MC Launcher, decided by the user on 24 Dec 2026. It a
 1. One story, one branch, one pull request, one commit on `main`.
 2. `main` only receives squash merges of pull requests. Its history is a straight line, one commit per story.
 3. Unit tests are written with the code and run before every push. They are never skipped.
-4. Every pull request is reviewed by independent subagents before it is merged: code review, QA, a security scan, and a UX review when the interface changes. After each epic one more looks at the architecture as a whole.
+4. Every pull request is reviewed by independent subagents before it is merged: code review, QA, a security scan, and a UX review when the interface changes. After each epic one more looks at the architecture as a whole, and after each milestone the whole app is audited.
 5. Claude opens the pull requests and merges them itself once every gate is passed.
-6. After each milestone the whole end-to-end gold set runs, the native executable is built, and the user is told so that they can test it.
+6. After each milestone and its audit the whole end-to-end gold set runs, the native executable is built, and the user is told so that they can test it.
 7. There is no CI service for now. The local check and the git hooks do its job.
 8. The Trello board shows the real state at every step.
 9. The work goes on from one story to the next without waiting for the user, and before each new story the remaining backlog is reviewed.
@@ -25,7 +25,7 @@ The development process of MC Launcher, decided by the user on 24 Dec 2026. It a
 | 5. Pull request | `git push -u origin <branch>` (the hook runs the check), then `gh pr create`. The description says that every App scenario passed, and on which commit. | `review <id>`, and `note <id> "PR <link>"` |
 | 6. Reviews | Run the reviewers (next section). Fix what they find on the same branch, push, and ask the reviewer who found it to look again. | `untick` what a reviewer shows is not met |
 | 7. Merge | When every gate below is passed: `gh pr merge --squash --delete-branch`, then `git switch main && git pull`. | `done <id>` |
-| 8. Epic | If `done` says the epic is complete, start the architecture review (see below). The next story does not wait for it. | |
+| 8. Epic | If `done` says the epic is complete, start the architecture review (see below). The next story does not wait for it. When the epic completes its milestone, the audit takes its place. | |
 | 9. Milestone | If `done` says the milestone is complete, run "Closing a milestone" below before starting the next story. | |
 | 10. Go on | Begin again at step 1 in the same turn (see "Going on" below). | |
 
@@ -56,7 +56,7 @@ User decision, 25 Dec 2026. A finished story does not end the turn. The report o
 - a milestone has just been closed: the message about its build ends the turn, so that the user sees it. The next milestone begins in the next turn, without waiting for what they report from their test;
 - the user asked for something else, or to stop.
 
-`done` leaves a note of what comes next in the folder of git, and `tools/keep-going.sh`, which Claude Code runs when a turn is about to end, holds the turn up once when that note is still there. `start` takes the note away, and so does the comment on the milestone card (step 7 of "Closing a milestone"), so that the message about a build is not held up. A note older than four hours counts for nothing.
+`done` leaves a note of what comes next in the folder of git, and `tools/keep-going.sh`, which Claude Code runs when a turn is about to end, holds the turn up once when that note is still there. `start` takes the note away, and so does the comment on the milestone card (step 8 of "Closing a milestone"), so that the message about a build is not held up. A note older than four hours counts for nothing.
 
 ## The reviewers
 
@@ -99,6 +99,8 @@ User decision, 25 Dec 2026. A reviewer of a pull request sees one change. The `a
    - **Questions**, where the decision may be out of date, go to the user with both sides and a recommendation.
 3. A ticket is a story like any other, taken in the order of work, so it usually comes next. It may wait when the next story would change the same code anyway. The milestone is not closed without it.
 4. Tell the user the verdict and the tickets in the next message. The tickets of an epic do not call for another review of it.
+
+The epic that completes a milestone gets no review of its own: the audit of the milestone looks at the architecture of the whole app, and so at that epic too (user decision, 30 Dec 2026).
 
 Only one architecture review runs at a time. When two epics end close together, one run looks at both, and the tickets go into the later one.
 
@@ -158,16 +160,17 @@ A defect found in a story that is already Done gets a comment on that story's ca
 
 A milestone is complete when every one of its stories is in Done. `perl tools/trello-backlog.pl done <id>` says so when the last one lands, and `perl tools/trello-backlog.pl milestone M1` shows it at any time.
 
-1. **Main is current.** `git switch main && git pull`. The tree is clean. The architecture review of every epic of the milestone has reported, and its tickets are Done.
-2. **Check.** `bash tools/check.sh` passes.
-3. **Gold set.** Run the `qa` reviewer in milestone mode: every scenario of this milestone and of all earlier ones. Automated ones run with `bash tools/check.sh --e2e --live`, on a test build of this commit; manual ones are walked through where possible. A live check that a story defines is a Live scenario of the gold set (the newest-snapshot check of E4-2 is G1-8), so it runs here with the others.
-4. **Fix.** A failed scenario is a defect: fix it through a `fix/` pull request, add what the gold set was missing, and run the set again. A milestone is not closed on a failing gold set.
-5. **Build.** `bash tools/milestone-build.sh M1` builds the native executable and the installer, runs against that executable the gold scenarios that need no development switch, G0-1 first, and prints the full paths and SHA-256 sums. The files land in `builds/`, which is not kept in git. The script also stops when a Rust crate or an npm package has a known vulnerability (`cargo audit`, `npm audit`): update the package, or bring it to the user when there is no fix.
-6. **Tag.** `git tag -a m1 -m "M1 Play vanilla" && git push origin m1`, so the build can be traced to its commit.
-7. **Record.** Add the run to "Run history" in `e2e-gold-set.md` and bring "Where the project stands" in `README.md` up to date, and measure its pills again with `perl tools/scan-pills.pl` (`scans.md` says how, with a Sonar server that is set up for it and removed again), all through a `chore/` pull request. Put a comment on the milestone card: `perl tools/trello-backlog.pl note M1 "<commit, gold set result, where the build is>"`.
+1. **Main is current.** `git switch main && git pull`. The tree is clean. The architecture review of every epic of the milestone but the last has reported, and its tickets are Done.
+2. **Audit** (user decision, 30 Dec 2026). Audit the whole app as [audit.md](audit.md) says: architecture, code, security and interface, one reviewer after the other. The report goes into `docs/audits/` through a `chore/` pull request, and what it calls for is corrected before the next step. It runs once for a milestone: when its tickets are Done and `done` says again that the milestone is complete, go on with step 3.
+3. **Check.** `bash tools/check.sh` passes.
+4. **Gold set.** Run the `qa` reviewer in milestone mode: every scenario of this milestone and of all earlier ones. Automated ones run with `bash tools/check.sh --e2e --live`, on a test build of this commit; manual ones are walked through where possible. A live check that a story defines is a Live scenario of the gold set (the newest-snapshot check of E4-2 is G1-8), so it runs here with the others.
+5. **Fix.** A failed scenario is a defect: fix it through a `fix/` pull request, add what the gold set was missing, and run the set again. A milestone is not closed on a failing gold set.
+6. **Build.** `bash tools/milestone-build.sh M1` builds the native executable and the installer, runs against that executable the gold scenarios that need no development switch, G0-1 first, and prints the full paths and SHA-256 sums. The files land in `builds/`, which is not kept in git. The script also stops when a Rust crate or an npm package has a known vulnerability (`cargo audit`, `npm audit`): update the package, or bring it to the user when there is no fix.
+7. **Tag.** `git tag -a m1 -m "M1 Play vanilla" && git push origin m1`, so the build can be traced to its commit.
+8. **Record.** Add the run to "Run history" in `e2e-gold-set.md` and bring "Where the project stands" in `README.md` up to date, and measure its pills again with `perl tools/scan-pills.pl` (`scans.md` says how, with a Sonar server that is set up for it and removed again), all through a `chore/` pull request. Put a comment on the milestone card: `perl tools/trello-backlog.pl note M1 "<commit, gold set result, where the build is>"`.
    **Only for M1, on trial** (user decision, 25 Dec 2026): before the user tries the build, a subagent on Fable uses the app as a new player. It gets tasks from the first-use test (E19-7), such as "give the game more memory", and none of the design documents, and works through the end-to-end harness. It reports where it hesitated, what it pressed wrongly and which words it did not understand, and checks the launcher against complaints about the official and the other launchers that it can name a source for. It acts out no mood and makes no tickets: its report goes to the user with the build. Whether it becomes a fixed part of a milestone is decided on what that report was worth.
-8. **Tell the user.** In the message that ends the turn, and with a push notification when that tool is available: the milestone, the full path of the installer and the executable, what is new since the last milestone, the gold set result, and the manual scenarios the user should try themselves (anything that needs a real Microsoft account, or a judgement by eye).
-9. **Do not wait for the test.** The message ends the turn. The next milestone begins in the next turn, whether or not the user has tried the build. What they report from their test becomes `fix/` work or new stories, by their decision.
+9. **Tell the user.** In the message that ends the turn, and with a push notification when that tool is available: the milestone, the full path of the installer and the executable, what is new since the last milestone, the scores of the audit and its questions, the gold set result, and the manual scenarios the user should try themselves (anything that needs a real Microsoft account, or a judgement by eye).
+10. **Do not wait for the test.** The message ends the turn. The next milestone begins in the next turn, whether or not the user has tried the build. What they report from their test becomes `fix/` work or new stories, by their decision.
 
 **When a milestone waits on one story.** A story can stay open for a reason outside the work, for example E1-9, which is the user's own task. Work does not stop: once a milestone has nothing left in Backlog, `done` also moves to Ready the stories of the next milestone whose dependencies are Done (one milestone ahead, no further). `done` names the stories a milestone still waits for once one or two are left. Tell the user then that the milestone build waits for them. When the last story closes, run the routine at once, on `main` as it is at that moment, and say in the message which stories of the next milestone the build already contains.
 
