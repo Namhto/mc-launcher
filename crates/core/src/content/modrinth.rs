@@ -169,7 +169,6 @@ impl Modrinth {
         build_from(sent, wanted, &self.services.hosts)
     }
 
-    /// Builds by the hash of a file, as both questions about files answer them.
     /// The builds of a project for a loader and for any of these versions of the game. Without any, all of them.
     async fn builds_in(
         &self,
@@ -197,6 +196,7 @@ impl Modrinth {
         }))
     }
 
+    /// Builds by the hash of a file, as both questions about files answer them.
     async fn by_hash(&self, path: &str, question: Value) -> Result<HashMap<String, Build>> {
         let address = format!("{}/{path}", self.services.modrinth);
         // It answers with an empty list when it knows none of them.

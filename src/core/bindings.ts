@@ -293,6 +293,8 @@ export type Cell =
 { type: "gone" } | 
 /**  The source has not said it yet. */
 { type: "notKnown" } | 
+/**  The loader of the preset is not there for this version. */
+{ type: "noLoader" } | 
 /**  It is not a mod, and nothing else can be applied yet. */
 { type: "notAMod" };
 
@@ -1092,6 +1094,8 @@ export type PresetChange = { type: "name"; data: string } | { type: "description
 
 export type PresetGame = {
 	id: string,
+	/**  Whether the loader of the preset is there for it. Without it no mod can be, and nothing is counted. */
+	hasLoader: boolean,
 	/**  How many of the mods are ready for it, or nothing as long as that is not known of all of them. */
 	ready?: number | null,
 };

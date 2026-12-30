@@ -286,6 +286,66 @@ async fn a_mod_without_an_answer_takes_nothing_from_the_others() {
 }
 
 #[tokio::test]
+async fn an_old_answer_stays_when_only_another_mod_gets_a_new_one() {
+    let trial = trial();
+    for project in ["one", "two"] {
+        has(&trial, project, &[("a1", "release", &["26.4.1"])]);
+    }
+    preset(&trial, json!([entry("one"), entry("two")]));
+    asked(&trial).await;
+    for project in ["one", "two"] {
+        change(&trial, project, |told| told["updated"] = json!(1));
+    }
+    trial
+        .core
+        .content(crate::content::SourceId::Modrinth)
+        .unwrap()
+        .forget();
+    let broken = [mc_launcher_test_server::Answer::status(500)];
+    trial.server.serve("/v2/project/two/version", broken);
+
+    let games = asked(&trial).await;
+
+    assert!(games.problem.is_some());
+    assert_eq!(counts(&games)[0], ("26.4.1", Some(2)));
+    assert_eq!(counts(&known(&trial).await)[0], ("26.4.1", Some(2)));
+}
+
+#[tokio::test]
+async fn a_build_whose_file_is_no_mod_does_not_count() {
+    let trial = trial();
+    let mut zip = build(&trial.server, &("one", "content", json!([])));
+    zip["game_versions"] = json!(["26.4.1"]);
+    zip["files"][0]["filename"] = json!("one.zip");
+    says(&trial.server, "/v2/project/one/version", json!([zip]));
+    preset(&trial, json!([entry("one")]));
+
+    assert_eq!(
+        cells(&asked(&trial).await),
+        [[Cell::Missing, Cell::Missing]]
+    );
+}
+
+#[tokio::test]
+async fn without_an_answer_the_mods_after_the_first_ones_are_not_asked_about() {
+    let trial = trial();
+    let projects: Vec<String> = (0..20).map(|at| format!("mod{at}")).collect();
+    for project in &projects {
+        let path = format!("/v2/project/{project}/version");
+        trial
+            .server
+            .serve(&path, [mc_launcher_test_server::Answer::status(500)]);
+    }
+    let entries: Vec<Value> = projects.iter().map(|one| entry(one)).collect();
+    preset(&trial, json!(entries));
+
+    assert!(asked(&trial).await.problem.is_some());
+
+    let count = projects.iter().filter(|one| questions(&trial, one) > 0);
+    assert_eq!(count.count(), AT_ONCE);
+}
+
+#[tokio::test]
 async fn a_cache_that_cannot_be_read_is_made_anew_and_old_answers_go() {
     let trial = trial();
     has(&trial, "one", &[("o1", "release", &["26.4.1"])]);
@@ -322,4 +382,105 @@ async fn without_an_instance_nothing_is_asked() {
     assert_eq!(questions(&trial, "one"), 0);
     let error = trial.core.preset_games("none", true).await.unwrap_err();
     assert_eq!(error.code, ErrorCode::InvalidInput);
+}
+
+#[tokio::test]
+async fn a_version_that_cannot_be_one_does_not_get_into_the_question() {
+    let trial = trial();
+    has(&trial, "one", &[("o1", "release", &["26.4.1", "1.20.1"])]);
+    preset(&trial, json!([entry("one")]));
+    let folder = trial.root.path().join("instances/strange");
+    fs::create_dir_all(&folder).unwrap();
+    for version in [
+        "1".repeat(70_000),
+        "1.\u{202e}2".into(),
+        "a/b".into(),
+        String::new(),
+    ] {
+        let kept =
+            json!({ "schema": 1, "name": "x", "game": { "version": version, "type": "release" } });
+        fs::write(folder.join("instance.json"), kept.to_string()).unwrap();
+
+        let games = asked(&trial).await;
+
+        assert_eq!(games.problem, None);
+        assert_eq!(counts(&games), [("26.4.1", Some(1)), ("1.20.1", Some(1))]);
+    }
+}
+
+#[test]
+fn the_columns_are_in_the_order_of_the_list_and_not_too_many() {
+    let order: Vec<String> = (0..60).map(|at| format!("v{at}")).collect();
+    let all = order.iter().rev().cloned();
+    let all = ["20w14∞".to_owned()].into_iter().chain(all);
+    assert_eq!(columns(all, &order), order[..MOST_GAMES]);
+
+    let some = ["v3", "3D Shareware v1.34", "v3", "v1"].map(String::from);
+    let expected = ["v1", "v3", "3D Shareware v1.34"];
+    assert_eq!(columns(some.into_iter(), &order), expected);
+}
+
+#[tokio::test]
+async fn nothing_more_is_asked_once_nobody_waits() {
+    let trial = trial();
+    let projects: Vec<String> = (0..20).map(|at| format!("mod{at}")).collect();
+    let entries: Vec<Value> = projects.iter().map(|one| entry(one)).collect();
+    preset(&trial, json!(entries));
+    let preset = crate::preset::one(trial.root.path(), "mine").unwrap();
+    let source = trial.core.content(crate::content::SourceId::Modrinth);
+    let looks = std::sync::atomic::AtomicUsize::new(0);
+    let look = Look {
+        root: trial.root.path(),
+        source: Some(source.unwrap()),
+        is_wanted: &|| looks.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0,
+        out: &Outlet::to(|_| ()),
+    };
+
+    let games = look.at(&preset, vec![column("26.4.1")]).await;
+
+    // What has come is kept for the next look.
+    let is_known = |one: &&EntryGames| one.cells == [Cell::Gone];
+    assert_eq!(games.entries.iter().filter(is_known).count(), AT_ONCE);
+    let kept = known(&trial).await;
+    assert_eq!(
+        kept.entries
+            .iter()
+            .filter(|one| one.cells[0] == Cell::Gone)
+            .count(),
+        AT_ONCE
+    );
+}
+
+fn column(id: &str) -> Column {
+    Column {
+        id: id.into(),
+        has_loader: true,
+    }
+}
+
+#[tokio::test]
+async fn a_version_without_the_loader_is_not_asked_for_and_counts_nothing() {
+    let trial = trial();
+    has(&trial, "one", &[("o1", "release", &["26.4.1"])]);
+    let mut pack = entry("pack");
+    pack["kind"] = json!("datapack");
+    preset(&trial, json!([entry("one"), pack]));
+    let list = json!({ "schema": 1, "updated": now(), "games": ["26.4"] });
+    let file = trial.root.path().join("cache/fabric-games.json");
+    fs::write(file, list.to_string()).unwrap();
+
+    let games = asked(&trial).await;
+
+    // The instance on 26.4.1 has the loader, whatever the list says.
+    assert_eq!(counts(&games), [("26.4.1", Some(1)), ("1.20.1", None)]);
+    let has: Vec<bool> = games.games.iter().map(|game| game.has_loader).collect();
+    assert_eq!(has, [true, false]);
+    let expected = [
+        [ready("o1"), Cell::NoLoader],
+        [Cell::NotAMod, Cell::NotAMod],
+    ];
+    assert_eq!(cells(&games), expected);
+    assert_eq!(cells(&known(&trial).await), expected);
+    let requests = trial.server.requests_for("/v2/project/one/version");
+    assert!(!format!("{requests:?}").contains("1.20.1"));
 }

@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
 import { type Mod, modrinth } from "./modrinth";
-import { mojang } from "./mojang";
+import { LOADER, mojang } from "./mojang";
 import { frameProblems, WIDTHS, WINDOWS } from "./screen-rules";
 
 const both = [{ game: "1.1" }, { game: "1.0" }];
@@ -12,7 +12,9 @@ const MODS: Mod[] = [
   { name: "Early Lamps", builds: [{ game: "1.1", stage: "beta" }, { game: "1.0" }] },
   { name: "Late Lamps", builds: [{ game: "1.0" }] },
   { name: "W".repeat(60), builds: both },
+  { name: "Another Loader", builds: [{ game: "1.1", loader: "neoforge" }] },
 ];
+const FABRIC = { kind: "fabric", version: LOADER };
 const FILE = "cache/preset-builds.json";
 
 test.skipIf(!inject("testBuild"))("G2-28 A preset says for which game versions of the instances it is ready", async () => {
@@ -22,9 +24,9 @@ test.skipIf(!inject("testBuild"))("G2-28 A preset says for which game versions o
   const { dataFolder } = first;
   let { page } = first;
   let main = page.getByRole("main");
-  const instance = async (id: string, version: string) => {
+  const instance = async (id: string, version: string, loader?: object) => {
     await mkdir(path.join(dataFolder, "instances", id), { recursive: true });
-    await writeFile(path.join(dataFolder, "instances", id, "instance.json"), JSON.stringify({ schema: 1, name: id, game: { version, type: "release" } }));
+    await writeFile(path.join(dataFolder, "instances", id, "instance.json"), JSON.stringify({ schema: 1, name: id, game: { version, type: "release" }, loader }));
   };
   const openPresets = async () => {
     await page.getByRole("link", { name: "Instances" }).click();
@@ -49,7 +51,8 @@ test.skipIf(!inject("testBuild"))("G2-28 A preset says for which game versions o
   const questions = () => lamps.asked.filter(({ pathname }) => pathname.endsWith("/version")).length;
 
   await instance("new", "1.1");
-  await instance("old", "1.0");
+  // The stand-in for Fabric supports 1.1 alone, so the instance shows that there is a loader.
+  await instance("old", "1.0", FABRIC);
   await instance("old too", "1.0");
   await mkdir(path.join(dataFolder, "presets"), { recursive: true });
   const entries = MODS.map((_, at) => ({ source: "modrinth", project: `mod${String(at).padStart(5, "0")}` }));
@@ -62,7 +65,8 @@ test.skipIf(!inject("testBuild"))("G2-28 A preset says for which game versions o
     ["Early Lamps", "Beta", "Ready"],
     ["Late Lamps", "No build yet", "Ready"],
     ["W".repeat(60), "Ready", "Ready"],
-    ["Ready to install", "2 of 4", "4 of 4"],
+    ["Another Loader", "No build yet", "No build yet"],
+    ["Ready to install", "2 of 5", "4 of 5"],
   ];
   await expect.poll(table).toEqual(full);
   await looks("the table");
@@ -72,7 +76,7 @@ test.skipIf(!inject("testBuild"))("G2-28 A preset says for which game versions o
   await looks("with numbers");
 
   // One question for each mod, and none more when the player comes back.
-  expect(questions()).toBe(4);
+  expect(questions()).toBe(5);
   await openPresets();
   await expect.poll(table).toEqual(full);
 
@@ -80,8 +84,8 @@ test.skipIf(!inject("testBuild"))("G2-28 A preset says for which game versions o
   await main.getByText("More options").click();
   await main.getByRole("combobox", { name: "Builds" }).click();
   await page.getByRole("option", { name: "Betas too" }).click();
-  await expect.poll(async () => (await table()).at(-1)).toEqual(["Ready to install", "3 of 4", "4 of 4"]);
-  expect(questions()).toBe(4);
+  await expect.poll(async () => (await table()).at(-1)).toEqual(["Ready to install", "3 of 5", "4 of 5"]);
+  expect(questions()).toBe(5);
   await first.finish();
 
   // Without a network an old answer is there, and says that it is old. Versions that do not fit come in pages.
@@ -92,12 +96,13 @@ test.skipIf(!inject("testBuild"))("G2-28 A preset says for which game versions o
   main = page.getByRole("main");
   await openPresets();
   await main.getByText("Modrinth did not answer, so there can be newer builds than these.").waitFor();
-  expect((await table()).at(-1)).toEqual(["Ready to install", "3 of 4", "4 of 4"]);
-  for (const version of ["0.5", "0.4", "0.3", "0.2-with-a-long-name"]) await instance(version, version);
+  expect((await table()).at(-1)).toEqual(["Ready to install", "3 of 5", "4 of 5"]);
+  for (const version of ["0.5", "0.3", "0.2-with-a-long-name"]) await instance(version, version);
+  await instance("0.4", "0.4", FABRIC);
   await openPresets();
   await main.getByRole("button", { name: "Try again" }).waitFor();
   await expect.poll(async () => (await table())[0]).toEqual(["Mod", "1.1", "1.0", "0.5", "0.4"]);
-  await expect.poll(async () => (await table())[1]).toEqual(["Unknown mod", "Ready", "Ready", "Not checked yet", "Not checked yet"]);
+  await expect.poll(async () => (await table())[1]).toEqual(["Unknown mod", "Ready", "Ready", "No Fabric", "Not checked yet"]);
   await looks("pages");
   await main.getByRole("button", { name: "Next", exact: true }).click();
   await expect.poll(async () => (await table())[0]).toEqual(["Mod", "0.3", "0.2-with-a-long-name"]);

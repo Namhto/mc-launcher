@@ -143,9 +143,12 @@ impl Told {
     }
 }
 
+/// Whether the loader takes the file of this build for a mod.
+pub(crate) fn is_mod(build: &Build) -> bool {
+    is_mod_name(&build.file.name)
+}
+
 async fn answer(source: &dyn Source, fits: &Fits, question: &Question) -> Result<Learnt> {
-    // The loader takes no other file for a mod.
-    let is_mod = |build: &Build| is_mod_name(&build.file.name);
     Ok(match question {
         // Names are asked for all at once.
         Question::Name(_) => Learnt::Owner(None),

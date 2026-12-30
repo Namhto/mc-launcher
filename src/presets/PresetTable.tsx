@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import type { Cell, EntrySeen, PresetGames } from "../core/bindings";
 import { Button } from "../parts/Button";
 import { Icon } from "../parts/Icon";
@@ -21,8 +21,10 @@ interface Props {
   games?: PresetGames;
   /** Modrinth is being asked about it. */
   isAsking: boolean;
-  /** Why Modrinth did not say it all. */
-  problem: string;
+  /** Why Modrinth did not say it all the last time. */
+  silent: string;
+  /** Why there was no answer at all. */
+  failed: string;
   onAgain: () => void;
   /** Whether the numbers of the builds are shown. */
   hasNumbers: boolean;
@@ -34,7 +36,7 @@ interface Props {
 export const keyOf = ({ kind, project }: Pick<EntrySeen, "kind" | "project">) => `${kind} ${project}`;
 
 /** What is in a preset, and for which versions of the game each mod has a build. */
-export function PresetTable({ entries, nameOf, games: known, isAsking, problem, onAgain, hasNumbers, onPage, onRemove }: Props) {
+export function PresetTable({ entries, nameOf, games: known, isAsking, silent, failed, onAgain, hasNumbers, onPage, onRemove }: Props) {
   const [page, setPage] = useState(0);
   const all = known && known.mods > 0 ? known.games : [];
   // An instance can be gone meanwhile, and its version with it.
@@ -42,20 +44,52 @@ export function PresetTable({ entries, nameOf, games: known, isAsking, problem, 
   const from = shown * GAMES_AT_ONCE;
   const games = all.slice(from, from + GAMES_AT_ONCE);
   const cells = new Map(known?.entries.map((entry) => [keyOf(entry), entry.cells.slice(from, from + GAMES_AT_ONCE)]));
-  const isKnown = all.every(({ ready }) => ready != null);
-  const notKnown = isKnown ? "" : problem;
+
+  // An answer from before is good enough without a new one from Modrinth, and the line says that it is old.
+  const isKnown = all.every(({ ready, hasLoader }) => ready != null || !hasLoader);
+  const problem = failed || (isKnown ? "" : silent);
+  const isOld = !problem && silent !== "";
+  const line = useRef<HTMLParagraphElement>(null);
+  const wasPressed = useRef(false);
+  useLayoutEffect(() => {
+    if (!wasPressed.current || problem || isOld) return;
+    wasPressed.current = false;
+    // The button is gone, and the answer is in the table below the line.
+    if (document.activeElement === document.body) line.current?.focus({ preventScroll: true });
+  }, [problem, isOld]);
+  const tryAgain = (
+    <Button
+      onClick={() => {
+        wasPressed.current = true;
+        onAgain();
+      }}
+    >
+      {say("browse.try-again")}
+    </Button>
+  );
+
   const columns = [
     { name: say("presets.mod"), width: games.length > 0 ? "preset-of-mod" : undefined },
     ...games.map(({ id }) => ({ name: id })),
     { name: say("more-menu.title"), width: "preset-of-menu", isQuiet: true },
   ];
-
   return (
     <>
       <div className="problem-and-button">
-        <Problem>{notKnown}</Problem>
-        {notKnown && <Button onClick={onAgain}>{say("browse.try-again")}</Button>}
+        <Problem>{problem}</Problem>
+        {problem && tryAgain}
       </div>
+      {all.length > 0 && (
+        <div className="preset-about-games">
+          <p role="status" ref={line} tabIndex={-1}>
+            {isAsking && (!isKnown || silent) ? say("presets.games.asking") : isOld ? say("presets.games.old") : say("presets.games.line")}
+          </p>
+          {isOld && tryAgain}
+          {all.length > GAMES_AT_ONCE && (
+            <Pages page={shown} size={GAMES_AT_ONCE} total={all.length} onPage={setPage} shown={(values) => say("presets.games.shown", values)} />
+          )}
+        </div>
+      )}
       <Table label={say("presets.entries")} columns={columns}>
         {entries.map((entry) => {
           const { project, kind } = entry;
@@ -97,20 +131,18 @@ export function PresetTable({ entries, nameOf, games: known, isAsking, problem, 
               {say("presets.games.ready")}
             </th>
             {games.map(({ id, ready }) => (
-              <td key={id} className={ready != null && ready < known.mods ? "preset-count preset-to-read" : "preset-count"}>
-                {ready != null && say("presets.games.count", { count: number(ready), total: number(known.mods) })}
+              <td key={id}>
+                {ready != null && (
+                  <span className={ready < known.mods ? "preset-count preset-to-read" : "preset-count"}>
+                    {say("presets.games.count", { count: number(ready), total: number(known.mods) })}
+                  </span>
+                )}
               </td>
             ))}
             <td />
           </tr>
         )}
       </Table>
-      {all.length > 0 && (
-        <div className="preset-about-games">
-          <p role="status">{isAsking && !isKnown ? say("presets.games.asking") : problem && isKnown ? say("presets.games.old") : say("presets.games.line")}</p>
-          {all.length > GAMES_AT_ONCE && <Pages page={shown} size={GAMES_AT_ONCE} total={all.length} onPage={setPage} />}
-        </div>
-      )}
     </>
   );
 }
@@ -132,7 +164,7 @@ function InACell({ cell, isAsking, hasNumber }: { cell: Cell; isAsking: boolean;
           ) : (
             <StageTag stage={stage} />
           )}
-          {hasNumber && <span className="preset-number">{version}</span>}
+          {hasNumber && <BuildNumber>{version}</BuildNumber>}
         </div>
       );
     }
@@ -140,9 +172,30 @@ function InACell({ cell, isAsking, hasNumber }: { cell: Cell; isAsking: boolean;
       return <span className="preset-to-read">{say("presets.games.missing")}</span>;
     case "gone":
       return <span className="preset-to-read">{say("presets.games.gone")}</span>;
+    case "noLoader":
+      return <span className="preset-quiet">{say("presets.games.no-fabric")}</span>;
     case "notAMod":
       return <span className="preset-quiet">{say("apply.result.out")}</span>;
     case "notKnown":
-      return !isAsking && <span className="preset-quiet">{say("instance-mods.not-checked")}</span>;
+      return isAsking ? (
+        // The line above the table says it.
+        <span className="preset-quiet" aria-hidden="true">
+          …
+        </span>
+      ) : (
+        <span className="preset-quiet">{say("instance-mods.not-checked")}</span>
+      );
   }
 }
+
+/** The number of a build. One that is too long for its column goes on after a "+" or a "-", as in "0.9.1+mc26.4.1". */
+const BuildNumber = ({ children }: { children: string }) => (
+  <span className="preset-number">
+    {children.split(/(?<=[+-])/).map((part, at) => (
+      <span key={at}>
+        {at > 0 && <wbr />}
+        {part}
+      </span>
+    ))}
+  </span>
+);

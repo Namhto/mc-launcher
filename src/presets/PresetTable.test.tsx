@@ -23,7 +23,7 @@ const mine = (more: Partial<PresetSeen> = {}): PresetSeen => ({
 });
 /** The answer about these versions: how many mods are ready, and what each entry has. */
 const about = (versions: Record<string, number | null>, cells: Record<string, Cell[]>, more: Partial<PresetGames> = {}): PresetGames => ({
-  games: Object.entries(versions).map(([id, ready]) => ({ id, ready })),
+  games: Object.entries(versions).map(([id, ready]) => ({ id, ready, hasLoader: true })),
   mods: Object.keys(cells).length,
   entries: Object.entries(cells).map(([project, cells]) => ({ project, kind: "mod", cells })),
   problem: null,
@@ -31,8 +31,10 @@ const about = (versions: Record<string, number | null>, cells: Record<string, Ce
 });
 
 /** What was known before, and what Modrinth says. */
-let before: PresetGames;
+let before: PresetGames | CoreError;
 let answers: ((answer: PresetGames | CoreError) => void)[];
+/** What a mod is called, unless there is no network. */
+let names: ((project: string) => string) | undefined;
 let asked: { preset: string; asks: boolean }[];
 
 const nothing = about({ "26.4.1": null, "1.20.1": null }, { sodium: [notKnown, notKnown], zoomify: [notKnown, notKnown] });
@@ -43,14 +45,21 @@ beforeEach(() => {
   before = nothing;
   answers = [];
   asked = [];
+  names = (project) => project.toUpperCase();
   const icons = iconsInTests();
   mockIPC((command, args) => {
     if (command === "icons") return icons.answer(args);
-    if (command === "mod_names") return (args as { projects: string[] }).projects.map((project) => project.toUpperCase());
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- as the bridge does
+    if (command === "mod_names" && !names) throw { code: "network", message: "There is no network." } satisfies CoreError;
+    if (command === "mod_names") return (args as { projects: string[] }).projects.map(names!);
     if (command !== "preset_games") return null;
     const question = args as (typeof asked)[number];
     asked.push(question);
-    if (!question.asks) return before;
+    if (!question.asks) {
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- as the bridge does
+      if ("code" in before) throw before;
+      return before;
+    }
     return new Promise((resolve, reject) => {
       // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- as the bridge does
       answers.push((answer) => ("code" in answer ? reject(answer) : resolve(answer)));
@@ -95,7 +104,7 @@ test("each mod has a sign for each version, and the last row counts", async () =
     ["Ready to install", "1 of 2", "2 of 2"],
   ]);
   // Only what is not complete is to be read.
-  expect([...document.querySelectorAll("td.preset-to-read")].map((cell) => cell.textContent)).toEqual(["1 of 2"]);
+  expect([...document.querySelectorAll("tr:last-child .preset-to-read")].map((cell) => cell.textContent)).toEqual(["1 of 2"]);
   screen.getByText("The columns are the game versions of your instances.");
 });
 
@@ -115,8 +124,8 @@ test("as long as nothing is known it says so and counts nothing", async () => {
   await open();
   screen.getByText("Asking Modrinth which builds there are");
   expect(table().slice(1)).toEqual([
-    ["SODIUM", "", ""],
-    ["ZOOMIFY", "", ""],
+    ["SODIUM", "…", "…"],
+    ["ZOOMIFY", "…", "…"],
     ["Ready to install", "", ""],
   ]);
 });
@@ -128,10 +137,27 @@ test("without an answer the player can ask again", async () => {
   expect(table()[1]).toEqual(["SODIUM", "Not checked yet", "Not checked yet"]);
   screen.getByRole("button", { name: "Try again" }).focus();
   await press("Try again");
-  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Mine" }));
   expect(asked.filter(({ asks }) => asks)).toHaveLength(2);
-  expect(screen.queryByText("There is no network.")).toBeNull();
+  // It stays until there is an answer, so nothing moves away and back.
+  screen.getByText("There is no network.");
+  screen.getByText("Asking Modrinth which builds there are");
   await says(all);
+  expect(screen.queryByText("There is no network.")).toBeNull();
+  expect(document.activeElement?.textContent).toBe("The columns are the game versions of your instances.");
+  expect(table()[3]).toEqual(["Ready to install", "1 of 2", "2 of 2"]);
+});
+
+test("a question that fails says why, with and without an answer from before", async () => {
+  const wrong = (message: string): CoreError => ({ code: "storage", message });
+  before = wrong("The folder cannot be read.");
+  await open();
+  await says(wrong("The folder cannot be read."));
+  screen.getByText("The folder cannot be read.");
+  before = all;
+  await press("Try again");
+  await says(wrong("The preset is not there."));
+  screen.getByText("The preset is not there.");
+  expect(screen.queryByText(/^Modrinth did not answer/)).toBeNull();
   expect(table()[3]).toEqual(["Ready to install", "1 of 2", "2 of 2"]);
 });
 
@@ -142,6 +168,10 @@ test("an old answer stays without a new one, and a line says that it is old", as
   screen.getByText("Modrinth did not answer, so there can be newer builds than these.");
   expect(screen.queryByText("There is no network.")).toBeNull();
   expect(table()[3]).toEqual(["Ready to install", "1 of 2", "2 of 2"]);
+  await press("Try again");
+  await says(all);
+  screen.getByText("The columns are the game versions of your instances.");
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 });
 
 test("the numbers of the builds come when the player asks for them", async () => {
@@ -192,7 +222,7 @@ test("more versions than fit come in pages", async () => {
   await press("Next");
   expect(table()[0]).toEqual(["Mod", "1.21", "1.20", "1.19"]);
   expect(table()[1]).toEqual(["SODIUM", "Ready", "Ready", "Ready"]);
-  screen.getByText("5 to 7 of 7");
+  screen.getByText("Versions 5 to 7 of 7");
 });
 
 test("a change to the preset asks again, and an answer about the one before is not taken", async () => {
@@ -205,4 +235,39 @@ test("a change to the preset asks again, and an answer about the one before is n
   await says(all);
   await settled(() => first(nothing));
   expect(table()[3]).toEqual(["Ready to install", "1 of 2", "2 of 2"]);
+});
+
+test("a version that Fabric does not support says so, and is no problem", async () => {
+  const [first, second] = all.games;
+  before = {
+    ...all,
+    games: [first!, { ...second!, ready: null, hasLoader: false }],
+    entries: all.entries.map((entry) => ({ ...entry, cells: [entry.cells[0]!, { type: "noLoader" }] })),
+  };
+  await open();
+  await says(before);
+  expect(table().slice(1)).toEqual([
+    ["SODIUM", "Ready", "No Fabric"],
+    ["ZOOMIFY", "No build yet", "No Fabric"],
+    ["Ready to install", "1 of 2", ""],
+  ]);
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("a long number goes on after a plus or a minus", async () => {
+  await open();
+  await says(about({ "26.4.1": 2 }, { sodium: [ready("0.9.1-beta+mc26.4.1")], zoomify: [ready("1")] }));
+  await press("More for Mine");
+  await settled(() => fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show version numbers" })));
+  expect(document.querySelector(".preset-number")!.innerHTML).toBe("<span>0.9.1-</span><span><wbr>beta+</span><span><wbr>mc26.4.1</span>");
+});
+
+test("the names that did not come are asked for again with the builds", async () => {
+  names = undefined;
+  await open();
+  await says({ ...nothing, problem: { code: "network", message: "There is no network." } });
+  expect(table()[1]![0]).toBe("Unknown mod");
+  names = (project) => project.toUpperCase();
+  await press("Try again");
+  expect(table()[1]![0]).toBe("SODIUM");
 });

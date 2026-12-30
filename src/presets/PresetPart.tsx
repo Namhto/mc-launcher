@@ -37,9 +37,10 @@ const BUILDS: Record<Stage, { name: TextKey; line: TextKey }> = {
 /** One preset: what is in it, and what can be done with it. */
 export function PresetPart({ preset, usedBy, title, onChange, onAsk, onDuplicate, onDelete }: Props) {
   const { id, name, description, builds, entries } = preset;
-  const known = useModNames(entries.map(({ project }) => project));
+  const { tries, ...answer } = useGames(preset);
+  const { games } = answer;
+  const known = useModNames(entries.map(({ project }) => project), tries);
   const nameOf = ({ project, kind, short }: EntrySeen) => known(project) ?? short ?? say(kind === "datapack" ? "presets.unknown-pack" : "presets.unknown-mod");
-  const { games, isAsking, problem: notAnswered, again } = useGames(preset);
   const [hasNumbers, setHasNumbers] = useState(false);
   const [notOpened, setNotOpened] = useState("");
   const [removed, setRemoved] = useState("");
@@ -112,14 +113,7 @@ export function PresetPart({ preset, usedBy, title, onChange, onAsk, onDuplicate
         <PresetTable
           entries={entries}
           nameOf={nameOf}
-          games={games}
-          isAsking={isAsking}
-          problem={notAnswered}
-          onAgain={() => {
-            // The button goes away with the problem.
-            part.current?.focus();
-            again();
-          }}
+          {...answer}
           hasNumbers={hasNumbers}
           onPage={(project) => void openPage(project)}
           onRemove={(entry) => void remove(entry)}

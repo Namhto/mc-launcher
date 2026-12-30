@@ -3,7 +3,7 @@
 //! source is asked again when that is old. Nothing is worked out about the libraries that the mods need: that is the
 //! plan (`plan.rs`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -13,11 +13,12 @@ use specta::Type;
 use super::{Entry, Preset};
 use crate::Outlet;
 use crate::content::about::shown;
-use crate::content::resolve::{Staged, best};
+use crate::content::resolve::{Staged, best, is_mod};
 use crate::content::{Build, Kind, Source, Stage, side_by_side};
-use crate::error::Error;
+use crate::error::{Error, ErrorCode};
 use crate::event::LogLevel;
 use crate::loader::LoaderKind;
+use crate::meta::description::is_file_name;
 use crate::meta::list::now;
 use crate::store::{self, Document, on_the_disk};
 
@@ -28,6 +29,11 @@ pub(crate) const FILE: &str = "cache/preset-builds.json";
 const FRESH: i64 = 60 * 60;
 /// After how many seconds an answer goes that nobody has asked for again.
 const FORGOTTEN: i64 = 60 * 60 * 24 * 30;
+/// How many versions of the game the table has at most, and how long the name of one is, in bytes.
+const MOST_GAMES: usize = 50;
+const LONGEST_GAME: usize = 64;
+/// How many mods the source is asked about at once.
+const AT_ONCE: usize = 8;
 
 /// For which versions of the game a preset is ready.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -47,6 +53,8 @@ pub struct PresetGames {
 #[serde(rename_all = "camelCase")]
 pub struct PresetGame {
     pub id: String,
+    /// Whether the loader of the preset is there for it. Without it no mod can be, and nothing is counted.
+    pub has_loader: bool,
     /// How many of the mods are ready for it, or nothing as long as that is not known of all of them.
     pub ready: Option<u32>,
 }
@@ -79,6 +87,8 @@ pub enum Cell {
     Gone,
     /// The source has not said it yet.
     NotKnown,
+    /// The loader of the preset is not there for this version.
+    NoLoader,
     /// It is not a mod, and nothing else can be applied yet.
     NotAMod,
 }
@@ -135,7 +145,7 @@ impl Told {
             updated: now(),
             loader,
             games: games.to_vec(),
-            builds: builds.map(|all| all.into_iter().map(kept).collect()),
+            builds: builds.map(|all| all.into_iter().filter(is_mod).map(kept).collect()),
         }
     }
 
@@ -146,18 +156,43 @@ impl Told {
     }
 }
 
+/// A version of the game, and whether the loader of the presets is there for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Column {
+    pub id: String,
+    pub has_loader: bool,
+}
+
+/// The versions of the game that the table has, of all those that the instances name. `order` is the list of Mojang, the
+/// newest first, and one that it does not have comes last. An instance can come from somebody else, so what cannot be
+/// the name of a version is left out: all of them stand in one question.
+pub(crate) fn columns(of: impl Iterator<Item = String>, order: &[String]) -> Vec<String> {
+    let is_name =
+        |game: &String| game.len() <= LONGEST_GAME && is_file_name(game) && shown(game) == *game;
+    let games: BTreeSet<String> = of.filter(is_name).collect();
+    let mut games: Vec<String> = games.into_iter().rev().collect();
+    let place = |game: &String| order.iter().position(|one| one == game);
+    games.sort_by_key(|game| place(game).unwrap_or(usize::MAX));
+    games.truncate(MOST_GAMES);
+    games
+}
+
 /// The part of the core that answers.
 pub(crate) struct Look<'a> {
     /// The data folder.
     pub root: &'a Path,
     /// Whoever is asked about what is old or not known. Without one the answer is what is kept.
     pub source: Option<Arc<dyn Source>>,
+    /// Whether somebody still waits for the answer. Without that no more is asked.
+    pub is_wanted: &'a (dyn Fn() -> bool + Sync),
     pub out: &'a Outlet,
 }
 
 impl Look<'_> {
     /// For which of these versions the preset is ready.
-    pub async fn at(&self, preset: &Preset, games: Vec<String>) -> PresetGames {
+    pub async fn at(&self, preset: &Preset, games: Vec<Column>) -> PresetGames {
+        let for_mods = games.iter().filter(|game| game.has_loader);
+        let for_mods: Vec<String> = for_mods.map(|game| game.id.clone()).collect();
         let file = self.root.join(FILE);
         let kept = on_the_disk(&file, store::read::<Kept>).await;
         let mut kept = kept.unwrap_or_else(|error| {
@@ -168,14 +203,20 @@ impl Look<'_> {
         let mut problem = None;
         if let Some(source) = &self.source {
             let answers;
-            (answers, problem) = asked(source, preset, &games, kept).await;
+            (answers, problem) = asked(source, preset, &for_mods, kept, self.is_wanted).await;
             if let Some(error) = &problem {
                 self.warn(error);
             }
             if !answers.is_empty() {
                 kept.projects.extend(answers);
-                kept.projects
-                    .retain(|_, told| now() - told.updated < FORGOTTEN);
+                let here: HashSet<&str> = preset
+                    .entries
+                    .iter()
+                    .map(|one| one.project.as_str())
+                    .collect();
+                kept.projects.retain(|project, told| {
+                    here.contains(project.as_str()) || now() - told.updated < FORGOTTEN
+                });
                 let written = kept.clone();
                 let saved = on_the_disk(&file, move |file| store::write(file, &written)).await;
                 if let Err(error) = saved {
@@ -198,6 +239,7 @@ async fn asked(
     preset: &Preset,
     games: &[String],
     kept: &Kept,
+    is_wanted: &(dyn Fn() -> bool + Sync),
 ) -> (Vec<(String, Told)>, Option<Error>) {
     let loader = preset.loader;
     if games.is_empty() {
@@ -210,27 +252,41 @@ async fn asked(
     let mods = preset.entries.iter().filter(|one| one.kind == Kind::Mod);
     let mut wanted: Vec<String> = mods.map(|one| one.project.clone()).collect();
     wanted.retain(|project| !is_enough(project));
-    let answers = side_by_side(wanted, |project: String| {
-        let (source, games) = (Arc::clone(source), games.to_vec());
-        async move {
-            let builds = source.builds_for(&project, loader, &games).await;
-            // One without an answer does not take the answers of the others away.
-            Ok(builds.map(|builds| (project, Told::new(loader, &games, builds))))
-        }
-    });
+    let mut told = Vec::new();
     let mut problem = None;
-    let answers = match answers.await {
-        Ok(answers) => answers,
-        Err(error) => return (Vec::new(), Some(error)),
-    };
-    let answers = answers.into_iter().filter_map(|answer| {
-        let answer = answer.map_err(|error| problem.get_or_insert(error).code);
-        answer.ok()
-    });
-    (answers.collect(), problem)
+    for some in wanted.chunks(AT_ONCE) {
+        if !is_wanted() {
+            break;
+        }
+        let answers = side_by_side(some.to_vec(), |project: String| {
+            let (source, games) = (Arc::clone(source), games.to_vec());
+            async move {
+                let builds = source.builds_for(&project, loader, &games).await;
+                // One without an answer does not take the answers of the others away.
+                Ok(builds.map(|builds| (project, Told::new(loader, &games, builds))))
+            }
+        });
+        let answers = match answers.await {
+            Ok(answers) => answers,
+            Err(error) => return (told, Some(error)),
+        };
+        for answer in answers {
+            match answer {
+                Ok(answer) => told.push(answer),
+                Err(error) => problem = problem.or(Some(error)),
+            }
+        }
+        // Each of the others would wait as long for a source that is not there.
+        let is_away =
+            |error: &Error| matches!(error.code, ErrorCode::Network | ErrorCode::Unavailable);
+        if problem.as_ref().is_some_and(is_away) {
+            break;
+        }
+    }
+    (told, problem)
 }
 
-fn table(preset: &Preset, games: Vec<String>, kept: &Kept, problem: Option<Error>) -> PresetGames {
+fn table(preset: &Preset, games: Vec<Column>, kept: &Kept, problem: Option<Error>) -> PresetGames {
     let entries = preset.entries.iter().map(|entry| {
         let told = kept.projects.get(&entry.project);
         let told = told.filter(|told| told.loader == preset.loader);
@@ -244,15 +300,19 @@ fn table(preset: &Preset, games: Vec<String>, kept: &Kept, problem: Option<Error
     let entries: Vec<EntryGames> = entries.collect();
     let count = |mods: usize| u32::try_from(mods).unwrap_or(u32::MAX);
     let mods = || entries.iter().filter(|one| one.kind == Kind::Mod);
-    let games = games.into_iter().enumerate().map(|(at, id)| {
-        let cells = || mods().map(|one| &one.cells[at]);
-        let is_known = cells().all(|cell| *cell != Cell::NotKnown);
-        let ready = cells().filter(|cell| matches!(cell, Cell::Ready { .. }));
-        PresetGame {
-            id,
-            ready: is_known.then(|| count(ready.count())),
-        }
-    });
+    let games = games
+        .into_iter()
+        .enumerate()
+        .map(|(at, Column { id, has_loader })| {
+            let cells = || mods().map(|one| &one.cells[at]);
+            let is_known = cells().all(|cell| *cell != Cell::NotKnown);
+            let ready = cells().filter(|cell| matches!(cell, Cell::Ready { .. }));
+            PresetGame {
+                id,
+                has_loader,
+                ready: (has_loader && is_known).then(|| count(ready.count())),
+            }
+        });
     PresetGames {
         games: games.collect(),
         mods: count(mods().count()),
@@ -262,10 +322,14 @@ fn table(preset: &Preset, games: Vec<String>, kept: &Kept, problem: Option<Error
 }
 
 /// The build is chosen as the plan does it.
-fn cell(entry: &Entry, preset: &Preset, game: &String, told: Option<&Told>) -> Cell {
+fn cell(entry: &Entry, preset: &Preset, game: &Column, told: Option<&Told>) -> Cell {
     if entry.kind != Kind::Mod {
         return Cell::NotAMod;
     }
+    if !game.has_loader {
+        return Cell::NoLoader;
+    }
+    let game = &game.id;
     let Some(told) = told else {
         return Cell::NotKnown;
     };

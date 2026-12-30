@@ -9,8 +9,8 @@ export function forgetModNames() {
   names = new Map();
 }
 
-/** What these mods are called at Modrinth, as far as it is known. */
-export function useModNames(projects: string[]) {
+/** What these mods are called at Modrinth, as far as it is known. It is asked again with every other `tries`. */
+export function useModNames(projects: string[], tries = 0) {
   const [, setAnswers] = useState(0);
   const question = JSON.stringify(projects.filter((project) => !names.has(project)));
   useEffect(() => {
@@ -29,6 +29,6 @@ export function useModNames(projects: string[]) {
     return () => {
       active = false;
     };
-  }, [question]);
+  }, [question, tries]);
   return (project: string) => names.get(project);
 }

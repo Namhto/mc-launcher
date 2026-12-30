@@ -75,7 +75,8 @@ impl Trial {
         let mut outside = Outside::default();
         outside.net.http_to_this_computer = true;
         outside.net.tries = 1;
-        // Nobody asks Mojang here.
+        // Nobody asks Mojang or Fabric here.
+        outside.meta.fabric = server.url("/fabric");
         outside.meta.versions = server.url("/versions.json");
         outside.content.modrinth = server.url("/v2");
         outside.content.hosts = vec!["127.0.0.1".into()];

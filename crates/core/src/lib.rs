@@ -36,8 +36,9 @@ pub mod task;
 pub mod text;
 mod throttle;
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -80,7 +81,7 @@ use meta::description::kept::Sources;
 use meta::{Computer, Described, Description, GameVersions, Resolved, versions};
 use net::Net;
 use preset::apply::{PresetPlanSeen, Wish};
-use preset::matrix::{Look, PresetGames};
+use preset::matrix::{Column, Look, PresetGames, columns};
 use preset::plan::{Here, PresetPlan};
 use preset::{Entry, PresetChange, PresetSeen, PresetsSeen};
 use settings::{CurrentSettings, SettingChange, SettingsFile};
@@ -308,6 +309,8 @@ pub struct Core {
     mods_turn: Arc<tokio::sync::Mutex<()>>,
     /// One at a time asks for which versions the presets are ready.
     matrix_turn: tokio::sync::Mutex<()>,
+    /// How many have asked so far. Only the last one is still wanted.
+    matrix_looks: AtomicU64,
     mods_left: Arc<LeftOut>,
     changer: Arc<Changer>,
     /// Ends the look at a version of a mod that goes on.
@@ -406,6 +409,7 @@ impl Core {
             modrinth: OnceLock::new(),
             mods_turn: Arc::default(),
             matrix_turn: tokio::sync::Mutex::default(),
+            matrix_looks: AtomicU64::new(0),
             mods_left: Arc::default(),
             changer,
             doubting: Mutex::default(),
@@ -1029,22 +1033,31 @@ impl Core {
         });
         let (preset, instances) = read.await?;
         let order = versions::known(self.data.root().join(versions::FILE), &self.out).await;
-        let place = |game: &String| order.iter().position(|one| one == game);
-        let games: BTreeSet<String> = instances
-            .all
-            .into_iter()
-            .map(|one| one.game.version)
-            .collect();
-        let mut games: Vec<String> = games.into_iter().rev().collect();
-        // One that the list does not have comes last.
-        games.sort_by_key(|game| place(game).unwrap_or(usize::MAX));
+        let supported = fabric::games(&self.sources()?, asks).await;
+        // An instance that has the loader shows that there is one.
+        let with_loader = instances.all.iter().filter(|one| one.loader.is_some());
+        let with_loader: HashSet<String> =
+            with_loader.map(|one| one.game.version.clone()).collect();
+        let games = instances.all.into_iter().map(|one| one.game.version);
+        let games = columns(games, &order).into_iter().map(|id| Column {
+            has_loader: with_loader.contains(&id)
+                || supported.as_ref().is_none_or(|all| all.contains(&id)),
+            id,
+        });
+        let games = games.collect();
 
-        // Whoever comes while another one asks finds its answers.
+        // Whoever comes while another one asks ends that, and finds the answers that have come.
+        let looks = &self.matrix_looks;
+        let mine = match asks {
+            true => looks.fetch_add(1, Ordering::Relaxed) + 1,
+            false => 0,
+        };
         let turn = match asks {
             true => Some(self.matrix_turn.lock().await),
             false => None,
         };
         let look = Look {
+            is_wanted: &|| looks.load(Ordering::Relaxed) == mine,
             root: self.data.root(),
             source: turn
                 .as_ref()

@@ -94,9 +94,9 @@ No screen begins this yet. It is there for going back in the history (E20-2).
 
 ## For which game versions a preset is ready
 
-1. The columns are the versions of the player's instances, the newest first, in the order of Mojang's list as it is in the cache. A version that the list does not have comes last. Without an instance there are no columns.
+1. The columns are the versions of the player's instances, the newest first, in the order of Mojang's list as it is in the cache. A version that the list does not have comes last. What cannot be the name of a version is left out, because an instance can come from somebody else and all versions stand in one question. There are fifty at most. A version that Fabric does not support stays as a column that says so, is not asked for and counts nothing. An instance that has the loader shows that it is there. Without an instance there are no columns.
 2. What Modrinth said before is in `cache/preset-builds.json` and is shown at once, however old it is (`crates/core/src/preset/matrix.rs`).
-3. Modrinth is asked about each mod whose answer is more than an hour old, or does not cover all of the versions: one question for each, for all versions together. A mod without an answer keeps the old one and takes nothing from the others. An answer that nobody has asked for again in thirty days goes.
+3. Modrinth is asked about each mod whose answer is more than an hour old, or does not cover all of the versions: one question for each, for all versions together. Eight are asked about at once, and none after those when Modrinth does not answer, or when the player has gone on to another preset. A mod without an answer keeps the old one and takes nothing from the others. An answer that nobody has asked for again in thirty days goes the next time another preset gets one.
 4. A cell is ready when a build comes without a question: one that is as finished as the preset asks for, or the one that the preset names. Otherwise it says how finished the best one is, that there is none yet, or that Modrinth does not have the mod any more. The build is chosen as in step 2 of "Apply a preset to a game version".
 5. The last row counts the mods that are ready. It says nothing for a version as long as one mod is not known. Libraries are not looked at: they are part of the plan. Data packs do not count until E23.
 

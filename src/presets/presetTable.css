@@ -3,6 +3,13 @@
   width: 34%;
 }
 
+/* So that "No build yet" has room in the smallest window. */
+.preset .table th + th,
+.preset .table th + td,
+.preset .table td + td {
+  padding-inline: var(--space-4);
+}
+
 .preset-cell {
   display: flex;
   flex-wrap: wrap;
@@ -41,14 +48,21 @@
   font-weight: var(--weight-strong);
 }
 
+/* It stands above the table, because the heads of the columns are what its pages change. */
 .preset-about-games {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-8);
 }
 
 .preset-about-games > p {
   margin: 0;
   color: var(--muted);
   font-size: var(--size-secondary);
+}
+
+.preset-about-games > p:focus {
+  outline: none;
 }

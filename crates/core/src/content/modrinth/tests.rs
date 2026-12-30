@@ -369,6 +369,23 @@ async fn builds_come_with_their_file_and_what_they_need_the_newest_first() {
 }
 
 #[tokio::test]
+async fn the_builds_for_several_versions_come_with_one_question() {
+    let trial = Trial::new();
+    trial.says("/v2/project/AANobbMI/version", &json!([build()]));
+    let games = ["26.4.1".to_owned(), "1.20.1".to_owned()];
+
+    let builds = trial
+        .modrinth
+        .builds_for(SODIUM, LoaderKind::Fabric, &games);
+    assert_eq!(builds.await.unwrap().unwrap().len(), 1);
+
+    let asked = query(&trial.asked()[0]);
+    assert_eq!(asked["loaders"], r#"["fabric"]"#);
+    assert_eq!(asked["game_versions"], r#"["26.4.1","1.20.1"]"#);
+    assert_eq!(trial.asked().len(), 1);
+}
+
+#[tokio::test]
 async fn the_file_of_a_build_is_the_main_one_or_else_the_first() {
     let file = |name: &str, primary: bool| {
         let mut file = build()["files"][0].clone();
