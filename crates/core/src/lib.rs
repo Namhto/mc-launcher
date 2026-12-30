@@ -59,7 +59,7 @@ use content::mods::{self, FoundMods, ModSearch};
 use content::plan::ModPlan;
 use content::portable::Portable;
 use content::update::{InstanceMods, ModUpdates};
-use content::{Source, SourceId};
+use content::{Fits, Kind, Source, SourceId};
 use credentials::{CredentialStore, InMemory};
 use error::{Error, ErrorCode, Result};
 use event::{Event, LogLevel, LogLine};
@@ -79,6 +79,7 @@ use log::LogFile;
 use meta::description::kept::Sources;
 use meta::{Computer, Described, Description, GameVersions, Resolved, versions};
 use net::Net;
+use preset::plan::PresetPlan;
 use preset::{Entry, PresetChange, PresetSeen, PresetsSeen};
 use settings::{CurrentSettings, SettingChange, SettingsFile};
 use signs::on_one_line;
@@ -994,6 +995,23 @@ impl Core {
         };
         let saved = store::on_the_disk(self.data.root(), work).await?;
         Ok(saved.into())
+    }
+
+    /// What a preset gives in a new instance of this version of the game, before anything is fetched. It runs
+    /// inside a tokio runtime.
+    pub async fn plan_preset(&self, id: &str, game: &str) -> Result<PresetPlan> {
+        let id = id.to_owned();
+        let preset = store::on_the_disk(self.data.root(), move |root| preset::one(root, &id));
+        let preset = preset.await?;
+        let versions = self.game_versions().await?.versions;
+        let games: Vec<String> = versions.into_iter().map(|one| one.id).collect();
+        let fits = Fits {
+            kind: Kind::Mod,
+            game: Some(game.to_owned()),
+            loader: Some(preset.loader),
+        };
+        let source = self.content(SourceId::Modrinth)?;
+        preset::plan::plan(source, &fits, &preset, Vec::new(), &games).await
     }
 
     /// What of the mods of an instance goes into a preset, and what does not. It asks nobody. It runs inside a

@@ -16,6 +16,7 @@ use super::change::ModChange;
 use super::folder::{self, Change, ModFile};
 use super::lock::{Entry, KEPT, Lock, Reason, Update, Updated, is_mod_name};
 use super::plan::{self, Plan, Present, What, plan};
+use super::resolve;
 use super::{Build, BuildFile, Fits, Kind, Stage};
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
@@ -692,7 +693,7 @@ fn with_what_it_needs(project: &str, builds: &BTreeMap<String, Build>) -> BTreeS
             continue;
         };
         if found.insert(project) {
-            next.extend(plan::projects_needed(build, builds.values()).flatten());
+            next.extend(resolve::projects_needed(build, builds.values()).flatten());
         }
     }
     found

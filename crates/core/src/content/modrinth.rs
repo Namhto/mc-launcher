@@ -166,38 +166,7 @@ impl Modrinth {
 
     /// The build with its main file, or with the one that has this hash when it has such a one.
     fn build_of(&self, sent: Value, wanted: Option<&str>) -> Option<Build> {
-        let sent: SentBuild = serde_json::from_value(sent).ok()?;
-        let mut files = sent.files;
-        let asked = wanted.and_then(|asked| {
-            let is_it = |file: &SentFile| file.hashes.sha512.eq_ignore_ascii_case(asked);
-            files.iter().position(is_it)
-        });
-        let main = || files.iter().position(|file| file.primary).unwrap_or(0);
-        let main = asked.unwrap_or_else(main);
-        let file = (main < files.len()).then(|| files.swap_remove(main))?;
-        let is_safe = is_id(&sent.id)
-            && is_id(&sent.project_id)
-            && is_file_name(&file.filename)
-            && is_ours(&file.url, &self.services.hosts);
-        if !is_safe {
-            return None;
-        }
-        Some(Build {
-            id: sent.id,
-            project: sent.project_id,
-            version: sent.version_number,
-            stage: sent.version_type,
-            published: seconds(&sent.date_published)?,
-            games: sent.game_versions,
-            file: BuildFile {
-                name: file.filename,
-                address: file.url,
-                size: file.size,
-                sha1: sha1(&file.hashes.sha1)?,
-                sha512: sha512(&file.hashes.sha512)?,
-            },
-            needs: dependencies(sent.dependencies)?,
-        })
+        build_from(sent, wanted, &self.services.hosts)
     }
 
     /// Builds by the hash of a file, as both questions about files answer them.
@@ -411,6 +380,50 @@ struct SentDetails {
 struct SentPage {
     hits: Vec<Value>,
     total_hits: u32,
+}
+
+/// A build, unless there is something in it that is not safe to use.
+fn build_from(sent: Value, wanted: Option<&str>, hosts: &[String]) -> Option<Build> {
+    let sent: SentBuild = serde_json::from_value(sent).ok()?;
+    let mut files = sent.files;
+    let asked = wanted.and_then(|asked| {
+        let is_it = |file: &SentFile| file.hashes.sha512.eq_ignore_ascii_case(asked);
+        files.iter().position(is_it)
+    });
+    let main = || files.iter().position(|file| file.primary).unwrap_or(0);
+    let main = asked.unwrap_or_else(main);
+    let file = (main < files.len()).then(|| files.swap_remove(main))?;
+    let is_safe = is_id(&sent.id)
+        && is_id(&sent.project_id)
+        && is_file_name(&file.filename)
+        && is_ours(&file.url, hosts);
+    if !is_safe {
+        return None;
+    }
+    Some(Build {
+        id: sent.id,
+        project: sent.project_id,
+        version: sent.version_number,
+        stage: sent.version_type,
+        published: seconds(&sent.date_published)?,
+        games: sent.game_versions,
+        file: BuildFile {
+            name: file.filename,
+            address: file.url,
+            size: file.size,
+            sha1: sha1(&file.hashes.sha1)?,
+            sha512: sha512(&file.hashes.sha512)?,
+        },
+        needs: dependencies(sent.dependencies)?,
+    })
+}
+
+/// The builds in an answer that was recorded.
+#[cfg(test)]
+pub(crate) fn recorded(sent: Vec<Value>) -> Vec<Build> {
+    let hosts = Services::default().hosts;
+    let builds = sent.into_iter().map(|one| build_from(one, None, &hosts));
+    builds.collect::<Option<_>>().expect("each can be used")
 }
 
 #[derive(Deserialize)]
