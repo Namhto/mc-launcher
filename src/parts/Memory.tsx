@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commands, type JavaSettings, type Memory, type MemoryOf, type Origin } from "../core/bindings";
 import { Button } from "./Button";
 import { Problem } from "./Problem";
@@ -98,31 +98,30 @@ const ORIGIN: Record<Origin["type"], () => string> = {
   game: () => say("memory.usual"),
 };
 
-interface OfAnInstance {
-  id: string;
-  java: JavaSettings;
+interface OfABox {
+  memory: Memory | undefined;
+  problem: string;
+  /** What holds now. */
+  value: number;
+  /** Where that comes from, in two or three words. */
+  origin: string;
+  /** Whether it is set here, and not taken from elsewhere. */
+  isOwn: boolean;
+  /** The words of the button that takes the own value away. */
+  back: string;
+  /** What there is to know about it, while the slider stands on `shown`. */
+  line: (memory: Memory, shown: number) => string;
   onChange: (memory: number | null) => void;
 }
 
-/** The memory for the game of one instance. */
-export function InstanceMemory({ id, java, onChange }: OfAnInstance) {
-  const { memory, problem } = useMemory("newInstance", id);
-  const value = java.memoryMb ?? memory?.inherited.value ?? 0;
+/** The memory in a box of its own, with a slider. An instance and a preset have the same one. */
+function MemoryBox({ memory, problem, value, origin, isOwn, back, line, onChange }: OfABox) {
   const { shown, slider, focus } = useSlider(memory, value, onChange);
-  const isOwn = java.memoryMb != null;
-  let origin: ReactNode;
-  if (memory) {
-    origin = (
-      <span className={isOwn ? "memory-origin memory-own" : "memory-origin"}>
-        {ORIGIN[isOwn ? "instance" : memory.inherited.origin.type]()}
-      </span>
-    );
-  }
   return (
     <section className="memory" aria-labelledby="memory">
       <div className="memory-head">
         <h2 id="memory">{say("memory.title")}</h2>
-        {origin}
+        {memory && <span className={isOwn ? "memory-origin memory-own" : "memory-origin"}>{origin}</span>}
         {memory && isOwn && (
           <Button
             onClick={() => {
@@ -130,9 +129,7 @@ export function InstanceMemory({ id, java, onChange }: OfAnInstance) {
               focus();
             }}
           >
-            {memory.inherited.origin.type === "preset"
-              ? say("memory.back-preset", { size: inWords(memory.inherited.value) })
-              : say("memory.back", { size: inWords(memory.inherited.value) })}
+            {back}
           </Button>
         )}
       </div>
@@ -145,17 +142,66 @@ export function InstanceMemory({ id, java, onChange }: OfAnInstance) {
               {inWords(shown)}
             </span>
           </div>
-          <p>
-            {say("memory.left", {
-              total: onOneLine(memory.totalMb),
-              left: onOneLine(Math.max(memory.totalMb - shown, 0)),
-            })}{" "}
-            {say("memory.range")}
-          </p>
+          <p>{line(memory, shown)}</p>
           <Warning memory={memory} value={shown} />
         </>
       )}
     </section>
+  );
+}
+
+interface OfAnInstance {
+  id: string;
+  java: JavaSettings;
+  onChange: (memory: number | null) => void;
+}
+
+/** The memory for the game of one instance. */
+export function InstanceMemory({ id, java, onChange }: OfAnInstance) {
+  const { memory, problem } = useMemory("newInstance", id);
+  const isOwn = java.memoryMb != null;
+  const inherited = memory?.inherited.value ?? 0;
+  const from = memory?.inherited.origin.type ?? "game";
+  return (
+    <MemoryBox
+      memory={memory}
+      problem={problem}
+      value={java.memoryMb ?? inherited}
+      origin={ORIGIN[isOwn ? "instance" : from]()}
+      isOwn={isOwn}
+      back={from === "preset" ? say("memory.back-preset", { size: inWords(inherited) }) : say("memory.back", { size: inWords(inherited) })}
+      line={({ totalMb }, shown) => `${say("memory.left", { total: onOneLine(totalMb), left: onOneLine(Math.max(totalMb - shown, 0)) })} ${say("memory.range")}`}
+      onChange={onChange}
+    />
+  );
+}
+
+interface OfAPreset {
+  /** Nothing while the preset leaves it as usual. */
+  value: number | null;
+  onChange: (memory: number | null) => void;
+}
+
+/** The memory that a preset brings with it. What is usual is what a new instance has without a preset. */
+export function PresetMemory({ value, onChange }: OfAPreset) {
+  const { memory, problem } = useMemory("newInstance");
+  const usual = memory?.inherited.value ?? 0;
+  const isOwn = value !== null;
+  return (
+    <MemoryBox
+      memory={memory}
+      problem={problem}
+      value={value ?? usual}
+      origin={isOwn ? say("presets.memory.own") : say("memory.usual")}
+      isOwn={isOwn}
+      back={say("presets.memory.back")}
+      line={({ totalMb }) =>
+        isOwn
+          ? [say("presets.memory.line"), say("memory.computer", { total: onOneLine(totalMb) }), say("memory.range")].join(" ")
+          : say("presets.memory.usual", { size: onOneLine(usual) })
+      }
+      onChange={onChange}
+    />
   );
 }
 

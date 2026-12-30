@@ -1033,7 +1033,7 @@ test("the mods become a preset, which is shown then", async () => {
   screen.getByRole("dialog", { name: SAVE });
   answer();
   expect(begun.at(-1)).toEqual(["save_as_preset", { instance: "modded", name: "Shaders" }]);
-  await waitFor(() => expect(window.location.hash).toBe("#/presets/shaders%20and%20more"));
+  await waitFor(() => expect(window.location.hash).toBe("#/preset/shaders%20and%20more"));
 });
 
 test("without a mod for a preset the question only says why", async () => {

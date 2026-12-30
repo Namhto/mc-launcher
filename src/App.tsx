@@ -10,10 +10,11 @@ import { NewInstance } from "./new-instance/NewInstance";
 import { Icon } from "./parts/Icon";
 import { AddToPreset } from "./presets/AddToPreset";
 import { ApplyPreset } from "./presets/ApplyPreset";
+import { PresetScreen } from "./presets/PresetScreen";
 import { PresetsScreen } from "./presets/PresetsScreen";
 import { EasterEgg } from "./settings/egg/EasterEgg";
 import { Settings } from "./settings/Settings";
-import { ADD_MODS, ADD_PACKS, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE, goTo, INSTANCE, NEW_INSTANCE, sidebarOf, SIGN_IN, useGivenPreset, useShownId, useScreen } from "./shell/route";
+import { ADD_MODS, ADD_PACKS, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE, goTo, INSTANCE, NEW_INSTANCE, PRESET, sidebarOf, SIGN_IN, useGivenPreset, useShownId, useScreen } from "./shell/route";
 import { ScreenHead } from "./shell/ScreenHead";
 import { ABOUT } from "./shell/screens";
 import "./shell/shell.css";
@@ -59,8 +60,7 @@ function Screens() {
 
   // A new screen begins at its top, and the keyboard and a screen reader go on from its title. The
   // first screen leaves both where the window puts them.
-  // To choose another preset is not to open another screen.
-  const place = open === "presets" ? open : `${open}/${shownId}`;
+  const place = `${open}/${shownId}`;
   const shown = useRef(place);
   useEffect(() => {
     if (shown.current === place) return;
@@ -85,6 +85,8 @@ function Screens() {
           <AddMods key={shownId} id={shownId} heading={heading} />
         ) : open === ADD_PACKS ? (
           <AddPacks key={shownId} id={shownId} heading={heading} />
+        ) : open === PRESET ? (
+          <PresetScreen key={shownId} id={shownId} heading={heading} />
         ) : open === ADD_TO_PRESET ? (
           <AddToPreset key={shownId} id={shownId} heading={heading} />
         ) : open === APPLY_PRESET ? (

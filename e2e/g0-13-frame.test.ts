@@ -90,7 +90,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
     asCards.push(await places());
   }
   await main.getByRole("button", { name: "List" }).click();
-  await main.locator(".instance-list").waitFor();
+  await main.locator(".entry-list").waitFor();
   // Nothing moves when the player chooses the other layout.
   for (const [at, window] of WINDOWS.entries()) {
     await page.setViewportSize(window);
@@ -117,7 +117,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
     await expect.poll(() => page.getByRole("heading", { level: 1 }).innerText()).toBe(title);
     expect(Object.keys(SIDEBAR)).toContain(title);
     if (name === "Settings") await main.getByRole("combobox").first().waitFor();
-    if (name === "Presets") await main.getByRole("row", { name: /^w+/ }).first().waitFor();
+    if (name === "Presets") await main.getByRole("listitem").nth(1).waitFor();
     // The list stays chosen, so the cards come after it.
     if (title === "Instances") {
       await main.getByRole("listitem").first().waitFor();
@@ -125,6 +125,13 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
       await main.getByRole("button", { name: "Cards" }).click();
     }
     await look(title, { width: SIDEBAR[title]! });
+  }
+
+  // The preset itself: its mods, its settings and one that is gone.
+  for (const [address, what] of [["long/mods", "The mods of a preset"], ["long/settings", "The settings of a preset"], ["gone", "A preset that is gone"]] as const) {
+    await page.evaluate((address) => (location.hash = `#/preset/${address}`), address);
+    await (address === "gone" ? main.getByText("This preset is not there any more.") : address === "long/mods" ? main.getByRole("row", { name: /^w+/ }).first() : main.getByRole("slider")).waitFor();
+    await look(what, address === "long/settings" ? { width: WIDTHS.form, head: WIDTHS.list } : { width: WIDTHS.list });
   }
 
   // Both have the name of the preset as the way back.

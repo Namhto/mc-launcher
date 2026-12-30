@@ -32,7 +32,7 @@ export function InstanceSettings({ instance, tasks, change, ask }: Props) {
   const applied = useApplied(instance.id, tasks);
   const java = useJavaInShort(instance);
   return (
-    <div className="instance-settings as-form">
+    <div className="tab-settings as-form">
       {applied?.state.type === "failed" ? (
         <Problem>{lineOf(applied)}</Problem>
       ) : (

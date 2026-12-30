@@ -1,14 +1,15 @@
 import { expect, test } from "vitest";
-import { ADD_MODS, ADD_PACKS, ADD_TO_PRESET, addressOf, addressOfAddToPreset, addressOfApplyPreset, addressOfApplyTo, addressOfInstance, addressOfNewWith, addressOfPreset, APPLY_PRESET, APPLY_TO_INSTANCE, idAt, INSTANCE, MODDED, nameThePreset, NEW_INSTANCE, partAt, presetAt, screenAt, SCREENS, sidebarOf, SIGN_IN } from "./route";
+import { ADD_MODS, ADD_PACKS, ADD_TO_PRESET, addressOf, addressOfAddToPreset, addressOfApplyPreset, addressOfApplyTo, addressOfInstance, addressOfNewWith, addressOfPreset, APPLY_PRESET, APPLY_TO_INSTANCE, idAt, INSTANCE, MODDED, NEW_INSTANCE, partAt, PRESET, presetAt, presetPartAt, screenAt, SCREENS, sidebarOf, SIGN_IN } from "./route";
 
 test("an address leads to its screen, and any other to the instances", () => {
-  for (const screen of [...SCREENS, SIGN_IN, NEW_INSTANCE, INSTANCE, ADD_MODS, ADD_PACKS, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE] as const) expect(screenAt(addressOf(screen))).toBe(screen);
+  for (const screen of [...SCREENS, SIGN_IN, NEW_INSTANCE, INSTANCE, ADD_MODS, ADD_PACKS, PRESET, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE] as const) expect(screenAt(addressOf(screen))).toBe(screen);
 
   expect(sidebarOf(NEW_INSTANCE)).toBe("instances");
   expect(screenAt(MODDED)).toBe(NEW_INSTANCE);
   expect(sidebarOf(INSTANCE)).toBe("instances");
   expect(sidebarOf(ADD_MODS)).toBe("instances");
   expect(sidebarOf(ADD_PACKS)).toBe("instances");
+  expect(sidebarOf(PRESET)).toBe("presets");
   expect(sidebarOf(ADD_TO_PRESET)).toBe("presets");
   expect(sidebarOf(APPLY_PRESET)).toBe("presets");
   expect(sidebarOf(APPLY_TO_INSTANCE)).toBe("instances");
@@ -39,8 +40,11 @@ test("the address of an instance has the name of its folder, whatever it is", ()
 
 test("the address of a preset has the name of its file, whatever it is", () => {
   for (const id of ["my-mods", "my mods", "100%", "a#b", "été"]) {
-    expect(screenAt(addressOfPreset(id))).toBe("presets");
+    expect(screenAt(addressOfPreset(id))).toBe(PRESET);
     expect(idAt(addressOfPreset(id))).toBe(id);
+    expect(presetPartAt(addressOfPreset(id))).toBe("mods");
+    expect(idAt(addressOfPreset(id, "settings"))).toBe(id);
+    expect(presetPartAt(addressOfPreset(id, "settings"))).toBe("settings");
     expect(screenAt(addressOfAddToPreset(id))).toBe(ADD_TO_PRESET);
     expect(idAt(addressOfAddToPreset(id))).toBe(id);
     expect(screenAt(addressOfApplyPreset(id))).toBe(APPLY_PRESET);
@@ -53,18 +57,4 @@ test("the address of a preset has the name of its file, whatever it is", () => {
     expect(screenAt(addressOfNewWith(id))).toBe(NEW_INSTANCE);
     expect(presetAt(addressOfNewWith(id))).toBe(id);
   }
-});
-
-test("the shown preset goes into the address only while the presets are open", () => {
-  const after = (hash: string, before: string) => {
-    window.location.hash = hash;
-    nameThePreset("b", before);
-    return window.location.hash;
-  };
-  expect(after("#/presets", "")).toBe("#/presets/b");
-  expect(after("#/presets/a%20c", "a c")).toBe("#/presets/b");
-  // The player has pressed something else a moment ago, and the screen does not know it yet.
-  expect(after("#/settings", "")).toBe("#/settings");
-  expect(after("#/presets/other", "a")).toBe("#/presets/other");
-  window.location.hash = "";
 });

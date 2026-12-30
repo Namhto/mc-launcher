@@ -41,6 +41,7 @@ test.skipIf(!inject("testBuild"))("G2-29 A new instance begins with a preset", a
 
   // Without an instance for its mods the way leads to a new one, and the preset goes along.
   await page.getByRole("link", { name: "Presets" }).click();
+  await main.getByRole("link", { name: "Lights" }).click();
   await main.getByRole("link", { name: "Apply to an instance" }).click();
   await main.getByRole("link", { name: "New instance with mods" }).click();
   const preset = main.getByRole("combobox", { name: "Preset to start from" });

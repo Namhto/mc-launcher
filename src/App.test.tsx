@@ -177,19 +177,26 @@ test("each link opens its screen, whose title takes the keyboard", async () => {
   expect(current()).toEqual([links()[6]]);
 });
 
-test("to choose another preset is not to open another screen", async () => {
+test("a preset opens from the list with the keyboard on its title, and its tabs leave it where it is", async () => {
   await openWindow();
   await go("#/presets");
-  const second = await screen.findByRole("button", { name: /^b/ });
-  second.focus();
-  await act(async () => {
-    const moved = new Promise((done) => window.addEventListener("hashchange", done, { once: true }));
-    fireEvent.click(second);
-    await moved;
-  });
+  const press = (link: HTMLElement) =>
+    act(async () => {
+      const moved = new Promise((done) => window.addEventListener("hashchange", done, { once: true }));
+      fireEvent.click(link);
+      await moved;
+    });
+  await press(await screen.findByRole("link", { name: "b" }));
+  expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+  expect(await screen.findByRole("heading", { level: 1, name: "b" })).toBe(document.activeElement);
+  expect(current().map((link) => link.textContent)).toEqual(["Presets"]);
 
-  expect(second.getAttribute("aria-pressed")).toBe("true");
-  expect(document.activeElement).toBe(second);
+  // A tab is another part of the same screen.
+  const settings = within(await screen.findByRole("navigation", { name: "Parts of this preset" })).getByRole("link", { name: "Settings" });
+  settings.focus();
+  await press(settings);
+  expect(settings.getAttribute("aria-current")).toBe("page");
+  expect(document.activeElement).toBe(settings);
 });
 
 test("a click opens the screen here, whatever key is held", async () => {

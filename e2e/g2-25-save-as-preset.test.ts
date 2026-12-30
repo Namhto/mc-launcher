@@ -77,7 +77,7 @@ test.skipIf(!inject("testBuild"))("G2-25 The mods of an instance become a preset
   await page.keyboard.press("Enter");
 
   // The preset is there to be seen, with what the player chose and no more.
-  await main.getByRole("heading", { level: 2, name: "My lights" }).waitFor();
+  await main.getByRole("heading", { level: 1, name: "My lights" }).waitFor();
   const table = main.getByRole("table", { name: "Mods of the preset" });
   await expect.poll(() => table.locator("tbody .row-name-short").allInnerTexts()).toEqual(["Lamps", "Candles"]);
   const file = JSON.parse(await readFile(path.join(dataFolder, "presets", "my-lights.json"), "utf8")) as { entries: unknown[] };

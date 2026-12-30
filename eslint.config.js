@@ -15,7 +15,7 @@ export default defineConfig([
   },
   {
     files: ["src/**/*.{ts,tsx}"],
-    ignores: ["**/*.test.{ts,tsx}"],
+    ignores: ["**/*.test.{ts,tsx}", "**/*-in-tests.{ts,tsx}"],
     plugins: { launcher: { rules: { "listen-at-once": listenAtOnce, "own-text": ownText } } },
     rules: { "launcher/listen-at-once": "error", "launcher/own-text": "error" },
   },

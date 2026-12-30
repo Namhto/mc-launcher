@@ -79,7 +79,7 @@ export function frameProblems(page: Page, { width, head = width }: Frame) {
       for (const control of seen.filter((part) => part.matches("a, button, input, select, textarea, summary, [role=button]"))) {
         // What stands in a label is pressed with all that is in it: a round choice, the box of a search.
         // The name in a row of the list is pressed anywhere in the row.
-        const target = control.closest("label") ?? (control.matches(".instance-row h2 > a") ? control.closest("li")! : control);
+        const target = control.closest("label") ?? (control.matches(".entry-row h2 > a") ? control.closest("li")! : control);
         const box = target.getBoundingClientRect();
         if (box.width < 44 || box.height < 44) problems.push(`${Math.round(box.width)} by ${Math.round(box.height)} is too small: ${named(target)}`);
       }

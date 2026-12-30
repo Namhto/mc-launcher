@@ -45,7 +45,7 @@ export function JavaOptions({ instance, ask, startWithout }: Props) {
     title.current?.focus({ preventScroll: true });
   }, []);
   return (
-    <div className="instance-settings as-form">
+    <div className="tab-settings as-form">
       <div className="java-head">
         <a className="screen-back" href={addressOfInstance(instance.id, "settings")} onClick={openHere}>
           <Icon size={14}>

@@ -1,11 +1,10 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { createRef } from "react";
 import { beforeEach, expect, test } from "vitest";
 import type { Cell, CoreError, PresetGames, PresetSeen } from "../core/bindings";
 import { iconsInTests } from "../parts/icons-in-tests";
 import { NO_JAVA } from "./java-in-tests";
-import { PresetPart } from "./PresetPart";
+import { PresetParts } from "./PresetScreen";
 import { forgetModNames } from "./useModNames";
 
 const ready = (version: string, stage: "release" | "beta" = "release"): Cell => ({ type: "ready", data: { version, stage } });
@@ -77,7 +76,7 @@ const settled = (action: () => unknown = () => undefined) =>
   });
 const nobody = () => undefined;
 const part = (preset: PresetSeen) => (
-  <PresetPart preset={preset} usedBy={[]} title={createRef()} onChange={nobody} onAsk={() => Promise.resolve("")} onDuplicate={nobody} onDelete={nobody} />
+  <PresetParts preset={preset} onChange={nobody} onAsk={() => Promise.resolve("")} />
 );
 const open = async (preset = mine()) => {
   const { rerender } = render(part(preset));
@@ -183,7 +182,7 @@ test("the numbers of the builds come when the player asks for them", async () =>
     ["SODIUM", "Beta"],
     ["ZOOMIFY", "Beta"],
   ]);
-  await press("More for Mine");
+  await press("More");
   await settled(() => fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show version numbers" })));
   expect(table().slice(1, 3)).toEqual([
     ["SODIUM", "Beta0.9.1"],
@@ -209,9 +208,9 @@ test("without an instance, or without a mod, the list has no versions", async ()
     await says(answer);
     expect(table()).toEqual(names);
     expect(screen.queryByText(/^The columns are/)).toBeNull();
-    await press("More for Mine");
+    await press("More");
     expect(screen.queryByRole("menuitemcheckbox")).toBeNull();
-    await press("More for Mine");
+    await press("More");
   }
 });
 
@@ -259,7 +258,7 @@ test("a version that Fabric does not support says so, and is no problem", async 
 test("a long number goes on after a plus or a minus", async () => {
   await open();
   await says(about({ "26.4.1": 2 }, { sodium: [ready("0.9.1-beta+mc26.4.1")], zoomify: [ready("1")] }));
-  await press("More for Mine");
+  await press("More");
   await settled(() => fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show version numbers" })));
   expect(document.querySelector(".preset-number")!.innerHTML).toBe("<span>0.9.1-</span><span><wbr>beta+</span><span><wbr>mc26.4.1</span>");
 });

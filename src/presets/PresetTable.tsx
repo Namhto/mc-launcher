@@ -26,6 +26,8 @@ interface Props {
   /** Why there was no answer at all. */
   failed: string;
   onAgain: () => void;
+  /** The button that leads to more of them. It stands beside the line about the columns. */
+  addMods: ReactNode;
   /** Whether the numbers of the builds are shown. */
   hasNumbers: boolean;
   onPage: (project: string) => void;
@@ -36,7 +38,7 @@ interface Props {
 export const keyOf = ({ kind, project }: Pick<EntrySeen, "kind" | "project">) => `${kind} ${project}`;
 
 /** What is in a preset, and for which versions of the game each mod has a build. */
-export function PresetTable({ entries, nameOf, games: known, isAsking, silent, failed, onAgain, hasNumbers, onPage, onRemove }: Props) {
+export function PresetTable({ entries, nameOf, games: known, isAsking, silent, failed, onAgain, addMods, hasNumbers, onPage, onRemove }: Props) {
   const [page, setPage] = useState(0);
   const all = known && known.mods > 0 ? known.games : [];
   // An instance can be gone meanwhile, and its version with it.
@@ -79,16 +81,17 @@ export function PresetTable({ entries, nameOf, games: known, isAsking, silent, f
         <Problem>{problem}</Problem>
         {problem && tryAgain}
       </div>
-      {all.length > 0 && (
-        <div className="preset-about-games">
-          <p role="status" ref={line} tabIndex={-1}>
-            {isAsking && (!isKnown || silent) ? say("presets.games.asking") : isOld ? say("presets.games.old") : say("presets.games.line")}
-          </p>
-          {isOld && tryAgain}
-          {all.length > GAMES_AT_ONCE && (
-            <Pages page={shown} size={GAMES_AT_ONCE} total={all.length} onPage={setPage} shown={(values) => say("presets.games.shown", values)} />
-          )}
-        </div>
+      <div className="preset-about-games">
+        {/* Without an instance there are no columns. */}
+        <p role="status" ref={line} tabIndex={-1}>
+          {all.length > 0 && (isAsking && (!isKnown || silent) ? say("presets.games.asking") : isOld ? say("presets.games.old") : say("presets.games.line"))}
+        </p>
+        {all.length > 0 && isOld && tryAgain}
+        {addMods}
+      </div>
+      {/* Right above the table, because the heads of the columns are what its pages change. */}
+      {all.length > GAMES_AT_ONCE && (
+        <Pages page={shown} size={GAMES_AT_ONCE} total={all.length} onPage={setPage} shown={(values) => say("presets.games.shown", values)} />
       )}
       <Table label={say("presets.entries")} columns={columns}>
         {entries.map((entry) => {
@@ -106,7 +109,7 @@ export function PresetTable({ entries, nameOf, games: known, isAsking, silent, f
                     <span className="row-name-short" title={called}>
                       {called}
                     </span>
-                    {kind === "datapack" && <span className="presets-line">{say("presets.data-pack")}</span>}
+                    {kind === "datapack" && <span className="preset-kind">{say("presets.data-pack")}</span>}
                   </div>
                 </div>
               </th>

@@ -1,0 +1,317 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createRef } from "react";
+import { beforeEach, expect, test } from "vitest";
+import { choose, entriesOf } from "../parts/dropdown-in-tests";
+import { useShownId } from "../shell/route";
+import { coreInTests, entry, preset, wrong } from "./core-in-tests";
+import { NO_JAVA } from "./java-in-tests";
+import { PresetScreen } from "./PresetScreen";
+
+let core: ReturnType<typeof coreInTests>;
+
+beforeEach(() => {
+  window.location.hash = "";
+  core = coreInTests();
+});
+
+/** Does it, and waits for what comes of it. */
+const settled = (action: () => unknown) =>
+  act(async () => {
+    action();
+    await Promise.resolve();
+  });
+const heading = createRef<HTMLHeadingElement>();
+/** As the window has it: another preset is another screen. */
+function Shown() {
+  const id = useShownId();
+  return <PresetScreen key={id} id={id} heading={heading} />;
+}
+const goTo = (address: string) =>
+  act(async () => {
+    const moved = new Promise((done) => window.addEventListener("hashchange", done, { once: true }));
+    window.location.hash = address;
+    await moved;
+  });
+const open = async (address = "#/preset/a") => {
+  await goTo(address);
+  const drawn = render(<Shown />);
+  await screen.findByRole("navigation", { name: "Parts of this preset" });
+  return drawn;
+};
+const openSettings = () => open("#/preset/a/settings");
+const press = (name: string | RegExp, within_: Pick<typeof screen, "getByRole"> = screen) => settled(() => fireEvent.click(within_.getByRole("button", { name })));
+const pick = async (of: string, name: string) => {
+  await press(of);
+  await settled(() => fireEvent.click(screen.getByRole("menuitem", { name })));
+};
+const title = () => screen.getByRole("heading", { level: 1 }).textContent;
+const tabs = () => within(screen.getByRole("navigation")).getAllByRole("link");
+const rows = () => screen.getAllByRole("rowheader").map((row) => row.textContent);
+const field = (name: string) => screen.getByRole<HTMLInputElement>("textbox", { name });
+const apply = () => screen.queryByRole("link", { name: "Apply to an instance" });
+
+test("a preset has a screen like the one of an instance", async () => {
+  core.there.all = [preset("a", { description: "For houses", entries: [entry("1"), entry("2")] }), preset("b")];
+  await open();
+
+  expect(title()).toBe("Name of a");
+  screen.getByText("For houses");
+  expect(screen.getByRole("link", { name: "Presets" }).getAttribute("href")).toBe("#/presets");
+  expect(apply()!.getAttribute("href")).toBe("#/apply-preset/a");
+  expect(apply()!.className).toContain("button-primary");
+  expect(tabs().map((tab) => [tab.textContent, tab.getAttribute("href"), tab.getAttribute("aria-current")])).toEqual([
+    ["Mods 2", "#/preset/a/mods", "page"],
+    ["Settings", "#/preset/a/settings", null],
+  ]);
+  await waitFor(() => expect(rows()).toEqual(["Mod 1", "Mod 2"]));
+  expect(screen.getByRole("link", { name: "Add mods" }).getAttribute("href")).toBe("#/add-to-preset/a");
+
+  await goTo("#/preset/a/settings");
+  expect(tabs().map((tab) => tab.getAttribute("aria-current"))).toEqual([null, "page"]);
+  expect(screen.queryByRole("table")).toBeNull();
+  screen.getByRole("region", { name: "Memory for the game" });
+});
+
+test("a new preset has one thing to do: to add mods", async () => {
+  core.there.all = [preset("a")];
+  await open();
+  screen.getByText(/^No mods in this preset yet\./);
+  expect(apply()).toBeNull();
+  expect(screen.getByRole("link", { name: "Add mods" }).className).toContain("button-primary");
+  expect(tabs()[0]!.textContent).toBe("Mods");
+});
+
+test("one that is gone, or whose file cannot be used, says so and has nothing to press but the way back", async () => {
+  core.there.unusable = [{ id: "broken", problem: wrong("The file is damaged.") }];
+  await goTo("#/preset/gone");
+  render(<Shown />);
+  await screen.findByText("This preset is not there any more.");
+  expect(screen.getAllByRole("link")).toHaveLength(1);
+  expect(screen.queryByRole("button")).toBeNull();
+
+  await goTo("#/preset/broken");
+  await screen.findByText("The file is damaged.");
+  expect(title()).toBe("broken");
+});
+
+test("a mod has its short name until Modrinth says the other, and when it does not", async () => {
+  core.there.all = [preset("a", { entries: [entry("1"), entry("2")] })];
+  core.names = () => wrong("No network");
+  const { unmount } = await open();
+  await waitFor(() => expect(rows()).toEqual(["short-1", "short-2"]));
+  unmount();
+
+  core.names = ([, ...others]) => ["Lamps", ...others.map(() => null)];
+  render(<Shown />);
+  await waitFor(() => expect(rows()).toEqual(["Lamps", "short-2"]));
+});
+
+test("a mod goes at once, and the keyboard goes to the next one", async () => {
+  core.there.all = [preset("a", { entries: [entry("1"), entry("2", { kind: "datapack" }), entry("2")] })];
+  await open();
+  await screen.findByRole("rowheader", { name: "Mod 1" });
+
+  await pick("More for Mod 1", "Open its page on Modrinth");
+  expect(core.asked).toEqual([["open_mod_page", { project: "1" }]]);
+  core.asked = [];
+
+  await pick("More for Mod 1", "Remove");
+  expect(core.asked).toEqual([["change_preset", { preset: "a", change: { type: "remove", data: { project: "1", kind: "mod" } } }]]);
+  screen.getByText("Removed: Mod 1");
+  expect(rows()).toEqual(["Mod 2Data pack", "Mod 2"]);
+  expect((document.activeElement as HTMLElement).dataset.row).toBe("datapack 2");
+
+  // One that cannot be saved stays, and the reason is there.
+  core.refusal = wrong("The disk is full.");
+  await pick("More for Mod 2", "Remove");
+  screen.getByText("Name of a was not changed. The disk is full.");
+  expect(rows()).toHaveLength(2);
+  expect(screen.queryByText(/^Removed/)).toBeNull();
+});
+
+test("the last mod gone, the keyboard stays in the tab", async () => {
+  core.there.all = [preset("a", { entries: [entry("1")] })];
+  await open();
+  await screen.findByRole("rowheader", { name: "Mod 1" });
+  await pick("More for Mod 1", "Remove");
+
+  screen.getByText(/^No mods in this preset yet\./);
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Mods" }));
+});
+
+test("name, description and builds are saved when the player is done with them", async () => {
+  core.there.all = [preset("a", { entries: [entry("1")] })];
+  await openSettings();
+  const change = (data: unknown) => ["change_preset", { preset: "a", change: data }];
+
+  fireEvent.change(field("Name"), { target: { value: " Building " } });
+  expect(core.asked).toEqual([]);
+  await settled(() => fireEvent.keyDown(field("Name"), { key: "Enter" }));
+  expect(title()).toBe("Building");
+  fireEvent.change(field("Description"), { target: { value: "For houses" } });
+  await settled(() => fireEvent.blur(field("Description")));
+  screen.getByText("For houses");
+
+  const builds = screen.getByRole("combobox", { name: /^Builds/ });
+  expect(entriesOf(builds)).toEqual(["Releases only", "Betas too"]);
+  await settled(() => choose(builds, "Betas too"));
+  expect(core.asked).toEqual([
+    change({ type: "name", data: "Building" }),
+    change({ type: "description", data: "For houses" }),
+    change({ type: "builds", data: "beta" }),
+  ]);
+  // It stands on the screen, so nothing under More options has changed.
+  expect(screen.queryByText("Changed")).toBeNull();
+});
+
+test("the memory is as usual until the slider sets it, and can be left as usual again", async () => {
+  core.there.all = [preset("a")];
+  await openSettings();
+  const box = within(screen.getByRole("region", { name: "Memory for the game" }));
+  const slider = await box.findByRole<HTMLInputElement>("slider");
+  const move = (to: number) => {
+    fireEvent.input(slider, { target: { value: String(to) } });
+    fireEvent.change(slider);
+  };
+  const memory = () => core.there.all[0]!.java.memoryMb;
+  box.getByText("As usual");
+  box.getByText("The preset leaves this as usual, which is 4 GB here. Move the slider to set it.");
+  expect(slider.getAttribute("aria-valuetext")).toBe("4 GB");
+  expect(box.queryByRole("button")).toBeNull();
+
+  move(5632);
+  await waitFor(() => expect(memory()).toBe(5632));
+  box.getByText("Set by this preset");
+  box.getByText("An instance follows this until it has its own memory. This computer has 16 GB. With mods, 4 to 8 GB is usual.");
+  expect(slider.getAttribute("aria-valuetext")).toBe("5.5 GB");
+  // Memory alone is something to apply.
+  expect(apply()!.className).not.toContain("button-primary");
+  // It stands above More options, so nothing in there has changed.
+  expect(screen.queryByText("Changed")).toBeNull();
+
+  move(13312);
+  box.getByText(/^This leaves little for Windows/);
+  fireEvent.click(box.getByRole("button", { name: "Leave it as usual" }));
+  // The button is gone, and the keyboard is on the slider.
+  expect(document.activeElement).toBe(slider);
+  expect(slider.getAttribute("aria-valuetext")).toBe("4 GB");
+  await waitFor(() => expect(memory()).toBeNull());
+  expect(box.queryByRole("button")).toBeNull();
+});
+
+test("the garbage collector and Java options are under More options, and each is left open at first", async () => {
+  core.there.all = [preset("a")];
+  await openSettings();
+  screen.getByText("Garbage collector and extra Java options");
+  expect(screen.queryByText("Changed")).toBeNull();
+  const collector = screen.getByRole("combobox", { name: "Garbage collector" });
+
+  choose(collector, "ZGC Very short pauses, for more memory. For when the game stutters and has 8\u00a0GB or more.");
+  const options = field("Extra Java options");
+  fireEvent.change(options, { target: { value: "-server -Xss4M" } });
+  fireEvent.blur(options);
+  await waitFor(() => expect(core.there.all[0]!.java).toEqual({ memoryMb: null, gc: "zgc", options: "-server -Xss4M", count: 2, off: 0 }));
+  screen.getByText("Changed");
+  choose(collector, "As usual");
+  await waitFor(() => expect(core.there.all[0]!.java.gc).toBeNull());
+});
+
+test("options that are pasted over several lines stay apart", async () => {
+  core.there.all = [preset("a")];
+  await openSettings();
+  const options = field("Extra Java options");
+  fireEvent.paste(options, { clipboardData: { getData: () => "-Xss4M ^\r\n-server" } });
+  expect(options.value).toBe("-Xss4M -server");
+  fireEvent.blur(options);
+  await waitFor(() => expect(core.there.all[0]!.java.options).toBe("-Xss4M -server"));
+});
+
+test("alphas can be chosen only where the file has them already", async () => {
+  core.there.all = [preset("a", { builds: "alpha" })];
+  await openSettings();
+  expect(entriesOf(screen.getByRole("combobox", { name: /^Builds/ }))).toEqual(["Releases only", "Betas too", "Betas and alphas too"]);
+});
+
+test("a copy gets a name of its own and opens", async () => {
+  core.there.all = [preset("a", { entries: [entry("1")] })];
+  await open();
+  await pick("More", "Duplicate");
+
+  const dialog = within(screen.getByRole("dialog", { name: "Duplicate Name of a" }));
+  expect(dialog.getByRole<HTMLInputElement>("textbox").value).toBe("Name of a copy");
+  await press("Duplicate", dialog);
+  expect(core.asked).toEqual([["duplicate_preset", { preset: "a", name: "Name of a copy" }]]);
+  await waitFor(() => expect(title()).toBe("Name of a copy"));
+  expect(window.location.hash).toBe("#/preset/name-of-a-copy");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("after a question a preset is gone, and the list is there in its place", async () => {
+  core.there.all = [preset("a"), preset("b")];
+  await open();
+  const before = window.history.length;
+  await pick("More", "Delete");
+  const dialog = within(screen.getByRole("dialog", { name: "Delete Name of a?" }));
+  dialog.getByText("The preset goes to the recycle bin. Your instances keep their mods.");
+  await press("Delete", dialog);
+  expect(core.asked).toEqual([["delete_preset", { preset: "a" }]]);
+  await waitFor(() => expect(window.location.hash).toBe("#/presets"));
+  // Back does not lead to one that is gone.
+  expect(window.history.length).toBe(before);
+});
+
+test("who deletes a preset with Java settings is told that they hold no longer", async () => {
+  core.there.all = [preset("a", { java: { ...NO_JAVA, memoryMb: 6144 } })];
+  await open();
+  await pick("More", "Delete");
+  screen.getByText("The preset goes to the recycle bin. Your instances keep their mods, but no longer follow its Java settings.");
+});
+
+test("a text that is refused after the player went to another preset says so there", async () => {
+  core.there.all = [preset("a"), preset("b")];
+  await openSettings();
+  core.refusal = wrong("This description is too long.");
+  fireEvent.change(field("Description"), { target: { value: "a".repeat(301) } });
+  // The way back through the history takes the field away without leaving it first.
+  await goTo("#/preset/b");
+
+  await screen.findByText("Name of a was not changed. This description is too long.");
+  expect(title()).toBe("Name of b");
+});
+
+test("without any name there is no ID in its place", async () => {
+  core.there.all = [preset("a", { entries: [entry("AANobbMI", { short: null }), entry("OCf6QSF2", { short: null, kind: "datapack" })] })];
+  core.names = (projects) => projects.map(() => null);
+  await open();
+  await waitFor(() => expect(rows()).toEqual(["Unknown mod", "Unknown data packData pack"]));
+});
+
+test("each mod has its own name, also when some of the names are known already", async () => {
+  core.there.all = [preset("a", { entries: [entry("1")] })];
+  const { unmount } = await open();
+  await screen.findByRole("rowheader", { name: "Mod 1" });
+  unmount();
+
+  core.there.all = [preset("a", { entries: [entry("1"), entry("2"), entry("3")] })];
+  render(<Shown />);
+  await waitFor(() => expect(rows()).toEqual(["Mod 1", "Mod 2", "Mod 3"]));
+});
+
+test("for which versions a preset is ready is asked once a change is in its file, and not for a look at its settings", async () => {
+  core.there.all = [preset("a", { entries: [entry("1")] })];
+  await open();
+  await waitFor(() => expect(core.lookedAt).toEqual(["release", "release"]));
+  core.lookedAt = [];
+  await goTo("#/preset/a/settings");
+  await goTo("#/preset/a/mods");
+  await goTo("#/preset/a/settings");
+  expect(core.lookedAt).toEqual([]);
+
+  let save = () => undefined as void;
+  core.saving = new Promise((resolve) => (save = resolve));
+  choose(screen.getByRole("combobox", { name: "Builds" }), "Betas too");
+  await settled(() => undefined);
+  expect(core.lookedAt).toEqual([]);
+  await settled(save);
+  await waitFor(() => expect(core.lookedAt).toEqual(["beta", "beta"]));
+});

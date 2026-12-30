@@ -87,7 +87,7 @@ Mojang's list of game versions as the launcher last got it (`crates/core/src/met
 
 ## cache/preset-builds.json
 
-What Modrinth said about the builds of the mods in the presets (`crates/core/src/preset/matrix.rs`), for the table on the Presets screen: `projects`, by the ID of the project, each with `updated` (seconds since 1970), the `loader` and the `games` that it was asked for, and `builds`, the newest first, or `null` when Modrinth does not have the project any more. A build has its `id`, `version`, `stage` and those of the `games` that it is for. One that cannot be read is made anew.
+What Modrinth said about the builds of the mods in the presets (`crates/core/src/preset/matrix.rs`), for the table on the screen of a preset: `projects`, by the ID of the project, each with `updated` (seconds since 1970), the `loader` and the `games` that it was asked for, and `builds`, the newest first, or `null` when Modrinth does not have the project any more. A build has its `id`, `version`, `stage` and those of the `games` that it is for. One that cannot be read is made anew.
 
 ## cache/fabric-games.json, cache/fabric-loaders.json and cache/fabric/
 

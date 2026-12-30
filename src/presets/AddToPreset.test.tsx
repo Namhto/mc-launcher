@@ -60,7 +60,7 @@ test("every mod is offered, for no version of the game, and those that are there
   await open();
 
   expect(searches).toEqual([[null, { words: "", categories: [], order: "downloads", page: 0, unfinished: false, without: ["Iris"] }]]);
-  expect(screen.getByRole("link", { name: "My mods" }).getAttribute("href")).toBe("#/presets/mine");
+  expect(screen.getByRole("link", { name: "My mods" }).getAttribute("href")).toBe("#/preset/mine");
   expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Not already added" }).checked).toBe(true);
   // A build is chosen later, so there is nothing to say about one.
   expect(screen.queryByText("Betas and alphas too")).toBeNull();

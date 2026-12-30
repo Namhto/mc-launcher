@@ -43,16 +43,29 @@ test.skipIf(!inject("testBuild"))("G2-33 An instance follows the Java settings o
   await main.getByRole("button", { name: "New preset" }).click();
   await page.getByRole("dialog").getByRole("textbox").fill("Heavy");
   await page.keyboard.press("Enter");
-  await main.getByRole("heading", { level: 2, name: "Heavy" }).waitFor();
+  await main.getByRole("heading", { level: 1, name: "Heavy" }).waitFor();
+  await main.getByRole("link", { name: "Settings" }).click();
+  const memory = main.getByRole("slider", { name: "Memory for the game" });
+  await memory.waitFor();
+  await main.getByText("The preset leaves this as usual, which is 4 GB here. Move the slider to set it.").waitFor();
+  await looks("as usual", { width: WIDTHS.form, head: WIDTHS.list });
+  // Every step of the slider is there, also those that no list would have.
+  await memory.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => read("presets", "heavy.json")).toMatchObject({ java: { memoryMb: 4608 } });
+  await main.getByText("Set by this preset").waitFor();
+  await main.getByRole("button", { name: "Leave it as usual" }).click();
+  await expect.poll(async () => (await read<{ java?: object }>("presets", "heavy.json")).java).toBeUndefined();
+  for (let steps = 0; steps < 4; steps += 1) await page.keyboard.press("ArrowRight");
+  await expect.poll(() => read("presets", "heavy.json")).toMatchObject({ java: { memoryMb: 6144 } });
   await main.getByText("More options").click();
-  await choose(main.getByRole("combobox", { name: "Memory for the game" }), "6 GB");
   await choose(main.getByRole("combobox", { name: "Garbage collector" }), /^ZGC/);
   await main.getByRole("textbox", { name: "Extra Java options" }).fill("-server -Dmine=1");
   await page.keyboard.press("Enter");
   const java = { memoryMb: 6144, gc: "zgc", extraArgs: ["-server", "-Dmine=1"] };
   await expect.poll(() => read("presets", "heavy.json")).toMatchObject({ java });
   await main.getByText("1 option may do more than tune Java, and stays off until you add it to the instance itself.").waitFor();
-  await looks("the preset", { width: WIDTHS.list });
+  await looks("the preset", { width: WIDTHS.form, head: WIDTHS.list });
 
   await main.getByRole("link", { name: "Apply to an instance" }).click();
   await main.getByText("The instance follows these until you set its own: 6 GB for the game, ZGC as garbage collector, 1 extra option. 1 option stays off, because it may do more than tune Java.").waitFor();
