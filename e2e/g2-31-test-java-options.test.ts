@@ -64,7 +64,8 @@ test.skipIf(!inject("testBuild"))("G2-31 A wrong Java option is said before the 
     const before = await place();
     await test.click();
     await said.getByText(long).waitFor({ timeout: 20_000 });
-    expect(await place()).toBe(before);
+    // The page may have scrolled, and the two parts of the sum are rounded each time.
+    expect(await place()).toBeCloseTo(before, 2);
     expect(await frameProblems(page, { width: WIDTHS.form, head: WIDTHS.list })).toEqual([]);
   }
   await main.getByRole("button", { name: "Play" }).click();
