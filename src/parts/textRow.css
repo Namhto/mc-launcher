@@ -7,3 +7,9 @@
   flex: 0 1 auto;
   min-width: 0;
 }
+
+/* The row gives its fields the letters of the screen. */
+.row-control > input[type="text"].text-row-code {
+  font-family: var(--font-mono);
+  font-size: var(--size-secondary);
+}

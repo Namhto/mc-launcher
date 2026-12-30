@@ -21,8 +21,9 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::install::{self, Installer};
 use crate::instance::{self, Instance};
-use crate::java::{self, JavaOptions, Layers, Others, ResolvedJava};
+use crate::java::{self, JavaOptions, JavaSettings, Layers, Others, ResolvedJava};
 use crate::meta::{Computer, Resolved};
+use crate::preset;
 use crate::settings::{GameWindow, Settings, SettingsFile, WhenGameStarts};
 use crate::store::{apart, on_the_disk};
 use crate::task::Step;
@@ -72,6 +73,8 @@ pub(crate) struct Launcher {
 /// changes something meanwhile.
 pub(super) struct AsSet {
     pub instance: Instance,
+    /// What its presets say about Java, in the order in which they were applied.
+    pub presets: Vec<(String, JavaSettings)>,
     pub settings: Settings,
     /// Whether this start does without the further options of Java.
     pub without_options: bool,
@@ -310,9 +313,19 @@ impl Launcher {
     /// Reads what is set now. A launch does it once.
     pub(super) async fn as_set(&self, id: &str) -> Result<AsSet> {
         let (settings, id) = (Arc::clone(&self.settings), id.to_owned());
+        let out = self.installer.out.clone();
         on_the_disk(&self.installer.root, move |root| {
+            let instance = instance::one(root, &id)?;
+            let (presets, faults) = preset::java_of(root, &instance.presets);
+            for fault in faults {
+                out.log(
+                    LogLevel::Warning,
+                    format!("Java settings of a preset: {fault}"),
+                );
+            }
             Ok(AsSet {
-                instance: instance::one(root, &id)?,
+                presets,
+                instance,
                 settings: settings.current().settings,
                 without_options: false,
             })
@@ -377,8 +390,7 @@ impl Launcher {
     fn layers<'a>(&self, set: &'a AsSet, resolved: Option<&Resolved>) -> Layers<'a> {
         Layers {
             instance: &set.instance.java,
-            // Theirs come with story E10-4.
-            presets: &[],
+            presets: &set.presets,
             launcher: &set.settings.java,
             usual_memory_mb: java::usual_memory(self.computer_memory_mb),
             java: resolved.map(|resolved| resolved.java.major),

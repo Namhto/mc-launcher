@@ -1,5 +1,5 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { commands, type UnusablePreset } from "../core/bindings";
+import { commands, type PresetSeen, type UnusablePreset } from "../core/bindings";
 import { useInstances } from "../instances/useInstances";
 import { Button } from "../parts/Button";
 import { Icon } from "../parts/Icon";
@@ -15,7 +15,7 @@ import { whatIsIn } from "./whatIsIn";
 import { usePresets } from "./usePresets";
 
 /** What the player is asked. */
-type Asked = { about: "new" } | { about: "copy" | "delete"; preset: { id: string; name: string } };
+type Asked = { about: "new" } | { about: "copy" | "delete"; preset: { id: string; name: string; java?: PresetSeen["java"] } };
 
 /** The presets of the player, and beside them the one that is chosen. */
 export function PresetsScreen({ heading }: { heading: RefObject<HTMLHeadingElement | null> }) {

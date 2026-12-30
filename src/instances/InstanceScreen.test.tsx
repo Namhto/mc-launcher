@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { createRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Begun, CoreError, FabricVersions, GameWindow, Instance, InstanceChange, Memory, RunningGame, SignIn, Task } from "../core/bindings";
+import { lastApplied, setLastApplied } from "../presets/lastApplied";
 import { addressOfInstance } from "../shell/route";
 import { clock } from "../tasks/format";
 import { OPEN_TRAY } from "../tasks/going";
@@ -50,9 +51,13 @@ const memory = (total: number): Memory => ({
   inherited: { value: 4096, origin: { type: "launcher" } },
 });
 
+/** What a preset of the instances has, when one has something. */
+let presetMemory: number | undefined;
+
 afterEach(() => window.history.replaceState(null, "", "/"));
 
 beforeEach(() => {
+  presetMemory = undefined;
   saved = [
     {
       id: "survival",
@@ -83,7 +88,7 @@ beforeEach(() => {
     if (command === "instance_mods") return { mods: [], lastUpdate: null };
     if (command === "mod_updates") return { newer: [], left: [], known: [], unknown: [], joined: false };
     if (command === "game_log") return { lines: [], first: 0, next: 0 };
-    if (command === "memory") return memory(16);
+    if (command === "memory") return { ...memory(16), ...(presetMemory && { inherited: { value: presetMemory, origin: { type: "preset", data: "heavy" } } }) };
     if (command === "settings") {
       return { settings: { whenGameStarts: "keepOpen", gameWindow: usual }, problem: null };
     }
@@ -378,6 +383,24 @@ test("the game files can be checked while mods are added, and the check is what 
   await send({ ...task, id: 6, instance: { id: "survival", work: "verify" }, percent: 40 });
   screen.getByRole("button", { name: "Checking 40%: Survival. Open tasks" });
   screen.getByRole("button", { name: /^Checking 40%\s*Press to see it in the tasks$/, hidden: true });
+});
+
+test("the settings say that a preset is applied, once, and a look at them meanwhile loses nothing", async () => {
+  setLastApplied({ task: 7, instance: "survival", preset: "heavy" });
+  const task: Task = { id: 7, title: "", instance: { id: "survival", work: "apply", project: null }, state: { type: "running" }, stage: "", percent: null, doneBytes: null, totalBytes: null, ended: null, ending: null };
+  const send = (task: Task) => act(() => emit("core-event", { type: "task", data: task }));
+  await open();
+  await send(task);
+  cleanup();
+  expect(lastApplied()).toBeDefined();
+
+  await open();
+  await send(task);
+  expect(screen.queryByText("Heavy is applied.")).toBeNull();
+  await send({ ...task, state: { type: "finished" }, stage: "Heavy is applied.", ending: 1 });
+  screen.getByText("Heavy is applied.");
+  cleanup();
+  expect(lastApplied()).toBeUndefined();
 });
 
 test("Check game files says nothing of a download that Play began", async () => {
@@ -840,6 +863,19 @@ test("the memory comes from the settings until the slider sets it, and can go ba
   expect(slider.getAttribute("aria-valuetext")).toBe("4 GB");
   await waitFor(() => expect(saved[0]!.java).toEqual({ memoryMb: null }));
   expect(part.queryByRole("button")).toBeNull();
+});
+
+test("the memory of a preset is named as such, and is the one to go back to", async () => {
+  presetMemory = 6144;
+  await open();
+  const part = within(screen.getByRole("region", { name: "Memory for the game" }));
+  part.getByText("From the preset");
+  const slider = part.getByRole<HTMLInputElement>("slider");
+  fireEvent.input(slider, { target: { value: "2048" } });
+  fireEvent.change(slider);
+  fireEvent.click(await part.findByRole("button", { name: "Back to the preset's 6 GB" }));
+  expect(slider.getAttribute("aria-valuetext")).toBe("6 GB");
+  await waitFor(() => expect(saved[0]!.java).toEqual({ memoryMb: null }));
 });
 
 test("a player who leaves a Vanilla instance is not taken back to its settings", async () => {

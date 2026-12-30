@@ -7,13 +7,14 @@ import type { Begun, CoreError, Instance, PlannedMod, PlannedResult, PresetPlanS
 import { choose, entriesOf } from "../parts/dropdown-in-tests";
 import { iconsInTests } from "../parts/icons-in-tests";
 import { ApplyPreset } from "./ApplyPreset";
+import { FOLLOWS_NOTHING, NO_JAVA } from "./java-in-tests";
 import { lastApplied, setLastApplied } from "./lastApplied";
 
 const wrong = (message: string): CoreError => ({ code: "storage", message });
 
 const mod = (name: string, result: PlannedResult = { type: "ready", data: { isAnother: false } }, more: Partial<PlannedMod> = {}): PlannedMod => ({ project: name.toLowerCase(), name, kind: "mod", version: "1.0", bytes: 1024 * 1024, result, isOptional: false, ...more });
-const planOf = (mods: PlannedMod[], more: Partial<PresetPlanSeen> = {}): PresetPlanSeen => ({ game: "26.4.1", mods, removed: [], problems: [], torn: [], files: mods.length, bytes: 1024 * 1024 * mods.length, changes: true, token: "one", ...more });
-const preset = (id: string, more: Partial<PresetSeen> = {}): PresetSeen => ({ id, name: `Name of ${id}`, description: "", builds: "release", entries: [{ project: "a", kind: "mod", short: "a" }], ...more });
+const planOf = (mods: PlannedMod[], more: Partial<PresetPlanSeen> = {}): PresetPlanSeen => ({ game: "26.4.1", mods, removed: [], problems: [], torn: [], files: mods.length, bytes: 1024 * 1024 * mods.length, changes: true, links: null, token: "one", ...more });
+const preset = (id: string, more: Partial<PresetSeen> = {}): PresetSeen => ({ id, name: `Name of ${id}`, description: "", builds: "release", java: NO_JAVA, entries: [{ project: "a", kind: "mod", short: "a" }], ...more });
 const instance = (id: string, more: Partial<Instance> = {}): Instance => ({ id, name: `The ${id}`, game: { version: "26.4.1", type: "release" }, loader: { kind: "fabric", version: "0.20.1" }, worlds: 0, mods: 0, lastPlayed: null, java: {}, installed: true, colour: "green", presets: [], ...more });
 const task = (more: Partial<Task> = {}): Task => ({ id: 7, title: "The modded: applying Name of mine", instance: { id: "modded", work: "apply", project: null }, state: { type: "running" }, stage: "Downloading", percent: 40, doneBytes: null, totalBytes: null, ended: null, ending: null, ...more });
 
@@ -206,6 +207,42 @@ test("an instance that has everything says so in one line", async () => {
   plan = () => planOf([mod("Sodium", { type: "there" })], { files: 0, bytes: 0, changes: false });
   await open();
   expect(lines()).toEqual([["This instance has everything that the preset gives", "There is nothing to install."]]);
+});
+
+test("an instance that has every mod can still get the preset, and with it the Java settings", async () => {
+  const there = mod("Sodium", { type: "there" });
+  plan = () => planOf([there], { files: 0, bytes: 0, links: { ...FOLLOWS_NOTHING, isSaid: true, memoryMb: 6144, gc: "zgc", count: 2 } });
+  await open();
+  expect(lines()).toEqual([
+    ["This instance has all mods of the preset", "There is nothing to install."],
+    ["Java settings", "6 GB for the game, ZGC as garbage collector, 2 extra options. The instance follows the preset until you set its own."],
+  ]);
+  await press("Apply");
+  expect(applied).toHaveLength(1);
+  cleanup();
+  setLastApplied(undefined);
+
+  plan = () => planOf([there], { files: 0, bytes: 0, links: FOLLOWS_NOTHING });
+  await open();
+  expect(lines()).toEqual([["This instance has all mods of the preset", "Apply notes that it uses the preset."]]);
+});
+
+test("a preset with Java settings alone can be applied", async () => {
+  presets = [preset("mine", { entries: [], java: { ...NO_JAVA, options: "-server", count: 1 } })];
+  plan = () => planOf([], { links: { ...FOLLOWS_NOTHING, isSaid: true, count: 1, off: 2 } });
+  await open();
+  expect(lines()).toEqual([["Java settings", "1 extra option. The instance follows the preset until you set its own. 2 options stay off, because they may do more than tune Java."]]);
+  expect(document.querySelector("table")).toBeNull();
+  // The settings show what changed, and there is no mod to see.
+  await press("Apply");
+  await send({ state: { type: "finished" }, stage: "Name of mine is applied.", ending: 1 });
+  expect(window.location.hash).toBe("#/instance/modded/settings");
+});
+
+test("settings that the instance has from elsewhere stay, and the plan does not promise others", async () => {
+  plan = () => planOf([mod("Sodium")], { links: { ...FOLLOWS_NOTHING, isSaid: true } });
+  await open();
+  expect(lines()).toContainEqual(["Java settings", "What this instance has stays as it is."]);
 });
 
 test("mods that only go away or are turned on need no download", async () => {

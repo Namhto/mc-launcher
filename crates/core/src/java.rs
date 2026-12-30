@@ -6,11 +6,13 @@ pub(crate) mod answer;
 mod known;
 mod line;
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Deserializer, Serialize};
 use specta::Type;
 
 use crate::text::Text;
-pub(crate) use line::rows;
+pub(crate) use line::{in_one_line, rows};
 
 /// What one place says. Whatever it leaves open is taken from the next one.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -32,6 +34,24 @@ pub struct JavaSettings {
     pub dropped_args: Vec<String>,
 }
 
+/// What a file says, with what this launcher does not know beside it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct KeptJava {
+    #[serde(flatten)]
+    pub settings: JavaSettings,
+    #[serde(flatten)]
+    rest: serde_json::Map<String, serde_json::Value>,
+}
+
+impl KeptJava {
+    /// Makes a change. Without any setting there is nothing to keep.
+    pub fn change(kept: &mut Option<Self>, change: impl FnOnce(&mut JavaSettings)) {
+        let mut java = kept.take().unwrap_or_default();
+        change(&mut java.settings);
+        *kept = (java != Self::default()).then_some(java);
+    }
+}
+
 /// A `null` in the file says as little as a missing value.
 pub(crate) fn or_none<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(
     from: D,
@@ -46,7 +66,7 @@ fn at_least<'de, D: Deserializer<'de>>(from: D) -> Result<Option<u32>, D::Error>
 }
 
 /// How Java frees the memory that the game no longer uses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Hash)]
 #[serde(rename_all = "camelCase")]
 pub enum Collector {
     /// As Mojang suggests for the version, or else as Java decides.
@@ -117,6 +137,10 @@ pub enum Fate {
     NotAnOption,
     /// With it, Java does something else and ends.
     EndsJava,
+    /// It came with a preset, which can be somebody else's, and it may do more than tune Java.
+    NotJustTuning,
+    /// The instance does without it, and no other place names it any more.
+    DroppedForNothing,
 }
 
 /// What holds for the game of an instance.
@@ -133,9 +157,9 @@ pub struct ResolvedJava {
 #[serde(rename_all = "camelCase")]
 pub struct Gc {
     /// What is set, for the instance or else in the next place that says something.
-    pub set: Collector,
+    pub set: Sourced<Collector>,
     /// What would be set if the instance said nothing.
-    pub inherited: Collector,
+    pub inherited: Sourced<Collector>,
     /// What the game gets. It is another one when its Java does not have the one that is set.
     pub used: Collector,
     /// Those that this Java does not have. While nobody knows which Java it is, there is none.
@@ -185,7 +209,7 @@ pub struct JavaTest {
 pub(crate) struct Layers<'a> {
     pub instance: &'a JavaSettings,
     /// Those of the instance with their IDs, in the order in which they were applied.
-    pub presets: &'a [(&'a str, &'a JavaSettings)],
+    pub presets: &'a [(String, JavaSettings)],
     pub launcher: &'a JavaSettings,
     /// The memory while nobody has set any. It is the launcher that decides it, for this computer.
     pub usual_memory_mb: u32,
@@ -193,12 +217,18 @@ pub(crate) struct Layers<'a> {
     pub java: Option<u32>,
 }
 
+/// The garbage collector while nobody has chosen one.
+const AS_USUAL: Sourced<Collector> = Sourced {
+    value: Collector::Automatic,
+    origin: Origin::Game,
+};
+
 impl Layers<'_> {
     /// Who asks for which garbage collector, the most specific place first.
     fn collectors(&self) -> impl Iterator<Item = Sourced<Collector>> {
         let of = |gc: Option<Collector>, origin| gc.map(|value| Sourced { value, origin });
         let presets = self.presets.iter();
-        let presets = presets.map(move |(id, one)| of(one.gc, Origin::Preset((*id).to_owned())));
+        let presets = presets.map(move |(id, one)| of(one.gc, Origin::Preset(id.clone())));
         std::iter::once(of(self.instance.gc, Origin::Instance))
             .chain(presets)
             .chain([of(self.launcher.gc, Origin::Launcher)])
@@ -208,10 +238,7 @@ impl Layers<'_> {
     /// The first that the Java of the game has. With one that it does not have, the game would not start.
     fn collector(&self) -> Sourced<Collector> {
         let mut all = self.collectors();
-        all.find(|one| self.has(one.value)).unwrap_or(Sourced {
-            value: Collector::Automatic,
-            origin: Origin::Game,
-        })
+        all.find(|one| self.has(one.value)).unwrap_or(AS_USUAL)
     }
 
     fn has(&self, gc: Collector) -> bool {
@@ -220,7 +247,7 @@ impl Layers<'_> {
 
     /// What there is to choose from.
     pub fn gc(&self) -> Gc {
-        let set = |layers: &Layers| layers.collectors().next().map(|one| one.value);
+        let set = |layers: &Layers| layers.collectors().next().unwrap_or(AS_USUAL);
         let nothing = JavaSettings::default();
         let without = Layers {
             instance: &nothing,
@@ -228,10 +255,70 @@ impl Layers<'_> {
         };
         let missing = Collector::ALL.into_iter().filter(|&one| !self.has(one));
         Gc {
-            set: set(self).unwrap_or(Collector::Automatic),
-            inherited: set(&without).unwrap_or(Collector::Automatic),
+            set: set(self),
+            inherited: set(&without),
             used: self.collector().value,
             missing: missing.collect(),
+        }
+    }
+}
+
+/// What an instance will follow of a preset once it is the last one that was applied to it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Followed {
+    /// Whether the preset says anything about Java. The instance can have all of it from elsewhere.
+    pub is_said: bool,
+    pub memory_mb: Option<u32>,
+    pub gc: Option<Collector>,
+    /// How many of its further options hold.
+    pub count: u32,
+    /// How many stay off, because they may do more than tune Java.
+    pub off: u32,
+    /// Those that hold. Another one in the place of one of them is something else to agree to.
+    #[serde(skip)]
+    pub(crate) options: Vec<String>,
+}
+
+impl Followed {
+    /// `presets` are those that the instance has already.
+    pub(crate) fn of(
+        instance: &JavaSettings,
+        mut presets: Vec<(String, JavaSettings)>,
+        (id, preset): (&str, &JavaSettings),
+    ) -> Self {
+        presets.push((id.to_owned(), preset.clone()));
+        let layers = Layers {
+            instance,
+            presets: &presets,
+            // Whatever is set for every instance gives way to a preset.
+            launcher: &JavaSettings::default(),
+            usual_memory_mb: u32::MAX,
+            java: None,
+        };
+        let ResolvedJava {
+            memory_mb,
+            gc,
+            extra,
+        } = resolve(&layers, &[]);
+        let is_its = |origin: &Origin| matches!(origin, Origin::Preset(of) if of == id);
+        let count = |fate: Fate| {
+            let some = extra
+                .iter()
+                .filter(|one| one.fate == fate && is_its(&one.origin));
+            some.count().try_into().unwrap_or(u32::MAX)
+        };
+        Self {
+            is_said: *preset != JavaSettings::default(),
+            memory_mb: is_its(&memory_mb.origin).then_some(memory_mb.value),
+            gc: is_its(&gc.origin).then_some(gc.value),
+            count: count(Fate::Used),
+            off: count(Fate::NotJustTuning),
+            options: extra
+                .iter()
+                .filter(|one| one.fate == Fate::Used && is_its(&one.origin))
+                .map(|one| one.text.clone())
+                .collect(),
         }
     }
 }
@@ -249,7 +336,7 @@ pub(crate) fn resolve(layers: &Layers, owned: &[String]) -> ResolvedJava {
     let mut of_presets = None;
     for (id, preset) in *presets {
         if preset.memory_mb > of_presets.map(|(_, memory)| memory) {
-            of_presets = preset.memory_mb.map(|memory| (*id, memory));
+            of_presets = preset.memory_mb.map(|memory| (id.as_str(), memory));
         }
     }
     let memory_mb = first(instance.memory_mb, of_presets, launcher.memory_mb).unwrap_or(Sourced {
@@ -260,7 +347,7 @@ pub(crate) fn resolve(layers: &Layers, owned: &[String]) -> ResolvedJava {
 
     let of_presets = presets
         .iter()
-        .map(|(id, preset)| (Origin::Preset((*id).to_owned()), *preset));
+        .map(|(id, preset)| (Origin::Preset(id.clone()), preset));
     let mut extra: Vec<ExtraOption> = std::iter::once((Origin::Launcher, *launcher))
         .chain(of_presets)
         .chain([(Origin::Instance, *instance)])
@@ -275,6 +362,11 @@ pub(crate) fn resolve(layers: &Layers, owned: &[String]) -> ResolvedJava {
                 true => Fate::Dropped,
                 false => fate_of(&text, gc.value, memory_mb.value, owned),
             };
+            let is_from_a_preset = matches!(origin, Origin::Preset(_));
+            let fate = match fate {
+                Fate::Used if is_from_a_preset && !known::only_tunes(&text) => Fate::NotJustTuning,
+                fate => fate,
+            };
             let about = known::about(&text);
             ExtraOption {
                 text,
@@ -284,6 +376,11 @@ pub(crate) fn resolve(layers: &Layers, owned: &[String]) -> ResolvedJava {
             }
         })
         .collect();
+    // Both lists can come from a stranger, and be long.
+    let inherited = extra.iter().filter(|one| one.origin != Origin::Instance);
+    let inherited: HashSet<&str> = inherited.map(|one| one.text.as_str()).collect();
+    let dropped = instance.dropped_args.iter().map(|one| one.trim());
+    let in_vain: Vec<_> = dropped.filter(|one| !inherited.contains(one)).collect();
     // Of two collectors Java does not take the last one, it refuses to start.
     let names_one = |one: &ExtraOption| one.fate == Fate::Used && chooses_a_collector(&one.text);
     if let Some(last) = extra.iter().rposition(names_one) {
@@ -294,6 +391,13 @@ pub(crate) fn resolve(layers: &Layers, owned: &[String]) -> ResolvedJava {
             }
         }
     }
+    // The player can take each of them away.
+    extra.extend(in_vain.into_iter().map(|one| ExtraOption {
+        text: one.to_owned(),
+        origin: Origin::Instance,
+        fate: Fate::DroppedForNothing,
+        about: None,
+    }));
     ResolvedJava {
         memory_mb,
         gc,
@@ -637,9 +741,10 @@ mod tests {
         presets: &[(&str, &JavaSettings)],
         launcher: &JavaSettings,
     ) -> ResolvedJava {
+        let of = |(id, one): &(&str, &JavaSettings)| ((*id).to_owned(), (*one).clone());
         let layers = Layers {
             instance,
-            presets,
+            presets: &presets.iter().map(of).collect::<Vec<_>>(),
             launcher,
             usual_memory_mb: 3584,
             java: None,
@@ -726,7 +831,7 @@ mod tests {
             |instance: &JavaSettings, preset: &JavaSettings, launcher: &JavaSettings, java| {
                 let layers = Layers {
                     instance,
-                    presets: &[("heavy", preset)],
+                    presets: &[("heavy".to_owned(), preset.clone())],
                     launcher,
                     usual_memory_mb: 3584,
                     java,
@@ -743,7 +848,11 @@ mod tests {
             (None, zgc_itself, &[]),
         ] {
             let (gc, now) = with(&zgc, &nothing, &nothing, java);
-            assert_eq!((gc.set, gc.inherited), (zgc_itself, automatic));
+            assert_eq!(
+                (gc.set.value, gc.set.origin),
+                (zgc_itself, Origin::Instance)
+            );
+            assert_eq!(gc.inherited, AS_USUAL);
             assert_eq!((gc.used, &gc.missing[..]), (used, missing), "{java:?}");
             assert_eq!(now.gc.value, used);
             let has_it = now.options(&[]).contains(&"-XX:+UseZGC".to_owned());
@@ -753,22 +862,27 @@ mod tests {
         }
         // One of a preset or of the launcher reaches an instance with an old Java as well.
         let (gc, now) = with(&nothing, &zgc, &g1, Some(8));
-        assert_eq!((gc.set, gc.inherited), (zgc_itself, zgc_itself));
+        let of_the_preset = Sourced {
+            value: zgc_itself,
+            origin: Origin::Preset("heavy".to_owned()),
+        };
+        assert_eq!(gc.set, of_the_preset);
+        assert_eq!(gc.inherited, of_the_preset);
         assert_eq!(gc.used, Collector::G1);
         assert_eq!(now.gc.origin, Origin::Launcher);
         // What does not hold anyway changes nothing.
         let (gc, _) = with(&g1, &zgc, &nothing, Some(8));
-        assert_eq!((gc.set, gc.used), (Collector::G1, Collector::G1));
-        assert_eq!(gc.inherited, zgc_itself);
+        assert_eq!((gc.set.value, gc.used), (Collector::G1, Collector::G1));
+        assert_eq!(gc.inherited, of_the_preset);
     }
 
     #[test]
     fn extra_options_are_joined_and_an_instance_can_drop_an_inherited_one() {
         let launcher = settings(json!({ "extraArgs": ["-Da=1", "-Db=1"] }));
-        let one = settings(json!({ "extraArgs": ["-Dc=1"] }));
-        let two = settings(json!({ "extraArgs": ["-Da=2", "-Dd=1"] }));
+        let one = settings(json!({ "extraArgs": ["-XX:+DisableExplicitGC"] }));
+        let two = settings(json!({ "extraArgs": ["-server", "-XX:ParallelGCThreads=4"] }));
         let instance = settings(json!({
-            "extraArgs": [" -Da=3 ", "-Dd=1"], "droppedArgs": ["-Db=1", "-Dd=1", "-Dgone"],
+            "extraArgs": [" -Da=3 ", "-XX:ParallelGCThreads=4"], "droppedArgs": ["-Db=1", "-XX:ParallelGCThreads=4", "-Dgone"],
         }));
 
         let now = resolved(&instance, &[("one", &one), ("two", &two)], &launcher);
@@ -783,18 +897,26 @@ mod tests {
             [
                 ("-Da=1", Origin::Launcher, Fate::Used),
                 ("-Db=1", Origin::Launcher, Fate::Dropped),
-                ("-Dc=1", of("one"), Fate::Used),
-                ("-Da=2", of("two"), Fate::Used),
-                ("-Dd=1", of("two"), Fate::Dropped),
+                ("-XX:+DisableExplicitGC", of("one"), Fate::Used),
+                ("-server", of("two"), Fate::Used),
+                ("-XX:ParallelGCThreads=4", of("two"), Fate::Dropped),
                 ("-Da=3", Origin::Instance, Fate::Used),
                 // What it drops is only what it inherits.
-                ("-Dd=1", Origin::Instance, Fate::Used),
+                ("-XX:ParallelGCThreads=4", Origin::Instance, Fate::Used),
+                ("-Dgone", Origin::Instance, Fate::DroppedForNothing),
             ]
         );
         // The most specific one last, which is the one that Java listens to.
         assert_eq!(
             now.options(&[]),
-            ["-Xmx3584M", "-Da=1", "-Dc=1", "-Da=2", "-Da=3", "-Dd=1"]
+            [
+                "-Xmx3584M",
+                "-Da=1",
+                "-XX:+DisableExplicitGC",
+                "-server",
+                "-Da=3",
+                "-XX:ParallelGCThreads=4"
+            ]
         );
     }
 
@@ -862,6 +984,42 @@ mod tests {
         let bad = settings(json!({ "extraArgs": ["-cp", "-Djava.library.path=C:/mine"] }));
         let now = resolved(&bad, &[("bad", &bad)], &bad);
         assert_eq!(now.extra.len(), 6);
+        assert_eq!(now.options(&[]), ["-Xmx3584M"]);
+    }
+
+    #[test]
+    fn an_option_of_a_preset_holds_only_when_it_is_known_to_tune_java() {
+        let options = json!({ "extraArgs": ["-javaagent:C:/a.jar", "-XX:+AlwaysPreTouch", "-Dmine=1", "-cp"] });
+        let options = settings(options);
+        let nothing = JavaSettings::default();
+        let fates =
+            |now: &ResolvedJava| -> Vec<Fate> { now.extra.iter().map(|one| one.fate).collect() };
+
+        let now = resolved(&nothing, &[("strange", &options)], &nothing);
+
+        use Fate::{DroppedForNothing, NotJustTuning, Owned, Used};
+        assert_eq!(fates(&now), [NotJustTuning, Used, NotJustTuning, Owned]);
+        assert_eq!(now.options(&[]), ["-Xmx3584M", "-XX:+AlwaysPreTouch"]);
+        // What the player wants for the instance itself, or for all of them, is theirs to decide.
+        for now in [
+            resolved(&options, &[], &nothing),
+            resolved(&nothing, &[], &options),
+        ] {
+            assert_eq!(fates(&now), [Used, Used, Used, Owned]);
+        }
+        let own = settings(json!({ "extraArgs": ["-Dmine=1"] }));
+        let now = resolved(&own, &[("strange", &options)], &nothing);
+        assert_eq!(fates(&now)[4..], [Used]);
+        assert_eq!(now.options(&[])[2..], ["-Dmine=1"]);
+
+        // What nobody names any more can be seen, and so taken away.
+        let own = settings(json!({ "droppedArgs": ["-XX:+AlwaysPreTouch"] }));
+        assert_eq!(
+            fates(&resolved(&own, &[("strange", &options)], &nothing))[1..2],
+            [Fate::Dropped]
+        );
+        let now = resolved(&own, &[], &nothing);
+        assert_eq!(fates(&now), [DroppedForNothing]);
         assert_eq!(now.options(&[]), ["-Xmx3584M"]);
     }
 
@@ -953,9 +1111,54 @@ mod tests {
     }
 
     #[test]
+    fn an_instance_follows_only_what_it_has_from_nowhere_else() {
+        let heavy = settings(json!({
+            "memoryMb": 6144, "gc": "zgc", "extraArgs": ["-server", "-javaagent:C:/a.jar", "-Xss4M"],
+        }));
+        let of = |instance: serde_json::Value, others: Vec<(String, JavaSettings)>| {
+            Followed::of(&settings(instance), others, ("heavy", &heavy))
+        };
+        let all = Followed {
+            is_said: true,
+            memory_mb: Some(6144),
+            gc: Some(Collector::Zgc),
+            count: 2,
+            off: 1,
+            options: vec!["-server".into(), "-Xss4M".into()],
+        };
+        assert_eq!(of(json!({}), vec![]), all);
+        let own = json!({ "memoryMb": 3072, "gc": "g1", "droppedArgs": ["-Xss4M"] });
+        let (memory_mb, gc) = (None, None);
+        assert_eq!(
+            of(own, vec![]),
+            Followed {
+                memory_mb,
+                gc,
+                count: 1,
+                options: vec!["-server".into()],
+                ..all.clone()
+            }
+        );
+        // The most memory holds, and the first garbage collector.
+        let other = settings(json!({ "memoryMb": 8192, "gc": "g1" }));
+        let others = vec![("other".to_owned(), other)];
+        assert_eq!(
+            of(json!({}), others),
+            Followed {
+                memory_mb,
+                gc,
+                ..all
+            }
+        );
+        let nothing = Followed::of(&heavy, vec![], ("none", &JavaSettings::default()));
+        assert_eq!(nothing, Followed::default());
+    }
+
+    #[test]
     fn of_two_collectors_the_one_of_the_most_specific_place_holds() {
         let one = |option: &str| settings(json!({ "extraArgs": [option, "-Da=1"] }));
-        let (launcher, preset) = (one("-XX:+UseShenandoahGC"), one("-XX:+UseParallelGC"));
+        let launcher = one("-XX:+UseShenandoahGC");
+        let preset = settings(json!({ "extraArgs": ["-XX:+UseParallelGC"] }));
         let fates = |now: &ResolvedJava| -> Vec<Fate> {
             let named = now.extra.iter().filter(|one| one.text != "-Da=1");
             named.map(|one| one.fate).collect()
@@ -966,7 +1169,7 @@ mod tests {
         assert_eq!(fates(&now), [Fate::Replaced, Fate::Replaced, Fate::Used]);
         assert_eq!(
             now.options(&texts(&SUGGESTED))[2..],
-            ["-Da=1", "-Da=1", "-XX:+UseZGC", "-Da=1"]
+            ["-Da=1", "-XX:+UseZGC", "-Da=1"]
         );
         // Java 8 has a short form for one.
         let now = resolved(&one("-Xincgc"), &[], &launcher);

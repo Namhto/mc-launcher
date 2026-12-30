@@ -4,6 +4,7 @@ import { createRef } from "react";
 import { beforeEach, expect, test } from "vitest";
 import type { Cell, CoreError, PresetGames, PresetSeen } from "../core/bindings";
 import { iconsInTests } from "../parts/icons-in-tests";
+import { NO_JAVA } from "./java-in-tests";
 import { PresetPart } from "./PresetPart";
 import { forgetModNames } from "./useModNames";
 
@@ -18,6 +19,7 @@ const mine = (more: Partial<PresetSeen> = {}): PresetSeen => ({
   name: "Mine",
   description: "",
   builds: "release",
+  java: NO_JAVA,
   entries: [entry("sodium"), entry("zoomify")],
   ...more,
 });

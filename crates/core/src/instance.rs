@@ -26,7 +26,7 @@ use crate::content::folder::mod_name;
 use crate::error::{Error, ErrorCode, Result};
 use crate::ids::{self, LONGEST_ID};
 use crate::install;
-use crate::java::{self, Collector, JavaSettings};
+use crate::java::{self, Collector, JavaSettings, KeptJava};
 use crate::loader::demand::{self, LoaderTooOld};
 use crate::loader::{Loader, Played};
 use crate::meta::Kind;
@@ -88,15 +88,6 @@ struct Kept {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     presets: Vec<String>,
     /// What this launcher does not know, such as the settings of a later one. A change leaves it alone.
-    #[serde(flatten)]
-    rest: serde_json::Map<String, serde_json::Value>,
-}
-
-/// The Java settings, with what this launcher does not know beside them.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-struct KeptJava {
-    #[serde(flatten)]
-    settings: JavaSettings,
     #[serde(flatten)]
     rest: serde_json::Map<String, serde_json::Value>,
 }
@@ -313,10 +304,10 @@ pub(crate) fn change(root: &Path, id: &str, change: InstanceChange) -> Result<In
             InstanceChange::Name(name) => kept.name = checked(&name)?,
             InstanceChange::Window(window) => kept.window = window,
             InstanceChange::Memory(memory) => {
-                kept.java = with(kept.java.take(), |java| java.memory_mb = memory);
+                KeptJava::change(&mut kept.java, |java| java.memory_mb = memory);
             }
             InstanceChange::Collector(gc) => {
-                kept.java = with(kept.java.take(), |java| java.gc = gc);
+                KeptJava::change(&mut kept.java, |java| java.gc = gc);
             }
             InstanceChange::AddJavaOptions(line) => {
                 let new = java::rows(&line);
@@ -326,7 +317,7 @@ pub(crate) fn change(root: &Path, id: &str, change: InstanceChange) -> Result<In
                     let message = say("java.no-option");
                     return Err(Error::new(ErrorCode::InvalidInput, message, detail));
                 }
-                kept.java = with(kept.java.take(), |java| {
+                KeptJava::change(&mut kept.java, |java| {
                     // Java listens to the last one, and that is the one that was typed last.
                     java.extra_args
                         .retain(|one| !new.iter().any(|new| new == one.trim()));
@@ -338,18 +329,18 @@ pub(crate) fn change(root: &Path, id: &str, change: InstanceChange) -> Result<In
                 });
             }
             InstanceChange::RemoveJavaOption(option) => {
-                kept.java = with(kept.java.take(), |java| {
+                KeptJava::change(&mut kept.java, |java| {
                     without(&mut java.extra_args, &option)
                 });
             }
             InstanceChange::DropJavaOption(option) => {
-                kept.java = with(kept.java.take(), |java| {
+                KeptJava::change(&mut kept.java, |java| {
                     without(&mut java.dropped_args, &option);
                     java.dropped_args.push(option);
                 });
             }
             InstanceChange::UseJavaOption(option) => {
-                kept.java = with(kept.java.take(), |java| {
+                KeptJava::change(&mut kept.java, |java| {
                     without(&mut java.dropped_args, &option)
                 });
             }
@@ -385,13 +376,6 @@ pub(crate) fn is_played(root: &Path, id: &str) -> Result<Instance> {
         kept.last_played = now.ok().and_then(|now| i64::try_from(now.as_secs()).ok());
         Ok(())
     })
-}
-
-/// The same settings after a change. Without any setting there is nothing to keep.
-fn with(java: Option<KeptJava>, change: impl FnOnce(&mut JavaSettings)) -> Option<KeptJava> {
-    let mut java = java.unwrap_or_default();
-    change(&mut java.settings);
-    (java != KeptJava::default()).then_some(java)
 }
 
 /// Takes an option away, however much space somebody has written around it.
@@ -487,13 +471,15 @@ pub(crate) fn create(root: &Path, wanted: NewInstance) -> Result<Instance> {
         Some(id) => (id.to_owned(), chosen_folder(folder, id)?),
         None => new_folder(folder, &name)?,
     };
+    let mut java = None;
+    KeptJava::change(&mut java, |java| java.memory_mb = wanted.memory_mb);
     let kept = Kept {
         name,
         game,
         loader: wanted.loader,
         last_played: None,
         window: None,
-        java: with(None, |java| java.memory_mb = wanted.memory_mb),
+        java,
         colour: Some(KeptColour::Known(next_colour(root))),
         presets: Vec::new(),
         rest: serde_json::Map::new(),

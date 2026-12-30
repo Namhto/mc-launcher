@@ -11,6 +11,7 @@ import { openHere } from "../shell/openHere";
 import { addressOfAddToPreset, addressOfApplyPreset } from "../shell/route";
 import { say, type TextKey } from "../text/say";
 import { keyOf, PresetTable } from "./PresetTable";
+import { hasJava, PresetJava } from "./PresetJava";
 import { useGames } from "./useGames";
 import { useModNames } from "./useModNames";
 
@@ -36,7 +37,7 @@ const BUILDS: Record<Stage, { name: TextKey; line: TextKey }> = {
 
 /** One preset: what is in it, and what can be done with it. */
 export function PresetPart({ preset, usedBy, title, onChange, onAsk, onDuplicate, onDelete }: Props) {
-  const { id, name, description, builds, entries } = preset;
+  const { id, name, description, builds, java, entries } = preset;
   const { tries, ...answer } = useGames(preset);
   const { games } = answer;
   const known = useModNames(entries.map(({ project }) => project), tries);
@@ -91,8 +92,8 @@ export function PresetPart({ preset, usedBy, title, onChange, onAsk, onDuplicate
           ]}
           danger={[{ name: say("delete.menu"), onChoose: onDelete }]}
         />
-        {entries.length > 0 && (
-          <ButtonLink primary href={addressOfApplyPreset(id)} onClick={openHere}>
+        {(entries.length > 0 || hasJava(java)) && (
+          <ButtonLink primary={entries.length > 0} href={addressOfApplyPreset(id)} onClick={openHere}>
             {say("apply.to-an-instance")}
           </ButtonLink>
         )}
@@ -119,10 +120,11 @@ export function PresetPart({ preset, usedBy, title, onChange, onAsk, onDuplicate
           onRemove={(entry) => void remove(entry)}
         />
       )}
-      <MoreOptions rows hint={say(usedBy.length > 0 ? "presets.more-and-use" : "presets.more")} changed={builds !== "release"}>
+      <MoreOptions rows hint={say(usedBy.length > 0 ? "presets.more-and-use" : "presets.more")} changed={builds !== "release" || hasJava(java)}>
         <TextRow name={say("presets.name")} value={name} onChange={(data) => onChange({ type: "name", data })} />
         <TextRow name={say("presets.description")} value={description} onChange={(data) => onChange({ type: "description", data })} />
         <Builds value={builds} onChange={(data) => onChange({ type: "builds", data })} />
+        <PresetJava java={java} onChange={onChange} />
         {usedBy.length > 0 && <Row name={say("presets.used-by")} line={usedBy.join(", ")} />}
       </MoreOptions>
     </section>

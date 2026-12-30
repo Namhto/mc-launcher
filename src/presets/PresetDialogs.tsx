@@ -1,10 +1,11 @@
 import { type ReactNode, useRef, useState } from "react";
-import { commands, type Portable } from "../core/bindings";
+import { commands, type Portable, type PresetSeen } from "../core/bindings";
 import { Dialog } from "../parts/Dialog";
 import { nameOfCopy } from "../parts/nameOfCopy";
 import { someOf } from "../parts/someOf";
 import { useOnce } from "../parts/useOnce";
 import { say } from "../text/say";
+import { hasJava } from "./PresetJava";
 import { afterChanges } from "./usePresets";
 
 type Of = { id: string; name: string };
@@ -105,12 +106,12 @@ export function SaveAsPreset({ instance, portable, ...events }: { instance: Of; 
   );
 }
 
-/** Asks before a preset goes. */
-export function DeletePreset({ preset, onClose, onDone }: { preset: Of; onClose: () => void; onDone: () => void }) {
+/** Asks before a preset goes. Nobody knows what one that cannot be read says about Java. */
+export function DeletePreset({ preset, onClose, onDone }: { preset: Of & Partial<Pick<PresetSeen, "java">>; onClose: () => void; onDone: () => void }) {
   const { problem, run } = useOnce(() => afterChanges(() => commands.deletePreset(preset.id)), onDone);
   return (
     <Dialog title={say("delete.title", { name: preset.name })} action={say("delete.do")} danger problem={problem} onAction={() => void run()} onClose={onClose}>
-      <p>{say("presets.delete.line")}</p>
+      <p>{preset.java && hasJava(preset.java) ? say("presets.delete.line-java") : say("presets.delete.line")}</p>
     </Dialog>
   );
 }

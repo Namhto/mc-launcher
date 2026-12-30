@@ -19,6 +19,64 @@ pub(super) fn about(option: &str) -> Option<Text> {
     }
 }
 
+/// Whether an option does nothing but tune Java. Only those that are known are of that kind: what loads or runs other
+/// code can stand behind any other one, and so can a file that is written with the sign-in in it.
+pub(super) fn only_tunes(option: &str) -> bool {
+    let name = key_of(option);
+    let value = option.split_once('=').map(|(_, value)| value);
+    if option.starts_with("-XX:") {
+        let writes_or_runs = name.starts_with("HeapDump")
+            || matches!(
+                name,
+                "StartFlightRecording"
+                    | "FlightRecorderOptions"
+                    | "OnError"
+                    | "OnOutOfMemoryError"
+                    | "CrashOnOutOfMemoryError"
+                    | "VMOptionsFile"
+                    | "Flags"
+            );
+        return !writes_or_runs
+            && (of_a_flag(name).is_some() || sets_the_collector(option))
+            && value.is_none_or(is_an_amount);
+    }
+    if option.starts_with("-D") {
+        return match name {
+            // The other value would take a protection away.
+            "log4j2.formatMsgNoLookups" => value == Some("true"),
+            "java.net.preferIPv4Stack"
+            | "java.net.preferIPv6Addresses"
+            | "file.encoding"
+            | "user.language"
+            | "user.country" => value.is_some_and(is_a_word),
+            _ => false,
+        };
+    }
+    let sizes = ["-Xms", "-ms", "-Xmn", "-Xss"];
+    if let Some(size) = sizes.iter().find_map(|name| option.strip_prefix(name)) {
+        return is_an_amount(size);
+    }
+    match name {
+        "-Xincgc" | "-Xconcgc" | "-server" | "--enable-preview" => option == name,
+        // They open what is there already to the code that is there already.
+        "--add-opens" | "--add-exports" | "--add-reads" => true,
+        _ => false,
+    }
+}
+
+/// A number, or a size such as `4G`.
+fn is_an_amount(value: &str) -> bool {
+    let number = value.strip_suffix(['k', 'K', 'm', 'M', 'g', 'G', 't', 'T']);
+    let number = number.unwrap_or(value);
+    !number.is_empty() && number.chars().all(|sign| sign.is_ascii_digit())
+}
+
+/// A word such as `UTF-8` or `true`, which cannot be the way to a file.
+fn is_a_word(value: &str) -> bool {
+    let is_plain = |sign: char| sign.is_ascii_alphanumeric() || matches!(sign, '-' | '_');
+    !value.is_empty() && value.chars().all(is_plain)
+}
+
 fn of_a_flag(name: &str) -> Option<Text> {
     Some(match name {
         "AlwaysPreTouch" => say("java.about.pre-touch"),
@@ -156,6 +214,63 @@ mod tests {
         let off = said("-XX:-AlwaysPreTouch");
         assert_ne!(off, said("-XX:+AlwaysPreTouch"));
         assert_eq!(off, said("-XX:-UseZGC"));
+    }
+
+    #[test]
+    fn only_what_is_known_to_tune_java_counts_as_harmless() {
+        for option in [
+            "-XX:+UseG1GC",
+            "-XX:-UseZGC",
+            "-XX:+AlwaysPreTouch",
+            "-XX:MaxGCPauseMillis=50",
+            "-XX:G1HeapRegionSize=8M",
+            "-XX:G1NewSizePercent=20",
+            "-Xms4G",
+            "-Xss2m",
+            "-Dfile.encoding=UTF-8",
+            "-Dlog4j2.formatMsgNoLookups=true",
+            "--add-opens=java.base/java.lang=ALL-UNNAMED",
+            "-server",
+        ] {
+            assert!(only_tunes(option), "{option}");
+        }
+        for option in [
+            // Nobody knows them.
+            "-XX:+SomethingNew",
+            "-Dmine=1",
+            "-Dlog4j.configurationFile=http://a.example/a.xml",
+            "--strange",
+            // They load or run other code.
+            "-javaagent:C:/a.jar",
+            "-agentpath:C:/a.dll",
+            "-Xbootclasspath/a:C:/a.jar",
+            "-XX:OnError=a.bat",
+            "-XX:OnOutOfMemoryError=a.bat",
+            "-XX:Flags=a.txt",
+            "-XX:VMOptionsFile=a.txt",
+            "-Djava.system.class.loader=Mine",
+            "-Dfabric.addMods=C:/a",
+            "--patch-module=java.base=C:/a",
+            "--module-path=C:/a",
+            "--add-modules=mine",
+            "--enable-native-access=mine",
+            // They write a file, with the sign-in in it or over one of the player.
+            "-XX:+HeapDumpOnOutOfMemoryError",
+            "-XX:HeapDumpPath=C:/a",
+            "-XX:+CrashOnOutOfMemoryError",
+            "-XX:StartFlightRecording=filename=C:/a",
+            "-Xlog:gc:file=C:/a",
+            "-Xloggc:C:/a",
+            // A value that is none of these options.
+            "-XX:MaxGCPauseMillis=50 -javaagent:a.jar",
+            "-XX:G1=C:/a",
+            "-Xss2m -javaagent:a.jar",
+            "-Dfile.encoding=../a",
+            "-Dlog4j2.formatMsgNoLookups=false",
+            "-server -javaagent:a.jar",
+        ] {
+            assert!(!only_tunes(option), "{option}");
+        }
     }
 
     #[test]

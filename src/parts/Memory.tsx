@@ -11,7 +11,7 @@ const GB = 1024;
 const STEP = GB / 2;
 
 /** "4 GB" or "4.5 GB". */
-const inWords = (mb: number) => say("size.gb", { size: String(Math.round((mb / GB) * 10) / 10) });
+export const inWords = (mb: number) => say("size.gb", { size: String(Math.round((mb / GB) * 10) / 10) });
 
 /** What the slider goes by, once the core has said it. Without the ID of an instance it is of `type`. */
 function useMemory(type: Exclude<MemoryOf["type"], "instance">, id?: string) {
@@ -130,7 +130,9 @@ export function InstanceMemory({ id, java, onChange }: OfAnInstance) {
               focus();
             }}
           >
-            {say("memory.back", { size: inWords(memory.inherited.value) })}
+            {memory.inherited.origin.type === "preset"
+              ? say("memory.back-preset", { size: inWords(memory.inherited.value) })
+              : say("memory.back", { size: inWords(memory.inherited.value) })}
           </Button>
         )}
       </div>
@@ -161,13 +163,15 @@ interface OfARow {
   of: "launcher" | "newInstance";
   /** Nothing while nobody has set it. */
   value: number | null | undefined;
+  /** What the preset has that the instance begins with. */
+  ofThePreset?: number | null;
   onChange: (memory: number, isUsual: boolean) => void;
 }
 
 /** The memory as a row beside others: that for every game that sets none itself, or of a new instance. */
-export function MemoryRow({ of, value, onChange }: OfARow) {
+export function MemoryRow({ of, value, ofThePreset, onChange }: OfARow) {
   const { memory, problem } = useMemory(of);
-  const usual = memory?.inherited.value ?? 0;
+  const usual = ofThePreset ?? memory?.inherited.value ?? 0;
   const { shown, slider } = useSlider(memory, value ?? usual, (to) => onChange(to, to === usual));
   if (!memory) return problem ? <Row name={say("memory.title")} problem={problem} /> : null;
   return (
@@ -177,7 +181,7 @@ export function MemoryRow({ of, value, onChange }: OfARow) {
       line={
         <>
           <span>
-            {of === "newInstance" && shown === usual && `${say("memory.untouched")} `}
+            {of === "newInstance" && shown === usual && `${ofThePreset ? say("memory.untouched-preset") : say("memory.untouched")} `}
             {say("memory.computer", { total: onOneLine(memory.totalMb) })}
           </span>{" "}
           <Warning memory={memory} value={shown} />

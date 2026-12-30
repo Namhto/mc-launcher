@@ -13,6 +13,7 @@ import { addressOf, asksForMods, goToApplyTo, goToNew } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { day } from "../text/day";
+import { hasJava } from "../presets/PresetJava";
 import { say } from "../text/say";
 import { useFabric } from "../parts/useFabric";
 import { usePresets } from "../presets/usePresets";
@@ -145,7 +146,7 @@ function Choices({ versions, preset: given }: { versions: GameVersions; preset?:
     if (!isOpen.current) return;
     if (answer.status === "ok") {
       // What the preset does is seen before it is done, as for any other instance. The game comes meanwhile.
-      if (preset?.entries.some(({ kind }) => kind === "mod")) goToApplyTo(answer.data.id, preset.id);
+      if (preset && (hasJava(preset.java) || preset.entries.some(({ kind }) => kind === "mod"))) goToApplyTo(answer.data.id, preset.id);
       else goToNew(answer.data.id);
       return;
     }
@@ -246,7 +247,7 @@ function Choices({ versions, preset: given }: { versions: GameVersions; preset?:
                 }}
               />
             )}
-            <MemoryRow of="newInstance" value={memoryMb} onChange={(to, isUsual) => setMemoryMb(isUsual ? null : to)} />
+            <MemoryRow of="newInstance" value={memoryMb} ofThePreset={preset?.java.memoryMb} onChange={(to, isUsual) => setMemoryMb(isUsual ? null : to)} />
             <Row
               name={<label htmlFor={FOLDER}>{say("new-instance.folder")}</label>}
               line={<span id={ABOUT_THE_FOLDER}>{say("new-instance.folder.line")}</span>}

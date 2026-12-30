@@ -11,6 +11,7 @@ import { someOf } from "../parts/someOf";
 import { Table } from "../parts/Table";
 import { size } from "../tasks/format";
 import { say } from "../text/say";
+import { followedInWords } from "./PresetJava";
 
 /** What stands before a line: it is well, something comes along, or the player should read it. */
 type Sign = "good" | "more" | "look";
@@ -36,7 +37,7 @@ interface Props {
 
 /** What a preset will do, in a few lines, with the decisions of the player. */
 export function PlanInShort({ plan, skipped, onDecide }: Props) {
-  const { game: version, mods, removed, problems, torn, changes } = plan;
+  const { game: version, mods, removed, problems, torn, links } = plan;
   const of = (...kinds: Kind[]) => mods.filter(({ result }) => kinds.includes(result.type));
   // A decision has a line of its own, and stays there whatever the player decides.
   const isAsked = ({ result, isOptional }: PlannedMod) =>
@@ -51,13 +52,15 @@ export function PlanInShort({ plan, skipped, onDecide }: Props) {
   // Its line above says it already.
   const isSaid = (problem: ModProblem) =>
     problem.type === "unfinished" && mods.some((mod) => mod.project === problem.data.needed.project && isAsked(mod));
-  const hasAll = !changes && problems.length === 0 && there.length === mods.length;
+  const hasAll = removed.length === 0 && problems.length === 0 && there.length === mods.length;
 
   /** One line for all of these, when there are any. */
   const about = (all: unknown[], key: string, sign: Sign, name: string, line?: string): Line[] => (all.length > 0 ? [{ key, sign, name, line }] : []);
   const count = (all: unknown[]) => ({ count: all.length });
   const lines: Line[] = [
-    ...(hasAll ? [{ key: "nothing", sign: "good" as const, name: say("apply.nothing"), line: say("apply.nothing.line") }] : []),
+    ...(hasAll && !links ? [{ key: "nothing", sign: "good" as const, name: say("apply.nothing"), line: say("apply.nothing.line") }] : []),
+    // The mods of the preset came one by one before.
+    ...(hasAll && links ? about(mods, "nothing", "good", say("apply.has-mods"), links.isSaid ? say("apply.nothing.line") : say("apply.has-mods.line")) : []),
     ...about(ready, "ready", "good", say("apply.ready", count(ready)), say("apply.ready.line", { ...count(ready), version })),
     ...mods.filter(isAsked).map((mod) => decision(mod, version, !skipped.includes(mod.project), (isWanted) => onDecide(mod, isWanted))),
     ...about(others, "others", "look", say("apply.other-version", count(others)), say("apply.other-version.line", { names: names(others), version })),
@@ -66,6 +69,7 @@ export function PlanInShort({ plan, skipped, onDecide }: Props) {
     ...about(turnedOn, "on", "more", say("apply.turned-on", count(turnedOn)), names(turnedOn)),
     ...(hasAll ? [] : about(there, "there", "good", say("apply.there", count(there)), say("apply.there.line", count(there)))),
     ...about(removed, "removed", "look", say("apply.removed", count(removed)), say("apply.removed.line", { ...count(removed), names: names(removed) })),
+    ...(links?.isSaid ? [{ key: "java", sign: "more" as const, name: say("apply.java"), line: followedInWords(links) }] : []),
     ...about(missing, "missing", "look", say("apply.missing", count(missing)), say("apply.missing.line", { ...count(missing), names: names(missing), version })),
     ...about(gone, "gone", "look", say("apply.gone", count(gone)), names(gone)),
     ...about(packs, "packs", "look", say("apply.packs", count(packs)), say("apply.packs.line")),
@@ -190,6 +194,8 @@ export function PlanInFull({ plan, onPage }: OfAList) {
     { name: say("apply.size"), width: "plan-of-size" },
     { name: say("apply.result"), width: "plan-of-result" },
   ];
+  // A preset can have Java settings alone.
+  if (count === 0) return null;
   return (
     <Fold title={say("apply.all", { count })} hint={say("apply.all.hint")} rows>
       <Table label={say("apply.all", { count })} columns={columns}>

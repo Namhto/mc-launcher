@@ -11,7 +11,7 @@ use serde::Serialize;
 use specta::Type;
 
 use super::plan::{Gives, Here, PlannedEntry, PresetPlan, Torn, plan};
-use super::{Preset, find, one};
+use super::{Preset, find, java_of, one};
 use crate::content::about::shown;
 use crate::content::add::Adder;
 use crate::content::lock::{Entry, FromPreset, Reason};
@@ -22,6 +22,7 @@ use crate::content::{Build, Kind, Stage};
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::instance;
+use crate::java::Followed;
 use crate::store::on_the_disk;
 use crate::task::Step;
 use crate::text::{Text, fill, say};
@@ -40,8 +41,10 @@ pub struct PresetPlanSeen {
     /// How many files are fetched, and how large they are together.
     pub files: u32,
     pub bytes: u64,
-    /// Whether applying it changes anything about the mods.
+    /// Whether applying it changes anything.
     pub changes: bool,
+    /// What the instance follows of the Java settings once it has the preset. Nothing when it has the preset already.
+    pub links: Option<Followed>,
     /// Stands for all of this. Whoever applies the preset gives it back, and so agrees to this and to nothing else.
     pub token: String,
 }
@@ -115,12 +118,16 @@ struct Look {
     seen: Seen,
     /// The presets that the instance has already.
     presets: Vec<String>,
+    /// What it follows from now on, when this preset is none of them.
+    links: Option<Followed>,
 }
 
 /// What a preset gives in an instance, for the player to see before it begins.
 pub(crate) async fn plan_for(adder: &Adder, wish: &Wish) -> Result<PresetPlanSeen> {
-    let Look { plan, game, .. } = look(adder, wish).await?;
-    Ok(PresetPlanSeen::of(plan, game))
+    let Look {
+        plan, game, links, ..
+    } = look(adder, wish).await?;
+    Ok(PresetPlanSeen::of(plan, game, links))
 }
 
 /// Applies a preset, as the work of a task. `token` stands for the plan that the player has seen.
@@ -133,9 +140,10 @@ pub(crate) async fn apply(adder: &Adder, wish: &Wish, token: &str, step: &Step) 
         here,
         seen,
         presets,
+        links,
         ..
     } = look.map_err(nothing_changed)?;
-    if token_of(&plan) != token {
+    if token_of(&plan, links.as_ref()) != token {
         let detail = format!("{:?} for {:?}", wish.preset, wish.instance);
         let error = Error::new(ErrorCode::InvalidInput, say("preset.changed"), detail);
         return Err(nothing_changed(error));
@@ -222,19 +230,25 @@ fn settled(plan: PresetPlan, about: FromPreset) -> Settled {
 async fn look(adder: &Adder, wish: &Wish) -> Result<Look> {
     let (id, preset_id) = (wish.instance.clone(), wish.preset.clone());
     let read = on_the_disk(&adder.root, move |root: &Path| {
-        let presets = instance::one(root, &id)?.presets;
+        let instance = instance::one(root, &id)?;
+        let presets = instance.presets;
+        let preset = one(root, &preset_id)?;
+        let is_new = !presets.contains(&preset_id);
+        let followed = |others| preset.followed(&preset_id, &instance.java, others);
+        let links = is_new.then(|| followed(java_of(root, &presets).0));
         // One that cannot be read says nothing about what it has.
         let mut others = find(root).map(|found| found.all).unwrap_or_default();
         others.retain(|one| one.id != preset_id && presets.contains(&one.id));
         let others = others.into_iter().flat_map(|one| one.preset.entries);
         let others = others.filter(|one| one.kind == Kind::Mod);
         Ok((
-            one(root, &preset_id)?,
+            preset,
+            links,
             others.map(|one| one.project).collect(),
             presets,
         ))
     });
-    let (preset, others, presets) = read.await?;
+    let (preset, links, others, presets) = read.await?;
     let fits = adder.fits(&wish.instance).await?;
     let mut seen = adder.see(&wish.instance).await?;
     let known = adder.known(&seen.2).await?;
@@ -284,6 +298,7 @@ async fn look(adder: &Adder, wish: &Wish) -> Result<Look> {
     let about = (wish.preset.as_str(), &preset);
     let plan = plan(source, &fits, about, &here, &wish.games).await?;
     Ok(Look {
+        links,
         game: fits.game.unwrap_or_default(),
         preset,
         plan,
@@ -294,8 +309,9 @@ async fn look(adder: &Adder, wish: &Wish) -> Result<Look> {
 }
 
 /// Another one as soon as anything else would happen. It is good for as long as the launcher runs.
-fn token_of(plan: &PresetPlan) -> String {
+fn token_of(plan: &PresetPlan, links: Option<&Followed>) -> String {
     let mut all = DefaultHasher::new();
+    links.hash(&mut all);
     for one in &plan.steps {
         let (is_fetched, build) = match &one.what {
             What::Fetch(build) => (true, build),
@@ -309,8 +325,8 @@ fn token_of(plan: &PresetPlan) -> String {
 }
 
 impl PresetPlanSeen {
-    pub(crate) fn of(plan: PresetPlan, game: String) -> Self {
-        let token = token_of(&plan);
+    pub(crate) fn of(plan: PresetPlan, game: String, links: Option<Followed>) -> Self {
+        let token = token_of(&plan, links.as_ref());
         let fetched = plan.steps.iter().filter_map(|one| match &one.what {
             What::Fetch(build) => Some(build.file.size),
             What::TurnOn(..) => None,
@@ -332,7 +348,8 @@ impl PresetPlanSeen {
         Self {
             game,
             mods: entries.chain(added).collect(),
-            changes: !plan.steps.is_empty() || !plan.removed.is_empty(),
+            changes: links.is_some() || !plan.steps.is_empty() || !plan.removed.is_empty(),
+            links,
             removed: plan.removed,
             problems: plan.problems,
             torn: plan.torn,

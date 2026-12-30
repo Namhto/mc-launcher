@@ -85,7 +85,7 @@ use net::Net;
 use preset::apply::{PresetPlanSeen, Wish};
 use preset::matrix::{Column, Look, PresetGames, columns};
 use preset::plan::{Here, PresetPlan};
-use preset::{Entry, PresetChange, PresetSeen, PresetsSeen};
+use preset::{Entry, Preset, PresetChange, PresetSeen, PresetsSeen};
 use settings::{CurrentSettings, SettingChange, SettingsFile};
 use signs::on_one_line;
 use store::DataFolder;
@@ -468,17 +468,18 @@ impl Core {
     /// What a slider for the memory goes by.
     pub fn memory(&self, of: &MemoryOf) -> Result<Memory> {
         let nothing = JavaSettings::default();
-        if let MemoryOf::Instance(id) = of {
-            instance::one(self.data.root(), id)?;
-        }
+        let root = self.data.root();
+        let presets = match of {
+            MemoryOf::Instance(id) => preset::java_of(root, &instance::one(root, id)?.presets).0,
+            MemoryOf::Launcher | MemoryOf::NewInstance => Vec::new(),
+        };
         let everywhere = match of {
             MemoryOf::Launcher => nothing.clone(),
             MemoryOf::NewInstance | MemoryOf::Instance(_) => self.settings().settings.java,
         };
         let layers = Layers {
             instance: &nothing,
-            // Theirs come with story E10-4.
-            presets: &[],
+            presets: &presets,
             launcher: &everywhere,
             usual_memory_mb: java::usual_memory(self.memory_mb),
             java: None,
@@ -1002,7 +1003,8 @@ impl Core {
         preset::change_one(self.data.root(), id, change).map(PresetSeen::from)
     }
 
-    /// Puts a preset into the recycle bin of the system. Instances keep what they have from it.
+    /// Puts a preset into the recycle bin of the system. Instances keep the mods that they have from it, and
+    /// follow its Java settings no longer.
     pub fn delete_preset(&self, id: &str) -> Result<()> {
         preset::delete(self.data.root(), id, &self.recycle)
     }
@@ -1023,10 +1025,16 @@ impl Core {
     /// What a preset gives in a new instance of this version of the game, before anything is fetched. It runs
     /// inside a tokio runtime.
     pub async fn plan_preset_on(&self, id: &str, game: &str) -> Result<PresetPlan> {
-        let preset_id = id.to_owned();
-        let preset =
-            store::on_the_disk(self.data.root(), move |root| preset::one(root, &preset_id));
-        let preset = preset.await?;
+        let preset = self.preset(id).await?;
+        self.plan_new(id, &preset, game).await
+    }
+
+    async fn preset(&self, id: &str) -> Result<Preset> {
+        let id = id.to_owned();
+        store::on_the_disk(self.data.root(), move |root| preset::one(root, &id)).await
+    }
+
+    async fn plan_new(&self, id: &str, preset: &Preset, game: &str) -> Result<PresetPlan> {
         let fits = Fits {
             kind: Kind::Mod,
             game: Some(game.to_owned()),
@@ -1034,13 +1042,16 @@ impl Core {
         };
         let source = self.content(SourceId::Modrinth)?;
         let games = self.games().await;
-        preset::plan::plan(source, &fits, (id, &preset), &Here::default(), &games).await
+        preset::plan::plan(source, &fits, (id, preset), &Here::default(), &games).await
     }
 
     /// The same, in the words that the player sees before there is an instance. It runs inside a tokio runtime.
     pub async fn plan_new_instance(&self, preset: &str, game: &str) -> Result<PresetPlanSeen> {
-        let plan = self.plan_preset_on(preset, game).await?;
-        Ok(PresetPlanSeen::of(plan, game.to_owned()))
+        let id = preset;
+        let preset = self.preset(id).await?;
+        let plan = self.plan_new(id, &preset, game).await?;
+        let links = Some(preset.followed(id, &JavaSettings::default(), Vec::new()));
+        Ok(PresetPlanSeen::of(plan, game.to_owned(), links))
     }
 
     /// For which versions of the player's instances a preset is ready. `asks` is whether Modrinth is asked about what is

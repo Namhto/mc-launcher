@@ -39,6 +39,30 @@ pub(crate) fn rows(line: &str) -> Vec<String> {
     rows
 }
 
+/// These options as one line, of which [`rows`] makes the same options again.
+pub(crate) fn in_one_line(options: &[String]) -> String {
+    let words = options.iter().map(|one| {
+        let is_plain = |sign: char| !sign.is_whitespace() && sign != '"' && sign != '\'';
+        if one.chars().all(is_plain) {
+            return one.clone();
+        }
+        let mut word = String::from("\"");
+        let mut slashes = 0;
+        for sign in one.chars() {
+            if sign == '"' {
+                // Before a quote two of them stand for one, and one more keeps the quote a sign.
+                word.push_str(&"\\".repeat(slashes + 1));
+            }
+            slashes = if sign == '\\' { slashes + 1 } else { 0 };
+            word.push(sign);
+        }
+        word.push_str(&"\\".repeat(slashes));
+        word.push('"');
+        word
+    });
+    words.collect::<Vec<_>>().join(" ")
+}
+
 /// The line up to the word that has the token of the player in it, or its name. This looks at the line as it is, so
 /// that it holds with any quotes. What comes after it belongs to the game.
 fn without_the_sign_in(line: &str) -> &str {
@@ -196,6 +220,33 @@ mod tests {
         );
         assert_eq!(rows("  "), [""; 0]);
         assert_eq!(rows("nothing of Java"), [""; 0]);
+    }
+
+    #[test]
+    fn options_that_become_one_line_are_the_same_again_afterwards() {
+        let options = [
+            "-Xss4M",
+            "-Dmy name=1",
+            "-Dmy.path=C:/My  Folder/x.txt",
+            r"-Dmy.path=C:\My Folder\",
+            r#"-Da="b""#,
+            r#"-Da=\"b c\""#,
+            r"-Da=\",
+            "-Da='b'",
+            "-Da='b c",
+            "--add-opens=java.base/java.lang=ALL-UNNAMED",
+            "@C:/my options.txt",
+        ];
+        let options = options.map(str::to_owned);
+        assert_eq!(rows(&in_one_line(&options)), options);
+        for one in options {
+            assert_eq!(rows(&in_one_line(std::slice::from_ref(&one))), [one]);
+        }
+        assert_eq!(in_one_line(&[]), "");
+        assert_eq!(
+            in_one_line(&["-Xss4M".into(), "-Da b".into()]),
+            r#"-Xss4M "-Da b""#
+        );
     }
 
     #[test]

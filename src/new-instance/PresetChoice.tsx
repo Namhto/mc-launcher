@@ -4,6 +4,7 @@ import { Button } from "../parts/Button";
 import { Dropdown } from "../parts/Dropdown";
 import { Problem } from "../parts/Problem";
 import { PlanInFull } from "../presets/PlanInWords";
+import { hasJava } from "../presets/PresetJava";
 import { usePlan } from "../presets/usePlan";
 import { whatIsIn } from "../presets/whatIsIn";
 import { say } from "../text/say";
@@ -42,7 +43,8 @@ export function PresetChoice({ presets, value, onChange, found }: Props) {
   const [notOpened, setNotOpened] = useState("");
   const options = new Map([[NONE, say("new-instance.preset.none")]]);
   for (const preset of presets) options.set(preset.id, say("new-instance.preset.named", { name: preset.name, parts: whatIsIn(preset) }));
-  const said = isAsking ? say("apply.looking") : problem || (plan && inOneLine(plan));
+  const hasOnlyJava = value?.entries.length === 0 && hasJava(value.java);
+  const said = isAsking ? say("apply.looking") : hasOnlyJava ? say("new-instance.preset.only-java") : problem || (plan && inOneLine(plan, value !== undefined && hasJava(value.java)));
 
   /** What comes of the choice is brought into view: in the smallest window it is below the edge. */
   const news = useRef<HTMLDivElement>(null);
@@ -94,7 +96,7 @@ export function PresetChoice({ presets, value, onChange, found }: Props) {
 }
 
 /** "For 26.4.1: 10 are ready, 1 is a beta, 2 are not there yet." */
-function inOneLine({ game: version, mods, files }: PresetPlanSeen): string {
+function inOneLine({ game: version, mods, files }: PresetPlanSeen, isWithJava: boolean): string {
   /** These mods in words, when there are any. */
   const some = (is: (result: PlannedMod["result"]) => boolean, words: (values: { count: number }) => string) => {
     const count = mods.filter(({ result }) => is(result)).length;
@@ -109,5 +111,6 @@ function inOneLine({ game: version, mods, files }: PresetPlanSeen): string {
     ...some(({ type }) => type === "notAMod", (values) => say("new-instance.preset.packs", values)),
   ];
   const given = say("new-instance.preset.plan", { version, parts: parts.join(", ") });
+  if (isWithJava) return `${given} ${say("new-instance.preset.next-java")}`;
   return files > 0 ? `${given} ${say("new-instance.preset.next")}` : given;
 }
