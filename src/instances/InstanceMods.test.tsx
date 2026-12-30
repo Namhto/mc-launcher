@@ -977,7 +977,7 @@ test("the mods become a preset, which is shown then", async () => {
     "On the version that you chose: Iris",
     "Added by hand, so a preset cannot hold them: mine.jar, other.jar",
     "Turned off, so they stay out: Torches",
-    "Libraries of mods that are not in the preset, so they stay out: Glass",
+    "Libraries that came with other mods. They come again if a mod of the preset needs them: Glass",
   ]);
   const name = screen.getByRole<HTMLInputElement>("textbox", { name: "Name of the preset" });
   expect(document.activeElement).toBe(name);
