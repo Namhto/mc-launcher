@@ -113,5 +113,25 @@ test("with several screens the next one says a refusal that nobody had time to r
   await wait();
   await save();
   third.unmount();
+  const fourth = await open();
+  expect(fourth.result.current.refused).toBe("");
+
+  // Also when what puts it right is saved only once the screen is gone.
+  act(() => fourth.result.current.change(REFUSED));
+  await wait();
+  await save();
+  act(() => fourth.result.current.change("right again"));
+  fourth.unmount();
+  await wait();
+  await save();
+  const fifth = await open();
+  expect(fifth.result.current.refused).toBe("");
+
+  // And a screen that opens much later has nothing to do with it.
+  act(() => fifth.result.current.change(REFUSED));
+  await wait();
+  await save();
+  fifth.unmount();
+  now.mockReturnValue(200_000);
   expect((await open()).result.current.refused).toBe("");
 });

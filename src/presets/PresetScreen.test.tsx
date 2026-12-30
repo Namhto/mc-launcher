@@ -81,6 +81,20 @@ test("a new preset has one thing to do: to add mods", async () => {
   expect(tabs()[0]!.textContent).toBe("Mods");
 });
 
+test("one with Java settings alone opens on its settings, where Apply is the main action, and stays where it is when mods go", async () => {
+  core.there.all = [preset("a", { java: { ...NO_JAVA, memoryMb: 6144 } }), preset("b", { java: { ...NO_JAVA, memoryMb: 6144 }, entries: [entry("1")] })];
+  await open();
+  expect(tabs().map((tab) => tab.getAttribute("aria-current"))).toEqual([null, "page"]);
+  expect(apply()!.className).toContain("button-primary");
+  await goTo("#/preset/a/mods");
+  expect(apply()!.className).not.toContain("button-primary");
+
+  await goTo("#/preset/b");
+  await screen.findByRole("rowheader", { name: "Mod 1" });
+  await pick("More for Mod 1", "Remove");
+  screen.getByText(/^No mods in this preset yet\./);
+});
+
 test("one that is gone, or whose file cannot be used, says so and has nothing to press but the way back", async () => {
   core.there.unusable = [{ id: "broken", problem: wrong("The file is damaged.") }];
   await goTo("#/preset/gone");
@@ -185,7 +199,7 @@ test("the memory is as usual until the slider sets it, and can be left as usual 
   box.getByText("An instance follows this until it has its own memory. This computer has 16 GB. With mods, 4 to 8 GB is usual.");
   expect(slider.getAttribute("aria-valuetext")).toBe("5.5 GB");
   // Memory alone is something to apply.
-  expect(apply()!.className).not.toContain("button-primary");
+  expect(apply()!.className).toContain("button-primary");
   // It stands above More options, so nothing in there has changed.
   expect(screen.queryByText("Changed")).toBeNull();
 
@@ -256,15 +270,17 @@ test("after a question a preset is gone, and the list is there in its place", as
   await press("Delete", dialog);
   expect(core.asked).toEqual([["delete_preset", { preset: "a" }]]);
   await waitFor(() => expect(window.location.hash).toBe("#/presets"));
-  // Back does not lead to one that is gone.
+  // The list takes its place in the history.
   expect(window.history.length).toBe(before);
 });
 
-test("who deletes a preset with Java settings is told that they hold no longer", async () => {
+test("who deletes a preset with Java settings is told that they hold no longer, and which instances follow them", async () => {
   core.there.all = [preset("a", { java: { ...NO_JAVA, memoryMb: 6144 } })];
+  core.instances = [...["One", "Two", "Three", "Four", "Five"].map((name) => ({ name, presets: ["a"] })), { name: "Other", presets: [] }];
   await open();
   await pick("More", "Delete");
   screen.getByText("The preset goes to the recycle bin. Your instances keep their mods, but no longer follow its Java settings.");
+  await screen.findByText("5 instances use it: One, Two, Three, Four, Five");
 });
 
 test("a text that is refused after the player went to another preset says so there", async () => {
@@ -275,6 +291,19 @@ test("a text that is refused after the player went to another preset says so the
   // The way back through the history takes the field away without leaving it first.
   await goTo("#/preset/b");
 
+  await screen.findByText("Name of a was not changed. This description is too long.");
+  expect(title()).toBe("Name of b");
+});
+
+test("a reason that stood there for a moment is said again on the next screen, below the tabs where it moves none of them", async () => {
+  core.there.all = [preset("a"), preset("b")];
+  await openSettings();
+  core.refusal = wrong("This description is too long.");
+  fireEvent.change(field("Description"), { target: { value: "a".repeat(301) } });
+  await settled(() => fireEvent.blur(field("Description")));
+  const reason = await screen.findByText(/^Name of a was not changed/);
+  expect(screen.getByRole("navigation").compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await goTo("#/preset/b");
   await screen.findByText("Name of a was not changed. This description is too long.");
   expect(title()).toBe("Name of b");
 });

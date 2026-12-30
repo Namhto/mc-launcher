@@ -16,6 +16,11 @@
   font-size: var(--size-secondary);
 }
 
+/* What is said below the slider takes one line or two, and what comes after the box stays where it is. */
+.memory > p {
+  min-height: 2lh;
+}
+
 .memory-head {
   display: flex;
   align-items: center;

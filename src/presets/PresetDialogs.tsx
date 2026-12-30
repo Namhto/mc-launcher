@@ -106,12 +106,21 @@ export function SaveAsPreset({ instance, portable, ...events }: { instance: Of; 
   );
 }
 
+interface OfADelete {
+  preset: Of & Partial<Pick<PresetSeen, "java">>;
+  /** The names of the instances that it was applied to. The question has all of them. */
+  usedBy: string[];
+  onClose: () => void;
+  onDone: () => void;
+}
+
 /** Asks before a preset goes. Nobody knows what one that cannot be read says about Java. */
-export function DeletePreset({ preset, onClose, onDone }: { preset: Of & Partial<Pick<PresetSeen, "java">>; onClose: () => void; onDone: () => void }) {
+export function DeletePreset({ preset, usedBy, onClose, onDone }: OfADelete) {
   const { problem, run } = useOnce(() => afterChanges(() => commands.deletePreset(preset.id)), onDone);
   return (
     <Dialog title={say("delete.title", { name: preset.name })} action={say("delete.do")} danger problem={problem} onAction={() => void run()} onClose={onClose}>
       <p>{preset.java && hasJava(preset.java) ? say("presets.delete.line-java") : say("presets.delete.line")}</p>
+      {usedBy.length > 0 && <p>{say("presets.delete.used", { count: usedBy.length, names: usedBy.join(", ") })}</p>}
     </Dialog>
   );
 }

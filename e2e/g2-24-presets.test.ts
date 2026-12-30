@@ -111,7 +111,7 @@ test.skipIf(!inject("testBuild"))("G2-24 A preset is made, filled and changed, a
   expect((await readdir(folder)).sort()).toEqual(["building-copy.json", "my-mods.json"]);
   await more("More", "Delete");
   await dialog.getByRole("button", { name: "Delete" }).click();
-  // The list is there again, and Back does not lead to the one that is gone.
+  // The list is there again.
   await expect.poll(entries).toEqual(["Building"]);
   await main.getByText("2 mods", { exact: true }).waitFor();
   await page.goBack();

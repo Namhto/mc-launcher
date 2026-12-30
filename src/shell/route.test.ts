@@ -42,7 +42,7 @@ test("the address of a preset has the name of its file, whatever it is", () => {
   for (const id of ["my-mods", "my mods", "100%", "a#b", "été"]) {
     expect(screenAt(addressOfPreset(id))).toBe(PRESET);
     expect(idAt(addressOfPreset(id))).toBe(id);
-    expect(presetPartAt(addressOfPreset(id))).toBe("mods");
+    expect(presetPartAt(addressOfPreset(id))).toBeUndefined();
     expect(idAt(addressOfPreset(id, "settings"))).toBe(id);
     expect(presetPartAt(addressOfPreset(id, "settings"))).toBe("settings");
     expect(screenAt(addressOfAddToPreset(id))).toBe(ADD_TO_PRESET);

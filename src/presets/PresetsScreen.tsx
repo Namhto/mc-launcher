@@ -16,6 +16,7 @@ import { DeletePreset, NewPreset } from "./PresetDialogs";
 import "./presets.css";
 import { usePresets } from "./usePresets";
 import { kindsIn } from "./whatIsIn";
+import { whoUses } from "./whoUses";
 
 /** The presets of the player. Each opens on a screen of its own. */
 export function PresetsScreen({ heading }: { heading: RefObject<HTMLHeadingElement | null> }) {
@@ -53,12 +54,13 @@ export function PresetsScreen({ heading }: { heading: RefObject<HTMLHeadingEleme
         presets && (
           <ul className="entry-list" aria-label={say("presets.list")}>
             {all.map((preset) => (
-              <One key={preset.id} preset={preset} usedBy={(instances?.all ?? []).filter(({ presets }) => presets.includes(preset.id)).map(({ name }) => name)} />
+              <One key={preset.id} preset={preset} usedBy={whoUses(preset.id, instances?.all)} />
             ))}
             {unusable.map((preset) => (
               <Broken
                 key={preset.id}
                 preset={preset}
+                usedBy={whoUses(preset.id, instances?.all)}
                 onGone={() => {
                   isDeleted(preset.id);
                   look();
@@ -94,7 +96,7 @@ function One({ preset, usedBy }: { preset: PresetSeen; usedBy: string[] }) {
 }
 
 /** A file that cannot be used, and the two things that can be done about it. */
-function Broken({ preset: { id, problem }, onGone }: { preset: UnusablePreset; onGone: () => void }) {
+function Broken({ preset: { id, problem }, usedBy, onGone }: { preset: UnusablePreset; usedBy: string[]; onGone: () => void }) {
   const [isAsked, setAsked] = useState(false);
   /** Why its folder did not open. */
   const [refused, setRefused] = useState("");
@@ -115,6 +117,7 @@ function Broken({ preset: { id, problem }, onGone }: { preset: UnusablePreset; o
       {isAsked && (
         <DeletePreset
           preset={{ id, name: id }}
+          usedBy={usedBy}
           onClose={() => setAsked(false)}
           onDone={() => {
             // The folder may not be readable now, and then it stays.

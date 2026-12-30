@@ -1,5 +1,6 @@
 import { type RefObject, useState } from "react";
 import type { PresetChange, PresetSeen } from "../core/bindings";
+import { useInstances } from "../instances/useInstances";
 import { ButtonLink } from "../parts/Button";
 import { MoreMenu } from "../parts/MoreMenu";
 import { Problem } from "../parts/Problem";
@@ -16,6 +17,7 @@ import "./presets.css";
 import { PresetSettings } from "./PresetSettings";
 import { useGames } from "./useGames";
 import { usePresets } from "./usePresets";
+import { whoUses } from "./whoUses";
 
 interface Props {
   id: string;
@@ -32,6 +34,12 @@ export function PresetScreen({ id, heading }: Props) {
   /** The name goes along, because another preset may be on the screen by the time a change is refused. */
   const edit = (change: PresetChange) => ({ preset: id, name: preset?.name ?? id, change });
   const hasMods = preset !== undefined && preset.entries.length > 0;
+  const named = usePresetPart();
+  /** Where it opens when the address names no part. It stays there when the last mod goes. */
+  const [suits, setSuits] = useState<PresetPart>();
+  // One with Java settings alone has nothing to show among its mods, as an instance without Fabric.
+  if (preset && !suits) setSuits(!hasMods && hasJava(preset.java) ? "settings" : "mods");
+  const part = named ?? suits ?? "mods";
 
   return (
     <>
@@ -42,16 +50,18 @@ export function PresetScreen({ id, heading }: Props) {
         heading={heading}
       >
         {preset && (hasMods || hasJava(preset.java)) && (
-          // Without mods the filled button is the one that adds them.
-          <ButtonLink primary={hasMods} href={addressOfApplyPreset(id)} onClick={openHere}>
+          // In the tab without mods the filled button is the one that adds them.
+          <ButtonLink primary={hasMods || part !== "mods"} href={addressOfApplyPreset(id)} onClick={openHere}>
             {say("apply.to-an-instance")}
           </ButtonLink>
         )}
       </ScreenHead>
-      <Problem toView>{problem || gone}</Problem>
+      {!preset && <Problem>{problem || gone}</Problem>}
       {preset && (
         <PresetParts
           preset={preset}
+          part={part}
+          problem={problem}
           onChange={(wanted) => change(edit(wanted))}
           // The screen says why it was refused, because the tab may be gone by then.
           onAsk={(wanted) => ask(edit(wanted), () => false)}
@@ -63,6 +73,10 @@ export function PresetScreen({ id, heading }: Props) {
 
 interface OfThePreset {
   preset: PresetSeen;
+  /** The tab that is open. */
+  part: PresetPart;
+  /** What was refused, or why the presets cannot be read now. */
+  problem: string;
   /** Changes it, which is seen at once. */
   onChange: (change: PresetChange) => void;
   /** Changes it, and says why that was refused, or nothing. It is seen when it is saved. */
@@ -70,9 +84,9 @@ interface OfThePreset {
 }
 
 /** The tabs, and below them the one that is open. */
-export function PresetParts({ preset, onChange, onAsk }: OfThePreset) {
+export function PresetParts({ preset, part, problem, onChange, onAsk }: OfThePreset) {
   const { id, name, entries } = preset;
-  const part = usePresetPart();
+  const { instances } = useInstances();
   // Here, so that the way from one tab to the other and back asks nobody again.
   const answer = useGames(preset);
   const { games } = answer;
@@ -98,14 +112,16 @@ export function PresetParts({ preset, onChange, onAsk }: OfThePreset) {
           danger={[{ name: say("delete.menu"), onChoose: () => setAsked("delete") }]}
         />
       </Tabs>
+      {/* Below the tabs: a press on one of them ends the typing, and would miss it if the tabs moved. */}
+      <Problem toView>{problem}</Problem>
       {part === "settings" ? (
         <PresetSettings preset={preset} onChange={onChange} />
       ) : (
         <PresetMods preset={preset} answer={answer} hasNumbers={hasNumbers} onAsk={onAsk} />
       )}
       {asked === "duplicate" && <DuplicatePreset preset={{ id, name }} onClose={onClose} onDone={goToPreset} />}
-      {/* Back does not lead to one that is gone. */}
-      {asked === "delete" && <DeletePreset preset={preset} onClose={onClose} onDone={() => goInstead("presets")} />}
+      {/* The list takes the place of this screen, which has nothing to show any more. */}
+      {asked === "delete" && <DeletePreset preset={preset} usedBy={whoUses(id, instances?.all)} onClose={onClose} onDone={() => goInstead("presets")} />}
     </>
   );
 }

@@ -198,6 +198,7 @@
   "presets.save.strays": "Libraries that came with other mods. They come again if a mod of the preset needs them: {names}",
   "presets.busy": "The preset is being saved.",
   "presets.delete.line": "The preset goes to the recycle bin. Your instances keep their mods.",
+  "presets.delete.used": { "one": "One instance uses it: {names}", "other": "{count} instances use it: {names}" },
   "presets.delete.line-java": "The preset goes to the recycle bin. Your instances keep their mods, but no longer follow its Java settings.",
   "presets.gone": "This preset is not there any more.",
   "presets.add.line": "Any mod, whatever the game version. The build is chosen when you apply the preset.",

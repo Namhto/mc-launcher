@@ -76,7 +76,7 @@ const settled = (action: () => unknown = () => undefined) =>
   });
 const nobody = () => undefined;
 const part = (preset: PresetSeen) => (
-  <PresetParts preset={preset} onChange={nobody} onAsk={() => Promise.resolve("")} />
+  <PresetParts preset={preset} part="mods" problem="" onChange={nobody} onAsk={() => Promise.resolve("")} />
 );
 const open = async (preset = mine()) => {
   const { rerender } = render(part(preset));

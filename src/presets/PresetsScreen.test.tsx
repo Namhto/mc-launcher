@@ -86,11 +86,13 @@ test("each preset says how much is in it and who uses it, and its row leads to i
 
 test("a file that cannot be used says why, and can be opened or deleted", async () => {
   core.there = { all: [preset("a")], unusable: [{ id: "broken", problem: wrong("The file is damaged.") }] };
+  core.instances = [{ name: "Survival", presets: ["broken"] }];
   open();
   await screen.findByText("The file is damaged.");
   expect(screen.queryByRole("link", { name: "broken" })).toBeNull();
   await press("Open folder of broken");
   await press("Delete broken");
+  within(screen.getByRole("dialog")).getByText("One instance uses it: Survival");
   await press("Delete", within(screen.getByRole("dialog", { name: "Delete broken?" })));
 
   expect(core.asked).toEqual([

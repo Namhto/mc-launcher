@@ -10,6 +10,12 @@
   padding-inline: var(--space-4);
 }
 
+/* A mod has one line here, so its row is as high as its menu, and the last row, which counts, comes sooner. */
+.preset-mods .table tbody :is(th, td) {
+  height: 46px;
+  padding-block: 0;
+}
+
 .preset-cell {
   display: flex;
   flex-wrap: wrap;

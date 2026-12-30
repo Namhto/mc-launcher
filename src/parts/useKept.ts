@@ -31,11 +31,15 @@ export function makeKept<Of, State, Change>({ read, save, changed, isOnManyScree
    * The last change that was refused, until a screen has shown why. The changes that wait after it do not
    * hide it.
    */
-  let refusal: { of: Of; why: string } | undefined;
+  let refusal: { of: Of; why: string; saidAt?: number } | undefined;
   const whenSaved = () => saving.catch(() => undefined);
 
   /** The refusal that waits to be shown for this one. */
-  const refusalOf = (of: Of) => (refusal && refusal.of === of ? refusal : undefined);
+  const refusalOf = (of: Of) => {
+    // One that was seen already is for the screen that opens right after, and for none later.
+    if (refusal?.saidAt !== undefined && Date.now() - refusal.saidAt >= TIME_TO_READ) refusal = undefined;
+    return refusal?.of === of ? refusal : undefined;
+  };
 
   /** `again` is another value when what holds may have changed from outside. */
   function useKept(of: Of, again: string | number = 0) {
@@ -45,8 +49,8 @@ export function makeKept<Of, State, Change>({ read, save, changed, isOnManyScree
     const [refused, setRefused] = useState("");
     /** Shows what holds. */
     const show = useRef(async () => {});
-    /** The refusal that was shown last, and when. */
-    const said = useRef<{ news: typeof refusal; at: number }>(undefined);
+    /** The refusal that was shown last. */
+    const said = useRef<typeof refusal>(undefined);
 
     useEffect(() => {
       let active = true;
@@ -61,7 +65,7 @@ export function makeKept<Of, State, Change>({ read, save, changed, isOnManyScree
         const news = refusalOf(of);
         if (!news) return;
         setRefused(news.why);
-        said.current = { news, at: Date.now() };
+        said.current = { ...news, saidAt: Date.now() };
         refusal = undefined;
       };
       // The screen may have been left and opened again while a change is still being saved.
@@ -71,16 +75,17 @@ export function makeKept<Of, State, Change>({ read, save, changed, isOnManyScree
       };
     }, [of, again]);
 
-    /** A later change was saved, so the message is no longer true. */
+    /** A later change was saved, so what was said before it is no longer true. */
     const isOver = () => {
+      if (refusal?.saidAt !== undefined) refusal = undefined;
+      if (refusalOf(of)) return;
       setRefused("");
       said.current = undefined;
     };
 
     useEffect(
       () => () => {
-        const last = said.current;
-        if (isOnManyScreens && last && Date.now() - last.at < TIME_TO_READ) refusal ??= last.news;
+        if (isOnManyScreens) refusal ??= said.current;
       },
       [],
     );
@@ -92,7 +97,7 @@ export function makeKept<Of, State, Change>({ read, save, changed, isOnManyScree
       const next = async () => {
         const why = await save(of, change);
         if (why) refusal = { of, why };
-        else if (!refusalOf(of)) isOver();
+        else isOver();
         if (number === changes) await show.current();
       };
       // After one that broke, the next one is still saved.
@@ -110,7 +115,7 @@ export function makeKept<Of, State, Change>({ read, save, changed, isOnManyScree
       saving = whenSaved().then(async () => {
         why = await save(of, change);
         if (why && !isThere()) refusal = { of, why };
-        else if (!why && !refusalOf(of)) isOver();
+        else if (!why) isOver();
         if (number === changes) await show.current();
       });
       await saving;

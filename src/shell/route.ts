@@ -84,12 +84,12 @@ export const addressOfAddMods = (id: string) => `${addressOf(ADD_MODS)}/${encode
 /** Where a link to the resource packs leads that an instance can have. */
 export const addressOfAddPacks = (id: string) => `${addressOf(ADD_PACKS)}/${encodeURIComponent(id)}`;
 
-/** What the screen of a preset shows below its head. The first is the one that opens. */
+/** What the screen of a preset shows below its head. */
 const PRESET_PARTS = ["mods", "settings"] as const;
 
 export type PresetPart = (typeof PRESET_PARTS)[number];
 
-/** Where a link to a preset leads. */
+/** Where a link to a preset leads. Without a part the screen chooses one that suits the preset. */
 export const addressOfPreset = (id: string, part?: PresetPart) =>
   `${addressOf(PRESET)}/${encodeURIComponent(id)}${part ? `/${part}` : ""}`;
 
@@ -125,8 +125,8 @@ function decoded(part = ""): string {
 /** The part in the address of an instance, when it names one. */
 export const partAt = (hash: string): InstancePart | undefined => INSTANCE_PARTS.find((part) => part === hash.split("/")[3]);
 
-/** The part in the address of a preset. */
-export const presetPartAt = (hash: string): PresetPart => PRESET_PARTS.find((part) => part === hash.split("/")[3]) ?? PRESET_PARTS[0];
+/** The part in the address of a preset, when it names one. */
+export const presetPartAt = (hash: string): PresetPart | undefined => PRESET_PARTS.find((part) => part === hash.split("/")[3]);
 
 export const addressOfLogs = (id: string) => addressOfInstance(id, "logs");
 
@@ -200,7 +200,7 @@ export function useInstancePart(): InstancePart | undefined {
 }
 
 /** The part of a preset that is open now. */
-export function usePresetPart(): PresetPart {
+export function usePresetPart(): PresetPart | undefined {
   return useSyncExternalStore(onMove, () => presetPartAt(window.location.hash));
 }
 

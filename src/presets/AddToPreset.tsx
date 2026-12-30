@@ -40,7 +40,7 @@ export function AddToPreset({ id, heading }: Props) {
       <ScreenHead
         name={say("mods.title")}
         line={say("presets.add.line")}
-        from={{ name: preset?.name ?? say("screen.presets"), address: addressOfPreset(id) }}
+        from={{ name: preset?.name ?? say("screen.presets"), address: addressOfPreset(id, "mods") }}
         heading={heading}
       />
       {/* A text on the screen before, which was saved while the player left it. */}
