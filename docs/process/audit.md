@@ -60,6 +60,7 @@ Write it to `docs/audits/audit-YYYY-MM-DD.md`. It reads as the state of the app 
 - **Questions**, such as a decision that may be out of date, go to the user in the message about the build, each with a recommendation. They do not hold up the build, unless a MUST FIX depends on the answer.
 - The tickets of an audit do not call for another audit or another architecture review.
 - A finding of high severity in security, or a loss of data, is told to the user at once.
+- **A security hole that somebody could use is corrected first.** The repository is public, so its details enter the report, the ticket and the pull request only when the correction is on `main`. Until then they are told to the user alone, and the pull request of the correction says no more than it has to.
 
 ---
 
@@ -243,8 +244,8 @@ Base your review on the running app, the Claude Design mockups and the code.
 
 Rules while testing:
 
-- **The launcher's data folder can be changed.** Create, import, edit and delete things in it to test the flows for real, including destructive actions and error cases.
-- **Everything else is off limits:** do not change files outside that folder, sign in or out, buy anything, or publish or change anything on a third-party service. If a flow requires it, stop before that step and list it under Coverage.
+- **The temporary data folder that the harness makes for the run (`MC_LAUNCHER_DATA`) can be changed**, never that of the user's own launcher. Create, import, edit and delete things in it to test the flows for real, including destructive actions and error cases.
+- **Everything else is off limits:** do not change files outside that folder, sign in or out with a real account (the stand-in of the harness is fine), buy anything, or publish or change anything on a third-party service. If a flow requires it, stop before that step and list it under Coverage.
 - **Do not change the code to reach a state.** If you cannot trigger a state safely, review it in the code and mark it "Suspected, needs a visual check".
 - **Screenshots:** keep them in a temp folder. Name those that support a finding in it, by their path there. They are not added to the project, and show no personal data or tokens.
 - **If the app does not launch,** report the exact error, continue from the code and the mockups, and state clearly in Coverage that the app was not tested.
