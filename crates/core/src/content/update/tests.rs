@@ -1246,7 +1246,8 @@ async fn beside_work_with_the_mods_no_file_joins() {
 
 #[tokio::test]
 async fn without_the_names_of_the_mods_the_updates_are_there_all_the_same() {
-    let trial = Trial::new(&[iris(), sodium()], &[]);
+    // Nobody has told what Iris is called.
+    let trial = Trial::new(&[sodium()], &[]);
     trial.add("sodium").await;
     fs::write(trial.mods().join("iris.jar"), iris().1).unwrap();
     has_newer(&trial, &[iris(), sodium()], &[new_sodium()]);

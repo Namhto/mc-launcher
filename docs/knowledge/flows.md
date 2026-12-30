@@ -39,7 +39,7 @@ Decided on 28 Dec 2026, built in E12-4 and E12-9 to E12-11. "Importing a world" 
 ## Add a mod
 
 1. The player presses Install on a row of Add mods. The core works out what comes along, through the whole chain, and what of it is there already.
-2. The row says what comes along ("Comes with Fabric API") before anything is fetched. When two mods do not go together, or a needed mod has only a beta, no build that fits, or is gone, a question says so, with "Install anyway" and Cancel. Otherwise nothing is asked.
+2. The row says what comes along ("Comes with Fabric API") before anything is fetched. When two mods do not go together, or a needed mod has only a beta, no build that fits, or is gone, a question says so, with "Install anyway" and Cancel. Otherwise nothing is asked. A needed mod that has no build at all for the loader is left out without a word: one file can be for several loaders, and names what it needs with each of them (Zoomify names a library for Forge).
 3. All files are fetched into a folder in the cache and checked there. Then they move into the mods folder at once, and the lockfile says what came and why. A failure or Cancel leaves the instance as it was.
 4. The button shows how far it is, and says Installed at the end. A failure stands in the row, and Install can be pressed again.
 
@@ -94,12 +94,14 @@ No screen begins this yet. It is there for going back in the history (E20-2).
 
 ## Apply a preset to a game version
 
+Steps 1 to 4 are the plan (`crates/core/src/preset/plan.rs`, `Core::plan_preset`). They change nothing.
+
 1. For every entry, ask the source for builds that match the game version and the loader.
-2. Take the newest release. If only a beta exists, mark the entry as needing a decision. If nothing exists, mark it unavailable and note the newest game version it does have a build for.
+2. Take the newest build that is as finished as the preset asks for, which is a release unless it says `beta` or `alpha`. If there are only less finished ones, mark the entry as needing a decision. If nothing exists, mark it unavailable and note the newest game version it does have a build for. An entry with a `version` gets that build, however finished it is; on a game version that this build is not for, it gets the newest one as the others do, and the plan says so. When another mod names a build of an entry, that one comes. It counts as ready as long as the entry has a finished build too; when it has none, the player decides, as for any other. An entry that is gone from the source and one that is not a mod are named as such.
 3. Collect the required dependencies of the chosen builds and resolve them the same way, until no new project appears.
-4. Report conflicts: two mods that declare each other incompatible, or one project wanted in two versions.
+4. Report conflicts: two mods that declare each other incompatible, or one project of which two builds that fit are named. The build that the preset names comes then, and else the newer one. A needed mod that cannot be had, or has only a less finished build, is reported too.
 5. Compare with the instance's lockfile to get what to add, update, keep and remove. Mods the player added are never removed.
 6. Show the plan. On confirmation, download to a temporary folder, verify hashes, move the files in and write the lockfile in one step. Any failure restores the previous state.
 
-Checked against Modrinth on 24 Dec 2026 with a 12-mod example preset on 26.4.1: 9 mods ready, 1 available only as a beta (Mod Menu), 2 with no build yet (Zoomify, BetterF3), 1 dependency added (Text Placeholder API), 13.0 MB in total. The same preset resolves completely on 26.3, 1.21.11 and 1.20.1.
+Checked against Modrinth on 24 Dec 2026 with a 12-mod example preset on 26.4.1: 9 mods ready, 1 available only as a beta (Mod Menu), 2 with no build yet (Zoomify, BetterF3), 1 dependency added (Text Placeholder API), 13.0 MB in total. The same preset resolves completely on 26.3, 1.21.11 and 1.20.1. The answers of Modrinth are recorded in `crates/core/tests/fixtures/modrinth/`, and tests check these numbers. Zoomify has a build for 26.4.1 by now, so the live numbers differ (looked up on 30 Dec 2026).
 

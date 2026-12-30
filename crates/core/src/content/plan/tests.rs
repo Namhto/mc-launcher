@@ -2,12 +2,14 @@ use std::sync::Mutex;
 
 use super::*;
 use crate::content::add::tests::named;
+use crate::content::resolve::MOST;
 use crate::content::{
-    Answer, BuildFile, Dependency, Details, Found, Kind, Project, Search, SourceId,
+    Answer, BuildFile, Dependency, DependencyKind, Details, Found, Kind, Project, Search, SourceId,
 };
 use crate::loader::LoaderKind;
 
-/// A source with these builds. The name of a project is its ID in capital letters.
+/// A source with these builds. The name of a project is its ID in capital letters. One whose ID begins
+/// with "gone" is not there any more, and one with "none" is for another version of the game.
 #[derive(Default)]
 struct Shelf {
     builds: Vec<Build>,
@@ -28,6 +30,18 @@ impl Shelf {
     }
 }
 
+fn called(id: &str) -> Project {
+    Project {
+        id: id.into(),
+        slug: id.into(),
+        name: format!("{}\u{200b}", id.to_uppercase()),
+        summary: String::new(),
+        icon: None,
+        downloads: 0,
+        categories: vec![],
+    }
+}
+
 impl Source for Shelf {
     fn id(&self) -> SourceId {
         SourceId::Modrinth
@@ -37,35 +51,32 @@ impl Source for Shelf {
         unreachable!()
     }
 
-    fn project<'a>(&'a self, id: &'a str) -> Answer<'a, Option<Details>> {
-        self.note(format!("name of {id}"));
-        let details = Details {
-            project: Project {
-                id: id.into(),
-                slug: id.into(),
-                name: format!("{}\u{200b}", id.to_uppercase()),
-                summary: String::new(),
-                icon: None,
-                downloads: 0,
-                categories: vec![],
-            },
-            about: String::new(),
-            games: vec![],
-            updated: 0,
-        };
-        let is_there = !id.starts_with("gone");
-        Box::pin(async move { Ok(is_there.then_some(details)) })
-    }
-
-    fn projects_of<'a>(&'a self, _: &'a [String]) -> Answer<'a, HashMap<String, Project>> {
+    fn project<'a>(&'a self, _: &'a str) -> Answer<'a, Option<Details>> {
         unreachable!()
     }
 
+    fn projects_of<'a>(&'a self, ids: &'a [String]) -> Answer<'a, HashMap<String, Project>> {
+        self.note(format!("names of {}", ids.join(", ")));
+        let there = ids.iter().filter(|id| !id.starts_with("gone"));
+        let there = there.map(|id| (id.clone(), called(id))).collect();
+        Box::pin(async move { Ok(there) })
+    }
+
     fn builds<'a>(&'a self, id: &'a str, asked: &'a Fits) -> Answer<'a, Option<Vec<Build>>> {
+        let builds = self.builds.iter().filter(|build| build.project == id);
+        let mut builds: Vec<Build> = builds.cloned().collect();
+        if asked.game.is_none() {
+            self.note(format!("games of {id}"));
+            if id.starts_with("none") {
+                builds.push(release(&format!("{id}-1")));
+            }
+            for build in &mut builds {
+                build.games = vec!["1.0".into()];
+            }
+            return Box::pin(async move { Ok(Some(builds)) });
+        }
         assert_eq!(*asked, fits());
         self.note(format!("builds of {id}"));
-        let mut builds: Vec<Build> = self.builds.to_vec();
-        builds.retain(|build| build.project == id);
         builds.sort_by_key(|build| std::cmp::Reverse(build.published));
         let is_there = !id.starts_with("gone");
         Box::pin(async move { Ok(is_there.then_some(builds)) })
@@ -318,6 +329,23 @@ async fn a_build_that_a_mod_names_is_taken_for_it() {
 }
 
 #[tokio::test]
+async fn of_two_builds_that_are_named_at_once_the_newer_one_is_taken() {
+    use DependencyKind::Required;
+    for (first, second) in [("lib-1", "lib-2"), ("lib-2", "lib-1")] {
+        let shelf = Shelf::with([
+            release("top-1").needing("one").needing("two"),
+            release("one-1").says(Required, Some("lib"), Some(first)),
+            release("two-1").says(Required, Some("lib"), Some(second)),
+            release("lib-1"),
+            release("lib-2"),
+            release("lib-3"),
+        ]);
+        let plan = planned(&shelf, "top", vec![]).await.unwrap();
+        assert_eq!(fetched(&plan), ["lib-2", "one-1", "two-1", "top-1"]);
+    }
+}
+
+#[tokio::test]
 async fn mods_that_do_not_go_together_are_reported_whoever_of_them_says_so() {
     let shelf = Shelf::with([
         release("top-1")
@@ -396,6 +424,17 @@ async fn what_is_needed_and_not_there_is_said() {
 }
 
 #[tokio::test]
+async fn what_a_mod_needs_with_another_loader_is_no_problem() {
+    // One file for two loaders names what it needs with each of them.
+    let shelf = Shelf::with([release("top-1").needing("forge").needing("none")]);
+
+    let plan = planned(&shelf, "top", vec![]).await.unwrap();
+
+    assert_eq!(plan.problems, [missing("none", "top")]);
+    assert_eq!(fetched(&plan), ["top-1"]);
+}
+
+#[tokio::test]
 async fn a_mod_without_a_build_and_one_that_needs_far_too_much_are_refused() {
     let shelf = Shelf::default();
     let shelf = Arc::new(shelf);
@@ -404,8 +443,12 @@ async fn a_mod_without_a_build_and_one_that_needs_far_too_much_are_refused() {
     let error = planned(&shelf, "gone", vec![]).await.unwrap_err();
     assert_eq!(error.message, say("mods.gone"));
 
-    let all = (0..70).fold(release("top-1"), |top, at| top.needing(&format!("m{at}")));
-    let error = planned(&Shelf::with([all]), "top", vec![])
+    let needing = |mods: usize| {
+        let top = (0..mods).fold(release("top-1"), |top, at| top.needing(&format!("m{at}")));
+        Shelf::with([top])
+    };
+    assert!(planned(&needing(MOST), "top", vec![]).await.is_ok());
+    let error = planned(&needing(MOST + 1), "top", vec![])
         .await
         .unwrap_err();
     assert_eq!(error.message, say("mods.too-many"));
@@ -448,6 +491,40 @@ async fn what_only_another_build_needed_does_not_come() {
 }
 
 #[tokio::test]
+async fn a_build_that_only_a_dropped_build_names_does_not_come() {
+    use DependencyKind::Required;
+    let shelf = Shelf::with([
+        release("top-1").needing("lib").needing("middle"),
+        release("middle-1").says(Required, Some("lib"), Some("lib-1")),
+        release("lib-1").says(Required, Some("core"), Some("core-1")),
+        release("lib-2").says(Required, Some("core"), Some("core-2")),
+        release("core-1"),
+        release("core-2"),
+    ]);
+
+    let plan = planned(&shelf, "top", vec![]).await.unwrap();
+
+    assert_eq!(fetched(&plan), ["core-1", "lib-1", "middle-1", "top-1"]);
+}
+
+#[tokio::test]
+async fn mods_that_name_builds_in_a_circle_come_to_an_end() {
+    use DependencyKind::Required;
+    // The newest library needs a mod that names the older one, and that one does not need the mod.
+    let shelf = Shelf::with([
+        release("top-1").needing("lib"),
+        release("lib-1"),
+        release("lib-2").needing("odd"),
+        release("odd-1").says(Required, Some("lib"), Some("lib-1")),
+    ]);
+
+    let plan = planned(&shelf, "top", vec![]).await.unwrap();
+
+    assert_eq!(fetched(&plan), ["lib-1", "top-1"]);
+    assert_eq!(plan.problems, []);
+}
+
+#[tokio::test]
 async fn a_beta_that_a_mod_names_is_no_problem_when_there_is_a_release_too() {
     use DependencyKind::Required;
     let shelf = Shelf::with([
@@ -482,7 +559,7 @@ async fn the_source_is_asked_only_so_much_for_one_mod() {
         let error = planned(&shelf, "top", vec![]).await.unwrap_err();
         assert_eq!(error.message, say("mods.too-many"));
         // For a mod its name and its builds.
-        assert!(shelf.asked.lock().unwrap().len() <= 2 * MOST);
+        assert!(shelf.asked.lock().unwrap().len() <= 2 * (MOST + 1));
     }
     // What is in the folder is not asked about, however much that is.
     let mut top = release("top-1");

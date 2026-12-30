@@ -15,7 +15,7 @@ use super::add::Adder;
 use super::change::ModChange;
 use super::folder;
 use super::lock::{Lock, Waiting};
-use super::plan::projects_needed;
+use super::resolve::projects_needed;
 use super::version::Version;
 use crate::instance::{self, Instance};
 use crate::meta::versions::Kind;

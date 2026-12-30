@@ -13,7 +13,7 @@ use super::add::{Adder, keeps_what_came, name_of, what_they_say};
 use super::faults::{is_there, lacking_without};
 use super::folder::{self, Change, ModFile};
 use super::lock::{Entry, Lock, Reason, Waiting};
-use super::plan::projects_needed;
+use super::resolve::projects_needed;
 use super::{Build, Kind};
 use crate::Outlet;
 use crate::busy::{Busy, InstanceWork};

@@ -23,8 +23,9 @@ use mc_launcher_core::loader::LoaderKind;
 use mc_launcher_core::loader::fabric::{FabricVersions, LoaderVersion, LoaderVersions, Support};
 use mc_launcher_core::meta::{Computer, Kind, Remote, Resolved};
 use mc_launcher_core::net::{Expected, Fetched};
+use mc_launcher_core::preset::plan::Gives;
 use mc_launcher_core::task::{Task, TaskState};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha512};
 
 /// G1-2: a new instance gets the game, its libraries, its assets and its Java.
@@ -646,3 +647,52 @@ fn mods_of(instance: &Path) -> Vec<(String, String)> {
 
 /// The ID of Iris Shaders.
 const IRIS: &str = "YL57xq9U";
+
+/// G2-26: a preset says what it gives before anything is downloaded.
+#[test]
+#[ignore = "asks Modrinth: bash tools/check.sh --live"]
+fn g2_26_a_preset_says_what_it_gives() {
+    let mojang = Mojang::new();
+    let latest = match mojang.versions() {
+        Asked::Answered(versions) => versions.latest,
+        Asked::NotReached(error) => return println!("NOT RUN: G2-26: {error}"),
+    };
+    // Fabric API, Sodium, Lithium, FerriteCore, Entity Culling, ImmediatelyFast, Iris, AppleSkin, Xaero's
+    // Minimap, Mod Menu, Zoomify and BetterF3.
+    let projects = [
+        "P7dR8mSH", "AANobbMI", "gvQqBUqZ", "uXXizFIs", "NNAgCjsB", "5ZwdcRci", "YL57xq9U",
+        "EsAfCjCV", "1bokaNcj", "mOgUt4GM", "w7ThoJFB", "8shC1gFX",
+    ];
+    let entries = projects.map(|project| json!({ "source": "modrinth", "project": project }));
+    let preset = json!({ "schema": 1, "name": "Example", "loader": "fabric", "entries": entries });
+    let folder = mojang.core.data().root().join("presets");
+    fs::write(folder.join("example.json"), preset.to_string()).expect("the preset is written");
+    for game in ["1.20.1", latest.as_str()] {
+        let plan = mojang.core.plan_preset("example", game);
+        let plan = match asked(mojang.runtime.block_on(plan)) {
+            Asked::Answered(plan) => plan,
+            Asked::NotReached(error) => return println!("NOT RUN: G2-26: {error}"),
+        };
+        assert_eq!(plan.entries.len(), projects.len());
+        for one in &plan.entries {
+            assert_ne!(one.name, one.project, "{game}: it has a name");
+            let is_ready = matches!(one.gives, Gives::Ready { .. });
+            let is_said = matches!(
+                one.gives,
+                Gives::Unfinished(_)
+                    | Gives::Missing {
+                        newest_game: Some(_)
+                    }
+            );
+            // An old version has all of them, and a new one may have to wait for some.
+            assert!(is_ready || is_said && game != "1.20.1", "{game}: {one:?}");
+        }
+        assert!(
+            !plan.added.is_empty(),
+            "{game}: some of them need a library"
+        );
+        if game == "1.20.1" {
+            assert_eq!(plan.problems, []);
+        }
+    }
+}
