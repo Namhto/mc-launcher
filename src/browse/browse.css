@@ -101,6 +101,10 @@
   color: var(--text);
 }
 
+.browse-warning {
+  color: var(--attention);
+}
+
 /* The sign that leads to its page stands behind the name, which ends in dots before it. */
 .browse-name {
   display: flex;

@@ -31,14 +31,15 @@ test.skipIf(!inject("testBuild"))("G3-7 Resource packs are listed, chosen and dr
   const row = (name: string) => main.getByRole("row", { name, exact: true });
   const news = (text: string) => main.getByRole("status").filter({ hasText: text }).waitFor();
 
-  // Nothing is there yet, and the one button adds the first pack beside a file that is none.
+  // Nothing is there yet, and the menu adds the first pack beside a file that is none.
   await main.getByRole("link", { name: "Manage PvP" }).click();
   await main.getByRole("link", { name: "Resource packs" }).click();
   await main.getByText("No resource packs yet.").waitFor();
   expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
   const evil = archive([["pack.mcmeta", Buffer.from("{}")], ["../../../../evil.txt", Buffer.from("evil")]]);
   await app.chooses(await file("Fancy.zip", fancy), await file("evil.zip", evil), await file("notes.txt", "no pack"));
-  await main.getByRole("button", { name: "Add a file from this computer" }).click();
+  await main.getByRole("button", { name: "More for Resource packs" }).click();
+  await page.getByRole("menuitem", { name: "Add a file from this computer" }).click();
   await news("Added: Fancy");
   await row("Fancy").getByText("Shiny blocks", { exact: true }).waitFor();
   await row("Fancy").locator("img").waitFor();

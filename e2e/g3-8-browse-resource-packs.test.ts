@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
@@ -77,9 +77,9 @@ test.skipIf(!inject("testBuild"))("G3-8 Resource packs are found on Modrinth, in
 
   // One for another version says which, and comes all the same.
   await main.getByRole("searchbox").fill("library");
-  await main.getByText("1 more that fits is made for another game version.").waitFor();
+  await main.getByText("No resource pack for this game version fits. 1 that is made for another one does.").waitFor();
   await button("Show older packs").click();
-  await main.getByText(/^Newest is for 1\.0 · Vanilla-like · 32x · /).waitFor();
+  await main.locator(".row").getByText(/Newest is for 1\.0 · Vanilla-like · 32x · /).first().waitFor();
   expect(await main.getByRole("checkbox", { name: "Older packs too" }).isChecked()).toBe(true);
   const installed = (name: string) => main.locator(".rows .row").filter({ hasText: name }).getByText("Installed", { exact: true }).waitFor();
   await button("Install Old Library").click();
@@ -120,12 +120,13 @@ test.skipIf(!inject("testBuild"))("G3-8 Resource packs are found on Modrinth, in
   }
   await page.setViewportSize({ width: 1280, height: 800 });
 
-  // One pack alone keeps its place in the game, and then the rest.
+  // One pack alone keeps its place in the game, also when the player has a copy of it, and then the rest.
+  await copyFile(path.join(game, "resourcepacks", "true-ground.zip"), path.join(game, "resourcepacks", "true-ground - Copy.zip"));
   await button("More for True Ground").click();
   await page.getByRole("menuitem", { name: "Update this pack" }).click();
   await main.getByText("Updated: True Ground", { exact: true }).waitFor();
   await row("True Ground").getByText("True Ground, the second").waitFor();
-  expect(await files()).toEqual(["mine.zip", "night.zip", "old-library.zip", "stone-and-timber.zip", "true-ground-2.zip"]);
+  expect(await files()).toEqual(["mine.zip", "night.zip", "old-library.zip", "stone-and-timber.zip", "true-ground - Copy.zip", "true-ground-2.zip"]);
   const options = () => readFile(path.join(game, "options.txt"), "utf8");
   expect(await options()).toBe('fov:0.5\nresourcePacks:["vanilla","file/true-ground-2.zip","file/stone-and-timber.zip"]\n');
   await button("Update all").click();

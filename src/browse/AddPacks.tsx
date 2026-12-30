@@ -81,8 +81,8 @@ const PACKS: Shelf<Chosen, FoundPack> = {
       />
     </>
   ),
-  about: ({ categories, size: bytes, newestFor }) => [
-    ...(newestFor ? [say("find-packs.newest-for", { version: newestFor })] : []),
+  warning: ({ newestFor }) => (newestFor ? say("find-packs.newest-for", { version: newestFor }) : null),
+  about: ({ categories, size: bytes }) => [
     ...categories.map((category) => say(NAMES[category])),
     size(bytes),
   ],
@@ -104,6 +104,7 @@ const PACKS: Shelf<Chosen, FoundPack> = {
     others: {
       box: () => say("find-packs.show.older"),
       line: (count) => say("find-packs.older", { count }),
+      alone: (count) => say("find-packs.only-older", { count }),
       show: () => say("find-packs.show-older"),
     },
   },

@@ -34,36 +34,76 @@ pub(crate) fn rename_packs(game: &Path, names: &[(String, String)]) -> Result<()
     if size > LARGEST {
         return Err(unreadable(&path, "it is too large"));
     }
-    let content = fs::read_to_string(&path).map_err(|error| unreadable(&path, error))?;
-    let now: String = content
-        .split_inclusive('\n')
-        .map(|line| renamed(line, names).unwrap_or_else(|| line.to_owned()))
-        .collect();
+    // Old versions write it in the charset of the computer, so it is not always UTF-8.
+    let content = fs::read(&path).map_err(|error| unreadable(&path, error))?;
+    let lines = content.split_inclusive(|byte| *byte == b'\n');
+    let now: Vec<u8> = lines.flat_map(|line| renamed(line, names)).collect();
     if now == content {
         return Ok(());
     }
-    replace(&path, now.as_bytes())
+    replace(&path, &now)
 }
 
-/// The line with the new names, or nothing when it has none of the old ones.
-fn renamed(line: &str, names: &[(String, String)]) -> Option<String> {
-    let (list, rest) = LISTS
-        .iter()
-        .find_map(|list| Some((list, line.strip_prefix(list)?)))?;
-    let packs = rest.trim_end_matches(['\r', '\n']);
-    let mut all: Vec<String> = serde_json::from_str(packs).ok()?;
-    let before_all = all.clone();
-    for pack in &mut all {
-        let (before, name) = match pack.strip_prefix(OWN) {
-            Some(name) => (OWN, name),
-            None => ("", pack.as_str()),
+/// The line with the new names. All else in it stays to the letter.
+fn renamed(line: &[u8], names: &[(String, String)]) -> Vec<u8> {
+    let list = LISTS.iter().find(|list| line.starts_with(list.as_bytes()));
+    let Some(list) = list else {
+        return line.to_vec();
+    };
+    let (start, mut rest) = line.split_at(list.len());
+    let mut now = start.to_vec();
+    while let Some(begin) = rest.iter().position(|byte| *byte == b'"') {
+        let (before, text) = rest.split_at(begin);
+        let Some(length) = length_of(text) else {
+            break;
         };
-        if let Some((_, new)) = names.iter().find(|(old, _)| old == name) {
-            *pack = format!("{before}{new}");
+        let (text, after) = text.split_at(length);
+        now.extend(before);
+        now.extend(new_name(text, names).unwrap_or_else(|| text.to_vec()));
+        rest = after;
+    }
+    now.extend(rest);
+    now
+}
+
+/// How long a text is that begins here, with both of its marks.
+fn length_of(text: &[u8]) -> Option<usize> {
+    let mut at = 1;
+    loop {
+        match text.get(at)? {
+            b'"' => return Some(at + 1),
+            b'\\' => at += 2,
+            _ => at += 1,
         }
     }
-    let end = &rest[packs.len()..];
-    (all != before_all).then(|| format!("{list}{}{end}", Value::from(all)))
+}
+
+/// The text for a pack that has another name now.
+fn new_name(text: &[u8], names: &[(String, String)]) -> Option<Vec<u8>> {
+    // An old version has it in the charset of the computer. The sign for colours is this byte in the most common one.
+    let read = match std::str::from_utf8(text) {
+        Ok(text) => text.to_owned(),
+        Err(_) => text.iter().map(|byte| char::from(*byte)).collect(),
+    };
+    let pack: String = serde_json::from_str(&read).ok()?;
+    let (before, name) = match pack.strip_prefix(OWN) {
+        Some(name) => (OWN, name),
+        None => ("", pack.as_str()),
+    };
+    let (_, new) = names.iter().find(|(old, _)| old == name)?;
+    let written = Value::from(format!("{before}{new}")).to_string();
+    // As a number every sign is right, however the game reads the file.
+    let mut plain = String::new();
+    for sign in written.chars() {
+        match sign.is_ascii() {
+            true => plain.push(sign),
+            false => {
+                let parts = sign.encode_utf16(&mut [0; 2]).to_vec();
+                plain.extend(parts.iter().map(|part| format!("\\u{part:04x}")));
+            }
+        }
+    }
+    Some(plain.into_bytes())
 }
 
 #[cfg(test)]
@@ -98,6 +138,7 @@ mod tests {
         for content in [
             "",
             "resourcePacks:[ \"file/a.zip\" ]\n",
+            "resourcePacks:[\"half\\\"\n",
             "resourcePacks:no list\nlastServer:file/Old's.zip\n",
         ] {
             assert_eq!(after(content), content);
@@ -108,10 +149,26 @@ mod tests {
     }
 
     #[test]
-    fn a_file_with_strange_signs_is_left_alone() {
+    fn a_file_that_is_no_utf_8_is_changed_as_well() {
         let game = tempfile::tempdir().unwrap();
-        fs::write(game.path().join(FILE), b"lang:\xff").unwrap();
-        assert!(rename_packs(game.path(), &[]).is_err());
-        assert_eq!(fs::read(game.path().join(FILE)).unwrap(), b"lang:\xff");
+        let path = game.path().join(FILE);
+        let names = [("§6Old.zip".to_owned(), "§6New ☃😀.zip".to_owned())];
+        // As 1.8.9 writes it on Windows, and as a later version does.
+        for sign in [&b"\xa7"[..], "§".as_bytes()] {
+            let line = |pack: &[u8]| {
+                let parts = [
+                    b"resourcePacks:[\"",
+                    sign,
+                    b"a.zip\",\"",
+                    pack,
+                    b"\"]\nlastServer:\xff\n",
+                ];
+                parts.concat()
+            };
+            fs::write(&path, line(&[sign, b"6Old.zip"].concat())).unwrap();
+            rename_packs(game.path(), &names).unwrap();
+            let expected = line(br"\u00a76New \u2603\ud83d\ude00.zip");
+            assert_eq!(fs::read(&path).unwrap(), expected);
+        }
     }
 }

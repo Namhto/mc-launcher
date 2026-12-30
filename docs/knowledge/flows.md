@@ -82,7 +82,7 @@ What a pack needs is not fetched: a few packs name a mod, which a Vanilla instan
 
 1. The Resource packs tab says which packs have a newer build for the version of the game, as the Mods tab does. The player updates one of them, or all.
 2. All new files are fetched and checked aside. Then each takes the place of the one before, and the lockfile is written. When a step fails, everything is as before.
-3. The new file mostly has another name, by which the game would not know it. So the names in `options.txt` change with it, in `resourcePacks` and in `incompatibleResourcePacks`, and the pack stays on and in its place (`packs/options.rs`). That is why no update begins while the game starts or runs: it writes that file when it ends.
+3. The new file mostly has another name, by which the game would not know it. So the names in `options.txt` change with it, in `resourcePacks` and in `incompatibleResourcePacks`, and the pack stays on and in its place (`packs/options.rs`). Old versions do not write that file in UTF-8, so only the names are touched, and new ones are written with plain signs alone. When the file cannot be changed, the answer says that the packs have to be turned on again. That is why no update begins while the game starts or runs: it writes that file when it ends.
 4. The file from before is not kept, and there is no Go back for packs. Modrinth still has it.
 
 A zip file that the player has put there is known as with mods: when Modrinth knows it, it gets its name, joins the lockfile and is offered updates. Another file of a project that has more than one, such as an extra beside the main pack, stays "Added by hand", because an update would bring the main one in its place.

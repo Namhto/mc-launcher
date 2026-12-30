@@ -95,13 +95,17 @@ impl Seen {
         self.lock.packs().find(|one| one.sha512 == file.sha512)
     }
 
-    /// The file of a project that the lockfile has.
+    /// The file of a project that the lockfile has. The player can have a copy of it, which is not the one that the
+    /// lockfile names.
     fn file_of(&self, project: &str) -> Option<&PackFile> {
-        let mut files = self.files.iter();
-        files.find(|file| {
-            self.entry_of(file)
-                .is_some_and(|one| one.project == project)
-        })
+        let entry_of = |file| self.entry_of(file).filter(|one| one.project == project);
+        let of_it = || {
+            self.files
+                .iter()
+                .filter_map(|file| Some((file, entry_of(file)?)))
+        };
+        let named = of_it().find(|(file, entry)| file.name == entry.file_name());
+        named.or_else(|| of_it().next()).map(|(file, _)| file)
     }
 }
 
@@ -135,7 +139,11 @@ impl Packer {
             .filter(|file| seen.entry_of(file).is_none());
         let others: Vec<String> = others.map(|file| file.sha512.clone()).collect();
         match self.source.builds_of(&others).await {
-            Ok(builds) => projects.extend(builds.into_values().map(|build| build.project)),
+            // What only adds to a pack is not the pack.
+            Ok(builds) => {
+                let packs = builds.into_values().filter(|build| build.is_main);
+                projects.extend(packs.map(|build| build.project));
+            }
             // Those of the lockfile are right all the same.
             Err(error) => {
                 let line = format!("nobody says which resource packs {id:?} has: {error}");
@@ -289,13 +297,16 @@ impl Packer {
             Ok(options::rename_packs(&game, &renamed).err())
         })
         .await?;
-        if let Some(error) = left {
-            let line = format!("the game of {id:?} may not find its resource packs: {error}");
-            self.out.log(LogLevel::Warning, line);
-        }
         let line = format!("{id:?} has newer resource packs now: {names}");
         self.out.log(LogLevel::Info, line);
-        Ok(fill("mods.updated", &[("names", &names)]))
+        Ok(match left {
+            None => fill("mods.updated", &[("names", &names)]),
+            Some(error) => {
+                let line = format!("the game of {id:?} may not find its resource packs: {error}");
+                self.out.log(LogLevel::Warning, line);
+                fill("packs.updated-but-off", &[("names", &names)])
+            }
+        })
     }
 
     async fn turn(&self, step: &Step) -> Result<MutexGuard<'_, ()>> {
@@ -504,7 +515,9 @@ fn exchange(
     };
     exchange().inspect_err(|_| {
         for (now, before) in moved.iter().rev() {
-            let _ = patiently(|| fs::rename(now, before));
+            // What cannot be moved can often still be read, and what stays aside is removed.
+            let _ = patiently(|| fs::rename(now, before))
+                .or_else(|_| fs::copy(now, before).map(|_| ()));
         }
     })
 }

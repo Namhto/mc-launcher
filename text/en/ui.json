@@ -343,6 +343,7 @@
   "find-packs.there": { "one": "{count} resource pack that fits is installed already.", "other": "{count} resource packs that fit are installed already." },
   "find-packs.show-there": "Show installed packs",
   "find-packs.older": { "one": "{count} more that fits is made for another game version.", "other": "{count} more that fit are made for other game versions." },
+  "find-packs.only-older": { "one": "No resource pack for this game version fits. {count} that is made for another one does.", "other": "No resource pack for this game version fits. {count} that are made for other ones do." },
   "find-packs.show-older": "Show older packs",
   "find-packs.newest-for": "Newest is for {version}",
   "find-packs.about-install": "Turn on a new pack in the game: Options, then Resource Packs.",

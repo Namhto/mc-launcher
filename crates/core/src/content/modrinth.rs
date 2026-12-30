@@ -423,12 +423,14 @@ fn build_from(
 ) -> Option<Build> {
     let sent: SentBuild = serde_json::from_value(sent).ok()?;
     let mut files = sent.files;
-    // One build can be a data pack and a resource pack, each in a file of its own. The first is the main one.
+    // One build can be a data pack and a resource pack, each in a file of its own. The first is the main one. A build
+    // that is only a resource pack can have more of them beside the main one, which add to it.
+    let is_both = sent.loaders.iter().any(|one| one == "datapack");
     let is_pack = |file: &SentFile| {
         let kind = file.file_type.as_deref();
         kind.is_some_and(|kind| kind.ends_with("resource-pack"))
     };
-    let pack = files.iter().position(is_pack);
+    let pack = files.iter().position(is_pack).filter(|_| is_both);
     let asked = wanted.and_then(|asked| {
         let is_it = |file: &SentFile| file.hashes.sha512.eq_ignore_ascii_case(asked);
         files.iter().position(is_it)
@@ -483,6 +485,8 @@ struct SentBuild {
     version_type: Stage,
     date_published: String,
     game_versions: Vec<String>,
+    #[serde(default)]
+    loaders: Vec<String>,
     files: Vec<SentFile>,
     #[serde(default)]
     dependencies: Vec<SentDependency>,

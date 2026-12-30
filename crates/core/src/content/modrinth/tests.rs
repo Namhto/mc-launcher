@@ -712,6 +712,7 @@ async fn a_build_comes_with_the_very_file_that_was_asked_about() {
 async fn of_a_data_pack_with_a_resource_pack_each_kind_gets_its_own_file() {
     let trial = Trial::new();
     let mut build = build();
+    build["loaders"] = json!(["datapack", "minecraft"]);
     let mut pack = build["files"][0].clone();
     let sha512 = "ab".repeat(64);
     pack["primary"] = json!(false);
@@ -735,6 +736,31 @@ async fn of_a_data_pack_with_a_resource_pack_each_kind_gets_its_own_file() {
     }
     let known = modrinth.builds_of(std::slice::from_ref(&sha512)).await;
     assert!(known.unwrap()[&sha512].is_main);
+}
+
+#[tokio::test]
+async fn what_adds_to_a_resource_pack_does_not_stand_for_it() {
+    // As Patrix 32x is on Modrinth.
+    let trial = Trial::new();
+    let mut build = build();
+    build["loaders"] = json!(["minecraft"]);
+    build["files"][0]["filename"] = json!("basic.zip");
+    let mut more = build["files"][0].clone();
+    let sha512 = "ab".repeat(64);
+    more["primary"] = json!(false);
+    more["filename"] = json!("addon.zip");
+    more["file_type"] = json!("optional-resource-pack");
+    more["hashes"]["sha512"] = json!(sha512);
+    build["files"].as_array_mut().unwrap().push(more);
+    trial.says("/v2/project/AANobbMI/version", &json!([build]));
+    trial.says("/v2/version_files", &json!({ &sha512: build }));
+
+    let modrinth = &trial.modrinth;
+    let builds = modrinth.builds(SODIUM, &fits(Kind::ResourcePack)).await;
+    let first = &builds.unwrap().unwrap()[0];
+    assert_eq!((&*first.file.name, first.is_main), ("basic.zip", true));
+    let known = modrinth.builds_of(std::slice::from_ref(&sha512)).await;
+    assert!(!known.unwrap()[&sha512].is_main);
 }
 
 #[tokio::test]

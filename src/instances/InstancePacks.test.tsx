@@ -135,17 +135,15 @@ test("an instance without packs says what they are and offers to add one", async
   await open();
   expect(screen.getByText(/^No resource packs yet\./)).toBeTruthy();
   expect(screen.queryByRole("searchbox")).toBeNull();
-  // The button is there once.
   fireEvent.click(screen.getByRole("button", { name: "More for Resource packs" }));
-  expect(screen.getAllByRole("menuitem").map((entry) => entry.textContent)).toEqual(["Open the resource packs folder"]);
+  expect(screen.getAllByRole("menuitem").map((entry) => entry.textContent)).toEqual(["Add a file from this computer", "Open the resource packs folder"]);
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
 
   expect(screen.getAllByRole("link", { name: "Browse packs" }).map((link) => link.getAttribute("href"))).toEqual(["#/add-resource-packs/pvp"]);
 
-  const button = screen.getByRole("button", { name: "Add a file from this computer" });
-  button.focus();
-  fireEvent.click(button);
-  await settle();
+  // An empty list has one button.
+  expect(screen.queryByRole("button", { name: "Add a file from this computer" })).toBeNull();
+  await choose("Add a file from this computer");
   expect(asked).toEqual(["choose_packs pvp"]);
   await send({ percent: 40 });
   // Play says how far it is.

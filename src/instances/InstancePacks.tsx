@@ -193,13 +193,10 @@ export function InstancePacks({ id, tasks, count }: Props) {
         <MoreMenu
           list={say("instance-packs.title")}
           groups={[
-            // The empty list has a button for it.
-            isEmpty
-              ? []
-              : [
-                  { name: say("instance-packs.add"), onChoose: choose },
-                  ...(all.length > 0 ? [{ name: say("instance-mods.check"), onChoose: check }] : []),
-                ],
+            [
+              { name: say("instance-packs.add"), onChoose: choose },
+              ...(all.length > 0 ? [{ name: say("instance-mods.check"), onChoose: check }] : []),
+            ],
             [
               ...(all.length > 0 ? [{ name: say("instance-packs.show-details"), on: hasDetails, onChange: setHasDetails }] : []),
               {
@@ -254,7 +251,6 @@ export function InstancePacks({ id, tasks, count }: Props) {
             {say("instance-packs.none")} {say("instance-packs.none.how")}
           </p>
           {browse}
-          <Button onClick={choose}>{say("instance-packs.add")}</Button>
         </div>
       )}
       {all.length > 0 && listed.length === 0 && (

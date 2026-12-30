@@ -29,6 +29,8 @@ export interface Shelf<Chosen, One extends Offer> {
   unfiltered: Chosen;
   isFiltered: (chosen: Chosen) => boolean;
   filters: (chosen: Chosen, onChange: (chosen: Chosen) => void) => ReactNode;
+  /** What the player should see before they add it, or nothing. */
+  warning?: (one: One) => string | null;
   /** What there is to know about one of them, besides its name and its summary. */
   about: (one: One) => string[];
   /** Whether the others belong to the page that is shown, and not to a list with more of them. */
@@ -48,8 +50,11 @@ interface Words {
   showAll: () => string;
   /** The box for those that the player does not have yet, how many of the others fit, and the way to them. */
   there: { box: () => string; line: (count: number) => string; show: () => string };
-  /** The same for others that suit the instance less. A list for every version of the game has none. */
-  others?: { box: () => string; line: (count: number) => string; show: () => string };
+  /**
+   * The same for others that suit the instance less, and what the line says when nothing else fits. A list for every
+   * version of the game has none.
+   */
+  others?: { box: () => string; line: (count: number) => string; alone?: (count: number) => string; show: () => string };
 }
 
 /** The boxes below the filters of the kind. */
@@ -138,7 +143,7 @@ export function Browser<Chosen, One extends Offer>({ shelf, instance, gone, ther
     <>
       {found.there > 0 && <LeftOut isAlone={isEmpty} line={texts.there.line(found.there)} way={texts.there.show()} onShow={showThere} />}
       {texts.others && found.others > 0 && (
-        <LeftOut isAlone={isEmpty} line={texts.others.line(found.others)} way={texts.others.show()} onShow={showOthers} />
+        <LeftOut isAlone={isEmpty} line={isEmpty && found.there === 0 && texts.others.alone ? texts.others.alone(found.others) : texts.others.line(found.others)} way={texts.others.show()} onShow={showOthers} />
       )}
     </>
   );
@@ -207,7 +212,7 @@ export function Browser<Chosen, One extends Offer>({ shelf, instance, gone, ther
           {found && found.list.length > 0 && (
             <Rows>
               {found.list.map((one) => (
-                <FoundRow key={one.id} one={one} about={shelf.about(one)} {...standing(one)} />
+                <FoundRow key={one.id} one={one} warning={shelf.warning?.(one)} about={shelf.about(one)} {...standing(one)} />
               ))}
             </Rows>
           )}
@@ -286,7 +291,7 @@ function LeftOut({ isAlone, line, way, onShow }: OfLeftOut) {
 }
 
 /** What there is to know about one of them, in one row, and the button that adds it. */
-function FoundRow({ one, about, problem, along, button }: Standing & { one: Offer; about: string[] }) {
+function FoundRow({ one, warning, about, problem, along, button }: Standing & { one: Offer; warning?: string | null | undefined; about: string[] }) {
   /** Why its page did not open. */
   const [notOpened, setNotOpened] = useState("");
   const openPage = async () => {
@@ -308,7 +313,14 @@ function FoundRow({ one, about, problem, along, button }: Standing & { one: Offe
       }
       line={
         <>
-          <span className="browse-summary">{one.summary}</span> <span className={along.length > 0 ? "browse-along" : undefined}>{line.join(" · ")}</span>
+          <span className="browse-summary">{one.summary}</span>{" "}
+          {warning && along.length === 0 && (
+            <>
+              <span className="browse-warning">{warning}</span>
+              {line.length > 0 && " · "}
+            </>
+          )}
+          <span className={along.length > 0 ? "browse-along" : undefined}>{line.join(" · ")}</span>
         </>
       }
     >

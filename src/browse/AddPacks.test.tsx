@@ -144,7 +144,9 @@ test("older packs come when the player wants them, and each says what it is for"
 
   // They are another list, which begins at its first page.
   fireEvent.click(button("Show older packs"));
-  await screen.findByText("Newest is for 1.20.4 · 32x · 4.0 MB");
+  // It stands out from what the pack is like.
+  expect((await screen.findByText("Newest is for 1.20.4")).className).toBe("browse-warning");
+  expect(screen.getByText("Newest is for 1.20.4").parentElement!.textContent).toBe("What Old Library looks like. Newest is for 1.20.4 · 32x · 4.0 MB");
   expect(last()).toEqual({ ...usual, older: true });
   expect(box("Older packs too").checked).toBe(true);
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Resource packs" }));
@@ -152,6 +154,14 @@ test("older packs come when the player wants them, and each says what it is for"
   // It can be installed all the same.
   fireEvent.click(button("Install Old Library"));
   await waitFor(() => expect(begun).toEqual(["Old Library"]));
+});
+
+test("when only packs for other versions fit, the line says so", async () => {
+  answer = ({ older }) => (older ? { packs: [pack("Old Library")], total: 1, there: 0, older: 0 } : { packs: [], total: 0, there: 0, older: 1 });
+  open();
+  await screen.findByText("No resource pack for this game version fits. 1 that is made for another one does.");
+  fireEvent.click(button("Show older packs"));
+  await screen.findByText("What Old Library looks like.");
 });
 
 test("one press installs a pack, and the button follows it", async () => {

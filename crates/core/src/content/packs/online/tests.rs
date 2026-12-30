@@ -307,6 +307,25 @@ async fn a_newer_build_takes_the_place_of_the_pack_and_the_game_knows_its_name()
 }
 
 #[tokio::test]
+async fn whoever_has_to_turn_a_pack_on_again_reads_so() {
+    let (now, next) = (pack("stones", 7), pack("stones", 9));
+    let trial = trial(std::slice::from_ref(&now));
+    add(&trial, "stones").await;
+    has_newer(&trial, &[(&now, &next)]);
+    // Nobody can read a folder as a file.
+    fs::create_dir_all(root_of(&trial).join(".minecraft/options.txt")).unwrap();
+
+    let task = update(&trial, None).await;
+
+    assert_eq!(task.state, TaskState::Finished);
+    assert!(
+        task.stage
+            .starts_with("Updated: STONES. The list of the game")
+    );
+    assert_eq!(names(&trial), ["stones-9.zip"]);
+}
+
+#[tokio::test]
 async fn a_newer_build_with_the_same_file_name_takes_its_place() {
     let now = pack("stones", 7);
     let next = Pack {
@@ -324,6 +343,63 @@ async fn a_newer_build_with_the_same_file_name_takes_its_place() {
         fs::read(folder(&trial).join("stones-7.zip")).unwrap(),
         next.content
     );
+}
+
+/// Nobody can write the lockfile any more: where the new one is put together is a folder.
+fn block_the_lockfile(trial: &Trial) {
+    fs::create_dir_all(root_of(trial).join("content.lock.json.tmp/full")).unwrap();
+}
+
+#[tokio::test]
+async fn a_file_of_the_player_is_still_there_when_the_lockfile_cannot_be_written() {
+    let (now, next) = (pack("stones", 7), pack("stones", 9));
+    let trial = trial(std::slice::from_ref(&now));
+    // The very file that would come.
+    put(&trial, "stones-7.zip", &now.content);
+    block_the_lockfile(&trial);
+    error_of(add(&trial, "stones").await);
+    assert_eq!(names(&trial), ["stones-7.zip"]);
+
+    fs::remove_dir_all(root_of(&trial).join("content.lock.json.tmp")).unwrap();
+    add(&trial, "stones").await;
+    put(&trial, "stones-9.zip", &next.content);
+    has_newer(&trial, &[(&now, &next)]);
+    block_the_lockfile(&trial);
+    error_of(update(&trial, None).await);
+    assert_eq!(names(&trial), ["stones-7.zip", "stones-9.zip"]);
+}
+
+#[tokio::test]
+async fn a_failed_update_to_the_same_file_name_leaves_the_pack() {
+    let now = pack("stones", 7);
+    let next = Pack {
+        file: now.file.clone(),
+        ..pack("stones", 9)
+    };
+    let trial = trial(std::slice::from_ref(&now));
+    add(&trial, "stones").await;
+    has_newer(&trial, &[(&now, &next)]);
+    block_the_lockfile(&trial);
+
+    error_of(update(&trial, None).await);
+
+    let file = folder(&trial).join("stones-7.zip");
+    assert_eq!(fs::read(file).unwrap(), now.content);
+}
+
+#[tokio::test]
+async fn of_two_that_are_the_same_the_one_of_the_lockfile_is_updated() {
+    let (now, next) = (pack("stones", 7), pack("stones", 9));
+    let trial = trial(std::slice::from_ref(&now));
+    add(&trial, "stones").await;
+    // It comes first in the folder.
+    put(&trial, "stones-7 (1).zip", &now.content);
+    has_newer(&trial, &[(&now, &next)]);
+
+    update(&trial, None).await;
+
+    assert_eq!(names(&trial), ["stones-7 (1).zip", "stones-9.zip"]);
+    assert_eq!(locked(&trial)[0].1, "resourcepacks/stones-9.zip");
 }
 
 #[tokio::test]
@@ -435,8 +511,9 @@ async fn a_file_beside_the_pack_does_not_stand_for_it() {
 
     let found = updates(&trial).await;
 
-    // The pack itself would take its place with the next update.
+    // The pack itself would take its place with the next update. It can still be installed.
     assert!(!found.joined && found.newer.is_empty());
+    assert!(trial.core.packs_there("modded").await.unwrap().is_empty());
     assert!(locked(&trial).is_empty());
 }
 
