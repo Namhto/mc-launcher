@@ -293,6 +293,17 @@ async fn plan_preset(
     core.answer_async("plan_preset", plan).await
 }
 
+/// What a preset gives in a new instance of this version of the game, before there is one.
+#[tauri::command]
+async fn plan_new_instance(
+    core: State<'_, Core>,
+    game: String,
+    preset: String,
+) -> Result<PresetPlanSeen> {
+    let plan = core.plan_new_instance(&preset, &game);
+    core.answer_async("plan_new_instance", plan).await
+}
+
 /// Begins to apply a preset to an instance. `token` is that of the plan which the player has seen.
 #[tauri::command]
 async fn apply_preset(
@@ -729,6 +740,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             save_as_preset,
             preset_games,
             plan_preset,
+            plan_new_instance,
             apply_preset,
             show_presets_folder,
             mods_there,
@@ -1473,6 +1485,12 @@ mod tests {
 
         assert_eq!(ask("show_presets_folder", json!({})), Ok(Value::Null));
         assert_eq!(shows.recv().unwrap(), folder.path().join("presets"));
+        // A preset that is not there gives nothing to a new instance either.
+        let of = json!({ "game": "1.1", "preset": "none" });
+        assert_eq!(
+            ask("plan_new_instance", of).unwrap_err()["code"],
+            "invalidInput"
+        );
         // A Vanilla instance takes no mods, so there is no plan. Nothing begins with a preset that is not there.
         let of =
             |preset| json!({ "instance": "modded", "preset": preset, "skipped": [], "token": "" });

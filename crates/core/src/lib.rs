@@ -1023,6 +1023,12 @@ impl Core {
         preset::plan::plan(source, &fits, (id, &preset), &Here::default(), &games).await
     }
 
+    /// The same, in the words that the player sees before there is an instance. It runs inside a tokio runtime.
+    pub async fn plan_new_instance(&self, preset: &str, game: &str) -> Result<PresetPlanSeen> {
+        let plan = self.plan_preset(preset, game).await?;
+        Ok(PresetPlanSeen::of(plan, game.to_owned()))
+    }
+
     /// For which versions of the player's instances a preset is ready. `asks` is whether Modrinth is asked about what is
     /// old or not known; without that the answer comes at once, with what was known before. It runs inside a tokio
     /// runtime.

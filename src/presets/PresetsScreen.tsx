@@ -1,5 +1,5 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { commands, type PresetSeen, type UnusablePreset } from "../core/bindings";
+import { commands, type UnusablePreset } from "../core/bindings";
 import { useInstances } from "../instances/useInstances";
 import { Button } from "../parts/Button";
 import { Icon } from "../parts/Icon";
@@ -11,6 +11,7 @@ import { say } from "../text/say";
 import { DeletePreset, DuplicatePreset, NewPreset } from "./PresetDialogs";
 import { PresetPart } from "./PresetPart";
 import "./presets.css";
+import { whatIsIn } from "./whatIsIn";
 import { usePresets } from "./usePresets";
 
 /** What the player is asked. */
@@ -141,14 +142,6 @@ function scrollInside(list: HTMLElement, entry: HTMLElement) {
   const [room, place] = [list.getBoundingClientRect(), entry.getBoundingClientRect()];
   if (place.top < room.top) list.scrollTop -= room.top - place.top;
   else if (place.bottom > room.bottom) list.scrollTop += place.bottom - room.bottom;
-}
-
-/** How many of each it has. */
-function whatIsIn({ entries }: PresetSeen): string {
-  const packs = entries.filter(({ kind }) => kind === "datapack").length;
-  const mods = entries.length - packs;
-  const counted = [...(mods ? [say("presets.mods", { count: mods })] : []), ...(packs ? [say("presets.packs", { count: packs })] : [])];
-  return counted.join(", ") || say("presets.no-entries");
 }
 
 interface OfAChoice {

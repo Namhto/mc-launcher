@@ -13,9 +13,9 @@ Taken on 24 Dec 2026 from the original plan page, which no longer exists. Each f
 
 ## Create an instance
 
-1. **Fill in.** The screen has the latest release, Vanilla and a name made of the two. The core says which folder an instance of that name would get.
-2. **Create.** The core makes `instances/<id>/` with `.minecraft` and writes `instance.json` last. A folder that is there already is never used. Then the Instances screen is open, with the new one in view and the keyboard on its name.
-3. **Download.** The core starts the install of the version as a task, and the player is back on Instances. The instance stays when the download fails or is cancelled.
+1. **Fill in.** The screen has the latest release, Vanilla and a name made of the two. The core says which folder an instance of that name would get. With Modded there is also a preset to start from, "No preset" at first. Once one is chosen, the screen says what it gives for the version, which is the plan of "Apply a preset to a game version" for an instance that is not there yet (`Core::plan_new_instance`). Create does not wait for it.
+2. **Create.** The core makes `instances/<id>/` with `.minecraft` and writes `instance.json` last. A folder that is there already is never used. Then the Instances screen is open, with the new one in view and the keyboard on its name. With a preset that has mods, the screen "Apply preset" is open in its place, for the new instance and this preset (E9-7). Nothing of the preset is in the instance before the player presses Install there, and Cancel leaves the instance without it.
+3. **Download.** The core starts the install of the version as a task, and the player is back on Instances, or looks at the preset meanwhile. The mods can be installed while the game is on its way or after it: neither waits for the other, and the game cannot be started before both are done. The instance stays when the download fails or is cancelled.
 
 ## Import a world
 
@@ -102,7 +102,7 @@ No screen begins this yet. It is there for going back in the history (E20-2).
 
 ## Apply a preset to a game version
 
-Steps 1 to 5 are the plan (`crates/core/src/preset/plan.rs`). They change nothing. `Core::plan_preset` works it out for a new instance, `Core::plan_preset_for` for one that is there.
+Steps 1 to 5 are the plan (`crates/core/src/preset/plan.rs`). They change nothing. `Core::plan_preset` works it out for a new instance (`Core::plan_new_instance` in the words of the screen), `Core::plan_preset_for` for one that is there.
 
 1. For every entry, ask the source for builds that match the game version and the loader.
 2. Take the newest build that is as finished as the preset asks for, which is a release unless it says `beta` or `alpha`. If there are only less finished ones, mark the entry as needing a decision. If nothing exists, mark it unavailable and note the newest game version it does have a build for. An entry with a `version` gets that build, however finished it is; on a game version that this build is not for, it gets the newest one as the others do, and the plan says so. When another mod names a build of an entry, that one comes. It counts as ready as long as the entry has a finished build too; when it has none, the player decides, as for any other. An entry that is gone from the source and one that is not a mod are named as such.
@@ -119,7 +119,7 @@ Steps 1 to 5 are the plan (`crates/core/src/preset/plan.rs`). They change nothin
 7. Fetch and check the files, then move them in, take the old ones out and write the lockfile in one change, as an update does ("Update mods"). Any failure, and Cancel, leaves the instance as it was. The ID of the preset becomes the last one of `presets` in `instance.json`. When nothing about the mods would change, there is nothing to press, and the instance does not get the preset either.
 8. Go back in the Mods tab undoes it like an update: mods that went away are there again, what came is gone, and `presets` is as before.
 
-An entry that is a data pack is named and left out until E23. A preset can be applied to an instance with Fabric; one that makes a new instance comes with E9-7.
+An entry that is a data pack is named and left out until E23. A preset can be applied to an instance with Fabric, one that was just made for it too ("Create an instance").
 
 Checked against Modrinth on 24 Dec 2026 with a 12-mod example preset on 26.4.1: 9 mods ready, 1 available only as a beta (Mod Menu), 2 with no build yet (Zoomify, BetterF3), 1 dependency added (Text Placeholder API), 13.0 MB in total. The same preset resolves completely on 26.3, 1.21.11 and 1.20.1. The answers of Modrinth are recorded in `crates/core/tests/fixtures/modrinth/`, and tests check these numbers. Zoomify has a build for 26.4.1 by now, so the live numbers differ (looked up on 30 Dec 2026).
 

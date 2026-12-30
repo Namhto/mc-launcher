@@ -10,24 +10,28 @@ interface Answer {
   problem: string;
 }
 
+/** An instance that is there, or a new one of this version of the game. */
+type To = { instance: string } | { game: string };
+
 /**
  * What a preset gives in an instance. The player does without the `skipped` projects. It is asked again with every
  * other `look`. While a new answer for the same two is on its way, the one before it stays.
  */
-export function usePlan(instance: string | undefined, preset: string | undefined, skipped: string[], look: string) {
+export function usePlan(to: To | undefined, preset: string | undefined, skipped: string[], look: string) {
   const [answer, setAnswer] = useState<Answer>();
-  const of = JSON.stringify([instance, preset]);
-  const question = JSON.stringify([instance, preset, skipped, look]);
-  const canAsk = instance !== undefined && preset !== undefined;
+  const of = JSON.stringify([to, preset]);
+  const question = JSON.stringify([to, preset, skipped, look]);
+  const canAsk = to !== undefined && preset !== undefined;
   useEffect(() => {
     if (!canAsk) return;
     let isWanted = true;
-    const [instance, preset, skipped] = JSON.parse(question) as [string, string, string[]];
+    const [to, preset, skipped] = JSON.parse(question) as [To, string, string[]];
+    const ask = () => ("game" in to ? commands.planNewInstance(to.game, preset) : commands.planPreset(to.instance, preset, skipped));
     // A change to the preset may still be on its way into its file.
-    void afterChanges(() => commands.planPreset(instance, preset, skipped)).then((told) => {
+    void afterChanges(ask).then((told) => {
       if (!isWanted) return;
       const found = told.status === "ok" ? { plan: told.data, problem: "" } : { problem: told.error.message };
-      setAnswer({ of: JSON.stringify([instance, preset]), question, ...found });
+      setAnswer({ of: JSON.stringify([to, preset]), question, ...found });
     });
     return () => {
       isWanted = false;
