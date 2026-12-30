@@ -1,0 +1,71 @@
+/* The mockup "ApplyPreset". */
+.apply-news {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-6);
+}
+
+/* It takes no room while there is nothing to say. */
+.apply-news:not(:has(span, button, p:not(:empty))) {
+  position: absolute;
+}
+
+.apply-news p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.plan-sign {
+  flex: 0 0 20px;
+  display: flex;
+  justify-content: center;
+  color: var(--accent);
+}
+
+.plan-sign-look {
+  color: var(--attention);
+}
+
+.plan-mod {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.plan-mod .row-name-short {
+  font-weight: var(--weight-strong);
+}
+
+.plan-mod .mod-picture {
+  flex-basis: 28px;
+  height: 28px;
+}
+
+.plan-of-build {
+  width: 200px;
+}
+
+.plan-of-size {
+  width: 96px;
+}
+
+.plan-of-result {
+  width: 150px;
+}
+
+.plan-build {
+  font-family: var(--font-mono);
+  font-size: var(--size-label);
+}
+
+.plan-quiet {
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+.plan-to-read {
+  color: var(--attention);
+  font-size: var(--size-secondary);
+  font-weight: var(--weight-strong);
+}

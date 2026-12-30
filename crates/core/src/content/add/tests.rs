@@ -17,22 +17,22 @@ use crate::task::{Task, TaskState};
 use crate::{Core, Outside};
 
 /// A mod that the stand-in for Modrinth has: its project, the content of its file, and what it says of others.
-pub(in crate::content) type Mod = (&'static str, &'static str, Value);
+pub(crate) type Mod = (&'static str, &'static str, Value);
 
 /// A core with an instance "modded" beside a stand-in for Modrinth.
-pub(in crate::content) struct Trial {
+pub(crate) struct Trial {
     pub server: Server,
     pub core: Core,
     pub root: TempDir,
     _events: mpsc::Receiver<Event>,
 }
 
-pub(in crate::content) fn hash<D: Digest>(content: impl AsRef<[u8]>) -> String {
+pub(crate) fn hash<D: Digest>(content: impl AsRef<[u8]>) -> String {
     let hash = D::digest(content);
     hash.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-pub(in crate::content) fn needs(project: &str) -> Value {
+pub(crate) fn needs(project: &str) -> Value {
     json!([{ "project_id": project, "dependency_type": "required" }])
 }
 
@@ -41,7 +41,7 @@ fn project(id: &str) -> Value {
         "game_versions": [], "updated": "2026-12-01T00:00:00Z" })
 }
 
-pub(in crate::content) fn build(server: &Server, (id, content, others): &Mod) -> Value {
+pub(crate) fn build(server: &Server, (id, content, others): &Mod) -> Value {
     let hashes = json!({ "sha1": hash::<Sha1>(content), "sha512": hash::<Sha512>(content) });
     let file = json!({ "url": server.url(&format!("/{id}.jar")), "filename": format!("{id}.jar"),
         "size": content.len(), "hashes": hashes });
@@ -50,7 +50,7 @@ pub(in crate::content) fn build(server: &Server, (id, content, others): &Mod) ->
         "dependencies": others })
 }
 
-pub(in crate::content) fn says(server: &Server, path: &str, answer: Value) {
+pub(crate) fn says(server: &Server, path: &str, answer: Value) {
     server.serve(path, [Answer::status(200).body(answer.to_string())]);
 }
 
@@ -75,6 +75,8 @@ impl Trial {
         let mut outside = Outside::default();
         outside.net.http_to_this_computer = true;
         outside.net.tries = 1;
+        // Nobody asks Mojang here.
+        outside.meta.versions = server.url("/versions.json");
         outside.content.modrinth = server.url("/v2");
         outside.content.hosts = vec!["127.0.0.1".into()];
         let bin = root.path().join("bin");
@@ -175,22 +177,22 @@ impl Trial {
     }
 }
 
-pub(in crate::content) fn root_of(trial: &Trial) -> PathBuf {
+pub(crate) fn root_of(trial: &Trial) -> PathBuf {
     trial.root.path().join("instances/modded")
 }
 
-pub(in crate::content) fn error_of(task: Task) -> Error {
+pub(crate) fn error_of(task: Task) -> Error {
     match task.state {
         TaskState::Failed(error) => error,
         other => panic!("{other:?}"),
     }
 }
 
-pub(in crate::content) fn iris() -> Mod {
+pub(crate) fn iris() -> Mod {
     ("iris", "shaders", needs("sodium"))
 }
 
-pub(in crate::content) fn sodium() -> Mod {
+pub(crate) fn sodium() -> Mod {
     ("sodium", "a mod", json!([]))
 }
 
@@ -372,7 +374,7 @@ async fn a_mod_that_is_cancelled_leaves_nothing() {
 }
 
 /// Which mods the lockfile names: the file, why it is there and whether it is on.
-pub(in crate::content) fn locked(trial: &Trial) -> Vec<(String, Reason, bool)> {
+pub(crate) fn locked(trial: &Trial) -> Vec<(String, Reason, bool)> {
     let lock = Lock::read(&root_of(trial)).unwrap();
     let entries = lock.content.into_iter();
     entries
@@ -380,7 +382,7 @@ pub(in crate::content) fn locked(trial: &Trial) -> Vec<(String, Reason, bool)> {
         .collect()
 }
 
-pub(in crate::content) fn needed_by(id: &str) -> Reason {
+pub(crate) fn needed_by(id: &str) -> Reason {
     Reason::Dependency { id: id.into() }
 }
 
@@ -529,7 +531,7 @@ async fn the_mods_that_are_there_are_known_by_their_projects() {
 }
 
 /// Turns a mod off by hand, or gives its file another name.
-pub(in crate::content) fn renamed(trial: &Trial, from: &str, to: &str) {
+pub(crate) fn renamed(trial: &Trial, from: &str, to: &str) {
     fs::rename(trial.mods().join(from), trial.mods().join(to)).unwrap();
 }
 

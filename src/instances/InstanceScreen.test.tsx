@@ -66,6 +66,7 @@ beforeEach(() => {
       java: {},
       installed: true,
       colour: "green",
+      presets: [],
     },
   ];
   asked = [];

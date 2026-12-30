@@ -98,6 +98,10 @@ export const commands = {
 	modsForPreset: (instance: string, options?: InvokeOptions) => typedError<Portable, CoreError>(__TAURI_INVOKE("mods_for_preset", { instance }, options)),
 	/** Saves the mods of an instance as a new preset. It can ask Modrinth for the names of their pages. */
 	saveAsPreset: (instance: string, name: string, options?: InvokeOptions) => typedError<PresetSeen, CoreError>(__TAURI_INVOKE("save_as_preset", { instance, name }, options)),
+	/** What a preset gives in an instance, before anything is done. The player does without the `skipped` projects. */
+	planPreset: (instance: string, preset: string, skipped: string[], options?: InvokeOptions) => typedError<PresetPlanSeen, CoreError>(__TAURI_INVOKE("plan_preset", { instance, preset, skipped }, options)),
+	/** Begins to apply a preset to an instance. `token` is that of the plan which the player has seen. */
+	applyPreset: (instance: string, preset: string, skipped: string[], token: string, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("apply_preset", { instance, preset, skipped, token }, options)),
 	/** Shows the player the folder with the presets. */
 	showPresetsFolder: (options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("show_presets_folder", undefined, options)),
 	/**
@@ -539,6 +543,8 @@ export type Instance = {
 	installed: boolean,
 	/**  The colour of its picture. */
 	colour: Colour,
+	/**  The IDs of the presets that were applied to it, in that order. One can be gone meanwhile. */
+	presets: string[],
 };
 
 /**
@@ -615,6 +621,8 @@ export type InstanceWork =
 "update" | 
 /**  Its mods go back to what they were before the last update. */
 "undo" | 
+/**  A preset is applied to it, which can take mods away. */
+"apply" | 
 /**  Mods that are there are turned on or off, or removed. That is no task and takes a moment. */
 "change" | 
 /**  It goes into the recycle bin. */
@@ -654,6 +662,8 @@ export type LastUpdate = {
 	names: string[],
 	/**  The player has chosen that build, which can be an older one. */
 	isChosen: boolean,
+	/**  The name of the preset that was applied, when it was no update. */
+	preset?: string | null,
 	/**  In seconds since 1970. */
 	at: number,
 };
@@ -963,6 +973,55 @@ export type Page = "website" |
 /**  What the launcher does with the data of the player. */
 "privacy";
 
+export type PlannedMod = {
+	project: string,
+	name: string,
+	kind: ContentKind,
+	/**  What the player reads for the version of the build that comes, or that would. */
+	version?: string | null,
+	/**  How large its file is, when it is fetched. */
+	bytes?: number | null,
+	result: PlannedResult,
+	/**  The player decides about it each time. */
+	isOptional: boolean,
+};
+
+/**  What becomes of a mod. */
+export type PlannedResult = 
+/**  It comes. `is_another`: not in the build that the preset names, which does not fit. */
+{ type: "ready"; data: {
+	isAnother: boolean,
+} } | 
+/**  It comes, and it is not finished. */
+{ type: "unfinished"; data: {
+	stage: Stage,
+} } | 
+/**  It gets another build than it has. */
+{ type: "changed"; data: {
+	from: string,
+} } | 
+/**  It is there and stays as it is. */
+{ type: "there" } | 
+/**  It is there and is turned on. */
+{ type: "turnedOn" } | 
+/**  The player does without it. */
+{ type: "skipped"; data: {
+	stage?: Stage | null,
+} } | 
+/**  It has no build that fits. This is the newest version of the game that it has one for. */
+{ type: "missing"; data: {
+	newestGame?: string | null,
+} } | 
+/**  The source does not have it any more. */
+{ type: "gone" } | 
+/**  Data packs cannot be applied yet. */
+{ type: "notAMod" } | 
+/**  It comes because this mod needs it, or is turned on for that. */
+{ type: "added"; data: {
+	neededBy: string,
+	isThere: boolean,
+} };
+
 /**  The player as the screens show them. */
 export type Player = {
 	name: string,
@@ -998,6 +1057,25 @@ export type PresetChange = { type: "name"; data: string } | { type: "description
 	project: string,
 	kind: ContentKind,
 } };
+
+/**  What the player decides about before a preset is applied. */
+export type PresetPlanSeen = {
+	/**  The version of the game that the builds are for. */
+	game: string,
+	/**  The entries in the order of the preset, and then what comes along. */
+	mods: PlannedMod[],
+	/**  The mods that go away: the preset had them before, or nothing needs them any more. */
+	removed: NamedMod[],
+	problems: ModProblem[],
+	torn: Torn[],
+	/**  How many files are fetched, and how large they are together. */
+	files: number,
+	bytes: number,
+	/**  Whether applying it changes anything about the mods. */
+	changes: boolean,
+	/**  Stands for all of this. Whoever applies the preset gives it back, and so agrees to this and to nothing else. */
+	token: string,
+};
 
 /**  What a screen shows of a preset. */
 export type PresetSeen = {
@@ -1125,6 +1203,15 @@ export type Task = {
 export type TaskState = { type: "running" } | 
 /**  Cancel was asked for, and the task is tidying up. */
 { type: "cancelling" } | { type: "finished" } | { type: "cancelled" } | { type: "failed"; error: CoreError };
+
+/**  A mod of which two builds are wanted at once. Only one can come. */
+export type Torn = {
+	what: NamedMod,
+	/**  The mods that name a build of it. */
+	wantedBy: NamedMod[],
+	/**  The preset names one too, and that is the one that comes. */
+	isNamedByThePreset: boolean,
+};
 
 /**  A folder with an `instance.json` that cannot be used. */
 export type UnusableInstance = {

@@ -84,6 +84,9 @@ struct Kept {
     /// An instance from before has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     colour: Option<KeptColour>,
+    /// The IDs of the presets that were applied to it, in that order. One can be gone meanwhile.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    presets: Vec<String>,
     /// What this launcher does not know, such as the settings of a later one. A change leaves it alone.
     #[serde(flatten)]
     rest: serde_json::Map<String, serde_json::Value>,
@@ -134,6 +137,8 @@ pub struct Instance {
     pub installed: bool,
     /// The colour of its picture.
     pub colour: Colour,
+    /// The IDs of the presets that were applied to it, in that order. One can be gone meanwhile.
+    pub presets: Vec<String>,
 }
 
 /// What the player chose for a new instance.
@@ -263,6 +268,7 @@ fn seen(root: &Path, id: String, kept: Kept) -> Instance {
         last_played: kept.last_played.filter(|at| (0..=LAST_SECOND).contains(at)),
         window: kept.window,
         java: kept.java.unwrap_or_default().settings,
+        presets: kept.presets,
     }
 }
 
@@ -303,6 +309,18 @@ pub(crate) fn change(root: &Path, id: &str, change: InstanceChange) -> Result<In
         }
         Ok(())
     })
+}
+
+/// Notes that a preset was applied to an instance, or that it was taken back. It blocks.
+pub(crate) fn has_preset(root: &Path, id: &str, preset: &str, has_it: bool) -> Result<()> {
+    edit(root, id, |kept| {
+        kept.presets.retain(|one| one != preset);
+        if has_it {
+            kept.presets.push(preset.to_owned());
+        }
+        Ok(())
+    })
+    .map(drop)
 }
 
 /// The mods of an instance that ask for a newer loader than this version. It opens each of them.
@@ -427,6 +445,7 @@ pub(crate) fn create(root: &Path, wanted: NewInstance) -> Result<Instance> {
         window: None,
         java: with_memory(None, wanted.memory_mb),
         colour: Some(KeptColour::Known(next_colour(root))),
+        presets: Vec::new(),
         rest: serde_json::Map::new(),
     };
     // The file comes last: with it the folder is an instance, and all of it is there.

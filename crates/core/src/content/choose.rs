@@ -2,7 +2,7 @@
 //! It is an update that the player directs, so they can go back from it in the same way. The mod stays on that version
 //! until they let it be updated again.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -122,10 +122,10 @@ impl Adder {
         let settled = Settled {
             builds: newer.builds.clone(),
             steps,
-            left: BTreeSet::new(),
             stays: true,
+            ..Settled::default()
         };
-        self.replace(newer, settled, step)
+        self.replace((newer.lock, newer.places, newer.files), settled, step)
             .await
             .map_err(nothing_changed)?;
         let line = format!("{id:?} has version {version:?} of {name:?}; with it came {others:?}");

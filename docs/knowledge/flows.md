@@ -94,14 +94,23 @@ No screen begins this yet. It is there for going back in the history (E20-2).
 
 ## Apply a preset to a game version
 
-Steps 1 to 4 are the plan (`crates/core/src/preset/plan.rs`, `Core::plan_preset`). They change nothing.
+Steps 1 to 5 are the plan (`crates/core/src/preset/plan.rs`). They change nothing. `Core::plan_preset` works it out for a new instance, `Core::plan_preset_for` for one that is there.
 
 1. For every entry, ask the source for builds that match the game version and the loader.
 2. Take the newest build that is as finished as the preset asks for, which is a release unless it says `beta` or `alpha`. If there are only less finished ones, mark the entry as needing a decision. If nothing exists, mark it unavailable and note the newest game version it does have a build for. An entry with a `version` gets that build, however finished it is; on a game version that this build is not for, it gets the newest one as the others do, and the plan says so. When another mod names a build of an entry, that one comes. It counts as ready as long as the entry has a finished build too; when it has none, the player decides, as for any other. An entry that is gone from the source and one that is not a mod are named as such.
 3. Collect the required dependencies of the chosen builds and resolve them the same way, until no new project appears.
 4. Report conflicts: two mods that declare each other incompatible, or one project of which two builds that fit are named. The build that the preset names comes then, and else the newer one. A needed mod that cannot be had, or has only a less finished build, is reported too.
-5. Compare with the instance's lockfile to get what to add, update, keep and remove. Mods the player added are never removed.
-6. Show the plan. On confirmation, download to a temporary folder, verify hashes, move the files in and write the lockfile in one step. Any failure restores the previous state.
+5. Compare with what is in the instance:
+   - A mod that the player chose or put there stays as it is, whatever the preset says about its version. So does a file that Modrinth does not know.
+   - A mod that came with a preset or for another mod stays too, except that it gets the version that the preset names when it has another one. Newer builds are for "Update all".
+   - One that is turned off is turned on, whoever turned it off, because the preset asks for it.
+   - A mod that came with this preset and is no more in it goes away, with the libraries that nothing else needs. It stays when another mod needs it, or when another preset that was applied has it.
+   - An entry that the player skips stays out, with the libraries that only it needs. The choice is not kept: the next plan asks again.
+6. Show the plan. The player can apply it as they see it, and nothing else: with Install the screen gives back a mark that stands for the whole plan, the plan is worked out once more, and when it is another one by now nothing happens and the new one is shown.
+7. Fetch and check the files, then move them in, take the old ones out and write the lockfile in one change, as an update does ("Update mods"). Any failure, and Cancel, leaves the instance as it was. The ID of the preset is added to `presets` in `instance.json`.
+8. Go back in the Mods tab undoes it like an update: mods that went away are there again, what came is gone, and the preset is taken off the instance when it was not applied before.
+
+An entry that is a data pack is named and left out until E23. A preset can be applied to an instance with Fabric; one that makes a new instance comes with E9-7.
 
 Checked against Modrinth on 24 Dec 2026 with a 12-mod example preset on 26.4.1: 9 mods ready, 1 available only as a beta (Mod Menu), 2 with no build yet (Zoomify, BetterF3), 1 dependency added (Text Placeholder API), 13.0 MB in total. The same preset resolves completely on 26.3, 1.21.11 and 1.20.1. The answers of Modrinth are recorded in `crates/core/tests/fixtures/modrinth/`, and tests check these numbers. Zoomify has a build for 26.4.1 by now, so the live numbers differ (looked up on 30 Dec 2026).
 

@@ -59,3 +59,9 @@
 .fold-rows {
   border-top: 1px solid var(--line);
 }
+
+/* The section is their card already. */
+.fold-rows > .rows {
+  border: 0;
+  background: none;
+}

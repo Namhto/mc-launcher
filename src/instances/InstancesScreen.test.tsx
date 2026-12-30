@@ -18,6 +18,7 @@ const instance = (id: string, name: string, version: string, more: Partial<Insta
   java: {},
   installed: true,
   colour: "green",
+  presets: [],
   ...more,
 });
 const survival = instance("survival", "Survival", "26.4.1");

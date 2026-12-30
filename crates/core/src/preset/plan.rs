@@ -1,36 +1,61 @@
-//! What a preset gives on a version of the game, before anything is downloaded: which build of each entry comes,
-//! which libraries come with them, and what is in the way. The builds are chosen anew for each version, so a
-//! preset never holds any.
+//! What a preset gives in an instance: the build of each entry, the libraries that come along, what cannot be had, and
+//! what goes away because the preset does not have it any more. It is worked out from what the source says and from the
+//! mods that are there. Nothing is fetched or changed here.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use serde::Serialize;
+use specta::Type;
+
 use super::Preset;
-use crate::content::plan::{ModProblem, NamedMod, Names, Present, What, steps_of};
+use crate::content::lock::Reason;
+use crate::content::plan::{ModProblem, NamedMod, Names, Present, Step, What, steps_of};
 use crate::content::resolve::{
-    From, Outcome, Told, Wanted, Worked, by_project, resolve, with_answers,
+    From, Outcome, Question, Told, Wanted, Worked, best, projects_needed, resolve, with_answers,
 };
 use crate::content::{Build, Fits, Kind, Source};
 use crate::error::Result;
+
+/// The instance that gets a preset. A new one has nothing yet.
+#[derive(Debug, Default)]
+pub(crate) struct Here {
+    pub there: HashMap<String, Present>,
+    /// Why the mods of the lockfile are there, by their projects.
+    pub why: HashMap<String, Reason>,
+    /// The projects that the other presets of the instance have.
+    pub others: HashSet<String>,
+    /// The entries that the player does without.
+    pub skipped: BTreeSet<String>,
+}
 
 /// What a preset gives.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PresetPlan {
     /// In the order of the preset.
     pub entries: Vec<PlannedEntry>,
-    /// The mods that come along because one of these needs them.
+    /// The mods that come along because one of the others needs them.
     pub added: Vec<AddedMod>,
-    /// What may not work, without what is said at an entry already.
+    /// The mods that came with the preset before, and that it does not have any more, with the libraries that nothing
+    /// needs without them.
+    pub removed: Vec<NamedMod>,
     pub problems: Vec<ModProblem>,
     pub torn: Vec<Torn>,
+    /// What has to happen for it. A mod comes after those that it needs.
+    pub(crate) steps: Vec<Step>,
 }
 
+/// One entry of a preset.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlannedEntry {
     pub project: String,
     /// What it is called, or its ID when nobody says.
     pub name: String,
     pub gives: Gives,
+    /// The player decides about it each time.
+    pub is_optional: bool,
+    /// The preset names a build of it.
+    pub is_pinned: bool,
 }
 
 /// What an entry gives.
@@ -46,8 +71,14 @@ pub enum Gives {
     /// There are only less finished ones, of which this is the best or the one that another mod names. The player
     /// decides about it.
     Unfinished(Box<Build>),
-    /// The instance has it.
+    /// It is there because of a preset or another mod, and gets the build that this preset names.
+    Changed { build: Box<Build>, from: String },
+    /// The instance has it, and it stays as it is.
     There,
+    /// The instance has it turned off.
+    TurnedOn,
+    /// The player does without it. This is what would come.
+    Skipped(Option<Box<Build>>),
     /// It has no build that fits, but maybe one for another version of the game, of which this is the newest.
     Missing { newest_game: Option<String> },
     /// The source does not have it any more.
@@ -67,7 +98,8 @@ pub struct AddedMod {
 }
 
 /// A mod of which two builds are wanted at once. Only one can come.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
 pub struct Torn {
     pub what: NamedMod,
     /// The mods that name a build of it.
@@ -76,60 +108,102 @@ pub struct Torn {
     pub is_named_by_the_preset: bool,
 }
 
-/// Works out what a preset gives in an instance that has these mods. `games` are the versions of the game, the
-/// newest first.
+/// Works out what a preset with this ID gives in an instance. `games` are the versions of the game, the newest first.
 pub(crate) async fn plan(
     source: Arc<dyn Source>,
     fits: &Fits,
-    preset: &Preset,
-    present: Vec<Present>,
+    (id, preset): (&str, &Preset),
+    here: &Here,
     games: &[String],
 ) -> Result<PresetPlan> {
-    let there = by_project(present);
-    with_answers(&source, fits, |told| work_out(preset, &there, games, told)).await
+    with_answers(&source, fits, |told| {
+        work_out((id, preset), here, games, told)
+    })
+    .await
 }
 
 /// The same from what the source has said so far.
 fn work_out(
-    preset: &Preset,
-    there: &HashMap<String, Present>,
+    (id, preset): (&str, &Preset),
+    here: &Here,
     games: &[String],
     told: &Told,
 ) -> Result<Worked<PresetPlan>> {
+    // What is there already cannot be skipped.
+    let is_skipped =
+        |project: &str| here.skipped.contains(project) && !here.there.contains_key(project);
     let mods = preset.entries.iter().filter(|one| one.kind == Kind::Mod);
-    let wanted = mods.map(|one| Wanted {
+    let wanted = mods.filter(|one| !is_skipped(&one.project));
+    let wanted = wanted.map(|one| Wanted {
         project: one.project.clone(),
         build: one.version.clone(),
     });
     let wanted: Vec<Wanted> = wanted.collect();
-    let outcome = match resolve(&wanted, preset.builds, there, told)? {
+    let mut asks: BTreeSet<Question> = here
+        .skipped
+        .iter()
+        .filter(|project| is_skipped(project) && !told.builds.contains_key(*project))
+        .map(|project| Question::Builds(project.clone()))
+        .collect();
+    let changed = match changed(&wanted, here, told) {
+        Worked::Out(changed) => changed,
+        Worked::Asks(more) => {
+            asks.extend(more);
+            BTreeMap::new()
+        }
+    };
+    if !asks.is_empty() {
+        return Ok(Worked::Asks(asks));
+    }
+
+    let mut there = here.there.clone();
+    there.retain(|project, _| !changed.contains_key(project));
+    let mut outcome = match resolve(&wanted, preset.builds, &there, told)? {
         Worked::Out(outcome) => outcome,
         Worked::Asks(questions) => return Ok(Worked::Asks(questions)),
     };
-    let mut names = Names::new(there, told);
+    let reached: HashSet<&str> = outcome.order.iter().map(|(id, _)| id.as_str()).collect();
+    let leaving = here.leaving(id, preset, &reached);
+    if !leaving.is_empty() {
+        // One that comes now may not go together with one that goes away.
+        there.retain(|project, _| !leaving.contains(project));
+        outcome = match resolve(&wanted, preset.builds, &there, told)? {
+            Worked::Out(outcome) => outcome,
+            Worked::Asks(questions) => return Ok(Worked::Asks(questions)),
+        };
+    }
+
+    let mut names = Names::new(&here.there, told);
     let entries = preset.entries.iter().map(|one| PlannedEntry {
         name: names.of(&one.project),
         gives: match one.kind {
-            Kind::Mod => gives(one, preset, &outcome, games, &mut names),
+            Kind::Mod if is_skipped(&one.project) => {
+                let builds = told.builds.get(&one.project);
+                let best = builds.and_then(|all| best(all, preset.builds));
+                Gives::Skipped(best.cloned().map(Box::new))
+            }
+            Kind::Mod => gives(one, preset, &outcome, games, &mut names, &changed),
             _ => Gives::NotAMod,
         },
         project: one.project.clone(),
+        is_optional: one.optional,
+        is_pinned: one.version.is_some(),
     });
     let entries = entries.collect();
     let torn = outcome.torn.clone();
     let (steps, problems) = steps_of(outcome, &wanted, preset.builds, &mut names);
     let is_wanted = |project: &str| wanted.iter().any(|one| one.project == project);
-    let mut added: Vec<_> = steps
-        .into_iter()
+    let mut added: Vec<&Step> = steps
+        .iter()
         .filter(|one| !is_wanted(&one.project))
         .collect();
     added.sort_by_key(|one| one.found);
     let added = added.into_iter().map(|one| AddedMod {
-        needed_by: names.named(&one.by.unwrap_or_default()),
-        project: one.project,
-        name: one.name,
-        build: match one.what {
-            What::Fetch(build) => Some(build),
+        needed_by: names.named(one.by.as_deref().unwrap_or_default()),
+        project: one.project.clone(),
+        name: one.name.clone(),
+        build: match &one.what {
+            What::Fetch(build) => Some(build.clone()),
             What::TurnOn(..) => None,
         },
     });
@@ -140,12 +214,101 @@ fn work_out(
         is_named_by_the_preset: one.is_named_by_them,
     });
     let torn = torn.collect();
+    let removed = leaving.iter().map(|project| names.named(project)).collect();
     Ok(names.unless_unknown(PresetPlan {
         entries,
         added,
+        removed,
         problems,
         torn,
+        steps,
     }))
+}
+
+/// The mods that are there and get the build that the preset names, each with the version that it has now. What the
+/// player has put there stays as it is, and so does one whose named build does not fit.
+fn changed(wanted: &[Wanted], here: &Here, told: &Told) -> Worked<BTreeMap<String, String>> {
+    let mut changed = BTreeMap::new();
+    let mut asks = BTreeSet::new();
+    for Wanted { project, build } in wanted {
+        let (Some(build), Some(there)) = (build, here.there.get(project)) else {
+            continue;
+        };
+        let is_theirs = matches!(here.why.get(project), None | Some(Reason::User));
+        if is_theirs || there.build.id == *build {
+            continue;
+        }
+        match told.builds.get(project) {
+            None => {
+                asks.insert(Question::Builds(project.clone()));
+            }
+            Some(builds) if builds.iter().any(|one| one.id == *build) => {
+                changed.insert(project.clone(), there.build.version.clone());
+            }
+            Some(_) => {}
+        }
+    }
+    match asks.is_empty() {
+        true => Worked::Out(changed),
+        false => Worked::Asks(asks),
+    }
+}
+
+impl Here {
+    /// The mods that came with this preset and that it does not have any more, and the libraries that nothing needs
+    /// without them. `reached` are the mods that the preset gives now, with all that they need. What another preset has,
+    /// or a mod that stays needs, stays as well.
+    fn leaving(&self, id: &str, preset: &Preset, reached: &HashSet<&str>) -> BTreeSet<String> {
+        let has_it = |project: &str| {
+            let mut entries = preset.entries.iter();
+            entries.any(|one| one.kind == Kind::Mod && one.project == project)
+                || self.others.contains(project)
+        };
+        let is_from_it = |project: &str| {
+            let why = self.why.get(project);
+            matches!(why, Some(Reason::Preset { id: from }) if from == id)
+        };
+        let projects = || self.there.keys().map(String::as_str);
+        let dropped: HashSet<&str> = projects()
+            .filter(|project| is_from_it(project) && !has_it(project))
+            .collect();
+        let is_library =
+            |project: &str| matches!(self.why.get(project), Some(Reason::Dependency { .. }));
+        let (below, _) = self.needed_by(dropped.iter().copied().collect());
+        let may_go = |project: &str| {
+            dropped.contains(project) || is_library(project) && below.contains(project)
+        };
+        let stay = projects().filter(|project| !may_go(project));
+        let (needed, is_sure) = self.needed_by(stay.chain(reached.iter().copied()).collect());
+        let goes = |project: &&str| {
+            // A mod can need a build of which nobody says whose it is. It may be that of a library.
+            may_go(project) && !needed.contains(*project) && (is_sure || !is_library(project))
+        };
+        projects().filter(goes).map(str::to_owned).collect()
+    }
+
+    /// These mods and all that they need, as far as it is there, and whether each of them says what it needs.
+    fn needed_by<'a>(&'a self, mut next: Vec<&'a str>) -> (HashSet<&'a str>, bool) {
+        let mut found = HashSet::new();
+        let mut is_sure = true;
+        let builds = || self.there.values().map(|one| &one.build);
+        while let Some(project) = next.pop() {
+            if !found.insert(project) {
+                continue;
+            }
+            let Some(there) = self.there.get(project) else {
+                continue;
+            };
+            for needed in projects_needed(&there.build, builds()) {
+                let needed = needed.map(|project| self.there.get_key_value(&project));
+                match needed {
+                    None => is_sure = false,
+                    Some(there) => next.extend(there.map(|(project, _)| project.as_str())),
+                }
+            }
+        }
+        (found, is_sure)
+    }
 }
 
 fn gives(
@@ -154,6 +317,7 @@ fn gives(
     outcome: &Outcome,
     games: &[String],
     names: &mut Names,
+    changed: &BTreeMap<String, String>,
 ) -> Gives {
     let project = &entry.project;
     let Some(one) = outcome.chosen.get(project) else {
@@ -164,10 +328,16 @@ fn gives(
         let newest_game = games.iter().find(|game| known.contains(game)).cloned();
         return Gives::Missing { newest_game };
     };
-    let From::Source(all) = &one.from else {
-        return Gives::There;
+    let all = match &one.from {
+        From::Folder(None) => return Gives::There,
+        From::Folder(Some(_)) => return Gives::TurnedOn,
+        From::Source(all) => all,
     };
     let build = Box::new(one.build.clone());
+    if let Some(from) = changed.get(project) {
+        let from = from.clone();
+        return Gives::Changed { build, from };
+    }
     let named = entry.version.as_ref();
     // Only the player can say that one that is not finished will do. A mod that names it cannot.
     let is_finished = all.iter().any(|build| build.stage >= preset.builds);

@@ -2,7 +2,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CoreError, EntrySeen, PresetChange, PresetSeen, PresetsSeen } from "../core/bindings";
+import type { CoreError, EntrySeen, Instance, PresetChange, PresetSeen, PresetsSeen } from "../core/bindings";
 import { choose, entriesOf } from "../parts/dropdown-in-tests";
 import { iconsInTests } from "../parts/icons-in-tests";
 import { PresetsScreen } from "./PresetsScreen";
@@ -20,6 +20,8 @@ let unreadable: CoreError | undefined;
 /** Why the next change is refused. */
 let refusal: CoreError | undefined;
 let asked: unknown[];
+/** The instances, with the presets that were applied to each. */
+let instances: Pick<Instance, "name" | "presets">[];
 let names: (projects: string[]) => (string | null)[] | CoreError;
 
 /** Does what the core does with one preset. */
@@ -41,11 +43,13 @@ beforeEach(() => {
   there = { all: [], unusable: [] };
   unreadable = refusal = undefined;
   asked = [];
+  instances = [];
   names = (projects) => projects.map((project) => `Mod ${project}`);
   const icons = iconsInTests();
   mockIPC((command, args) => {
     const given = args as { preset: string; name: string; change: PresetChange; projects: string[] };
     if (command === "icons") return icons.answer(args);
+    if (command === "instances") return { all: instances, unusable: [] };
     if (command === "presets") return unreadable ? fail(unreadable) : { ...there, all: there.all.toSorted((one, other) => one.name.localeCompare(other.name)) };
     if (command === "mod_names") {
       const answer = names(given.projects);
@@ -67,7 +71,7 @@ beforeEach(() => {
       there = { all: there.all.filter(({ id }) => id !== given.preset), unusable: there.unusable.filter(({ id }) => id !== given.preset) };
     }
     return null;
-  });
+  }, { shouldMockEvents: true });
 });
 
 /** Does it, and waits for what comes of it. */
@@ -368,4 +372,21 @@ test("without any name there is no ID in its place", async () => {
   names = (projects) => projects.map(() => null);
   open();
   await waitFor(() => expect(rows()).toEqual(["Unknown mod", "Unknown data packData pack"]));
+});
+
+test("a preset can be applied once it has mods, and says which instances it was applied to", async () => {
+  there.all = [preset("empty"), preset("full", { entries: [entry("a")] })];
+  instances = [
+    { name: "Survival", presets: ["full"] },
+    { name: "Other", presets: ["gone"] },
+    { name: "Building", presets: ["gone", "full"] },
+  ];
+  open();
+  await screen.findByRole("heading", { level: 2, name: "Name of empty" });
+  expect(screen.queryByRole("link", { name: "Apply to an instance" })).toBeNull();
+  screen.getByText("No instance yet");
+
+  await press(/^Name of full/);
+  expect(screen.getByRole("link", { name: "Apply to an instance" }).getAttribute("href")).toBe("#/apply-preset/full");
+  screen.getByText("Survival, Building");
 });

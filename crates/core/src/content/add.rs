@@ -49,7 +49,7 @@ struct Look {
 }
 
 #[derive(Clone)]
-pub(super) struct Places {
+pub(crate) struct Places {
     /// The folder of the instance, which has the lockfile.
     pub instance: PathBuf,
     pub mods: PathBuf,
@@ -70,7 +70,7 @@ impl Adder {
     }
 
     /// Does what has waited for the end of the game, unless it still runs.
-    async fn do_what_waits(&self, id: &str) {
+    pub(crate) async fn do_what_waits(&self, id: &str) {
         let (changer, id) = (Arc::clone(&self.changer), id.to_owned());
         let settle = move |_: &Path| {
             changer.settle_for_a_task(&id);
@@ -81,7 +81,7 @@ impl Adder {
     }
 
     /// Waits until nobody else changes mods.
-    pub(super) async fn turn(&self, id: &str, step: &Step) -> Result<MutexGuard<'_, ()>> {
+    pub(crate) async fn turn(&self, id: &str, step: &Step) -> Result<MutexGuard<'_, ()>> {
         step.stage(say("mods.waiting"));
         let turn = async { Ok(self.turn.lock().await) };
         let turn = step.unless_stopped(turn).await?;
@@ -137,7 +137,7 @@ impl Adder {
         } = look;
         let aside = Aside::new(&self.root, MODS);
         let (changes, files) = changes_of(&plan.steps, aside.path())?;
-        record(plan.steps, &mut lock);
+        record(plan.steps, &mut lock, &Reason::User);
         is_wanted(&plan.wanted, &mut lock);
         keeps_what_came(&mut lock);
         self.fetch(aside, changes, files, places, step, move |instance| {
@@ -207,7 +207,7 @@ impl Adder {
     }
 
     /// What a mod for an instance has to fit.
-    pub(super) async fn fits(&self, id: &str) -> Result<Fits> {
+    pub(crate) async fn fits(&self, id: &str) -> Result<Fits> {
         let id = id.to_owned();
         let one = on_the_disk(&self.root, move |root| instance::one(root, &id));
         fits_of(&one.await?.played())
@@ -293,7 +293,7 @@ impl Adder {
     }
 
     /// Looks at the mods of an instance, and at what the launcher has put there.
-    pub(super) async fn see(&self, id: &str) -> Result<(Lock, Places, Vec<ModFile>)> {
+    pub(crate) async fn see(&self, id: &str) -> Result<(Lock, Places, Vec<ModFile>)> {
         let places = Places {
             instance: instance::folder_of(&self.root, id)?,
             mods: instance::mods_of(&self.root, id)?,
@@ -382,12 +382,14 @@ pub(super) fn changes_of(
 }
 
 /// Writes down what a plan puts into the instance, and why. A mod that the player took away by hand and that
-/// comes back because another one needs it is a library from then on.
-pub(super) fn record(steps: Vec<plan::Step>, lock: &mut Lock) {
+/// comes back because another one needs it is a library from then on. `wanted` is the reason of those that no mod needs.
+pub(super) fn record(steps: Vec<plan::Step>, lock: &mut Lock, wanted: &Reason) {
     for one in steps {
         match one.what {
             What::Fetch(build) => {
-                let reason = one.by.map_or(Reason::User, |id| Reason::Dependency { id });
+                let reason = one
+                    .by
+                    .map_or_else(|| wanted.clone(), |id| Reason::Dependency { id });
                 let entry = Entry::of_mod(&build, &one.name, &build.file.name, reason);
                 lock.put(entry);
             }
@@ -417,6 +419,10 @@ pub(super) fn keeps_what_came(lock: &mut Lock) -> bool {
     let is_new = !last.brought.is_empty() || !last.turned_on.is_empty();
     last.brought.clear();
     last.turned_on.clear();
+    if last.mods.is_empty() && last.removed.is_empty() {
+        // There is nothing left to go back to.
+        lock.last_update = None;
+    }
     is_new
 }
 
@@ -437,4 +443,4 @@ fn nothing_added(error: Error) -> Error {
 }
 
 #[cfg(test)]
-pub(super) mod tests;
+pub(crate) mod tests;

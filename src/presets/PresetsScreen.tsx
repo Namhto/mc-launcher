@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commands, type PresetSeen, type UnusablePreset } from "../core/bindings";
+import { useInstances } from "../instances/useInstances";
 import { Button } from "../parts/Button";
 import { Icon } from "../parts/Icon";
 import { Problem } from "../parts/Problem";
@@ -18,6 +19,7 @@ type Asked = { about: "new" } | { about: "copy" | "delete"; preset: { id: string
 /** The presets of the player, and beside them the one that is chosen. */
 export function PresetsScreen({ heading }: { heading: RefObject<HTMLHeadingElement | null> }) {
   const { presets, problem, change, ask, look } = usePresets();
+  const { instances } = useInstances();
   const wanted = useShownId();
   const [asked, setAsked] = useState<Asked>();
   const { name, line, drawing } = ABOUT.presets;
@@ -112,6 +114,7 @@ export function PresetsScreen({ heading }: { heading: RefObject<HTMLHeadingEleme
               <PresetPart
                 key={preset.id}
                 preset={preset}
+                usedBy={(instances?.all ?? []).filter(({ presets }) => presets.includes(preset.id)).map(({ name }) => name)}
                 title={title}
                 onChange={(wanted) => change({ preset: preset.id, name: preset.name, change: wanted })}
                 // The screen says why it was refused, because the part may be gone by then.

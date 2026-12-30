@@ -1,0 +1,312 @@
+import { emit } from "@tauri-apps/api/event";
+import { mockIPC } from "@tauri-apps/api/mocks";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { createRef } from "react";
+import { beforeEach, expect, test } from "vitest";
+import type { Begun, CoreError, Instance, PlannedMod, PlannedResult, PresetPlanSeen, PresetSeen, Task } from "../core/bindings";
+import { choose, entriesOf } from "../parts/dropdown-in-tests";
+import { iconsInTests } from "../parts/icons-in-tests";
+import { ApplyPreset } from "./ApplyPreset";
+
+const wrong = (message: string): CoreError => ({ code: "storage", message });
+
+const mod = (name: string, result: PlannedResult = { type: "ready", data: { isAnother: false } }, more: Partial<PlannedMod> = {}): PlannedMod => ({ project: name.toLowerCase(), name, kind: "mod", version: "1.0", bytes: 1024 * 1024, result, isOptional: false, ...more });
+const planOf = (mods: PlannedMod[], more: Partial<PresetPlanSeen> = {}): PresetPlanSeen => ({ game: "26.4.1", mods, removed: [], problems: [], torn: [], files: mods.length, bytes: 1024 * 1024 * mods.length, changes: true, token: "one", ...more });
+const preset = (id: string, more: Partial<PresetSeen> = {}): PresetSeen => ({ id, name: `Name of ${id}`, description: "", builds: "release", entries: [{ project: "a", kind: "mod", short: "a" }], ...more });
+const instance = (id: string, more: Partial<Instance> = {}): Instance => ({ id, name: `The ${id}`, game: { version: "26.4.1", type: "release" }, loader: { kind: "fabric", version: "0.20.1" }, worlds: 0, mods: 0, lastPlayed: null, java: {}, installed: true, colour: "green", presets: [], ...more });
+const task = (more: Partial<Task> = {}): Task => ({ id: 7, title: "The modded: applying Name of mine", instance: { id: "modded", work: "apply", project: null }, state: { type: "running" }, stage: "Downloading", percent: 40, doneBytes: null, totalBytes: null, ended: null, ending: null, ...more });
+
+let presets: PresetSeen[];
+let instances: Instance[];
+let plan: (skipped: string[]) => PresetPlanSeen | CoreError | Promise<PresetPlanSeen>;
+let begins: Begun | CoreError;
+/** For which instance, preset and skipped mods the core was asked what will happen. */
+let looked: unknown[];
+let applied: unknown[];
+
+function fail(answer: CoreError): never {
+  // eslint-disable-next-line @typescript-eslint/only-throw-error -- as the bridge does
+  throw answer;
+}
+
+beforeEach(() => {
+  presets = [preset("mine"), preset("other")];
+  instances = [instance("modded"), instance("plain", { loader: null }), instance("second")];
+  plan = () => planOf([mod("Sodium")]);
+  begins = { type: "task", data: 7 };
+  looked = [];
+  applied = [];
+  window.location.hash = "#/apply-preset/mine";
+  const icons = iconsInTests();
+  mockIPC(async (command, args) => {
+    const given = args as { instance: string; preset: string; skipped: string[] };
+    if (command === "icons") return icons.answer(args);
+    if (command === "tasks") return [];
+    if (command === "presets") return { all: presets, unusable: [] };
+    if (command === "instances") return { all: instances, unusable: [] };
+    if (command === "plan_preset") {
+      looked.push([given.instance, given.preset, ...given.skipped]);
+      const answer = await plan(given.skipped);
+      return "code" in answer ? fail(answer) : answer;
+    }
+    if (command === "apply_preset") {
+      applied.push(args);
+      return "code" in begins ? fail(begins) : begins;
+    }
+    return null;
+  }, { shouldMockEvents: true });
+});
+
+const settled = (action: () => unknown = () => {}) =>
+  act(async () => {
+    action();
+    await new Promise((done) => setTimeout(done, 5));
+  });
+const open = async (from: { preset?: string; instance?: string } = { preset: "mine" }) => {
+  render(<ApplyPreset {...from} heading={createRef()} />);
+  await settled();
+};
+const press = (name: string | RegExp) => settled(() => fireEvent.click(screen.getByRole("button", { name })));
+const send = (more?: Partial<Task>) => settled(() => emit("core-event", { type: "task", data: task(more) }));
+const box = (name: string) => screen.getByRole("combobox", { name });
+/** The lines of "What will happen". */
+const lines = () => [...screen.getByRole("region", { name: "What will happen" }).querySelectorAll(".row")].map((row) => [row.querySelector(".row-name")!.textContent, row.querySelector(".row-line")?.textContent]);
+/** The rows of the full list, without its head. */
+const table = () => {
+  const list = document.querySelector("table")!;
+  return within(list).getAllByRole("row", { hidden: true }).slice(1).map((row) => [...row.children].map((cell) => cell.textContent));
+};
+
+test("the plan says in a few lines what will happen, and each mod is one step deeper", async () => {
+  plan = () =>
+    planOf(
+      [
+        mod("Sodium"),
+        mod("Iris"),
+        mod("Mod Menu", { type: "unfinished", data: { stage: "beta" } }, { version: "22.0.0-rc.3" }),
+        mod("Zoomify", { type: "missing", data: { newestGame: "26.3" } }, { version: null, bytes: null }),
+        mod("BetterF3", { type: "missing", data: { newestGame: null } }, { version: null, bytes: null }),
+        mod("Text Placeholder API", { type: "added", data: { neededBy: "Mod Menu", isThere: false } }),
+      ],
+      { files: 4, bytes: 13 * 1024 * 1024 },
+    );
+  await open();
+  screen.getByRole("heading", { level: 1, name: "Apply Name of mine" });
+  screen.getByText("Nothing changes until you press Install.");
+  expect(lines()).toEqual([
+    ["2 mods are ready", "Each one has a build for 26.4.1."],
+    ["Mod Menu has only a beta for 26.4.1", "Version 22.0.0-rc.3."],
+    ["1 library is added for you", "Text Placeholder API, which Mod Menu needs."],
+    ["2 mods are left out", "Zoomify, BetterF3 have no build for 26.4.1 yet."],
+  ]);
+  screen.getByText("4 files, 13 MB to download.");
+  screen.getByRole("button", { name: "Install 4 mods" });
+
+  expect(document.querySelector("details")!.open).toBe(false);
+  screen.getByText("All 6 entries");
+  expect(table()).toEqual([
+    ["Sodium", "1.0", "1.0 MB", "Ready"],
+    ["Iris", "1.0", "1.0 MB", "Ready"],
+    ["Mod Menu", "22.0.0-rc.3", "1.0 MB", "Beta"],
+    ["Zoomify", "Newest is for 26.3", "", "Left out"],
+    ["BetterF3", "No build", "", "Left out"],
+    ["Text Placeholder API", "1.0", "1.0 MB", "Added for Mod Menu"],
+  ]);
+  expect(applied).toEqual([]);
+});
+
+test("what is not a new mod has a line of its own", async () => {
+  plan = () =>
+    planOf(
+      [
+        mod("Another", { type: "ready", data: { isAnother: true } }),
+        mod("Changed", { type: "changed", data: { from: "0.9" } }),
+        mod("There", { type: "there" }),
+        mod("Off", { type: "turnedOn" }),
+        mod("Library", { type: "added", data: { neededBy: "Changed", isThere: true } }),
+        mod("Gone", { type: "gone" }, { version: null, bytes: null }),
+        mod("Pack", { type: "notAMod" }, { version: null, bytes: null }),
+      ],
+      {
+        removed: [{ project: "old", name: "Old" }],
+        torn: [
+          { what: { project: "lib", name: "Lib" }, wantedBy: [{ project: "x", name: "X" }], isNamedByThePreset: true },
+          { what: { project: "lob", name: "Lob" }, wantedBy: [{ project: "x", name: "X" }, { project: "y", name: "Y" }], isNamedByThePreset: false },
+        ],
+        problems: [{ type: "unfinished", data: { needed: { project: "deep", name: "Deep" }, stage: "alpha" } }],
+      },
+    );
+  await open();
+  expect(lines()).toEqual([
+    ["1 mod is ready", "It has a build for 26.4.1."],
+    ["1 mod comes in another version", "The preset names a version that is not for 26.4.1: Another"],
+    ["1 mod gets the version that the preset names", "Changed"],
+    ["2 mods are turned on", "Off, Library"],
+    ["1 mod is there already", "It stays as it is."],
+    ["1 mod goes away", "Old came with this preset, which does not need it any more."],
+    ["1 mod is not on Modrinth any more", "Gone"],
+    ["1 data pack is left out", "Data packs cannot be installed with a preset yet."],
+    ["Deep has only an alpha for 26.4.1", "Another mod needs it, so it comes along."],
+    ["Two versions of Lib are asked for", "The one that the preset names comes. Others name another one: X"],
+    ["Two versions of Lob are asked for", "The newer one comes. These mods name one: X, Y"],
+  ]);
+  expect(table().map(([name, , , result]) => [name, result])).toEqual([
+    ["Another", "Another version"],
+    ["Changed", "Was 0.9"],
+    ["There", "There already"],
+    ["Off", "Turned on"],
+    ["Library", "Turned on for Changed"],
+    ["Gone", "Left out"],
+    ["Pack", "Left out"],
+    ["Old", "Goes away"],
+  ]);
+});
+
+test("the player decides about a beta and about an optional mod, and the plan follows", async () => {
+  plan = (skipped) =>
+    planOf(
+      [
+        mod("Alpha", skipped.includes("alpha") ? { type: "skipped", data: { stage: "alpha" } } : { type: "unfinished", data: { stage: "alpha" } }),
+        mod("Extra", skipped.includes("extra") ? { type: "skipped", data: { stage: null } } : undefined, { isOptional: true }),
+      ],
+      { files: 2 - skipped.length, changes: skipped.length < 2, token: `without ${skipped.join()}` },
+    );
+  await open();
+  expect(entriesOf(box("Alpha"))).toEqual(["Install the alpha", "Skip it for now"]);
+  choose(box("Alpha"), "Skip it for now");
+  await settled();
+  expect(looked.at(-1)).toEqual(["modded", "mine", "alpha"]);
+  // Its line stays, so that the player can take it back.
+  expect(lines().map(([name]) => name)).toEqual(["Alpha has only an alpha for 26.4.1", "Extra is optional"]);
+  expect(table().map((row) => row[3])).toEqual(["Skipped", "Ready"]);
+
+  await press("Install 1 mod");
+  expect(applied).toEqual([{ instance: "modded", preset: "mine", skipped: ["alpha"], token: "without alpha" }]);
+});
+
+test("without anything to install there is no main button", async () => {
+  plan = (skipped) => planOf([mod("Extra", skipped.length > 0 ? { type: "skipped", data: { stage: null } } : undefined, { isOptional: true })], { files: 1 - skipped.length, changes: skipped.length === 0 });
+  await open();
+  choose(box("Extra"), "Skip it for now");
+  await settled();
+  screen.getByText("Nothing to download.");
+  expect(screen.queryByRole("button", { name: /Install|Apply/ })).toBeNull();
+  choose(box("Extra"), "Install it");
+  await settled();
+  screen.getByRole("button", { name: "Install 1 mod" });
+});
+
+test("an instance that has everything says so in one line", async () => {
+  plan = () => planOf([mod("Sodium", { type: "there" })], { files: 0, bytes: 0, changes: false });
+  await open();
+  expect(lines()).toEqual([["This instance has everything that the preset gives", "There is nothing to install."]]);
+});
+
+test("mods that only go away or are turned on need no download", async () => {
+  plan = () => planOf([mod("Sodium", { type: "turnedOn" })], { files: 0, bytes: 0 });
+  await open();
+  await press("Apply");
+  expect(applied).toHaveLength(1);
+});
+
+test("the install is followed on the screen, and then the mods of the instance are shown", async () => {
+  await open();
+  await press("Install 1 mod");
+  await send();
+  screen.getByRole("button", { name: /^Applying/ });
+  expect(screen.queryByRole("button", { name: "Install 1 mod" })).toBeNull();
+  expect(window.location.hash).toBe("#/apply-preset/mine");
+  await send({ state: { type: "finished", data: { note: null } } as Task["state"], ending: 1 });
+  expect(window.location.hash).toBe("#/instance/modded/mods");
+});
+
+test("a failure is said on the screen, and what will happen is found out anew", async () => {
+  await open();
+  await press("Install 1 mod");
+  await send();
+  expect(looked).toHaveLength(1);
+  await send({ state: { type: "failed", error: wrong("The disk is full.") } as Task["state"], ending: 1 });
+  screen.getByText("The disk is full.");
+  expect(looked).toHaveLength(2);
+  expect(window.location.hash).toBe("#/apply-preset/mine");
+  // And the player can try it once more.
+  await press("Install 1 mod");
+  expect(applied).toHaveLength(2);
+});
+
+test("what the core refuses is said, and nothing begins", async () => {
+  begins = wrong("Something about these mods has changed meanwhile.");
+  await open();
+  await press("Install 1 mod");
+  screen.getByText("Something about these mods has changed meanwhile.");
+  screen.getByRole("button", { name: "Install 1 mod" });
+  expect(looked).toHaveLength(2);
+});
+
+test("while the plan is worked out anew, nothing can be begun with the old one", async () => {
+  await open();
+  let answer: (plan: PresetPlanSeen) => void = () => {};
+  plan = () => new Promise((done) => (answer = done));
+  choose(box("Apply to"), "The second");
+  await settled();
+  screen.getByText("Looking at what the preset gives");
+  expect(screen.queryByRole("button", { name: /Install/ })).toBeNull();
+  await settled(() => answer(planOf([mod("Sodium")])));
+  await press("Install 1 mod");
+  expect(applied).toMatchObject([{ instance: "second" }]);
+});
+
+test("a plan that cannot be worked out says why, and can be asked for again", async () => {
+  plan = () => wrong("Modrinth is busy.");
+  await open();
+  screen.getByText("Modrinth is busy.");
+  plan = () => planOf([mod("Sodium")]);
+  await press("Try again");
+  expect(lines()).toHaveLength(1);
+  expect(screen.queryByText("Modrinth is busy.")).toBeNull();
+});
+
+test("only an instance with Fabric can be chosen, and the way back leads to where the player was", async () => {
+  await open();
+  expect(entriesOf(box("Apply to"))).toEqual(["The modded", "The second"]);
+  expect(screen.queryByRole("combobox", { name: "Preset" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Name of mine" }).getAttribute("href")).toBe("#/presets/mine");
+  expect(screen.getByRole("link", { name: "Cancel" }).getAttribute("href")).toBe("#/presets/mine");
+});
+
+test("from an instance the player chooses the preset", async () => {
+  await open({ instance: "second" });
+  screen.getByRole("heading", { level: 1, name: "Apply a preset" });
+  expect(looked).toEqual([["second", "mine"]]);
+  choose(box("Preset"), "Name of other");
+  await settled();
+  expect(looked.at(-1)).toEqual(["second", "other"]);
+  expect(screen.getByRole("link", { name: "The second" }).getAttribute("href")).toBe("#/instance/second/mods");
+});
+
+test("without what it needs the screen says where to get it", async () => {
+  instances = [instance("plain", { loader: null })];
+  await open();
+  screen.getByText("You have no instance with Fabric yet, and mods need one.");
+  screen.getByRole("link", { name: "New instance with mods" });
+  expect(looked).toEqual([]);
+});
+
+test("without a preset the way leads to the presets", async () => {
+  presets = [];
+  await open({ instance: "modded" });
+  expect(screen.getByRole("link", { name: "Go to the presets" }).getAttribute("href")).toBe("#/presets");
+});
+
+test("a preset or an instance that is gone is not replaced by another one", async () => {
+  await open({ preset: "gone" });
+  expect(looked).toEqual([]);
+  expect(screen.queryByRole("region", { name: "What will happen" })).toBeNull();
+});
+
+test("an empty preset leads to its mods", async () => {
+  presets = [preset("mine", { entries: [] })];
+  await open();
+  expect(screen.getByRole("link", { name: "Add mods" }).getAttribute("href")).toBe("#/add-to-preset/mine");
+  expect(looked).toEqual([]);
+});

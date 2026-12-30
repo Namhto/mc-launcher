@@ -28,8 +28,22 @@ export const ADD_MODS = "add-mods";
 /** The mods that a preset can have. Its address goes on with the ID of the preset. */
 export const ADD_TO_PRESET = "add-to-preset";
 
+/** What a preset will do to an instance. Its address goes on with the ID of the preset. */
+export const APPLY_PRESET = "apply-preset";
+
+/** The same for a player who comes from an instance. Its address goes on with the ID of that one. */
+export const APPLY_TO_INSTANCE = "apply-to-instance";
+
 /** What opens from a screen of the sidebar, whose item stays the current one, and which screen that is. */
-const OPENS_FROM = { [NEW_INSTANCE]: "instances", [INSTANCE]: "instances", [ADD_MODS]: "instances", [ADD_TO_PRESET]: "presets", [SIGN_IN]: "account" } as const;
+const OPENS_FROM = {
+  [NEW_INSTANCE]: "instances",
+  [INSTANCE]: "instances",
+  [ADD_MODS]: "instances",
+  [APPLY_TO_INSTANCE]: "instances",
+  [ADD_TO_PRESET]: "presets",
+  [APPLY_PRESET]: "presets",
+  [SIGN_IN]: "account",
+} as const;
 
 /** What the window can show. */
 export type Place = Screen | keyof typeof OPENS_FROM;
@@ -61,6 +75,12 @@ export const addressOfPreset = (id: string) => `${addressOf("presets")}/${encode
 
 /** Where a link to the mods leads that a preset can have. */
 export const addressOfAddToPreset = (id: string) => `${addressOf(ADD_TO_PRESET)}/${encodeURIComponent(id)}`;
+
+/** Where a link leads that applies a preset. */
+export const addressOfApplyPreset = (id: string) => `${addressOf(APPLY_PRESET)}/${encodeURIComponent(id)}`;
+
+/** Where a link leads that applies a preset to this instance. */
+export const addressOfApplyTo = (id: string) => `${addressOf(APPLY_TO_INSTANCE)}/${encodeURIComponent(id)}`;
 
 /** Shows another preset. Back leads to the screen before and not from one preset to the next. */
 export function goToPreset(id: string) {
@@ -96,6 +116,11 @@ export function nameThePart(id: string, part: InstancePart) {
 /** Opens the logs of an instance. */
 export function goToLogs(id: string) {
   window.location.hash = addressOfLogs(id);
+}
+
+/** Opens the choice of a preset for an instance. */
+export function goToApplyTo(id: string) {
+  window.location.hash = addressOfApplyTo(id);
 }
 
 /** Opens a screen when something is done, without a link. */

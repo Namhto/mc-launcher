@@ -22,6 +22,7 @@ const instance: Instance = {
   java: {},
   installed: true,
   colour: "green",
+  presets: [],
 };
 const mod = (name: string, more: Partial<FoundMod> = {}): FoundMod => ({
   id: name,
