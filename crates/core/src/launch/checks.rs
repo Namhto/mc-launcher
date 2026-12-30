@@ -284,8 +284,9 @@ impl Checks<'_> {
             .await
     }
 
-    /// Takes a step that ends by itself when the player stops the launch, as a download does: it removes what it
-    /// has begun, and would leave that behind if it were given up. The tray says the same as the Logs screen.
+    /// Takes a step that ends by itself when the player stops the launch. A download removes what it has begun, and
+    /// the trial of Java ends the Java that it started; either would leave that behind if it were given up. The tray
+    /// says the same as the Logs screen.
     pub async fn take_to_its_end<T>(
         &self,
         part: LaunchPart,

@@ -1,5 +1,5 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CoreError, ExtraOption, Gc, Instance, InstanceChange, JavaOptions, JavaTest, Origin, SignIn } from "../core/bindings";
@@ -16,7 +16,9 @@ let options: JavaOptions;
 /** Whether the core cannot say anything about them. */
 let isBroken: boolean;
 /** What the Java of the instance says to them, and what the core was asked to play. */
-let tested: JavaTest | CoreError;
+let tested: JavaTest | CoreError | Promise<never>;
+/** How often a test was ended before it had an answer. */
+let stopped: number;
 let played: unknown[];
 /** Whether the file of the instance cannot be written. */
 let isReadOnly: boolean;
@@ -46,6 +48,7 @@ beforeEach(() => {
   options = { gc, version: 25, extra: [one("-Da=1")], runs: [{ value: "-Xmx4096M", origin: launcher }], others: { type: "known", data: 11 } };
   tested = { accepts: true, text: "Java 25 accepts them.", startsWithout: true, isMemory: false };
   played = [];
+  stopped = 0;
   isBroken = false;
   isReadOnly = false;
   mockIPC((command, args) => {
@@ -59,6 +62,7 @@ beforeEach(() => {
       if ("code" in tested) throw tested as unknown as Error;
       return tested;
     }
+    if (command === "stop_java_test") return void stopped++;
     if (command === "launch_of") return null;
     if (command === "game_log") return { lines: [], first: 0, next: 0 };
     if (command === "play") {
@@ -542,4 +546,19 @@ test("an option that the choice overrules leads to it", async () => {
 
   fireEvent.click(screen.getByRole("button", { name: "Go to the choice" }));
   expect(document.activeElement).toBe(collector());
+});
+
+test("a test that nobody waits for any more is ended", async () => {
+  await open();
+  pressTest();
+  await within(testRow()).findByText("Java 25 accepts them.");
+  cleanup();
+  expect(stopped).toBe(0);
+
+  tested = new Promise(() => {});
+  await open();
+  pressTest();
+  await within(testRow()).findByText("Java is starting…");
+  cleanup();
+  expect(stopped).toBe(1);
 });

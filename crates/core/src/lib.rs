@@ -121,6 +121,9 @@ const LONGEST_ERROR_SHOWN: usize = 1000;
 /// How long the tasks have to tidy up before the launcher ends. Most need far less than a second.
 const LAST_PATIENCE: Duration = Duration::from_secs(10);
 
+/// How long a test of Java may take to end when the launcher closes. Most need a few milliseconds.
+const PATIENCE_WITH_A_TEST: Duration = Duration::from_secs(2);
+
 /// How long a preset waits for the names of the pages of its mods.
 const PATIENCE_FOR_PAGES: Duration = Duration::from_secs(3);
 
@@ -317,6 +320,8 @@ pub struct Core {
     changer: Arc<Changer>,
     /// Ends the look at a version of a mod that goes on.
     doubting: Mutex<net::CancellationToken>,
+    /// Ends the test of Java that goes on, and for which instance that is.
+    testing_java: Mutex<(String, net::CancellationToken)>,
 }
 
 /// What the log says of an instance whose file is of no use.
@@ -415,6 +420,7 @@ impl Core {
             mods_left: Arc::default(),
             changer,
             doubting: Mutex::default(),
+            testing_java: Mutex::default(),
             out,
             unusable: Mutex::default(),
             recycle,
@@ -462,7 +468,47 @@ impl Core {
     /// Lets the Java of an instance start with its options, without the game, and says what came of it. It runs inside a
     /// tokio runtime.
     pub async fn test_java_options(&self, id: &str) -> Result<JavaTest> {
-        self.launcher()?.test_java_options(id).await
+        let stop = net::CancellationToken::new();
+        // Before it begins, so that a delete that begins after it finds it.
+        self.test_java_next(id, stop.clone());
+        let (busy, this) = (self.busy.clone(), id.to_owned());
+        let begin = move |_: &Path| {
+            let held = busy.begin(&this, InstanceWork::TestJava);
+            held.map_err(|in_the_way| in_the_way.is_in_the_way(&this))
+        };
+        let _held = store::on_the_disk(self.data.root(), begin).await?;
+        self.launcher()?.test_java_options(id, &stop).await
+    }
+
+    /// Ends that test, when the player does not wait for it any more. It answers with the code `cancelled`.
+    pub fn stop_java_test(&self) {
+        self.test_java_next("", net::CancellationToken::new());
+    }
+
+    /// Ends that test and waits until its Java has ended, so that none outlives the launcher. It blocks for a moment.
+    fn end_java_test(&self) {
+        self.stop_java_test();
+        let began = Instant::now();
+        while self.is_testing_java() && began.elapsed() < PATIENCE_WITH_A_TEST {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn test_java_next(&self, id: &str, stop: net::CancellationToken) {
+        let mut now = self
+            .testing_java
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let (_, before) = std::mem::replace(&mut *now, (id.to_owned(), stop));
+        before.cancel();
+    }
+
+    fn is_java_test_of(&self, id: &str) -> bool {
+        let now = self
+            .testing_java
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        now.0 == id
     }
 
     /// What a slider for the memory goes by.
@@ -626,6 +672,9 @@ impl Core {
         let folder = instance::to_delete(self.data.root(), id, typed)?;
         // What is cancelled may still write into the folder, which would come back with it.
         self.tasks.end_for(id);
+        if self.is_java_test_of(id) {
+            self.stop_java_test();
+        }
         if !self.busy.is_at_rest(id, &held, patience) {
             let detail = format!("the work for {id:?} did not end in time");
             return Err(Error::new(
@@ -780,9 +829,16 @@ impl Core {
         is_going
     }
 
+    /// Whether a test of Java goes on. That is no task and nobody is asked about it, but the launcher ends it before it
+    /// closes.
+    pub fn is_testing_java(&self) -> bool {
+        self.busy.goes_on_somewhere(InstanceWork::TestJava)
+    }
+
     /// Cancels what still runs and waits until nothing half done is left of it. It blocks.
     pub fn end(&self) {
         self.tasks.end_all(LAST_PATIENCE);
+        self.end_java_test();
     }
 
     /// Tells the listener what happened. It must not take long: it runs in the caller's thread.
@@ -1530,7 +1586,10 @@ impl Core {
     }
 
     fn logged<T>(&self, command: &str, result: Result<T>) -> Result<T> {
-        if let Err(error) = &result {
+        // What the player has stopped is no fault.
+        if let Err(error) = &result
+            && error.code != ErrorCode::Cancelled
+        {
             self.log(LogLevel::Error, format!("{command}: {error}"));
         }
         result
@@ -1805,6 +1864,11 @@ mod tests {
             events.try_recv().unwrap(),
             error_line("rename: InvalidInput: Type a name. (name was empty)")
         );
+
+        // What the player has stopped is no fault.
+        let stopped = core.answer::<()>("test_java_options", || Err(Error::cancelled()));
+        assert_eq!(stopped.unwrap_err().code, ErrorCode::Cancelled);
+        assert!(events.try_recv().is_err());
     }
 
     #[tokio::test]
