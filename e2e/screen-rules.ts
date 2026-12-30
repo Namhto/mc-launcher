@@ -164,11 +164,11 @@ export function frameProblems(page: Page, { width, head = width }: Frame) {
   );
 }
 
-/** Whether a button of the screen that is open can be pressed without scrolling, above the notice. */
 /** Collapses the sidebar without the arrow, which would close what is open, or expands it again. */
 export const setCollapsed = (page: Page, collapsed: boolean) =>
   page.evaluate((collapsed) => document.querySelector(".sidebar")!.classList.toggle("sidebar-collapsed", collapsed), collapsed);
 
+/** Whether a button of the screen that is open can be pressed without scrolling, above the notice. */
 export async function isInView(page: Page, name: string) {
   const { y, height } = (await page.getByRole("main").getByRole("button", { name }).boundingBox())!;
   return y >= 0 && y + height <= page.viewportSize()!.height - 36;

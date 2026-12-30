@@ -135,6 +135,8 @@ test("the collapsed sidebar has the number of running tasks, and a mark when one
   for (const [tasks, number, isMarked] of cases) {
     const { button } = await trayButton(tasks);
     const sign = button.querySelector(".task-tray-sign")!;
+    // The words say it already.
+    expect(sign.getAttribute("aria-hidden")).toBe("true");
     // Without a running task it is a drawing.
     expect([sign.textContent, sign.querySelector("svg") === null]).toEqual([number, number !== ""]);
     expect(button.querySelector(".needs-mark") !== null).toBe(isMarked);

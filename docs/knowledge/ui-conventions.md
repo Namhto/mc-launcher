@@ -171,7 +171,7 @@ For every setting, every Choice and every other place with a list of values (`sr
 
 In a wide window a small picture stands in the empty part of Settings and says "You don't need all this space". It is the one exception to rule 2 (what is left stays empty) and rule 7 (nothing without a use). The light colours are provisional until the light theme is designed.
 
-- **Where.** On the Settings screen only, to keep it rare and fun. It shows when 720px or more are free to the right of the column, which is a window of 1688px or more, and goes when the window gets narrower. It stands on the lower edge of the window to the right of the notice, in the middle of the free part. It takes no room in the layout: it never pushes, covers or scrolls anything, and it does not move when the column scrolls.
+- **Where.** On the Settings screen only, to keep it rare and fun. It shows when 720px or more are free to the right of the column, which is a window of 1688px or more beside the open sidebar, and goes when the window gets narrower. The collapsed sidebar changes neither this size nor that of the larger picture. It stands on the lower edge of the window to the right of the notice, in the middle of the free part. It takes no room in the layout: it never pushes, covers or scrolls anything, and it does not move when the column scrolls.
 - **Which one.** Four pictures, each with a dark and a light version. The person and the words stand in the same place in both.
 
   | Picture | In the dark theme | In the light theme |

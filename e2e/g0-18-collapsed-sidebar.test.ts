@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
@@ -51,4 +51,20 @@ test("G0-18 The player collapses the sidebar, and it stays so", async () => {
   await expect.poll(async () => (await again.boundingBox())!.width).toBe(216);
   await expect.poll(saved).toBe(false);
   await second.finish();
+
+  // The file of a newer launcher stays as it is, and beside the arrow is why it did not help to press it.
+  const newer = JSON.stringify({ schema: 99 });
+  await writeFile(path.join(dataFolder, "launcher.json"), newer);
+  const third = await startApp(inject("executable"), dataFolder);
+  await third.page.setViewportSize(WINDOWS[0]!);
+  await third.page.getByRole("button", { name: "Collapse sidebar" }).click();
+  const beside = third.page.locator(".sidebar-arrow > .sidebar-label");
+  await beside.getByText("your change was not saved").waitFor();
+  expect(await beside.innerText()).toMatch(/^Collapse sidebar\s+The file launcher\.json comes from a newer version of MC Launcher\./);
+  expect(await beside.evaluate((label) => getComputedStyle(label).opacity)).toBe("1");
+  const { x, y, width: wide, height: high } = (await beside.boundingBox())!;
+  expect([x > 216, y > 0, x + wide < 960, y + high < 600]).toEqual([true, true, true, true]);
+  expect((await third.page.getByRole("navigation", { name: "Main" }).boundingBox())!.width).toBe(216);
+  expect(await readFile(path.join(dataFolder, "launcher.json"), "utf8")).toBe(newer);
+  await third.finish();
 });

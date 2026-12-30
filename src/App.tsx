@@ -28,13 +28,12 @@ export function App() {
   return (
     <>
       <Screens />
-      <p className="notice">{say("app.not-official")}</p>
       <ClosingQuestion />
     </>
   );
 }
 
-/** The sidebar, and beside it the screen that is open. */
+/** The sidebar, and beside it the screen that is open and the notice. */
 function Screens() {
   const open = useScreen();
   const shownId = useShownId();
@@ -113,6 +112,7 @@ function Screens() {
         )}
       </main>
       {open === "settings" && <EasterEgg />}
+      <p className="notice">{say("app.not-official")}</p>
     </>
   );
 }

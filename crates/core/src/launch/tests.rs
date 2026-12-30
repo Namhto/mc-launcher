@@ -21,7 +21,7 @@ use crate::install::tests::{
     BROKEN_BUILD, Bench, CLIENT, LOADER, LOADER_PATH, LOST_BUILD, OLD_JAVA, THE_LOADER, failure,
     files_below, java_files, sha1_of,
 };
-use crate::instance::{InstanceChange, InstanceCopy};
+use crate::instance::{Colour, InstanceChange, InstanceCopy};
 use crate::java::MemoryOf;
 use crate::loader::{Loader, LoaderKind};
 use crate::task::{Task, TaskState};
@@ -496,8 +496,7 @@ fn g1_4_two_instances_share_nothing_a_player_can_change() {
     let bench = Bench::with_an_instance().signed_in();
     let second = bench.first().with_file_name("second");
     fs::create_dir_all(second.join(".minecraft")).unwrap();
-    let content =
-        r#"{ "schema": 1, "name": "Second", "game": { "version": "1.5.1", "type": "release" } }"#;
+    let content = r#"{ "schema": 1, "name": "Second", "game": { "version": "1.5.1", "type": "release" }, "colour": "red" }"#;
     fs::write(second.join("instance.json"), content).unwrap();
     let play = |id: &str| {
         bench.core.play(id, LaunchWish::default()).unwrap();
@@ -538,7 +537,14 @@ fn g1_4_two_instances_share_nothing_a_player_can_change() {
     until("both have written", &|| {
         worlds.iter().all(|world| world.is_file())
     });
-    assert_eq!(bench.core.running_games().len(), 2);
+    let games = bench.core.running_games();
+    let shown: Vec<_> = games
+        .iter()
+        .map(|game| (&*game.name, game.colour))
+        .collect();
+    let first = Colour::of_folder("first");
+    assert_ne!(first, Colour::Red);
+    assert_eq!(shown, [("First", first), ("Second", Colour::Red)]);
     for folder in [&bench.first(), &second] {
         fs::write(folder.join(".minecraft/go-on.txt"), "").unwrap();
     }
