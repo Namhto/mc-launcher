@@ -184,6 +184,13 @@ test("what goes wrong is said", async () => {
   expect(problems()).toBe("The disk is full.");
   expect(screen.getByRole("status").textContent).toBe("");
 
+  // One file is refused, and the copy of the other one fails.
+  added = { ...begins, refused: [{ name: "a.rar", why: "noZip" }] };
+  await choose("Add a file from this computer");
+  expect(problems()).toMatch(/^a\.rar was not added\..*\nThe disk is full\.$/);
+  added = begins;
+  await choose("Add a file from this computer");
+
   const there = packs;
   packs = { code: "storage", message: "The folder cannot be read." };
   await act(() => window.dispatchEvent(new Event("focus")));

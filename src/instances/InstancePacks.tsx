@@ -144,7 +144,7 @@ export function InstancePacks({ id, tasks, count }: Props) {
         />
       </div>
       <Problem key={answers} toView>
-        {notShown || refused || failed}
+        {notShown || [refused, failed].filter(Boolean).join("\n")}
       </Problem>
       <div className="problem-and-button">
         <Problem>{problem}</Problem>

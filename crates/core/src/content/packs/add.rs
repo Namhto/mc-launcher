@@ -70,11 +70,9 @@ fn check(file: &Path) -> std::result::Result<(), PackFault> {
 /// Whether what is in a file is a pack that can be added, whatever its name is.
 fn check_content(file: &Path) -> std::result::Result<(), PackFault> {
     let archive = open(file)?;
-    let written = written_names(file, &archive).map_err(|_| PackFault::Damaged)?;
-    let mut names = archive
-        .file_names_raw()
-        .chain(written.iter().map(Vec::as_slice));
-    if names.any(leads_out) {
+    let is_unsafe = archive.file_names_raw().any(leads_out)
+        || has_a_name_that_leads_out(file, &archive).map_err(|_| PackFault::Damaged)?;
+    if is_unsafe {
         return Err(PackFault::Unsafe);
     }
     match about(file) {
@@ -84,13 +82,18 @@ fn check_content(file: &Path) -> std::result::Result<(), PackFault> {
     }
 }
 
-/// Every name that stands in an archive, as it stands there. A file has one in the list of the archive and one in
-/// front of its content, and can have a third one that takes the place of both. Two files can also have the same
-/// name. The archive as it was opened knows one name for each file, and another program may go by any of them.
-fn written_names<R: Read + Seek>(file: &Path, archive: &ZipArchive<R>) -> io::Result<Vec<Vec<u8>>> {
+/// Whether one of the names in an archive leads out, looking at each as it stands there. A file has one in the list
+/// of the archive and one in front of its content, and can have a third one that takes the place of both. Two files
+/// can also have the same name. The archive as it was opened knows one name for each file, and another program may
+/// go by any of them. An archive can be made to be a burden, so no name is kept.
+fn has_a_name_that_leads_out<R: Read + Seek>(
+    file: &Path,
+    archive: &ZipArchive<R>,
+) -> io::Result<bool> {
     let mut file = BufReader::new(File::open(file)?);
-    let mut names = Vec::new();
+    let mut left = file.get_ref().metadata()?.len();
     let mut starts = Vec::new();
+    let mut rest = Vec::new();
     file.seek(SeekFrom::Start(archive.central_directory_start()))?;
     loop {
         let mut head = [0; 46];
@@ -98,23 +101,55 @@ fn written_names<R: Read + Seek>(file: &Path, archive: &ZipArchive<R>) -> io::Re
         if file.read_exact(&mut head).is_err() || !head.starts_with(b"PK\x01\x02") {
             break;
         }
-        let long = |at: usize| usize::from(u16::from_le_bytes([head[at], head[at + 1]]));
-        let mut rest = vec![0; long(28) + long(30) + long(32)];
+        let (name, extra) = (number_at(&head, 28), number_at(&head, 30));
+        rest.resize(name + extra + number_at(&head, 32), 0);
         file.read_exact(&mut rest)?;
-        rest.truncate(long(28));
-        names.push(rest);
-        let start = u32::from_le_bytes([head[42], head[43], head[44], head[45]]);
-        starts.push(archive.offset() + u64::from(start));
+        if leads_out(&rest[..name]) {
+            return Ok(true);
+        }
+        let start = start_of(&head, &rest[name..name + extra]).ok_or(io::ErrorKind::InvalidData)?;
+        starts.push(archive.offset().saturating_add(start));
     }
     for start in starts {
         let mut head = [0; 30];
         file.seek(SeekFrom::Start(start))?;
         file.read_exact(&mut head)?;
-        let mut name = vec![0; usize::from(u16::from_le_bytes([head[26], head[27]]))];
-        file.read_exact(&mut name)?;
-        names.push(name);
+        rest.resize(number_at(&head, 26), 0);
+        // Each file has its own, so all of them are not longer than the archive.
+        let long = (head.len() + rest.len()) as u64;
+        left = left.checked_sub(long).ok_or(io::ErrorKind::InvalidData)?;
+        file.read_exact(&mut rest)?;
+        if leads_out(&rest) {
+            return Ok(true);
+        }
     }
-    Ok(names)
+    Ok(false)
+}
+
+/// Where a file begins in its archive, by its entry in the list and what stands behind its name there.
+fn start_of(head: &[u8; 46], mut extra: &[u8]) -> Option<u64> {
+    const ELSEWHERE: [u8; 4] = [0xff; 4];
+    if head[42..46] != ELSEWHERE {
+        let start = head[42..46].try_into().ok()?;
+        return Some(u32::from_le_bytes(start).into());
+    }
+    // An archive of more than 4 GB has the large numbers in a field of its own: the two sizes and the place, each
+    // only when it is missing above.
+    while extra.len() >= 4 {
+        let field = extra.get(4..4 + number_at(extra, 2))?;
+        if number_at(extra, 0) == 1 {
+            let before = [20, 24].iter().filter(|&&at| head[at..at + 4] == ELSEWHERE);
+            let at = before.count() * 8;
+            return Some(u64::from_le_bytes(field.get(at..at + 8)?.try_into().ok()?));
+        }
+        extra = &extra[4 + field.len()..];
+    }
+    None
+}
+
+/// The number of two bytes that stands there.
+fn number_at(bytes: &[u8], at: usize) -> usize {
+    u16::from_le_bytes([bytes[at], bytes[at + 1]]).into()
 }
 
 /// The name that a file gets as a pack, whose ending the game wants in small letters.
@@ -270,6 +305,7 @@ mod tests {
     use std::cell::RefCell;
 
     use tempfile::TempDir;
+    use zip::CompressionMethod;
     use zip::write::{FullFileOptions, SimpleFileOptions, ZipWriter};
 
     use super::super::tests::{a_pack, zip};
@@ -510,11 +546,106 @@ mod tests {
         let started = archive.start_file(other, options);
         started.unwrap();
         let archive = archive.finish().unwrap().into_inner();
-        let file = trial.file("Good.zip", &archive);
-        let opened = open(&file).unwrap();
-        assert!(opened.file_names_raw().any(|name| name == b"assets/a.png"));
+        // In the second one the name leads out in the list alone.
+        let in_the_list = renamed(&archive, other, "assets/oth.dll", 0);
+        for archive in [archive, in_the_list] {
+            let file = trial.file("Good.zip", &archive);
+            let opened = open(&file).unwrap();
+            let mut names = opened.file_names_raw();
+            assert!(names.any(|name| name == b"assets/a.png"));
 
-        assert_eq!(check(&file), Err(PackFault::Unsafe));
+            assert_eq!(check(&file), Err(PackFault::Unsafe));
+        }
+    }
+
+    /// Where these bytes stand last.
+    fn last(archive: &[u8], bytes: &[u8]) -> usize {
+        let mut places = (0..archive.len()).rev();
+        places.find(|&at| archive[at..].starts_with(bytes)).unwrap()
+    }
+
+    /// Adds to a number of two bytes.
+    fn add_to(archive: &mut [u8], at: usize, more: usize) {
+        let sum = u16::try_from(number_at(archive, at) + more).unwrap();
+        archive[at..at + 2].copy_from_slice(&sum.to_le_bytes());
+    }
+
+    const LISTED: &[u8] = b"PK\x01\x02";
+    const END: &[u8] = b"PK\x05\x06";
+
+    #[test]
+    fn an_archive_with_large_numbers_is_looked_at_in_the_right_place() {
+        let trial = Trial::new();
+        let good = zip(&[("pack.mcmeta", b"{}"), ("assets/evil.dll", b"content")]);
+        // As in an archive of more than 4 GB, with one of the sizes and without.
+        let large = |has_size: bool| {
+            let mut large = good.clone();
+            let at = last(&large, LISTED);
+            let start = u32::from_le_bytes(large[at + 42..at + 46].try_into().unwrap());
+            large[at + 42..at + 46].fill(0xff);
+            let mut field = Vec::new();
+            if has_size {
+                let size = u32::from_le_bytes(large[at + 24..at + 28].try_into().unwrap());
+                large[at + 24..at + 28].fill(0xff);
+                field.extend(u64::from(size).to_le_bytes());
+            }
+            field.extend(u64::from(start).to_le_bytes());
+            // Another field stands before it.
+            let mut fields = vec![
+                0x99,
+                0x99,
+                1,
+                0,
+                7,
+                1,
+                0,
+                u8::try_from(field.len()).unwrap(),
+                0,
+            ];
+            fields.extend(field);
+            add_to(&mut large, at + 30, fields.len());
+            let end = last(&large, END);
+            add_to(&mut large, end + 12, fields.len());
+            let behind_the_name = at + 46 + number_at(&large, at + 28);
+            large.splice(behind_the_name..behind_the_name, fields);
+            large
+        };
+
+        for has_size in [false, true] {
+            let large = large(has_size);
+            assert_eq!(check(&trial.file("Large.zip", &large)), Ok(()));
+            let bad = renamed(&large, "assets/evil.dll", "../../.evil.dll", 0);
+            let bad = trial.file("Large.zip", &bad);
+            assert_eq!(check(&bad), Err(PackFault::Unsafe));
+        }
+    }
+
+    #[test]
+    fn an_archive_that_says_the_same_long_name_again_and_again_is_refused() {
+        let trial = Trial::new();
+        let mut archive = ZipWriter::new(io::Cursor::new(Vec::new()));
+        let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        archive.start_file("pack.mcmeta", stored).unwrap();
+        archive.write_all(b"{}").unwrap();
+        archive.start_file("a.png", stored).unwrap();
+        archive.write_all(&[b'a'; 70_000]).unwrap();
+        let mut archive = archive.finish().unwrap().into_inner();
+        // The name in front of the content goes on into the content.
+        let name = (0..archive.len()).find(|&at| archive[at..].starts_with(b"a.png"));
+        let at = name.unwrap() - 4;
+        archive[at..at + 2].copy_from_slice(&u16::MAX.to_le_bytes());
+        assert_eq!(check(&trial.file("One.zip", &archive)), Ok(()));
+
+        let (entry, end) = (last(&archive, LISTED), last(&archive, END));
+        let again = archive[entry..end].repeat(100);
+        for (at, more) in [(8, 100), (10, 100), (12, again.len())] {
+            add_to(&mut archive, end + at, more);
+        }
+        archive.splice(end..end, again);
+        let file = trial.file("Many.zip", &archive);
+        assert!(open(&file).is_ok());
+
+        assert_eq!(check(&file), Err(PackFault::Damaged));
     }
 
     /// The sum that archives have of their content.
