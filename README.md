@@ -3,14 +3,14 @@
 A desktop launcher for Minecraft: Java Edition that keeps every game version, its mods and its worlds in a folder of its own.
 
 <!-- pills: tools/scan-pills.pl writes the lines up to the end mark -->
-![Rust line coverage: 96.0%](docs/images/pills/coverage-rust.svg)
-![UI line coverage: 98.7%](docs/images/pills/coverage-ui.svg)
+![Rust line coverage: 95.6%](docs/images/pills/coverage-rust.svg)
+![UI line coverage: 99.1%](docs/images/pills/coverage-ui.svg)
 ![cargo audit: 0 known vulnerabilities](docs/images/pills/cargo-audit.svg)
 ![npm audit: 0 known vulnerabilities](docs/images/pills/npm-audit.svg)
-![Sonar coverage: 96.6%](docs/images/pills/sonar-coverage.svg)
-![Sonar: 1 bug, 0 vulnerabilities, 15 code smells](docs/images/pills/sonar-findings.svg)
+![Sonar coverage: 96.4%](docs/images/pills/sonar-coverage.svg)
+![Sonar: 1 bug, 0 vulnerabilities, 20 code smells](docs/images/pills/sonar-findings.svg)
 
-Measured by hand on 28 Dec 2026, for the code of commit `8a51dd1`. Lines of tests are not counted.
+Measured by hand on 30 Dec 2026, for the code of commit `a12c8f1`. Lines of tests are not counted.
 <!-- end of pills -->
 
 > [!IMPORTANT]
@@ -62,7 +62,7 @@ The full rules are in [Security and compliance](docs/knowledge/architecture.md#s
 
 ![The parts of the launcher: a window that sends commands to a core library and gets events back, the modules of the core with the milestone each arrives in, and below them the internet services, the credential store, the data folder and the running game](docs/images/architecture.svg)
 
-The window talks only to the core. The core is the only part that reaches the internet, the credential store and the disk. A running game reads the shared files and writes only into the folder of its own instance, which is what keeps instances independent. M0 to M5 say in which milestone a part arrives; those of M0 and M1 are built, except changing skins and capes, and of M2 Fabric and the mods.
+The window talks only to the core. The core is the only part that reaches the internet, the credential store and the disk. A running game reads the shared files and writes only into the folder of its own instance, which is what keeps instances independent. M0 to M5 say in which milestone a part arrives; those of M0 to M2 are built, except changing skins and capes, and packs.
 
 The app is made with [Tauri 2](https://tauri.app), the core in Rust, the window in React and TypeScript. [Architecture](docs/knowledge/architecture.md) describes every part and the reasons for the choices.
 
@@ -70,7 +70,7 @@ Most of the code of MC Launcher is written by an AI coding assistant. I decide w
 
 ## Where the project stands
 
-The second milestone is done: the launcher installs vanilla Minecraft and starts it. Of the third, every part is there, and it is being tested as a whole. This works:
+The third milestone is done: the launcher installs Minecraft with or without Fabric, starts it, and brings mods and presets. This works:
 
 - any version of the game that Mojang lists can be chosen and installed, with the Java that it needs. Ten releases from 1.5.2 to the latest are installed in the tests, and 1.8.9 and the latest are started. Each instance has a folder of its own
 - instances as cards or as a list, with a search that also finds worlds, and with rename, duplicate and delete, which puts the folder into the recycle bin
@@ -102,8 +102,8 @@ Next come resource packs and shader packs.
 |---|---|
 | M0 Foundations (done) | The app shell, verified downloads, tasks, safe file storage, the launcher log |
 | M1 Play vanilla (done) | Sign-in, installing and starting any release |
-| **M2 Fabric, mods and presets** (in progress) | Mods from Modrinth, presets for every game version |
-| M3 Packs, modpacks and worlds | Resource packs, shader packs, modpacks, backups, world upgrades |
+| M2 Fabric, mods and presets (done) | Mods from Modrinth, presets for every game version |
+| **M3 Packs, modpacks and worlds** (in progress) | Resource packs, shader packs, modpacks, backups, world upgrades |
 | M4 Profile, servers and polish | Skins, several accounts, a shared server list |
 | M5 Safety net and extras | Going back to an earlier set of mods, finding a broken mod, a screenshot gallery, import from other launchers |
 | M6 Ship | Signed installer, updates, macOS and Linux, the final name |
