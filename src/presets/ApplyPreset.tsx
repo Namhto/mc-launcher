@@ -116,6 +116,8 @@ const NotYet = ({ text, button, address }: { text: string; button: string; addre
 /** What came of the task that the player began here. */
 interface Ending {
   id: number;
+  /** The number of the ending. A task that is tried again has another one. */
+  number: number;
   isDone: boolean;
   /** Why it failed. */
   failed: string;
@@ -151,18 +153,21 @@ function Review({ preset, instance, back, heading }: OfAReview) {
   // The player has left the screen and is back.
   if (going && going.id !== started && last?.task === going.id && last.preset === preset.id) setStarted(going.id);
   const task = tasks.find(({ id }) => id === started);
-  if (task && !isGoing(task) && ending?.id !== task.id) {
+  if (task && !isGoing(task) && (ending?.id !== task.id || ending.number !== (task.ending ?? 0))) {
     const state = task.state.type;
-    setEnding({ id: task.id, isDone: state === "finished", failed: state === "failed" ? lineOf(task) : "", stopped: state === "cancelled" ? lineOf(task) : "" });
+    setEnding({ id: task.id, number: task.ending ?? 0, isDone: state === "finished", failed: state === "failed" ? lineOf(task) : "", stopped: state === "cancelled" ? lineOf(task) : "" });
   }
-  const end = started !== undefined && ending?.id === started ? ending : undefined;
+  const end = started !== undefined && ending?.id === started && !(task && isGoing(task)) ? ending : undefined;
   const isWorking = going !== undefined || (started !== undefined && !end) || end?.isDone === true;
 
   useEffect(() => {
-    if (end?.isDone) window.location.hash = addressOfInstance(instance.id, "mods");
+    if (end?.isDone) {
+      setLastApplied({ task: end.id, instance: instance.id, preset: preset.id });
+      window.location.hash = addressOfInstance(instance.id, "mods");
+    }
     // It is said here, and not once more in the mods.
     else if (end) setLastApplied(undefined);
-  }, [end, instance.id]);
+  }, [end, instance.id, preset.id]);
 
   /** The player has pressed something here, which can go away with what comes of it. */
   const wasPressed = useRef(false);
@@ -227,7 +232,7 @@ function Review({ preset, instance, back, heading }: OfAReview) {
               {say("dialog.cancel")}
             </ButtonLink>
             {isWorking ? (
-              <Button progress={shown?.percent ?? null} aria-label={say("task.open-tray", { task: words, name: preset.name })} onClick={openTray}>
+              <Button progress={shown?.percent ?? null} aria-label={say("task.open-tray", { task: words, name: instance.name })} onClick={openTray}>
                 <span>{words}</span>
               </Button>
             ) : (

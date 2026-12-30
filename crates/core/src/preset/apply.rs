@@ -2,7 +2,7 @@
 //! happens: when something has changed meanwhile, nothing does. All of it comes, or nothing. What the player has put
 //! into the instance stays as it is.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use std::sync::Arc;
@@ -239,11 +239,18 @@ async fn look(adder: &Adder, wish: &Wish) -> Result<Look> {
     let fits = adder.fits(&wish.instance).await?;
     let mut seen = adder.see(&wish.instance).await?;
     let known = adder.known(&seen.2).await?;
-    // The lockfile can come from somebody else. An entry that calls a file another mod than it is stands for nothing.
-    seen.0.content.retain(|entry| {
+    // The lockfile can come from somebody else. An entry that calls a file another mod than it is stands for nothing,
+    // and so does one beside the true one of the same mod.
+    let is_true = |entry: &Entry| {
         let build = known.get(&entry.sha512);
-        let is_true = build.is_none_or(|build| build.project == entry.project);
-        entry.kind != Kind::Mod || is_true && is_id(&entry.project)
+        build.map(|build| build.project == entry.project)
+    };
+    let mods = seen.0.mods().filter(|entry| is_true(entry) == Some(true));
+    let sure: HashSet<String> = mods.map(|entry| entry.project.clone()).collect();
+    seen.0.content.retain(|entry| {
+        let project = &entry.project;
+        let may_be = || is_id(project) && !sure.contains(project);
+        entry.kind != Kind::Mod || is_true(entry).unwrap_or_else(may_be)
     });
     let (lock, _, files) = &seen;
     let mut why = HashMap::new();

@@ -457,6 +457,25 @@ async fn a_build_that_is_there_and_that_the_preset_names_stays_from_then_on() {
     assert_eq!(pinned(), Vec::<String>::new());
 }
 
+#[tokio::test]
+async fn going_back_keeps_a_version_that_was_kept_before() {
+    let trial = trial();
+    preset(&trial, &[("two", None)]);
+    apply(&trial).await;
+    trial.knows(&three());
+    let id = plan_of_two(&trial);
+    preset(&trial, &[("two", Some(&id)), ("lib", None)]);
+    apply(&trial).await;
+    preset(&trial, &[("two", Some(&id)), ("lib", None), ("one", None)]);
+    apply(&trial).await;
+
+    go_back(&trial).await;
+
+    let lock = Lock::read(&root_of(&trial)).unwrap();
+    let two = lock.mods().find(|one| one.project == "two").unwrap();
+    assert!(two.pinned);
+}
+
 /// The ID of the build of the second mod that is there.
 fn plan_of_two(trial: &Trial) -> String {
     let lock = Lock::read(&root_of(trial)).unwrap();
@@ -475,7 +494,6 @@ async fn a_mod_that_the_player_has_put_there_again_is_theirs_after_going_back() 
     preset(&trial, &[("one", None)]);
     apply(&trial).await;
     fs::write(trial.mods().join("my two.jar"), "second").unwrap();
-    says(&trial.server, "/v2/version_files/update", json!({}));
     says(&trial.server, "/v2/version_files/update", json!({}));
     trial.core.mod_updates("modded", false).await.unwrap();
     assert!(reasons(&trial).contains(&("two".into(), Reason::User)));
@@ -551,4 +569,32 @@ async fn an_entry_of_a_strange_lockfile_takes_no_other_file_away() {
     apply(&trial).await;
 
     assert_eq!(trial.names(), ["lib.jar", "mine.jar", "two.jar"]);
+}
+
+#[tokio::test]
+async fn an_entry_beside_the_true_one_does_not_keep_a_file() {
+    let of = |content: &str| crate::content::add::tests::hash::<sha2::Sha512>(content);
+    // The first names no file that is there, the second one that nobody knows.
+    for decoy in [of("nothing"), of("my own")] {
+        let trial = trial();
+        apply(&trial).await;
+        trial.knows(&three());
+        preset(&trial, &[("two", None)]);
+        let file = root_of(&trial).join("content.lock.json");
+        let mut lock: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        let content = lock["content"].as_array_mut().unwrap();
+        let mut wrong = content
+            .iter()
+            .find(|one| one["project"] == "one")
+            .unwrap()
+            .clone();
+        wrong["sha512"] = json!(decoy);
+        content.insert(0, wrong);
+        fs::write(&file, lock.to_string()).unwrap();
+
+        assert_eq!(leaving(&trial).await, ["ONE"]);
+        apply(&trial).await;
+
+        assert_eq!(trial.names(), ["lib.jar", "mine.jar", "two.jar"]);
+    }
 }

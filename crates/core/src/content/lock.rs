@@ -461,14 +461,6 @@ mod tests {
                 json!({ "at": 1, "folder": "a", "mods": [], "brought": [], "removed": removed });
             assert_eq!(read(&lock).is_ok(), is_fine, "{place}");
         }
-        // Nor does one that went away with the last update come from there.
-        for (place, is_fine) in [("mods/../evil.jar", false), ("mods/old.jar", true)] {
-            let mut lock = with("file", json!(place));
-            let removed = std::mem::replace(&mut lock["content"], json!([]));
-            lock["lastUpdate"] =
-                json!({ "at": 1, "folder": "a", "mods": [], "brought": [], "removed": removed });
-            assert_eq!(read(&lock).is_ok(), is_fine, "{place}");
-        }
         assert!(read(&with("file", json!("mods/My Mod.JAR"))).is_ok());
     }
 

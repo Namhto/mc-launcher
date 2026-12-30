@@ -7,7 +7,7 @@ import type { Begun, CoreError, Instance, PlannedMod, PlannedResult, PresetPlanS
 import { choose, entriesOf } from "../parts/dropdown-in-tests";
 import { iconsInTests } from "../parts/icons-in-tests";
 import { ApplyPreset } from "./ApplyPreset";
-import { setLastApplied } from "./lastApplied";
+import { lastApplied, setLastApplied } from "./lastApplied";
 
 const wrong = (message: string): CoreError => ({ code: "storage", message });
 
@@ -324,6 +324,8 @@ test("what came of the install stays there when the player clears the tray", asy
   await send({ state: { type: "failed", error: wrong("The disk is full.") }, ending: 1 });
   await clear();
   screen.getByText("The disk is full.");
+  // It is said here, so the tab with the mods does not say it once more.
+  expect(lastApplied()).toBeUndefined();
   screen.getByRole("button", { name: "Install 1 mod" });
   begins = { type: "task", data: 8 };
   await press("Install 1 mod");
@@ -397,4 +399,20 @@ test("each mod leads to its page, except one that has none any more", async () =
   expect(links.map((link) => link.getAttribute("aria-label"))).toEqual(["Open the page of Sodium on Modrinth"]);
   await settled(() => fireEvent.click(links[0]!));
   expect(pages).toEqual(["sodium"]);
+});
+
+test("a failure that is tried again from the tray is over, and the player is led to the mods at the end", async () => {
+  await open();
+  await press("Install 1 mod");
+  await send();
+  await send({ state: { type: "failed", error: wrong("The disk is full.") }, ending: 1 });
+  await send();
+  expect(screen.queryByText("The disk is full.")).toBeNull();
+  screen.getByRole("button", { name: /^Applying/ });
+  await send({ state: { type: "failed", error: wrong("There is no network.") }, ending: 2 });
+  screen.getByText("There is no network.");
+  await send();
+  await send({ state: { type: "finished" }, ending: 3 });
+  expect(window.location.hash).toBe("#/instance/modded/mods");
+  expect(lastApplied()).toEqual({ task: 7, instance: "modded", preset: "mine" });
 });

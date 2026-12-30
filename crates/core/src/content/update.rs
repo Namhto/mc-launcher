@@ -740,7 +740,15 @@ impl Adder {
             last.removed.push(before);
         }
         let applied = preset.as_ref().map(|one| one.about.clone());
-        if let Some(Applied { about, pinned, .. }) = preset {
+        if let Some(Applied {
+            mut about, pinned, ..
+        }) = preset
+        {
+            // Going back lets go only of those that nobody has kept before.
+            about.held.retain(|project| {
+                let entry = lock.of_mut(Kind::Mod, project);
+                entry.is_some_and(|entry| !entry.pinned)
+            });
             for project in about.adopted.keys() {
                 if let Some(entry) = lock.of_mut(Kind::Mod, project) {
                     entry.reason = wanted.clone();
