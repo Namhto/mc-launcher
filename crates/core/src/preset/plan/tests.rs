@@ -363,6 +363,63 @@ fn a_preset_that_takes_betas_takes_the_newest_one_without_a_question() {
     }
 }
 
+/// The same build, less finished.
+fn beta(mut build: Build) -> Build {
+    build.stage = Stage::Beta;
+    build
+}
+
+#[test]
+fn only_the_preset_can_say_that_an_unfinished_build_will_do() {
+    let betas = ["lib1", "lib2"].map(|id| beta(build(id, "lib", &[])));
+    let names_one = build("one1", "one", &[("lib", Some("lib1"))]);
+    let told = told_of(betas.clone().into_iter().chain([names_one.clone()]));
+    let gives = |version: Option<&str>, told: &Told| {
+        let preset = preset([entry("lib", version), entry("one", None)]);
+        planned(&preset, told, &HashMap::new())
+            .entries
+            .remove(0)
+            .gives
+    };
+
+    // The preset names it.
+    let ready = |build: &Build| Gives::Ready {
+        build: Box::new(build.clone()),
+        is_another: false,
+    };
+    assert_eq!(gives(Some("lib1"), &told), ready(&betas[0]));
+    // Another mod names it, and there is nothing finished.
+    let unfinished = Gives::Unfinished(Box::new(betas[0].clone()));
+    assert_eq!(gives(None, &told), unfinished);
+    // There is a finished one too.
+    let all = betas
+        .clone()
+        .into_iter()
+        .chain([names_one, build("lib3", "lib", &[])]);
+    assert_eq!(gives(None, &told_of(all)), ready(&betas[0]));
+}
+
+#[test]
+fn a_library_is_as_finished_as_the_preset_asks_for() {
+    let told = told_of([
+        beta(build("lib1", "lib", &[])),
+        build("one1", "one", &[("lib", None)]),
+    ]);
+    let mut preset = preset([entry("one", None)]);
+
+    let plan = planned(&preset, &told, &HashMap::new());
+    assert!(
+        matches!(plan.problems[..], [ModProblem::Unfinished { .. }]),
+        "{:?}",
+        plan.problems
+    );
+
+    preset.builds = Stage::Beta;
+    let plan = planned(&preset, &told, &HashMap::new());
+    assert_eq!(plan.problems, []);
+    assert_eq!(plan.added.len(), 1);
+}
+
 #[test]
 fn a_mod_that_cannot_be_had_is_a_problem_for_the_one_that_needs_it() {
     let mut told = told_of([build("top1", "top", &[("none", None)])]);

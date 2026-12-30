@@ -36,13 +36,15 @@ pub struct PlannedEntry {
 /// What an entry gives.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Gives {
-    /// A build that is as finished as the preset asks for, or the one that the preset or another mod names.
+    /// A build that is as finished as the preset asks for, or the one that the preset names. When there is a
+    /// finished one, another mod can name one that is older or less finished, and that one comes.
     Ready {
         build: Box<Build>,
         /// The preset names another build, which does not fit.
         is_another: bool,
     },
-    /// There are only less finished ones, of which this is the best. The player decides about it.
+    /// There are only less finished ones, of which this is the best or the one that another mod names. The player
+    /// decides about it.
     Unfinished(Box<Build>),
     /// The instance has it.
     There,
@@ -167,7 +169,7 @@ fn gives(
     };
     let build = Box::new(one.build.clone());
     let named = entry.version.as_ref();
-    // One that the preset or another mod names is what they want, however finished it is.
+    // Only the player can say that one that is not finished will do. A mod that names it cannot.
     let is_finished = all.iter().any(|build| build.stage >= preset.builds);
     match is_finished || named == Some(&build.id) {
         true => Gives::Ready {
