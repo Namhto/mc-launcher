@@ -7,7 +7,8 @@ export async function newestFor(project: string): Promise<string> {
   const answer = await fetch(`https://api.modrinth.com/v2/project/${project}/version?loaders=["fabric"]`);
   if (!answer.ok) throw new Error(`Modrinth answered ${answer.status}`);
   const builds = (await answer.json()) as { version_type: string; game_versions: string[] }[];
-  const { game_versions: named } = builds.find(({ version_type }) => version_type === "release")!;
+  // A build for an older game can come out after one for a newer.
+  const named = builds.filter(({ version_type }) => version_type === "release").flatMap((build) => build.game_versions);
   const releases = named.filter((version) => /^[\d.]+$/.test(version));
   return releases.sort((a, b) => a.localeCompare(b, "en", { numeric: true })).at(-1)!;
 }

@@ -10,7 +10,7 @@ const VERSIONS = { older: "1.20.1", newer: "1.21.11" };
 /** The numbers of Modrinth for four mods that have builds for both, and the names that the mods give themselves. */
 const PRESET = { AANobbMI: "sodium", gvQqBUqZ: "lithium", mOgUt4GM: "modmenu", YL57xq9U: "iris" };
 
-test("G2-2 One preset gives two game versions their own builds of every mod", async () => {
+test.skipIf(!inject("testBuild"))("G2-2 One preset gives two game versions their own builds of every mod", async () => {
   const found = await Promise.all([fabricsLoader(), newestFor("iris")]).catch((error: unknown) => {
     console.log(`NOT RUN: G2-2: ${String(error)}`);
   });
@@ -47,5 +47,7 @@ test("G2-2 One preset gives two game versions their own builds of every mod", as
     expect(newer.get(mod), mod).toBeDefined();
     expect(older.get(mod), mod).not.toBe(newer.get(mod));
   }
+  // One of the four needs it there, and it is not in the preset.
+  expect(newer.get("fabric-api")).toBeDefined();
   await app.finish();
 });
