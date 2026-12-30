@@ -177,6 +177,8 @@ test("why an option stays is said above the rows and in view, each time", async 
 
   // It goes with the next change that is saved, and the keyboard stays where it is.
   isReadOnly = false;
+  // By now the options have been read again, as after every change.
+  await act(() => new Promise((done) => setTimeout(done, 5)));
   (document.activeElement as HTMLElement).blur();
   fireEvent.change(field(), { target: { value: "-Dc=1" } });
   fireEvent.submit(field().form!);
@@ -252,14 +254,37 @@ test("before the game is installed the preview says that something may be missin
   await open();
 
   screen.getByText("The game is not installed yet. Its version may add options of its own.");
+  expect(screen.queryByRole("link", { name: "Go to the settings" })).toBeNull();
+});
+
+test("what came of Add is brought into view, also below the rows that it has added", async () => {
+  await open();
+  const scrolled: Element[] = [];
+  vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+    scrolled.push(this);
+  });
+  const line = within(field().closest("form")!).getByRole("status");
+
+  add("-Db=1");
+  await waitFor(() => expect(rows()).toHaveLength(2));
+  expect(scrolled.at(-1)).toBe(line);
+  add("nothing");
+  await waitFor(() => expect(news()).toContain("There is no Java option"));
+  expect(scrolled.at(-1)).toBe(line);
+
+  // Whoever removes an option stays where its row was.
+  const before = scrolled.length;
+  fireEvent.click(screen.getByRole("button", { name: "Remove -Db=1" }));
+  await waitFor(() => expect(rows()).toHaveLength(1));
+  expect(scrolled).toHaveLength(before);
 });
 
 test("a version that cannot be read is not said to be missing", async () => {
   options.others = { type: "unreadable" };
   await open();
 
-  screen.getByText("MC Launcher cannot read which options the version adds.");
-  const check = screen.getByRole("link", { name: "Check the game files" });
+  screen.getByText("MC Launcher cannot read which options the version adds. Check game files, under More options, repairs that.");
+  const check = screen.getByRole("link", { name: "Go to the settings" });
   expect(check.getAttribute("href")).toMatch(/settings$/);
 });
 

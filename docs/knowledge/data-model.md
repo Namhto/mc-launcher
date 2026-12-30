@@ -28,7 +28,7 @@ On Windows it is `%LOCALAPPDATA%\io.github.namhto.mc-launcher-data`: on this com
 │  ├─ fabric-games.json   the game versions that Fabric supports, asked for again after half an hour
 │  ├─ fabric-loaders.json the versions of Fabric's loader, likewise
 │  ├─ fabric/             launch profiles of Fabric, fabric-loader-0.20.1-26.4.1.json
-│  ├─ preset-builds.json   what Modrinth has for the mods of the presets, asked for again after an hour
+│  ├─ preset-builds.json  what Modrinth has for the mods of the presets, asked for again after an hour
 │  ├─ downloads/          unfinished downloads, <hash>.part
 │  ├─ icons/              small pictures of mods, one for each project
 │  ├─ mods/               the files of a change to the mods until all of them are there
