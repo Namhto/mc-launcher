@@ -319,11 +319,13 @@ elsif ($MOVE{$cmd}) {
       for my $s (grep { $_->{list} eq 'Backlog' && ($_->{ms} // 'M9') le $upto } @S) {
         next if grep { !$st{$_} || $st{$_}{list} ne 'Done' } @{$s->{deps}}; move_card($s, 'Ready'); print "$s->{id} -> Ready (everything it depends on is done)\n"; } }
     else { print "Every story is done.\n"; }
-    # A ticket of the architecture review does not ask for the next one.
+    # A ticket of the architecture review does not ask for the next one. An epic that completes its milestone gets the audit in its place.
+    my $complete = sub { my $m = shift; defined $m && !grep { ($_->{ms} // '') eq $m && $_->{list} ne 'Done' } @S };
     my %epic; for my $s (map { $st{$_} } @ids) { next if $s->{debt} || $epic{$s->{e}}++ || grep { $_->{e} == $s->{e} && $_->{list} ne 'Done' } @S;
+      if ($complete->($s->{ms})) { print "Epic E$s->{e} is complete: every story is Done. The audit of $s->{ms} looks at its architecture, so it needs no review of its own.\n"; next; }
       print "Epic E$s->{e} is complete: every story is Done. Run the architecture review, see \"The architecture review after an epic\" in docs/process/workflow.md.\n"; }
-    my %seen; for my $id (@ids) { my $mid = $st{$id}{ms} or next; next if $seen{$mid}++; next if grep { ($_->{ms} // '') eq $mid && $_->{list} ne 'Done' } @S;
-      print "Milestone $mid is complete: every story is Done. Run the milestone routine in docs/process/workflow.md now.\n"; }
+    my %seen; for my $id (@ids) { my $mid = $st{$id}{ms} or next; next if $seen{$mid}++; next unless $complete->($mid);
+      print "Milestone $mid is complete: every story is Done. Run the milestone routine in docs/process/workflow.md now, with the audit first if it has not run yet.\n"; }
     %seen = (); for my $id (@ids) { my $mid = $st{$id}{ms} or next; next if $seen{$mid}++; my @open = grep { ($_->{ms} // '') eq $mid && $_->{list} ne 'Done' } @S; next unless @open && @open <= 2;
       print "Milestone $mid: only ", join(' and ', map { "$_->{id} ($_->{list})" } @open), " still open. If it waits on the user, tell them: the milestone build waits for it.\n"; }
     # What comes next, for the hook that keeps a session from ending its turn here.
