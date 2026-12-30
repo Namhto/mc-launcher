@@ -2061,6 +2061,67 @@ fn the_test_says_what_java_makes_of_the_options_as_they_are_now() {
     );
 }
 
+/// Waits for a Java that says no version, and gives its process.
+fn hangs(bench: &Bench) -> u32 {
+    let file = bench.first().join(".minecraft/hang.txt");
+    let number = || fs::read_to_string(&file).ok()?.parse().ok();
+    bench.waits_until(|| number().is_some());
+    let process = number().unwrap();
+    assert!(Running::look(process).is_some());
+    process
+}
+
+const HANGS: &str = "-Dstand-in.hang=hang.txt";
+
+#[test]
+fn a_launch_that_is_stopped_while_java_is_tried_leaves_no_java_behind() {
+    let bench = Bench::with_an_instance().signed_in();
+    has_java(&bench, json!({ "extraArgs": [HANGS] }));
+    let begun = bench.core.play("first", LaunchWish::default()).unwrap();
+    let task = begun.task().unwrap();
+    let java = hangs(&bench);
+
+    bench.core.tasks().cancel(task);
+
+    assert_eq!(bench.ended(task).state, TaskState::Cancelled);
+    assert_eq!(Running::look(java), None);
+    let launch = bench.core.launch_of("first").unwrap();
+    assert_eq!(states(&launch), ["done", "done", "done", "stopped"]);
+}
+
+#[test]
+fn a_test_of_java_ends_when_nobody_waits_for_it_and_before_its_instance_is_deleted() {
+    let bench = Bench::with_an_instance().signed_in();
+    bench.play();
+    bench.until_the_game_has_ended();
+    has_java(&bench, json!({ "extraArgs": [HANGS] }));
+    let while_it_hangs = |ends_it: &dyn Fn()| {
+        std::thread::scope(|scope| {
+            let test = scope.spawn(|| bench.test_java());
+            let java = hangs(&bench);
+            assert!(bench.core.busy.goes_on("first", InstanceWork::TestJava));
+            ends_it();
+            assert_eq!(test.join().unwrap().unwrap_err().code, ErrorCode::Cancelled);
+            assert_eq!(Running::look(java), None);
+            assert!(!bench.core.busy.goes_on("first", InstanceWork::TestJava));
+        });
+        let _ = fs::remove_file(bench.first().join(".minecraft/hang.txt"));
+    };
+
+    while_it_hangs(&|| bench.core.stop_java_test());
+    // Its folder is the one that Java runs in, and Windows deletes none that a program is in.
+    while_it_hangs(&|| {
+        bench.core.delete_instance("first", "").unwrap();
+        assert!(!bench.first().exists());
+    });
+
+    // Nor does one begin while the instance is deleted.
+    let _held = bench.core.busy.begin("second", InstanceWork::Delete);
+    let runtime = bench.core.tasks().runtime().unwrap();
+    let refused = runtime.block_on(bench.core.test_java_options("second"));
+    assert_eq!(refused.unwrap_err().code, ErrorCode::InstanceBusy);
+}
+
 /// Makes the instance `first` one of 1.5.2 with Fabric. Nothing of Fabric is in the store.
 fn gets_fabric(bench: &Bench) {
     bench.fabric_supports("1.5.2");

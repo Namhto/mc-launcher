@@ -1,11 +1,11 @@
 //! Starts Java without a game, to hear whether it starts at all and with the options that it would get. Each launch
 //! does it before the game, and the player with Test.
 
-use std::io;
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
+use tokio::io::AsyncReadExt;
 use tokio::process::Command as Program;
 use tokio::time::timeout;
 
@@ -19,6 +19,7 @@ use crate::instance;
 use crate::java::JavaTest;
 use crate::java::answer::{self, Reason};
 use crate::meta::Resolved;
+use crate::net::CancellationToken;
 use crate::store::{apart, on_the_disk};
 use crate::text::{Text, fill, say};
 
@@ -63,7 +64,8 @@ pub(super) enum Tried {
 
 /// Test, for the player who has changed the options.
 impl Launcher {
-    pub async fn test_java_options(&self, id: &str) -> Result<JavaTest> {
+    /// With `stop` the player waits for it no longer. No Java of it is left then.
+    pub async fn test_java_options(&self, id: &str, stop: &CancellationToken) -> Result<JavaTest> {
         let set = self.as_set(id).await?;
         if !set.instance.installed {
             let detail = format!("{id:?} is not installed, and so is its Java");
@@ -73,43 +75,42 @@ impl Launcher {
         let resolved = self.resolved_in_the_store(&set).await?;
         let java = self.installer.java_of(&resolved).await?;
         let version = resolved.java.major.to_string();
-        Ok(
-            match self.try_options(id, &set, &resolved, &java, false).await? {
-                Tried::Starts(passed_over) => JavaTest {
-                    accepts: true,
-                    text: match passed_over {
-                        Some(name) => fill(
-                            "java.test.passed-over",
-                            &[("version", &version), ("name", &name)],
-                        ),
-                        None => fill("java.test.accepts", &[("version", &version)]),
-                    },
-                    starts_without: true,
-                    is_memory: false,
+        let tried = self.try_options(id, &set, &resolved, &java, false, stop);
+        Ok(match tried.await? {
+            Tried::Starts(passed_over) => JavaTest {
+                accepts: true,
+                text: match passed_over {
+                    Some(name) => fill(
+                        "java.test.passed-over",
+                        &[("version", &version), ("name", &name)],
+                    ),
+                    None => fill("java.test.accepts", &[("version", &version)]),
                 },
-                Tried::Refuses {
-                    why,
-                    detail,
-                    starts_without,
-                } => {
-                    let line = format!("the test of the Java options of {id:?}: {detail}");
-                    self.installer.out.log(LogLevel::Warning, line);
-                    JavaTest {
-                        accepts: false,
-                        // What Java says can stand in it.
-                        text: self.installer.out.clean_text(&why.text),
-                        starts_without,
-                        is_memory: why.is_memory,
-                    }
-                }
+                starts_without: true,
+                is_memory: false,
             },
-        )
+            Tried::Refuses {
+                why,
+                detail,
+                starts_without,
+            } => {
+                let line = format!("the test of the Java options of {id:?}: {detail}");
+                self.installer.out.log(LogLevel::Warning, line);
+                JavaTest {
+                    accepts: false,
+                    // What Java says can stand in it.
+                    text: self.installer.out.clean_text(&why.text),
+                    starts_without,
+                    is_memory: why.is_memory,
+                }
+            }
+        })
     }
 
     /// Lets Java start with the options that the game would get. That also finds what no look at its files can: a
     /// program that something keeps from running, and a folder that Java cannot find its own files in. With
     /// `is_enough_once` options that Java has started with are not tried again. It fails when Java does not start with
-    /// no options at all.
+    /// no options at all. When it answers, and also when it was stopped, every Java that it started has ended.
     pub(super) async fn try_options(
         &self,
         id: &str,
@@ -117,6 +118,7 @@ impl Launcher {
         resolved: &Resolved,
         java: &Path,
         is_enough_once: bool,
+        stop: &CancellationToken,
     ) -> Result<Tried> {
         let owned = owned(resolved);
         let fixed = without_places(&owned);
@@ -136,10 +138,11 @@ impl Launcher {
             instance::game_of(root, &this).or_else(|_| instance::folder_of(root, &this))
         };
         let game = on_the_disk(&self.installer.root, place).await?;
+        let start = |options: Vec<String>| start(java, options, &game, PATIENCE_WITH_JAVA, stop);
 
         let launches = &self.launches;
         if is_enough_once && launches.has_started_with(id, java, &with) {
-            return match start(java, &[], &game).await {
+            return match start(Vec::new()).await? {
                 Started::Yes(_) => Ok(Tried::Starts(None)),
                 Started::No(said) | Started::NoAnswer(said) | Started::NotAtAll(said) => {
                     Err(does_not_start(java, &said))
@@ -147,7 +150,7 @@ impl Launcher {
             };
         }
         let version = resolved.java.major.to_string();
-        let (said, why) = match start(java, &with, &game).await {
+        let (said, why) = match start(with.clone()).await? {
             Started::Yes(said) => {
                 launches.starts_with(id, java, &with);
                 let passed_over = answer::passed_over(&said, &with).map(str::to_owned);
@@ -160,11 +163,10 @@ impl Launcher {
             Started::NoAnswer(said) => (said, unclear(say("java.test.no-answer"))),
             Started::NotAtAll(said) => (said, unclear(say("java.test.no-reason"))),
         };
-        let starts_without =
-            with != without && matches!(start(java, &without, &game).await, Started::Yes(_));
+        let starts_without = with != without && matches!(start(without).await?, Started::Yes(_));
         if !starts_without
             && let Started::No(said) | Started::NoAnswer(said) | Started::NotAtAll(said) =
-                start(java, &[], &game).await
+                start(Vec::new()).await?
         {
             return Err(does_not_start(java, &said));
         }
@@ -204,8 +206,15 @@ fn needs_no_test(option: &str) -> bool {
         || option == "-XX:+AlwaysPreTouch"
 }
 
-/// Lets Java say its version, with these options.
-async fn start(java: &Path, options: &[String], folder: &Path) -> Started {
+/// Lets Java say its version, with these options. It runs in the folder of the instance, which cannot be deleted
+/// meanwhile, so it has ended when this answers, whatever came of it.
+async fn start(
+    java: &Path,
+    options: Vec<String>,
+    folder: &Path,
+    patience: Duration,
+    stop: &CancellationToken,
+) -> Result<Started> {
     let mut program = Program::new(java);
     program
         .args(options)
@@ -218,27 +227,45 @@ async fn start(java: &Path, options: &[String], folder: &Path) -> Started {
         .kill_on_drop(true);
     #[cfg(windows)]
     program.creation_flags(NO_WINDOW);
-    let answer = async {
-        // The start itself blocks, and only what comes after it can be waited for.
-        let started = apart(move || program.spawn()).await;
-        started
-            .map_err(|error| io::Error::other(error.detail))??
-            .wait_with_output()
-            .await
+    // The start itself blocks, and only what comes after it can be waited for.
+    let mut child = match apart(move || program.spawn()).await? {
+        Ok(child) => child,
+        Err(error) => return Ok(Started::NotAtAll(error.to_string())),
     };
-    match timeout(PATIENCE_WITH_JAVA, answer).await {
-        Err(_) => Started::NoAnswer("it did not answer in time".to_owned()),
-        Ok(Err(error)) => Started::NotAtAll(error.to_string()),
-        Ok(Ok(answer)) => {
-            // An old Java says some of it where a program says what is right.
-            let said = [&answer.stderr[..], b"\n", &answer.stdout[..]].concat();
+    let mut complains = child.stderr.take().expect("it is piped");
+    let mut says = child.stdout.take().expect("it is piped");
+    // An old Java says some of it where a program says what is right.
+    let (mut said, mut more) = (Vec::new(), Vec::new());
+    let answer = async {
+        tokio::try_join!(
+            complains.read_to_end(&mut said),
+            says.read_to_end(&mut more),
+            child.wait()
+        )
+    };
+    let answer = tokio::select! {
+        biased;
+        () = stop.cancelled() => None,
+        answer = timeout(patience, answer) => Some(answer),
+    };
+    if !matches!(answer, Some(Ok(Ok(_)))) {
+        // One that has ended meanwhile cannot be killed, and that is as good.
+        let _ = child.kill().await;
+    }
+    Ok(match answer {
+        None => return Err(Error::cancelled()),
+        Some(Err(_)) => Started::NoAnswer("it did not answer in time".to_owned()),
+        Some(Ok(Err(error))) => Started::NotAtAll(error.to_string()),
+        Some(Ok(Ok((_, _, status)))) => {
+            said.push(b'\n');
+            said.append(&mut more);
             let said = String::from_utf8_lossy(&said).trim().to_owned();
-            match answer.status.success() {
+            match status.success() {
                 true => Started::Yes(said),
                 false => Started::No(said),
             }
         }
-    }
+    })
 }
 
 fn unclear(text: Text) -> Reason {
@@ -259,6 +286,25 @@ fn does_not_start(java: &Path, said: &str) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The stand-in waits for two minutes.
+    #[tokio::test]
+    async fn a_java_that_does_not_answer_is_ended() {
+        let folder = tempfile::tempdir().unwrap();
+        let hangs = vec!["-Dstand-in.hang=hang.txt".to_owned()];
+        let java = folder.path().join("java.exe");
+        std::fs::write(&java, mc_launcher_test_server::STAND_IN_JAVA).unwrap();
+        // The first start of a new program can take a while.
+        let patience = Duration::from_secs(5);
+
+        let stop = CancellationToken::new();
+        let started = start(&java, hangs, folder.path(), patience, &stop).await;
+
+        assert!(matches!(started, Ok(Started::NoAnswer(_))));
+        let process = std::fs::read_to_string(folder.path().join("hang.txt")).unwrap();
+        let process = process.parse().unwrap();
+        assert_eq!(crate::launch::running::Running::look(process), None);
+    }
 
     #[test]
     fn an_option_of_the_version_is_tried_with_its_value_and_without_a_place_of_the_launch() {

@@ -19,8 +19,10 @@
 //! It is as particular about its options as Java 8: with `-XX:+Nonsense` it does not start, nor with
 //! `-XX:+UseZGC`, which came with Java 15, or `-XX:+ZGenerational`, which came later still, nor with `-Xmx999999M`,
 //! where it leaves the file of a crash as well, and `-XX:MaxPermSize` it passes over with a warning. With
-//! `-Dstand-in.refuse=<text>` it says that text and does not start. With `-Dstand-in.note=<file>` it writes the options that it had to say its version with into that file, one line for each
-//! time.
+//! `-Dstand-in.refuse=<text>` it says that text and does not start. With `-Dstand-in.hang=<file>` it does not say its
+//! version, but writes the number of its process into that file and goes on for two minutes. With
+//! `-Dstand-in.note=<file>` it writes the options that it had to say its version with into that file, one line for
+//! each time.
 //!
 //! Without the file it ends at once. In a folder whose name ends in `-lost` it starts and gives up, as a real
 //! Java does that cannot read the name of its folder.
@@ -44,6 +46,7 @@ fn main() {
     match options.last().map(String::as_str) {
         Some("-version") => {
             note(&options);
+            hang(&options);
             eprintln!("openjdk version \"0-stand-in\"");
         }
         Some("wait") if options.len() == 1 => wait(),
@@ -76,6 +79,16 @@ fn look_at(options: &[String]) {
             let line = format!("ignoring option MaxPermSize={size}; support was removed in 8.0");
             eprintln!("Java HotSpot(TM) 64-Bit Server VM warning: {line}");
         }
+    }
+}
+
+fn hang(options: &[String]) {
+    let mut files = options
+        .iter()
+        .filter_map(|one| one.strip_prefix("-Dstand-in.hang="));
+    if let Some(file) = files.next() {
+        fs::write(file, std::process::id().to_string()).expect("the folder can be written to");
+        wait();
     }
 }
 

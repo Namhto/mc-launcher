@@ -13,7 +13,7 @@ export default defineConfig({
     fileParallelism: false,
     testTimeout: 90_000,
     hookTimeout: 60_000,
-    // One second is the default, which a busy computer needs for the end of a program alone.
+    // One second is the default, and a busy computer can need that for the end of a program alone.
     expect: { poll: { timeout: 10_000 } },
   },
 });

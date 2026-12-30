@@ -317,6 +317,8 @@ pub struct Core {
     changer: Arc<Changer>,
     /// Ends the look at a version of a mod that goes on.
     doubting: Mutex<net::CancellationToken>,
+    /// Ends the test of Java that goes on, and for which instance that is.
+    testing_java: Mutex<(String, net::CancellationToken)>,
 }
 
 /// What the log says of an instance whose file is of no use.
@@ -415,6 +417,7 @@ impl Core {
             mods_left: Arc::default(),
             changer,
             doubting: Mutex::default(),
+            testing_java: Mutex::default(),
             out,
             unusable: Mutex::default(),
             recycle,
@@ -462,7 +465,38 @@ impl Core {
     /// Lets the Java of an instance start with its options, without the game, and says what came of it. It runs inside a
     /// tokio runtime.
     pub async fn test_java_options(&self, id: &str) -> Result<JavaTest> {
-        self.launcher()?.test_java_options(id).await
+        let stop = net::CancellationToken::new();
+        // Before it begins, so that a delete that begins after it finds it.
+        self.test_java_next(id, stop.clone());
+        let (busy, this) = (self.busy.clone(), id.to_owned());
+        let begin = move |_: &Path| {
+            let held = busy.begin(&this, InstanceWork::TestJava);
+            held.map_err(|in_the_way| in_the_way.is_in_the_way(&this))
+        };
+        let _held = store::on_the_disk(self.data.root(), begin).await?;
+        self.launcher()?.test_java_options(id, &stop).await
+    }
+
+    /// Ends that test, when the player does not wait for it any more. It answers with the code `cancelled`.
+    pub fn stop_java_test(&self) {
+        self.test_java_next("", net::CancellationToken::new());
+    }
+
+    fn test_java_next(&self, id: &str, stop: net::CancellationToken) {
+        let mut now = self
+            .testing_java
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let (_, before) = std::mem::replace(&mut *now, (id.to_owned(), stop));
+        before.cancel();
+    }
+
+    fn is_testing_java(&self, id: &str) -> bool {
+        let now = self
+            .testing_java
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        now.0 == id
     }
 
     /// What a slider for the memory goes by.
@@ -626,6 +660,9 @@ impl Core {
         let folder = instance::to_delete(self.data.root(), id, typed)?;
         // What is cancelled may still write into the folder, which would come back with it.
         self.tasks.end_for(id);
+        if self.is_testing_java(id) {
+            self.stop_java_test();
+        }
         if !self.busy.is_at_rest(id, &held, patience) {
             let detail = format!("the work for {id:?} did not end in time");
             return Err(Error::new(
@@ -1530,7 +1567,10 @@ impl Core {
     }
 
     fn logged<T>(&self, command: &str, result: Result<T>) -> Result<T> {
-        if let Err(error) = &result {
+        // What the player has stopped is no fault.
+        if let Err(error) = &result
+            && error.code != ErrorCode::Cancelled
+        {
             self.log(LogLevel::Error, format!("{command}: {error}"));
         }
         result

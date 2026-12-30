@@ -199,6 +199,14 @@ function TestRow({ id, options: { version, others }, startWithout }: OfTheTest) 
   const [test, setTest] = useState<JavaTest>();
   const [refused, setRefused] = useState("");
   const [isGoing, setGoing] = useState(false);
+  const isAsking = useRef(false);
+  // Nobody waits for it any more, or it tests what is not set any more.
+  useEffect(
+    () => () => {
+      if (isAsking.current) void commands.stopJavaTest();
+    },
+    [],
+  );
   const row = useRef<HTMLDivElement>(null);
   // It is the last of many rows, and what came of the press can need a second line.
   useLayoutEffect(() => {
@@ -211,7 +219,9 @@ function TestRow({ id, options: { version, others }, startWithout }: OfTheTest) 
     setTest(undefined);
     setRefused("");
     setGoing(true);
+    isAsking.current = true;
     const answer = await commands.testJavaOptions(id);
+    isAsking.current = false;
     setGoing(false);
     if (answer.status === "ok") setTest(answer.data);
     else setRefused(answer.error.message);

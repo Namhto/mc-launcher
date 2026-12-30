@@ -196,6 +196,8 @@ export const commands = {
 	javaOptions: (instance: string, options?: InvokeOptions) => typedError<JavaOptions, CoreError>(__TAURI_INVOKE("java_options", { instance }, options)),
 	/** What the Java of an instance says to its options. */
 	testJavaOptions: (instance: string, options?: InvokeOptions) => typedError<JavaTest, CoreError>(__TAURI_INVOKE("test_java_options", { instance }, options)),
+	/** Ends that test, when the player does not wait for it any more. */
+	stopJavaTest: (options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("stop_java_test", undefined, options)),
 	/** Checks the game files of an instance, as a task. */
 	verifyInstance: (instance: string, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("verify_instance", { instance }, options)),
 	/** Copies an instance under another name, as a task whose number is the answer. */
@@ -736,6 +738,8 @@ export type InstanceWork =
 "apply" | 
 /**  Mods that are there are turned on or off, or removed. That is no task and takes a moment. */
 "change" | 
+/**  Its Java is tried with its options, without the game. That is no task, and the player waits for it. */
+"testJava" | 
 /**  It goes into the recycle bin. */
 "delete";
 

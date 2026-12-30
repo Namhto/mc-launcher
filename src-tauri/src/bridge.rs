@@ -608,6 +608,15 @@ async fn test_java_options(core: State<'_, Core>, instance: String) -> Result<Ja
         .await
 }
 
+/// Ends that test, when the player does not wait for it any more.
+#[tauri::command]
+async fn stop_java_test(core: State<'_, Core>) -> Result<()> {
+    core.answer("stop_java_test", || {
+        core.stop_java_test();
+        Ok(())
+    })
+}
+
 /// Checks the game files of an instance, as a task.
 #[tauri::command(async)]
 fn verify_instance(core: State<'_, Core>, instance: String) -> Result<Begun> {
@@ -792,6 +801,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             memory,
             java_options,
             test_java_options,
+            stop_java_test,
             verify_instance,
             duplicate_instance,
             delete_instance,

@@ -33,7 +33,7 @@ Java itself says whether it takes the options, not a list in the launcher (`crat
 
 | When | What is tried | What comes of it |
 |---|---|---|
-| Test on the screen Java options | The options as they are now, each time. | "Java 25 accepts them.", an option of an older Java that this one makes no use of, or which option is wrong and what helps. |
+| Test on the screen Java options | The options as they are now, each time. It ends when the player leaves the screen or changes the options, or when the instance is deleted. | "Java 25 accepts them.", an option of an older Java that this one makes no use of, or which option is wrong and what helps. |
 | Before a launch | The options, when Java has not started with the same ones for this instance since the launcher was opened. Else only whether Java starts. | A launch with options that Java refuses stops at the step "Checking Java", with the same words. |
 
 - **Start once without the extra options** is offered when Java starts as soon as all extra options are left out, also those from a preset or for every instance. Memory and garbage collector stay. Nothing that is set changes, so the next start has them again. When Java refuses these two as well, nothing is offered but the reason.

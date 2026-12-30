@@ -123,7 +123,8 @@ impl Launcher {
             Ok(Passed::with(set, passed))
         };
         let set = checks.take_to_its_end(LaunchPart::Files, files).await?;
-        checks.take(LaunchPart::Java, self.java(id, &set)).await?;
+        let java = self.java(id, &set, task);
+        checks.take_to_its_end(LaunchPart::Java, java).await?;
         let start = self.start(id, &set, &player, &checks);
         let game = checks.hand_over(start).await?;
         let is_maximised = set.window() == GameWindow::Maximised;
@@ -246,10 +247,15 @@ impl Launcher {
         })
     }
 
-    async fn java(&self, id: &str, set: &AsSet) -> Result<Passed<()>> {
-        let resolved = self.resolved(set).await?;
-        let java = self.installer.java_of(&resolved).await?;
-        match self.try_options(id, set, &resolved, &java, true).await? {
+    async fn java(&self, id: &str, set: &AsSet, task: &Step) -> Result<Passed<()>> {
+        let looked = async {
+            let resolved = self.resolved(set).await?;
+            let java = self.installer.java_of(&resolved).await?;
+            Ok((resolved, java))
+        };
+        let (resolved, java) = task.unless_stopped(looked).await?;
+        let tried = self.try_options(id, set, &resolved, &java, true, task.stop());
+        match tried.await? {
             Tried::Starts(_) => {}
             Tried::Refuses {
                 why,
