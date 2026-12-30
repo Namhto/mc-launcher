@@ -71,7 +71,7 @@ use instance::{
     Instance, InstanceChange, InstanceCopy, Instances, NewInstance, Recycler, UnusableInstance,
     WorldNames,
 };
-use java::{JavaSettings, Layers, Memory, MemoryOf};
+use java::{JavaOptions, JavaSettings, Layers, Memory, MemoryOf};
 use launch::{GameLog, Games, Launch, Launcher, Launches, RunningGame, folder_of_the_logs};
 use loader::demand::LoaderTooOld;
 use loader::fabric::{self, FabricVersions};
@@ -451,6 +451,12 @@ impl Core {
         current
     }
 
+    /// The further options of Java that an instance has, and what its Java gets in the end. It runs inside a tokio
+    /// runtime.
+    pub async fn java_options(&self, id: &str) -> Result<JavaOptions> {
+        self.launcher()?.java_options(id).await
+    }
+
     /// What a slider for the memory goes by.
     pub fn memory(&self, of: &MemoryOf) -> Result<Memory> {
         let nothing = JavaSettings::default();
@@ -463,7 +469,7 @@ impl Core {
         };
         let layers = Layers {
             instance: &nothing,
-            // They come with story E9-1.
+            // Theirs come with story E10-4.
             presets: &[],
             launcher: &everywhere,
             usual_memory_mb: java::usual_memory(self.memory_mb),

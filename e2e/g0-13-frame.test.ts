@@ -52,7 +52,8 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
     await mkdir(path.join(folder, ".minecraft"), { recursive: true });
     const name = at === 1 ? `Vanilla+ ${"W".repeat(51)}` : `World ${at}`;
     const loader = at % 2 ? { kind: "fabric", version: "0.20.1" } : undefined;
-    await writeFile(path.join(folder, "instance.json"), JSON.stringify({ schema: 1, name, game: { version: "1.1", type: "release" }, loader }));
+    const java = at === 1 ? { extraArgs: [`-Dlong=${"W".repeat(600)}`, "-Xmx8G"] } : undefined;
+    await writeFile(path.join(folder, "instance.json"), JSON.stringify({ schema: 1, name, game: { version: "1.1", type: "release" }, loader, java }));
   }
   // It has Fabric, and a mod with such a name asks for a newer one.
   const mods = path.join(dataFolder, "instances", "world-1", ".minecraft", "mods");
@@ -172,6 +173,11 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   const corners = (of: string) => main.locator(of).first().evaluate((button) => getComputedStyle(button).borderRadius);
   expect(await corners(".more-menu-tab")).toBe(await corners(".button"));
   await look("Settings of an instance", { width: WIDTHS.form, head: WIDTHS.list });
+  await main.getByRole("link", { name: /^Java options/ }).click();
+  await main.getByText("Ignored: the memory is set with the slider.").waitFor();
+  await look("Java options", { width: WIDTHS.form, head: WIDTHS.list });
+  await main.getByRole("navigation").getByRole("link", { name: "Settings" }).click();
+  await main.getByText("More options").click();
   await main.getByRole("button", { name: /^Check game files/ }).click();
   await page.getByRole("button", { name: /^(Tasks|1 failed|1 task running)/ }).click();
   await page.locator(".task-tray .task-row").waitFor();
@@ -188,7 +194,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await main.getByRole("region", { name: "Game log" }).waitFor();
 
   expect(Object.fromEntries(Object.entries(looked).filter(([, problems]) => problems.length > 0))).toEqual({});
-  expect(Object.keys(looked)).toHaveLength(26);
+  expect(Object.keys(looked)).toHaveLength(27);
 
   // What is wrong is noticed: each of these breaks one rule on the screen that is open.
   const wrong: Record<string, [string, string]> = {

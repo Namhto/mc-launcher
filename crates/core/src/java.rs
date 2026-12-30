@@ -2,8 +2,14 @@
 //! may leave any of them open, and [`resolve`] says what holds for a game and where it comes from. The rules
 //! are the table "Java settings" in `docs/knowledge/rules.md`.
 
+mod known;
+mod line;
+
 use serde::{Deserialize, Deserializer, Serialize};
 use specta::Type;
+
+use crate::text::Text;
+pub(crate) use line::rows;
 
 /// What one place says. Whatever it leaves open is taken from the next one.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -74,6 +80,9 @@ pub struct ExtraOption {
     pub text: String,
     pub origin: Origin,
     pub fate: Fate,
+    /// What it does, when the launcher knows it.
+    #[specta(type = Option<String>)]
+    pub about: Option<Text>,
 }
 
 /// What becomes of a further option.
@@ -86,6 +95,8 @@ pub enum Fate {
     Dropped,
     /// The memory has a setting of its own.
     SetAsMemory,
+    /// It asks for more memory than the setting allows at all, and Java would not start.
+    AboveTheMemory,
     /// The garbage collector was chosen in the setting for it.
     SetAsCollector,
     /// It names a garbage collector, and so does one of a more specific place.
@@ -103,6 +114,28 @@ pub struct ResolvedJava {
     pub memory_mb: Sourced<u32>,
     pub gc: Sourced<Collector>,
     pub extra: Vec<ExtraOption>,
+}
+
+/// The further options of an instance and what Java gets in the end, for the screen about them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct JavaOptions {
+    pub extra: Vec<ExtraOption>,
+    /// What Java gets of all that can be set, in this order.
+    pub runs: Vec<Sourced<String>>,
+    pub others: Others,
+}
+
+/// What the game and the launcher add to the options that can be set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(tag = "type", content = "data", rename_all = "camelCase")]
+pub enum Others {
+    /// So many options.
+    Known(u32),
+    /// Nobody knows before the game is installed, and what the version suggests is missing as well.
+    NotInstalled,
+    /// The same, because the description of the version cannot be read.
+    Unreadable,
 }
 
 /// The places that have Java settings.
@@ -157,9 +190,15 @@ pub(crate) fn resolve(layers: &Layers, owned: &[String]) -> ResolvedJava {
                 && instance.dropped_args.iter().any(|one| one.trim() == text);
             let fate = match is_dropped {
                 true => Fate::Dropped,
-                false => fate_of(&text, gc.value, owned),
+                false => fate_of(&text, gc.value, memory_mb.value, owned),
             };
-            ExtraOption { text, origin, fate }
+            let about = known::about(&text);
+            ExtraOption {
+                text,
+                origin,
+                fate,
+                about,
+            }
         })
         .collect();
     // Of two collectors Java does not take the last one, it refuses to start.
@@ -193,7 +232,7 @@ fn first<T>(
     found.map(|(value, origin)| Sourced { value, origin })
 }
 
-fn fate_of(option: &str, gc: Collector, owned: &[String]) -> Fate {
+fn fate_of(option: &str, gc: Collector, memory_mb: u32, owned: &[String]) -> Fate {
     let key = key_of(option);
     // Java takes a word without a hyphen for the class to start, and `@file` for more options.
     if !option.starts_with('-') || (TAKES_THE_NEXT.contains(&option)) {
@@ -206,6 +245,8 @@ fn fate_of(option: &str, gc: Collector, owned: &[String]) -> Fate {
         Fate::NotAnOption
     } else if sets_the_memory(option) {
         Fate::SetAsMemory
+    } else if bytes_of(option).is_some_and(|bytes| bytes > u64::from(memory_mb) << 20) {
+        Fate::AboveTheMemory
     } else if sets_the_collector(option) && gc != Collector::Automatic {
         // The list has not every collector, so without a choice in it any can be named here.
         Fate::SetAsCollector
@@ -289,6 +330,28 @@ fn sets_the_memory(option: &str) -> bool {
         )
 }
 
+/// How many bytes of memory the option asks for, of those that Java refuses above the most that it may take.
+fn bytes_of(option: &str) -> Option<u64> {
+    let forms = [
+        "-Xms",
+        "-ms",
+        "-XX:InitialHeapSize=",
+        "-XX:MinHeapSize=",
+        "-XX:SoftMaxHeapSize=",
+    ];
+    let size = forms.iter().find_map(|form| option.strip_prefix(form))?;
+    let digits = size.trim_end_matches(|sign: char| sign.is_ascii_alphabetic());
+    let shift = match size[digits.len()..].to_ascii_lowercase().as_str() {
+        "" => 0,
+        "k" => 10,
+        "m" => 20,
+        "g" => 30,
+        "t" => 40,
+        _ => return None,
+    };
+    Some(digits.parse::<u64>().ok()?.saturating_mul(1 << shift))
+}
+
 /// Java gets each option as one word and knows none with a space in its name, such as `--add-opens a=b`. Only
 /// a property can have any name.
 fn has_a_space_in_its_name(option: &str) -> bool {
@@ -299,6 +362,10 @@ fn has_a_space_in_its_name(option: &str) -> bool {
 
 /// Whether it switches a collector on or off.
 fn sets_the_collector(option: &str) -> bool {
+    // Java 8 has these for one that it does not start with beside another.
+    if is_incremental(option) || matches!(option, "-Xnoincgc" | "-Xnoconcgc") {
+        return true;
+    }
     let is_flag = option.starts_with("-XX:");
     let key = key_of(option);
     // Two options say what a collector does when the game asks for it, and have `SystemGC` at the end.
@@ -306,7 +373,11 @@ fn sets_the_collector(option: &str) -> bool {
 }
 
 fn chooses_a_collector(option: &str) -> bool {
-    option.starts_with("-XX:+") && sets_the_collector(option)
+    is_incremental(option) || option.starts_with("-XX:+") && sets_the_collector(option)
+}
+
+fn is_incremental(option: &str) -> bool {
+    matches!(option, "-Xincgc" | "-Xconcgc")
 }
 
 /// What the slider for the memory goes by, in megabytes.
@@ -379,25 +450,49 @@ pub(crate) fn usual_memory(total_mb: u32) -> u32 {
 }
 
 impl ResolvedJava {
-    /// The options for Java. What Mojang suggests for the version comes first and only as far as nobody has
-    /// set something else, because Java takes the last one of two that say the same.
-    pub(crate) fn options(&self, suggested: &[String]) -> Vec<String> {
+    /// The options for Java, and who says each. What Mojang suggests for the version comes first and only as far as
+    /// nobody has set something else, because Java takes the last one of two that say the same.
+    pub(crate) fn runs(&self, suggested: &[String]) -> Vec<Sourced<String>> {
         let used = self.extra.iter().filter(|one| one.fate == Fate::Used);
-        let used: Vec<String> = used.map(|one| one.text.clone()).collect();
+        let used: Vec<Sourced<String>> = used
+            .map(|one| Sourced {
+                value: one.text.clone(),
+                origin: one.origin.clone(),
+            })
+            .collect();
         let collector = match self.gc.value {
             Collector::Automatic => None,
-            Collector::G1 => Some("-XX:+UseG1GC".to_owned()),
-            Collector::Zgc => Some("-XX:+UseZGC".to_owned()),
+            Collector::G1 => Some("-XX:+UseG1GC"),
+            Collector::Zgc => Some("-XX:+UseZGC"),
         };
-        let has_collector = collector.is_some() || used.iter().any(|one| sets_the_collector(one));
+        let has_collector =
+            collector.is_some() || used.iter().any(|one| sets_the_collector(&one.value));
         let holds = |option: &&String| {
             !(sets_the_memory(option) || has_collector && sets_the_collector(option))
         };
-        let mut options: Vec<String> = suggested.iter().filter(holds).cloned().collect();
-        options.push(format!("-Xmx{}M", self.memory_mb.value));
-        options.extend(collector);
+        let suggested = suggested.iter().filter(holds);
+        let mut options: Vec<Sourced<String>> = suggested
+            .map(|option| Sourced {
+                value: option.clone(),
+                origin: Origin::Game,
+            })
+            .collect();
+        options.push(Sourced {
+            value: format!("-Xmx{}M", self.memory_mb.value),
+            origin: self.memory_mb.origin.clone(),
+        });
+        options.extend(collector.map(|option| Sourced {
+            value: option.to_owned(),
+            origin: self.gc.origin.clone(),
+        }));
         options.extend(used);
         options
+    }
+
+    /// The options alone.
+    pub(crate) fn options(&self, suggested: &[String]) -> Vec<String> {
+        let runs = self.runs(suggested).into_iter();
+        runs.map(|option| option.value).collect()
     }
 }
 
@@ -615,6 +710,10 @@ mod tests {
             (own.extra[0].fate, own.options(&texts(&SUGGESTED)))
         };
 
+        let short = settings(json!({ "gc": "g1", "extraArgs": ["-Xincgc", "-Xnoincgc"] }));
+        let now = resolved(&short, &[], &JavaSettings::default());
+        assert!(now.extra.iter().all(|one| one.fate == Fate::SetAsCollector));
+
         let (fate, options) = own(Some("g1"));
         assert_eq!(fate, Fate::SetAsCollector);
         let memory = "-Xmx3584M";
@@ -628,6 +727,58 @@ mod tests {
                 ["-XX:+AlwaysPreTouch", memory, "-XX:+UseShenandoahGC"]
             );
         }
+    }
+
+    #[test]
+    fn an_option_that_wants_more_at_the_start_than_there_is_does_not_keep_java_from_starting() {
+        // 3584 MB are set.
+        for option in [
+            "-Xms4G",
+            "-Xms3585m",
+            "-ms1T",
+            "-XX:InitialHeapSize=4g",
+            "-XX:MinHeapSize=3758096385",
+            "-XX:SoftMaxHeapSize=6G",
+            "-Xms99999999999999999G",
+        ] {
+            assert_eq!(fate(option), Fate::AboveTheMemory, "{option}");
+        }
+        for option in [
+            "-Xms3584M",
+            "-Xms1g",
+            "-Xms512",
+            "-XX:InitialHeapSize=0",
+            "-Xmsmuch",
+            "-Xms1é",
+        ] {
+            assert_eq!(fate(option), Fate::Used, "{option}");
+        }
+        // As the slider moves, so does it.
+        let own = settings(json!({ "memoryMb": 8192, "extraArgs": ["-Xms4G"] }));
+        let now = resolved(&own, &[], &JavaSettings::default());
+        assert_eq!(now.options(&[]), ["-Xmx8192M", "-Xms4G"]);
+    }
+
+    #[test]
+    fn every_option_that_runs_says_who_set_it() {
+        let launcher = settings(json!({ "extraArgs": ["-Da=1"], "gc": "g1" }));
+        let own = settings(json!({ "memoryMb": 2048, "extraArgs": ["-Db=1", "-Xmx1G"] }));
+
+        let now = resolved(&own, &[], &launcher);
+
+        let runs = now.runs(&texts(&SUGGESTED)).into_iter();
+        let runs: Vec<_> = runs.map(|one| (one.value, one.origin)).collect();
+        let is = |option: &str, origin| (option.to_owned(), origin);
+        assert_eq!(
+            runs,
+            [
+                is("-XX:+AlwaysPreTouch", Origin::Game),
+                is("-Xmx2048M", Origin::Instance),
+                is("-XX:+UseG1GC", Origin::Launcher),
+                is("-Da=1", Origin::Launcher),
+                is("-Db=1", Origin::Instance),
+            ]
+        );
     }
 
     #[test]
@@ -646,6 +797,9 @@ mod tests {
             now.options(&texts(&SUGGESTED))[2..],
             ["-Da=1", "-Da=1", "-XX:+UseZGC", "-Da=1"]
         );
+        // Java 8 has a short form for one.
+        let now = resolved(&one("-Xincgc"), &[], &launcher);
+        assert_eq!(fates(&now), [Fate::Replaced, Fate::Used]);
         // Nothing takes the place of the one before it here.
         for other in ["-XX:-UseZGC", "-XX:+UseMaximumCompactionOnSystemGC"] {
             let now = resolved(&one(other), &[], &launcher);

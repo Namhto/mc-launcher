@@ -192,6 +192,8 @@ export const commands = {
 	changeInstance: (instance: string, change: InstanceChange, options?: InvokeOptions) => typedError<Instance, CoreError>(__TAURI_INVOKE("change_instance", { instance, change }, options)),
 	/** What a slider for the memory goes by. */
 	memory: (of: MemoryOf, options?: InvokeOptions) => typedError<Memory, CoreError>(__TAURI_INVOKE("memory", { of }, options)),
+	/** The further options of Java that an instance has, and what its Java gets in the end. */
+	javaOptions: (instance: string, options?: InvokeOptions) => typedError<JavaOptions, CoreError>(__TAURI_INVOKE("java_options", { instance }, options)),
 	/** Checks the game files of an instance, as a task. */
 	verifyInstance: (instance: string, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("verify_instance", { instance }, options)),
 	/** Copies an instance under another name, as a task whose number is the answer. */
@@ -424,6 +426,15 @@ export type Event =
 /**  The player wants to close the launcher while tasks run, so the UI asks what they want. */
 { type: "closeAsked" };
 
+/**  One further option, in the order in which Java gets them. */
+export type ExtraOption = {
+	text: string,
+	origin: Origin,
+	fate: Fate,
+	/**  What it does, when the launcher knows it. */
+	about?: string | null,
+};
+
 /**  What Fabric has for one version of the game. */
 export type FabricVersions = {
 	support: Support,
@@ -433,6 +444,25 @@ export type FabricVersions = {
 	 */
 	problem?: CoreError | null,
 };
+
+/**  What becomes of a further option. */
+export type Fate = 
+/**  Java gets it. */
+"used" | 
+/**  The instance does without it. */
+"dropped" | 
+/**  The memory has a setting of its own. */
+"setAsMemory" | 
+/**  It asks for more memory than the setting allows at all, and Java would not start. */
+"aboveTheMemory" | 
+/**  The garbage collector was chosen in the setting for it. */
+"setAsCollector" | 
+/**  It names a garbage collector, and so does one of a more specific place. */
+"replaced" | 
+/**  The launcher or the description of the game says it, and nobody else. */
+"owned" | 
+/**  Java would take it for something else, or the option after it for a part of it. */
+"notAnOption";
 
 export type FaultyMod = {
 	/**  The name of its file as it is now. */
@@ -589,6 +619,14 @@ export type Instance = {
 export type InstanceChange = { type: "name"; data: string } | { type: "window"; data?: GameWindow | null } | 
 /**  The memory for the game, in megabytes, which is a part of [`Instance::java`]. */
 { type: "memory"; data?: number | null } | 
+/**  Further options of Java, as the player typed or pasted them in one line. They come behind those that are there. */
+{ type: "addJavaOptions"; data: string } | 
+/**  Takes one of its own further options away. */
+{ type: "removeJavaOption"; data: string } | 
+/**  Does without an option of a preset or of the launcher. */
+{ type: "dropJavaOption"; data: string } | 
+/**  Takes such an option back. */
+{ type: "useJavaOption"; data: string } | 
 /**
  *  Another version of the loader, or none, which makes it Vanilla. The next launch brings what it needs.
  *  The mods stay as they are: without a loader nothing loads them, and with one they are back.
@@ -672,6 +710,14 @@ export type Instances = {
 	unusable: UnusableInstance[],
 	/**  The ID of the one that was made for the first start, also when it is gone. */
 	first?: string | null,
+};
+
+/**  The further options of an instance and what Java gets in the end, for the screen about them. */
+export type JavaOptions = {
+	extra: ExtraOption[],
+	/**  What Java gets of all that can be set, in this order. */
+	runs: Sourced<string>[],
+	others: Others,
 };
 
 /**  What one place says. Whatever it leaves open is taken from the next one. */
@@ -1000,6 +1046,15 @@ export type Origin = { type: "instance" } |
 { type: "launcher" } | 
 /**  Nobody has set it, so it is as the version of the game suggests. */
 { type: "game" };
+
+/**  What the game and the launcher add to the options that can be set. */
+export type Others = 
+/**  So many options. */
+{ type: "known"; data: number } | 
+/**  Nobody knows before the game is installed, and what the version suggests is missing as well. */
+{ type: "notInstalled" } | 
+/**  The same, because the description of the version cannot be read. */
+{ type: "unreadable" };
 
 /**  A page about the launcher. The window names it, and the address is known here only. */
 export type Page = "website" | 

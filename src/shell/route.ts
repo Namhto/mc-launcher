@@ -60,8 +60,8 @@ export const asksForMods = () => window.location.hash === MODDED || window.locat
 /** Where a link to the start of an instance leads that begins with this preset. */
 export const addressOfNewWith = (preset: string) => `${MODDED}/${encodeURIComponent(preset)}`;
 
-/** What the screen of an instance shows below its head. */
-const INSTANCE_PARTS = ["mods", "settings", "logs"] as const;
+/** What the screen of an instance shows below its head. The Java options open from the settings. */
+const INSTANCE_PARTS = ["mods", "settings", "java", "logs"] as const;
 
 export type InstancePart = (typeof INSTANCE_PARTS)[number];
 

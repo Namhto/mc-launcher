@@ -1,0 +1,266 @@
+import { mockIPC } from "@tauri-apps/api/mocks";
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createRef } from "react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { ExtraOption, Instance, InstanceChange, JavaOptions, Origin } from "../core/bindings";
+import { addressOfInstance } from "../shell/route";
+import { InstanceScreen } from "./InstanceScreen";
+
+/** What the core has on the disk, and what it was asked to change. */
+let saved: Instance;
+let changes: InstanceChange[];
+/** What the core says about the options. */
+let options: JavaOptions;
+/** Whether the core cannot say anything about them. */
+let isBroken: boolean;
+/** Whether the file of the instance cannot be written. */
+let isReadOnly: boolean;
+
+const one = (text: string, more: Partial<ExtraOption> = {}): ExtraOption => ({ text, origin: { type: "instance" }, fate: "used", about: null, ...more });
+const launcher: Origin = { type: "launcher" };
+
+afterEach(() => window.history.replaceState(null, "", "/"));
+
+beforeEach(() => {
+  saved = {
+    id: "survival",
+    name: "Survival",
+    game: { version: "26.4.1", type: "release" },
+    loader: null,
+    worlds: 0,
+    mods: 0,
+    lastPlayed: null,
+    window: null,
+    java: { extraArgs: ["-Da=1"] },
+    installed: true,
+    colour: "green",
+    presets: [],
+  };
+  changes = [];
+  options = { extra: [one("-Da=1")], runs: [{ value: "-Xmx4096M", origin: launcher }], others: { type: "known", data: 11 } };
+  isBroken = false;
+  isReadOnly = false;
+  mockIPC((command, args) => {
+    if (command === "tasks" || command === "running_games") return [];
+    if (command === "instance") return structuredClone(saved);
+    if (command === "java_options") {
+      if (isBroken) throw { code: "storage", message: "The file is damaged." } as unknown as Error;
+      return structuredClone(options);
+    }
+    if (command === "fabric_versions") return { support: { type: "notSupported" }, problem: null };
+    if (command === "settings") return { settings: { whenGameStarts: "keepOpen", gameWindow: "maximised" }, problem: null };
+    if (command === "change_instance") {
+      const { change } = args as { change: InstanceChange };
+      if (isReadOnly) throw { code: "storage", message: "MC Launcher could not save the file." } as unknown as Error;
+      changes.push(change);
+      if (change.data === "nothing") throw { code: "invalidInput", message: "There is no Java option in this." } as unknown as Error;
+      const text = typeof change.data === "string" ? change.data : "";
+      if (change.type === "addJavaOptions") options.extra.push(one(text));
+      if (change.type === "removeJavaOption") options.extra = options.extra.filter((option) => option.text !== text);
+      const fate = change.type === "dropJavaOption" ? "dropped" : "used";
+      if (change.type === "dropJavaOption" || change.type === "useJavaOption")
+        options.extra = options.extra.map((option) => (option.text === text ? { ...option, fate } : option));
+      return structuredClone(saved);
+    }
+    return null;
+  }, { shouldMockEvents: true });
+});
+
+const open = async (part: "java" | "settings" = "java") => {
+  window.location.hash = addressOfInstance("survival", part);
+  render(<InstanceScreen id="survival" signIn={undefined} heading={createRef()} />);
+  await act(() => new Promise((done) => setTimeout(done, 5)));
+};
+const rows = () => [...document.querySelectorAll(".java-row")].map((row) => row.querySelector(".row-words")!.textContent);
+const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Add a Java option" });
+const news = () => within(field().closest("form")!).getByRole("status").textContent;
+const add = (text: string) => {
+  fireEvent.change(field(), { target: { value: text } });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+};
+
+test("More options of the settings lead to the Java options, and those back", async () => {
+  await open("settings");
+  expect(screen.getByText("Changed")).toBeTruthy();
+  const link = screen.getByRole("link", { name: "Java options 1 extra option" });
+  link.focus();
+  fireEvent.click(link);
+
+  const title = await screen.findByRole("heading", { name: "Java options" });
+  expect(window.location.hash).toBe("#/instance/survival/java");
+  await waitFor(() => expect(document.activeElement).toBe(title));
+  const tab = within(screen.getByRole("navigation")).getByRole("link", { name: "Settings" });
+  expect(tab.getAttribute("aria-current")).toBe("page");
+
+  const [back] = screen.getAllByRole("link", { name: "Settings" }).filter((link) => link !== tab);
+  back!.focus();
+  fireEvent.click(back!);
+  await screen.findByRole("textbox", { name: "Name" });
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })));
+});
+
+test.each([
+  [{}, "Nothing extra is set", false],
+  [{ droppedArgs: ["-Db=1"] }, "1 usual option left out", true],
+  [{ extraArgs: ["-Da=1", "-Dc=1"], droppedArgs: ["-Db=1"] }, "2 extra options, and 1 left out", true],
+])("the settings say in short what is set: %o", async (java, line, isChanged) => {
+  saved.java = java;
+  await open("settings");
+
+  screen.getByRole("link", { name: `Java options ${line}` });
+  expect(screen.queryByText("Changed") !== null).toBe(isChanged);
+});
+
+test("each option says what it does, where it comes from, or why it is ignored", async () => {
+  options.extra = [
+    one("-Dall=1", { origin: launcher, about: "What it does." }),
+    one("-Dstrange=1", { origin: { type: "preset", data: "heavy" } }),
+    one("-Xmx8G", { fate: "setAsMemory" }),
+    one("-Xms8G", { fate: "aboveTheMemory", about: "What it does." }),
+    one("-XX:+UseZGC", { fate: "setAsCollector" }),
+    one("-XX:+UseG1GC", { fate: "replaced" }),
+    one("-cp x", { fate: "owned" }),
+    one("@file", { fate: "notAnOption" }),
+    one("-Dnot=1", { origin: launcher, fate: "dropped" }),
+  ];
+  await open();
+
+  expect(rows()).toEqual([
+    "-Dall=1What it does.",
+    "-Dstrange=1MC Launcher does not know this one. Java gets it as it stands.",
+    "-Xmx8GIgnored: the memory is set with the slider. Go to the slider",
+    "-Xms8GIgnored: this is more memory than the slider allows. Go to the slider",
+    "-XX:+UseZGCIgnored: how Java cleans up the memory is chosen already.",
+    "-XX:+UseG1GCIgnored: another option below says how Java cleans up the memory.",
+    "-cp xIgnored: MC Launcher or the game sets this, so that the game starts.",
+    "@fileIgnored: Java would not take this as an option.",
+    "-Dnot=1Left out for this instance.",
+  ]);
+  const struck = [...document.querySelectorAll("s.java-option")].map((option) => option.textContent);
+  expect(struck).toEqual(options.extra.filter(({ fate }) => fate !== "used").map(({ text }) => text));
+  const origins = [...document.querySelectorAll(".java-from")].map((origin) => origin.textContent);
+  expect(origins).toEqual(["As usual", "From the preset", ...Array<string>(6).fill("This instance"), "As usual"]);
+  const [slider] = screen.getAllByRole("link", { name: "Go to the slider" });
+  expect(slider!.getAttribute("href")).toBe("#/instance/survival/settings");
+});
+
+test("a line goes to the core as it was typed, and one without an option stays in the field", async () => {
+  await open();
+  add(" -Db=1  -Dc=1");
+
+  await waitFor(() => expect(news()).toBe("Added."));
+  expect(changes).toEqual([{ type: "addJavaOptions", data: " -Db=1  -Dc=1" }]);
+  expect(field().value).toBe("");
+  await waitFor(() => expect(rows()).toHaveLength(2));
+
+  add("nothing");
+  await waitFor(() => expect(news()).toBe("There is no Java option in this."));
+  expect(field().value).toBe("nothing");
+  // It is not true of what is typed next.
+  fireEvent.change(field(), { target: { value: "-Dd=1" } });
+  expect(news()).toBe("Of a whole launch command, MC Launcher takes only the Java options.");
+});
+
+test("why an option stays is said above the rows and in view, each time", async () => {
+  const scrolled = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+  isReadOnly = true;
+  await open();
+  const press = () => fireEvent.click(screen.getByRole("button", { name: "Remove -Da=1" }));
+  const problem = () => screen.getAllByRole("alert").map((alert) => alert.textContent).join("");
+  for (const time of [1, 2]) {
+    press();
+    await waitFor(() => expect(problem()).toBe("MC Launcher could not save the file."));
+    expect(scrolled).toHaveBeenCalledTimes(time);
+  }
+  expect(rows()).toHaveLength(1);
+  expect(news()).not.toContain("Removed");
+
+  isReadOnly = false;
+  press();
+  await waitFor(() => expect(rows()).toHaveLength(0));
+  expect(problem()).toBe("");
+});
+
+test("the lines of a text that is pasted stay apart", async () => {
+  await open();
+  fireEvent.change(field(), { target: { value: "-Da=1 " } });
+  field().setSelectionRange(6, 6);
+  const paste = (text: string) => {
+    const event = createEvent.paste(field(), { clipboardData: { getData: () => text } });
+    fireEvent(field(), event);
+    return event.defaultPrevented;
+  };
+
+  expect(paste("java \\\r\n  -Db=C:\\x\\\n-Dc=1 ^\n-Dd=1\n")).toBe(true);
+  expect(field().value).toBe("-Da=1 java -Db=C:\\x\\ -Dc=1 -Dd=1 ");
+  // The page does that itself.
+  expect(paste("-De=1 -Df=1")).toBe(false);
+});
+
+test("an option of the instance is removed, and the keyboard goes on from the next one", async () => {
+  options.extra = [one("-Da=1"), one("-Db=1")];
+  await open();
+  const remove = (name: string) => screen.getByRole("button", { name: `Remove ${name}` });
+  const press = (name: string) => {
+    remove(name).focus();
+    fireEvent.click(remove(name));
+  };
+
+  press("-Da=1");
+  await waitFor(() => expect(document.activeElement).toBe(remove("-Db=1")));
+  expect(changes).toEqual([{ type: "removeJavaOption", data: "-Da=1" }]);
+  expect(news()).toBe("Removed: -Da=1");
+  press("-Db=1");
+  await waitFor(() => expect(document.activeElement).toBe(field()));
+  expect(rows()).toEqual([]);
+});
+
+test("an option from elsewhere is left out for this instance and used again with the same button", async () => {
+  options.extra = [one("-Da=1", { origin: launcher })];
+  await open();
+  const button = screen.getByRole("button", { name: "Leave out -Da=1" });
+  button.focus();
+  fireEvent.click(button);
+
+  await waitFor(() => expect(button.textContent).toBe("Use again"));
+  expect(button.getAttribute("aria-label")).toBe("Use again: -Da=1");
+  expect(document.activeElement).toBe(button);
+  fireEvent.click(button);
+  await waitFor(() => expect(rows()[0]).toContain("does not know"));
+  expect(changes.map(({ type }) => type)).toEqual(["dropJavaOption", "useJavaOption"]);
+});
+
+test("the preview names every option with who set it, and counts the others", async () => {
+  options.runs = [
+    { value: "-XX:+UseZGC", origin: { type: "game" } },
+    { value: "-Xmx4096M", origin: launcher },
+    { value: "-Da=1", origin: { type: "instance" } },
+  ];
+  await open();
+
+  const runs = within(screen.getByRole("list", { hidden: true })).getAllByRole("listitem", { hidden: true });
+  expect(runs.map((item) => item.textContent)).toEqual(["-XX:+UseZGC Suggested by Mojang", "-Xmx4096M As usual", "-Da=1 This instance"]);
+  screen.getByText("Java also gets 11 options that the game and MC Launcher need.");
+});
+
+test("before the game is installed the preview says that something may be missing", async () => {
+  options.others = { type: "notInstalled" };
+  await open();
+
+  screen.getByText("The game is not installed yet. Its version may add options of its own.");
+});
+
+test("a version that cannot be read is not said to be missing", async () => {
+  options.others = { type: "unreadable" };
+  await open();
+
+  screen.getByText("MC Launcher cannot read which options the version adds. Check the game files in the settings.");
+});
+
+test("why there is nothing to see is said", async () => {
+  isBroken = true;
+  await open();
+
+  await screen.findByText("The file is damaged.");
+  expect(screen.queryByRole("textbox")).toBeNull();
+});
