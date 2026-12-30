@@ -12,7 +12,7 @@ use specta::Type;
 
 use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
-use crate::event::Event;
+use crate::event::{Event, LogLevel};
 use crate::task::Step;
 use crate::text::{Text, say};
 
@@ -117,6 +117,8 @@ pub(crate) struct Launches {
     all: Mutex<HashMap<String, Launch>>,
     /// The Java of each instance and the options that it has started with last.
     good: Mutex<HashMap<String, (PathBuf, Vec<String>)>>,
+    /// What the log said last of each instance, by what it is about.
+    said: Mutex<HashMap<(String, &'static str), String>>,
 }
 
 impl Launches {
@@ -125,6 +127,7 @@ impl Launches {
             out,
             all: Mutex::default(),
             good: Mutex::default(),
+            said: Mutex::default(),
         }
     }
 
@@ -138,6 +141,25 @@ impl Launches {
         all.remove(instance);
         let mut good = self.good.lock().unwrap_or_else(PoisonError::into_inner);
         good.remove(instance);
+        let mut said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
+        said.retain(|(one, _), _| one != instance);
+    }
+
+    /// Tells the log what is wrong with an instance, or nothing. A screen looks at it again and again, and the log
+    /// needs a problem once.
+    pub(super) fn log_once(&self, instance: &str, about: &'static str, problem: Option<String>) {
+        let mut said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
+        let of = (instance.to_owned(), about);
+        let Some(problem) = problem else {
+            said.remove(&of);
+            return;
+        };
+        let line = format!("{about} of {instance:?}: {problem}");
+        let last = said.insert(of, problem.clone());
+        drop(said);
+        if last != Some(problem) {
+            self.out.log(LogLevel::Warning, line);
+        }
     }
 
     pub(super) fn starts_with(&self, instance: &str, java: &Path, options: &[String]) {

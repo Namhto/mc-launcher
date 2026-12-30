@@ -401,6 +401,19 @@ test("the settings say that a preset is applied, once, and a look at them meanwh
   screen.getByText("Heavy is applied.");
   cleanup();
   expect(lastApplied()).toBeUndefined();
+
+  // One that failed is a problem. The settings of another instance say nothing of it, and it is not said by that.
+  const failed: Task = { ...task, state: { type: "failed", error: { code: "network", message: "No answer." } }, ending: 1 };
+  setLastApplied({ task: 7, instance: "another", preset: "heavy" });
+  await open();
+  await send({ ...failed, instance: { id: "another", work: "apply", project: null } });
+  expect(problem()).toBe("");
+  cleanup();
+  expect(lastApplied()).toBeDefined();
+  setLastApplied({ task: 7, instance: "survival", preset: "heavy" });
+  await open();
+  await send(failed);
+  expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toContain("No answer.");
 });
 
 test("Check game files says nothing of a download that Play began", async () => {

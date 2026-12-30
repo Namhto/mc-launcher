@@ -312,25 +312,24 @@ impl Launcher {
 
     /// Reads what is set now. A launch does it once.
     pub(super) async fn as_set(&self, id: &str) -> Result<AsSet> {
-        let (settings, id) = (Arc::clone(&self.settings), id.to_owned());
-        let out = self.installer.out.clone();
-        on_the_disk(&self.installer.root, move |root| {
-            let instance = instance::one(root, &id)?;
+        let (settings, this) = (Arc::clone(&self.settings), id.to_owned());
+        let read = on_the_disk(&self.installer.root, move |root| {
+            let instance = instance::one(root, &this)?;
             let (presets, faults) = preset::java_of(root, &instance.presets);
-            for fault in faults {
-                out.log(
-                    LogLevel::Warning,
-                    format!("Java settings of a preset: {fault}"),
-                );
-            }
-            Ok(AsSet {
+            let set = AsSet {
                 presets,
                 instance,
                 settings: settings.current().settings,
                 without_options: false,
-            })
-        })
-        .await
+            };
+            Ok((set, faults))
+        });
+        let (set, faults) = read.await?;
+        let faults: Vec<_> = faults.iter().map(ToString::to_string).collect();
+        let problem = (!faults.is_empty()).then(|| faults.join("; "));
+        self.launches
+            .log_once(id, "the Java settings of the presets", problem);
+        Ok(set)
     }
 
     /// The version of an instance with everything that this computer and the window of its game ask for.
@@ -434,13 +433,14 @@ impl Launcher {
                 let options = owned.iter().filter(|one| one.starts_with('-')).count() + 1;
                 Others::Known(options.try_into().unwrap_or(u32::MAX))
             }
-            Some(Err(error)) => {
-                let line = format!("the Java options of {id:?}: {error}");
-                self.installer.out.log(LogLevel::Warning, line);
-                Others::Unreadable
-            }
+            Some(Err(_)) => Others::Unreadable,
             None => Others::NotInstalled,
         };
+        let problem = match &resolved {
+            Some(Err(error)) => Some(error.to_string()),
+            _ => None,
+        };
+        self.launches.log_once(id, "the Java options", problem);
         let runs = java.runs(suggested);
         let resolved = resolved.and_then(Result::ok);
         Ok(JavaOptions {

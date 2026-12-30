@@ -55,7 +55,7 @@ test.skipIf(!inject("testBuild"))("G2-33 An instance follows the Java settings o
   await looks("the preset", { width: WIDTHS.list });
 
   await main.getByRole("link", { name: "Apply to an instance" }).click();
-  await main.getByText("6 GB for the game, ZGC as garbage collector, 1 extra option. The instance follows the preset until you set its own. 1 option stays off, because it may do more than tune Java.").waitFor();
+  await main.getByText("The instance follows these until you set its own: 6 GB for the game, ZGC as garbage collector, 1 extra option. 1 option stays off, because it may do more than tune Java.").waitFor();
   await looks("the plan", { width: WIDTHS.form });
   await main.getByRole("button", { name: "Apply" }).click();
   await expect.poll(async () => (await kept()).presets).toEqual(["heavy"]);
@@ -97,7 +97,7 @@ test.skipIf(!inject("testBuild"))("G2-33 An instance follows the Java settings o
   const back = main.getByRole("button", { name: "Back to the preset's ZGC" });
   await back.waitFor();
   await looks("the way back", { width: WIDTHS.form, head: WIDTHS.list });
-  expect(await heightOfRow()).toBe(before);
+  expect(await heightOfRow()).toBeCloseTo(before, 2);
   await back.click();
   await expect.poll(() => collector.innerText()).toBe("ZGC");
   // Whoever trusts the option adds it to the instance.

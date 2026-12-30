@@ -772,8 +772,13 @@ fn the_preview_of_the_java_options_is_what_the_game_gets() {
     // The marks of the store say that it is whole, and this file is damaged since.
     let file = crate::meta::description::kept::file_of(bench.core.data().root(), "1.5.2");
     fs::write(file, "{").unwrap();
+    bench.log();
     let unreadable = seen();
     assert_eq!(unreadable.others, Others::Unreadable);
+    let is_logged = || format!("{:?}", bench.log()).contains("the Java options of");
+    assert!(is_logged());
+    seen();
+    assert!(!is_logged());
     assert_eq!(unreadable.extra.len(), 5);
 
     let gone = runtime.block_on(bench.core.java_options("gone"));
@@ -1867,10 +1872,21 @@ fn a_game_gets_what_its_presets_say_about_java() {
     assert_eq!(begins()[0], "-Xmx1024M");
     let log = format!("{:?}", bench.log());
     assert!(
-        log.contains("Java settings of a preset") && log.contains("heavy"),
+        log.contains("the Java settings of the presets") && log.contains("heavy"),
         "{log}"
     );
     assert!(!log.contains("gone"), "{log}");
+    // A screen looks again and again, and the log needs it once, until it is another one.
+    let runtime = bench.core.tasks().runtime().unwrap();
+    let logged = || {
+        runtime.block_on(bench.core.java_options("first")).unwrap();
+        format!("{:?}", bench.log()).contains("the Java settings of the presets")
+    };
+    assert!(!logged());
+    fs::write(&heavy_file, &heavy).unwrap();
+    assert!(!logged());
+    fs::write(&heavy_file, "{").unwrap();
+    assert!(logged() && !logged());
     fs::write(&heavy_file, heavy).unwrap();
     // The instance follows them as they change, until it says something itself.
     preset(
@@ -2036,6 +2052,13 @@ fn the_test_says_what_java_makes_of_the_options_as_they_are_now() {
     assert!(!accepts && starts_without && text.contains("does not know -XX:+Nonsense"));
     let (accepts, starts_without, _) = test(json!({ "memoryMb": 999999, "extraArgs": ["-Da=1"] }));
     assert!(!accepts && !starts_without);
+    // What Java says goes through the same filter as in a launch.
+    let refuses = "-Dstand-in.refuse=The file of token=abc is not there";
+    let (accepts, _, text) = test(json!({ "extraArgs": [refuses] }));
+    assert!(
+        !accepts && text.contains("The file of token=[removed]"),
+        "{text}"
+    );
 }
 
 /// Makes the instance `first` one of 1.5.2 with Fabric. Nothing of Fabric is in the store.

@@ -1,6 +1,7 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, inject, test } from "vitest";
+import { stepsOf } from "../launch";
 import { filesIn, OLD, play, startAgain, startDemo, stop } from "./game";
 
 test.skipIf(!inject("testBuild"))("G1-6 Play fetches a file that is gone and one that is damaged, and the game starts", async () => {
@@ -23,7 +24,8 @@ test.skipIf(!inject("testBuild"))("G1-6 Play fetches a file that is gone and one
   app = await startAgain(app.dataFolder);
   const again = await play(app, "Old");
   if (again) return console.log(`NOT RUN: G1-6: ${again}`);
-  await app.page.getByText("Game files downloaded and checked").waitFor();
+  // The steps are not on the screen while the game runs, and the core still has them.
+  expect(await stepsOf(app.page, "old")).toContain("Game files downloaded and checked (done)");
   const are = await Promise.all([game, library].map((file) => readFile(file)));
   expect(are.map((file, at) => file.equals(were[at]!))).toEqual([true, true]);
   await stop(app);

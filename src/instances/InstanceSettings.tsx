@@ -3,6 +3,7 @@ import { commands, type GameWindow, type Instance, type InstanceChange, type Tas
 import { Dropdown } from "../parts/Dropdown";
 import { InstanceMemory } from "../parts/Memory";
 import { MoreOptions } from "../parts/MoreOptions";
+import { Problem } from "../parts/Problem";
 import { LinkRow, Row, Rows } from "../parts/Rows";
 import { TextRow } from "../parts/TextRow";
 import { lastApplied, useSaysTheLastApplied } from "../presets/lastApplied";
@@ -32,10 +33,14 @@ export function InstanceSettings({ instance, tasks, change, ask }: Props) {
   const java = useJavaInShort(instance);
   return (
     <div className="instance-settings as-form">
-      {applied && (
-        <p role="status" className="instance-mods-news">
-          {applied}
-        </p>
+      {applied?.state.type === "failed" ? (
+        <Problem>{lineOf(applied)}</Problem>
+      ) : (
+        applied && (
+          <p role="status" className="instance-mods-news">
+            {lineOf(applied)}
+          </p>
+        )
       )}
       <InstanceMemory id={instance.id} java={instance.java} onChange={(data) => change({ type: "memory", data })} />
       <Rows>
@@ -55,12 +60,12 @@ export function InstanceSettings({ instance, tasks, change, ask }: Props) {
   );
 }
 
-/** That a preset is applied, for a player who comes from there. It is said once. */
+/** How a preset was applied, for a player who comes from there. It is said once. */
 function useApplied(id: string, tasks: Task[]) {
   const [begun] = useState(() => (lastApplied()?.instance === id ? lastApplied()!.task : undefined));
   useSaysTheLastApplied(id, tasks);
   const task = tasks.find((task) => task.id === begun);
-  return task && !isGoing(task) ? lineOf(task) : "";
+  return task && !isGoing(task) ? task : undefined;
 }
 
 /** The sizes to choose from. */
