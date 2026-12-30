@@ -96,7 +96,8 @@ impl Launcher {
                     self.installer.out.log(LogLevel::Warning, line);
                     JavaTest {
                         accepts: false,
-                        text: why.text,
+                        // What Java says can stand in it.
+                        text: self.installer.out.clean_text(&why.text),
                         starts_without,
                         is_memory: why.is_memory,
                     }

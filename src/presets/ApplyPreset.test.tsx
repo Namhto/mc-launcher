@@ -215,7 +215,7 @@ test("an instance that has every mod can still get the preset, and with it the J
   await open();
   expect(lines()).toEqual([
     ["This instance has all mods of the preset", "There is nothing to install."],
-    ["Java settings", "6 GB for the game, ZGC as garbage collector, 2 extra options. The instance follows the preset until you set its own."],
+    ["Java settings", "The instance follows these until you set its own: 6 GB for the game, ZGC as garbage collector, 2 extra options."],
   ]);
   await press("Apply");
   expect(applied).toHaveLength(1);
@@ -231,7 +231,7 @@ test("a preset with Java settings alone can be applied", async () => {
   presets = [preset("mine", { entries: [], java: { ...NO_JAVA, options: "-server", count: 1 } })];
   plan = () => planOf([], { links: { ...FOLLOWS_NOTHING, isSaid: true, count: 1, off: 2 } });
   await open();
-  expect(lines()).toEqual([["Java settings", "1 extra option. The instance follows the preset until you set its own. 2 options stay off, because they may do more than tune Java."]]);
+  expect(lines()).toEqual([["Java settings", "The instance follows these until you set its own: 1 extra option. 2 options stay off, because they may do more than tune Java."]]);
   expect(document.querySelector("table")).toBeNull();
   // The settings show what changed, and there is no mod to see.
   await press("Apply");

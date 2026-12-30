@@ -19,7 +19,7 @@
 //! It is as particular about its options as Java 8: with `-XX:+Nonsense` it does not start, nor with
 //! `-XX:+UseZGC`, which came with Java 15, or `-XX:+ZGenerational`, which came later still, nor with `-Xmx999999M`,
 //! where it leaves the file of a crash as well, and `-XX:MaxPermSize` it passes over with a warning. With
-//! `-Dstand-in.note=<file>` it writes the options that it had to say its version with into that file, one line for each
+//! `-Dstand-in.refuse=<text>` it says that text and does not start. With `-Dstand-in.note=<file>` it writes the options that it had to say its version with into that file, one line for each
 //! time.
 //!
 //! Without the file it ends at once. In a folder whose name ends in `-lost` it starts and gives up, as a real
@@ -53,6 +53,10 @@ fn main() {
 
 fn look_at(options: &[String]) {
     for option in options {
+        if let Some(text) = option.strip_prefix("-Dstand-in.refuse=") {
+            eprintln!("{text}");
+            exit(1);
+        }
         let name = option.strip_prefix("-XX:+").unwrap_or_default();
         if name.starts_with("Nonsense") || matches!(name, "UseZGC" | "ZGenerational") {
             eprintln!("Unrecognized VM option '{name}'");
