@@ -41,7 +41,7 @@ let changes: () => Promise<null>;
 /** And when a mod may be updated again. */
 let letting: () => null;
 /** What it says when it opens something. */
-let opening: () => null;
+let opening: () => null | Promise<null>;
 let icons: ReturnType<typeof iconsInTests>;
 /** What of the mods goes into a preset. */
 let portable: Portable | CoreError;
@@ -87,7 +87,7 @@ beforeEach(() => {
   letting = () => null;
   opening = () => null;
   icons = iconsInTests();
-  portable = { mods: ["Jade", "Sodium"], pinned: [], local: [], off: [], libraries: false };
+  portable = { mods: ["Jade", "Sodium"], pinned: [], local: [], off: [], libraries: false, strays: [] };
   window.location.hash = "#/instance/modded/mods";
   mockIPC(async (command, args) => {
     if (command === "tasks") return [];
@@ -116,7 +116,7 @@ beforeEach(() => {
     if (command === "version_doubts") return "code" in doubts ? fail(doubts) : doubts;
     begun.push([command, args]);
     if (command === "change_mods") return changes();
-    if (command === "save_as_preset") return opening() ?? { id: "shaders and more", name: "", description: "", builds: "release", entries: [] };
+    if (command === "save_as_preset") return Promise.resolve(opening()).then(() => ({ id: "shaders and more", name: "", description: "", builds: "release", entries: [] }));
     if (command === "let_mod_update") return letting();
     if (command === "open_mod_page" || command === "show_mods_folder") return opening();
     return begins;
@@ -968,7 +968,7 @@ const SAVE = "Save these mods as a preset";
 const lines = () => [...screen.getByRole("dialog", { name: SAVE }).querySelectorAll(".dialog-content > p:not([role])")].map((one) => one.textContent);
 
 test("the mods become a preset, which is shown then", async () => {
-  portable = { mods: ["Jade", "Sodium", "Iris", "Lamps", "Candles"], pinned: ["Iris"], local: ["mine.jar", "other.jar"], off: ["Torches"], libraries: true };
+  portable = { mods: ["Jade", "Sodium", "Iris", "Lamps", "Candles"], pinned: ["Iris"], local: ["mine.jar", "other.jar"], off: ["Torches"], libraries: true, strays: ["Glass"] };
   await open();
   await choose("Mods", SAVE);
   expect(lines()).toEqual([
@@ -977,6 +977,7 @@ test("the mods become a preset, which is shown then", async () => {
     "On the version that you chose: Iris",
     "Added by hand, so a preset cannot hold them: mine.jar, other.jar",
     "Turned off, so they stay out: Torches",
+    "Libraries of mods that are not in the preset, so they stay out: Glass",
   ]);
   const name = screen.getByRole<HTMLInputElement>("textbox", { name: "Name of the preset" });
   expect(document.activeElement).toBe(name);
@@ -985,15 +986,26 @@ test("the mods become a preset, which is shown then", async () => {
   opening = () => fail({ code: "invalidInput", message: "Give the preset a name." });
   await press("Save");
   await screen.findByText("Give the preset a name.");
-  opening = () => null;
+
+  // While it is saved the question says so and stays, because Cancel would not stop it.
+  let answer = () => {};
+  opening = () =>
+    new Promise<null>((resolve) => {
+      answer = () => resolve(null);
+    });
   fireEvent.change(name, { target: { value: "Shaders" } });
   await press("Save");
+  screen.getByText("The preset is being saved.");
+  await press("Cancel");
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  screen.getByRole("dialog", { name: SAVE });
+  answer();
   expect(begun.at(-1)).toEqual(["save_as_preset", { instance: "modded", name: "Shaders" }]);
   await waitFor(() => expect(window.location.hash).toBe("#/presets/shaders%20and%20more"));
 });
 
 test("without a mod for a preset the question only says why", async () => {
-  portable = { mods: [], pinned: [], local: ["mine.jar"], off: [], libraries: true };
+  portable = { mods: [], pinned: [], local: ["mine.jar"], off: [], libraries: false, strays: [] };
   await open();
   await choose("Mods", SAVE);
   expect(lines()).toEqual(["None of these mods can go into a preset.", "Added by hand, so a preset cannot hold them: mine.jar"]);

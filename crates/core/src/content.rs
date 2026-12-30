@@ -227,6 +227,11 @@ pub trait Source: Send + Sync {
     /// All about a project, by its ID, or nothing when it is gone.
     fn project<'a>(&'a self, id: &'a str) -> Answer<'a, Option<Details>>;
 
+    /// Those of these projects that it has told about before, without asking again.
+    fn told_about(&self, _projects: &[String]) -> HashMap<String, Project> {
+        HashMap::new()
+    }
+
     /// These projects, by their IDs. One that is gone is left out.
     fn projects_of<'a>(&'a self, projects: &'a [String]) -> Answer<'a, HashMap<String, Project>>;
 

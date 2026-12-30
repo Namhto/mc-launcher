@@ -8,7 +8,8 @@ use specta::Type;
 
 use super::SourceId;
 use super::add::{Adder, name_of, what_they_say};
-use super::lock::Reason;
+use super::folder::ModFile;
+use super::lock::{Entry, Reason};
 use crate::error::Result;
 use crate::signs::on_one_line;
 
@@ -23,8 +24,10 @@ pub struct Portable {
     pub local: Vec<String>,
     /// The mods that are turned off.
     pub off: Vec<String>,
-    /// Whether there are libraries, which come again with the mods that need them.
+    /// Whether there are libraries that these mods need, which come again with them.
     pub libraries: bool,
+    /// The libraries that came with a mod that is not in the preset.
+    pub strays: Vec<String>,
 }
 
 /// A mod that the player chose.
@@ -43,35 +46,61 @@ impl Adder {
         let says = what_they_say(&places, &files).await?;
         let mut chosen = Vec::new();
         let mut told = Portable::default();
-        for file in files.iter().filter(|file| lock.mod_of(file).is_none()) {
-            told.local.push(name_of(file, &lock, &says));
+        let mut there: Vec<(&Entry, &ModFile)> = Vec::new();
+        for file in &files {
+            match lock.mod_of(file) {
+                Some(entry) => there.push((entry, file)),
+                None => told.local.push(name_of(file, &lock, &says)),
+            }
         }
         told.local.sort_by_cached_key(|name| name.to_lowercase());
+        // The lockfile has them in the order in which they came. Of two files of one mod, the one that is on counts.
+        let place = |entry: &Entry| lock.mods().position(|one| one == entry);
+        there.sort_by_cached_key(|(entry, file)| (!lock.will_be_on(file), place(entry)));
         let mut seen = HashSet::new();
-        // The lockfile has them in the order in which they came, and the folder says which are there.
-        for one in lock.mods() {
-            let mut of_it = files.iter().filter(|file| file.sha512 == one.sha512);
-            let is_on = of_it.clone().any(|file| lock.will_be_on(file));
-            if of_it.next().is_none() || !seen.insert((one.source, one.project.clone())) {
-                continue;
-            }
-            let name = on_one_line(&one.name);
-            if matches!(one.reason, Reason::Dependency { .. }) {
-                told.libraries = true;
-            } else if !is_on {
-                told.off.push(name);
-            } else {
-                if one.pinned {
-                    told.pinned.push(name.clone());
+        there.retain(|(entry, _)| seen.insert((entry.source, entry.project.clone())));
+
+        // The projects that go in, and the libraries of these with their own.
+        let mut needed: HashSet<&str> = HashSet::new();
+        let mut libraries = Vec::new();
+        for (entry, file) in there {
+            let name = on_one_line(&entry.name);
+            // Whoever chose the version of a library wants that one.
+            match &entry.reason {
+                Reason::Dependency { id } if !entry.pinned => {
+                    libraries.push((entry.project.as_str(), id.as_str(), name));
                 }
-                chosen.push(Chosen {
-                    source: one.source,
-                    project: one.project.clone(),
-                    version: one.pinned.then(|| one.version.clone()),
-                });
-                told.mods.push(name);
+                _ if !lock.will_be_on(file) => told.off.push(name),
+                _ => {
+                    needed.insert(&entry.project);
+                    if entry.pinned {
+                        told.pinned.push(name.clone());
+                    }
+                    told.mods.push(name);
+                    chosen.push(Chosen {
+                        source: entry.source,
+                        project: entry.project.clone(),
+                        version: entry.pinned.then(|| entry.version.clone()),
+                    });
+                }
             }
         }
+        // A library can be needed by one that stands after it.
+        loop {
+            let before = libraries.len();
+            libraries.retain(|(project, by, _)| {
+                let is_needed = needed.contains(by);
+                if is_needed {
+                    needed.insert(project);
+                }
+                !is_needed
+            });
+            told.libraries |= libraries.len() < before;
+            if libraries.len() == before {
+                break;
+            }
+        }
+        told.strays = libraries.into_iter().map(|(.., name)| name).collect();
         Ok((chosen, told))
     }
 }

@@ -64,6 +64,15 @@ test.skipIf(!inject("testBuild"))("G2-25 The mods of an instance become a preset
     expect(field!.y + field!.height).toBeLessThanOrEqual(box!.y + box!.height);
   }
   expect(await name.inputValue()).toBe("Modded");
+  // Why it was not saved is there to be seen too, below all those files.
+  await page.setViewportSize(WINDOWS[1]!);
+  await name.fill("");
+  await page.keyboard.press("Enter");
+  const refused = dialog.getByText("Give the preset a name.");
+  await refused.waitFor();
+  const [said, room] = await Promise.all([refused.boundingBox(), dialog.locator(".dialog-content").boundingBox()]);
+  expect(said!.y).toBeGreaterThanOrEqual(room!.y);
+  expect(said!.y + said!.height).toBeLessThanOrEqual(room!.y + room!.height + 1);
   await name.fill("My lights");
   await page.keyboard.press("Enter");
 

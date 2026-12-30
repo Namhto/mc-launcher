@@ -278,14 +278,17 @@ impl Source for Modrinth {
         })
     }
 
+    fn told_about(&self, projects: &[String]) -> HashMap<String, Project> {
+        let seen = self.seen();
+        let there = projects.iter().filter_map(|id| seen.get(id));
+        there
+            .map(|(_, one)| (one.id.clone(), one.clone()))
+            .collect()
+    }
+
     fn projects_of<'a>(&'a self, projects: &'a [String]) -> Answer<'a, HashMap<String, Project>> {
         Box::pin(async move {
-            let mut known = HashMap::new();
-            {
-                let seen = self.seen();
-                let there = projects.iter().filter_map(|id| seen.get(id));
-                known.extend(there.map(|(_, one)| (one.id.clone(), one.clone())));
-            }
+            let mut known = self.told_about(projects);
             let missing = |id: &&String| is_id(id) && !known.contains_key(*id);
             let ids: Vec<&String> = projects.iter().filter(missing).collect();
             for ids in ids.chunks(MOST_PROJECTS) {

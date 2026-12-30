@@ -983,8 +983,10 @@ export type Portable = {
 	local: string[],
 	/**  The mods that are turned off. */
 	off: string[],
-	/**  Whether there are libraries, which come again with the mods that need them. */
+	/**  Whether there are libraries that these mods need, which come again with them. */
 	libraries: boolean,
+	/**  The libraries that came with a mod that is not in the preset. */
+	strays: string[],
 };
 
 /**  One change that the player makes to a preset. */

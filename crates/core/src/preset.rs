@@ -349,11 +349,17 @@ pub fn change(root: &Path, id: &str, change: impl FnOnce(&mut Preset)) -> Result
 
 /// Saves a new preset with this name and these entries. It blocks.
 pub fn begin(root: &Path, name: &str, entries: Vec<Entry>) -> Result<Saved> {
-    if entries.len() > MOST_ENTRIES {
-        return Err(too_many(name));
-    }
-    let preset = Preset::new(checked_name(name)?, LoaderKind::Fabric);
+    let preset = Preset::new(can_begin(name, entries.len())?, LoaderKind::Fabric);
     create(root, Preset { entries, ..preset })
+}
+
+/// The name of a new preset with so many entries as it is kept, or why there cannot be one.
+pub fn can_begin(name: &str, entries: usize) -> Result<String> {
+    let name = checked_name(name)?;
+    if entries > MOST_ENTRIES {
+        return Err(too_many(&name));
+    }
+    Ok(name)
 }
 
 /// Saves a copy of a preset under another name, with all that is in its file. It blocks.
@@ -830,6 +836,8 @@ mod tests {
         assert_eq!(found.all[0].preset.entries.len(), MOST_ENTRIES);
         assert_eq!(found.unusable[0].id, "more");
 
+        assert!(can_begin("A", MOST_ENTRIES).is_ok());
+        assert!(can_begin("A", MOST_ENTRIES + 1).is_err());
         let another = Entry::new(SourceId::Modrinth, "AANobbMI");
         let refused = add(root.path(), "full", another.clone()).unwrap_err();
         assert!(refused.message.to_string().contains("1000"), "{refused:?}");

@@ -180,6 +180,8 @@
   "presets.save.pinned": "On the version that you chose: {names}",
   "presets.save.local": "Added by hand, so a preset cannot hold them: {names}",
   "presets.save.off": "Turned off, so they stay out: {names}",
+  "presets.save.strays": "Libraries of mods that are not in the preset, so they stay out: {names}",
+  "presets.busy": "The preset is being saved.",
   "presets.delete.line": "The preset goes to the recycle bin. Your instances keep their mods.",
   "presets.gone": "This preset is not there any more.",
   "presets.add.line": "Any mod, whatever the game version. The build is chosen when you apply the preset.",

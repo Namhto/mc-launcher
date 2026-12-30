@@ -34,10 +34,11 @@ export function PresetsScreen({ heading }: { heading: RefObject<HTMLHeadingEleme
     // After one that was longer than the window, the next one is seen from its beginning.
     if (shown && title.current && title.current.getBoundingClientRect().top < 0) document.documentElement.scrollTop = 0;
   }, [shown]);
-  // Another name can move it in the list.
+  // Another name can move it in the list. The window stays where it is then, because the player may be typing further down.
   const place = shown ? ids.indexOf(shown) : -1;
   useLayoutEffect(() => {
-    if (place >= 0) list.current?.children[place]?.scrollIntoView({ block: "nearest" });
+    const entry = list.current?.children[place] as HTMLElement | undefined;
+    if (entry) scrollInside(list.current!, entry);
   }, [shown, place]);
 
   /** The preset that was just made or deleted. The keyboard goes on from the new one, or from the one that is shown then. */
@@ -130,6 +131,13 @@ export function PresetsScreen({ heading }: { heading: RefObject<HTMLHeadingEleme
       )}
     </>
   );
+}
+
+/** Scrolls a list so far that all of an entry can be seen in it, and nothing around the list. */
+function scrollInside(list: HTMLElement, entry: HTMLElement) {
+  const [room, place] = [list.getBoundingClientRect(), entry.getBoundingClientRect()];
+  if (place.top < room.top) list.scrollTop -= room.top - place.top;
+  else if (place.bottom > room.bottom) list.scrollTop += place.bottom - room.bottom;
 }
 
 /** How many of each it has. */

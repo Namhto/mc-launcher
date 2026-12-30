@@ -37,6 +37,7 @@ export function Dialog({
   children,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const status = useRef<HTMLParagraphElement>(null);
   const id = useId();
 
   useLayoutEffect(() => {
@@ -47,6 +48,10 @@ export function Dialog({
     shown.querySelector<HTMLElement>("input, button")!.focus();
     return () => shown.close();
   }, []);
+
+  useLayoutEffect(() => {
+    if (busy) status.current!.scrollIntoView({ block: "nearest" });
+  }, [busy]);
 
   const leave = () => {
     if (!busy) onClose();
@@ -76,8 +81,11 @@ export function Dialog({
         {/* The keyboard can be on it when it scrolls, so that the arrow keys move it. */}
         <div className="dialog-content" role="group" aria-labelledby={id}>
           {children}
-          <Problem>{problem}</Problem>
-          <p role="status">{busy}</p>
+          {/* The content above them can be longer than the window. */}
+          <Problem toView>{problem}</Problem>
+          <p ref={status} role="status">
+            {busy}
+          </p>
         </div>
         <div className="dialog-actions">
           <Button aria-disabled={busy !== ""} onClick={leave}>

@@ -29,7 +29,7 @@ interface Asks {
 function NameDialog({ title, action, label, begin = "", make, onClose, onDone, children, below }: Asks) {
   const [name, setName] = useState(begin);
   const made = useRef("");
-  const { problem, run } = useOnce(
+  const { problem, isBusy, run } = useOnce(
     async () => {
       const answer = await afterChanges(() => make(name));
       if (answer.status === "ok") made.current = answer.data.id;
@@ -38,7 +38,7 @@ function NameDialog({ title, action, label, begin = "", make, onClose, onDone, c
     () => onDone(made.current),
   );
   return (
-    <Dialog title={title} action={action} problem={problem} onAction={() => void run()} onClose={onClose}>
+    <Dialog title={title} action={action} problem={problem} busy={isBusy ? say("presets.busy") : ""} onAction={() => void run()} onClose={onClose}>
       {children}
       <label className="dialog-field">
         {label}
@@ -70,7 +70,7 @@ export const DuplicatePreset = ({ preset, ...events }: { preset: Of } & Pick<Ask
 
 /** Asks for the name of a preset with the mods of an instance, and says which of them it gets. */
 export function SaveAsPreset({ instance, portable, ...events }: { instance: Of; portable: Portable } & Pick<Asks, "onClose" | "onDone">) {
-  const { mods, pinned, local, off, libraries } = portable;
+  const { mods, pinned, local, off, libraries, strays } = portable;
   const title = say("presets.save");
   const lines = (
     <>
@@ -78,10 +78,11 @@ export function SaveAsPreset({ instance, portable, ...events }: { instance: Of; 
         {mods.length === 0 ? say("presets.save.none") : <strong>{say("presets.save.mods", { count: mods.length })}</strong>}
         {mods.length > 0 && ` ${someOf(mods)}`}
       </p>
-      {mods.length > 0 && libraries && <p>{say("presets.save.libraries")}</p>}
+      {libraries && <p>{say("presets.save.libraries")}</p>}
       {pinned.length > 0 && <p>{say("presets.save.pinned", { names: pinned.join(", ") })}</p>}
       {local.length > 0 && <p>{say("presets.save.local", { names: local.join(", ") })}</p>}
       {off.length > 0 && <p>{say("presets.save.off", { names: off.join(", ") })}</p>}
+      {strays.length > 0 && <p>{say("presets.save.strays", { names: strays.join(", ") })}</p>}
     </>
   );
   if (mods.length === 0) {

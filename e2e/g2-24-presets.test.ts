@@ -202,6 +202,23 @@ test.skipIf(!inject("testBuild"))("G2-24 The chosen preset is in view, also with
   expect(await isInView(choose("Zzz"))).toBe(true);
   expect(await main.locator(".presets-list").evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
 
+  // In a small window the list is above a long preset, and a new name does not take the player back to it.
+  await page.setViewportSize(WINDOWS[0]!);
+  await choose("Preset L").click();
+  await title("Preset L").waitFor();
+  await expect.poll(() => main.getByRole("table", { name: "Mods of the preset" }).locator("tbody tr").count()).toBe(40);
+  const field = main.getByRole("textbox", { name: "Name" });
+  if (!(await field.isVisible())) await main.getByText("More options").click();
+  await field.fill("Zzzz");
+  const scrolled = () => page.evaluate(() => document.documentElement.scrollTop);
+  const before = await scrolled();
+  expect(before).toBeGreaterThan(500);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => main.locator(".presets-choice").last().innerText()).toMatch(/^Zzzz/);
+  expect(Math.abs((await scrolled()) - before)).toBeLessThan(100);
+  await page.setViewportSize(WINDOWS[1]!);
+  await choose("Zzz ").click();
+
   // A text that is too long says so, also when the player goes on to another one at once.
   await main.getByRole("textbox", { name: "Description" }).fill("a".repeat(301));
   // Nothing moves away under the pointer when that comes between the press and its end.

@@ -42,6 +42,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use sysinfo::{MemoryRefreshKind, System};
+use tokio::time::timeout;
 
 pub use about::{AppInfo, Page, app_info};
 use auth::{Auth, Kept, SignIn, Way};
@@ -113,6 +114,9 @@ const LONGEST_ERROR_SHOWN: usize = 1000;
 
 /// How long the tasks have to tidy up before the launcher ends. Most need far less than a second.
 const LAST_PATIENCE: Duration = Duration::from_secs(10);
+
+/// How long a preset waits for the names of the pages of its mods.
+const PATIENCE_FOR_PAGES: Duration = Duration::from_secs(3);
 
 /// Where every event leaves the core, whichever part of it has something to say. Nothing gets past
 /// the filter here, neither to the listener nor into the file of the launcher log.
@@ -1001,6 +1005,8 @@ impl Core {
     /// Saves the mods that the player chose for an instance as a new preset. It runs inside a tokio runtime.
     pub async fn save_as_preset(&self, id: &str, name: &str) -> Result<PresetSeen> {
         let (chosen, _) = self.adder()?.portable(id).await?;
+        // Nobody waits for Modrinth when the preset cannot be saved.
+        preset::can_begin(name, chosen.len())?;
         let mut entries: Vec<_> = chosen.into_iter().map(Entry::from).collect();
         if entries.is_empty() {
             return Err(Error::new(
@@ -1016,12 +1022,19 @@ impl Core {
         Ok(saved.into())
     }
 
-    /// Gives new entries the names of their pages. They are for a person who reads the file, so without an answer
-    /// the entries stay as they are.
+    /// Gives new entries the names of their pages. They are for a person who reads the file, so nobody waits long
+    /// for them, and without an answer an entry stays as it is.
     async fn name_the_pages(&self, entries: &mut [Entry]) -> Result<()> {
-        let projects: Vec<String> = entries.iter().map(|one| one.project.clone()).collect();
         let source = self.content(SourceId::Modrinth)?;
-        let mut known = source.projects_of(&projects).await.unwrap_or_default();
+        let projects: Vec<String> = entries.iter().map(|one| one.project.clone()).collect();
+        let mut known = source.told_about(&projects);
+        let new = projects.into_iter().filter(|id| !known.contains_key(id));
+        let new: Vec<String> = new.collect();
+        if !new.is_empty()
+            && let Ok(Ok(told)) = timeout(PATIENCE_FOR_PAGES, source.projects_of(&new)).await
+        {
+            known.extend(told);
+        }
         for entry in entries {
             entry.slug = known.remove(&entry.project).map(|one| one.slug);
         }

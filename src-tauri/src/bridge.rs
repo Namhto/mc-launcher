@@ -1414,7 +1414,7 @@ mod tests {
         fs::write(mods.join("mine.jar"), "my own").unwrap();
         let kept = r#"{ "schema": 1, "name": "Modded", "game": { "version": "26.4.1", "type": "release" } }"#;
         fs::write(folder.path().join("instances/modded/instance.json"), kept).unwrap();
-        let told = json!({ "mods": [], "pinned": [], "local": ["mine.jar"], "off": [], "libraries": false });
+        let told = json!({ "mods": [], "pinned": [], "local": ["mine.jar"], "off": [], "libraries": false, "strays": [] });
         let asked = json!({ "instance": "modded" });
         assert_eq!(ask("mods_for_preset", asked), Ok(told));
         let wanted = json!({ "instance": "modded", "name": "Mine" });

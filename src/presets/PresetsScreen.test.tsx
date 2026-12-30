@@ -301,9 +301,11 @@ test("the folder is read again when the player comes back to the window", async 
 });
 
 test("a preset with another name stays the one that is shown", async () => {
-  const brought: (string | null)[] = [];
-  vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement) {
-    brought.push(this.textContent);
+  const brought = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+  // The list has room for one entry.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const at = this.matches(".presets-choice") ? [...this.parentElement!.children].indexOf(this) : 0;
+    return new DOMRect(0, 68 * at, 230, 68);
   });
   there.all = [preset("a"), preset("b")];
   open();
@@ -314,8 +316,9 @@ test("a preset with another name stays the one that is shown", async () => {
   await settled(() => fireEvent.keyDown(field("Name"), { key: "Enter" }));
   await waitFor(() => expect(list().map((one) => one.textContent)).toEqual(["Name of b Nothing in it yet", "Zeta Nothing in it yet"]));
   expect(shown()).toBe("Zeta");
-  // Its entry is brought into view in its new place.
-  expect(brought.at(-1)).toBe("Zeta Nothing in it yet");
+  // The list scrolls to its new place, and the window stays where the player types.
+  expect(list()[0]!.parentElement!.scrollTop).toBe(68);
+  expect(brought).not.toHaveBeenCalled();
 
   // The same when a file comes that sorts before it.
   there.all = [...there.all, preset("c", { name: "Aardvark" })];

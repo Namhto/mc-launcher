@@ -1,4 +1,5 @@
 use std::fs;
+use std::time::{Duration, Instant};
 
 use mc_launcher_test_server::Answer;
 use serde_json::{Value, json};
@@ -122,4 +123,100 @@ async fn without_an_answer_from_modrinth_the_preset_is_made_all_the_same() {
 
     assert_eq!(made.entries.len(), 1);
     assert_eq!(made.entries[0].short, None);
+}
+
+#[tokio::test]
+async fn a_library_on_a_chosen_version_goes_in_and_one_of_a_mod_that_is_off_is_named() {
+    let trial = Trial::new(&[iris(), sodium()], &[]);
+    trial.add("iris").await;
+    fs::rename(
+        trial.mods().join("iris.jar"),
+        trial.mods().join("iris.jar.disabled"),
+    )
+    .unwrap();
+
+    let told = trial.core.mods_for_preset("modded").await.unwrap();
+
+    let lock = lock_of(&trial);
+    let mut entries = lock["content"].as_array().unwrap().iter();
+    let library = entries.find(|one| one["project"] == "sodium").unwrap();
+    let library = library["name"].as_str().unwrap().to_owned();
+    let expected = Portable {
+        off: vec!["IRIS".into()],
+        strays: vec![library.clone()],
+        ..Portable::default()
+    };
+    assert_eq!(told, expected);
+
+    let mut lock = lock_of(&trial);
+    for one in lock["content"].as_array_mut().unwrap() {
+        if one["project"] == "sodium" {
+            one["pinned"] = json!(true);
+        }
+    }
+    write(&trial, &lock);
+    let told = trial.core.mods_for_preset("modded").await.unwrap();
+    let expected = Portable {
+        mods: vec![library.clone()],
+        pinned: vec![library],
+        off: vec!["IRIS".into()],
+        ..Portable::default()
+    };
+    assert_eq!(told, expected);
+}
+
+#[tokio::test]
+async fn one_file_is_one_mod_whatever_the_lockfile_of_somebody_else_says() {
+    let trial = Trial::new(&[iris(), sodium()], &[]);
+    trial.add("sodium").await;
+    let mut lock = lock_of(&trial);
+    let mut another = lock["content"][0].clone();
+    another["project"] = json!("another");
+    lock["content"].as_array_mut().unwrap().push(another);
+    write(&trial, &lock);
+
+    let (chosen, told) = trial
+        .core
+        .adder()
+        .unwrap()
+        .portable("modded")
+        .await
+        .unwrap();
+
+    assert_eq!(told.mods.len(), 1);
+    assert_eq!(chosen.len(), 1);
+    assert_eq!(chosen[0].project, "sodium");
+}
+
+#[tokio::test]
+async fn a_name_that_cannot_be_is_refused_before_modrinth_is_asked() {
+    let trial = Trial::new(&[iris(), sodium()], &[]);
+    trial.add("iris").await;
+    let before = trial.server.requests().len();
+
+    let refused = trial.core.save_as_preset("modded", " ").await.unwrap_err();
+
+    assert_eq!(refused.code, ErrorCode::InvalidInput);
+    assert_eq!(trial.server.requests().len(), before);
+}
+
+#[tokio::test]
+async fn a_slow_modrinth_does_not_hold_the_preset_up() {
+    let before = Trial::new(&[iris(), sodium()], &[]);
+    before.add("iris").await;
+    let trial = Trial::new(&[], &[]);
+    write(&trial, &lock_of(&before));
+    fs::copy(
+        before.mods().join("iris.jar"),
+        trial.mods().join("iris.jar"),
+    )
+    .unwrap();
+    let late = Answer::file("[]").after(Duration::from_secs(15));
+    trial.server.serve("/v2/projects", [late]);
+
+    let begun = Instant::now();
+    let made = trial.core.save_as_preset("modded", "Mine").await.unwrap();
+
+    assert_eq!(made.entries.len(), 1);
+    assert!(begun.elapsed() < Duration::from_secs(10));
 }
