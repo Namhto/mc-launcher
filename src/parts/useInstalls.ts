@@ -29,8 +29,8 @@ function told(task: Task): Install {
  */
 export function useInstalls(instance: string) {
   const [installs, setInstalls] = useState<Record<string, Install>>({});
-  /** The mods that are in the instance. */
-  const [there, setThere] = useState<string[]>([]);
+  /** The mods that are in the instance, once that is known. */
+  const [there, setThere] = useState<string[]>();
   /** The mods that the player is asked about, one after another. */
   const [asked, setAsked] = useState<{ mod: string; plan: ModPlan }[]>([]);
   const put = (mod: string, how: Install) => setInstalls((all) => ({ ...all, [mod]: how }));
@@ -41,8 +41,9 @@ export function useInstalls(instance: string) {
     const look = async () => {
       const mine = ++looks;
       const answer = await commands.modsThere(instance);
+      if (!active || mine !== looks) return;
       // Without an answer none is marked, and Install says what is wrong.
-      if (!active || mine !== looks || answer.status === "error") return;
+      if (answer.status === "error") return setThere((before) => before ?? []);
       setThere(answer.data);
       // One that came just now can have been taken away by hand since.
       const isGone = ([mod, { state }]: [string, Install]) => state === "done" && !answer.data.includes(mod);
@@ -98,9 +99,10 @@ export function useInstalls(instance: string) {
   };
 
   return {
+    there,
     of: (mod: string): Install => {
       const install = installs[mod] ?? NOTHING;
-      return install.state === "none" && there.includes(mod) ? { state: "there", problem: "" } : install;
+      return install.state === "none" && there?.includes(mod) ? { state: "there", problem: "" } : install;
     },
     install: (mod: string) => void install(mod),
     asked: asked[0],

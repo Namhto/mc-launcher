@@ -62,7 +62,7 @@
   outline-color: transparent;
 }
 
-/* In the smallest window all of the filters are above the notice. */
+/* In a small window there is more room for the list. */
 @media (max-width: 1100px) {
   .filtered {
     gap: var(--space-8);

@@ -8,6 +8,7 @@ import { WithOptions } from "../parts/WithOptions";
 import { openHere } from "../shell/openHere";
 import { addressOf, addressOfInstance, SIGN_IN } from "../shell/route";
 import { say } from "../text/say";
+import "../parts/codeBox.css";
 import "./launch.css";
 import { useGames } from "./useGames";
 import { GameLog } from "./GameLog";
@@ -62,7 +63,7 @@ export function InstanceLogs({ id, signIn, play, onRemoved }: Props) {
   const command = launch?.command && (
     <section className="logs-card" aria-labelledby="launch-command">
       <h2 id="launch-command">{say("launch.command")}</h2>
-      <code className="launch-command">{launch.command}</code>
+      <code className="launch-command code-box">{launch.command}</code>
       <p>{say("launch.command.line")}</p>
     </section>
   );

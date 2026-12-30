@@ -42,6 +42,7 @@ beforeEach(() => {
     installed: true,
     colour: "green",
     presets: [],
+    modpack: false,
   };
   changes = [];
   const gc: Gc = { set: AUTOMATIC, inherited: AUTOMATIC, used: "automatic", missing: [] };

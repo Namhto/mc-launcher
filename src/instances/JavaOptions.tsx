@@ -13,6 +13,7 @@ import { useIsThere } from "../parts/useIsThere";
 import { openHere } from "../shell/openHere";
 import { addressOfInstance } from "../shell/route";
 import { say } from "../text/say";
+import "../parts/codeBox.css";
 import "./javaOptions.css";
 import type { Ask, Change } from "./useInstance";
 
@@ -75,7 +76,7 @@ export function JavaOptions({ instance, ask, startWithout }: Props) {
             )}
           </Extra>
           <Fold title={say("java.runs")} hint={say("java.runs.hint")}>
-            <ol className="java-runs">
+            <ol className="java-runs code-box">
               {options.runs.map(({ value, origin }, at) => (
                 <li key={at}>
                   <code>{value}</code> <span>{ORIGIN[origin.type]()}</span>

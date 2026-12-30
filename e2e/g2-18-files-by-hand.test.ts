@@ -78,6 +78,7 @@ test.skipIf(!inject("testBuild"))("G2-18 Files that the player puts into the mod
   expect(await lock()).toEqual(["Candles: mods/candles.jar, on, user", "Glass: mods/glass-new.jar, on, user", "Lamps: mods/lamps-2.jar, on, user"]);
   // Add mods knows them as well.
   await main.getByRole("link", { name: "Add mods" }).click();
+  await main.getByRole("checkbox", { name: "Not already installed" }).uncheck();
   await main.locator(".rows .row").filter({ hasText: "Candles" }).first().getByText("Installed").waitFor();
   await app.finish();
 });

@@ -1308,7 +1308,7 @@ mod tests {
         }
         let ask = |id: &str, unfinished: bool| {
             let wanted = json!({ "words": "", "categories": ["game-mechanics"], "order": "relevance",
-                "page": 0, "unfinished": unfinished });
+                "page": 0, "unfinished": unfinished, "without": ["P7dR8mSH"] });
             call(
                 &window,
                 "find_mods",
@@ -1318,9 +1318,9 @@ mod tests {
 
         let one = json!({ "id": "AANobbMI", "name": "Sodium", "summary": "Frame rates.",
             "downloads": 9, "categories": ["game-mechanics"], "stage": "beta" });
-        let all = json!({ "mods": [one], "total": 21, "leftOut": 0 });
+        let all = json!({ "mods": [one], "total": 21, "leftOut": 0, "there": 0 });
         assert_eq!(ask("modded", true).unwrap(), all);
-        let finished = json!({ "mods": [], "total": 21, "leftOut": 1 });
+        let finished = json!({ "mods": [], "total": 21, "leftOut": 1, "there": 0 });
         assert_eq!(ask("modded", false).unwrap(), finished);
         for id in ["plain", "nobody"] {
             assert_eq!(ask(id, false).unwrap_err()["code"], "invalidInput", "{id}");
@@ -1397,7 +1397,7 @@ mod tests {
             instances,
             json!({ "all": [{ "id": "survival", "name": "Survival",
                 "game": { "version": "26.4.1", "type": "release" }, "loader": null, "worlds": 0,
-                "mods": 0, "lastPlayed": null, "window": null, "java": {}, "installed": false, "colour": "green", "presets": [] }], "unusable": [] })
+                "mods": 0, "lastPlayed": null, "window": null, "java": {}, "installed": false, "colour": "green", "presets": [], "modpack": false }], "unusable": [] })
         );
         let world = one.join(".minecraft/saves/Oakridge");
         std::fs::create_dir_all(&world).unwrap();

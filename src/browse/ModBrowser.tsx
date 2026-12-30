@@ -14,8 +14,8 @@ import { say, type TextKey } from "../text/say";
 import "./browse.css";
 import { useMods } from "./useMods";
 
-/** The categories to choose from: the few that most players look for, and not all that Modrinth has. */
-const CATEGORIES: ModCategory[] = ["optimization", "utility", "library", "decoration", "adventure"];
+/** The categories to choose from, in the order that the user has settled. Modrinth has more. */
+const CATEGORIES: ModCategory[] = ["optimization", "utility", "adventure", "worldgen", "technology", "magic", "decoration"];
 
 const NAMES: Record<ModCategory, TextKey> = {
   adventure: "category.adventure",
@@ -39,6 +39,13 @@ const NAMES: Record<ModCategory, TextKey> = {
   worldgen: "category.worldgen",
 };
 
+/** The boxes below the categories. */
+type Box = "new" | "unfinished";
+
+/** What the player reads about what they have already: the box, how many are left out, and the way to them. */
+const OF_AN_INSTANCE = ["mods.show.new", "mods.there", "mods.show-there"] as const satisfies TextKey[];
+const OF_A_PRESET = ["presets.show.new", "presets.there", "presets.show-there"] as const satisfies TextKey[];
+
 type Sorting = Extract<Order, "downloads" | "updated" | "relevance">;
 
 /** How a mod stands with what the player adds mods to. */
@@ -56,6 +63,8 @@ interface Props {
   instance: string | null;
   /** Why nothing can be added any more, or nothing. */
   gone: string;
+  /** The projects that the player has already, once that is known. The list waits for it. */
+  there: string[] | undefined;
   standing: (mod: FoundMod) => Standing;
   /** What the player reads instead of a list when Modrinth has no mods at all. */
   none?: ReactNode;
@@ -64,17 +73,26 @@ interface Props {
 }
 
 /** The mods of Modrinth, for the player to look through and to choose from. */
-export function ModBrowser({ instance, gone, standing, none, note }: Props) {
+export function ModBrowser({ instance, gone, there, standing, none, note }: Props) {
   const [typed, setTyped] = useState("");
   const [categories, setCategories] = useState<ModCategory[]>([]);
   const [unfinished, setUnfinished] = useState(false);
+  /** Whether what the player has already stays out of the list. */
+  const [onlyNew, setOnlyNew] = useState(true);
+  /**
+   * What they had when this list began. What they add meanwhile stays in it, or the rows would move away under the
+   * pointer and the pages would skip some.
+   */
+  const [had, setHad] = useState(there);
+  if (!had && there) setHad(there);
   const [page, setPage] = useState(0);
   /** What the player chose. Without a choice it goes by whether there are words that a mod can fit. */
   const [sorting, setSorting] = useState<Sorting>();
   const order = sorting ?? (typed.trim() ? "relevance" : "downloads");
-  const wanted: ModSearch = { words: typed.trim(), categories, order, page, unfinished };
+  const words = typed.trim();
+  const wanted: ModSearch | undefined = had && { words, categories, order, page, unfinished, without: onlyNew ? had : [] };
   const { found, page: shown, isOfThisList, problem, asking, all, askAgain } = useMods(instance, wanted);
-  const isSearching = wanted.words !== "" || categories.length > 0;
+  const isSearching = words !== "" || categories.length > 0;
   const search = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLElement>(null);
 
@@ -84,25 +102,33 @@ export function ModBrowser({ instance, gone, standing, none, note }: Props) {
     (value: T) => {
       set(value);
       setPage(0);
+      setHad(there);
     };
 
-  /** Ticks the box for the player. The page stays the same one, with more on it. */
-  const showLeftOut = () => {
-    setUnfinished(true);
+  const [toHave, hasThem, showThem] = instance === null ? OF_A_PRESET : OF_AN_INSTANCE;
+  /** Clears the box for the player, which makes another list. */
+  const showThere = () => {
+    fromTheStart(setOnlyNew)(false);
     // The button goes away.
     results.current?.focus({ preventScroll: true });
   };
-
-  const leftOut = found && found.mods.length > 0 && found.leftOut > 0 && (
-    <p className="browse-note browse-left-out">
-      {say("mods.left-out", { count: found.leftOut })}
-      <Button link onClick={showLeftOut}>
-        {say("mods.show-left-out")}
-      </Button>
-    </p>
+  /** Ticks the box for the player. The page stays the same one, with more on it. */
+  const showUnfinished = () => {
+    setUnfinished(true);
+    // As above.
+    results.current?.focus({ preventScroll: true });
+  };
+  const isEmpty = found?.mods.length === 0;
+  const leftOut = found && found.there + found.leftOut > 0 && (
+    <>
+      {found.there > 0 && <LeftOut isAlone={isEmpty} line={say(hasThem, { count: found.there })} way={say(showThem)} onShow={showThere} />}
+      {found.leftOut > 0 && (
+        <LeftOut isAlone={isEmpty} line={say("mods.left-out", { count: found.leftOut })} way={say("mods.show-left-out")} onShow={showUnfinished} />
+      )}
+    </>
   );
   // Whoever looks for one mod by its name wants to know first that it is not in the list.
-  const isAbove = wanted.words !== "";
+  const isAbove = words !== "";
 
   return (
     <>
@@ -133,15 +159,19 @@ export function ModBrowser({ instance, gone, standing, none, note }: Props) {
               ticked={categories}
               onChange={fromTheStart(setCategories)}
             />
-            {/* Without an instance no build is looked at. */}
-            {instance !== null && (
-              <Ticks
-                name={say("mods.builds")}
-                choices={[["unfinished", say("mods.builds.unfinished")]]}
-                ticked={unfinished ? ["unfinished"] : []}
-                onChange={fromTheStart((ticked: string[]) => setUnfinished(ticked.length > 0))}
-              />
-            )}
+            <Ticks<Box>
+              name={say("mods.show")}
+              choices={[
+                ["new", say(toHave)],
+                // Without an instance no build is looked at.
+                ...(instance !== null ? [["unfinished", say("mods.show.unfinished")] as const] : []),
+              ]}
+              ticked={[...(onlyNew ? ["new" as const] : []), ...(unfinished ? ["unfinished" as const] : [])]}
+              onChange={fromTheStart((ticked: Box[]) => {
+                setOnlyNew(ticked.includes("new"));
+                setUnfinished(ticked.includes("unfinished"));
+              })}
+            />
           </>
         }
       >
@@ -164,7 +194,7 @@ export function ModBrowser({ instance, gone, standing, none, note }: Props) {
               </Button>
             )}
           </div>
-          {isAbove && leftOut}
+          {isAbove && !isEmpty && leftOut}
           {found && found.mods.length > 0 && (
             <Rows>
               {found.mods.map((mod) => (
@@ -174,21 +204,18 @@ export function ModBrowser({ instance, gone, standing, none, note }: Props) {
           )}
           {found && found.mods.length === 0 && (
             <div className="not-here-yet">
-              {found.leftOut > 0 ? (
-                <>
-                  <p>{say("mods.left-out", { count: found.leftOut })}</p>
-                  <Button onClick={showLeftOut}>{say("mods.show-left-out")}</Button>
-                </>
-              ) : (
+              {leftOut}
+              {!leftOut && (
                 <p>{say(found.total > 0 ? "mods.none-here" : isSearching || instance === null ? "mods.no-match" : "mods.none")}</p>
               )}
-              {found.total === 0 && !isSearching && none}
-              {found.leftOut === 0 && isSearching && (
+              {found.total === 0 && !leftOut && !isSearching && none}
+              {!leftOut && isSearching && (
                 <Button
                   onClick={() => {
                     setTyped("");
                     setCategories([]);
                     setPage(0);
+                    setHad(there);
                     // The button goes away.
                     search.current?.focus();
                   }}
@@ -198,7 +225,7 @@ export function ModBrowser({ instance, gone, standing, none, note }: Props) {
               )}
             </div>
           )}
-          {!isAbove && leftOut}
+          {!isAbove && !isEmpty && leftOut}
           {found && (
             <Pages
               page={shown}
@@ -218,6 +245,34 @@ export function ModBrowser({ instance, gone, standing, none, note }: Props) {
         </section>
       </Filtered>
     </>
+  );
+}
+
+interface OfLeftOut {
+  /** Whether there is no list that it belongs to. */
+  isAlone: boolean;
+  line: string;
+  /** The words of the button that shows it. */
+  way: string;
+  onShow: () => void;
+}
+
+/** What is not in the list, and the way to it. */
+function LeftOut({ isAlone, line, way, onShow }: OfLeftOut) {
+  if (isAlone)
+    return (
+      <>
+        <p>{line}</p>
+        <Button onClick={onShow}>{way}</Button>
+      </>
+    );
+  return (
+    <p className="browse-note browse-left-out">
+      {line}
+      <Button link onClick={onShow}>
+        {way}
+      </Button>
+    </p>
   );
 }
 

@@ -75,7 +75,10 @@ test.skipIf(!inject("testBuild"))("G2-24 A preset is made, filled and changed, a
 
   // One more comes when the names of the others are known, and each keeps its own.
   await more("More for My mods", "Add mods");
+  await expect.poll(() => found.allInnerTexts()).toEqual(["Late Lamps"]);
   await main.getByRole("button", { name: "Add Late Lamps" }).click();
+  await expect.poll(() => main.getByText("Added", { exact: true }).count()).toBe(1);
+  await main.getByRole("checkbox", { name: "Not already added" }).uncheck();
   await expect.poll(() => main.getByText("Added", { exact: true }).count()).toBe(4);
   await main.getByRole("link", { name: "My mods" }).click();
   await expect.poll(names).toEqual(["Lamps", "Early Lamps", "W".repeat(90), "Late Lamps"]);

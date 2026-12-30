@@ -55,6 +55,8 @@ pub struct ModSearch {
     pub page: u32,
     /// Whether mods are wanted as well that have only betas and alphas for this version of the game.
     pub unfinished: bool,
+    /// The projects that are not wanted, because the player has them already.
+    pub without: Vec<String>,
 }
 
 /// One page of mods.
@@ -66,6 +68,9 @@ pub struct FoundMods {
     pub total: u32,
     /// How many mods were left out of this page because they have only betas or alphas.
     pub left_out: u32,
+    /// How many of those that are not wanted fit as well, when that explains what is missing: the player looks for
+    /// certain words, or nothing else is found.
+    pub there: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -94,12 +99,15 @@ pub(crate) async fn find_any(
         game: None,
         loader: Some(loader),
     };
-    let Found { projects, total } = source.search(&search_of(&wanted, fits)).await?;
+    let search = search_of(&wanted, fits);
+    let Found { projects, total } = source.search(&search).await?;
+    let there = there(source.as_ref(), &search, total).await?;
     let mods = projects.into_iter().map(|project| found(project, None));
     Ok(FoundMods {
         mods: mods.collect(),
         total,
         left_out: 0,
+        there,
     })
 }
 
@@ -114,7 +122,9 @@ pub(crate) async fn find(
     let fits = fits_of(played)?;
     let search = search_of(&wanted, fits.clone());
     let Found { projects, total } = source.search(&search).await?;
-    let stages = stages(source, &projects, fits).await?;
+    let there = there(source.as_ref(), &search, total);
+    let stages = stages(Arc::clone(&source), &projects, fits);
+    let (stages, there) = tokio::try_join!(stages, there)?;
 
     let least = match wanted.unfinished {
         true => Stage::Alpha,
@@ -131,7 +141,23 @@ pub(crate) async fn find(
         mods: mods.collect(),
         total,
         left_out,
+        there,
     })
+}
+
+/// How many of those that a search leaves out fit it otherwise, when the player has to know.
+async fn there(source: &dyn Source, search: &Search, total: u32) -> Result<u32> {
+    if search.without.is_empty() || (search.words.is_empty() && total > 0) {
+        return Ok(0);
+    }
+    let them = Search {
+        without: vec![],
+        among: search.without.clone(),
+        skip: 0,
+        take: 1,
+        ..search.clone()
+    };
+    Ok(source.search(&them).await?.total)
 }
 
 fn search_of(wanted: &ModSearch, fits: Fits) -> Search {
@@ -139,6 +165,8 @@ fn search_of(wanted: &ModSearch, fits: Fits) -> Search {
         words: wanted.words.trim().chars().take(LONGEST_WORDS).collect(),
         fits,
         categories: wanted.categories.iter().map(name_of).collect(),
+        without: wanted.without.clone(),
+        among: vec![],
         order: wanted.order,
         skip: wanted.page.saturating_mul(MODS_ON_A_PAGE),
         take: MODS_ON_A_PAGE,

@@ -214,6 +214,13 @@
   font-size: var(--size-secondary);
 }
 
+/* Without the order there is room for the switch in the row of the filters. */
+@media (max-width: 1100px) {
+  .instances-bar > span {
+    display: none;
+  }
+}
+
 .instance-tags {
   display: flex;
   flex-wrap: wrap;

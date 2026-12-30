@@ -47,7 +47,11 @@ test.skipIf(!inject("testBuild"))("G2-14 A mod comes with the mods it needs", as
 
   // One press brings the whole chain, and uses again what is there.
   await install("Lamps").waitFor();
-  // What is there says so, on or off.
+  const onlyNew = main.getByRole("checkbox", { name: "Not already installed" });
+  expect(await onlyNew.isChecked()).toBe(true);
+  expect(await main.locator(".rows .row").count()).toBe(MODS.length - 2);
+  // What is there is in the list when the player wants it, and says so, on or off.
+  await onlyNew.uncheck();
   for (const name of ["Wires", "Torches"]) await row(name).getByText("Installed").waitFor();
   expect(await main.getByRole("button", { name: /^Install / }).count()).toBe(MODS.length - 2);
   expect(await filledActions(page)).toEqual([]);
@@ -130,10 +134,20 @@ test.skipIf(!inject("testBuild"))("G2-14 A mod comes with the mods it needs", as
       .evaluate((mark) => [getComputedStyle(mark).color, getComputedStyle(mark).fontSize]);
   expect(await looksOf("Torches")).toEqual(await looksOf("Lamps"));
 
-  // They are marked when the screen opens anew.
+  // They are out of the way when the screen opens anew.
   await main.getByRole("link", { name: "Modded" }).click();
   await main.getByRole("heading", { name: "Modded" }).waitFor();
   await main.getByRole("link", { name: "Add mods" }).click();
+  await install("Paper").waitFor();
+  expect(await main.locator(".rows .row-name").allInnerTexts()).toEqual(["Broken", "Paper"]);
+  // Whoever looks for one of them reads that it is there.
+  await main.getByRole("searchbox").fill("lamps");
+  await main.getByText("1 mod that fits is installed already.").waitFor();
+  expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
+  await main.getByRole("button", { name: "Show installed mods" }).click();
+  await row("Lamps").getByText("Installed").waitFor();
+  expect(await onlyNew.isChecked()).toBe(false);
+  await main.getByRole("searchbox").fill("");
   for (const name of ["Lamps", "Glass", "Base", "Wires", "Candles", "Torches"]) await row(name).getByText("Installed").waitFor();
   for (const name of ["Broken", "Paper"]) await install(name).waitFor();
   expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);

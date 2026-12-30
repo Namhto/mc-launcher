@@ -1,0 +1,11 @@
+/* What a program gets, letter by letter: the options of Java, or a whole command. */
+.code-box {
+  margin: 0;
+  padding: var(--space-6) var(--space-7);
+  border-radius: var(--radius-control);
+  background: var(--log);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--size-label);
+  word-break: break-all;
+}

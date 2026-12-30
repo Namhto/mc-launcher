@@ -120,6 +120,10 @@ pub struct Search {
     pub fits: Fits,
     /// The names that the source has for them. A project has to be in one of these, when there are any.
     pub categories: Vec<String>,
+    /// The IDs of projects that are not wanted.
+    pub without: Vec<String>,
+    /// The IDs of the only ones that are, when there are any.
+    pub among: Vec<String>,
     pub order: Order,
     /// How many are passed over, and how many are given, 100 at most.
     pub skip: u32,

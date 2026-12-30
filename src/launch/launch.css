@@ -207,13 +207,6 @@
   font-weight: var(--weight-normal);
 }
 
-.launch-command {
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: var(--size-label);
-  overflow-wrap: anywhere;
-}
-
 /* The log has the whole width, and the command stands below it. */
 .logs-alone {
   flex-direction: column;
@@ -254,12 +247,22 @@
     flex: none;
   }
 
+  /* With the highest command, nothing scrolls in a window of 800 pixels. */
+  .logs-alone > .game-log > .game-log-box {
+    flex-basis: 270px;
+  }
+
   .launch-command {
     contain: size;
-    flex: 1 0 72px;
-    margin-right: calc(0px - var(--bar-part));
+    flex: 1 0 96px;
     overflow-y: auto;
-    scrollbar-gutter: stable;
+  }
+
+  /* Below the log there is room for all of a usual one. */
+  .logs-alone .launch-command {
+    contain: none;
+    flex: none;
+    max-height: 150px;
   }
 }
 

@@ -62,15 +62,19 @@ export function modrinth(mods: Mod[]) {
 
     if (path === "/search") {
       const facets = JSON.parse(url.searchParams.get("facets")!) as string[][];
-      const facts = (mod: Mod) => [
+      const facts = (mod: Mod, at: number) => [
         "project_type:mod",
+        `project_id:${id(at)}`,
         `categories:${mod.category}`,
         ...builds(mod).flatMap(({ game, loader }) => [`versions:${game}`, `categories:${loader}`]),
       ];
       const words = url.searchParams.get("query")!.toLowerCase();
       const found = mods
         .map((mod, at) => ({ mod, at }))
-        .filter(({ mod }) => mod.name.toLowerCase().includes(words) && facets.every((group) => group.some((one) => facts(mod).includes(one))));
+        .filter(({ mod, at }) => {
+          const isSo = (one: string) => (one.includes("!=") ? !facts(mod, at).includes(one.replace("!=", ":")) : facts(mod, at).includes(one));
+          return mod.name.toLowerCase().includes(words) && facets.every((group) => group.some(isSo));
+        });
       if (url.searchParams.get("index") === "downloads") found.sort((one, other) => (other.mod.downloads ?? 0) - (one.mod.downloads ?? 0));
       const [skip, take] = ["offset", "limit"].map((name) => Number(url.searchParams.get(name))) as [number, number];
       const hits = found.slice(skip, skip + take).map(({ mod, at }) => ({

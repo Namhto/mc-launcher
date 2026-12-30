@@ -33,6 +33,7 @@ export function AddMods({ id, heading }: Props) {
       <ModBrowser
         instance={id}
         gone={gone}
+        there={installs.there}
         standing={(mod) => {
           const install = installs.of(mod.id);
           return {

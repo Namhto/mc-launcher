@@ -185,7 +185,7 @@ A folder below `instances/` with this file in it is an instance (`crates/core/sr
 }
 ```
 
-In `java`, a missing or null value means "follow the preset, then the launcher default". A `memoryMb` below 512 counts as 512, where the slider begins, because Java does not start with none. `gc` is `automatic`, `g1` or `zgc`. `droppedArgs` lists the options of a preset or of the launcher that this instance does without, each as it is written there. `mode` is not read yet. `presets` has the IDs of the presets that were applied, the last one at the end; the file of one can be gone. `pack` names the modpack and version an instance was installed from.
+In `java`, a missing or null value means "follow the preset, then the launcher default". A `memoryMb` below 512 counts as 512, where the slider begins, because Java does not start with none. `gc` is `automatic`, `g1` or `zgc`. `droppedArgs` lists the options of a preset or of the launcher that this instance does without, each as it is written there. `mode` is not read yet. `presets` has the IDs of the presets that were applied, the last one at the end; the file of one can be gone. `pack` names the modpack and version an instance was installed from. So far the launcher only reads whether it is there, for the filter Modpack; E13 writes it.
 
 ## presets/vanilla-essentials.json
 

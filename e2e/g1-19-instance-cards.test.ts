@@ -42,6 +42,7 @@ test.skipIf(!inject("testBuild"))("G1-19 The cards of the instances say how each
     game: { version: "26.4.1", type: "release" },
     loader: { kind: "fabric", version: "0.20.1" },
     lastPlayed: Math.floor(yesterday.getTime() / 1000),
+    presets: ["my-mods"],
   });
   for (const file of ["sodium.jar", "lithium.jar.disabled", "notes.txt"]) await put(`performance/.minecraft/mods/${file}`);
   await put("performance/.minecraft/saves/Oakridge/level.dat");
@@ -67,8 +68,15 @@ test.skipIf(!inject("testBuild"))("G1-19 The cards of the instances say how each
       .filter(({ width, height, right }) => width < 44 || height < 44 || right > innerWidth).length,
   }));
   expect(layout).toEqual({ sideways: 0, small: 0 });
+  // The switch of the layout is in the row of the filters.
+  const filters = main.getByRole("group", { name: "Show" }).getByRole("button");
+  const [lastFilter, cards] = await Promise.all([filters.last(), main.getByRole("button", { name: "Cards" })].map((one) => one.boundingBox()));
+  expect(cards!.y).toBe(lastFilter!.y);
 
   // Filter and search.
+  expect(await filters.allInnerTexts()).toEqual(["All 3", "Modded 1", "Modpack 0", "Preset 1", "Vanilla 2"]);
+  await main.getByRole("button", { name: "Preset 1" }).click();
+  expect(await names()).toEqual(["Fabric Performance"]);
   await main.getByRole("button", { name: "Vanilla 2" }).click();
   expect(await names()).toEqual(["PvP", "Summer"]);
   // In a high contrast mode what is chosen has another ground than the page: a filter, and the cards.

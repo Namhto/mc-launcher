@@ -78,6 +78,8 @@ fn search(kind: Kind) -> Search {
         words: " sodium & co ".into(),
         fits: fits(kind),
         categories: vec![],
+        without: vec![],
+        among: vec![],
         order: Order::Relevance,
         skip: 0,
         take: 10,
@@ -158,6 +160,38 @@ async fn a_search_asks_for_what_fits_and_gives_a_page() {
         (of("index"), of("offset"), of("limit")),
         ("downloads", "20", "100")
     );
+}
+
+#[tokio::test]
+async fn projects_can_be_left_out_of_a_search_or_be_the_only_ones() {
+    let trial = Trial::new();
+    trial.says("/v2/search", &json!({ "hits": [], "total_hits": 0 }));
+    let ids = [SODIUM, "x\",\"y", "P7dR8mSH"].map(str::to_owned).to_vec();
+    let mut wanted = search(Kind::ResourcePack);
+    wanted.fits.game = None;
+    wanted.without = ids.clone();
+    trial.modrinth.search(&wanted).await.unwrap();
+    wanted.without = (0..1200).map(|at| format!("mod{at}")).collect();
+    trial.modrinth.search(&wanted).await.unwrap();
+    (wanted.without, wanted.among) = (vec![], ids);
+    trial.modrinth.search(&wanted).await.unwrap();
+    // None of these can be an ID, so nothing fits. Modrinth would take an empty list for no filter.
+    wanted.among = vec!["a b".into()];
+    let found = trial.modrinth.search(&wanted).await.unwrap();
+    assert_eq!((found.projects.len(), found.total), (0, 0));
+
+    let asked = trial.asked();
+    let facets = |at: usize| query(&asked[at])["facets"].clone();
+    assert_eq!(
+        facets(0),
+        r#"[["project_type:resourcepack"],["project_id!=AANobbMI"],["project_id!=P7dR8mSH"]]"#
+    );
+    assert_eq!(facets(1).matches("project_id!=").count(), 1000);
+    assert_eq!(
+        facets(2),
+        r#"[["project_type:resourcepack"],["project_id:AANobbMI","project_id:P7dR8mSH"]]"#
+    );
+    assert_eq!(asked.len(), 3);
 }
 
 #[tokio::test]

@@ -28,7 +28,7 @@ import { played } from "./played";
 import { useInstances } from "./useInstances";
 import { useWorldNames } from "./useWorldNames";
 
-type Shown = "all" | "fabric" | "vanilla";
+type Shown = "all" | "modded" | "modpack" | "preset" | "vanilla";
 
 /** The main screen: a card or a row for each instance. */
 export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefined; heading: RefObject<HTMLHeadingElement | null> }) {
@@ -84,8 +84,15 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
       ? all.find(({ id, lastPlayed }) => id === instances?.first && (lastPlayed == null || id === seen))
       : undefined;
   if (first && first.id !== seen) setSeen(first.id);
-  const fabric = all.filter(({ loader }) => loader);
-  const vanilla = all.filter(({ loader }) => !loader);
+  const modded = all.filter(({ loader }) => loader);
+  /** What each button shows. An instance can come from a modpack and have a preset as well. Without a loader it is Vanilla, whatever it was. */
+  const shownBy: Record<Shown, Instance[]> = {
+    all,
+    modded,
+    modpack: modded.filter(({ modpack }) => modpack),
+    preset: modded.filter(({ presets }) => presets.length > 0),
+    vanilla: all.filter(({ loader }) => !loader),
+  };
 
   const wanted = typed.trim().toLowerCase();
   const fits = (text: string) => text.toLowerCase().includes(wanted);
@@ -95,7 +102,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
   const isAsked = areWorldsSearched && wanted !== "" && !worlds;
   /** The worlds that are the reason why an instance is found. */
   const worldsOf = ({ id, name }: Instance) => (!areWorldsSearched || fits(name) ? [] : (worlds?.get(id) ?? []).filter(fits));
-  const found = { all, fabric, vanilla }[shown]
+  const found = shownBy[shown]
     .map((instance) => ({ instance, worlds: worldsOf(instance) }))
     .filter(({ instance, worlds }) => fits(instance.name) || worlds.length > 0);
   // Nobody knows what these are, so they are among all of them only.
@@ -149,8 +156,10 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
             label={say("instances.show")}
             choices={[
               ["all", say("instances.show.all", { count })],
-              ["fabric", say("instances.show.fabric", { count: fabric.length })],
-              ["vanilla", say("instances.show.vanilla", { count: vanilla.length })],
+              ["modded", say("instances.show.modded", { count: modded.length })],
+              ["modpack", say("instances.show.modpack", { count: shownBy.modpack.length })],
+              ["preset", say("instances.show.preset", { count: shownBy.preset.length })],
+              ["vanilla", say("instances.show.vanilla", { count: shownBy.vanilla.length })],
             ]}
             isPressed={(each) => each === shown}
             onPress={setShown}

@@ -23,6 +23,7 @@ const instance: Instance = {
   installed: true,
   colour: "green",
   presets: [],
+  modpack: false,
 };
 const mod = (name: string, more: Partial<FoundMod> = {}): FoundMod => ({
   id: name,
@@ -91,7 +92,7 @@ beforeEach(() => {
   opened = [];
   opens = () => null;
   begins = { type: "task", data: 7 };
-  answer = ({ page }) => ({ mods: [mod(`Mod ${page + 1}`)], total: 4420, leftOut: 0 });
+  answer = ({ page }) => ({ mods: [mod(`Mod ${page + 1}`)], total: 4420, leftOut: 0, there: 0 });
   icons = iconsInTests();
   mockIPC(async (command, args) => {
     if (command === "tasks") return tasks;
@@ -130,7 +131,7 @@ const button = (name: string) => screen.getByRole("button", { name });
 const field = () => screen.getByRole("searchbox");
 const sorting = () => screen.getByRole("combobox", { name: "Sort by" });
 const last = () => asked[asked.length - 1];
-const usual: ModSearch = { words: "", categories: [], order: "downloads", page: 0, unfinished: false };
+const usual: ModSearch = { words: "", categories: [], order: "downloads", page: 0, unfinished: false, without: [] };
 
 test("the mods for the instance are there before the player does anything", async () => {
   answer = () => ({
@@ -141,6 +142,7 @@ test("the mods for the instance are there before the player does anything", asyn
     ],
     total: 4420,
     leftOut: 0,
+    there: 0,
   });
   open();
   expect(screen.getByText("Asking Modrinth for mods")).toBeTruthy();
@@ -164,7 +166,7 @@ test("the filters are all in view, and the list begins anew with each", async ()
   await screen.findByText("Mod 1");
   const filters = within(screen.getByRole("complementary", { name: "Filters" }));
   const boxes = filters.getAllByRole("checkbox").map((box) => box.closest("label")!.textContent);
-  expect(boxes).toEqual(["Optimization", "Utility", "Library", "Decoration", "Adventure", "Betas and alphas too"]);
+  expect(boxes).toEqual(["Optimization", "Utility", "Adventure", "World generation", "Technology", "Magic", "Decoration", "Not already installed", "Betas and alphas too"]);
   expect(document.querySelector("details")).toBeNull();
 
   fireEvent.click(button("Next"));
@@ -173,11 +175,11 @@ test("the filters are all in view, and the list begins anew with each", async ()
   // The new page is read from its top.
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Mods" }));
 
-  fireEvent.click(filters.getByRole("checkbox", { name: "Library" }));
-  await waitFor(() => expect(last()).toEqual({ ...usual, categories: ["library"] }));
+  fireEvent.click(filters.getByRole("checkbox", { name: "Magic" }));
+  await waitFor(() => expect(last()).toEqual({ ...usual, categories: ["magic"] }));
   fireEvent.click(filters.getByRole("checkbox", { name: "Utility" }));
-  await waitFor(() => expect(last()!.categories).toEqual(["library", "utility"]));
-  fireEvent.click(filters.getByRole("checkbox", { name: "Library" }));
+  await waitFor(() => expect(last()!.categories).toEqual(["magic", "utility"]));
+  fireEvent.click(filters.getByRole("checkbox", { name: "Magic" }));
   await waitFor(() => expect(last()!.categories).toEqual(["utility"]));
   fireEvent.click(filters.getByRole("checkbox", { name: "Betas and alphas too" }));
   await waitFor(() => expect(last()).toEqual({ ...usual, categories: ["utility"], unfinished: true }));
@@ -204,7 +206,7 @@ test("a search waits for the end of the typing and brings the best match first",
 });
 
 test("a list without a match has the way back, and what was left out is said", async () => {
-  answer = ({ words }) => (words ? { mods: [], total: 0, leftOut: 0 } : { mods: [], total: 30, leftOut: 2 });
+  answer = ({ words }) => (words ? { mods: [], total: 0, leftOut: 0, there: 0 } : { mods: [], total: 30, leftOut: 2, there: 0 });
   open();
   await screen.findByText("2 mods on this page have only a beta or an alpha.");
   expect(screen.queryByRole("button", { name: "Show all mods" })).toBeNull();
@@ -224,6 +226,7 @@ test("what was left out is shown with a button, on the same page", async () => {
     mods: page === 0 || unfinished ? [mod(`Mod ${page + 1}`)] : [],
     total: 30,
     leftOut: unfinished ? 0 : 1,
+    there: 0,
   });
   open();
   await screen.findByText("Mod 1");
@@ -240,26 +243,26 @@ test("what was left out is shown with a button, on the same page", async () => {
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Mods" }));
 
   // With the betas too, nothing is said about finished builds.
-  answer = () => ({ mods: [], total: 30, leftOut: 0 });
+  answer = () => ({ mods: [], total: 30, leftOut: 0, there: 0 });
   fireEvent.click(button("Next"));
   await screen.findByText("No mod on this page has a build for this instance.");
 
   // With finished builds only, the way to the others is the one button.
   fireEvent.click(screen.getByRole("checkbox", { name: "Betas and alphas too" }));
-  answer = () => ({ mods: [], total: 1, leftOut: 1 });
+  answer = () => ({ mods: [], total: 1, leftOut: 1, there: 0 });
   fireEvent.change(field(), { target: { value: "beta" } });
   await screen.findByRole("button", { name: "Show betas and alphas" });
   expect(within(screen.getByRole("region", { name: "Mods" })).getAllByRole("button")).toHaveLength(1);
 
   // What was searched for is there and does not fit, and there is no other page.
-  answer = ({ words }) => ({ mods: [], total: words ? 1 : 30, leftOut: 0 });
+  answer = ({ words }) => ({ mods: [], total: words ? 1 : 30, leftOut: 0, there: 0 });
   fireEvent.change(field(), { target: { value: "lamps" } });
   fireEvent.click(await screen.findByRole("button", { name: "Show all mods" }));
   await waitFor(() => expect(last()).toMatchObject({ words: "" }));
 });
 
 test("what was left out is said above the list while the player searches by words", async () => {
-  answer = () => ({ mods: [mod("Lamps")], total: 30, leftOut: 1 });
+  answer = () => ({ mods: [mod("Lamps")], total: 30, leftOut: 1, there: 0 });
   open();
   const line = await screen.findByText("1 mod on this page has only a beta or an alpha.");
   const isAbove = () => Boolean(screen.getByText(/has only a beta/).compareDocumentPosition(screen.getByText("Lamps")) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -268,6 +271,78 @@ test("what was left out is said above the list while the player searches by word
   fireEvent.change(field(), { target: { value: "lamps" } });
   expect(isAbove()).toBe(true);
   expect(screen.getAllByText(/has only a beta/)).toHaveLength(1);
+});
+
+test("what is in the instance stays out of the list until the player wants it", async () => {
+  let known: (mods: string[]) => void = () => {};
+  there = () => new Promise((done) => (known = done));
+  open();
+  // Else what is there would come and go again.
+  await screen.findByText("Asking Modrinth for mods");
+  await waitFor(() => expect(looks).toBe(1));
+  expect(asked).toEqual([]);
+  await act(async () => {
+    known(["iris", "sodium"]);
+    await Promise.resolve();
+  });
+  await screen.findByText("Mod 1");
+  expect(asked).toEqual([{ ...usual, without: ["iris", "sodium"] }]);
+  const box = () => screen.getByRole<HTMLInputElement>("checkbox", { name: "Not already installed" });
+  expect(box().checked).toBe(true);
+
+  // One that came just now keeps its row, and the next page is one of the same list.
+  there = ["iris", "sodium", "Mod 1"];
+  fireEvent.click(button("Install Mod 1"));
+  await waitFor(() => expect(begun).toHaveLength(1));
+  await send({ state: { type: "finished" } });
+  await screen.findByText("Installed");
+  expect(asked).toHaveLength(1);
+  fireEvent.click(button("Next"));
+  await waitFor(() => expect(last()).toEqual({ ...usual, page: 1, without: ["iris", "sodium"] }));
+  // A new list is without it.
+  await screen.findByText("Mod 2");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Magic" }));
+  await waitFor(() => expect(last()).toEqual({ ...usual, categories: ["magic"], without: there }));
+
+  fireEvent.click(box());
+  await waitFor(() => expect(last()).toEqual({ ...usual, categories: ["magic"] }));
+  expect(box().checked).toBe(false);
+});
+
+test("whoever looks for a mod that is installed reads so, and gets to it", async () => {
+  there = ["Sodium"];
+  answer = ({ words, without }) => {
+    if (!words) return { mods: [mod("Mod 1")], total: 30, leftOut: 0, there: 0 };
+    const isLeftOut = without.length > 0;
+    return { mods: isLeftOut ? [] : [mod("Sodium")], total: isLeftOut ? 0 : 1, leftOut: 0, there: isLeftOut ? 1 : 0 };
+  };
+  open();
+  await screen.findByText("Mod 1");
+  fireEvent.change(field(), { target: { value: "sodium" } });
+  await screen.findByText("1 mod that fits is installed already.");
+  expect(screen.queryByText("No mod fits what you are looking for.")).toBeNull();
+  expect(within(screen.getByRole("region", { name: "Mods" })).getAllByRole("button")).toHaveLength(1);
+
+  fireEvent.click(button("Show installed mods"));
+  await screen.findByText("What Sodium does.");
+  expect(last()).toEqual({ ...usual, words: "sodium", order: "relevance" });
+  expect(screen.getByText("Installed")).toBeTruthy();
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Not already installed" }).checked).toBe(false);
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Mods" }));
+
+  // With others that fit it is a line above them.
+  answer = () => ({ mods: [mod("Sodium Extra")], total: 1, leftOut: 1, there: 2 });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Not already installed" }));
+  const row = await screen.findByText("Sodium Extra");
+  for (const line of ["2 mods that fit are installed already.", "1 mod on this page has only a beta or an alpha."])
+    expect(screen.getByText(line).compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("when nobody knows what is in the instance, every mod is there", async () => {
+  there = busy;
+  open();
+  await screen.findByText("Mod 1");
+  expect(asked).toEqual([usual]);
 });
 
 test("each mod has a link to its page, and why that does not open is said in its row", async () => {
@@ -283,7 +358,7 @@ test("each mod has a link to its page, and why that does not open is said in its
 });
 
 test("a game version without any mods says so, and leads back to the instance", async () => {
-  answer = () => ({ mods: [], total: 0, leftOut: 0 });
+  answer = () => ({ mods: [], total: 0, leftOut: 0, there: 0 });
   open();
   await screen.findByText("Modrinth has no mods for this game version yet.");
   expect(field().getAttribute("aria-label")).toBe("Search mods on Modrinth");
@@ -297,7 +372,7 @@ test("typing, sorting and each filter lead from a later page to the first one", 
   const changes = [
     () => fireEvent.change(field(), { target: { value: "sodium" } }),
     () => choose(sorting(), "Recently updated"),
-    () => fireEvent.click(screen.getByRole("checkbox", { name: "Library" })),
+    () => fireEvent.click(screen.getByRole("checkbox", { name: "Magic" })),
     () => fireEvent.click(screen.getByRole("checkbox", { name: "Betas and alphas too" })),
   ];
   for (const change of changes) {
@@ -341,7 +416,7 @@ test("nothing is tried again for an instance that can have no mods", async () =>
 test("an answer that comes late does not take the place of a newer one", async () => {
   const waiting: (() => void)[] = [];
   answer = ({ page }) =>
-    new Promise((done) => waiting.push(() => done({ mods: [mod(`Mod ${page + 1}`)], total: 50, leftOut: 0 })));
+    new Promise((done) => waiting.push(() => done({ mods: [mod(`Mod ${page + 1}`)], total: 50, leftOut: 0, there: 0 })));
   open();
   await waitFor(() => expect(waiting).toHaveLength(1));
   waiting[0]!();
@@ -365,7 +440,7 @@ test("an answer that comes late does not take the place of a newer one", async (
   expect(screen.getByText("21 to 30 of 50")).toBeTruthy();
 
   // Nobody knows yet how many pages another list has.
-  fireEvent.click(screen.getByRole("checkbox", { name: "Library" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Magic" }));
   expect(button("Next").getAttribute("aria-disabled")).toBe("true");
   await waitFor(() => expect(waiting).toHaveLength(4));
   waiting[3]!();
@@ -440,7 +515,7 @@ test("the player decides about a mod that may not work", async () => {
 });
 
 test("a mod that is there says so, and one that did not come says why and can be tried again", async () => {
-  answer = () => ({ mods: [mod("Here"), mod("Lost"), mod("Late")], total: 3, leftOut: 0 });
+  answer = () => ({ mods: [mod("Here"), mod("Lost"), mod("Late")], total: 3, leftOut: 0, there: 0 });
   const lost: CoreError = { code: "unavailable", message: "Modrinth does not have this mod any more." };
   planned = (name) => (name === "Lost" ? lost : plan(name, { isThere: name === "Here" }));
   open();
@@ -513,7 +588,7 @@ test("an update of a mod is not its install", async () => {
 
 test("a mod that is still being added says so when the player comes back to the screen", async () => {
   const other = { ...task({ id: 9 }), instance: { id: "another", work: "mods" as const, project: "Mod 1" } };
-  answer = () => ({ mods: [mod("Mod 1"), mod("Mod 2")], total: 2, leftOut: 0 });
+  answer = () => ({ mods: [mod("Mod 1"), mod("Mod 2")], total: 2, leftOut: 0, there: 0 });
   tasks = [task({ percent: 30 }, "Mod 2"), other, task({ id: 5, state: { type: "finished" } })];
   open();
 
@@ -522,7 +597,7 @@ test("a mod that is still being added says so when the player comes back to the 
 });
 
 test("two mods that each need a word of the player are asked about one after another", async () => {
-  answer = () => ({ mods: [mod("One"), mod("Two")], total: 2, leftOut: 0 });
+  answer = () => ({ mods: [mod("One"), mod("Two")], total: 2, leftOut: 0, there: 0 });
   planned = (name) => plan(name, { problems: [{ type: "gone", data: { project: null, neededBy: named(name) } }] });
   open();
   fireEvent.click(await screen.findByRole("button", { name: "Install One" }));
@@ -538,7 +613,7 @@ test("two mods that each need a word of the player are asked about one after ano
 
 test("a mod that is in the instance is marked, also one that came along with another", async () => {
   there = ["Iris"];
-  answer = () => ({ mods: [mod("Iris"), mod("Lamps"), mod("Glass")], total: 3, leftOut: 0 });
+  answer = () => ({ mods: [mod("Iris"), mod("Lamps"), mod("Glass")], total: 3, leftOut: 0, there: 0 });
   open();
   const row = (name: string) => screen.getByText(name).closest<HTMLElement>(".row")!;
   await screen.findByText("Lamps");
@@ -561,13 +636,14 @@ test("what is there is looked at again when the player comes back, and a late an
     answers[look]!(mods);
     await act(() => new Promise((resolve) => setTimeout(resolve)));
   };
-  answer = () => ({ mods: [mod("Iris"), mod("Lamps")], total: 2, leftOut: 0 });
+  answer = () => ({ mods: [mod("Iris"), mod("Lamps")], total: 2, leftOut: 0, there: 0 });
   open();
-  await screen.findByText("Lamps");
+  await waitFor(() => expect(looks).toBe(1));
   act(() => void window.dispatchEvent(new Event("focus")));
   await waitFor(() => expect(looks).toBe(2));
 
   await says(1, ["Lamps"]);
+  await screen.findByText("Lamps");
   await waitFor(() => expect(screen.queryByRole("button", { name: "Install Lamps" })).toBeNull());
   await says(0, ["Iris"]);
   expect(button("Install Iris")).toBeTruthy();
@@ -584,7 +660,7 @@ test("a mod can be installed when nobody can say what is there", async () => {
 });
 
 test("each mod has the icon of its project", async () => {
-  answer = () => ({ mods: [mod("Iris"), mod("Sodium")], total: 2, leftOut: 0 });
+  answer = () => ({ mods: [mod("Iris"), mod("Sodium")], total: 2, leftOut: 0, there: 0 });
   open();
   await waitFor(() => expect(icons.asked.map(({ data }) => data)).toEqual(["Iris", "Sodium"]));
 });
