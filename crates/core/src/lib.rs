@@ -85,7 +85,7 @@ use net::Net;
 use preset::apply::{PresetPlanSeen, Wish};
 use preset::matrix::{Column, Look, PresetGames, columns};
 use preset::plan::{Here, PresetPlan};
-use preset::{Entry, PresetChange, PresetSeen, PresetsSeen};
+use preset::{Entry, PresetChange, PresetJava, PresetSeen, PresetsSeen};
 use settings::{CurrentSettings, SettingChange, SettingsFile};
 use signs::on_one_line;
 use store::DataFolder;
@@ -468,17 +468,18 @@ impl Core {
     /// What a slider for the memory goes by.
     pub fn memory(&self, of: &MemoryOf) -> Result<Memory> {
         let nothing = JavaSettings::default();
-        if let MemoryOf::Instance(id) = of {
-            instance::one(self.data.root(), id)?;
-        }
+        let root = self.data.root();
+        let presets = match of {
+            MemoryOf::Instance(id) => preset::java_of(root, &instance::one(root, id)?.presets),
+            MemoryOf::Launcher | MemoryOf::NewInstance => Vec::new(),
+        };
         let everywhere = match of {
             MemoryOf::Launcher => nothing.clone(),
             MemoryOf::NewInstance | MemoryOf::Instance(_) => self.settings().settings.java,
         };
         let layers = Layers {
             instance: &nothing,
-            // Theirs come with story E10-4.
-            presets: &[],
+            presets: &presets,
             launcher: &everywhere,
             usual_memory_mb: java::usual_memory(self.memory_mb),
             java: None,
@@ -1040,7 +1041,11 @@ impl Core {
     /// The same, in the words that the player sees before there is an instance. It runs inside a tokio runtime.
     pub async fn plan_new_instance(&self, preset: &str, game: &str) -> Result<PresetPlanSeen> {
         let plan = self.plan_preset_on(preset, game).await?;
-        Ok(PresetPlanSeen::of(plan, game.to_owned()))
+        let id = preset.to_owned();
+        let read = move |root: &Path| preset::one(root, &id);
+        let java = PresetJava::of(&store::on_the_disk(self.data.root(), read).await?);
+        let links = Some(java);
+        Ok(PresetPlanSeen::of(plan, game.to_owned(), links))
     }
 
     /// For which versions of the player's instances a preset is ready. `asks` is whether Modrinth is asked about what is

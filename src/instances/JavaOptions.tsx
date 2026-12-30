@@ -1,6 +1,7 @@
 import { type ClipboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { commands, type Collector, type ExtraOption, type Gc, type Instance, type JavaOptions as Options, type JavaTest, type Origin, type Others } from "../core/bindings";
 import { Button } from "../parts/Button";
+import { COLLECTORS } from "../parts/collectors";
 import { Dropdown } from "../parts/Dropdown";
 import { Fold } from "../parts/Fold";
 import { Icon } from "../parts/Icon";
@@ -98,13 +99,6 @@ export function JavaOptions({ instance, ask, startWithout }: Props) {
   );
 }
 
-/** The choices, and when each of them is right. */
-const COLLECTORS: Record<Collector, { name: () => string; line: () => string }> = {
-  automatic: { name: () => say("java.gc.automatic"), line: () => say("java.gc.automatic.line") },
-  g1: { name: () => say("java.gc.g1"), line: () => say("java.gc.g1.line") },
-  zgc: { name: () => say("java.gc.zgc"), line: () => say("java.gc.zgc.line") },
-};
-
 interface OfTheCollector extends Pick<Props, "ask"> {
   gc: Gc;
   version: Options["version"];
@@ -115,13 +109,13 @@ function CollectorRow({ gc: { set, inherited, used, missing }, version, ask }: O
   const id = useId();
   const isThere = useIsThere();
   const [refused, setRefused] = useState("");
+  const control = useRef<HTMLDivElement>(null);
+  const isOfAPreset = inherited.origin.type === "preset";
+  const usual = COLLECTORS[inherited.value].name();
   const why = (gc: Collector) => say("java.gc.missing", { name: COLLECTORS[gc].name(), version: version ?? "" });
   const choices = Object.entries(COLLECTORS) as [Collector, (typeof COLLECTORS)[Collector]][];
   const lineOf = ([gc, { line }]: (typeof choices)[number]) => [gc, missing.includes(gc) ? why(gc) : line()];
-  const choose = async (chosen: Collector) => {
-    // As the usual one is no choice of its own, and follows when that changes.
-    setRefused(await ask({ type: "collector", data: chosen === inherited ? null : chosen }, isThere));
-  };
+  const choose = async (chosen: Collector | null) => setRefused(await ask({ type: "collector", data: chosen }, isThere));
   return (
     <Rows>
       <Row
@@ -130,21 +124,41 @@ function CollectorRow({ gc: { set, inherited, used, missing }, version, ask }: O
         line={
           <>
             <span>
-              {say("java.gc.line")} {used === set && COLLECTORS[set].line()}
+              {say("java.gc.line")} {used === set.value && COLLECTORS[set.value].line()}
             </span>{" "}
-            {used !== set && <span className="java-ignored">{say("java.gc.other", { name: COLLECTORS[set].name(), version: version ?? "", used: COLLECTORS[used].name() })}</span>}
+            {used !== set.value && <span className="java-ignored">{say("java.gc.other", { name: COLLECTORS[set.value].name(), version: version ?? "", used: COLLECTORS[used].name() })}</span>}
           </>
         }
         problem={refused}
       >
-        <Dropdown
-          labelledBy={id}
-          options={Object.fromEntries(choices.map(([gc, { name }]) => [gc, name()])) as Record<Collector, string>}
-          lines={Object.fromEntries(choices.map(lineOf)) as Record<Collector, string>}
-          greyed={missing}
-          value={set}
-          onChange={(chosen) => void choose(chosen)}
-        />
+        <div ref={control} className="java-collector">
+          <Dropdown
+            labelledBy={id}
+            options={Object.fromEntries(choices.map(([gc, { name }]) => [gc, name()])) as Record<Collector, string>}
+            lines={Object.fromEntries(choices.map(lineOf)) as Record<Collector, string>}
+            greyed={missing}
+            value={set.value}
+            // As the usual one is no choice of its own, and follows when that changes.
+            onChange={(chosen) => void choose(chosen === inherited.value ? null : chosen)}
+          />
+          {/* The list cannot give back what is greyed in it. */}
+          {(isOfAPreset || missing.includes(inherited.value)) && (
+            <div className="java-collector-from">
+              {set.origin.type === "preset" && <span className="java-from">{say("java.from.preset")}</span>}
+              {set.origin.type === "instance" && (
+                <Button
+                  link
+                  onClick={() => {
+                    void choose(null);
+                    control.current!.querySelector("button")!.focus();
+                  }}
+                >
+                  {isOfAPreset ? say("java.gc.back-preset", { name: usual }) : say("java.gc.back", { name: usual })}
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
       </Row>
     </Rows>
   );
@@ -332,7 +346,7 @@ function Extra({ id, extra, ask, toCollector, children }: OfTheRows) {
             toCollector={toCollector}
             onRemove={() => {
               removed.current = at;
-              void turn({ type: "removeJavaOption", data: one.text }, say("java.removed", { name: one.text }));
+              void turn({ type: one.fate === "droppedForNothing" ? "useJavaOption" : "removeJavaOption", data: one.text }, say("java.removed", { name: one.text }));
             }}
             onDrop={() => void turn({ type: "dropJavaOption", data: one.text }, say("java.dropped", { name: one.text }))}
             onUse={() => void turn({ type: "useJavaOption", data: one.text }, say("java.used", { name: one.text }))}
@@ -434,6 +448,10 @@ function whatOf({ fate, about }: ExtraOption, id: string, toCollector: () => voi
       return about ?? say("java.unknown");
     case "dropped":
       return say("java.left-out");
+    case "droppedForNothing":
+      return say("java.left-out.for-nothing");
+    case "notJustTuning":
+      return ignored(say("java.ignored.preset"));
     case "setAsMemory":
       return ignored(say("java.ignored.memory"), true);
     case "aboveTheMemory":

@@ -8,6 +8,7 @@ import { addressOfInstance } from "../shell/route";
 import { InstanceScreen } from "./InstanceScreen";
 
 /** What the core has on the disk, and what it was asked to change. */
+const AUTOMATIC: Gc["set"] = { value: "automatic", origin: { type: "game" } };
 let saved: Instance;
 let changes: InstanceChange[];
 /** What the core says about the options. */
@@ -41,7 +42,7 @@ beforeEach(() => {
     presets: [],
   };
   changes = [];
-  const gc: Gc = { set: "automatic", inherited: "automatic", used: "automatic", missing: [] };
+  const gc: Gc = { set: AUTOMATIC, inherited: AUTOMATIC, used: "automatic", missing: [] };
   options = { gc, version: 25, extra: [one("-Da=1")], runs: [{ value: "-Xmx4096M", origin: launcher }], others: { type: "known", data: 11 } };
   tested = { accepts: true, text: "Java 25 accepts them.", startsWithout: true, isMemory: false };
   played = [];
@@ -71,7 +72,11 @@ beforeEach(() => {
       if (isReadOnly) throw { code: "storage", message: "MC Launcher could not save the file." } as unknown as Error;
       changes.push(change);
       if (change.data === "nothing") throw { code: "invalidInput", message: "There is no Java option in this." } as unknown as Error;
-      if (change.type === "collector") options.gc.set = options.gc.used = change.data ?? options.gc.inherited;
+      if (change.type === "collector") {
+        const { gc } = options;
+        gc.set = change.data ? { value: change.data, origin: { type: "instance" } } : gc.inherited;
+        gc.used = gc.set.value;
+      }
       const text = typeof change.data === "string" ? change.data : "";
       if (change.type === "addJavaOptions") options.extra.push(one(text));
       if (change.type === "removeJavaOption") options.extra = options.extra.filter((option) => option.text !== text);
@@ -429,7 +434,7 @@ test("the garbage collector is chosen from three, each with when it is right", a
     { type: "collector", data: null },
   ]);
 
-  options.gc.inherited = "zgc";
+  options.gc.inherited = { value: "zgc", origin: launcher };
   act(() => void window.dispatchEvent(new Event("focus")));
   await settle();
   pick(/^G1/);
@@ -440,7 +445,7 @@ test("the garbage collector is chosen from three, each with when it is right", a
 
 test("one that this Java does not have cannot be chosen, and one that is set says so", async () => {
   options.version = 8;
-  options.gc = { set: "zgc", inherited: "automatic", used: "automatic", missing: ["zgc"] };
+  options.gc = { set: { value: "zgc", origin: { type: "instance" } }, inherited: AUTOMATIC, used: "automatic", missing: ["zgc"] };
   await open();
 
   expect(collector().textContent).toBe("ZGC");
@@ -455,6 +460,50 @@ test("one that this Java does not have cannot be chosen, and one that is set say
   pick(/^ZGC Java 8/);
   await settle();
   expect(changes).toHaveLength(1);
+});
+
+test("the choice of a preset holds until the instance has its own, and is one press away then", async () => {
+  const ofThePreset = { value: "g1" as const, origin: { type: "preset" as const, data: "heavy" } };
+  options.gc = { set: ofThePreset, inherited: ofThePreset, used: "g1", missing: [] };
+  await open();
+  const row = within(collector().closest<HTMLElement>(".row")!);
+  row.getByText("From the preset");
+
+  pick(/^Automatic/);
+  const back = await row.findByRole("button", { name: "Back to the preset's G1" });
+  expect(row.queryByText("From the preset")).toBeNull();
+  back.focus();
+  fireEvent.click(back);
+  await waitFor(() => expect(collector().textContent).toBe("G1"));
+  expect(document.activeElement).toBe(collector());
+  expect(changes).toEqual([
+    { type: "collector", data: "automatic" },
+    { type: "collector", data: null },
+  ]);
+  expect(row.queryByRole("button", { name: /^Back to/ })).toBeNull();
+});
+
+test("a usual choice that this Java does not have can be given back all the same", async () => {
+  options.version = 8;
+  options.gc = { set: { value: "g1", origin: { type: "instance" } }, inherited: { value: "zgc", origin: launcher }, used: "g1", missing: ["zgc"] };
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "Back to the usual ZGC" }));
+  await waitFor(() => expect(changes).toEqual([{ type: "collector", data: null }]));
+});
+
+test("an option of a preset that may do more than tune Java says how to use it", async () => {
+  options.extra = [one("-javaagent:C:/a.jar", { origin: { type: "preset", data: "heavy" }, fate: "notJustTuning" })];
+  await open();
+  expect(rows()).toEqual(["-javaagent:C:/a.jarIgnored: it is from a preset, and may do more than tune Java. Add it below if you trust it."]);
+  screen.getByRole("button", { name: "Leave out -javaagent:C:/a.jar" });
+});
+
+test("an option that is left out for nothing can be taken away", async () => {
+  options.extra = [one("-Dgone=1", { fate: "droppedForNothing" })];
+  await open();
+  expect(rows()).toEqual(["-Dgone=1Left out, but no preset or setting names it any more."]);
+  fireEvent.click(screen.getByRole("button", { name: "Remove -Dgone=1" }));
+  await waitFor(() => expect(changes).toEqual([{ type: "useJavaOption", data: "-Dgone=1" }]));
 });
 
 test("a choice that cannot be saved stays as it was, and says why", async () => {

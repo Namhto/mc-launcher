@@ -470,7 +470,11 @@ export type Fate =
 /**  Java would take it for something else, or the option after it for a part of it. */
 "notAnOption" | 
 /**  With it, Java does something else and ends. */
-"endsJava";
+"endsJava" | 
+/**  It came with a preset, which can be somebody else's, and it may do more than tune Java. */
+"notJustTuning" | 
+/**  The instance does without it, and no other place names it any more. */
+"droppedForNothing";
 
 export type FaultyMod = {
 	/**  The name of its file as it is now. */
@@ -580,9 +584,9 @@ export type GameWindow =
 /**  The garbage collector of an instance, for the list to choose from. */
 export type Gc = {
 	/**  What is set, for the instance or else in the next place that says something. */
-	set: Collector,
+	set: Sourced<Collector>,
 	/**  What would be set if the instance said nothing. */
-	inherited: Collector,
+	inherited: Sourced<Collector>,
 	/**  What the game gets. It is another one when its Java does not have the one that is set. */
 	used: Collector,
 	/**  Those that this Java does not have. While nobody knows which Java it is, there is none. */
@@ -1189,6 +1193,12 @@ export type Portable = {
 export type PresetChange = { type: "name"; data: string } | { type: "description"; data: string } | 
 /**  The least finished builds that are taken without a question. */
 { type: "builds"; data: Stage } | 
+/**  The memory for the game, in megabytes. Nothing leaves it to the launcher. */
+{ type: "memory"; data?: number | null } | 
+/**  How Java frees memory. Nothing to do as the launcher says. */
+{ type: "collector"; data?: Collector | null } | 
+/**  The further options of Java, all of them in one line. An empty one has none. */
+{ type: "javaOptions"; data: string } | 
 /**  Takes an entry out. */
 { type: "remove"; data: {
 	project: string,
@@ -1215,6 +1225,16 @@ export type PresetGames = {
 	problem?: CoreError | null,
 };
 
+/**  The Java settings of a preset, as a screen shows them. */
+export type PresetJava = {
+	memoryMb?: number | null,
+	gc?: Collector | null,
+	/**  The further options as one line. */
+	options: string,
+	/**  How many there are. */
+	count: number,
+};
+
 /**  What the player decides about before a preset is applied. */
 export type PresetPlanSeen = {
 	/**  The version of the game that the builds are for. */
@@ -1228,8 +1248,13 @@ export type PresetPlanSeen = {
 	/**  How many files are fetched, and how large they are together. */
 	files: number,
 	bytes: number,
-	/**  Whether applying it changes anything about the mods. */
+	/**  Whether applying it changes anything. */
 	changes: boolean,
+	/**
+	 *  What the instance follows once it has the preset: these settings, as long as it sets none itself. Nothing when
+	 *  it has the preset already.
+	 */
+	links?: PresetJava | null,
 	/**  Stands for all of this. Whoever applies the preset gives it back, and so agrees to this and to nothing else. */
 	token: string,
 };
@@ -1240,6 +1265,7 @@ export type PresetSeen = {
 	name: string,
 	description: string,
 	builds: Stage,
+	java: PresetJava,
 	entries: EntrySeen[],
 };
 

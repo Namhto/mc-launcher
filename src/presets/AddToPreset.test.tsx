@@ -5,8 +5,9 @@ import { beforeEach, expect, test } from "vitest";
 import type { CoreError, FoundMod, ModSearch, PresetSeen } from "../core/bindings";
 import { iconsInTests } from "../parts/icons-in-tests";
 import { AddToPreset } from "./AddToPreset";
+import { NO_JAVA } from "./java-in-tests";
 
-const mine: PresetSeen = { id: "mine", name: "My mods", description: "", builds: "release", entries: [{ project: "Iris", kind: "mod", short: "iris" }, { project: "Lamps", kind: "datapack", short: "lamps" }] };
+const mine: PresetSeen = { id: "mine", name: "My mods", description: "", builds: "release", java: NO_JAVA, entries: [{ project: "Iris", kind: "mod", short: "iris" }, { project: "Lamps", kind: "datapack", short: "lamps" }] };
 const mod = (name: string): FoundMod => ({ id: name, name, summary: `What ${name} does.`, downloads: 1, categories: [], stage: null });
 
 let presets: PresetSeen[];

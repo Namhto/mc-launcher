@@ -1442,7 +1442,8 @@ mod tests {
 
         let none = json!({ "all": [], "unusable": [] });
         assert_eq!(ask("presets", json!({})), Ok(none.clone()));
-        let made = json!({ "id": "mine", "name": "Mine", "description": "", "builds": "release", "entries": [] });
+        let java = json!({ "memoryMb": null, "gc": null, "options": "", "count": 0 });
+        let made = json!({ "id": "mine", "name": "Mine", "description": "", "builds": "release", "java": java, "entries": [] });
         assert_eq!(
             ask("create_preset", json!({ "name": "Mine" })),
             Ok(made.clone())
@@ -1473,6 +1474,21 @@ mod tests {
         let out = json!({ "type": "remove", "data": { "project": "AANobbMI", "kind": "mod" } });
         let changed = ask("change_preset", json!({ "preset": "mine", "change": out }));
         assert_eq!(changed, Ok(made));
+        for (kind, data) in [
+            ("memory", json!(6144)),
+            ("collector", json!("zgc")),
+            ("javaOptions", json!("-server  -Da=1")),
+        ] {
+            let change = json!({ "type": kind, "data": data });
+            ask(
+                "change_preset",
+                json!({ "preset": "mine", "change": change }),
+            )
+            .unwrap();
+        }
+        let all = ask("presets", json!({})).unwrap();
+        let java = json!({ "memoryMb": 6144, "gc": "zgc", "options": "-server -Da=1", "count": 2 });
+        assert_eq!(all["all"][0]["java"], java);
         assert_eq!(
             ask("delete_preset", json!({ "preset": "mine" })),
             Ok(Value::Null)

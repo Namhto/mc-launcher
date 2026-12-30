@@ -735,7 +735,10 @@ fn the_preview_of_the_java_options_is_what_the_game_gets() {
     // The Java of this version is too old for it, and the game starts all the same.
     change(InstanceChange::Collector(Some(Collector::Zgc)));
     let gc = seen().gc;
-    assert_eq!((gc.set, gc.used), (Collector::Zgc, Collector::Automatic));
+    assert_eq!(
+        (gc.set.value, gc.used),
+        (Collector::Zgc, Collector::Automatic)
+    );
     assert_eq!(gc.missing, [Collector::Zgc]);
     assert_eq!(seen().runs, now.runs);
     // Java 8 would refuse it, in the test before the game as well.
@@ -1821,6 +1824,70 @@ fn has_java(bench: &Bench, java: serde_json::Value) {
         serde_json::from_slice(&fs::read(&instance).unwrap()).unwrap();
     kept["java"] = java;
     fs::write(&instance, kept.to_string()).unwrap();
+}
+
+#[test]
+fn a_game_gets_what_its_presets_say_about_java() {
+    let bench = Bench::with_an_instance().signed_in();
+    let root = bench.core.data().root();
+    let preset = |id: &str, java: serde_json::Value| {
+        let all =
+            json!({ "schema": 1, "name": id, "loader": "fabric", "entries": [], "java": java });
+        let folder = root.join(crate::preset::FOLDER);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join(format!("{id}.json")), all.to_string()).unwrap();
+    };
+    // The Java of this version has no ZGC, and the last option may be anything.
+    let heavy = json!({ "memoryMb": 5120, "gc": "zgc", "extraArgs": ["-server", "-Dstrange=1"] });
+    preset("heavy", heavy);
+    preset(
+        "light",
+        json!({ "memoryMb": 1024, "extraArgs": ["-XX:+AlwaysPreTouch"] }),
+    );
+    let applied = ["heavy", "light", "gone"].map(str::to_owned).to_vec();
+    crate::instance::set_presets(root, "first", applied).unwrap();
+    let begins = || {
+        assert_eq!(bench.play().0.state, TaskState::Finished);
+        bench.until_the_game_has_ended();
+        let command = bench.command("first").unwrap();
+        let shown: Vec<String> = command
+            .arguments
+            .iter()
+            .map(|one| one.shown().to_owned())
+            .collect();
+        shown[..3].to_vec()
+    };
+
+    assert_eq!(begins(), ["-Xmx5120M", "-server", "-XX:+AlwaysPreTouch"]);
+    // The instance follows them as they change, until it says something itself.
+    preset(
+        "light",
+        json!({ "memoryMb": 6144, "extraArgs": ["-XX:+AlwaysPreTouch"] }),
+    );
+    assert_eq!(begins(), ["-Xmx6144M", "-server", "-XX:+AlwaysPreTouch"]);
+    let change = |change| bench.core.change_instance("first", change).unwrap();
+    change(InstanceChange::Memory(Some(2048)));
+    change(InstanceChange::DropJavaOption("-server".into()));
+    assert_eq!(begins()[..2], ["-Xmx2048M", "-XX:+AlwaysPreTouch"]);
+    change(InstanceChange::Memory(None));
+    assert_eq!(begins()[..2], ["-Xmx6144M", "-XX:+AlwaysPreTouch"]);
+
+    // One that this Java does not take is said for this instance, and the preset keeps it.
+    preset("light", json!({ "extraArgs": ["-XX:+ZGenerational"] }));
+    let file = root.join(crate::preset::FOLDER).join("light.json");
+    let before = fs::read(&file).unwrap();
+    let (task, _) = bench.play();
+    let refused = failure(&task);
+    assert_eq!(refused.code, ErrorCode::JavaOptionsRefused);
+    assert!(
+        refused
+            .message
+            .contains("Java 8 does not know -XX:+ZGenerational."),
+        "{refused:?}"
+    );
+    assert_eq!(fs::read(&file).unwrap(), before);
+    change(InstanceChange::DropJavaOption("-XX:+ZGenerational".into()));
+    assert_eq!(begins()[0], "-Xmx5120M");
 }
 
 #[test]

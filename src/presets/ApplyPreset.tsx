@@ -18,6 +18,7 @@ import { say } from "../text/say";
 import "./applyPreset.css";
 import { lastApplied, setLastApplied } from "./lastApplied";
 import { PlanInFull, PlanInShort } from "./PlanInWords";
+import { hasJava } from "./PresetJava";
 import { usePlan } from "./usePlan";
 import { usePresets } from "./usePresets";
 
@@ -75,7 +76,7 @@ export function ApplyPreset({ preset: from, instance: to, heading }: Props) {
             <NotYet text={say("apply.no-instance")} button={say("no-fabric.new-instance")} address={addressOfNewWith(preset.id)} />
           ) : !instance ? (
             <Problem>{say("apply.instance-gone")}</Problem>
-          ) : preset.entries.length === 0 ? (
+          ) : preset.entries.length === 0 && !hasJava(preset.java) ? (
             <NotYet text={say("presets.empty")} button={say("mods.title")} address={addressOfAddToPreset(preset.id)} />
           ) : (
             <Review key={JSON.stringify([preset.id, instance.id])} preset={preset} instance={instance} back={back.address} heading={heading} />

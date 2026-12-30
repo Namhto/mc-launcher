@@ -70,7 +70,7 @@ Most of the code of MC Launcher is written by an AI coding assistant. I decide w
 
 ## Where the project stands
 
-The second milestone is done: the launcher installs vanilla Minecraft and starts it. Of the third, most is there; Java settings in a preset are still to come. This works:
+The second milestone is done: the launcher installs vanilla Minecraft and starts it. Of the third, every part is there, and it is being tested as a whole. This works:
 
 - any version of the game that Mojang lists can be chosen and installed, with the Java that it needs. Ten releases from 1.5.2 to the latest are installed in the tests, and 1.8.9 and the latest are started. Each instance has a folder of its own
 - instances as cards or as a list, with a search that also finds worlds, and with rename, duplicate and delete, which puts the folder into the recycle bin
@@ -79,7 +79,7 @@ The second milestone is done: the launcher installs vanilla Minecraft and starts
 - updates for one mod or for all of them, with a way back to the files from before, and any other version of a mod by choice
 - mod files that the player puts into the folder by hand: those that Modrinth knows are updated like the others
 - a switch that turns a mod off and on, and Remove, which says which other mods need that one and offers the libraries that nothing else needs
-- presets: lists of mods to put together on the Presets screen, or to save from an instance. A table shows for which game versions of your instances each mod has a build. One is applied to an instance after a look at what will happen: which mods are ready, which have only a beta or no build yet, and what comes along. All of it comes, or nothing. A new instance can begin with one
+- presets: lists of mods to put together on the Presets screen, or to save from an instance. A table shows for which game versions of your instances each mod has a build. One is applied to an instance after a look at what will happen: which mods are ready, which have only a beta or no build yet, and what comes along. All of it comes, or nothing. A new instance can begin with one. A preset can also bring the memory, the garbage collector and Java options, which an instance follows until it sets its own
 - a check of the mods before a game with Fabric starts. It names a mod that is missing, too old, made for another version or in the way of another one, with a button that helps, before the game would stop because of it
 - a slider for the memory of the game, for all instances or for one of them, and the size of the game's window
 - how Java frees memory, for an instance: Automatic, G1 or ZGC, as far as its Java has it
@@ -96,7 +96,7 @@ The sign-in works with a real account, and the game has been played with one, wi
 
 The whole project was audited on 29 Dec 2026, by AI like the reviews: architecture, code, security and interface. The audit found nothing that has to be fixed at once, and 15 small things to improve. Most of them are corrected since, and the rest are planned. [The report](docs/audits/audit-2026-12-29.md) shows the state of the app on that day and is not changed afterwards.
 
-Next come the Java settings of a preset.
+Next come resource packs and shader packs.
 
 | Milestone | What it brings |
 |---|---|

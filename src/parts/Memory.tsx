@@ -11,7 +11,7 @@ const GB = 1024;
 const STEP = GB / 2;
 
 /** "4 GB" or "4.5 GB". */
-const inWords = (mb: number) => say("size.gb", { size: String(Math.round((mb / GB) * 10) / 10) });
+export const inWords = (mb: number) => say("size.gb", { size: String(Math.round((mb / GB) * 10) / 10) });
 
 /** What the slider goes by, once the core has said it. Without the ID of an instance it is of `type`. */
 function useMemory(type: Exclude<MemoryOf["type"], "instance">, id?: string) {
@@ -130,7 +130,9 @@ export function InstanceMemory({ id, java, onChange }: OfAnInstance) {
               focus();
             }}
           >
-            {say("memory.back", { size: inWords(memory.inherited.value) })}
+            {memory.inherited.origin.type === "preset"
+              ? say("memory.back-preset", { size: inWords(memory.inherited.value) })
+              : say("memory.back", { size: inWords(memory.inherited.value) })}
           </Button>
         )}
       </div>

@@ -544,6 +544,62 @@ async fn the_preset_that_was_applied_last_comes_last() {
     assert_eq!(presets_of(&trial), ["mine", "other"]);
 }
 
+/// Gives the preset "mine" these Java settings.
+fn java(trial: &Trial, java: &Value) {
+    let file = trial.root.path().join("presets/mine.json");
+    let mut all: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    all["java"] = java.clone();
+    fs::write(file, all.to_string()).unwrap();
+}
+
+#[tokio::test]
+async fn an_instance_that_has_all_of_it_gets_the_preset_for_its_java_settings() {
+    let trial = trial();
+    apply(&trial).await;
+    trial.knows(&three());
+    go_back(&trial).await;
+    // Without any mod, there is nothing to fetch either.
+    preset(&trial, &[]);
+    java(
+        &trial,
+        &json!({ "memoryMb": 6144, "extraArgs": ["-server"] }),
+    );
+    let before = trial.names();
+    let settings = || {
+        let of = crate::java::MemoryOf::Instance("modded".into());
+        trial.core.memory(&of).unwrap().inherited
+    };
+    let usual = settings();
+
+    let seen = plan(&trial).await;
+
+    assert!(seen.changes);
+    assert_eq!((seen.files, seen.mods.len(), seen.removed.len()), (0, 0, 0));
+    let links = seen.links.clone().unwrap();
+    assert_eq!((links.memory_mb, links.count), (Some(6144), 1));
+    // Another memory is not what the player has seen.
+    java(&trial, &json!({ "memoryMb": 8192 }));
+    error_of(apply_as(&trial, &seen.token).await);
+    assert_eq!(settings(), usual);
+
+    assert_eq!(apply(&trial).await.state, TaskState::Finished);
+
+    assert_eq!(presets_of(&trial), ["mine"]);
+    assert_eq!(trial.names(), before);
+    let followed = settings();
+    assert_eq!(followed.value, 8192);
+    assert_eq!(followed.origin, crate::java::Origin::Preset("mine".into()));
+    // It follows from now on, without another look.
+    java(&trial, &json!({ "memoryMb": 7168 }));
+    assert_eq!(settings().value, 7168);
+    let again = plan(&trial).await;
+    assert_eq!((again.changes, again.links), (false, None));
+
+    assert_eq!(go_back(&trial).await.state, TaskState::Finished);
+    assert_eq!(presets_of(&trial), [""; 0]);
+    assert_eq!(settings(), usual);
+}
+
 #[tokio::test]
 async fn an_entry_of_a_strange_lockfile_takes_no_other_file_away() {
     let trial = trial();

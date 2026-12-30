@@ -73,6 +73,25 @@ s.java-option {
   white-space: nowrap;
 }
 
+/* Where the choice comes from, or the way back to it, has its room below the list all the time, so nothing moves. */
+.java-collector {
+  flex: 0 0 220px;
+}
+
+.java-collector-from {
+  display: flex;
+  align-items: flex-start;
+  height: var(--space-9);
+  margin-top: var(--space-3);
+}
+
+/* The list is right above it, so it can be pressed over more than its line only below. */
+.java-collector-from .button-link {
+  display: flex;
+  align-items: flex-start;
+  font-size: var(--size-secondary);
+}
+
 /* It can be pressed over more than its line. */
 .java-to,
 .java-row .button-link {

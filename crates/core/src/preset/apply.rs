@@ -11,7 +11,7 @@ use serde::Serialize;
 use specta::Type;
 
 use super::plan::{Gives, Here, PlannedEntry, PresetPlan, Torn, plan};
-use super::{Preset, find, one};
+use super::{Preset, PresetJava, find, one};
 use crate::content::about::shown;
 use crate::content::add::Adder;
 use crate::content::lock::{Entry, FromPreset, Reason};
@@ -40,8 +40,11 @@ pub struct PresetPlanSeen {
     /// How many files are fetched, and how large they are together.
     pub files: u32,
     pub bytes: u64,
-    /// Whether applying it changes anything about the mods.
+    /// Whether applying it changes anything.
     pub changes: bool,
+    /// What the instance follows once it has the preset: these settings, as long as it sets none itself. Nothing when
+    /// it has the preset already.
+    pub links: Option<PresetJava>,
     /// Stands for all of this. Whoever applies the preset gives it back, and so agrees to this and to nothing else.
     pub token: String,
 }
@@ -115,12 +118,16 @@ struct Look {
     seen: Seen,
     /// The presets that the instance has already.
     presets: Vec<String>,
+    /// What it follows from now on, when this preset is none of them.
+    links: Option<PresetJava>,
 }
 
 /// What a preset gives in an instance, for the player to see before it begins.
 pub(crate) async fn plan_for(adder: &Adder, wish: &Wish) -> Result<PresetPlanSeen> {
-    let Look { plan, game, .. } = look(adder, wish).await?;
-    Ok(PresetPlanSeen::of(plan, game))
+    let Look {
+        plan, game, links, ..
+    } = look(adder, wish).await?;
+    Ok(PresetPlanSeen::of(plan, game, links))
 }
 
 /// Applies a preset, as the work of a task. `token` stands for the plan that the player has seen.
@@ -133,9 +140,10 @@ pub(crate) async fn apply(adder: &Adder, wish: &Wish, token: &str, step: &Step) 
         here,
         seen,
         presets,
+        links,
         ..
     } = look.map_err(nothing_changed)?;
-    if token_of(&plan) != token {
+    if token_of(&plan, links.as_ref()) != token {
         let detail = format!("{:?} for {:?}", wish.preset, wish.instance);
         let error = Error::new(ErrorCode::InvalidInput, say("preset.changed"), detail);
         return Err(nothing_changed(error));
@@ -283,7 +291,9 @@ async fn look(adder: &Adder, wish: &Wish) -> Result<Look> {
     let source = Arc::clone(&adder.source);
     let about = (wish.preset.as_str(), &preset);
     let plan = plan(source, &fits, about, &here, &wish.games).await?;
+    let is_new = !presets.contains(&wish.preset);
     Ok(Look {
+        links: is_new.then(|| PresetJava::of(&preset)),
         game: fits.game.unwrap_or_default(),
         preset,
         plan,
@@ -294,8 +304,9 @@ async fn look(adder: &Adder, wish: &Wish) -> Result<Look> {
 }
 
 /// Another one as soon as anything else would happen. It is good for as long as the launcher runs.
-fn token_of(plan: &PresetPlan) -> String {
+fn token_of(plan: &PresetPlan, links: Option<&PresetJava>) -> String {
     let mut all = DefaultHasher::new();
+    links.hash(&mut all);
     for one in &plan.steps {
         let (is_fetched, build) = match &one.what {
             What::Fetch(build) => (true, build),
@@ -309,8 +320,8 @@ fn token_of(plan: &PresetPlan) -> String {
 }
 
 impl PresetPlanSeen {
-    pub(crate) fn of(plan: PresetPlan, game: String) -> Self {
-        let token = token_of(&plan);
+    pub(crate) fn of(plan: PresetPlan, game: String, links: Option<PresetJava>) -> Self {
+        let token = token_of(&plan, links.as_ref());
         let fetched = plan.steps.iter().filter_map(|one| match &one.what {
             What::Fetch(build) => Some(build.file.size),
             What::TurnOn(..) => None,
@@ -332,7 +343,8 @@ impl PresetPlanSeen {
         Self {
             game,
             mods: entries.chain(added).collect(),
-            changes: !plan.steps.is_empty() || !plan.removed.is_empty(),
+            changes: links.is_some() || !plan.steps.is_empty() || !plan.removed.is_empty(),
+            links,
             removed: plan.removed,
             problems: plan.problems,
             torn: plan.torn,

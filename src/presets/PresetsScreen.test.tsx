@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CoreError, EntrySeen, Instance, PresetChange, PresetSeen, PresetsSeen } from "../core/bindings";
 import { choose, entriesOf } from "../parts/dropdown-in-tests";
 import { iconsInTests } from "../parts/icons-in-tests";
+import { NO_JAVA } from "./java-in-tests";
 import { PresetsScreen } from "./PresetsScreen";
 import { forgetModNames } from "./useModNames";
 
@@ -12,7 +13,7 @@ const NONE = /^No presets yet\./;
 const wrong = (message: string): CoreError => ({ code: "storage", message });
 
 const entry = (project: string, more: Partial<EntrySeen> = {}): EntrySeen => ({ project, kind: "mod", short: `short-${project}`, ...more });
-const preset = (id: string, more: Partial<PresetSeen> = {}): PresetSeen => ({ id, name: `Name of ${id}`, description: "", builds: "release", entries: [], ...more });
+const preset = (id: string, more: Partial<PresetSeen> = {}): PresetSeen => ({ id, name: `Name of ${id}`, description: "", builds: "release", java: NO_JAVA, entries: [], ...more });
 
 /** What is in the folder, and why it cannot be read. */
 let there: PresetsSeen;
@@ -33,6 +34,9 @@ function changed(one: PresetSeen, change: PresetChange): PresetSeen {
   if (change.type === "name") return { ...one, name: change.data };
   if (change.type === "description") return { ...one, description: change.data };
   if (change.type === "builds") return { ...one, builds: change.data };
+  if (change.type === "memory") return { ...one, java: { ...one.java, memoryMb: change.data } };
+  if (change.type === "collector") return { ...one, java: { ...one.java, gc: change.data } };
+  if (change.type === "javaOptions") return { ...one, java: { ...one.java, options: change.data, count: change.data ? change.data.split(" ").length : 0 } };
   return { ...one, entries: one.entries.filter(({ project, kind }) => project !== change.data.project || kind !== change.data.kind) };
 }
 
@@ -239,6 +243,37 @@ test("name, description and builds are saved when the player is done with them",
   ]);
 });
 
+test("a preset can bring Java settings, and leaves each open at first", async () => {
+  there.all = [preset("a")];
+  open();
+  await screen.findByRole("heading", { level: 2, name: "Name of a" });
+  expect(screen.queryByText("Changed")).toBeNull();
+  expect(screen.queryByRole("link", { name: "Apply to an instance" })).toBeNull();
+  const box = (name: string) => screen.getByRole("combobox", { name });
+  expect(entriesOf(box("Memory for the game"))).toEqual(["As usual", "4 GB", "6 GB", "8 GB", "12 GB", "16 GB"]);
+
+  choose(box("Memory for the game"), "6 GB");
+  choose(box("Garbage collector"), "ZGC Very short pauses, for more memory. For when the game stutters and has 8\u00a0GB or more.");
+  const options = screen.getByRole<HTMLInputElement>("textbox", { name: "Extra Java options" });
+  fireEvent.change(options, { target: { value: "-server -Xss4M" } });
+  fireEvent.blur(options);
+
+  await waitFor(() => expect(there.all[0]!.java).toEqual({ memoryMb: 6144, gc: "zgc", options: "-server -Xss4M", count: 2 }));
+  await screen.findByRole("link", { name: "Apply to an instance" });
+  screen.getByText("Changed");
+  screen.getByText("Java settings only");
+  choose(box("Memory for the game"), "As usual");
+  choose(box("Garbage collector"), "As usual");
+  await waitFor(() => expect(there.all[0]!.java).toMatchObject({ memoryMb: null, gc: null }));
+});
+
+test("a size that somebody wrote into the file is one of the choices", async () => {
+  there.all = [preset("a", { java: { ...NO_JAVA, memoryMb: 7168 } })];
+  open();
+  await screen.findByRole("heading", { level: 2, name: "Name of a" });
+  expect(entriesOf(screen.getByRole("combobox", { name: "Memory for the game" }))).toEqual(["As usual", "4 GB", "6 GB", "7 GB", "8 GB", "12 GB", "16 GB"]);
+});
+
 test("alphas can be chosen only where the file has them already", async () => {
   there.all = [preset("a", { builds: "alpha" })];
   open();
@@ -397,12 +432,12 @@ test("a preset can be applied once it has mods, and says which instances it was 
   await screen.findByRole("heading", { level: 2, name: "Name of empty" });
   expect(screen.queryByRole("link", { name: "Apply to an instance" })).toBeNull();
   expect(screen.queryByText("Used by")).toBeNull();
-  screen.getByText("Name, description and builds");
+  screen.getByText("Name, description, builds and Java settings");
 
   await press(/^Name of full/);
   expect(screen.getByRole("link", { name: "Apply to an instance" }).getAttribute("href")).toBe("#/apply-preset/full");
   screen.getByText("Survival, Building");
-  screen.getByText("Name, description, builds, and where the preset is used");
+  screen.getByText("Name, description, builds, Java settings, and where the preset is used");
 });
 
 test("for which versions a preset is ready is asked once a change is in its file", async () => {
