@@ -13,6 +13,8 @@ interface Props {
   /** How many entries a page has at most, and how many there are on all of them. */
   size: number;
   total: number;
+  /** Says which entries are shown, when it is not clear what they are. */
+  shown?: (values: { first: string; last: string; total: string }) => string;
   onPage: (page: number) => void;
 }
 
@@ -31,7 +33,7 @@ export function pagesWithButtons(page: number, count: number): (number | undefin
 }
 
 /** The line below a list that comes in pages: which entries are shown, how many there are, and the way to the others. */
-export function Pages({ page, asked = page, canTurn = true, size, total, onPage }: Props) {
+export function Pages({ page, asked = page, canTurn = true, size, total, onPage, shown = (values) => say("pages.shown", values) }: Props) {
   const count = Math.ceil(total / size);
   const step = (to: number, name: string) => {
     const isThere = canTurn && to >= 0 && to < count;
@@ -46,7 +48,7 @@ export function Pages({ page, asked = page, canTurn = true, size, total, onPage 
       {/* It stays, so that a screen reader hears what it changes to. */}
       <p role="status">
         {total > 0 &&
-          say("pages.shown", {
+          shown({
             first: number(page * size + 1),
             last: number(Math.min(total, (page + 1) * size)),
             total: number(total),

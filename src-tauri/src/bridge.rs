@@ -29,6 +29,7 @@ use mc_launcher_core::loader::demand::LoaderTooOld;
 use mc_launcher_core::loader::fabric::FabricVersions;
 use mc_launcher_core::meta::GameVersions;
 use mc_launcher_core::preset::apply::PresetPlanSeen;
+use mc_launcher_core::preset::matrix::PresetGames;
 use mc_launcher_core::preset::{PresetChange, PresetSeen, PresetsSeen};
 use mc_launcher_core::settings::{CurrentSettings, SettingChange};
 use mc_launcher_core::store::DataFolder;
@@ -269,6 +270,14 @@ async fn save_as_preset(
     name: String,
 ) -> Result<PresetSeen> {
     core.answer_async("save_as_preset", core.save_as_preset(&instance, &name))
+        .await
+}
+
+/// For which versions of the player's instances a preset is ready. With `asks` it asks Modrinth about what is old or not
+/// known, and waits for the answer. Without it the answer comes at once, with what was known before.
+#[tauri::command]
+async fn preset_games(core: State<'_, Core>, preset: String, asks: bool) -> Result<PresetGames> {
+    core.answer_async("preset_games", core.preset_games(&preset, asks))
         .await
 }
 
@@ -718,6 +727,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             add_to_preset,
             mods_for_preset,
             save_as_preset,
+            preset_games,
             plan_preset,
             apply_preset,
             show_presets_folder,
@@ -1420,6 +1430,12 @@ mod tests {
         assert_eq!(add("../x").unwrap_err()["code"], "invalidInput");
         let names = ask("mod_names", json!({ "projects": ["gvQqBUqZ", "AANobbMI"] }));
         assert_eq!(names, Ok(json!([null, "Sodium"])));
+        let games = ask("preset_games", json!({ "preset": "mine", "asks": false }));
+        let entry = json!({ "project": "AANobbMI", "kind": "mod", "cells": [] });
+        let expected = json!({ "games": [], "mods": 1, "entries": [entry], "problem": null });
+        assert_eq!(games, Ok(expected));
+        let games = ask("preset_games", json!({ "preset": "none", "asks": true }));
+        assert_eq!(games.unwrap_err()["code"], "invalidInput");
 
         let mut copy = with_sodium;
         copy["id"] = json!("mine-copy");

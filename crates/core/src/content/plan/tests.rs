@@ -82,6 +82,15 @@ impl Source for Shelf {
         Box::pin(async move { Ok(is_there.then_some(builds)) })
     }
 
+    fn builds_for<'a>(
+        &'a self,
+        _: &'a str,
+        _: LoaderKind,
+        _: &'a [String],
+    ) -> Answer<'a, Option<Vec<Build>>> {
+        unreachable!()
+    }
+
     fn build<'a>(&'a self, id: &'a str) -> Answer<'a, Option<Build>> {
         self.note(format!("build {id}"));
         let build = self.builds.iter().find(|build| build.id == id).cloned();

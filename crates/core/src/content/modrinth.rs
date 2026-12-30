@@ -169,6 +169,33 @@ impl Modrinth {
         build_from(sent, wanted, &self.services.hosts)
     }
 
+    /// The builds of a project for a loader and for any of these versions of the game. Without any, all of them.
+    async fn builds_in(
+        &self,
+        project: &str,
+        loader: Option<&str>,
+        games: &[String],
+    ) -> Result<Option<Vec<Build>>> {
+        if !is_id(project) {
+            return Ok(None);
+        }
+        let loader = loader.map(|loader| json!([loader]).to_string());
+        let games = (!games.is_empty()).then(|| json!(games).to_string());
+        // What has changed in each build is most of the answer, and nobody reads it here.
+        let mut query = vec![("include_changelog", "false")];
+        query.extend(loader.as_deref().map(|loader| ("loaders", loader)));
+        query.extend(games.as_deref().map(|games| ("game_versions", games)));
+        let address = format!("{}/project/{project}/version", self.services.modrinth);
+        let address = with_query(&address, &query);
+        let read = |body: Option<&[u8]>| body.map(understood::<Vec<Value>>).transpose();
+        let sent = self.asked(address.as_str(), None, read).await?;
+        Ok(sent.map(|sent| {
+            let mut builds = self.usable("builds", sent, |build| self.build_of(build, None));
+            builds.sort_by_key(|build| std::cmp::Reverse(build.published));
+            builds
+        }))
+    }
+
     /// Builds by the hash of a file, as both questions about files answer them.
     async fn by_hash(&self, path: &str, question: Value) -> Result<HashMap<String, Build>> {
         let address = format!("{}/{path}", self.services.modrinth);
@@ -275,27 +302,17 @@ impl Source for Modrinth {
     }
 
     fn builds<'a>(&'a self, project: &'a str, fits: &'a Fits) -> Answer<'a, Option<Vec<Build>>> {
-        Box::pin(async move {
-            if !is_id(project) {
-                return Ok(None);
-            }
-            let list = |one: &str| json!([one]).to_string();
-            let loader = loader_of_a_build(fits).map(list);
-            let game = fits.game.as_deref().map(list);
-            // What has changed in each build is most of the answer, and nobody reads it here.
-            let mut query = vec![("include_changelog", "false")];
-            query.extend(loader.as_deref().map(|loader| ("loaders", loader)));
-            query.extend(game.as_deref().map(|game| ("game_versions", game)));
-            let address = format!("{}/project/{project}/version", self.services.modrinth);
-            let address = with_query(&address, &query);
-            let read = |body: Option<&[u8]>| body.map(understood::<Vec<Value>>).transpose();
-            let sent = self.asked(address.as_str(), None, read).await?;
-            Ok(sent.map(|sent| {
-                let mut builds = self.usable("builds", sent, |build| self.build_of(build, None));
-                builds.sort_by_key(|build| std::cmp::Reverse(build.published));
-                builds
-            }))
-        })
+        Box::pin(self.builds_in(project, loader_of_a_build(fits), fits.game.as_slice()))
+    }
+
+    fn builds_for<'a>(
+        &'a self,
+        project: &'a str,
+        loader: LoaderKind,
+        games: &'a [String],
+    ) -> Answer<'a, Option<Vec<Build>>> {
+        let loader = loader_for(Kind::Mod, Some(loader));
+        Box::pin(self.builds_in(project, loader, games))
     }
 
     fn build<'a>(&'a self, id: &'a str) -> Answer<'a, Option<Build>> {

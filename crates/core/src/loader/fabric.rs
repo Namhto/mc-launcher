@@ -192,6 +192,18 @@ fn entries<L: Listing, T: DeserializeOwned>(
     Ok(entries)
 }
 
+/// The versions of the game that Fabric supports, or nothing when nobody knows. Without `asks` it is the list from before.
+pub(crate) async fn games(from: &Sources<'_>, asks: bool) -> Option<Vec<String>> {
+    let list = match asks {
+        true => lately::<Games>(GAMES, |games| games.updated, from)
+            .await
+            .ok()
+            .map(|(list, _)| list),
+        false => list::in_the_cache::<Games>(&from.root.join(GAMES), from.out).await,
+    };
+    list.map(|list| list.games)
+}
+
 /// The versions of the loader for a version of the game, or that there are none.
 pub(crate) async fn versions(game: &str, from: &Sources<'_>) -> Result<FabricVersions> {
     let (games, problem) = lately::<Games>(GAMES, |games| games.updated, from).await?;

@@ -38,6 +38,7 @@ mod throttle;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -80,6 +81,7 @@ use meta::description::kept::Sources;
 use meta::{Computer, Described, Description, GameVersions, Resolved, versions};
 use net::Net;
 use preset::apply::{PresetPlanSeen, Wish};
+use preset::matrix::{Column, Look, PresetGames, columns};
 use preset::plan::{Here, PresetPlan};
 use preset::{Entry, PresetChange, PresetSeen, PresetsSeen};
 use settings::{CurrentSettings, SettingChange, SettingsFile};
@@ -305,6 +307,10 @@ pub struct Core {
     modrinth: OnceLock<Arc<Modrinth>>,
     /// Mods are added one after another.
     mods_turn: Arc<tokio::sync::Mutex<()>>,
+    /// One at a time asks for which versions the presets are ready.
+    matrix_turn: tokio::sync::Mutex<()>,
+    /// How many have asked so far. Only the last one is still wanted.
+    matrix_looks: AtomicU64,
     mods_left: Arc<LeftOut>,
     changer: Arc<Changer>,
     /// Ends the look at a version of a mod that goes on.
@@ -402,6 +408,8 @@ impl Core {
             content,
             modrinth: OnceLock::new(),
             mods_turn: Arc::default(),
+            matrix_turn: tokio::sync::Mutex::default(),
+            matrix_looks: AtomicU64::new(0),
             mods_left: Arc::default(),
             changer,
             doubting: Mutex::default(),
@@ -1013,6 +1021,52 @@ impl Core {
         let source = self.content(SourceId::Modrinth)?;
         let games = self.games().await;
         preset::plan::plan(source, &fits, (id, &preset), &Here::default(), &games).await
+    }
+
+    /// For which versions of the player's instances a preset is ready. `asks` is whether Modrinth is asked about what is
+    /// old or not known; without that the answer comes at once, with what was known before. It runs inside a tokio
+    /// runtime.
+    pub async fn preset_games(&self, id: &str, asks: bool) -> Result<PresetGames> {
+        // Whoever comes while another one asks ends that, and finds the answers that have come. Who came last is settled
+        // before anything is waited for, because the waiting can let an older one pass.
+        let looks = &self.matrix_looks;
+        let mine = match asks {
+            true => looks.fetch_add(1, Ordering::Relaxed) + 1,
+            false => 0,
+        };
+        let id = id.to_owned();
+        let read = store::on_the_disk(self.data.root(), move |root| {
+            Ok((preset::one(root, &id)?, instance::find(root)?))
+        });
+        let (preset, instances) = read.await?;
+        let order = versions::known(self.data.root().join(versions::FILE), &self.out).await;
+        let supported = fabric::games(&self.sources()?, asks).await;
+        // An instance that has the loader shows that there is one.
+        let with_loader = instances.all.iter().filter(|one| one.loader.is_some());
+        let with_loader: HashSet<String> =
+            with_loader.map(|one| one.game.version.clone()).collect();
+        let games = instances.all.into_iter().map(|one| one.game.version);
+        let games = columns(games, &order).into_iter().map(|id| Column {
+            has_loader: with_loader.contains(&id)
+                || supported.as_ref().is_none_or(|all| all.contains(&id)),
+            id,
+        });
+        let games = games.collect();
+
+        let turn = match asks {
+            true => Some(self.matrix_turn.lock().await),
+            false => None,
+        };
+        let look = Look {
+            is_wanted: &|| looks.load(Ordering::Relaxed) == mine,
+            root: self.data.root(),
+            source: turn
+                .as_ref()
+                .map(|_| self.content(SourceId::Modrinth))
+                .transpose()?,
+            out: &self.out,
+        };
+        Ok(look.at(&preset, games).await)
     }
 
     /// The versions of the game, the newest first. A plan is as good without them: it only does not say for which one a

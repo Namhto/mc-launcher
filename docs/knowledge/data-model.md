@@ -83,6 +83,10 @@ The `store` module does this for every JSON file of the launcher.
 
 Mojang's list of game versions as the launcher last got it (`crates/core/src/meta/versions.rs`): `etag`, `updated` (when Mojang last said that this is the list, in seconds since 1970), `latest` (the ID of the latest release) and `versions`, the newest first, each with `id`, `kind` (`release`, `snapshot` or `old`), `released` (seconds since 1970), and the `url` and `sha1` of its description. A damaged one is fetched again, and so is one from a newer launcher, because nothing in it is the player's.
 
+## cache/preset-builds.json
+
+What Modrinth said about the builds of the mods in the presets (`crates/core/src/preset/matrix.rs`), for the table on the Presets screen: `projects`, by the ID of the project, each with `updated` (seconds since 1970), the `loader` and the `games` that it was asked for, and `builds`, the newest first, or `null` when Modrinth does not have the project any more. A build has its `id`, `version`, `stage` and those of the `games` that it is for. One that cannot be read is made anew.
+
 ## cache/fabric-games.json, cache/fabric-loaders.json and cache/fabric/
 
 What Fabric Meta says (`crates/core/src/loader/fabric.rs`). The two lists have `updated`, the moment they were fetched, in seconds since 1970, and `games`, the IDs of the game versions that Fabric supports, or `loaders`, the newest first, each with `version` and `stable`. A profile in `cache/fabric/` is byte for byte as it was published, under its own ID and without a `schema` number. One that cannot be read is fetched again.

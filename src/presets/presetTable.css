@@ -1,0 +1,73 @@
+/* The table of the mockup "Presets": a column for each version of the game that an instance has. */
+.preset-of-mod {
+  width: 34%;
+}
+
+/* So that "No build yet" has room in the smallest window. */
+.preset .table th + th,
+.preset .table th + td,
+.preset .table td + td {
+  padding-inline: var(--space-4);
+}
+
+.preset-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.preset-tick {
+  display: flex;
+  color: var(--accent);
+}
+
+.preset-number {
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--size-label);
+}
+
+.preset-quiet {
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+.preset-count {
+  font-size: var(--size-secondary);
+}
+
+.preset-to-read {
+  color: var(--attention);
+  font-size: var(--size-secondary);
+  font-weight: var(--weight-strong);
+}
+
+.preset .table .preset-ready {
+  font-weight: var(--weight-strong);
+}
+
+/* It stands above the table, because the heads of the columns are what its pages change. */
+.preset-about-games {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-8);
+}
+
+.preset-about-games > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+/* The buttons end at the edge of the table, however long the words before them are. */
+.preset-about-games > .pages {
+  flex: 1 1 auto;
+}
+
+.preset-about-games > p:focus {
+  outline: none;
+}

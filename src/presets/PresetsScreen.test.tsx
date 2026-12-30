@@ -20,6 +20,10 @@ let unreadable: CoreError | undefined;
 /** Why the next change is refused. */
 let refusal: CoreError | undefined;
 let asked: unknown[];
+/** Which builds the file of the preset asked for each time that somebody wanted to know for which versions it is ready. */
+let lookedAt: unknown[];
+/** Until when a change is on its way into its file. */
+let saving: Promise<void> | undefined;
 /** The instances, with the presets that were applied to each. */
 let instances: Pick<Instance, "name" | "presets">[];
 let names: (projects: string[]) => (string | null)[] | CoreError;
@@ -43,6 +47,8 @@ beforeEach(() => {
   there = { all: [], unusable: [] };
   unreadable = refusal = undefined;
   asked = [];
+  lookedAt = [];
+  saving = undefined;
   instances = [];
   names = (projects) => projects.map((project) => `Mod ${project}`);
   const icons = iconsInTests();
@@ -51,6 +57,9 @@ beforeEach(() => {
     if (command === "icons") return icons.answer(args);
     if (command === "instances") return { all: instances, unusable: [] };
     if (command === "presets") return unreadable ? fail(unreadable) : { ...there, all: there.all.toSorted((one, other) => one.name.localeCompare(other.name)) };
+    // Without an instance there is no version of the game to be ready for.
+    if (command === "preset_games") lookedAt.push(there.all.find(({ id }) => id === given.preset)?.builds);
+    if (command === "preset_games") return { games: [], mods: 0, entries: [], problem: null };
     if (command === "mod_names") {
       const answer = names(given.projects);
       return "code" in answer ? fail(answer) : answer;
@@ -63,9 +72,12 @@ beforeEach(() => {
       return made;
     }
     if (command === "change_preset") {
-      const one = changed(there.all.find(({ id }) => id === given.preset)!, given.change);
-      there = { ...there, all: there.all.map((before) => (before.id === one.id ? one : before)) };
-      return one;
+      const change = () => {
+        const one = changed(there.all.find(({ id }) => id === given.preset)!, given.change);
+        there = { ...there, all: there.all.map((before) => (before.id === one.id ? one : before)) };
+        return one;
+      };
+      return saving ? saving.then(change) : change();
     }
     if (command === "delete_preset") {
       there = { all: there.all.filter(({ id }) => id !== given.preset), unusable: there.unusable.filter(({ id }) => id !== given.preset) };
@@ -391,4 +403,19 @@ test("a preset can be applied once it has mods, and says which instances it was 
   expect(screen.getByRole("link", { name: "Apply to an instance" }).getAttribute("href")).toBe("#/apply-preset/full");
   screen.getByText("Survival, Building");
   screen.getByText("Name, description, builds, and where the preset is used");
+});
+
+test("for which versions a preset is ready is asked once a change is in its file", async () => {
+  there.all = [preset("a", { entries: [entry("1")] })];
+  open();
+  await screen.findByRole("heading", { level: 2 });
+  await settled(() => undefined);
+  let save = () => undefined as void;
+  saving = new Promise((resolve) => (save = resolve));
+  lookedAt = [];
+  choose(screen.getByRole("combobox", { name: "Builds" }), "Betas too");
+  await settled(() => undefined);
+  expect(lookedAt).toEqual([]);
+  await settled(save);
+  await waitFor(() => expect(lookedAt).toEqual(["beta", "beta"]));
 });

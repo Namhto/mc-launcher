@@ -143,9 +143,12 @@ impl Told {
     }
 }
 
+/// Whether the loader takes the file of this build for a mod.
+pub(crate) fn is_mod(build: &Build) -> bool {
+    is_mod_name(&build.file.name)
+}
+
 async fn answer(source: &dyn Source, fits: &Fits, question: &Question) -> Result<Learnt> {
-    // The loader takes no other file for a mod.
-    let is_mod = |build: &Build| is_mod_name(&build.file.name);
     Ok(match question {
         // Names are asked for all at once.
         Question::Name(_) => Learnt::Owner(None),
@@ -570,10 +573,25 @@ impl Chosen {
 
 /// The newest of the builds that are finished enough, or else of the most finished ones. They come with the newest
 /// first.
-pub(crate) fn best(builds: &[Build], least: Stage) -> Option<&Build> {
-    let stage = builds.iter().map(|build| build.stage).max()?;
+pub(crate) fn best<'a, T: Staged>(
+    builds: impl IntoIterator<Item = &'a T, IntoIter: Clone>,
+    least: Stage,
+) -> Option<&'a T> {
+    let mut builds = builds.into_iter();
+    let stage = builds.clone().map(T::stage).max()?;
     let least = least.min(stage);
-    builds.iter().find(|build| build.stage >= least)
+    builds.find(|build| build.stage() >= least)
+}
+
+/// Something of which one can say how finished it is.
+pub(crate) trait Staged: 'static {
+    fn stage(&self) -> Stage;
+}
+
+impl Staged for Build {
+    fn stage(&self) -> Stage {
+        self.stage
+    }
 }
 
 fn needs_of(build: &Build) -> impl Iterator<Item = Need> {

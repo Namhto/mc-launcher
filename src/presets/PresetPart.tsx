@@ -2,16 +2,16 @@ import { type Ref, useId, useLayoutEffect, useRef, useState } from "react";
 import { commands, type EntrySeen, type PresetChange, type PresetSeen, type Stage } from "../core/bindings";
 import { ButtonLink } from "../parts/Button";
 import { Dropdown } from "../parts/Dropdown";
-import { ModPicture } from "../parts/ModLooks";
 import { MoreMenu } from "../parts/MoreMenu";
 import { MoreOptions } from "../parts/MoreOptions";
 import { Problem } from "../parts/Problem";
 import { Row } from "../parts/Rows";
-import { Table } from "../parts/Table";
 import { TextRow } from "../parts/TextRow";
 import { openHere } from "../shell/openHere";
 import { addressOfAddToPreset, addressOfApplyPreset } from "../shell/route";
 import { say, type TextKey } from "../text/say";
+import { keyOf, PresetTable } from "./PresetTable";
+import { useGames } from "./useGames";
 import { useModNames } from "./useModNames";
 
 interface Props {
@@ -37,8 +37,11 @@ const BUILDS: Record<Stage, { name: TextKey; line: TextKey }> = {
 /** One preset: what is in it, and what can be done with it. */
 export function PresetPart({ preset, usedBy, title, onChange, onAsk, onDuplicate, onDelete }: Props) {
   const { id, name, description, builds, entries } = preset;
-  const known = useModNames(entries.map(({ project }) => project));
+  const { tries, ...answer } = useGames(preset);
+  const { games } = answer;
+  const known = useModNames(entries.map(({ project }) => project), tries);
   const nameOf = ({ project, kind, short }: EntrySeen) => known(project) ?? short ?? say(kind === "datapack" ? "presets.unknown-pack" : "presets.unknown-mod");
+  const [hasNumbers, setHasNumbers] = useState(false);
   const [notOpened, setNotOpened] = useState("");
   const [removed, setRemoved] = useState("");
 
@@ -81,7 +84,11 @@ export function PresetPart({ preset, usedBy, title, onChange, onAsk, onDuplicate
         </div>
         <MoreMenu
           list={name}
-          groups={[entries.length > 0 ? [{ name: addMods, onChoose: openAddMods }] : [], [{ name: say("duplicate.menu"), onChoose: onDuplicate }]]}
+          groups={[
+            entries.length > 0 ? [{ name: addMods, onChoose: openAddMods }] : [],
+            games && games.mods > 0 && games.games.length > 0 ? [{ name: say("presets.games.numbers"), on: hasNumbers, onChange: setHasNumbers }] : [],
+            [{ name: say("duplicate.menu"), onChoose: onDuplicate }],
+          ]}
           danger={[{ name: say("delete.menu"), onChoose: onDelete }]}
         />
         {entries.length > 0 && (
@@ -103,36 +110,14 @@ export function PresetPart({ preset, usedBy, title, onChange, onAsk, onDuplicate
           </ButtonLink>
         </div>
       ) : (
-        <Table label={say("presets.entries")} columns={[{ name: say("presets.mod") }, { name: say("more-menu.title"), width: "preset-of-menu", isQuiet: true }]}>
-          {entries.map((entry) => {
-            const { project, kind } = entry;
-            const called = nameOf(entry);
-            // A project can be there as both.
-            const inFull = kind === "datapack" ? say("presets.data-pack-named", { name: called }) : called;
-            return (
-              <tr key={keyOf(entry)} data-row={keyOf(entry)} tabIndex={-1} aria-label={inFull}>
-                <th scope="row">
-                  <div className="preset-entry">
-                    <ModPicture of={{ project }} />
-                    <div>
-                      <span className="row-name-short" title={called}>
-                        {called}
-                      </span>
-                      {kind === "datapack" && <span className="presets-line">{say("presets.data-pack")}</span>}
-                    </div>
-                  </div>
-                </th>
-                <td>
-                  <MoreMenu
-                    of={inFull}
-                    groups={[[{ name: say("instance-mods.open-page"), onChoose: () => void openPage(project) }]]}
-                    danger={[{ name: say("remove-mod.do"), onChoose: () => void remove(entry) }]}
-                  />
-                </td>
-              </tr>
-            );
-          })}
-        </Table>
+        <PresetTable
+          entries={entries}
+          nameOf={nameOf}
+          {...answer}
+          hasNumbers={hasNumbers}
+          onPage={(project) => void openPage(project)}
+          onRemove={(entry) => void remove(entry)}
+        />
       )}
       <MoreOptions rows hint={say(usedBy.length > 0 ? "presets.more-and-use" : "presets.more")} changed={builds !== "release"}>
         <TextRow name={say("presets.name")} value={name} onChange={(data) => onChange({ type: "name", data })} />
@@ -143,9 +128,6 @@ export function PresetPart({ preset, usedBy, title, onChange, onAsk, onDuplicate
     </section>
   );
 }
-
-/** One project can be there as a mod and as a data pack. */
-const keyOf = ({ kind, project }: EntrySeen) => `${kind} ${project}`;
 
 /** The least finished builds that are taken without a question. */
 function Builds({ value, onChange }: { value: Stage; onChange: (value: Stage) => void }) {
