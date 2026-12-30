@@ -118,7 +118,7 @@ pub(crate) fn in_the_store(id: &str, root: &Path, hosts: &[String]) -> Result<De
             ));
         }
         let kept = kept(&file_of(root, &layer))?.ok_or_else(|| unknown(&layer))?;
-        let (description, _) = read(&kept, hosts).map_err(|fault| unreadable(&layer, fault))?;
+        let description = understood(&layer, &kept, hosts)?.0;
         next = description.inherits_from.clone();
         layers.push(description);
     }
@@ -134,6 +134,16 @@ fn laid_over(mut layers: Vec<Description>) -> Description {
     description
 }
 
+/// The description of this version in a file, and what of it was not understood.
+fn understood(id: &str, bytes: &[u8], hosts: &[String]) -> Result<(Description, Notes)> {
+    let (description, notes) = read(bytes, hosts).map_err(|fault| unreadable(id, fault))?;
+    if description.id != id {
+        let fault = format!("its file describes {:?}", description.id);
+        return Err(unreadable(id, fault));
+    }
+    Ok((description, notes))
+}
+
 /// One description as its file has it, and what of it was not understood. What became of its file goes
 /// into `store`.
 async fn one(
@@ -147,15 +157,7 @@ async fn one(
     }
     let file = file_of(from.root, id);
     let kept = on_the_disk(&file, kept).await?;
-    let understood = |bytes: &[u8]| {
-        let (description, notes) =
-            read(bytes, &from.services.hosts).map_err(|fault| unreadable(id, fault))?;
-        if description.id != id {
-            let fault = format!("its file describes {:?}", description.id);
-            return Err(unreadable(id, fault));
-        }
-        Ok((description, notes))
-    };
+    let understood = |bytes: &[u8]| understood(id, bytes, &from.services.hosts);
     // A file from the store that could not be checked, when Mojang could not be asked: it is used when
     // it reads as a whole, and the log says so. When it does not, the reason that is told is the one
     // why Mojang was not asked, and why the file was of no use goes to the log.
@@ -992,6 +994,27 @@ mod tests {
             alone.detail,
             "the description of self: it inherits from \"self\", which is one layer too many"
         );
+    }
+
+    #[test]
+    fn a_look_takes_from_the_store_only_what_is_the_version_that_was_asked_for() {
+        let trial = Trial::new();
+        trial.store_has("a", &small("a", json!({ "inheritsFrom": "b" })));
+        trial.store_has("b", &small("b", json!({})));
+        trial.store_has("other", &small("a", json!({})));
+        trial.store_has("away", &small("away", json!({ "inheritsFrom": "../b" })));
+        trial.store_has("alone", &small("alone", json!({ "inheritsFrom": "none" })));
+        trial.store_has("self", &small("self", json!({ "inheritsFrom": "self" })));
+        let look = |id: &str| in_the_store(id, trial.folder.path(), &trial.services.hosts);
+
+        assert_eq!(look("a").unwrap().id, "a");
+        let refused = ["other", "away", "alone", "self", "none", "../b"];
+        let codes = refused.map(|id| look(id).unwrap_err().code);
+
+        use ErrorCode::{InvalidInput, WrongContent};
+        let [wrong, invalid] = [WrongContent, InvalidInput];
+        assert_eq!(codes, [wrong, wrong, invalid, wrong, invalid, wrong]);
+        assert_eq!(trial.server.requests().len(), 0);
     }
 
     #[tokio::test]

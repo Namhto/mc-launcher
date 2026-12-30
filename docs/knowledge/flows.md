@@ -102,7 +102,7 @@ No screen begins this yet. It is there for going back in the history (E20-2).
 
 ## Apply a preset to a game version
 
-Steps 1 to 5 are the plan (`crates/core/src/preset/plan.rs`). They change nothing. `Core::plan_preset` works it out for a new instance (`Core::plan_new_instance` in the words of the screen), `Core::plan_preset_for` for one that is there.
+Steps 1 to 5 are the plan (`crates/core/src/preset/plan.rs`). They change nothing. `Core::plan_preset_on` works it out for a new instance (`Core::plan_new_instance` in the words of the screen), `Core::plan_preset` for one that is there.
 
 1. For every entry, ask the source for builds that match the game version and the loader.
 2. Take the newest build that is as finished as the preset asks for, which is a release unless it says `beta` or `alpha`. If there are only less finished ones, mark the entry as needing a decision. If nothing exists, mark it unavailable and note the newest game version it does have a build for. An entry with a `version` gets that build, however finished it is; on a game version that this build is not for, it gets the newest one as the others do, and the plan says so. When another mod names a build of an entry, that one comes. It counts as ready as long as the entry has a finished build too; when it has none, the player decides, as for any other. An entry that is gone from the source and one that is not a mod are named as such.

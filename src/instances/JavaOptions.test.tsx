@@ -148,7 +148,7 @@ test("a line goes to the core as it was typed, and one without an option stays i
   await open();
   add(" -Db=1  -Dc=1");
 
-  await waitFor(() => expect(news()).toBe("Added."));
+  await waitFor(() => expect(news()).toMatch(/^Added\. Of a whole/));
   expect(changes).toEqual([{ type: "addJavaOptions", data: " -Db=1  -Dc=1" }]);
   expect(field().value).toBe("");
   await waitFor(() => expect(rows()).toHaveLength(2));
@@ -175,10 +175,14 @@ test("why an option stays is said above the rows and in view, each time", async 
   expect(rows()).toHaveLength(1);
   expect(news()).not.toContain("Removed");
 
+  // It goes with the next change that is saved, and the keyboard stays where it is.
   isReadOnly = false;
-  press();
-  await waitFor(() => expect(rows()).toHaveLength(0));
+  (document.activeElement as HTMLElement).blur();
+  fireEvent.change(field(), { target: { value: "-Dc=1" } });
+  fireEvent.submit(field().form!);
+  await waitFor(() => expect(rows()).toHaveLength(2));
   expect(problem()).toBe("");
+  expect(document.activeElement).toBe(document.body);
 });
 
 test("the lines of a text that is pasted stay apart", async () => {
@@ -254,7 +258,9 @@ test("a version that cannot be read is not said to be missing", async () => {
   options.others = { type: "unreadable" };
   await open();
 
-  screen.getByText("MC Launcher cannot read which options the version adds. Check the game files in the settings.");
+  screen.getByText("MC Launcher cannot read which options the version adds.");
+  const check = screen.getByRole("link", { name: "Check the game files" });
+  expect(check.getAttribute("href")).toMatch(/settings$/);
 });
 
 test("why there is nothing to see is said", async () => {

@@ -71,11 +71,32 @@ fn words(line: &str) -> Vec<Word> {
     let (mut gap, mut text) = (String::new(), None::<String>);
     // The sign that ends the quote that is open.
     let mut open: Option<char> = None;
+    let ends = |at: usize| match signs[at] {
+        Sign {
+            is_quote: false, ..
+        } => false,
+        Sign { sign: '"', .. } => true,
+        // A single one ends a quote only at the end of a word: elsewhere it is a sign, as in a name.
+        _ => signs
+            .get(at + 1)
+            .is_none_or(|next| next.sign.is_whitespace()),
+    };
+    // Where the last sign is that can end a quote of this kind. One that nothing ends is a sign like any other.
+    let last = |quote: char| (0..signs.len()).rfind(|&at| signs[at].sign == quote && ends(at));
+    let (last_single, last_double) = (last('\''), last('"'));
     for (at, &Sign { sign, is_quote }) in signs.iter().enumerate() {
-        let rest = &signs[at + 1..];
-        if open == Some(sign) && is_quote && (sign == '"' || is_at_an_end(rest)) {
+        let begins = || match sign {
+            '"' => last_double > Some(at),
+            _ => {
+                last_single > Some(at)
+                    && text
+                        .as_deref()
+                        .is_none_or(|text| text.ends_with(['=', ':']))
+            }
+        };
+        if open == Some(sign) && ends(at) {
             open = None;
-        } else if open.is_none() && is_quote && begins_a_quote(sign, text.as_deref(), rest) {
+        } else if open.is_none() && is_quote && begins() {
             open = Some(sign);
             text.get_or_insert_default();
         } else if sign.is_whitespace() && open.is_none() {
@@ -124,22 +145,6 @@ fn signs(line: &str) -> Vec<Sign> {
         slashes
     ]);
     signs
-}
-
-/// One that nothing ends is a sign like any other. So is a single one inside of a word, as in a name.
-fn begins_a_quote(quote: char, text: Option<&str>, rest: &[Sign]) -> bool {
-    let is_the_same = |sign: &Sign| sign.is_quote && sign.sign == quote;
-    if quote == '"' {
-        return rest.iter().any(is_the_same);
-    }
-    let mut ends = (0..rest.len()).filter(|&at| is_the_same(&rest[at]));
-    text.is_none_or(|text| text.ends_with(['=', ':']))
-        && ends.any(|at| is_at_an_end(&rest[at + 1..]))
-}
-
-/// Whether a word ends before these signs.
-fn is_at_an_end(rest: &[Sign]) -> bool {
-    rest.first().is_none_or(|next| next.sign.is_whitespace())
 }
 
 /// An option that waits for its value together with this one. Java takes the value as a word of its own, and here an
@@ -298,6 +303,11 @@ mod tests {
     fn a_quote_that_nothing_closes_does_not_swallow_the_rest() {
         assert_eq!(rows(r#"-Da="C:/x -Db=1"#), ["-Da=\"C:/x", "-Db=1"]);
         assert_eq!(rows("-Da='x -Db=1"), ["-Da='x", "-Db=1"]);
+        // However many there are, it is done at once.
+        let many = "-Da='x ".repeat(20_000);
+        let begun = std::time::Instant::now();
+        assert_eq!(rows(&many).len(), 20_000);
+        assert!(begun.elapsed() < std::time::Duration::from_secs(5));
     }
 
     #[test]

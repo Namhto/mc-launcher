@@ -668,7 +668,7 @@ fn g2_26_a_preset_says_what_it_gives() {
     let folder = mojang.core.data().root().join("presets");
     fs::write(folder.join("example.json"), preset.to_string()).expect("the preset is written");
     for game in ["1.20.1", latest.as_str()] {
-        let plan = mojang.core.plan_preset("example", game);
+        let plan = mojang.core.plan_preset_on("example", game);
         let plan = match asked(mojang.runtime.block_on(plan)) {
             Asked::Answered(plan) => plan,
             Asked::NotReached(error) => return println!("NOT RUN: G2-26: {error}"),

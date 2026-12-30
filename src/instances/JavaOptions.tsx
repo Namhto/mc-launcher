@@ -64,6 +64,14 @@ export function JavaOptions({ instance, ask }: Props) {
             </ol>
             <p className="java-others">
               {othersInWords(options.others)}
+              {options.others.type === "unreadable" && (
+                <>
+                  {" "}
+                  <a className="java-to" href={addressOfInstance(instance.id, "settings")} onClick={openHere}>
+                    {say("java.to-check")}
+                  </a>
+                </>
+              )}
             </p>
           </Fold>
         </>
@@ -121,7 +129,10 @@ function Extra({ id, extra, ask }: { id: string; extra: ExtraOption[]; ask: Ask 
 
   const save = async (change: Change, done: string) => {
     const why = await ask(change, isThere);
-    if (!why) setNews(done);
+    if (!why) {
+      setNews(done);
+      setProblem("");
+    }
     return why;
   };
   const add = async () => {

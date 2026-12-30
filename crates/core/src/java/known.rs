@@ -199,6 +199,7 @@ mod tests {
             "--patch-module=java.base=C:/a",
             "--module-path=C:/a",
             "-Djava.system.class.loader=Mine",
+            "-Dfabric.addMods=C:/a",
         ] {
             assert!(said(option).contains("that you trust"), "{option}");
         }

@@ -17,7 +17,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use specta::Type;
 
-use crate::content::modrinth::{is_id, is_slug};
 use crate::content::portable::Chosen;
 use crate::content::{Kind, SourceId, Stage};
 use crate::error::{Error, ErrorCode, Result};
@@ -260,12 +259,15 @@ impl Entry {
         if !matches!(self.kind, Kind::Mod | Kind::DataPack) {
             return Some(format!("a preset has no {:?}", self.kind));
         }
-        if !is_id(&self.project) {
+        if !self.source.has_id(&self.project) {
             return Some(format!("{:?} is no ID of a project", self.project));
         }
-        let version = self.version.as_ref().filter(|id| !is_id(id));
+        let version = self.version.as_ref().filter(|id| !self.source.has_id(id));
         let version = version.map(|id| format!("{id:?} is no ID of a version"));
-        let slug = self.slug.as_ref().filter(|slug| !is_slug(slug));
+        let slug = self
+            .slug
+            .as_ref()
+            .filter(|slug| !self.source.has_slug(slug));
         version.or_else(|| slug.map(|slug| format!("{slug:?} is no name of a page")))
     }
 }
