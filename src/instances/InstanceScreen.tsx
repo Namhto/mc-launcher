@@ -2,13 +2,13 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import type { SignIn } from "../core/bindings";
 import { MoreMenu } from "../parts/MoreMenu";
 import { Problem } from "../parts/Problem";
+import { Tab, Tabs } from "../parts/Tabs";
 import { openHere } from "../shell/openHere";
 import { addressOf, addressOfInstance, goTo, goToLogs, type InstancePart, nameThePart, useInstancePart } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { goingFor } from "../tasks/going";
 import { lastEnding, useTasks } from "../tasks/useTasks";
-import { number } from "../text/number";
 import { say } from "../text/say";
 import { Block } from "./Block";
 import "./instanceScreen.css";
@@ -76,6 +76,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
     // The copy appears there, and the deleted one is there no more.
     onDone: () => goTo("instances"),
   };
+  const linkTo = (to: InstancePart) => ({ href: addressOfInstance(id, to), isOpen: part === to, onClick: openHere });
 
   return (
     <>
@@ -105,12 +106,10 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
       {instance && answers && (
         <>
           <SignInNotice signIn={signIn} />
-          <nav className="tabs" aria-label={say("instance.parts")}>
-            <CountedTab id={id} to="mods" open={part} name={say("instance-mods.title")} count={instance.mods} />
-            <CountedTab id={id} to="resource-packs" open={part} name={say("instance-packs.title")} count={instance.resourcePacks} />
-            <a href={addressOfInstance(id, "settings")} aria-current={part === "settings" || part === "java" ? "page" : undefined} onClick={openHere}>
-              {say("instance.settings")}
-            </a>
+          <Tabs label={say("instance.parts")}>
+            <Tab {...linkTo("mods")} name={say("instance-mods.title")} count={instance.mods} />
+            <Tab {...linkTo("resource-packs")} name={say("instance-packs.title")} count={instance.resourcePacks} />
+            <Tab {...linkTo("settings")} isOpen={part === "settings" || part === "java"} name={say("instance.settings")} />
             <MoreMenu
               tab
               open={part === "logs" ? say("instance.logs") : undefined}
@@ -120,7 +119,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
               ]}
               danger={[{ name: say("delete.menu"), onChoose: () => setAsked("delete") }]}
             />
-          </nav>
+          </Tabs>
           {asked === "duplicate" && <DuplicateDialog {...answers} />}
           {asked === "delete" && <DeleteDialog {...answers} />}
           {part === "logs" ? (
@@ -149,25 +148,3 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
     </>
   );
 }
-
-interface CountedTabProps {
-  id: string;
-  to: InstancePart;
-  /** What is open now. */
-  open: InstancePart | undefined;
-  name: string;
-  count: number;
-}
-
-/** A tab that says how many things are in it. */
-const CountedTab = ({ id, to, open, name, count }: CountedTabProps) => (
-  <a href={addressOfInstance(id, to)} aria-current={open === to ? "page" : undefined} onClick={openHere}>
-    {name}
-    {count > 0 && (
-      <>
-        {" "}
-        <span className="tab-count">{number(count)}</span>
-      </>
-    )}
-  </a>
-);

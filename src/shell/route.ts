@@ -28,6 +28,9 @@ export const ADD_MODS = "add-mods";
 /** The resource packs that an instance can have. Its address goes on with the ID of the instance. */
 export const ADD_PACKS = "add-resource-packs";
 
+/** One preset. Its address goes on with the ID. */
+export const PRESET = "preset";
+
 /** The mods that a preset can have. Its address goes on with the ID of the preset. */
 export const ADD_TO_PRESET = "add-to-preset";
 
@@ -44,6 +47,7 @@ const OPENS_FROM = {
   [ADD_MODS]: "instances",
   [ADD_PACKS]: "instances",
   [APPLY_TO_INSTANCE]: "instances",
+  [PRESET]: "presets",
   [ADD_TO_PRESET]: "presets",
   [APPLY_PRESET]: "presets",
   [SIGN_IN]: "account",
@@ -80,8 +84,14 @@ export const addressOfAddMods = (id: string) => `${addressOf(ADD_MODS)}/${encode
 /** Where a link to the resource packs leads that an instance can have. */
 export const addressOfAddPacks = (id: string) => `${addressOf(ADD_PACKS)}/${encodeURIComponent(id)}`;
 
-/** Where a link to one of the presets leads. */
-export const addressOfPreset = (id: string) => `${addressOf("presets")}/${encodeURIComponent(id)}`;
+/** What the screen of a preset shows below its head. */
+const PRESET_PARTS = ["mods", "settings"] as const;
+
+export type PresetPart = (typeof PRESET_PARTS)[number];
+
+/** Where a link to a preset leads. Without a part the screen chooses one that suits the preset. */
+export const addressOfPreset = (id: string, part?: PresetPart) =>
+  `${addressOf(PRESET)}/${encodeURIComponent(id)}${part ? `/${part}` : ""}`;
 
 /** Where a link to the mods leads that a preset can have. */
 export const addressOfAddToPreset = (id: string) => `${addressOf(ADD_TO_PRESET)}/${encodeURIComponent(id)}`;
@@ -93,15 +103,9 @@ export const addressOfApplyPreset = (id: string) => `${addressOf(APPLY_PRESET)}/
 export const addressOfApplyTo = (id: string, preset?: string) =>
   `${addressOf(APPLY_TO_INSTANCE)}/${encodeURIComponent(id)}${preset === undefined ? "" : `/${encodeURIComponent(preset)}`}`;
 
-/** Shows another preset. Back leads to the screen before and not from one preset to the next. */
+/** Opens a preset, such as one that was just made. */
 export function goToPreset(id: string) {
-  window.location.replace(addressOfPreset(id));
-}
-
-/** Says in the address which preset is shown, where it named none or one that is gone. A player who is on the way
-    to another screen goes on: the address changes a moment before the screen does. */
-export function nameThePreset(id: string, before: string) {
-  if ([addressOf("presets"), addressOfPreset(before)].includes(window.location.hash)) goToPreset(id);
+  window.location.hash = addressOfPreset(id);
 }
 
 /** The ID in the address of an instance or a preset, of what opens from it or of the instances with a new one, or nothing. */
@@ -120,6 +124,9 @@ function decoded(part = ""): string {
 
 /** The part in the address of an instance, when it names one. */
 export const partAt = (hash: string): InstancePart | undefined => INSTANCE_PARTS.find((part) => part === hash.split("/")[3]);
+
+/** The part in the address of a preset, when it names one. */
+export const presetPartAt = (hash: string): PresetPart | undefined => PRESET_PARTS.find((part) => part === hash.split("/")[3]);
 
 export const addressOfLogs = (id: string) => addressOfInstance(id, "logs");
 
@@ -190,6 +197,11 @@ export function useNewInstanceId(): string {
 /** The part of an instance that is open now. */
 export function useInstancePart(): InstancePart | undefined {
   return useSyncExternalStore(onMove, () => partAt(window.location.hash));
+}
+
+/** The part of a preset that is open now. */
+export function usePresetPart(): PresetPart | undefined {
+  return useSyncExternalStore(onMove, () => presetPartAt(window.location.hash));
 }
 
 /** The screen that is open now. */

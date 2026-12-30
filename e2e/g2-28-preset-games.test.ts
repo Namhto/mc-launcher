@@ -31,7 +31,8 @@ test.skipIf(!inject("testBuild"))("G2-28 A preset says for which game versions o
   const openPresets = async () => {
     await page.getByRole("link", { name: "Instances" }).click();
     await page.getByRole("link", { name: "Presets" }).click();
-    await main.getByRole("heading", { name: "Mine" }).waitFor();
+    await main.getByRole("link", { name: "Mine" }).click();
+    await main.getByRole("heading", { level: 1, name: "Mine" }).waitFor();
   };
   /** What is in the cells: the words, and what a sign stands for. */
   const table = () =>
@@ -70,7 +71,7 @@ test.skipIf(!inject("testBuild"))("G2-28 A preset says for which game versions o
   ];
   await expect.poll(table).toEqual(full);
   await looks("the table");
-  await main.getByRole("button", { name: "More for Mine" }).click();
+  await main.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menuitemcheckbox", { name: "Show version numbers" }).click();
   await expect.poll(async () => (await table())[1]).toEqual(["Lamps", "1.0", "1.1"]);
   await looks("with numbers");
@@ -81,9 +82,10 @@ test.skipIf(!inject("testBuild"))("G2-28 A preset says for which game versions o
   await expect.poll(table).toEqual(full);
 
   // Betas are as good when the preset takes them.
-  await main.getByText("More options").click();
+  await main.getByRole("link", { name: "Settings" }).click();
   await main.getByRole("combobox", { name: "Builds" }).click();
   await page.getByRole("option", { name: "Betas too" }).click();
+  await main.getByRole("link", { name: "Mods 5" }).click();
   await expect.poll(async () => (await table()).at(-1)).toEqual(["Ready to install", "3 of 5", "4 of 5"]);
   expect(questions()).toBe(5);
   await first.finish();

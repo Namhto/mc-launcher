@@ -4,11 +4,13 @@ import { RunsFor, StopSign, useStop } from "../launch/Running";
 import { useGames } from "../launch/useGames";
 import { hasBroken, useLaunch } from "../launch/useLaunch";
 import { Button, ButtonLink } from "../parts/Button";
+import { BrokenEntry, EntryName } from "../parts/EntryRows";
 import { Filter } from "../parts/Filter";
 import { Icon } from "../parts/Icon";
 import { Problem } from "../parts/Problem";
 import { Group, LinkRow } from "../parts/Rows";
 import { Search } from "../parts/Search";
+import { useGoneRow } from "../parts/useGoneRow";
 import { useSettings } from "../settings/useSettings";
 import { openHere } from "../shell/openHere";
 import { addressOf, addressOfInstance, addressOfLogs, MODDED, NEW_INSTANCE, useNewInstanceId } from "../shell/route";
@@ -18,7 +20,6 @@ import { goingFor, isFetching, isForContent, isForMods } from "../tasks/going";
 import { lastEnding, useTasks } from "../tasks/useTasks";
 import { say, sayAround } from "../text/say";
 import { Block } from "./Block";
-import "./instanceList.css";
 import "./instances.css";
 import { DeleteDialog } from "./InstanceDialogs";
 import { kindOf } from "./kindOf";
@@ -43,14 +44,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
   const search = useRef<HTMLInputElement>(null);
   const { name, line, drawing } = ABOUT.instances;
 
-  /** The folder that was just deleted from its card. The card takes the keyboard with it. */
-  const deleted = useRef<string>(undefined);
-  useEffect(() => {
-    if (!deleted.current || instances?.unusable.some(({ id }) => id === deleted.current)) return;
-    deleted.current = undefined;
-    // The card may go much later, when the folders can be read again. By then the player may be elsewhere.
-    if (document.activeElement === document.body) heading.current?.focus();
-  }, [instances, heading]);
+  const isDeleted = useGoneRow(instances?.unusable, heading);
 
   // Until the layout is known there would be cards for a moment.
   const isKnown = instances !== undefined && settings !== undefined;
@@ -184,7 +178,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
           </Group>
         </>
       ) : !isKnown ? null : found.length + foundUnusable.length > 0 ? (
-        <ul ref={list} className={isList ? "instance-list" : "instances"}>
+        <ul ref={list} className={isList ? "entry-list" : "instances"}>
           {found.map(({ instance, worlds }) => (
             <One
               key={instance.id}
@@ -204,7 +198,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
               instance={instance}
               isRow={isList}
               onGone={() => {
-                deleted.current = instance.id;
+                isDeleted(instance.id);
                 lookAgain();
               }}
             />
@@ -381,29 +375,21 @@ function Row({ instance, found, task, going, game, onStop, heading, isAllowed, i
   const stands = game ? <RunsFor game={game} /> : <span className={needsYou ? "instance-needs-you" : undefined}>{state}</span>;
 
   return (
-    <li className="instance-row">
+    <li className="entry-row">
       <Block colour={instance.colour} size={40} />
-      <div className="instance-row-words">
-        <h2>
-          {/* It lies over the whole row, so its tooltip has the names of the worlds too. */}
-          <a href={addressOfInstance(id)} title={[name, ...(found ?? [])].join("\n")} onClick={openHere}>
-            {name}
-          </a>
-          <Icon size={14}>
-            <path d="m9 6 6 6-6 6" />
-          </Icon>
-        </h2>
+      <div className="entry-row-words">
+        <EntryName name={name} href={addressOfInstance(id)} onClick={openHere} tooltip={[name, ...(found ?? [])].join("\n")} />
         <p>
           {inLine([
             <span className="instance-row-version">{instance.game.version}</span>,
             say(loader ? "instances.fabric" : "instances.vanilla"),
             ...facts,
           ])}
-          <span className="instance-row-below"> · {stands}</span>
+          <span className="entry-row-below"> · {stands}</span>
         </p>
       </div>
       {/* The same words once more, and a style shows one of the two. */}
-      <div className="instance-row-state">{stands}</div>
+      <div className="entry-row-state">{stands}</div>
       {/* On the left, so that a second press on Play finds the logs under the pointer and not Stop. */}
       {game && <StopSign game={game} heading={heading} onStop={onStop} />}
       <PlayButton
@@ -487,23 +473,11 @@ function Unusable({ instance, isRow, onGone }: UnusableProps) {
     </>
   );
   return (
-    <li className={isRow ? "instance-row" : "instance instance-unusable"}>
+    <li className={isRow ? "entry-row" : "instance instance-unusable"}>
       {isRow ? (
-        <>
-          <span className="instance-row-sign">
-            <Icon size={20}>
-              <path d="M12 4 2.8 20h18.4ZM12 10.5v4M12 17.2v.1" />
-            </Icon>
-          </span>
-          <div className="instance-row-words">
-            <h2>
-              <span title={id}>{id}</span>
-            </h2>
-            <p className="instance-needs-you">{problem.message}</p>
-          </div>
+        <BrokenEntry id={id} problem={problem.message} refused={refused}>
           {buttons}
-          <Problem>{refused}</Problem>
-        </>
+        </BrokenEntry>
       ) : (
         <>
           <h2 title={id}>{id}</h2>

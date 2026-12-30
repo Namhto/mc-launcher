@@ -256,3 +256,16 @@
 .button:not(.button-primary) > .play-sign {
   color: var(--accent);
 }
+
+/* In a row of the list. */
+.instance-row-version {
+  color: var(--text);
+}
+
+.entry-row .instance-needs-you {
+  color: var(--attention);
+}
+
+.entry-row .running-word {
+  color: var(--accent);
+}

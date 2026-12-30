@@ -10,9 +10,6 @@ import { say } from "../text/say";
 /** The entry for a setting that the preset leaves open. */
 const AS_USUAL = "";
 
-/** Enough for a heavy preset. An instance has a slider for everything between. */
-const SIZES = [4, 6, 8, 12, 16].map((gb) => gb * 1024);
-
 /** Whether a preset says anything about Java. */
 export const hasJava = ({ memoryMb, gc, count }: Java) => memoryMb != null || gc != null || count > 0;
 
@@ -32,25 +29,13 @@ interface Props {
   onChange: (change: PresetChange) => void;
 }
 
-/** The rows for the Java settings that a preset brings with it. */
-export function PresetJava({ java: { memoryMb, gc, options, off }, onChange }: Props) {
-  const [memory, collector] = [useId(), useId()];
-  const sizes = new Map([[AS_USUAL, say("presets.java.usual")]]);
-  // Another size can be written into the file by hand.
-  const all = new Set([...SIZES, ...(memoryMb == null ? [] : [memoryMb])]);
-  for (const size of [...all].sort((one, other) => one - other)) sizes.set(String(size), inWords(size));
+/** The rows for what a preset says about Java besides the memory. */
+export function PresetJava({ java: { gc, options, off }, onChange }: Props) {
+  const collector = useId();
   const names = new Map([[AS_USUAL, say("presets.java.usual")]]);
   for (const [value, { name }] of Object.entries(COLLECTORS)) names.set(value, name());
   return (
     <>
-      <Row name={<span id={memory}>{say("memory.title")}</span>} line={say("presets.java.line")}>
-        <Dropdown
-          labelledBy={memory}
-          options={sizes}
-          value={memoryMb == null ? AS_USUAL : String(memoryMb)}
-          onChange={(size) => onChange({ type: "memory", data: size === AS_USUAL ? null : Number(size) })}
-        />
-      </Row>
       <Row name={<span id={collector}>{say("java.gc")}</span>} line={say("java.gc.line")}>
         <Dropdown
           labelledBy={collector}

@@ -448,7 +448,7 @@ test("the same instances as a list have one line each, and the choice stays", as
     "The file instance.json is damaged.",
   ]);
   // How it stands is at the right too, for a row with the room for it.
-  expect(cards().map((row) => row.querySelector(".instance-row-state")?.textContent)).toEqual([
+  expect(cards().map((row) => row.querySelector(".entry-row-state")?.textContent)).toEqual([
     "Played today",
     "Play downloads it first",
     "Ready to play",

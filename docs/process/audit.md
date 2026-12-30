@@ -256,6 +256,15 @@ Rules while testing:
 - A difference from the mockups is a finding only if it hurts the user or breaks consistency. It may be a deliberate later decision: if you cannot tell, or if the mockups contradict each other, list it as a question for the user, not as a finding.
 - A problem in the mockups themselves is worth reporting too. Say that it comes from the design.
 
+## The design itself
+
+The user found three flaws on 30 Dec 2026 that the mockups had and every review had passed, because it compared the app with them. So judge the mockups as well, on every screen:
+
+- **Screens of the same kind work the same way.** Lay them side by side: the lists, the screens of one thing, the forms. A thing with parts of its own has a screen with tabs, as an instance has.
+- **The same value has the same control everywhere,** such as the slider for the memory.
+- **Nothing is crammed** beside something else while the window has room, and no list keeps an empty strip.
+- **Each main task goes from beginning to end without a jump.** Write the tasks down as a player says them ("a new instance with my preset"), do each one, and note every place where the player has to go elsewhere first and find the way back alone.
+
 ## Feedback and states
 
 - **All states covered:** every screen that loads data handles loading, empty, error, offline and partial states.

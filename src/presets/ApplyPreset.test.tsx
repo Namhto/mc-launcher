@@ -313,8 +313,8 @@ test("only an instance with Fabric can be chosen, and the way back leads to wher
   await open();
   expect(entriesOf(box("Apply to"))).toEqual(["The modded", "The second"]);
   expect(screen.queryByRole("combobox", { name: "Preset" })).toBeNull();
-  expect(screen.getByRole("link", { name: "Name of mine" }).getAttribute("href")).toBe("#/presets/mine");
-  expect(screen.getByRole("link", { name: "Cancel" }).getAttribute("href")).toBe("#/presets/mine");
+  expect(screen.getByRole("link", { name: "Name of mine" }).getAttribute("href")).toBe("#/preset/mine");
+  expect(screen.getByRole("link", { name: "Cancel" }).getAttribute("href")).toBe("#/preset/mine");
 });
 
 test("from an instance the player chooses the preset", async () => {

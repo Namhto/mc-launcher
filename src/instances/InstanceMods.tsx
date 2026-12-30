@@ -10,7 +10,7 @@ import { UpdateButton } from "../parts/UpdateButton";
 import { openHere } from "../shell/openHere";
 import { SaveAsPreset } from "../presets/PresetDialogs";
 import { lastApplied, useSaysTheLastApplied } from "../presets/lastApplied";
-import { addressOfAddMods, addressOfPreset, goToApplyTo } from "../shell/route";
+import { addressOfAddMods, goToApplyTo, goToPreset } from "../shell/route";
 import { isForMods, isGoing, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
 import { lastEnding } from "../tasks/useTasks";
@@ -339,7 +339,7 @@ export function InstanceMods({ id, name, tasks, game, count, takesKeyboard, onRe
           instance={{ id, name }}
           portable={portable}
           onClose={() => setPortable(undefined)}
-          onDone={(preset) => (window.location.hash = addressOfPreset(preset))}
+          onDone={goToPreset}
         />
       )}
       {asked && (

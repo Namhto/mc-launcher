@@ -34,13 +34,13 @@ Windows comes first. macOS and Linux are planned for later.
 
 ## Mockups
 
-These are pictures of the design, not of the app. The sign-in is built as it is drawn. Instances, New instance and the settings of an instance are built without what the pictures show of packs, the preset that an instance has, the list and the import of worlds, game settings, the choice of a colour and the hint on a card that its mods have updates. Presets are built without data packs. Moving up is not built. The instances, versions and numbers on the pictures are example data, and the app may look different when it is finished.
+These are pictures of the design, not of the app. The sign-in is built as it is drawn. Instances, New instance and the settings of an instance are built without what the pictures show of packs, the preset that an instance has, the list and the import of worlds, game settings, the choice of a colour and the hint on a card that its mods have updates. Presets are built with mods alone. Moving up is not built. The instances, versions and numbers on the pictures are example data, and the app may look different when it is finished.
 
 | Instances | New instance |
 |---|---|
 | ![Mockup of the Instances screen: a card for each instance with its game version, its mods and worlds, and a Play button](docs/images/instances.png) | ![Mockup of the New instance screen: the latest release and a preset are already chosen](docs/images/new-instance.png) |
 | **Presets** | **Moving up to a new game version** |
-| ![Mockup of the Presets screen: a table that shows for which game versions each mod is available](docs/images/presets.png) | ![Mockup of the Move up screen: what comes along to the new version, and what will happen](docs/images/move-up.png) |
+| ![Mockup of a preset: a table that shows for which game versions each mod is available](docs/images/presets.png) | ![Mockup of the Move up screen: what comes along to the new version, and what will happen](docs/images/move-up.png) |
 | **Instance settings** | **Sign in** |
 | ![Mockup of the settings of an instance: a memory slider, the name, the colour, the game window, and rarer options one step deeper](docs/images/instance-settings.png) | ![Mockup of the sign-in screen: one button that opens Microsoft's page in the browser, and a link for a code on another device](docs/images/sign-in.png) |
 

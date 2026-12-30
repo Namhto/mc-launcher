@@ -1,7 +1,6 @@
 /* A list of versions to choose from. No mockup draws one. */
 .versions-list {
   overflow-y: auto;
-  scrollbar-gutter: stable;
   max-height: 266px;
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
@@ -14,7 +13,7 @@
   gap: var(--space-5);
   box-sizing: border-box;
   min-height: var(--target);
-  padding: var(--space-2) calc(var(--space-7) - var(--bar-part)) var(--space-2) var(--space-7);
+  padding: var(--space-2) var(--space-7);
   border-bottom: 1px solid var(--line);
   cursor: pointer;
 }

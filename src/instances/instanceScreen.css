@@ -1,61 +1,4 @@
-/* The mockup "InstanceSettings". The other tabs of an instance come with their stories. */
-.tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  border-bottom: 1px solid var(--line);
-}
-
-/* At the other end of the row. */
-.tabs .more-menu {
-  margin-left: auto;
-}
-
-.tabs a {
-  display: inline-flex;
-  align-items: center;
-  height: var(--target);
-  padding: 0 var(--space-7);
-  border-bottom: 2px solid transparent;
-  color: var(--muted);
-  font-weight: var(--weight-medium);
-  text-decoration: none;
-}
-
-.tab-count {
-  margin-left: var(--space-3);
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-round);
-  background: var(--hover);
-  color: var(--muted);
-  font-size: var(--size-label);
-  font-weight: var(--weight-normal);
-}
-
-/* The names of the tabs need the room there. */
-@media (max-width: 1100px) {
-  .tab-count {
-    display: none;
-  }
-}
-
-.tabs a[aria-current] {
-  border-color: var(--accent);
-  color: var(--text);
-  font-weight: var(--weight-strong);
-}
-
-/* Such a mode draws a border that cannot be seen otherwise. */
-@media (forced-colors: active) {
-  .tabs a {
-    border-color: Canvas;
-  }
-
-  .tabs a[aria-current] {
-    border-color: SelectedItem;
-  }
-}
-
+/* The mockups "InstanceMods" and "InstanceSettings". The tabs themselves are in src/parts/tabs.css. */
 .screen-head .instance-tags {
   margin-top: var(--space-2);
 }
@@ -63,12 +6,6 @@
 /* Beside the line of the screen they stand level with it. */
 .screen-about > p + .instance-tags {
   margin-top: 0;
-}
-
-.instance-settings {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-10);
 }
 
 .option:not(:first-child),

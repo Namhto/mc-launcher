@@ -1,13 +1,19 @@
-/* The table of the mockup "Presets": a column for each version of the game that an instance has. */
+/* The table of the mockup "PresetDetails": a column for each version of the game that an instance has. */
 .preset-of-mod {
   width: 34%;
 }
 
 /* So that "No build yet" has room in the smallest window. */
-.preset .table th + th,
-.preset .table th + td,
-.preset .table td + td {
+.preset-mods .table th + th,
+.preset-mods .table th + td,
+.preset-mods .table td + td {
   padding-inline: var(--space-4);
+}
+
+/* A mod has one line here, so its row is as high as its menu, and the last row, which counts, comes sooner. */
+.preset-mods .table tbody :is(th, td) {
+  height: 46px;
+  padding-block: 0;
 }
 
 .preset-cell {
@@ -44,28 +50,28 @@
   font-weight: var(--weight-strong);
 }
 
-.preset .table .preset-ready {
+.preset-mods .table .preset-ready {
   font-weight: var(--weight-strong);
 }
 
-/* It stands above the table, because the heads of the columns are what its pages change. */
+/* What the columns are, and the button that adds a row. */
 .preset-about-games {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-4) var(--space-8);
 }
 
 .preset-about-games > p {
+  flex: 1 1 0;
   margin: 0;
   color: var(--muted);
   font-size: var(--size-secondary);
 }
 
-/* The buttons end at the edge of the table, however long the words before them are. */
-.preset-about-games > .pages {
-  flex: 1 1 auto;
+/* It ends where the table ends. */
+.preset-about-games > .button:last-child {
+  margin-left: auto;
 }
 
 .preset-about-games > p:focus {
