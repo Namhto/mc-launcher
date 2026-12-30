@@ -153,6 +153,7 @@ test("text can be read on every background it stands on", () => {
     ["--accent", "--section-hover"] as const,
     ["--on-accent", "--accent"] as const,
     ["--on-accent", "--accent-hover"] as const,
+    ["--on-accent", "--attention"] as const,
     ["--attention", "--surface"] as const,
     ["--attention", "--sidebar"] as const,
     ["--attention", "--hover"] as const,

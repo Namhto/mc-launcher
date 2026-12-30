@@ -341,7 +341,7 @@ test("the button of the first start shows the download and the game, and keeps t
   const starting = { ...task, instance: { id: latest.id, work: "launch" }, percent: 36, doneBytes: 36, totalBytes: 100 };
   await act(() => emit("core-event", { type: "task", data: starting }));
   expect(button.textContent).toBe("Downloading 36%");
-  const game = { instance: latest.id, name: latest.name, since: Date.now() / 1000, stopping: false };
+  const game = { instance: latest.id, name: latest.name, colour: "violet", since: Date.now() / 1000, stopping: false };
   await act(() => emit("core-event", { type: "games", data: [game] }));
   await comeBack();
 
@@ -489,7 +489,7 @@ test("only the instance played last has a filled Play, and nothing takes its pla
     const launch = { ...task, instance: { id: "performance", work: "launch" } };
     await act(() => emit("core-event", { type: "task", data: launch }));
     expect(filled()).toEqual([]);
-    const game = { instance: "performance", name: "Fabric Performance", since: Date.now() / 1000, stopping: false };
+    const game = { instance: "performance", name: "Fabric Performance", colour: "violet", since: Date.now() / 1000, stopping: false };
     await act(() => emit("core-event", { type: "games", data: [game] }));
     expect(filled()).toEqual([]);
     cleanup();
@@ -763,7 +763,7 @@ test("the card of a game that runs says since when, and leads to its logs in pla
   await open({ all: [survival, pvp], unusable: [] });
   await act(() => new Promise((done) => setTimeout(done)));
   const since = Date.now() / 1000 - 12 * 60;
-  const game = { instance: survival.id, name: survival.name, since, stopping: false };
+  const game = { instance: survival.id, name: survival.name, colour: survival.colour, since, stopping: false };
   const tell = (games: RunningGame[]) => act(() => emit("core-event", { type: "games", data: games }));
   const state = () => cards()[0]!.querySelector(".instance-about")!.lastChild!.textContent;
   const before = state();
@@ -795,7 +795,7 @@ test("the card of a game that runs says since when, and leads to its logs in pla
 test("of two games that run, the one whose Stop was pressed is stopped", async () => {
   await open({ all: [survival, pvp], unusable: [] });
   await act(() => new Promise((done) => setTimeout(done)));
-  const games = [survival, pvp].map(({ id, name }) => ({ instance: id, name, since: 0, stopping: false }));
+  const games = [survival, pvp].map(({ id, name, colour }) => ({ instance: id, name, colour, since: 0, stopping: false }));
   await act(() => emit("core-event", { type: "games", data: games }));
 
   await press(screen.getByRole("button", { name: `Stop game: ${pvp.name}` }));
@@ -814,7 +814,7 @@ inBoth("a game is stopped after a question: %s", async (way) => {
   layout = way;
   await open({ all: [survival, pvp], unusable: [] });
   await act(() => new Promise((done) => setTimeout(done)));
-  const game = { instance: survival.id, name: survival.name, since: 0, stopping: false };
+  const game = { instance: survival.id, name: survival.name, colour: survival.colour, since: 0, stopping: false };
   const tell = (games: RunningGame[]) => act(() => emit("core-event", { type: "games", data: games }));
   const stop = () => screen.getByRole("button", { name: "Stop game: Survival" });
   const answer = (name: string) => press(within(screen.getByRole("dialog")).getByRole("button", { name }));

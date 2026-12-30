@@ -33,6 +33,8 @@ pub struct Settings {
     pub layout: Layout,
     /// Whether the search of the Instances screen finds an instance by its worlds too.
     pub search_world_names: bool,
+    /// Whether the sidebar shows signs alone. Only the player changes it, with the arrow on its edge.
+    pub collapsed_sidebar: bool,
     /// What came of the first sign-in. No screen changes it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub first_sign_in: Option<FirstSignIn>,
@@ -46,6 +48,7 @@ impl Default for Settings {
             java: JavaSettings::default(),
             layout: Layout::default(),
             search_world_names: true,
+            collapsed_sidebar: false,
             first_sign_in: None,
         }
     }
@@ -127,6 +130,7 @@ pub enum SettingChange {
     Memory(u32),
     Layout(Layout),
     SearchWorldNames(bool),
+    CollapsedSidebar(bool),
 }
 
 /// The settings that hold now.
@@ -174,6 +178,7 @@ impl SettingsFile {
             SettingChange::Memory(value) => settings.java.memory_mb = Some(value),
             SettingChange::Layout(value) => settings.layout = value,
             SettingChange::SearchWorldNames(value) => settings.search_world_names = value,
+            SettingChange::CollapsedSidebar(value) => settings.collapsed_sidebar = value,
         })
     }
 
@@ -236,7 +241,7 @@ mod tests {
         assert_eq!(
             fs::read_to_string(&file.path).unwrap(),
             "{\n  \"schema\": 2,\n  \"whenGameStarts\": \"close\",\n  \"gameWindow\": \"maximised\",\n  \"java\": {},\n  \
-             \"layout\": \"cards\",\n  \"searchWorldNames\": true\n}\n"
+             \"layout\": \"cards\",\n  \"searchWorldNames\": true,\n  \"collapsedSidebar\": false\n}\n"
         );
         let after = SettingsFile::at(file.path.clone()).current();
         assert_eq!(after.settings.when_game_starts, WhenGameStarts::Close);
@@ -323,6 +328,17 @@ mod tests {
         file.change(SettingChange::SearchWorldNames(false)).unwrap();
 
         assert!(!file.current().settings.search_world_names);
+    }
+
+    #[test]
+    fn the_sidebar_is_open_until_it_is_collapsed() {
+        let (_folder, file) = file(None);
+        assert!(!file.current().settings.collapsed_sidebar);
+
+        file.change(SettingChange::CollapsedSidebar(true)).unwrap();
+
+        let after = SettingsFile::at(file.path.clone()).current();
+        assert!(after.settings.collapsed_sidebar);
     }
 
     #[test]

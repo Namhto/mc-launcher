@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
 import { mojang } from "./mojang";
-import { filledActions, TECHNICAL } from "./screen-rules";
+import { filledActions, nameBeside, setCollapsed, TECHNICAL } from "./screen-rules";
 
 test.skipIf(!inject("testBuild"))("G1-9 An instance is created, and the task tray follows its install", async () => {
   const server = await mojang();
@@ -97,6 +97,14 @@ test.skipIf(!inject("testBuild"))("G1-9 An instance is created, and the task tra
   await main.getByRole("button", { name: "Create instance" }).click();
   await main.getByRole("heading", { name: "PvP" }).waitFor();
   await expect.poll(() => trayButton.innerText()).toMatch(/1 failed/);
+  // In the collapsed sidebar a mark says so, and the words stand beside it.
+  const mark = trayButton.locator(".needs-mark");
+  expect(await mark.isVisible()).toBe(false);
+  await setCollapsed(page, true);
+  expect(await mark.boundingBox()).toMatchObject({ width: 16, height: 16 });
+  await trayButton.hover();
+  expect(await nameBeside(page)).toBe("Tasks 1 failed");
+  await setCollapsed(page, false);
   await trayButton.click();
   await tray.getByRole("heading", { name: "Needs you" }).waitFor();
   server.client = server.send;

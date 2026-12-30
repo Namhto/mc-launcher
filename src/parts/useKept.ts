@@ -61,7 +61,8 @@ export function makeKept<Of, State, Change>({ read, save, changed }: Kept<Of, St
     }, [of, again]);
 
     const change = (change: Change) => {
-      setState((now) => now && changed(now, change));
+      // `false` is a state as well.
+      setState((now) => (now === undefined ? now : changed(now, change)));
       const number = ++changes;
       const next = async () => {
         const why = await save(of, change);

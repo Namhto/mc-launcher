@@ -5,7 +5,7 @@ import { startApp } from "./app";
 import { signInWithCode, standIn } from "./microsoft";
 import { aMod } from "./mods";
 import { mojang } from "./mojang";
-import { behindTheNotice, frameProblems, WIDTHS, WINDOWS } from "./screen-rules";
+import { behindTheNotice, frameProblems, setCollapsed, WIDTHS, WINDOWS } from "./screen-rules";
 
 /** How wide the content of each screen of the sidebar is. One that is not here fails the scenario. */
 const SIDEBAR: Record<string, number> = {
@@ -26,14 +26,17 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   const main = page.getByRole("main");
   const items = page.getByRole("navigation", { name: "Main" }).getByRole("link");
   const looked: Record<string, string[]> = {};
-  /** Looks at the screen that is open in every window, with all that can be opened on it, and goes through it with the keyboard. */
+  /** Looks at the screen that is open in every window, beside the open sidebar and the collapsed one, with all that can be opened on it, and goes through it with the keyboard. */
   const look = async (name: string, frame: Parameters<typeof frameProblems>[1]) => {
     await page.evaluate(() => document.querySelectorAll("main details").forEach((part) => ((part as HTMLDetailsElement).open = true)));
     looked[name] = [];
     for (const window of WINDOWS) {
       await page.setViewportSize(window);
-      const problems = await frameProblems(page, frame);
-      looked[name].push(...problems.map((problem) => `${window.width} x ${window.height}: ${problem}`));
+      for (const collapsed of [true, false]) {
+        await setCollapsed(page, collapsed);
+        const problems = await frameProblems(page, frame);
+        looked[name].push(...problems.map((problem) => `${window.width} x ${window.height}${collapsed ? ", collapsed" : ""}: ${problem}`));
+      }
     }
     await page.setViewportSize(WINDOWS[0]!);
     const { hidden } = await behindTheNotice(page);

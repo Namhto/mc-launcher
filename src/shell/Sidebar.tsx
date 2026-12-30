@@ -6,6 +6,7 @@ import { TaskTray } from "../tasks/TaskTray";
 import { say } from "../text/say";
 import { Face } from "./Face";
 import { Mark } from "./Mark";
+import { NeedsMark } from "./NeedsMark";
 import { openHere } from "./openHere";
 import { addressOf, type Place, type Screen, SCREENS, SIGN_IN, sidebarOf } from "./route";
 import { ABOUT } from "./screens";
@@ -14,6 +15,11 @@ interface Props {
   /** The screen that is open. */
   open: Screen;
   signIn: SignIn | undefined;
+  /** Whether it shows signs alone. The name of each stands beside it when the pointer or the keyboard is on it. */
+  isCollapsed: boolean;
+  onCollapse: (collapsed: boolean) => void;
+  /** Why the last change of its width was not saved, or nothing. */
+  refused: string;
   /** The link of that screen. */
   current: Ref<HTMLAnchorElement>;
   /** Called when the task tray went away while the keyboard was in it. */
@@ -49,7 +55,7 @@ function accountLine(signIn: SignIn | undefined) {
 }
 
 /** The left side of the window, the same on every screen. */
-export function Sidebar({ open, signIn, current, onTrayGone }: Props) {
+export function Sidebar({ open, signIn, isCollapsed, onCollapse, refused, current, onTrayGone }: Props) {
   const middle = useRef<HTMLDivElement>(null);
   // An item that becomes the current one is in view, and so it is when a task or a lower window leaves less
   // room. More room moves nothing: the player may have scrolled to a game. The first call is the beginning.
@@ -75,17 +81,32 @@ export function Sidebar({ open, signIn, current, onTrayGone }: Props) {
   };
   const player = signIn?.type === "signedIn" ? signIn.player : undefined;
   return (
-    <nav aria-label={say("sidebar.name")} className="sidebar">
+    <nav aria-label={say("sidebar.name")} className={isCollapsed ? "sidebar sidebar-collapsed" : "sidebar"}>
       <div className="brand">
         <Mark size={24} />
-        {say("app.name")}
+        <span className="brand-name">{say("app.name")}</span>
       </div>
+      <button type="button" className="sidebar-arrow" aria-expanded={!isCollapsed} onClick={() => onCollapse(!isCollapsed)}>
+        <span className="sidebar-arrow-sign">
+          <Icon size={14} strokeWidth={2.5}>
+            <path d={isCollapsed ? "m9 6 6 6-6 6" : "m15 6-6 6 6 6"} />
+          </Icon>
+        </span>
+        <span className="sidebar-label">
+          {say(isCollapsed ? "sidebar.expand" : "sidebar.collapse")}
+          {refused && (
+            <span role="alert" className="sidebar-refused">
+              {refused}
+            </span>
+          )}
+        </span>
+      </button>
       <div ref={middle} className="sidebar-middle">
         <div className="sidebar-screens">
           {SCREENS.filter((screen) => screen !== "account").map((screen) => (
             <a key={screen} className="sidebar-screen" {...link(screen)}>
               <Icon size={18}>{ABOUT[screen].drawing}</Icon>
-              {say(ABOUT[screen].name)}
+              <span className="sidebar-label">{say(ABOUT[screen].name)}</span>
             </a>
           ))}
         </div>
@@ -97,12 +118,15 @@ export function Sidebar({ open, signIn, current, onTrayGone }: Props) {
           <span className="sidebar-face">
             {player?.face ? <Face colours={player.face} /> : <Icon size={20}>{ABOUT.account.drawing}</Icon>}
           </span>
-          <span className="sidebar-account-words">
-            <span className="sidebar-account-name">{player?.name ?? say(ABOUT.account.name)}</span>{" "}
-            <span className={needsPlayer(signIn) ? "sidebar-account-line sidebar-account-needs" : "sidebar-account-line"}>
-              {accountLine(signIn)}
+          <span className="sidebar-label">
+            <span className="sidebar-account-words">
+              <span className="sidebar-account-name">{player?.name ?? say(ABOUT.account.name)}</span>{" "}
+              <span className={needsPlayer(signIn) ? "sidebar-account-line sidebar-account-needs" : "sidebar-account-line"}>
+                {accountLine(signIn)}
+              </span>
             </span>
           </span>
+          {needsPlayer(signIn) && <NeedsMark />}
         </a>
       </div>
     </nav>

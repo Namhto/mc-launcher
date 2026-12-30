@@ -385,7 +385,7 @@ const menu = async (name: string) => {
   await click(screen.getByRole("menuitem", { name: "Remove" }));
   return within(screen.getByRole("dialog", { name: `Remove ${name}?` }));
 };
-const runs: RunningGame = { instance: "modded", name: "Fabric Performance", since: 1_798_000_000, stopping: false };
+const runs: RunningGame = { instance: "modded", name: "Fabric Performance", colour: "violet", since: 1_798_000_000, stopping: false };
 
 test("a switch turns a mod off and on, and shows it at once", async () => {
   await open();
