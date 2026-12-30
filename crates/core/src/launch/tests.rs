@@ -2109,13 +2109,11 @@ fn a_test_of_java_ends_when_nobody_waits_for_it_and_before_its_instance_is_delet
     };
 
     while_it_hangs(&|_| bench.core.stop_java_test());
-    // The window closes right after either of these.
+    // The window closes right after this.
     while_it_hangs(&|java| {
-        assert!(!bench.core.asks_before_the_end());
-        assert_eq!(Running::look(java), None);
-    });
-    while_it_hangs(&|java| {
+        assert!(bench.core.is_testing_java() && !bench.core.asks_before_the_end());
         bench.core.end();
+        assert!(!bench.core.is_testing_java());
         assert_eq!(Running::look(java), None);
     });
     // Its folder is the one that Java runs in, and Windows deletes none that a program is in.

@@ -121,7 +121,7 @@ const LONGEST_ERROR_SHOWN: usize = 1000;
 /// How long the tasks have to tidy up before the launcher ends. Most need far less than a second.
 const LAST_PATIENCE: Duration = Duration::from_secs(10);
 
-/// How long a test of Java may take to end when the launcher closes. The window stands still meanwhile.
+/// How long a test of Java may take to end when the launcher closes. Most need a few milliseconds.
 const PATIENCE_WITH_A_TEST: Duration = Duration::from_secs(2);
 
 /// How long a preset waits for the names of the pages of its mods.
@@ -487,17 +487,9 @@ impl Core {
 
     /// Ends that test and waits until its Java has ended, so that none outlives the launcher. It blocks for a moment.
     fn end_java_test(&self) {
-        let now = self
-            .testing_java
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let id = now.0.clone();
-        drop(now);
         self.stop_java_test();
         let began = Instant::now();
-        while self.busy.goes_on(&id, InstanceWork::TestJava)
-            && began.elapsed() < PATIENCE_WITH_A_TEST
-        {
+        while self.is_testing_java() && began.elapsed() < PATIENCE_WITH_A_TEST {
             std::thread::sleep(Duration::from_millis(10));
         }
     }
@@ -511,7 +503,7 @@ impl Core {
         before.cancel();
     }
 
-    fn is_testing_java(&self, id: &str) -> bool {
+    fn is_java_test_of(&self, id: &str) -> bool {
         let now = self
             .testing_java
             .lock()
@@ -680,7 +672,7 @@ impl Core {
         let folder = instance::to_delete(self.data.root(), id, typed)?;
         // What is cancelled may still write into the folder, which would come back with it.
         self.tasks.end_for(id);
-        if self.is_testing_java(id) {
+        if self.is_java_test_of(id) {
             self.stop_java_test();
         }
         if !self.busy.is_at_rest(id, &held, patience) {
@@ -833,10 +825,14 @@ impl Core {
         let is_going = self.tasks.are_going();
         if is_going {
             self.send(Event::CloseAsked);
-        } else {
-            self.end_java_test();
         }
         is_going
+    }
+
+    /// Whether a test of Java goes on. That is no task and nobody is asked about it, but the launcher ends it before it
+    /// closes.
+    pub fn is_testing_java(&self) -> bool {
+        self.busy.goes_on_somewhere(InstanceWork::TestJava)
     }
 
     /// Cancels what still runs and waits until nothing half done is left of it. It blocks.

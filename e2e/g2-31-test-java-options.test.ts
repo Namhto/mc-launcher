@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
@@ -84,19 +84,28 @@ test.skipIf(!inject("testBuild"))("G2-31 A wrong Java option is said before the 
   await test.click();
   await said.getByText("Java 8 accepts them.").waitFor({ timeout: 20_000 });
 
-  // A Java that does not answer ends when the player leaves the screen.
+  // A Java that does not answer ends when the player leaves the screen, and when they close the launcher.
   await main.getByRole("textbox", { name: "Add a Java option" }).fill("-Dstand-in.hang=hang.txt");
   await page.keyboard.press("Enter");
   await main.getByRole("button", { name: "Remove -Dstand-in.hang=hang.txt" }).waitFor();
   await test.click();
   await said.getByText("Java is starting").waitFor();
-  const hangs = async () => Number(await readFile(path.join(folder, ".minecraft", "hang.txt"), "utf8").catch(() => 0));
-  await expect.poll(hangs).toBeGreaterThan(0);
+  const file = path.join(folder, ".minecraft", "hang.txt");
+  const hangs = async () => {
+    const number = async () => Number(await readFile(file, "utf8").catch(() => 0));
+    await expect.poll(number).toBeGreaterThan(0);
+    return number();
+  };
   const hanging = await hangs();
   expect(runs(hanging)).toBe(true);
   await main.getByRole("link", { name: "Settings" }).first().click();
   await expect.poll(() => runs(hanging)).toBe(false);
   await page.evaluate(() => void (window.location.hash = "#/instance/tuned/java"));
   await said.getByText("Starts Java with them").waitFor();
-  expect(await test.getAttribute("aria-disabled")).not.toBe("true");
+  await rm(file);
+  await test.click();
+  const another = await hangs();
+  expect(runs(another)).toBe(true);
+  await app.finish();
+  expect(runs(another)).toBe(false);
 });

@@ -726,6 +726,11 @@ fn ask_before_closing<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
         api.prevent_close();
         // It can be closed from the taskbar, and nobody sees a question in a window that is down there.
         let _ = window.unminimize();
+    } else if core.is_testing_java() {
+        // It ends first. That can take a moment, and nothing waits on the thread of the window.
+        api.prevent_close();
+        let app = window.app_handle().clone();
+        thread::spawn(move || close_launcher(app.state(), app.state()));
     }
 }
 

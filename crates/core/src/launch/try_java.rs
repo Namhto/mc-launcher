@@ -208,8 +208,8 @@ fn needs_no_test(option: &str) -> bool {
         || option == "-XX:+AlwaysPreTouch"
 }
 
-/// Lets Java say its version, with these options, until `is_too_long` is over. It runs in the folder of the instance, which cannot be deleted
-/// meanwhile, so it has ended when this answers, whatever came of it.
+/// Lets Java say its version, with these options, until `is_too_long` is over. It runs in the folder of the instance,
+/// which cannot be deleted meanwhile, so it has ended when this answers, whatever came of it.
 async fn start(
     java: &Path,
     options: Vec<String>,

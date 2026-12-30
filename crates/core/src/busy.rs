@@ -231,6 +231,11 @@ impl Busy {
         self.all().held.iter().any(what)
     }
 
+    /// The same for any of them.
+    pub fn goes_on_somewhere(&self, work: InstanceWork) -> bool {
+        self.all().held.iter().any(|one| one.what.work == work)
+    }
+
     fn all(&self) -> MutexGuard<'_, All> {
         self.0.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
