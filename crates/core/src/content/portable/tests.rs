@@ -3,8 +3,9 @@ use std::time::{Duration, Instant};
 
 use mc_launcher_test_server::Answer;
 use serde_json::{Value, json};
+use sha2::Sha512;
 
-use super::super::add::tests::{Trial, iris, root_of, sodium};
+use super::super::add::tests::{Trial, hash, iris, root_of, sodium};
 use super::*;
 use crate::error::ErrorCode;
 
@@ -219,4 +220,73 @@ async fn a_slow_modrinth_does_not_hold_the_preset_up() {
 
     assert_eq!(made.entries.len(), 1);
     assert!(begun.elapsed() < Duration::from_secs(10));
+}
+
+#[tokio::test]
+async fn what_waits_for_the_end_of_the_game_counts_as_done() {
+    let trial = Trial::new(&[iris(), sodium()], &[]);
+    trial.add("iris").await;
+    trial.add("sodium").await;
+    let mut lock = lock_of(&trial);
+    let mut waiting = Vec::new();
+    for one in lock["content"].as_array_mut().unwrap() {
+        one["reason"] = json!({ "type": "user" });
+        let file = one["file"].as_str().unwrap().trim_start_matches("mods/");
+        let (file, change) = match one["project"] == "iris" {
+            true => (file.to_owned(), "turnOff"),
+            false => (format!("{file}.disabled"), "turnOn"),
+        };
+        waiting.push(json!({ "file": file, "sha512": one["sha512"], "change": change }));
+    }
+    lock["waiting"] = json!(waiting);
+    write(&trial, &lock);
+    fs::rename(
+        trial.mods().join("sodium.jar"),
+        trial.mods().join("sodium.jar.disabled"),
+    )
+    .unwrap();
+
+    let told = trial.core.mods_for_preset("modded").await.unwrap();
+
+    assert_eq!(
+        (told.mods, told.off),
+        (vec!["SODIUM".into()], vec!["IRIS".into()])
+    );
+}
+
+#[tokio::test]
+async fn of_two_copies_of_one_mod_the_one_that_is_on_counts() {
+    let trial = Trial::new(&[iris(), sodium()], &[]);
+    trial.add("iris").await;
+    // It sorts before the other one.
+    fs::copy(
+        trial.mods().join("iris.jar"),
+        trial.mods().join("a copy of iris.jar.disabled"),
+    )
+    .unwrap();
+
+    let told = trial.core.mods_for_preset("modded").await.unwrap();
+
+    assert_eq!(told.mods, ["IRIS"]);
+    assert_eq!(told.off, [""; 0]);
+}
+
+#[tokio::test]
+async fn a_library_of_a_library_comes_with_the_mod_wherever_it_stands() {
+    let trial = Trial::new(&[iris(), sodium()], &[]);
+    trial.add("iris").await;
+    let mut lock = lock_of(&trial);
+    fs::write(trial.mods().join("deep.jar"), "deep").unwrap();
+    let mut deep = lock["content"][0].clone();
+    deep["project"] = json!("deep");
+    deep["file"] = json!("mods/deep.jar");
+    deep["sha512"] = json!(hash::<Sha512>("deep"));
+    deep["reason"] = json!({ "type": "dependency", "id": "sodium" });
+    lock["content"].as_array_mut().unwrap().insert(0, deep);
+    write(&trial, &lock);
+
+    let told = trial.core.mods_for_preset("modded").await.unwrap();
+
+    assert_eq!(told.mods, ["IRIS"]);
+    assert!(told.libraries && told.strays.is_empty(), "{told:?}");
 }

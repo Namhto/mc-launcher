@@ -209,21 +209,23 @@ test.skipIf(!inject("testBuild"))("G2-24 The chosen preset is in view, also with
   await expect.poll(() => main.getByRole("table", { name: "Mods of the preset" }).locator("tbody tr").count()).toBe(40);
   const field = main.getByRole("textbox", { name: "Name" });
   if (!(await field.isVisible())) await main.getByText("More options").click();
-  await field.fill("Zzzz");
+  await field.fill("Zzz long");
   const scrolled = () => page.evaluate(() => document.documentElement.scrollTop);
   const before = await scrolled();
   expect(before).toBeGreaterThan(500);
   await page.keyboard.press("Enter");
-  await expect.poll(() => main.locator(".presets-choice").last().innerText()).toMatch(/^Zzzz/);
+  await expect.poll(() => main.locator(".presets-choice").last().innerText()).toMatch(/^Zzz long/);
   expect(Math.abs((await scrolled()) - before)).toBeLessThan(100);
   await page.setViewportSize(WINDOWS[1]!);
-  await choose("Zzz ").click();
+  await main.getByRole("button", { name: "Zzz Nothing in it yet", exact: true }).click();
+  await title("Zzz").waitFor();
+  await main.getByText("More options").click();
 
   // A text that is too long says so, also when the player goes on to another one at once.
   await main.getByRole("textbox", { name: "Description" }).fill("a".repeat(301));
   // Nothing moves away under the pointer when that comes between the press and its end.
   await choose("Preset J").click({ delay: 200 });
   await title("Preset J").waitFor();
-  await main.getByText("Zzz was not changed. This description is too long.").waitFor();
+  await main.getByText("Zzz was not changed. This description is too long. It has 300 characters at most.", { exact: true }).waitFor();
   await app.finish();
 });
