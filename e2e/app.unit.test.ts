@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
@@ -38,3 +38,17 @@ test("only the folders of the harness are removed, and only after a day", async 
   }
   // It starts several programs, which takes long on a busy computer.
 }, 60_000);
+
+test("a scenario that also runs with a release opens nothing outside of the launcher", async () => {
+  const names = (await readdir(import.meta.dirname)).filter((name) => name.endsWith(".test.ts") && !name.endsWith(".unit.test.ts"));
+  expect(names).not.toEqual([]);
+  // It takes `opensOutside`. A button whose name does not begin with "Open" is not noticed here.
+  const wrong = await Promise.all(
+    names.map(async (name) => {
+      const text = await readFile(path.join(import.meta.dirname, name), "utf8");
+      const isForReleases = /^test\(/m.test(text);
+      return isForReleases && /browserFile|"Open .*\.click\(/.test(text) ? [name] : [];
+    }),
+  );
+  expect(wrong.flat()).toEqual([]);
+});

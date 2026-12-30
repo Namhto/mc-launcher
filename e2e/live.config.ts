@@ -2,7 +2,8 @@ import { defineConfig } from "vitest/config";
 import ordinary from "./vitest.config";
 
 /**
- * The scenarios that start the real game, which they fetch from Mojang. They run with
+ * The scenarios with the real services and a window. All but G2-2 start the real game, which they
+ * fetch from Mojang. They run with
  * `bash tools/check.sh --live`, or alone with `npm run e2e:live`.
  */
 export default defineConfig({

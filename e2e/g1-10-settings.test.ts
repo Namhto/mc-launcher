@@ -27,8 +27,7 @@ test("G1-10 A setting is there after a restart, and the data folder is one step 
   await expect.poll(() => choice(again).innerText()).toBe("Minimise MC Launcher");
 
   // The log of the launcher is a file, and its folder is one press away.
-  await again.getByRole("button", { name: "Open log folder" }).click();
-  await expect.poll(() => readFile(second.browserFile, "utf8").catch(() => "")).toContain(path.join(dataFolder, "logs"));
+  await second.opensOutside(again.getByRole("button", { name: "Open log folder" }), path.join(dataFolder, "logs"));
 
   // With the keyboard alone: the section opens, and Tab goes on to what is in it.
   const folder = again.getByTitle(dataFolder, { exact: true });

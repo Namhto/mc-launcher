@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
-import { type Browser, chromium, type Page } from "playwright-core";
+import { type Browser, chromium, type Locator, type Page } from "playwright-core";
+import { expect, inject } from "vitest";
 import { type HiddenProgram, startHidden } from "./desktop";
 
 /** For the whole start: the process, its web view and the first load of the page. */
@@ -37,6 +38,11 @@ export interface App {
   dataFolder: string;
   /** The file with the addresses that a test build would have opened in the browser, one per line. */
   browserFile: string;
+  /**
+   * Presses a button that opens a page or a folder outside of the launcher, and expects its address in that file. A
+   * release would open it in front of the user, so nothing is pressed in one.
+   */
+  opensOutside(button: Locator, address: string): Promise<void>;
   /** The folder that gets what this app deletes, in place of the recycle bin of whoever runs the tests. */
   recycleBin: string;
   /** What the entries of this app are called in the credential store of Windows. */
@@ -117,6 +123,12 @@ export async function startApp(
     debuggingAddress,
     dataFolder,
     browserFile,
+    opensOutside: async (button, address) => {
+      await button.waitFor();
+      if (!inject("testBuild")) return;
+      await button.click();
+      await expect.poll(() => readFile(browserFile, "utf8").catch(() => "")).toContain(address);
+    },
     recycleBin,
     credentials,
     windowTitle: () => program.title(),
