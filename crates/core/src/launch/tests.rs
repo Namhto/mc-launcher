@@ -649,6 +649,63 @@ fn a_command_has_what_the_version_suggests_and_the_window_of_the_launcher() {
 
 /// A launch that was cancelled too late can do that. The native code that a game has open stays where it is.
 #[test]
+fn the_preview_of_the_java_options_is_what_the_game_gets() {
+    let bench = Bench::with_an_instance().signed_in();
+    let mut game = bench.game("1.5.2");
+    let options = json!({
+        "default-user-jvm": [{ "value": ["-Xss3M", "-XX:+UseZGC"] }],
+        "jvm": ["-Dmine=no", "-Djava.library.path=${natives_directory}", "-cp", "${classpath}"],
+    });
+    game["arguments"] = options;
+    // The native code of the bench is no archive.
+    game["libraries"].as_array_mut().unwrap().truncate(3);
+    bench.mojang_describes(&[game]);
+    bench.mojang_has_the_files();
+    let settings = r#"{ "schema": 1, "java": { "extraArgs": ["-Dall=1", "-Dnone=1"] } }"#;
+    fs::write(bench.core.data().root().join("launcher.json"), settings).unwrap();
+    let change = |change| bench.core.change_instance("first", change).unwrap();
+    change(InstanceChange::AddJavaOptions(
+        "-Dmine=1 -Down=1 -Xmx9G".to_owned(),
+    ));
+    change(InstanceChange::DropJavaOption("-Dnone=1".to_owned()));
+    let runtime = bench.core.tasks().runtime().unwrap();
+    let seen = || {
+        let asked = bench.core.java_options("first");
+        runtime.block_on(asked).unwrap()
+    };
+
+    // Before the game is there, nobody knows what its version adds, and Mojang is not asked.
+    let before = seen();
+    assert_eq!(before.others, None);
+    let runs: Vec<_> = before.runs.iter().map(|one| one.value.as_str()).collect();
+    assert_eq!(runs, ["-Xmx3072M", "-Dall=1", "-Dmine=1", "-Down=1"]);
+
+    bench.play();
+    bench.until_the_game_has_ended();
+
+    let now = seen();
+    let fates: Vec<_> = now.extra.iter().map(|one| one.fate).collect();
+    use crate::java::Fate::{Dropped, Owned, SetAsMemory, Used};
+    assert_eq!(fates, [Used, Dropped, Owned, Used, SetAsMemory]);
+    let runs: Vec<_> = now.runs.iter().map(|one| one.value.as_str()).collect();
+    let expected = ["-Xss3M", "-XX:+UseZGC", "-Xmx3072M", "-Dall=1", "-Down=1"];
+    assert_eq!(runs, expected);
+    let command = bench.command("first").unwrap();
+    let shown: Vec<&str> = command.arguments.iter().map(|one| one.shown()).collect();
+    assert_eq!(shown[..expected.len()], expected);
+    // Behind them those of the game and the launcher, up to the class. The class path is a value.
+    let class = shown
+        .iter()
+        .position(|one| one.starts_with("net.minecraft"));
+    let others = &shown[expected.len()..class.unwrap()];
+    let others = others.iter().filter(|one| one.starts_with('-')).count();
+    assert_eq!(now.others, u32::try_from(others).ok());
+
+    let gone = runtime.block_on(bench.core.java_options("gone"));
+    assert_eq!(gone.unwrap_err().code, ErrorCode::InvalidInput);
+}
+
+#[test]
 fn a_game_that_another_launch_started_meanwhile_is_not_started_again() {
     let bench = Bench::with_an_instance().signed_in();
     let is_started = Arc::new(AtomicBool::new(false));

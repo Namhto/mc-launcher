@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import type { SignIn } from "../core/bindings";
 import { MoreMenu } from "../parts/MoreMenu";
 import { Problem } from "../parts/Problem";
@@ -18,6 +18,7 @@ import { RunsSince, useStop } from "../launch/Running";
 import { useGames } from "../launch/useGames";
 import { InstanceMods } from "./InstanceMods";
 import { InstanceSettings } from "./InstanceSettings";
+import { JavaOptions } from "./JavaOptions";
 import "./instances.css";
 import { NoFabric } from "./NoFabric";
 import { canPlay, PlayButton, SignInNotice, Tags, usePlay } from "./play";
@@ -29,7 +30,7 @@ interface Props {
   heading: RefObject<HTMLHeadingElement | null>;
 }
 
-/** One instance. Its tabs come with their stories. So far there are Mods, Settings, and the logs in the More menu. */
+/** One instance. Its tabs come with their stories. So far there are Mods, Settings with the Java options behind them, and the logs in the More menu. */
 export function InstanceScreen({ id, signIn, heading }: Props) {
   const tasks = useTasks();
   const named = useInstancePart();
@@ -45,6 +46,12 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
   useEffect(() => {
     if (!named && suits) nameThePart(id, suits);
   }, [id, named, suits]);
+  // The link that leads back from the Java options goes with them.
+  const before = useRef(part);
+  useEffect(() => {
+    if (before.current === "java" && document.activeElement === document.body) heading.current?.focus();
+    before.current = part;
+  }, [part, heading]);
   /** Whether the player has pressed the button in the Mods tab that adds Fabric. */
   const [isOffered, setOffered] = useState(false);
   // The mods that take the place of the button get the keyboard, and not the tab when it is opened later.
@@ -100,7 +107,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
                 </>
               )}
             </a>
-            <a href={addressOfInstance(id, "settings")} aria-current={part === "settings" ? "page" : undefined} onClick={openHere}>
+            <a href={addressOfInstance(id, "settings")} aria-current={part === "settings" || part === "java" ? "page" : undefined} onClick={openHere}>
               {say("instance.settings")}
             </a>
             <MoreMenu
@@ -129,6 +136,8 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
               takesKeyboard={isOffered}
               onRemoved={() => setRemovals((before) => before + 1)}
             />
+          ) : part === "java" ? (
+            <JavaOptions instance={instance} ask={ask} />
           ) : (
             <InstanceSettings instance={instance} tasks={tasks} change={change} ask={ask} />
           )}

@@ -3,13 +3,16 @@ import { commands, type GameWindow, type Instance, type InstanceChange, type Tas
 import { Dropdown } from "../parts/Dropdown";
 import { InstanceMemory } from "../parts/Memory";
 import { MoreOptions } from "../parts/MoreOptions";
-import { Row, Rows } from "../parts/Rows";
+import { LinkRow, Row, Rows } from "../parts/Rows";
 import { TextRow } from "../parts/TextRow";
+import { openHere } from "../shell/openHere";
+import { addressOfInstance } from "../shell/route";
 import { useSettings } from "../settings/useSettings";
 import { goingFor, inShort, isForMods, openTray, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
 import { say } from "../text/say";
 import { FabricOption } from "./FabricOption";
+import { countOfJavaOptions, javaInShort } from "./JavaOptions";
 import { LoaderVersion } from "./LoaderVersion";
 import type { Ask } from "./useInstance";
 
@@ -31,8 +34,9 @@ export function InstanceSettings({ instance, tasks, change, ask }: Props) {
         <TextRow name={say("instance.name")} value={instance.name} onChange={(data) => change({ type: "name", data })} />
         <WindowSize value={instance.window ?? null} onChange={(data) => change({ type: "window", data })} />
       </Rows>
-      <MoreOptions rows hint={say(loader ? "instance.more.fabric" : "instance.more")}>
-        {/* It comes first, so that it stays where it is when the row of the loader comes and goes. */}
+      <MoreOptions rows hint={say(loader ? "instance.more.fabric" : "instance.more")} changed={countOfJavaOptions(instance) > 0}>
+        <LinkRow href={addressOfInstance(instance.id, "java")} onClick={openHere} name={say("java.title")} line={javaInShort(instance)} />
+        {/* It comes before the loader, so that it stays where it is when the row of the loader comes and goes. */}
         <FabricOption instance={instance} ask={ask} />
         {loader && (
           <LoaderVersion instance={instance} loader={loader} onChange={(data) => change({ type: "loader", data })} />

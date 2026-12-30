@@ -23,7 +23,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::install::{self, Installer};
 use crate::instance::{self, Instance};
-use crate::java::{self, Layers};
+use crate::java::{self, JavaOptions, Layers, ResolvedJava};
 use crate::meta::{Computer, Resolved};
 use crate::settings::{GameWindow, Settings, SettingsFile, WhenGameStarts};
 use crate::store::{apart, on_the_disk};
@@ -376,14 +376,7 @@ impl Launcher {
             crash: spelled(&crash_file::place(&instance::folder_of(root, id)?)),
             game: spelled(&game),
         };
-        let layers = Layers {
-            instance: &set.instance.java,
-            // They come with story E9-1.
-            presets: &[],
-            launcher: &set.settings.java,
-            usual_memory_mb: java::usual_memory(self.computer_memory_mb),
-        };
-        let java = java::resolve(&layers, &owned(&resolved));
+        let java = self.java_settings(set, &owned(&resolved));
         let java_options = java.options(&resolved.default_user_jvm);
         let command = command(&resolved, &places, player, window, &java_options);
         for name in &command.not_filled {
@@ -394,6 +387,42 @@ impl Launcher {
             installer.out.log(LogLevel::Warning, line);
         }
         Ok(command)
+    }
+
+    /// What holds for the Java of an instance. `owned` are the options that its version gives Java by itself.
+    fn java_settings(&self, set: &AsSet, owned: &[String]) -> ResolvedJava {
+        let layers = Layers {
+            instance: &set.instance.java,
+            // Theirs come with story E10-4.
+            presets: &[],
+            launcher: &set.settings.java,
+            usual_memory_mb: java::usual_memory(self.computer_memory_mb),
+        };
+        java::resolve(&layers, owned)
+    }
+
+    /// The options of Java for an instance as they are set now. Before its game is installed nobody is asked what the
+    /// version adds, because the answer can take long.
+    pub async fn java_options(&self, id: &str) -> Result<JavaOptions> {
+        let set = self.as_set(id).await?;
+        let resolved = match set.instance.installed {
+            true => self.resolved(&set).await.ok(),
+            false => None,
+        };
+        let (owned, suggested) = match &resolved {
+            Some(resolved) => (owned(resolved), &resolved.default_user_jvm[..]),
+            None => (Vec::new(), &[][..]),
+        };
+        let java = self.java_settings(&set, &owned);
+        // A value in a word of its own is none, and the launcher adds where a crash is written down.
+        let options = owned.iter().filter(|one| one.starts_with('-')).count() + 1;
+        Ok(JavaOptions {
+            runs: java.runs(suggested),
+            others: resolved
+                .is_some()
+                .then(|| options.try_into().unwrap_or(u32::MAX)),
+            extra: java.extra,
+        })
     }
 }
 

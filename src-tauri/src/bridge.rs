@@ -23,7 +23,7 @@ use mc_launcher_core::event::Event;
 use mc_launcher_core::instance::{
     Instance, InstanceChange, InstanceCopy, Instances, LONGEST_NAME, NewInstance, WorldNames,
 };
-use mc_launcher_core::java::{Memory, MemoryOf};
+use mc_launcher_core::java::{JavaOptions, Memory, MemoryOf};
 use mc_launcher_core::launch::{GameLog, Launch, RunningGame, WindowForAGame};
 use mc_launcher_core::loader::demand::LoaderTooOld;
 use mc_launcher_core::loader::fabric::FabricVersions;
@@ -594,6 +594,13 @@ fn memory(core: State<'_, Core>, of: MemoryOf) -> Result<Memory> {
     core.answer("memory", || core.memory(&of))
 }
 
+/// The further options of Java that an instance has, and what its Java gets in the end.
+#[tauri::command]
+async fn java_options(core: State<'_, Core>, instance: String) -> Result<JavaOptions> {
+    core.answer_async("java_options", core.java_options(&instance))
+        .await
+}
+
 /// Checks the game files of an instance, as a task.
 #[tauri::command(async)]
 fn verify_instance(core: State<'_, Core>, instance: String) -> Result<Begun> {
@@ -776,6 +783,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             show_launcher_log,
             change_instance,
             memory,
+            java_options,
             verify_instance,
             duplicate_instance,
             delete_instance,

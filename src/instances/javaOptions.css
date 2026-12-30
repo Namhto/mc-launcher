@@ -1,0 +1,145 @@
+/* The mockup "InstanceJava". */
+.java-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* It stands below the tabs and not at the top of a screen. */
+.java-head > .screen-back {
+  margin: calc(0px - var(--space-7)) 0 calc(0px - var(--space-3));
+}
+
+.java-head h2 {
+  margin: 0;
+  font-size: var(--size-heading);
+  font-weight: var(--weight-strong);
+}
+
+.java-head p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.java-row + .java-row,
+.java-row + .java-add {
+  border-top: 1px solid var(--line);
+}
+
+/* A class path that somebody pasted is as long as a page. */
+.java-option {
+  display: -webkit-box;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--size-secondary);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+s.java-option {
+  color: var(--muted);
+}
+
+.java-ignored,
+.java-refused {
+  color: var(--attention);
+}
+
+/* The mockup draws where an option comes from as a small tag. */
+.java-from {
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-tag);
+  font-size: var(--size-label);
+  white-space: nowrap;
+}
+
+/* It can be pressed over more than its line. */
+.java-to {
+  position: relative;
+  display: inline-block;
+  padding: var(--space-7) 0;
+  margin: calc(0px - var(--space-7)) 0;
+  color: var(--accent);
+}
+
+.java-to:hover {
+  color: var(--accent-hover);
+}
+
+.java-add {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+}
+
+.java-add > div {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.java-add input {
+  flex: 1 1 0;
+  box-sizing: border-box;
+  min-width: 0;
+  height: var(--target);
+  padding: 0 var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--window);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--size-secondary);
+}
+
+.java-add input::placeholder {
+  color: var(--muted);
+}
+
+.java-add > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+.java-add > .java-refused {
+  color: var(--attention);
+}
+
+.java-runs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-6) var(--space-7);
+  border-radius: var(--radius-control);
+  background: var(--log);
+  list-style: none;
+}
+
+.java-runs > li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-7);
+}
+
+.java-runs code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: var(--size-label);
+}
+
+.java-runs span {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--size-label);
+}
+
+.java-others {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}

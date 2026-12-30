@@ -26,7 +26,7 @@ use crate::content::folder::mod_name;
 use crate::error::{Error, ErrorCode, Result};
 use crate::ids::{self, LONGEST_ID};
 use crate::install;
-use crate::java::JavaSettings;
+use crate::java::{self, JavaSettings};
 use crate::loader::demand::{self, LoaderTooOld};
 use crate::loader::{Loader, Played};
 use crate::meta::Kind;
@@ -164,6 +164,14 @@ pub enum InstanceChange {
     Window(Option<GameWindow>),
     /// The memory for the game, in megabytes, which is a part of [`Instance::java`].
     Memory(Option<u32>),
+    /// Further options of Java, as the player typed or pasted them in one line. They come behind those that are there.
+    AddJavaOptions(String),
+    /// Takes one of its own further options away.
+    RemoveJavaOption(String),
+    /// Does without an option of a preset or of the launcher.
+    DropJavaOption(String),
+    /// Takes such an option back.
+    UseJavaOption(String),
     /// Another version of the loader, or none, which makes it Vanilla. The next launch brings what it needs.
     /// The mods stay as they are: without a loader nothing loads them, and with one they are back.
     Loader(Option<Loader>),
@@ -303,7 +311,42 @@ pub(crate) fn change(root: &Path, id: &str, change: InstanceChange) -> Result<In
             InstanceChange::Name(name) => kept.name = checked(&name)?,
             InstanceChange::Window(window) => kept.window = window,
             InstanceChange::Memory(memory) => {
-                kept.java = with_memory(kept.java.take(), memory);
+                kept.java = with(kept.java.take(), |java| java.memory_mb = memory);
+            }
+            InstanceChange::AddJavaOptions(line) => {
+                let new = java::rows(&line);
+                if new.is_empty() {
+                    // What was typed can have a token in it.
+                    let detail = "no option of Java in the line";
+                    let message = say("java.no-option");
+                    return Err(Error::new(ErrorCode::InvalidInput, message, detail));
+                }
+                kept.java = with(kept.java.take(), |java| {
+                    // Java listens to the last one, and that is the one that was typed last.
+                    java.extra_args
+                        .retain(|one| !new.iter().any(|new| new == one.trim()));
+                    for option in new {
+                        if !java.extra_args.contains(&option) {
+                            java.extra_args.push(option);
+                        }
+                    }
+                });
+            }
+            InstanceChange::RemoveJavaOption(option) => {
+                kept.java = with(kept.java.take(), |java| {
+                    without(&mut java.extra_args, &option)
+                });
+            }
+            InstanceChange::DropJavaOption(option) => {
+                kept.java = with(kept.java.take(), |java| {
+                    without(&mut java.dropped_args, &option);
+                    java.dropped_args.push(option);
+                });
+            }
+            InstanceChange::UseJavaOption(option) => {
+                kept.java = with(kept.java.take(), |java| {
+                    without(&mut java.dropped_args, &option)
+                });
             }
             InstanceChange::Loader(loader) => kept.loader = loader,
         }
@@ -339,11 +382,16 @@ pub(crate) fn is_played(root: &Path, id: &str) -> Result<Instance> {
     })
 }
 
-/// The same settings with this memory. Without any setting there is nothing to keep.
-fn with_memory(java: Option<KeptJava>, memory_mb: Option<u32>) -> Option<KeptJava> {
+/// The same settings after a change. Without any setting there is nothing to keep.
+fn with(java: Option<KeptJava>, change: impl FnOnce(&mut JavaSettings)) -> Option<KeptJava> {
     let mut java = java.unwrap_or_default();
-    java.settings.memory_mb = memory_mb;
+    change(&mut java.settings);
     (java != KeptJava::default()).then_some(java)
+}
+
+/// Takes an option away, however much space somebody has written around it.
+fn without(options: &mut Vec<String>, option: &str) {
+    options.retain(|one| one.trim() != option.trim());
 }
 
 fn edit(root: &Path, id: &str, change: impl FnOnce(&mut Kept) -> Result<()>) -> Result<Instance> {
@@ -440,7 +488,7 @@ pub(crate) fn create(root: &Path, wanted: NewInstance) -> Result<Instance> {
         loader: wanted.loader,
         last_played: None,
         window: None,
-        java: with_memory(None, wanted.memory_mb),
+        java: with(None, |java| java.memory_mb = wanted.memory_mb),
         colour: Some(KeptColour::Known(next_colour(root))),
         presets: Vec::new(),
         rest: serde_json::Map::new(),
@@ -992,6 +1040,41 @@ mod tests {
         assert_eq!(change(InstanceChange::Window(None)).window, None);
         after.as_object_mut().unwrap().remove("window");
         assert_eq!(kept(), after);
+    }
+
+    #[test]
+    fn further_options_of_java_come_and_go_one_by_one() {
+        let (temp, folder) = folder();
+        create(&folder, "One", game("26.4.1")).unwrap();
+        let change = |change| super::change(temp.path(), "one", change).unwrap().java;
+        let add = |line: &str| change(InstanceChange::AddJavaOptions(line.to_owned())).extra_args;
+
+        assert_eq!(add("-Da=1 -Db=1 -Da=1"), ["-Da=1", "-Db=1"]);
+        assert_eq!(add("--strange:x y"), ["-Da=1", "-Db=1", "--strange:x y"]);
+        // The one typed last is the one that Java listens to.
+        assert_eq!(add("-Da=1"), ["-Db=1", "--strange:x y", "-Da=1"]);
+        let nothing = InstanceChange::AddJavaOptions("nothing --accessToken abc".to_owned());
+        let refused = super::change(temp.path(), "one", nothing).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::InvalidInput);
+        assert!(!refused.detail.contains("abc"));
+
+        let drop = |option: &str| change(InstanceChange::DropJavaOption(option.to_owned()));
+        assert_eq!(drop("-Dc=1").dropped_args, ["-Dc=1"]);
+        // Twice is as good as once, and what the instance has itself stays.
+        let java = drop("-Dc=1");
+        assert_eq!((java.dropped_args.len(), java.extra_args.len()), (1, 3));
+        assert_eq!(drop("-Dd=1").dropped_args, ["-Dc=1", "-Dd=1"]);
+        let back = |option: &str| change(InstanceChange::UseJavaOption(option.to_owned()));
+        assert_eq!(back("-Dc=1").dropped_args, ["-Dd=1"]);
+        back("-Dd=1");
+
+        let remove = |option: &str| change(InstanceChange::RemoveJavaOption(option.to_owned()));
+        assert_eq!(remove("--strange:x y").extra_args, ["-Db=1", "-Da=1"]);
+        remove("-Db=1");
+        assert_eq!(remove("-Da=1"), JavaSettings::default());
+        // Without any setting the file does not speak of Java.
+        let file = fs::read_to_string(folder.join("one").join(FILE)).unwrap();
+        assert!(!file.contains("java"), "{file}");
     }
 
     #[test]

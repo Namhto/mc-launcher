@@ -582,7 +582,7 @@ test("the version of Fabric is under More options, and another one can be chosen
   withFabric("0.20.1");
   await open();
 
-  expect(screen.getByText("Fabric, its version and a check of the game files")).toBeTruthy();
+  expect(screen.getByText("Java options, Fabric, its version and a check of the game files")).toBeTruthy();
   expect(loader().closest("details")!.open).toBe(false);
   expect(loader().textContent).toBe("0.20.1, recommended");
   expect(entriesOf(loader())).toEqual(["0.21.0-beta.1", "0.20.1, recommended", "0.19.3"]);
@@ -597,7 +597,7 @@ test("the version of Fabric is under More options, and another one can be chosen
 test("an instance without Fabric has no version of it", async () => {
   await open();
   expect(screen.queryByText("Fabric Loader")).toBeNull();
-  expect(screen.getByText("Fabric for mods and a check of the game files")).toBeTruthy();
+  expect(screen.getByText("Java options, Fabric for mods and a check of the game files")).toBeTruthy();
 });
 
 const option = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}`) });
@@ -616,7 +616,7 @@ test("Fabric is added with one press, and the keyboard stays where it was", asyn
   expect(document.activeElement).toBe(button);
   await waitFor(() => expect(newsBelow(button)).toBe("Fabric was added. Play downloads what is missing."));
   // It stays where it was, and the row of the loader comes below it.
-  expect(button.previousElementSibling).toBeNull();
+  expect(button.previousElementSibling).toBe(screen.getByRole("link", { name: /^Java options/ }));
   expect(button.compareDocumentPosition(loader())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   // The second press did nothing.
   expect(asked).toEqual([["add_fabric", { instance: "survival" }]]);
