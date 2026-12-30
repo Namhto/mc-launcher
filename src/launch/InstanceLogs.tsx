@@ -1,11 +1,11 @@
 import { type FocusEvent, useLayoutEffect, useRef, useState } from "react";
-import type { LaunchStep, SignIn } from "../core/bindings";
+import type { LaunchStep, LaunchWish, SignIn } from "../core/bindings";
 import { canPlay } from "../instances/play";
 import { Button, ButtonLink } from "../parts/Button";
 import { Fold } from "../parts/Fold";
 import { Icon } from "../parts/Icon";
 import { openHere } from "../shell/openHere";
-import { addressOf, SIGN_IN } from "../shell/route";
+import { addressOf, addressOfInstance, SIGN_IN } from "../shell/route";
 import { say } from "../text/say";
 import "./launch.css";
 import { useGames } from "./useGames";
@@ -16,7 +16,7 @@ import { useLaunch } from "./useLaunch";
 interface Props {
   id: string;
   signIn: SignIn | undefined;
-  play: (despite?: boolean) => Promise<void>;
+  play: (wish?: Partial<LaunchWish>) => Promise<void>;
   /** There are fewer mods now. */
   onRemoved: () => void;
 }
@@ -47,10 +47,11 @@ export function InstanceLogs({ id, signIn, play, onRemoved }: Props) {
     onFocus: () => void (hadKeyboard.current = true),
     onBlur: ({ target }: FocusEvent) => void (hadKeyboard.current = document.activeElement === target),
   };
-  const tryAgain = (despite = false) => {
+  const tryAgain = (wish?: Partial<LaunchWish>) => {
     // The button goes away with the step that failed, and the keyboard waits at the top of the steps.
     heading.current?.focus();
-    void play(despite);
+    // What an earlier step was told to pass over stays so, or the player would be asked about it again.
+    void play(wish && { ...launch?.wish, ...wish });
   };
   // Before the core has answered, nothing is claimed.
   if (launch === undefined) return null;
@@ -127,7 +128,7 @@ interface StepProps {
   isRunning: boolean;
   step: LaunchStep;
   signIn: SignIn | undefined;
-  tryAgain: (despite?: boolean) => void;
+  tryAgain: (wish?: Partial<LaunchWish>) => void;
   onRemoved: () => void;
   onAsking: (isOpen: boolean) => void;
 }
@@ -146,7 +147,7 @@ function Step({ id, isRunning, step: { part, state, text }, signIn, tryAgain, on
       <>
         <Button onClick={() => tryAgain()}>{say("launch.try-again")}</Button>
         {isAnywayOffered && (
-          <Button link onClick={() => tryAgain(true)}>
+          <Button link onClick={() => tryAgain({ despiteMods: true })}>
             {say("findings.start-anyway")}
           </Button>
         )}
@@ -175,7 +176,18 @@ function Step({ id, isRunning, step: { part, state, text }, signIn, tryAgain, on
             <p className="launch-why" role="alert">
               {failed.message}
             </p>
-            {goOn(false)}
+            {failed.code === "javaOptionsRefused" && canPlay(signIn) ? (
+              <>
+                <ButtonLink href={addressOfInstance(id, "java")} onClick={openHere}>
+                  {say("launch.java-options")}
+                </ButtonLink>
+                <Button link onClick={() => tryAgain({ withoutOptions: true })}>
+                  {say("java.test.start-without")}
+                </Button>
+              </>
+            ) : (
+              goOn(false)
+            )}
           </>
         )}
       </div>

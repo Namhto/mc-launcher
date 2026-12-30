@@ -3,10 +3,11 @@
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::Outlet;
@@ -15,12 +16,24 @@ use crate::event::Event;
 use crate::task::Step;
 use crate::text::{Text, say};
 
+/// What the player wants in spite of what a check of an earlier launch has found.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchWish {
+    /// To start the game although its mods do not fit.
+    pub despite_mods: bool,
+    /// To leave out the further options of Java, wherever they come from. What is set stays as it is.
+    pub without_options: bool,
+}
+
 /// The last launch of an instance.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Launch {
     /// The ID of the instance.
     pub instance: String,
+    /// So that another try can be the same but for one thing.
+    pub wish: LaunchWish,
     /// All steps, in the order they are taken.
     pub steps: Vec<LaunchStep>,
     /// The command that starts the game, without the token. There is one once the checks have passed.
@@ -102,6 +115,8 @@ impl<T> Passed<T> {
 pub(crate) struct Launches {
     out: Arc<Outlet>,
     all: Mutex<HashMap<String, Launch>>,
+    /// The Java of each instance and the options that it has started with last.
+    good: Mutex<HashMap<String, (PathBuf, Vec<String>)>>,
 }
 
 impl Launches {
@@ -109,6 +124,7 @@ impl Launches {
         Self {
             out,
             all: Mutex::default(),
+            good: Mutex::default(),
         }
     }
 
@@ -120,6 +136,19 @@ impl Launches {
     pub fn forget(&self, instance: &str) {
         let mut all = self.all.lock().unwrap_or_else(PoisonError::into_inner);
         all.remove(instance);
+        let mut good = self.good.lock().unwrap_or_else(PoisonError::into_inner);
+        good.remove(instance);
+    }
+
+    pub(super) fn starts_with(&self, instance: &str, java: &Path, options: &[String]) {
+        let mut good = self.good.lock().unwrap_or_else(PoisonError::into_inner);
+        good.insert(instance.to_owned(), (java.to_owned(), options.to_owned()));
+    }
+
+    pub(super) fn has_started_with(&self, id: &str, java: &Path, options: &[String]) -> bool {
+        let good = self.good.lock().unwrap_or_else(PoisonError::into_inner);
+        good.get(id)
+            .is_some_and(|(of, with)| of == java && with == options)
     }
 
     /// Begins a launch, with all its steps ahead.
@@ -127,6 +156,7 @@ impl Launches {
         &'a self,
         instance: &str,
         has_mods: bool,
+        wish: LaunchWish,
         task: &'a Step,
     ) -> Checks<'a> {
         let is_taken = |(part, _): &(LaunchPart, Text)| has_mods || *part != LaunchPart::Mods;
@@ -137,6 +167,7 @@ impl Launches {
         };
         let launch = Launch {
             instance: instance.to_owned(),
+            wish,
             steps: ahead_of_a_launch()
                 .into_iter()
                 .filter(is_taken)
@@ -169,6 +200,7 @@ impl Launches {
         };
         Launch {
             instance: launch.instance.clone(),
+            wish: launch.wish,
             steps: launch.steps.iter().map(step).collect(),
             command: launch.command.as_deref().map(|text| self.out.clean(text)),
             has_started: launch.has_started,

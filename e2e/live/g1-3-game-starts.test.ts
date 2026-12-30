@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { expect, inject, test } from "vitest";
 import { runs } from "../processes";
-import { latestRelease, logOf, OLD, play, processOf, startAgain, startDemo, stop } from "./game";
+import { EXTRA, latestRelease, logOf, OLD, play, processOf, startAgain, startDemo, stop } from "./game";
 
 /** Long enough for a game that nobody reads any more to have written a lot. */
 const ALONE = 20_000;
@@ -20,6 +20,7 @@ test.skipIf(!inject("testBuild"))("G1-3 The newest release and an old one start,
     console.log(`G1-3: ${version} says who plays after ${Math.round((Date.now() - began) / 1000)} s`);
     const command = app.page.getByRole("region", { name: "Launch command" });
     expect(await command.innerText()).toMatch(/^Launch command\s+javaw .* --demo\b/s);
+    expect(await command.innerText()).toContain(` ${EXTRA} `);
 
     // Nobody reads what it writes once the launcher is closed, and it goes on all the same.
     const game = await processOf(app, name.toLowerCase());

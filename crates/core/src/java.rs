@@ -2,6 +2,7 @@
 //! may leave any of them open, and [`resolve`] says what holds for a game and where it comes from. The rules
 //! are the table "Java settings" in `docs/knowledge/rules.md`.
 
+pub(crate) mod answer;
 mod known;
 mod line;
 
@@ -121,6 +122,8 @@ pub struct ResolvedJava {
 #[serde(rename_all = "camelCase")]
 pub struct JavaOptions {
     pub extra: Vec<ExtraOption>,
+    /// Which Java it is, when the game is installed.
+    pub version: Option<u32>,
     /// What Java gets of all that can be set, in this order.
     pub runs: Vec<Sourced<String>>,
     pub others: Others,
@@ -136,6 +139,18 @@ pub enum Others {
     NotInstalled,
     /// The same, because the description of the version cannot be read.
     Unreadable,
+}
+
+/// What the Java of an instance made of its options.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct JavaTest {
+    pub accepts: bool,
+    /// For the player: which option is wrong, and what helps.
+    #[specta(type = String)]
+    pub text: Text,
+    /// Whether it starts when the further options are left out. The game can be started like that once.
+    pub starts_without: bool,
 }
 
 /// The places that have Java settings.
@@ -450,6 +465,14 @@ pub(crate) fn usual_memory(total_mb: u32) -> u32 {
 }
 
 impl ResolvedJava {
+    /// The same for a start that does without the further options, wherever they come from.
+    pub(crate) fn without_the_further_ones(self) -> Self {
+        Self {
+            extra: Vec::new(),
+            ..self
+        }
+    }
+
     /// The options for Java, and who says each. What Mojang suggests for the version comes first and only as far as
     /// nobody has set something else, because Java takes the last one of two that say the same.
     pub(crate) fn runs(&self, suggested: &[String]) -> Vec<Sourced<String>> {

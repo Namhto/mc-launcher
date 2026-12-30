@@ -71,8 +71,10 @@ use instance::{
     Instance, InstanceChange, InstanceCopy, Instances, NewInstance, Recycler, UnusableInstance,
     WorldNames,
 };
-use java::{JavaOptions, JavaSettings, Layers, Memory, MemoryOf};
-use launch::{GameLog, Games, Launch, Launcher, Launches, RunningGame, folder_of_the_logs};
+use java::{JavaOptions, JavaSettings, JavaTest, Layers, Memory, MemoryOf};
+use launch::{
+    GameLog, Games, Launch, LaunchWish, Launcher, Launches, RunningGame, folder_of_the_logs,
+};
 use loader::demand::LoaderTooOld;
 use loader::fabric::{self, FabricVersions};
 use loader::{LoaderKind, Played};
@@ -457,6 +459,12 @@ impl Core {
         self.launcher()?.java_options(id).await
     }
 
+    /// Lets the Java of an instance start with its options, without the game, and says what came of it. It runs inside a
+    /// tokio runtime.
+    pub async fn test_java_options(&self, id: &str) -> Result<JavaTest> {
+        self.launcher()?.test_java_options(id).await
+    }
+
     /// What a slider for the memory goes by.
     pub fn memory(&self, of: &MemoryOf) -> Result<Memory> {
         let nothing = JavaSettings::default();
@@ -640,9 +648,8 @@ impl Core {
     }
 
     /// Plays an instance, as a task: checks what a launch needs, fetches what is missing and starts
-    /// the game. Only a player who is signed in owns the game for certain. `despite` says that they know that the
-    /// mods do not fit.
-    pub fn play(&self, id: &str, despite: bool) -> Result<Begun> {
+    /// the game. Only a player who is signed in owns the game for certain.
+    pub fn play(&self, id: &str, wish: LaunchWish) -> Result<Begun> {
         if !matches!(self.sign_in_state(), SignIn::SignedIn { .. }) {
             let detail = "Play without a sign-in";
             return Err(Error::new(
@@ -651,10 +658,10 @@ impl Core {
                 detail,
             ));
         }
-        self.play_signed_in(id, despite)
+        self.play_signed_in(id, wish)
     }
 
-    fn play_signed_in(&self, id: &str, despite: bool) -> Result<Begun> {
+    fn play_signed_in(&self, id: &str, wish: LaunchWish) -> Result<Begun> {
         let instance = instance::one(self.data.root(), id)?;
         let launcher = Arc::new(self.launcher()?);
         let title = fill("launch.title", &[("name", &instance.name)]);
@@ -666,7 +673,7 @@ impl Core {
         };
         self.tasks.start_for(this, title, move |step| {
             let (launcher, id) = (Arc::clone(&launcher), id.clone());
-            async move { launcher.launch(&id, despite, &step).await }
+            async move { launcher.launch(&id, wish, &step).await }
         })
     }
 

@@ -1,5 +1,5 @@
 import { type ClipboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { commands, type ExtraOption, type Instance, type JavaOptions as Options, type Origin, type Others } from "../core/bindings";
+import { commands, type ExtraOption, type Instance, type JavaOptions as Options, type JavaTest, type Origin, type Others } from "../core/bindings";
 import { Button } from "../parts/Button";
 import { Fold } from "../parts/Fold";
 import { Icon } from "../parts/Icon";
@@ -16,6 +16,8 @@ interface Props {
   instance: Instance;
   /** Saves a change, and says why it was refused, or nothing. */
   ask: Ask;
+  /** Starts the game once without the further options. Nothing while the player cannot start it. */
+  startWithout?: (() => void) | undefined;
 }
 
 /** Who has set an option, in a word or two. */
@@ -27,7 +29,7 @@ const ORIGIN: Record<Origin["type"], () => string> = {
 };
 
 /** The further options of Java of one instance, behind More options of its settings. */
-export function JavaOptions({ instance, ask }: Props) {
+export function JavaOptions({ instance, ask, startWithout }: Props) {
   const { options, problem } = useJavaOptions(instance);
   const title = useRef<HTMLHeadingElement>(null);
   // The row that led here is gone, and the screen begins at its top.
@@ -53,7 +55,12 @@ export function JavaOptions({ instance, ask }: Props) {
       <Problem>{problem}</Problem>
       {options && (
         <>
-          <Extra id={instance.id} extra={options.extra} ask={ask} />
+          <Extra id={instance.id} extra={options.extra} ask={ask}>
+            {options.extra.length > 0 && (
+              // What came of a test holds for the options that were tested.
+              <TestRow key={JSON.stringify(options.runs)} id={instance.id} options={options} startWithout={startWithout} />
+            )}
+          </Extra>
           <Fold title={say("java.runs")} hint={say("java.runs.hint")}>
             <ol className="java-runs">
               {options.runs.map(({ value, origin }, at) => (
@@ -103,8 +110,70 @@ function useJavaOptions(instance: Instance) {
   return { options, problem };
 }
 
+interface OfTheTest extends Pick<Props, "startWithout"> {
+  id: string;
+  options: Options;
+}
+
+/** Lets the Java of the instance start with the options, without the game. */
+function TestRow({ id, options: { version, others }, startWithout }: OfTheTest) {
+  const [test, setTest] = useState<JavaTest>();
+  const [refused, setRefused] = useState("");
+  const [isGoing, setGoing] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
+  // It is the last of many rows, and what came of the press can need a second line.
+  useLayoutEffect(() => {
+    if (test || refused) row.current!.scrollIntoView({ block: "nearest" });
+  }, [test, refused]);
+  // Without the game, or without what describes it, nobody knows which Java it is.
+  const whyNot = version != null ? "" : others.type === "unreadable" ? say("java.others.unreadable") : say("java.test.later");
+  const canTest = !whyNot && !isGoing;
+  const press = async () => {
+    setTest(undefined);
+    setRefused("");
+    setGoing(true);
+    const answer = await commands.testJavaOptions(id);
+    setGoing(false);
+    if (answer.status === "ok") setTest(answer.data);
+    else setRefused(answer.error.message);
+  };
+  const line = isGoing ? say("java.test.going") : whyNot || refused || test?.text || say("java.test.line");
+  const look = refused || test?.accepts === false ? "java-refused" : test ? "java-accepted" : undefined;
+  return (
+    <div ref={row} className="java-test">
+      <Row
+        name={version == null ? say("java.test.name") : say("java.test.name-of", { version })}
+        line={
+          <>
+            <span role="status" className={look}>
+              {line}
+            </span>
+            {test && !test.accepts && test.startsWithout && startWithout && (
+              <Button link onClick={startWithout}>
+                {say("java.test.start-without")}
+              </Button>
+            )}
+          </>
+        }
+      >
+        <Button aria-disabled={!canTest} onClick={canTest ? () => void press() : undefined}>
+          {say("java.test")}
+        </Button>
+      </Row>
+    </div>
+  );
+}
+
+interface OfTheRows {
+  id: string;
+  extra: ExtraOption[];
+  ask: Ask;
+  /** A row below the field. */
+  children: ReactNode;
+}
+
 /** The rows with an option each, and the field for more of them. */
-function Extra({ id, extra, ask }: { id: string; extra: ExtraOption[]; ask: Ask }) {
+function Extra({ id, extra, ask, children }: OfTheRows) {
   const isThere = useIsThere();
   const line = useId();
   const [typed, setTyped] = useState("");
@@ -220,6 +289,7 @@ function Extra({ id, extra, ask }: { id: string; extra: ExtraOption[]; ask: Ask 
             {refused || news || say("java.add.line")}
           </p>
         </form>
+        {children}
       </Group>
     </div>
   );

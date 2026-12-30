@@ -27,6 +27,20 @@ What a player types or pastes goes into rows like this (`crates/core/src/java/li
 
 Everything else stays exactly as typed, also what the launcher does not know. The explanations are in `crates/core/src/java/known.rs`. Those of the options that write the sign-in into a file, such as a flight recording or a heap dump, say not to share it, and those that run other code say to use only what one trusts, also where they name a file with more options or another place for classes.
 
+### Trying the options
+
+Java itself says whether it takes the options, not a list in the launcher (`crates/core/src/launch/try_java.rs`, E10-2). It is started with all that the game would get and `-version`, in the folder of the game, and ends at once.
+
+| When | What is tried | What comes of it |
+|---|---|---|
+| Test on the screen Java options | The options as they are now, each time. | "Java 25 accepts them.", an option of an older Java that this one makes no use of, or which option is wrong and what helps. |
+| Before a launch | The options, when Java has not started with the same ones for this instance since the launcher was opened. Else only whether Java starts. | A launch with options that Java refuses stops at the step "Checking Java", with the same words. |
+
+- **Start once without the extra options** is offered when Java starts as soon as all extra options are left out, also those from a preset or for every instance. Memory and garbage collector stay. Nothing that is set changes, so the next start has them again. When Java refuses these two as well, nothing is offered but the reason.
+- What Java says is turned into plain words in `crates/core/src/java/answer.rs`, from answers that were taken from Mojang's Java 8 and 25. A sentence that is not known there is shown as Java wrote it. The log has the whole answer.
+- Not tried are the options for a debugger, because Java would wait for it, and `-XX:+AlwaysPreTouch`, which would fill all the memory. Options with a place that only a launch knows are left out as well.
+- A test runs the code that an option such as `-javaagent` brings, as the game would. So an option from outside that was not accepted yet (E17-2) stays out of the test too.
+
 ## Preset or modpack
 
 |  | Preset | Modpack |

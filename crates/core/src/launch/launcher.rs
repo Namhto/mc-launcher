@@ -1,19 +1,17 @@
 //! Starts the game of an instance, as the work of a task: the checks first, each of which says what is wrong
 //! before the window of the game fails to open, and then the command.
 
-use std::io;
 use std::path::Path;
-use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use tokio::process::Command as Program;
-use tokio::time::{sleep, timeout};
+use tokio::time::sleep;
 
-use super::checks::{Checks, LaunchPart, Launches, Passed};
+use super::checks::{Checks, LaunchPart, LaunchWish, Launches, Passed};
 use super::games::Games;
 use super::running::Running;
+use super::try_java::Tried;
 use super::{Command, Places, command, crash_file, features, owned, without_a_window};
 use crate::Maximiser;
 use crate::auth::{Auth, ForAGame};
@@ -29,12 +27,6 @@ use crate::settings::{GameWindow, Settings, SettingsFile, WhenGameStarts};
 use crate::store::{apart, on_the_disk};
 use crate::task::Step;
 use crate::text::{Text, fill, say};
-
-/// How long Java may take to say its version. The first time a virus scanner reads all of it.
-const PATIENCE_WITH_JAVA: Duration = Duration::from_secs(60);
-
-/// How much of what Java says goes into the log.
-const MOST_OF_JAVA: usize = 1000;
 
 /// How often the window of a game is looked for that has to be maximised.
 const LOOK_FOR_THE_WINDOW: Duration = Duration::from_millis(250);
@@ -81,6 +73,8 @@ pub(crate) struct Launcher {
 pub(super) struct AsSet {
     pub instance: Instance,
     pub settings: Settings,
+    /// Whether this start does without the further options of Java.
+    pub without_options: bool,
 }
 
 impl AsSet {
@@ -97,13 +91,15 @@ impl AsSet {
 }
 
 impl Launcher {
-    /// Launches an instance. What was not there of its game is fetched on the way. `despite` says that the
-    /// player wants to start it although its mods do not fit.
-    pub async fn launch(&self, id: &str, despite: bool, task: &Step) -> Result<Text> {
+    /// Launches an instance. What was not there of its game is fetched on the way.
+    pub async fn launch(&self, id: &str, wish: LaunchWish, task: &Step) -> Result<Text> {
         // An instance that cannot be read fails in the steps.
-        let set = self.as_set(id).await;
+        let mut set = self.as_set(id).await;
+        if let Ok(set) = &mut set {
+            set.without_options = wish.without_options;
+        }
         let has_mods = set.as_ref().is_ok_and(|set| set.instance.loader.is_some());
-        let checks = self.launches.begin(id, has_mods, task);
+        let checks = self.launches.begin(id, has_mods, wish, task);
         let (changer, instance) = (Arc::clone(&self.changer), id.to_owned());
         // In a copy of an instance whose game ran, it has waited for this.
         let settle = move |_: &Path| {
@@ -115,7 +111,7 @@ impl Launcher {
         checks.take(LaunchPart::NotRunning, not_running).await?;
         let player = checks.take(LaunchPart::Session, self.session()).await?;
         if let (true, Ok(set)) = (has_mods, &set) {
-            let mods = self.mods(id, set, despite);
+            let mods = self.mods(id, set, wish.despite_mods);
             checks.take(LaunchPart::Mods, mods).await?;
         }
         let files = async {
@@ -124,7 +120,7 @@ impl Launcher {
             Ok(Passed::with(set, passed))
         };
         let set = checks.take_to_its_end(LaunchPart::Files, files).await?;
-        checks.take(LaunchPart::Java, self.java(&set)).await?;
+        checks.take(LaunchPart::Java, self.java(id, &set)).await?;
         let start = self.start(id, &set, &player, &checks);
         let game = checks.hand_over(start).await?;
         let is_maximised = set.window() == GameWindow::Maximised;
@@ -247,46 +243,32 @@ impl Launcher {
         })
     }
 
-    /// Lets Java say its version. That finds what no look at its files can: a program that something keeps
-    /// from running, and a folder that Java cannot find its own files in.
-    async fn java(&self, set: &AsSet) -> Result<Passed<()>> {
+    async fn java(&self, id: &str, set: &AsSet) -> Result<Passed<()>> {
         let resolved = self.resolved(set).await?;
         let java = self.installer.java_of(&resolved).await?;
-        self.try_java(&java).await?;
-        let version = resolved.java.major.to_string();
-        let text = fill("launch.java.done", &[("version", &version)]);
-        Ok(Passed::with((), text))
-    }
-
-    async fn try_java(&self, java: &Path) -> Result<()> {
-        let mut program = Program::new(java);
-        program
-            .arg("-version")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        #[cfg(windows)]
-        program.creation_flags(NO_WINDOW);
-        let answer = async {
-            // The start itself blocks, and only what comes after it can be waited for.
-            let started = apart(move || program.spawn()).await;
-            started
-                .map_err(|error| io::Error::other(error.detail))??
-                .wait_with_output()
-                .await
-        };
-        let said = match timeout(PATIENCE_WITH_JAVA, answer).await {
-            Err(_) => "it did not answer in time".to_owned(),
-            Ok(Err(error)) => error.to_string(),
-            Ok(Ok(answer)) if answer.status.success() => return Ok(()),
-            Ok(Ok(answer)) => {
-                let said = String::from_utf8_lossy(&answer.stderr);
-                let said: String = said.trim().chars().take(MOST_OF_JAVA).collect();
-                format!("{}: {said}", answer.status)
+        match self.try_options(id, set, &resolved, &java, true).await? {
+            Tried::Starts(_) => {}
+            Tried::Refuses {
+                why,
+                detail,
+                starts_without,
+            } => {
+                let code = match starts_without {
+                    true => ErrorCode::JavaOptionsRefused,
+                    false => ErrorCode::JavaDoesNotStart,
+                };
+                return Err(Error::new(code, why, detail));
             }
-        };
-        Err(does_not_start(java, &format!("-version: {said}")))
+        }
+        let version = resolved.java.major.to_string();
+        Ok(match set.without_options {
+            true => Passed {
+                value: (),
+                text: fill("launch.java.without-options", &[("version", &version)]),
+                is_note: true,
+            },
+            false => Passed::with((), fill("launch.java.done", &[("version", &version)])),
+        })
     }
 
     /// Gives the game, if it has not ended already.
@@ -331,6 +313,7 @@ impl Launcher {
             Ok(AsSet {
                 instance: instance::one(root, &id)?,
                 settings: settings.current().settings,
+                without_options: false,
             })
         })
         .await
@@ -390,7 +373,7 @@ impl Launcher {
     }
 
     /// What holds for the Java of an instance. `owned` are the options that its version gives Java by itself.
-    fn java_settings(&self, set: &AsSet, owned: &[String]) -> ResolvedJava {
+    pub(super) fn java_settings(&self, set: &AsSet, owned: &[String]) -> ResolvedJava {
         let layers = Layers {
             instance: &set.instance.java,
             // Theirs come with story E10-4.
@@ -398,7 +381,11 @@ impl Launcher {
             launcher: &set.settings.java,
             usual_memory_mb: java::usual_memory(self.computer_memory_mb),
         };
-        java::resolve(&layers, owned)
+        let java = java::resolve(&layers, owned);
+        match set.without_options {
+            true => java.without_the_further_ones(),
+            false => java,
+        }
     }
 
     /// The options of Java for an instance as they are set now, for a look at them. No service is asked: before the game
@@ -427,14 +414,17 @@ impl Launcher {
             }
             None => Others::NotInstalled,
         };
+        let runs = java.runs(suggested);
+        let resolved = resolved.and_then(Result::ok);
         Ok(JavaOptions {
-            runs: java.runs(suggested),
+            version: resolved.map(|resolved| resolved.java.major),
+            runs,
             others,
             extra: java.extra,
         })
     }
 
-    async fn resolved_in_the_store(&self, set: &AsSet) -> Result<Resolved> {
+    pub(super) async fn resolved_in_the_store(&self, set: &AsSet) -> Result<Resolved> {
         let version = set.instance.played().id();
         let description = self.installer.described_in_the_store(&version).await?;
         description.resolve(&Computer::this(), &features(set.window(), self.is_demo))

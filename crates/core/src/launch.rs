@@ -9,6 +9,7 @@ mod launcher;
 mod running;
 #[cfg(test)]
 mod tests;
+mod try_java;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -24,7 +25,7 @@ use crate::secret::Secret;
 use crate::settings::{GameWindow, WhenGameStarts};
 
 pub(crate) use checks::Launches;
-pub use checks::{Launch, LaunchPart, LaunchStep, LaunchStepState};
+pub use checks::{Launch, LaunchPart, LaunchStep, LaunchStepState, LaunchWish};
 pub(crate) use crash_file::{FILE as JAVA_CRASH, RAW as RAW_JAVA_CRASH};
 pub(crate) use game_log::folder_of_the_logs;
 pub use game_log::{GameLog, GameLogLine};

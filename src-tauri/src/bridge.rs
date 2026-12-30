@@ -23,8 +23,8 @@ use mc_launcher_core::event::Event;
 use mc_launcher_core::instance::{
     Instance, InstanceChange, InstanceCopy, Instances, LONGEST_NAME, NewInstance, WorldNames,
 };
-use mc_launcher_core::java::{JavaOptions, Memory, MemoryOf};
-use mc_launcher_core::launch::{GameLog, Launch, RunningGame, WindowForAGame};
+use mc_launcher_core::java::{JavaOptions, JavaTest, Memory, MemoryOf};
+use mc_launcher_core::launch::{GameLog, Launch, LaunchWish, RunningGame, WindowForAGame};
 use mc_launcher_core::loader::demand::LoaderTooOld;
 use mc_launcher_core::loader::fabric::FabricVersions;
 use mc_launcher_core::meta::GameVersions;
@@ -517,8 +517,8 @@ fn instance_folder(core: State<'_, Core>, name: String) -> Result<String> {
 
 /// Plays an instance, as a task: checks what the game needs, and gets what is not there.
 #[tauri::command(async)]
-fn play(core: State<'_, Core>, instance: String, despite: bool) -> Result<Begun> {
-    core.answer("play", || core.play(&instance, despite))
+fn play(core: State<'_, Core>, instance: String, wish: LaunchWish) -> Result<Begun> {
+    core.answer("play", || core.play(&instance, wish))
 }
 
 /// What about the mods of an instance does not fit. With `projects` it asks Modrinth what can be installed.
@@ -598,6 +598,13 @@ fn memory(core: State<'_, Core>, of: MemoryOf) -> Result<Memory> {
 #[tauri::command]
 async fn java_options(core: State<'_, Core>, instance: String) -> Result<JavaOptions> {
     core.answer_async("java_options", core.java_options(&instance))
+        .await
+}
+
+/// What the Java of an instance says to its options.
+#[tauri::command]
+async fn test_java_options(core: State<'_, Core>, instance: String) -> Result<JavaTest> {
+    core.answer_async("test_java_options", core.test_java_options(&instance))
         .await
 }
 
@@ -784,6 +791,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             change_instance,
             memory,
             java_options,
+            test_java_options,
             verify_instance,
             duplicate_instance,
             delete_instance,
@@ -1404,7 +1412,7 @@ mod tests {
         assert_eq!(call(&window, "mod_findings", own).unwrap(), json!([]));
         let gone = call(&window, "verify_instance", json!({ "instance": "pvp" })).unwrap_err();
         assert_eq!(gone["code"], "invalidInput");
-        let play = json!({ "instance": "survival", "despite": false });
+        let play = json!({ "instance": "survival", "wish": { "despiteMods": false, "withoutOptions": false } });
         let refused = call(&window, "play", play).unwrap_err();
         assert_eq!(refused["code"], "signIn");
     }

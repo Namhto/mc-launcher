@@ -16,6 +16,10 @@
 //!   does.
 //! - `exit <code>` ends it.
 //!
+//! It is as particular about its options as Java 8: with `-XX:+Nonsense` it does not start, nor with
+//! `-Xmx999999M`, and `-XX:MaxPermSize` it passes over with a warning. With `-Dstand-in.note=<file>` it writes the options that it had to
+//! say its version with into that file, one line for each time.
+//!
 //! Without the file it ends at once. In a folder whose name ends in `-lost` it starts and gives up, as a real
 //! Java does that cannot read the name of its folder.
 
@@ -33,10 +37,45 @@ fn main() {
         eprintln!("Error: could not find java.dll");
         exit(2);
     }
-    match env::args().nth(1).as_deref() {
-        Some("-version") => eprintln!("openjdk version \"0-stand-in\""),
-        Some("wait") => wait(),
+    let options: Vec<String> = env::args().skip(1).collect();
+    look_at(&options);
+    match options.last().map(String::as_str) {
+        Some("-version") => {
+            note(&options);
+            eprintln!("openjdk version \"0-stand-in\"");
+        }
+        Some("wait") if options.len() == 1 => wait(),
         _ => play(),
+    }
+}
+
+fn look_at(options: &[String]) {
+    for option in options {
+        if option == "-XX:+Nonsense" {
+            eprintln!("Unrecognized VM option 'Nonsense'");
+            eprintln!("Error: Could not create the Java Virtual Machine.");
+            exit(1);
+        }
+        if option == "-Xmx999999M" {
+            say("Error occurred during initialization of VM");
+            say("Could not reserve enough space for 1023998976KB object heap");
+            exit(1);
+        }
+        if let Some(size) = option.strip_prefix("-XX:MaxPermSize=") {
+            let line = format!("ignoring option MaxPermSize={size}; support was removed in 8.0");
+            eprintln!("Java HotSpot(TM) 64-Bit Server VM warning: {line}");
+        }
+    }
+}
+
+fn note(options: &[String]) {
+    let mut files = options
+        .iter()
+        .filter_map(|one| one.strip_prefix("-Dstand-in.note="));
+    if let Some(file) = files.next() {
+        let mut file = fs::File::options().create(true).append(true).open(file);
+        let file = file.as_mut().expect("the file can be opened");
+        writeln!(file, "{}", options.join(" ")).expect("the file can be written to");
     }
 }
 

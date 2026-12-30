@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { commands, type Instance, type RunningGame, type SignIn, type Task } from "../core/bindings";
+import { commands, type Instance, type LaunchWish, type RunningGame, type SignIn, type Task } from "../core/bindings";
 import { Button, ButtonLink } from "../parts/Button";
 import { Icon } from "../parts/Icon";
 import { openHere } from "../shell/openHere";
@@ -28,12 +28,15 @@ export function SignInNotice({ signIn }: { signIn: SignIn | undefined }) {
   );
 }
 
-/** Plays an instance, with `despite` also when its mods do not fit. `refused` says why the last press on Play did nothing. */
+/** Play as such: every check counts, and the game gets all that is set. */
+const PLAIN: LaunchWish = { despiteMods: false, withoutOptions: false };
+
+/** Plays an instance, with a wish also in spite of what a check has found. `refused` says why the last press on Play did nothing. */
 export function usePlay(id: string, isAllowed: boolean) {
   const [refused, setRefused] = useState("");
-  const play = async (despite = false) => {
+  const play = async (wish: Partial<LaunchWish> = {}) => {
     if (!isAllowed) return;
-    const answer = await commands.play(id, despite);
+    const answer = await commands.play(id, { ...PLAIN, ...wish });
     setRefused(whyNotBegun(answer));
   };
   return { refused, play };

@@ -32,6 +32,15 @@ const TOKEN: &str = "a-token-that-nobody-reads";
 
 const A_DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
+const DESPITE_MODS: LaunchWish = LaunchWish {
+    despite_mods: true,
+    without_options: false,
+};
+const WITHOUT_OPTIONS: LaunchWish = LaunchWish {
+    despite_mods: false,
+    without_options: true,
+};
+
 /// How a step stands, and the text beside it.
 type Seen = (LaunchPart, &'static str, String);
 
@@ -70,13 +79,22 @@ impl Bench {
 
     /// Presses Play and waits for what comes of it.
     fn play(&self) -> (Task, Launch) {
-        self.core.play("first", false).unwrap();
+        self.play_as(LaunchWish::default())
+    }
+
+    fn play_as(&self, wish: LaunchWish) -> (Task, Launch) {
+        self.core.play("first", wish).unwrap();
         let task = self.core.tasks().list().pop().unwrap();
         let ended = match task.ended {
             Some(_) => task,
             None => self.ended(task.id),
         };
         (ended, self.core.launch_of("first").unwrap())
+    }
+
+    fn test_java(&self) -> crate::error::Result<crate::java::JavaTest> {
+        let runtime = self.core.tasks().runtime().unwrap();
+        runtime.block_on(self.core.test_java_options("first"))
     }
 
     /// Waits for the end of the game and gives how the launch stands then.
@@ -132,9 +150,9 @@ fn play_checks_everything_and_fetches_the_game_first() {
     let slow = Answer::file(CLIENT).after(Duration::from_millis(200));
     bench.server.serve("/client.jar", [slow]);
 
-    bench.core.play("first", false).unwrap();
+    bench.core.play("first", LaunchWish::default()).unwrap();
     // A second press while it goes on begins nothing.
-    bench.core.play("first", false).unwrap();
+    bench.core.play("first", LaunchWish::default()).unwrap();
 
     let tasks = bench.core.tasks().list();
     assert_eq!(tasks.len(), 1);
@@ -190,7 +208,7 @@ fn only_an_instance_that_is_there_can_be_played() {
     let bench = Bench::with_an_instance().signed_in();
 
     for gone in ["second", "../instances/first", ""] {
-        let error = bench.core.play(gone, false).unwrap_err();
+        let error = bench.core.play(gone, LaunchWish::default()).unwrap_err();
         assert_eq!(error.message, "This instance is not there any more.");
     }
     assert_eq!(bench.core.tasks().list(), []);
@@ -237,7 +255,10 @@ fn a_session_that_was_not_renewed_is_said_and_one_that_is_gone_ends_the_launch()
     bench.until_the_game_has_ended();
     // The player signs out between the press and the check.
     auth.sign_out().unwrap();
-    bench.core.play_signed_in("first", false).unwrap();
+    bench
+        .core
+        .play_signed_in("first", LaunchWish::default())
+        .unwrap();
     let task = bench.core.tasks().list().pop().unwrap();
     let task = bench.ended(task.id);
 
@@ -323,7 +344,7 @@ fn a_launch_that_is_stopped_says_where_and_the_next_one_begins_anew() {
     let bench = Bench::with_an_instance().signed_in();
     let never = Answer::file(CLIENT).stall_after(4);
     bench.server.serve("/client.jar", [never]);
-    bench.core.play("first", false).unwrap();
+    bench.core.play("first", LaunchWish::default()).unwrap();
     let task = bench.core.tasks().list()[0].id;
     let at_the_files = |launch: &Launch| states(launch)[2] == "going";
     while !bench.launches().iter().any(at_the_files) {
@@ -356,7 +377,7 @@ fn a_step_that_fails_when_the_launch_is_stopped_is_shown_as_stopped() {
     let launch = move |step: crate::task::Step| {
         let launches = Arc::clone(&launches);
         async move {
-            let checks = launches.begin("first", false, &step);
+            let checks = launches.begin("first", false, LaunchWish::default(), &step);
             let fails = async {
                 step.stop().cancelled().await;
                 Err::<checks::Passed<()>, _>(crate::error::Error::new(
@@ -387,7 +408,7 @@ fn a_launch_starts_what_was_set_when_play_was_pressed() {
     let bench = Bench::with_an_instance().signed_in();
     let slow = Answer::file(CLIENT).after(Duration::from_millis(300));
     bench.server.serve("/client.jar", [slow]);
-    bench.core.play("first", false).unwrap();
+    bench.core.play("first", LaunchWish::default()).unwrap();
     let task = bench.core.tasks().list()[0].id;
     let is_at_the_files = |launch: Launch| states(&launch)[2] == "going";
     bench.waits_until(|| bench.core.launch_of("first").is_some_and(is_at_the_files));
@@ -479,7 +500,7 @@ fn g1_4_two_instances_share_nothing_a_player_can_change() {
         r#"{ "schema": 1, "name": "Second", "game": { "version": "1.5.1", "type": "release" } }"#;
     fs::write(second.join("instance.json"), content).unwrap();
     let play = |id: &str| {
-        bench.core.play(id, false).unwrap();
+        bench.core.play(id, LaunchWish::default()).unwrap();
         let task = bench.core.tasks().list().pop().unwrap().id;
         assert_eq!(bench.ended(task).state, TaskState::Finished);
     };
@@ -734,7 +755,7 @@ fn a_game_that_another_launch_started_meanwhile_is_not_started_again() {
     let client = Answer::file(CLIENT).once(&is_started);
     bench.server.serve("/client.jar", [client]);
 
-    bench.core.play("first", false).unwrap();
+    bench.core.play("first", LaunchWish::default()).unwrap();
     let began = Instant::now();
     let at_the_files = |launch: Launch| states(&launch)[2] == "going";
     while !bench.core.launch_of("first").is_some_and(at_the_files) {
@@ -793,7 +814,7 @@ fn a_game_is_followed_from_its_start_to_its_end() {
     let after = crate::instance::one(bench.core.data().root(), "first").unwrap();
     assert!(after.last_played.unwrap().abs_diff(kept.started as i64) < 60);
     // It is not started twice, and not deleted under the game.
-    let again = bench.core.play("first", false).unwrap();
+    let again = bench.core.play("first", LaunchWish::default()).unwrap();
     assert_eq!(again, Begun::InTheWay(InstanceWork::Game));
     let kept_from_it = bench.core.delete_instance("first", "").unwrap_err();
     assert_eq!(kept_from_it.code, ErrorCode::GameRunning);
@@ -909,7 +930,7 @@ fn every_text_of_a_launch_is_filtered() {
     };
     let (these, step_done) = (Arc::clone(&launches), std::sync::mpsc::channel());
     let work = move |step: crate::task::Step| {
-        drop(these.begin("first", false, &step));
+        drop(these.begin("first", false, LaunchWish::default(), &step));
         these.change("first", |launch| {
             launch.command = Some("java token=abc".to_owned());
             launch.steps[0].text = "text token=abc".into();
@@ -1143,7 +1164,7 @@ fn a_launcher_that_went_down_comes_back_only_when_the_game_broke() {
         bench.core.change_setting(change).unwrap();
     };
     let play = |id: &str| {
-        bench.core.play(id, false).unwrap();
+        bench.core.play(id, LaunchWish::default()).unwrap();
         let task = bench.core.tasks().list().pop().unwrap().id;
         assert_eq!(bench.ended(task).state, TaskState::Finished);
         bench.windows()
@@ -1273,7 +1294,7 @@ fn of_two_games_that_start_the_one_whose_window_comes_last_closes_the_launcher()
     let there = Arc::clone(&with_a_window);
     bench.core.maximise = Arc::new(move |process| there.lock().unwrap().contains(&process));
     let play = |id: &str| {
-        bench.core.play(id, false).unwrap();
+        bench.core.play(id, LaunchWish::default()).unwrap();
         let task = bench.core.tasks().list().pop().unwrap().id;
         assert_eq!(bench.ended(task).state, TaskState::Finished);
     };
@@ -1335,7 +1356,7 @@ fn a_launch_that_waits_for_a_file_holds_up_no_other_task() {
     ];
     let began = Instant::now();
 
-    let instance = bench.core.play("first", false).unwrap();
+    let instance = bench.core.play("first", LaunchWish::default()).unwrap();
     let launch = bench.ended(instance.task().unwrap());
 
     assert_eq!(launch.state, TaskState::Finished);
@@ -1763,6 +1784,144 @@ fn the_java_settings_of_the_instance_and_of_the_launcher_are_in_the_command() {
     assert!(command.contains("natives"), "{command}");
 }
 
+/// Writes these Java settings into the file of the instance `first`.
+fn has_java(bench: &Bench, java: serde_json::Value) {
+    let instance = bench.first().join("instance.json");
+    let mut kept: serde_json::Value =
+        serde_json::from_slice(&fs::read(&instance).unwrap()).unwrap();
+    kept["java"] = java;
+    fs::write(&instance, kept.to_string()).unwrap();
+}
+
+#[test]
+fn options_that_java_does_not_take_are_said_before_the_game_and_can_be_left_out_once() {
+    let bench = Bench::with_an_instance().signed_in();
+    has_java(&bench, json!({ "extraArgs": ["-Da=1", "-XX:+Nonsense"] }));
+
+    let (task, launch) = bench.play();
+
+    let refused = failure(&task);
+    assert_eq!(refused.code, ErrorCode::JavaOptionsRefused);
+    let why = "Java 8 does not know -XX:+Nonsense. Check how it is written, or remove it.";
+    assert_eq!(*refused.message, *why);
+    assert_eq!(states(&launch), ["done", "done", "done", "failed"]);
+    assert!(!launch.has_started);
+
+    let before = fs::read(bench.first().join("instance.json")).unwrap();
+    let (task, launch) = bench.play_as(WITHOUT_OPTIONS);
+
+    assert_eq!(task.state, TaskState::Finished);
+    assert_eq!(launch.wish, WITHOUT_OPTIONS);
+    assert_eq!(states(&launch)[3], "noted");
+    let said = "Java 8 is ready, this time without your extra options";
+    assert_eq!(seen(&launch)[3].2, said);
+    let command = launch.command.unwrap();
+    assert!(command.contains(" -Xmx"), "{command}");
+    assert!(!command.contains("-Da=1") && !command.contains("Nonsense"));
+    // Nothing is changed by it but the time, so the next start has them again.
+    bench.until_the_game_has_ended();
+    let options = |file: &[u8]| {
+        let kept: serde_json::Value = serde_json::from_slice(file).unwrap();
+        kept["java"].clone()
+    };
+    let after = fs::read(bench.first().join("instance.json")).unwrap();
+    assert_eq!(options(&after), options(&before));
+    assert_eq!(failure(&bench.play().0).code, ErrorCode::JavaOptionsRefused);
+}
+
+#[test]
+fn a_java_that_does_not_start_for_another_reason_offers_no_start_without_the_options() {
+    let bench = Bench::with_an_instance().signed_in();
+    has_java(
+        &bench,
+        json!({ "memoryMb": 999999, "extraArgs": ["-Da=1"] }),
+    );
+
+    let (task, _) = bench.play();
+
+    let refused = failure(&task);
+    assert_eq!(refused.code, ErrorCode::JavaDoesNotStart);
+    assert!(
+        refused
+            .message
+            .contains("cannot give the game that much memory")
+    );
+}
+
+/// The stand-in for Java writes down what it was tried with.
+#[test]
+fn options_are_tried_before_a_launch_when_they_have_changed_since_java_started_with_them() {
+    let bench = Bench::with_an_instance().signed_in();
+    let extra = |more: &str| {
+        let waits = "-agentlib:jdwp=transport=dt_socket,suspend=y";
+        let extra = [
+            "-Dstand-in.note=tries.txt",
+            waits,
+            "-XX:+AlwaysPreTouch",
+            more,
+        ];
+        has_java(&bench, json!({ "extraArgs": extra }));
+    };
+    let tries = || {
+        let file = bench.first().join(".minecraft/tries.txt");
+        let lines = fs::read_to_string(file).unwrap_or_default();
+        lines.lines().map(String::from).collect::<Vec<_>>()
+    };
+    let play = || {
+        assert_eq!(bench.play().0.state, TaskState::Finished);
+        bench.until_the_game_has_ended();
+    };
+    extra("-Da=1");
+
+    play();
+    play();
+    assert_eq!(tries().len(), 1);
+    let tried = &tries()[0];
+    assert!(
+        tried.starts_with("-Xmx") && tried.contains(" -Da=1 "),
+        "{tried}"
+    );
+    // Neither what would wait for somebody or fill the memory, nor what only a launch knows.
+    for not in ["jdwp", "AlwaysPreTouch", "${", "-cp"] {
+        assert!(!tried.contains(not), "{tried}");
+    }
+
+    extra("-Da=2");
+    play();
+    play();
+    assert_eq!(tries().len(), 2);
+    // The player who presses Test wants to see it tried.
+    bench.test_java().unwrap();
+    assert_eq!(tries().len(), 3);
+}
+
+#[test]
+fn the_test_says_what_java_makes_of_the_options_as_they_are_now() {
+    let bench = Bench::with_an_instance().signed_in();
+    let early = bench.test_java().unwrap_err();
+    assert_eq!(early.code, ErrorCode::InvalidInput);
+    assert!(early.message.starts_with("The game is not installed yet"));
+    bench.play();
+    bench.until_the_game_has_ended();
+    let test = |java: serde_json::Value| {
+        has_java(&bench, java);
+        let test = bench.test_java().unwrap();
+        (test.accepts, test.starts_without, test.text.to_string())
+    };
+
+    let good = test(json!({ "extraArgs": ["-Da=1"] }));
+    assert_eq!(good, (true, true, "Java 8 accepts them.".to_owned()));
+    let (accepts, _, text) = test(json!({ "extraArgs": ["-XX:MaxPermSize=1G"] }));
+    assert!(
+        accepts && text.contains("makes no use of -XX:MaxPermSize=1G"),
+        "{text}"
+    );
+    let (accepts, starts_without, text) = test(json!({ "extraArgs": ["-XX:+Nonsense"] }));
+    assert!(!accepts && starts_without && text.contains("does not know -XX:+Nonsense"));
+    let (accepts, starts_without, _) = test(json!({ "memoryMb": 999999, "extraArgs": ["-Da=1"] }));
+    assert!(!accepts && !starts_without);
+}
+
 /// Makes the instance `first` one of 1.5.2 with Fabric. Nothing of Fabric is in the store.
 fn gets_fabric(bench: &Bench) {
     bench.fabric_supports("1.5.2");
@@ -1809,7 +1968,7 @@ fn mods_that_do_not_fit_are_said_before_anything_is_fetched() {
     );
 
     // The player knows better.
-    let begun = bench.core.play("first", true).unwrap();
+    let begun = bench.core.play("first", DESPITE_MODS).unwrap();
     let task = bench.ended(begun.task().unwrap());
     assert_eq!(task.state, TaskState::Finished);
     let launch = bench.core.launch_of("first").unwrap();

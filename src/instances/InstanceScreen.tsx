@@ -60,6 +60,13 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
   const isAllowed = canPlay(signIn);
   const { refused, play } = usePlay(id, isAllowed);
 
+  const task = goingFor(tasks, id);
+  /** From the test of the Java options, when nothing else goes on. The logs show what comes of it. */
+  const startWithout = () => {
+    goToLogs(id);
+    void play({ withoutOptions: true });
+  };
+
   /** Which question is open. */
   const [asked, setAsked] = useState<"duplicate" | "delete">();
   const answers = instance && {
@@ -85,7 +92,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
             name={instance.name}
             game={game}
             onStop={() => stop.ask(id)}
-            task={goingFor(tasks, id)}
+            task={task}
             isInLogs={part === "logs"}
             isAllowed={isAllowed}
             play={play}
@@ -137,7 +144,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
               onRemoved={() => setRemovals((before) => before + 1)}
             />
           ) : part === "java" ? (
-            <JavaOptions instance={instance} ask={ask} />
+            <JavaOptions instance={instance} ask={ask} startWithout={isAllowed && !game && !task ? startWithout : undefined} />
           ) : (
             <InstanceSettings instance={instance} tasks={tasks} change={change} ask={ask} />
           )}
