@@ -5,8 +5,8 @@ import { Icon } from "./Icon";
 interface Props<Value extends string> {
   /** The ID of the element with its name. A screen reader hears the name and the value apart. */
   labelledBy: string;
-  /** Each value and what the player reads for it. */
-  options: Record<Value, string>;
+  /** Each value and what the player reads for it. A map keeps its order also when a value is a number, as the ID of a preset can be. */
+  options: Record<Value, string> | Map<Value, string>;
   value: Value;
   onChange: (value: Value) => void;
 }
@@ -25,7 +25,8 @@ export function Dropdown<Value extends string>({ labelledBy, options, value, onC
   const [open, setOpen] = useState<{ at: number; marked: boolean }>();
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
-  const values = Object.keys(options) as Value[];
+  const names = options instanceof Map ? options : new Map(Object.entries(options) as [Value, string][]);
+  const values = [...names.keys()];
   const isOpen = open !== undefined;
 
   useLayoutEffect(() => {
@@ -77,7 +78,7 @@ export function Dropdown<Value extends string>({ labelledBy, options, value, onC
     let at = MOVES[key]?.(open.at, values.length);
     if (at === undefined && key.length === 1) {
       const next = values.map((_, step) => (open.at + 1 + step) % values.length);
-      at = next.find((at) => options[values[at]!].toLowerCase().startsWith(key.toLowerCase()));
+      at = next.find((at) => names.get(values[at]!)!.toLowerCase().startsWith(key.toLowerCase()));
     }
     if (at === undefined) return;
     event.preventDefault();
@@ -99,7 +100,7 @@ export function Dropdown<Value extends string>({ labelledBy, options, value, onC
         // A press elsewhere takes the keyboard there.
         onBlur={close}
       >
-        <span>{options[value]}</span>
+        <span>{names.get(value)}</span>
         <Icon size={14} strokeWidth={2.5}>
           <path d="m6 9 6 6 6-6" />
         </Icon>
@@ -124,7 +125,7 @@ export function Dropdown<Value extends string>({ labelledBy, options, value, onC
               className={open.marked && at === open.at ? "dropdown-marked" : undefined}
               onClick={() => choose(each)}
             >
-              <span>{options[each]}</span>
+              <span>{names.get(each)}</span>
               {each === value && (
                 <Icon size={16} strokeWidth={3}>
                   <path d="m5 12 5 5 9-10" />

@@ -45,8 +45,10 @@ const preset = (id: string, mods: number, more: Partial<PresetSeen> = {}): Prese
 });
 let presets: PresetSeen[] | CoreError;
 /** What a preset gives in a new instance, and for which version of the game and which preset it was asked for. */
-let plan: (game: string) => PresetPlanSeen | CoreError;
+let plan: (game: string) => PresetPlanSeen | CoreError | Promise<PresetPlanSeen>;
 let planned: unknown[];
+/** What the core says when it is asked for the page of a mod. */
+let notOpened: CoreError | undefined;
 const planOf = (game: string, results: PlannedResult[]): PresetPlanSeen => {
   const mods = results.map((result, at): PlannedMod => ({ project: `p${at}`, name: `Mod ${at}`, kind: "mod", version: "1.0", bytes: 1024, result, isOptional: false }));
   const files = results.filter(({ type }) => ["ready", "unfinished", "added"].includes(type)).length;
@@ -72,6 +74,7 @@ beforeEach(() => {
   presets = [];
   plan = (game) => planOf(game, [READY]);
   planned = [];
+  notOpened = undefined;
   refusal = undefined;
   window.history.replaceState(null, "", "#/new-instance");
   const icons = iconsInTests();
@@ -95,10 +98,12 @@ beforeEach(() => {
       if ("code" in presets) throw presets;
       return { all: presets, unusable: [] };
     }
+    // eslint-disable-next-line @typescript-eslint/only-throw-error
+    if (command === "open_mod_page" && notOpened) throw notOpened;
     if (command === "plan_new_instance") {
       const of = args as { game: string; preset: string };
       planned.push([of.game, of.preset]);
-      const answer = plan(of.game);
+      const answer = await plan(of.game);
       // eslint-disable-next-line @typescript-eslint/only-throw-error
       if ("code" in answer) throw answer;
       return answer;
@@ -752,13 +757,18 @@ test("without presets there is no choice, and without an answer the screen says 
   presets = [preset("mine", 2)];
   plan = () => ({ code: "network", message: "There is no network." });
   await openModded(addressOfNewWith("mine"));
-  const line = await screen.findByText("There is no network.");
+  await screen.findByText("There is no network.");
   // The instance can be made all the same.
   expect(createButton().getAttribute("aria-disabled")).toBe("false");
+  press();
+  await waitFor(() => expect(window.location.hash).toBe("#/apply-to-instance/made/mine"));
+  cleanup();
+  await openModded(addressOfNewWith("mine"));
+  const again = await screen.findByText("There is no network.");
   plan = (game) => planOf(game, [READY, READY]);
   fireEvent.click(tryAgain()!);
-  expect(document.activeElement).toBe(line);
-  await waitFor(() => expect(line.textContent).toBe("For 26.4.1: 2 are ready. You confirm the mods after Create."));
+  expect(document.activeElement).toBe(again);
+  await waitFor(() => expect(again.textContent).toBe("For 26.4.1: 2 are ready. You confirm the mods after Create."));
   expect(tryAgain()).toBeNull();
 });
 
@@ -776,4 +786,72 @@ test("what was refused is over once another preset or another loader is chosen",
     change();
     expect(alerts()).toBe("");
   }
+});
+
+test("Create does not wait for what the preset gives", async () => {
+  presets = [preset("mine", 2)];
+  plan = () => new Promise(() => {});
+  await openModded(addressOfNewWith("mine"));
+  await screen.findByText("Looking at what the preset gives");
+  press();
+  await waitFor(() => expect(window.location.hash).toBe("#/apply-to-instance/made/mine"));
+});
+
+test("without a mod in the preset there is nothing to confirm", async () => {
+  presets = [preset("packs", 0, { entries: [{ project: "b", kind: "datapack", short: null }] })];
+  plan = (game) => planOf(game, [{ type: "notAMod" }]);
+  await openModded();
+  await waitFor(() => expect(presetBox()).not.toBeNull());
+  choose(presetBox()!, "Name of packs, 1 data pack");
+  await screen.findByText("For 26.4.1: 1 data pack is left out.");
+  press();
+  await waitFor(() => expect(window.location.hash).toBe("#/instances/made"));
+});
+
+test("no preset comes first, whatever the others are called", async () => {
+  presets = [preset("zebra", 1), preset("2026", 2)];
+  await openModded();
+  await waitFor(() => expect(presetBox()).not.toBeNull());
+  expect(entriesOf(presetBox()!)).toEqual(["No preset", "Name of zebra, 1 mod", "Name of 2026, 2 mods"]);
+});
+
+test("what comes of the choice is brought into view", async () => {
+  presets = [preset("mine", 2)];
+  await openModded();
+  await waitFor(() => expect(presetBox()).not.toBeNull());
+  const scrolled = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+  const inView = () => scrolled.mock.contexts.map((part) => (part as HTMLElement).textContent).filter((text) => text.startsWith("For") || text.startsWith("Looking"));
+  choose(presetBox()!, "Name of mine, 2 mods");
+  expect(inView()).toHaveLength(1);
+  await screen.findByText(/^For 26.4.1/);
+  expect(inView()).toHaveLength(2);
+
+  // Another version is not such a choice: the player is further up.
+  fireEvent.click(another());
+  pick("1.21.8");
+  await screen.findByText(/^For 1.21.8/);
+  expect(inView()).toHaveLength(2);
+});
+
+test("while another version is looked at, nothing is said about the one before", async () => {
+  presets = [preset("mine", 2)];
+  await openModded(addressOfNewWith("mine"));
+  await screen.findByText(/^For 26.4.1/);
+  plan = () => new Promise(() => {});
+  fireEvent.click(another());
+  pick("1.21.8");
+  await screen.findByText("Looking at what the preset gives");
+  expect(screen.queryByText("1 entry")).toBeNull();
+  screen.getByText("Will download Minecraft 1.21.8, Fabric and the Java it needs.");
+});
+
+test("a page that cannot be opened is said until another preset is chosen", async () => {
+  presets = [preset("mine", 1), preset("other", 1)];
+  notOpened = { code: "storage", message: "Your browser could not be opened." };
+  await openModded(addressOfNewWith("mine"));
+  await screen.findByText("1 entry");
+  fireEvent.click(document.querySelector(".plan-mod .out-sign")!);
+  await waitFor(() => expect(alerts()).toBe("Your browser could not be opened."));
+  choose(presetBox()!, "Name of other, 1 mod");
+  expect(alerts()).toBe("");
 });

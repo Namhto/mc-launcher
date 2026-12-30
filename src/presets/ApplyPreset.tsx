@@ -98,7 +98,7 @@ function Choice({ name, all, value, onChange }: OfAChoice) {
   const id = useId();
   return (
     <Row name={<span id={id}>{name}</span>}>
-      <Dropdown labelledBy={id} options={Object.fromEntries(all.map((one) => [one.id, one.name]))} value={value ?? ""} onChange={onChange} />
+      <Dropdown labelledBy={id} options={new Map(all.map((one) => [one.id, one.name]))} value={value ?? ""} onChange={onChange} />
     </Row>
   );
 }

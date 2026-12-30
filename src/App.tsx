@@ -53,10 +53,11 @@ function Screens() {
   const current = useRef<HTMLAnchorElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
+  const givenPreset = useGivenPreset();
+
   // A new screen begins at its top, and the keyboard and a screen reader go on from its title. The
   // first screen leaves both where the window puts them.
   // To choose another preset is not to open another screen.
-  const givenPreset = useGivenPreset();
   const place = open === "presets" ? open : `${open}/${shownId}`;
   const shown = useRef(place);
   useEffect(() => {

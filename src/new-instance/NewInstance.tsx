@@ -145,7 +145,7 @@ function Choices({ versions, preset: given }: { versions: GameVersions; preset?:
     if (!isOpen.current) return;
     if (answer.status === "ok") {
       // What the preset does is seen before it is done, as for any other instance. The game comes meanwhile.
-      if (preset && preset.entries.length > 0) goToApplyTo(answer.data.id, preset.id);
+      if (preset?.entries.some(({ kind }) => kind === "mod")) goToApplyTo(answer.data.id, preset.id);
       else goToNew(answer.data.id);
       return;
     }

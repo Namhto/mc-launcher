@@ -55,7 +55,14 @@ test.skipIf(!inject("testBuild"))("G2-29 A new instance begins with a preset", a
   await main.getByText("All 4 entries").click();
   await choose(preset, "No preset");
   await main.getByText("Will download Minecraft 1.1, Fabric and the Java it needs.").waitFor();
+  // In the smallest window the line would be below the edge.
+  await page.setViewportSize(WINDOWS[0]!);
   await choose(preset, "Lights, 3 mods");
+  const line = main.getByText(/^For 1\.1: 1 is ready/);
+  await line.waitFor();
+  const [said, foot] = await Promise.all([line.boundingBox(), main.locator(".form-foot").boundingBox()]);
+  expect(said!.y + said!.height).toBeLessThanOrEqual(foot!.y);
+  await page.setViewportSize(WINDOWS[1]!);
   await main.getByRole("button", { name: "Create instance" }).click();
 
   // The review opens for the new instance. Nothing of the preset is there before Install, also when the game is.

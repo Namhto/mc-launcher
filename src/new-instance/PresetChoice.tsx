@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { commands, type PlannedMod, type PresetPlanSeen, type PresetSeen } from "../core/bindings";
 import { Button } from "../parts/Button";
 import { Dropdown } from "../parts/Dropdown";
@@ -40,7 +40,19 @@ export function PresetChoice({ presets, value, onChange, found }: Props) {
   const id = useId();
   const line = useRef<HTMLParagraphElement>(null);
   const [notOpened, setNotOpened] = useState("");
-  const named = presets.map((preset) => [preset.id, say("new-instance.preset.named", { name: preset.name, parts: whatIsIn(preset) })] as const);
+  const options = new Map([[NONE, say("new-instance.preset.none")]]);
+  for (const preset of presets) options.set(preset.id, say("new-instance.preset.named", { name: preset.name, parts: whatIsIn(preset) }));
+  const said = isAsking ? say("apply.looking") : problem || (plan && inOneLine(plan));
+
+  /** What comes of the choice is brought into view: in the smallest window it is below the edge. */
+  const news = useRef<HTMLDivElement>(null);
+  const wasChosen = useRef(false);
+  useLayoutEffect(() => {
+    if (!wasChosen.current) return;
+    if (said) news.current?.scrollIntoView({ block: "nearest" });
+    if (!isAsking) wasChosen.current = false;
+  }, [said, isAsking]);
+
   const onPage = async (project: string) => {
     const answer = await commands.openModPage(project);
     setNotOpened(answer.status === "ok" ? "" : answer.error.message);
@@ -50,15 +62,19 @@ export function PresetChoice({ presets, value, onChange, found }: Props) {
       <h2 id={id}>{say("new-instance.preset")}</h2>
       <Dropdown
         labelledBy={id}
-        options={{ [NONE]: say("new-instance.preset.none"), ...Object.fromEntries(named) }}
+        options={options}
         value={value?.id ?? NONE}
-        onChange={(chosen) => onChange(chosen || undefined)}
+        onChange={(chosen) => {
+          wasChosen.current = true;
+          setNotOpened("");
+          onChange(chosen || undefined);
+        }}
       />
-      <Problem>{notOpened}</Problem>
-      <div className="versions-news">
+      <Problem toView>{notOpened}</Problem>
+      <div className="versions-news" ref={news}>
         {/* It stays, so that a screen reader hears what appears in it. */}
         <p role="status" ref={line} tabIndex={-1}>
-          {isAsking ? say("apply.looking") : problem || (plan && inOneLine(plan))}
+          {said}
         </p>
         {problem && !isAsking && (
           <Button
@@ -78,7 +94,7 @@ export function PresetChoice({ presets, value, onChange, found }: Props) {
 }
 
 /** "For 26.4.1: 10 are ready, 1 is a beta, 2 are not there yet." */
-function inOneLine({ game: version, mods }: PresetPlanSeen): string {
+function inOneLine({ game: version, mods, files }: PresetPlanSeen): string {
   /** These mods in words, when there are any. */
   const some = (is: (result: PlannedMod["result"]) => boolean, words: (values: { count: number }) => string) => {
     const count = mods.filter(({ result }) => is(result)).length;
@@ -92,5 +108,6 @@ function inOneLine({ game: version, mods }: PresetPlanSeen): string {
     ...some(({ type }) => type === "gone", (values) => say("new-instance.preset.gone", values)),
     ...some(({ type }) => type === "notAMod", (values) => say("new-instance.preset.packs", values)),
   ];
-  return `${say("new-instance.preset.plan", { version, parts: parts.join(", ") })} ${say("new-instance.preset.next")}`;
+  const given = say("new-instance.preset.plan", { version, parts: parts.join(", ") });
+  return files > 0 ? `${given} ${say("new-instance.preset.next")}` : given;
 }
