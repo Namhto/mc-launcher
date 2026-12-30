@@ -1,5 +1,9 @@
 use std::fs;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
 
+use mc_launcher_test_server::Answer;
 use serde_json::{Value, json};
 
 use super::*;
@@ -415,8 +419,8 @@ fn the_columns_are_in_the_order_of_the_list_and_not_too_many() {
     let all = ["20w14∞".to_owned()].into_iter().chain(all);
     assert_eq!(columns(all, &order), order[..MOST_GAMES]);
 
-    let some = ["v3", "3D Shareware v1.34", "v3", "v1"].map(String::from);
-    let expected = ["v1", "v3", "3D Shareware v1.34"];
+    let some = ["v3", "20w14∞", "3D Shareware v1.34", "v3", "v1"].map(String::from);
+    let expected = ["v1", "v3", "3D Shareware v1.34", "20w14∞"];
     assert_eq!(columns(some.into_iter(), &order), expected);
 }
 
@@ -449,6 +453,54 @@ async fn nothing_more_is_asked_once_nobody_waits() {
             .count(),
         AT_ONCE
     );
+}
+
+/// Waits until somebody has asked for this.
+async fn until_asked(trial: &Trial, path: &str) {
+    while trial.server.requests_for(path).is_empty() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+#[tokio::test]
+async fn whoever_asks_last_gets_all_of_it_also_when_an_older_one_waited_longer() {
+    let trial = trial();
+    let projects: Vec<String> = (0..20).map(|at| format!("mod{at}")).collect();
+    let entries: Vec<Value> = projects.iter().map(|one| entry(one)).collect();
+    preset(&trial, json!([entry("older")]));
+    let presets = trial.root.path().join("presets");
+    fs::rename(presets.join("mine.json"), presets.join("before.json")).unwrap();
+    preset(&trial, json!(entries));
+    // Fabric keeps the older one waiting, and Modrinth the newer one.
+    let (fabric, modrinth) = (Arc::default(), Arc::default());
+    let none = || Answer::status(200).body("[]");
+    let list = [none().once(&fabric), none()];
+    trial.server.serve("/fabric/game", list);
+    let builds = "/v2/project/mod0/version";
+    trial.server.serve(builds, [none().once(&modrinth)]);
+
+    let older = trial.core.preset_games("before", true);
+    let newer = async {
+        until_asked(&trial, "/fabric/game").await;
+        asked(&trial).await
+    };
+    let in_order = async {
+        until_asked(&trial, builds).await;
+        fabric.store(true, Ordering::Relaxed);
+        // The older one goes on as far as it can.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        modrinth.store(true, Ordering::Relaxed);
+    };
+    let (older, newer, ()) = tokio::join!(older, newer, in_order);
+
+    let gaps = |games: &PresetGames| {
+        let cells = games.entries.iter().flat_map(|one| &one.cells);
+        cells.filter(|cell| **cell == Cell::NotKnown).count()
+    };
+    assert_eq!(gaps(&newer), 0);
+    // Nobody waits for the older one any more.
+    assert!(gaps(&older.unwrap()) > 0);
+    assert_eq!(questions(&trial, "older"), 0);
 }
 
 fn column(id: &str) -> Column {

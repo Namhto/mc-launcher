@@ -63,6 +63,11 @@
   font-size: var(--size-secondary);
 }
 
+/* The buttons end at the edge of the table, however long the words before them are. */
+.preset-about-games > .pages {
+  flex: 1 1 auto;
+}
+
 .preset-about-games > p:focus {
   outline: none;
 }

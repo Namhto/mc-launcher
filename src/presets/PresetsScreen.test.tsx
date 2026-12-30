@@ -74,8 +74,8 @@ beforeEach(() => {
     if (command === "change_preset") {
       const change = () => {
         const one = changed(there.all.find(({ id }) => id === given.preset)!, given.change);
-      there = { ...there, all: there.all.map((before) => (before.id === one.id ? one : before)) };
-      return one;
+        there = { ...there, all: there.all.map((before) => (before.id === one.id ? one : before)) };
+        return one;
       };
       return saving ? saving.then(change) : change();
     }

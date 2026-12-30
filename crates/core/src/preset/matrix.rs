@@ -183,7 +183,8 @@ pub(crate) struct Look<'a> {
     pub root: &'a Path,
     /// Whoever is asked about what is old or not known. Without one the answer is what is kept.
     pub source: Option<Arc<dyn Source>>,
-    /// Whether somebody still waits for the answer. Without that no more is asked.
+    /// Whether somebody still waits for the answer. Without that no more is asked, and the answer has gaps that no
+    /// `problem` explains: nobody shows it.
     pub is_wanted: &'a (dyn Fn() -> bool + Sync),
     pub out: &'a Outlet,
 }
@@ -254,6 +255,7 @@ async fn asked(
     wanted.retain(|project| !is_enough(project));
     let mut told = Vec::new();
     let mut problem = None;
+    let mut is_away = false;
     for some in wanted.chunks(AT_ONCE) {
         if !is_wanted() {
             break;
@@ -273,13 +275,14 @@ async fn asked(
         for answer in answers {
             match answer {
                 Ok(answer) => told.push(answer),
-                Err(error) => problem = problem.or(Some(error)),
+                Err(error) => {
+                    is_away |= matches!(error.code, ErrorCode::Network | ErrorCode::Unavailable);
+                    problem = problem.or(Some(error));
+                }
             }
         }
         // Each of the others would wait as long for a source that is not there.
-        let is_away =
-            |error: &Error| matches!(error.code, ErrorCode::Network | ErrorCode::Unavailable);
-        if problem.as_ref().is_some_and(is_away) {
+        if is_away {
             break;
         }
     }

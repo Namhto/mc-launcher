@@ -1027,6 +1027,13 @@ impl Core {
     /// old or not known; without that the answer comes at once, with what was known before. It runs inside a tokio
     /// runtime.
     pub async fn preset_games(&self, id: &str, asks: bool) -> Result<PresetGames> {
+        // Whoever comes while another one asks ends that, and finds the answers that have come. Who came last is settled
+        // before anything is waited for, because the waiting can let an older one pass.
+        let looks = &self.matrix_looks;
+        let mine = match asks {
+            true => looks.fetch_add(1, Ordering::Relaxed) + 1,
+            false => 0,
+        };
         let id = id.to_owned();
         let read = store::on_the_disk(self.data.root(), move |root| {
             Ok((preset::one(root, &id)?, instance::find(root)?))
@@ -1046,12 +1053,6 @@ impl Core {
         });
         let games = games.collect();
 
-        // Whoever comes while another one asks ends that, and finds the answers that have come.
-        let looks = &self.matrix_looks;
-        let mine = match asks {
-            true => looks.fetch_add(1, Ordering::Relaxed) + 1,
-            false => 0,
-        };
         let turn = match asks {
             true => Some(self.matrix_turn.lock().await),
             false => None,
