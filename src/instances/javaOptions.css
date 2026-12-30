@@ -88,7 +88,8 @@ s.java-option {
   font-weight: inherit;
 }
 
-.java-to:hover {
+.java-to:hover,
+.java-row .button-link:hover {
   color: var(--accent-hover);
 }
 

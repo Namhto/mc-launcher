@@ -373,7 +373,6 @@ impl Launcher {
         Ok(command)
     }
 
-    /// What holds for the Java of an instance. `owned` are the options that its version gives Java by itself.
     /// The places that say something. What `resolved` describes is known once the game is installed.
     fn layers<'a>(&self, set: &'a AsSet, resolved: Option<&Resolved>) -> Layers<'a> {
         Layers {
@@ -386,6 +385,7 @@ impl Launcher {
         }
     }
 
+    /// What holds for the Java of an instance. `owned` are the options that its version gives Java by itself.
     pub(super) fn java_settings(
         &self,
         set: &AsSet,

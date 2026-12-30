@@ -266,8 +266,9 @@ function Extra({ id, extra, ask, toCollector, children }: OfTheRows) {
     const at = removed.current;
     removed.current = undefined;
     if (at === undefined || document.activeElement !== document.body) return;
-    const buttons = part.current!.querySelectorAll<HTMLElement>(".java-row button");
-    (buttons[at] ?? field.current!).focus();
+    // The line of a row can have a button too.
+    const next = part.current!.querySelectorAll(".java-row")[at];
+    (next?.querySelector<HTMLElement>(".row-control button") ?? field.current!).focus();
   }, [extra]);
 
   /** Below the field: what came of Add. A pasted line can bring so many rows that they push it out of the window. */

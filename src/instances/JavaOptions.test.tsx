@@ -155,9 +155,9 @@ test("each option says what it does, where it comes from, or why it is ignored",
     "-Xmx8GIgnored: the memory is set with the slider. Go to the slider",
     "-Xms8GIgnored: this is more memory than the slider allows. Go to the slider",
     "-XX:+UseZGCIgnored: the garbage collector is chosen above. Go to the choice",
-    "-XX:+UseG1GCIgnored: another option below says how Java cleans up the memory.",
+    "-XX:+UseG1GCIgnored: another option below says how Java frees memory.",
     "-cp xIgnored: MC Launcher or the game sets this, so that the game starts.",
-    "-versionIgnored: with it, Java only prints something and starts no game.",
+    "-versionIgnored: with it, Java starts no game.",
     "@fileIgnored: Java would not take this as an option.",
     "-Dnot=1Left out for this instance.",
   ]);
@@ -230,7 +230,8 @@ test("the lines of a text that is pasted stay apart", async () => {
 });
 
 test("an option of the instance is removed, and the keyboard goes on from the next one", async () => {
-  options.extra = [one("-Da=1"), one("-Db=1")];
+  // Two have a button in their line as well.
+  options.extra = [one("-XX:+UseZGC", { fate: "setAsCollector" }), one("-Da=1"), one("-XX:+UseG1GC", { fate: "setAsCollector" })];
   await open();
   const remove = (name: string) => screen.getByRole("button", { name: `Remove ${name}` });
   const press = (name: string) => {
@@ -239,12 +240,14 @@ test("an option of the instance is removed, and the keyboard goes on from the ne
   };
 
   press("-Da=1");
-  await waitFor(() => expect(document.activeElement).toBe(remove("-Db=1")));
+  await waitFor(() => expect(document.activeElement).toBe(remove("-XX:+UseG1GC")));
   expect(changes).toEqual([{ type: "removeJavaOption", data: "-Da=1" }]);
   expect(news()).toBe("Removed: -Da=1");
-  press("-Db=1");
+  press("-XX:+UseG1GC");
   await waitFor(() => expect(document.activeElement).toBe(field()));
-  expect(rows()).toEqual([]);
+  press("-XX:+UseZGC");
+  await waitFor(() => expect(rows()).toEqual([]));
+  expect(document.activeElement).toBe(field());
 });
 
 test("an option from elsewhere is left out for this instance and used again with the same button", async () => {
@@ -441,7 +444,7 @@ test("one that this Java does not have cannot be chosen, and one that is set say
   await open();
 
   expect(collector().textContent).toBe("ZGC");
-  expect(aboutIt()).toBe("How Java frees memory.  Java 8, which this instance runs on, has no ZGC, so the game gets Automatic.");
+  expect(aboutIt()).toBe("How Java frees memory.  Java 8, which this instance runs on, has no ZGC, so Automatic holds.");
   pick(/^ZGC Java 8, which this instance runs on, has no ZGC\.$/);
   expect(changes).toEqual([]);
   // It goes away with a choice that this Java has.
@@ -449,6 +452,9 @@ test("one that this Java does not have cannot be chosen, and one that is set say
   await waitFor(() => expect(collector().textContent).toBe("Automatic"));
   expect(changes).toEqual([{ type: "collector", data: null }]);
   expect(aboutIt()).toMatch(/^How Java frees memory. What suits/);
+  pick(/^ZGC Java 8/);
+  await settle();
+  expect(changes).toHaveLength(1);
 });
 
 test("a choice that cannot be saved stays as it was, and says why", async () => {

@@ -469,7 +469,7 @@ export type Fate =
 "owned" | 
 /**  Java would take it for something else, or the option after it for a part of it. */
 "notAnOption" | 
-/**  Java only prints something with it and ends. */
+/**  With it, Java does something else and ends. */
 "endsJava";
 
 export type FaultyMod = {

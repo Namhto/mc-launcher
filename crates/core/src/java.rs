@@ -115,7 +115,7 @@ pub enum Fate {
     Owned,
     /// Java would take it for something else, or the option after it for a part of it.
     NotAnOption,
-    /// Java only prints something with it and ends.
+    /// With it, Java does something else and ends.
     EndsJava,
 }
 
@@ -360,7 +360,7 @@ const OWNED: [&str; 12] = [
 ];
 
 /// With one of these Java starts no game, and says so to nobody.
-const ENDS_JAVA: [&str; 15] = [
+const ENDS_JAVA: [&str; 16] = [
     "-version",
     "--version",
     "-fullversion",
@@ -375,8 +375,9 @@ const ENDS_JAVA: [&str; 15] = [
     "--dry-run",
     "--validate-modules",
     "-Xinternalversion",
-    // It writes a file into the Java that all instances share.
+    // These write a file into the Java that all instances share. The second one does so on Java 8.
     "-Xshare:dump",
+    "-XX:+DumpSharedSpaces",
 ];
 
 /// Java takes every one of these and not the last, so a player adds to what a description says.
@@ -833,7 +834,13 @@ mod tests {
         ] {
             assert_eq!(fate(option), Fate::NotAnOption, "{option}");
         }
-        for option in ["-version", "--help", "-X", "-Xshare:dump"] {
+        for option in [
+            "-version",
+            "--help",
+            "-X",
+            "-Xshare:dump",
+            "-XX:+DumpSharedSpaces",
+        ] {
             assert_eq!(fate(option), Fate::EndsJava, "{option}");
         }
         // This one goes on.

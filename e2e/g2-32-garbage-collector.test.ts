@@ -43,9 +43,9 @@ test.skipIf(!inject("testBuild"))("G2-32 The garbage collector is one that the J
   await expect.poll(() => choice.innerText()).toBe("ZGC");
 
   // Java 8 has none, and the game starts all the same.
-  expect(await play(/ -Xmx/)).not.toContain("GC");
+  expect(await play(/ -Xmx/)).not.toMatch(/-XX:\+Use\w*GC/);
   await goTo("java");
-  const instead = main.getByText("Java 8, which this instance runs on, has no ZGC, so the game gets Automatic.");
+  const instead = main.getByText("Java 8, which this instance runs on, has no ZGC, so Automatic holds.");
   await instead.waitFor();
   expect(await choice.innerText()).toBe("ZGC");
   await choice.click();

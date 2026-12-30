@@ -210,11 +210,11 @@ mod tests {
             ),
             (
                 "Error occurred during initialization of VM\r\nMultiple garbage collectors selected",
-                "cleans up the memory",
+                "frees memory",
             ),
             (
                 "Conflicting collector combinations in option list; please refer to the release notes",
-                "cleans up the memory",
+                "frees memory",
             ),
             (
                 "Error occurred during initialization of VM\r\nInitial heap size set to a larger value than the maximum heap size",
