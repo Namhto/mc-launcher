@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { type Begun, commands, type CoreError, type InstanceMod, type Portable, type RunningGame, type Task } from "../core/bindings";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type Begun, commands, type CoreError, type InstanceMod, type LastUpdate, type Portable, type RunningGame, type Task } from "../core/bindings";
 import { Button, ButtonLink } from "../parts/Button";
 import { Icon } from "../parts/Icon";
 import { MoreMenu } from "../parts/MoreMenu";
@@ -8,7 +8,8 @@ import { Search } from "../parts/Search";
 import { type Column, Table } from "../parts/Table";
 import { openHere } from "../shell/openHere";
 import { SaveAsPreset } from "../presets/PresetDialogs";
-import { addressOfAddMods, addressOfPreset } from "../shell/route";
+import { lastApplied, setLastApplied } from "../presets/lastApplied";
+import { addressOfAddMods, addressOfPreset, goToApplyTo } from "../shell/route";
 import { inShort, isForMods, isGoing, openTray, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
 import { lastEnding } from "../tasks/useTasks";
@@ -50,6 +51,12 @@ const columns = (hasDetails: boolean): Column[] => [
   { name: say("more-menu.title"), width: "mods-of-menu", isQuiet: true },
 ];
 
+/** What the player can go back from. */
+function whatWasLast({ at, names, isChosen, preset }: LastUpdate): string {
+  if (preset != null) return say("instance-mods.last-preset", { day: day(at), name: preset });
+  return say(isChosen ? "instance-mods.last-chosen" : "instance-mods.last", { day: day(at), names: someOf(names) });
+}
+
 /** The mods of one instance: what each does, whether it is current, and whether it is on. */
 export function InstanceMods({ id, name, tasks, game, count, takesKeyboard, onRemoved }: Props) {
   // What the player has done while the game ran is done when it has ended.
@@ -63,7 +70,13 @@ export function InstanceMods({ id, name, tasks, game, count, takesKeyboard, onRe
   const [choosing, setChoosing] = useState<InstanceMod>();
   const search = useRef<HTMLInputElement>(null);
   /** The number of the task that the player began here last, and whether it goes back. */
-  const [started, setStarted] = useState<{ id: number; isBack: boolean }>();
+  const [started, setStarted] = useState<{ id: number; isBack: boolean } | undefined>(() => {
+    // The player came here from the plan of a preset.
+    const applied = lastApplied();
+    return applied?.instance === id ? { id: applied.task, isBack: false } : undefined;
+  });
+  // It is said once.
+  useEffect(() => () => setLastApplied(undefined), []);
   const [refused, setRefused] = useState("");
   /** The mod that the question is about, and what the player has removed. */
   const [asked, setAsked] = useState<InstanceMod>();
@@ -89,9 +102,9 @@ export function InstanceMods({ id, name, tasks, game, count, takesKeyboard, onRe
     part.current?.focus({ preventScroll: true });
   });
 
-  const going = tasks.filter(({ instance }) => instance?.id === id && ["update", "undo"].includes(instance.work)).filter(isGoing);
+  const going = tasks.filter(({ instance }) => instance?.id === id && ["update", "undo", "apply"].includes(instance.work)).filter(isGoing);
   const back = going.find((task) => task.instance?.work === "undo");
-  const forAll = going.find((task) => task !== back && !task.instance?.project);
+  const forAll = going.find((task) => task.instance?.work === "update" && !task.instance.project);
   const last = tasks.find((task) => task.id === started?.id);
   const failed = last?.state.type === "failed" ? lineOf(last) : "";
   const news = last && !isGoing(last) && !failed ? lineOf(last) : "";
@@ -171,12 +184,15 @@ export function InstanceMods({ id, name, tasks, game, count, takesKeyboard, onRe
         <MoreMenu
           list={say("instance-mods.title")}
           groups={[
-            all.length > 0
-              ? [
+            [
+              { name: say("apply.title.any"), onChoose: () => goToApplyTo(id) },
+              ...(all.length > 0
+                ? [
                   { name: say("presets.save"), onChoose: () => void askToSave() },
                   { name: say("instance-mods.check"), onChoose: check },
                 ]
-              : [],
+              : []),
+            ],
             [
               ...(all.length > 0 ? [{ name: say("instance-mods.show-details"), on: hasDetails, onChange: setHasDetails }] : []),
               { name: say("instance-mods.open-folder"), onChoose: () => void commands.showModsFolder(id).then(sayHow) },
@@ -285,10 +301,10 @@ export function InstanceMods({ id, name, tasks, game, count, takesKeyboard, onRe
       )}
       {lastUpdate && (
         <div className="instance-mods-last">
-          <p>{say(lastUpdate.isChosen ? "instance-mods.last-chosen" : "instance-mods.last", { day: day(lastUpdate.at), names: someOf(lastUpdate.names) })}</p>
+          <p>{whatWasLast(lastUpdate)}</p>
           <UpdateButton
             words={say("instance-mods.go-back")}
-            label={say("instance-mods.go-back-which")}
+            label={say(lastUpdate.preset != null ? "instance-mods.go-back-preset" : "instance-mods.go-back-which")}
             name={say("instance-mods.title")}
             task={back}
             isWaiting={going.length > 0}

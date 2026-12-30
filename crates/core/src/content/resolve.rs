@@ -570,7 +570,7 @@ impl Chosen {
 
 /// The newest of the builds that are finished enough, or else of the most finished ones. They come with the newest
 /// first.
-fn best(builds: &[Build], least: Stage) -> Option<&Build> {
+pub(crate) fn best(builds: &[Build], least: Stage) -> Option<&Build> {
     let stage = builds.iter().map(|build| build.stage).max()?;
     let least = least.min(stage);
     builds.iter().find(|build| build.stage >= least)

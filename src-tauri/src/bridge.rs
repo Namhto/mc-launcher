@@ -28,6 +28,7 @@ use mc_launcher_core::launch::{GameLog, Launch, RunningGame, WindowForAGame};
 use mc_launcher_core::loader::demand::LoaderTooOld;
 use mc_launcher_core::loader::fabric::FabricVersions;
 use mc_launcher_core::meta::GameVersions;
+use mc_launcher_core::preset::apply::PresetPlanSeen;
 use mc_launcher_core::preset::{PresetChange, PresetSeen, PresetsSeen};
 use mc_launcher_core::settings::{CurrentSettings, SettingChange};
 use mc_launcher_core::store::DataFolder;
@@ -269,6 +270,31 @@ async fn save_as_preset(
 ) -> Result<PresetSeen> {
     core.answer_async("save_as_preset", core.save_as_preset(&instance, &name))
         .await
+}
+
+/// What a preset gives in an instance, before anything is done. The player does without the `skipped` projects.
+#[tauri::command]
+async fn plan_preset(
+    core: State<'_, Core>,
+    instance: String,
+    preset: String,
+    skipped: Vec<String>,
+) -> Result<PresetPlanSeen> {
+    let plan = core.plan_preset_for(&instance, &preset, skipped);
+    core.answer_async("plan_preset", plan).await
+}
+
+/// Begins to apply a preset to an instance. `token` is that of the plan which the player has seen.
+#[tauri::command]
+async fn apply_preset(
+    core: State<'_, Core>,
+    instance: String,
+    preset: String,
+    skipped: Vec<String>,
+    token: String,
+) -> Result<Begun> {
+    let begun = core.apply_preset(&instance, &preset, skipped, &token);
+    core.answer_async("apply_preset", begun).await
 }
 
 /// Shows the player the folder with the presets.
@@ -692,6 +718,8 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             add_to_preset,
             mods_for_preset,
             save_as_preset,
+            plan_preset,
+            apply_preset,
             show_presets_folder,
             mods_there,
             icons,
@@ -1316,7 +1344,7 @@ mod tests {
             instances,
             json!({ "all": [{ "id": "survival", "name": "Survival",
                 "game": { "version": "26.4.1", "type": "release" }, "loader": null, "worlds": 0,
-                "mods": 0, "lastPlayed": null, "window": null, "java": {}, "installed": false, "colour": "green" }], "unusable": [] })
+                "mods": 0, "lastPlayed": null, "window": null, "java": {}, "installed": false, "colour": "green", "presets": [] }], "unusable": [] })
         );
         let world = one.join(".minecraft/saves/Oakridge");
         std::fs::create_dir_all(&world).unwrap();
@@ -1429,6 +1457,15 @@ mod tests {
 
         assert_eq!(ask("show_presets_folder", json!({})), Ok(Value::Null));
         assert_eq!(shows.recv().unwrap(), folder.path().join("presets"));
+        // A Vanilla instance takes no mods, so there is no plan. Nothing begins with a preset that is not there.
+        let of =
+            |preset| json!({ "instance": "modded", "preset": preset, "skipped": [], "token": "" });
+        for refused in [
+            ask("plan_preset", of("mine-copy")),
+            ask("apply_preset", of("none")),
+        ] {
+            assert_eq!(refused.unwrap_err()["code"], "invalidInput");
+        }
     }
 
     #[test]

@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::content::modrinth::recorded;
+use crate::content::resolve::by_project;
 use crate::content::{SourceId, Stage};
 use crate::error::ErrorCode;
 use crate::loader::LoaderKind;
@@ -86,8 +87,17 @@ fn preset(entries: impl IntoIterator<Item = Entry>) -> Preset {
 
 /// The plan, from answers that are all there.
 fn planned(preset: &Preset, told: &Told, there: &HashMap<String, Present>) -> PresetPlan {
+    let here = Here {
+        there: there.clone(),
+        ..Here::default()
+    };
+    planned_for(preset, told, &here)
+}
+
+/// The same for an instance that has more than files. The ID of the preset is "mine".
+fn planned_for(preset: &Preset, told: &Told, here: &Here) -> PresetPlan {
     let games = GAMES.map(String::from);
-    match work_out(preset, there, &games, told).unwrap() {
+    match work_out(("mine", preset), here, &games, told).unwrap() {
         Worked::Out(plan) => plan,
         Worked::Asks(questions) => panic!("still to ask: {questions:?}"),
     }
@@ -214,7 +224,7 @@ fn what_is_there_what_is_gone_and_what_is_no_mod_is_said() {
         .collect();
     let expected = [
         ("Sodium".into(), Gives::There),
-        ("gone".into(), Gives::Gone),
+        ("Unknown mod".into(), Gives::Gone),
         ("A pack".into(), Gives::NotAMod),
     ];
     assert_eq!(gives, expected);
@@ -452,13 +462,17 @@ fn a_mod_that_cannot_be_had_is_a_problem_for_the_one_that_needs_it() {
 
 #[test]
 fn what_is_not_known_yet_is_asked_for_and_nothing_twice() {
-    let asks =
-        |told: &Told| match work_out(&preset([entry("top", None)]), &HashMap::new(), &[], told)
-            .unwrap()
-        {
-            Worked::Asks(questions) => format!("{questions:?}"),
-            Worked::Out(plan) => format!("{plan:?}"),
-        };
+    let asks = |told: &Told| match work_out(
+        ("mine", &preset([entry("top", None)])),
+        &Here::default(),
+        &[],
+        told,
+    )
+    .unwrap()
+    {
+        Worked::Asks(questions) => format!("{questions:?}"),
+        Worked::Out(plan) => format!("{plan:?}"),
+    };
     let all = told_of([
         build("top1", "top", &[("lib", None)]),
         build("lib1", "lib", &[]),
@@ -535,4 +549,226 @@ async fn the_core_asks_for_the_version_and_the_loader_and_names_the_newest_versi
     }
     let gone = core.plan_preset("none", "26.4.1").await.unwrap_err();
     assert_eq!(gone.code, ErrorCode::InvalidInput);
+}
+
+/// An instance with these mods. Each has the project that it came for, "mine" for the preset, or nothing when the player
+/// has put it there.
+fn here(mods: &[(&Build, Option<Reason>)]) -> Here {
+    let present = mods.iter().map(|(build, _)| Present {
+        file: format!("mods/{}", build.file.name).into(),
+        is_on: true,
+        name: None,
+        build: (*build).clone(),
+        is_new: false,
+    });
+    let why = mods
+        .iter()
+        .filter_map(|(build, why)| Some((build.project.clone(), why.clone()?)));
+    Here {
+        there: by_project(present.collect()),
+        why: why.collect(),
+        ..Here::default()
+    }
+}
+
+fn from_preset(id: &str) -> Option<Reason> {
+    Some(Reason::Preset { id: id.into() })
+}
+
+fn library_of(id: &str) -> Option<Reason> {
+    Some(Reason::Dependency { id: id.into() })
+}
+
+fn removed(plan: &PresetPlan) -> Vec<&str> {
+    plan.removed
+        .iter()
+        .map(|one| one.project.as_str())
+        .collect()
+}
+
+#[test]
+fn what_the_preset_has_no_more_goes_away_with_its_libraries_unless_it_is_needed() {
+    let all = [
+        build("stays1", "stays", &[]),
+        // The preset had these two. A mod of the player needs the second one.
+        build("old1", "old", &[("deep", None), ("shared", None)]),
+        build("base1", "base", &[]),
+        build("own1", "own", &[("base", None), ("shared", None)]),
+        // The libraries of the old one.
+        build("deep1", "deep", &[("deeper", None)]),
+        build("deeper1", "deeper", &[]),
+        build("shared1", "shared", &[]),
+        // Another preset has it.
+        build("both1", "both", &[]),
+        // The player asked for it themselves, or put it there by hand.
+        build("asked1", "asked", &[]),
+        build("hand1", "hand", &[]),
+        // It came with another preset, and nobody knows of a library that is not below the old one.
+        build("other1", "other", &[]),
+        build("lost1", "lost", &[]),
+    ];
+    let told = told_of(all.clone());
+    let why = [
+        from_preset("mine"),
+        from_preset("mine"),
+        from_preset("mine"),
+        Some(Reason::User),
+        library_of("old"),
+        library_of("deep"),
+        library_of("old"),
+        from_preset("mine"),
+        Some(Reason::User),
+        None,
+        from_preset("other"),
+        library_of("gone"),
+    ];
+    let mods: Vec<_> = all.iter().zip(why).collect();
+    let mut here = here(&mods);
+    here.others.insert("both".into());
+
+    let plan = planned_for(&preset([entry("stays", None)]), &told, &here);
+
+    assert_eq!(removed(&plan), ["deep", "deeper", "old"]);
+    assert_eq!(plan.removed[2].name, "OLD");
+    assert_eq!(plan.entries[0].gives, Gives::There);
+    assert_eq!((plan.steps, plan.problems), (vec![], vec![]));
+
+    // With a mod that comes now, one of them is needed again.
+    let mut all = all.to_vec();
+    all.push(build("new1", "new", &[("deeper", None)]));
+    let with_new = preset([entry("stays", None), entry("new", None)]);
+    let plan = planned_for(&with_new, &told_of(all), &here);
+    assert_eq!(removed(&plan), ["deep", "old"]);
+}
+
+#[test]
+fn a_library_stays_when_nobody_can_say_what_a_mod_needs() {
+    let old = build("old1", "old", &[("lib", None)]);
+    let lib = build("lib1", "lib", &[]);
+    let mut own = build("own1", "own", &[("lib", Some("lib9"))]);
+    // It names a build alone, and that is not the one that is there.
+    own.needs[0].project = None;
+    let told = told_of([old.clone(), lib.clone(), own.clone()]);
+    let here = here(&[
+        (&old, from_preset("mine")),
+        (&lib, library_of("old")),
+        (&own, Some(Reason::User)),
+    ]);
+
+    let plan = planned_for(&preset([]), &told, &here);
+
+    assert_eq!(removed(&plan), ["old"]);
+}
+
+#[test]
+fn one_that_goes_away_is_in_nobodys_way() {
+    let old = build("old1", "old", &[]);
+    let mut new = build("new1", "new", &[]);
+    new.needs = build("x1", "x", &[("old", None)]).needs;
+    new.needs[0].kind = crate::content::DependencyKind::Incompatible;
+    let told = told_of([old.clone(), new]);
+    let preset = preset([entry("new", None)]);
+
+    let plan = planned_for(&preset, &told, &here(&[(&old, from_preset("mine"))]));
+    assert_eq!((removed(&plan), plan.problems.len()), (vec!["old"], 0));
+    let plan = planned_for(&preset, &told, &here(&[(&old, Some(Reason::User))]));
+    assert_eq!((removed(&plan), plan.problems.len()), (vec![], 1));
+}
+
+#[test]
+fn only_what_the_player_has_not_put_there_gets_the_named_build() {
+    let [one, two] = ["lib1", "lib2"].map(|id| build(id, "lib", &[]));
+    let told = told_of([one.clone(), two.clone()]);
+    let gives = |why: Option<Reason>, version: &str| {
+        let here = here(&[(&two, why)]);
+        let mut plan = planned_for(&preset([entry("lib", Some(version))]), &told, &here);
+        (plan.entries.remove(0).gives, plan.steps.len())
+    };
+
+    let changed = Gives::Changed {
+        build: Box::new(one),
+        from: "lib2".into(),
+    };
+    for why in [from_preset("mine"), from_preset("other"), library_of("top")] {
+        assert_eq!(gives(why, "lib1"), (changed.clone(), 1));
+    }
+    let stays = (Gives::There, 0);
+    for why in [Some(Reason::User), None] {
+        assert_eq!(gives(why, "lib1"), stays);
+    }
+    // It has that build, or that build is not for this version of the game.
+    assert_eq!(gives(from_preset("mine"), "lib2"), stays);
+    assert_eq!(gives(from_preset("mine"), "lib9"), stays);
+}
+
+#[test]
+fn what_the_player_skips_stays_out_with_its_libraries() {
+    let menu = beta(build("menu1", "menu", &[("text", None)]));
+    let told = told_of([menu.clone(), build("text1", "text", &[])]);
+    let preset = preset([entry("menu", None)]);
+    let mut here = Here::default();
+    let plan = planned_for(&preset, &told, &here);
+    assert_eq!(added(&plan), [("TEXT", "MENU")]);
+
+    here.skipped.insert("menu".into());
+    let plan = planned_for(&preset, &told, &here);
+    let skipped = Gives::Skipped {
+        build: Some(Box::new(menu.clone())),
+        needed_by: None,
+    };
+    assert_eq!(plan.entries[0].gives, skipped);
+    assert_eq!((plan.added, plan.steps), (vec![], vec![]));
+
+    // One that is there is not taken away like that.
+    here.there = by_project(vec![Present {
+        file: "mods/menu.jar".into(),
+        is_on: false,
+        name: None,
+        build: menu,
+        is_new: false,
+    }]);
+    let plan = planned_for(&preset, &told, &here);
+    assert_eq!(plan.entries[0].gives, Gives::TurnedOn);
+    assert_eq!(plan.steps.len(), 2);
+}
+
+#[test]
+fn a_skipped_mod_that_another_one_needs_is_there_once_and_says_why() {
+    let text = beta(build("text1", "text", &[]));
+    let told = told_of([build("menu1", "menu", &[("text", None)]), text.clone()]);
+    let mut here = Here::default();
+    here.skipped.insert("text".into());
+
+    let plan = planned_for(
+        &preset([entry("text", None), entry("menu", None)]),
+        &told,
+        &here,
+    );
+
+    let NamedMod { name, .. } = match &plan.entries[0].gives {
+        Gives::Skipped {
+            build: Some(build),
+            needed_by: Some(by),
+        } if **build == text => by.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(name, "MENU");
+    assert_eq!((plan.added, plan.steps.len()), (vec![], 2));
+}
+
+#[test]
+fn what_modrinth_has_no_more_is_called_as_the_preset_says() {
+    let mut told = told_of([]);
+    for gone in ["one", "two", "pack"] {
+        told.names.insert(gone.into(), None);
+        told.builds.insert(gone.into(), vec![]);
+    }
+    let mut entries = [entry("one", None), entry("two", None), entry("pack", None)];
+    entries[0].slug = Some("the-first".into());
+    entries[2].kind = Kind::DataPack;
+
+    let plan = planned_for(&preset(entries), &told, &Here::default());
+
+    let names: Vec<_> = plan.entries.iter().map(|one| one.name.as_str()).collect();
+    assert_eq!(names, ["the-first", "Unknown mod", "Unknown data pack"]);
 }

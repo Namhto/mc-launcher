@@ -3,8 +3,8 @@ import { say } from "../text/say";
 
 export const isGoing = (task: Task) => task.state.type === "running" || task.state.type === "cancelling";
 
-/** Whether mods are added, updated or put back. That says nothing about the game of the instance. */
-export const isForMods = ({ instance }: Task) => instance != null && ["mods", "update", "undo"].includes(instance.work);
+/** Whether mods are added, updated or put back, one by one or with a preset. That says nothing about the game of the instance. */
+export const isForMods = ({ instance }: Task) => instance != null && ["mods", "update", "undo", "apply"].includes(instance.work);
 
 /**
  * The work that goes on for an instance now. New work may begin while the one before it is still being cancelled.
@@ -36,6 +36,7 @@ export function inShort(task: Task): string {
     mods: say("task.adding-mods"),
     update: say("task.updating"),
     undo: say("task.going-back"),
+    apply: say("task.applying"),
     launch: isFetching(task) ? say("task.downloading") : say("task.starting"),
   };
   const word = (instance && words[instance.work]) ?? say("task.running");

@@ -21,6 +21,9 @@ test("a number chooses the form of a text that counts", () => {
   expect(say("tasks.running-count", { count: 0 })).toBe("0 tasks running");
   expect(say("tasks.running-count", { count: 1 })).toBe("1 task running");
   expect(say("tasks.running-count", { count: 2 })).toBe("2 tasks running");
+  // It need not stand in the text.
+  expect(say("apply.there.line", { count: 1 })).toBe("It stays as it is.");
+  expect(say("apply.there.line", { count: 2 })).toBe("They stay as they are.");
 });
 
 test("a value is put in as it is", () => {

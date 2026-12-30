@@ -9,7 +9,7 @@ pub mod faults;
 pub(crate) mod folder;
 pub mod icons;
 pub(crate) mod left;
-mod lock;
+pub(crate) mod lock;
 pub mod modrinth;
 pub mod mods;
 pub(crate) mod picture;

@@ -79,7 +79,8 @@ use log::LogFile;
 use meta::description::kept::Sources;
 use meta::{Computer, Described, Description, GameVersions, Resolved, versions};
 use net::Net;
-use preset::plan::PresetPlan;
+use preset::apply::{PresetPlanSeen, Wish};
+use preset::plan::{Here, PresetPlan};
 use preset::{Entry, PresetChange, PresetSeen, PresetsSeen};
 use settings::{CurrentSettings, SettingChange, SettingsFile};
 use signs::on_one_line;
@@ -1000,18 +1001,75 @@ impl Core {
     /// What a preset gives in a new instance of this version of the game, before anything is fetched. It runs
     /// inside a tokio runtime.
     pub async fn plan_preset(&self, id: &str, game: &str) -> Result<PresetPlan> {
-        let id = id.to_owned();
-        let preset = store::on_the_disk(self.data.root(), move |root| preset::one(root, &id));
+        let preset_id = id.to_owned();
+        let preset =
+            store::on_the_disk(self.data.root(), move |root| preset::one(root, &preset_id));
         let preset = preset.await?;
-        let versions = self.game_versions().await?.versions;
-        let games: Vec<String> = versions.into_iter().map(|one| one.id).collect();
         let fits = Fits {
             kind: Kind::Mod,
             game: Some(game.to_owned()),
             loader: Some(preset.loader),
         };
         let source = self.content(SourceId::Modrinth)?;
-        preset::plan::plan(source, &fits, &preset, Vec::new(), &games).await
+        let games = self.games().await;
+        preset::plan::plan(source, &fits, (id, &preset), &Here::default(), &games).await
+    }
+
+    /// The versions of the game, the newest first. A plan is as good without them: it only does not say for which one a
+    /// missing mod has a build.
+    async fn games(&self) -> Vec<String> {
+        let versions = self.game_versions().await.map(|list| list.versions);
+        let versions = versions.unwrap_or_default().into_iter();
+        versions.map(|one| one.id).collect()
+    }
+
+    /// What a preset gives in an instance, before anything is done. The player does without the `skipped` entries,
+    /// which are projects. It runs inside a tokio runtime.
+    pub async fn plan_preset_for(
+        &self,
+        id: &str,
+        preset: &str,
+        skipped: Vec<String>,
+    ) -> Result<PresetPlanSeen> {
+        let wish = self.wish(id, preset, skipped).await;
+        preset::apply::plan_for(&self.adder()?, &wish).await
+    }
+
+    /// Applies a preset to an instance, as a task. `token` is that of the plan which the player has seen, and nothing
+    /// else is done. It runs inside a tokio runtime.
+    pub async fn apply_preset(
+        &self,
+        id: &str,
+        preset: &str,
+        skipped: Vec<String>,
+        token: &str,
+    ) -> Result<Begun> {
+        let instance = instance::one(self.data.root(), id)?;
+        let called = preset::one(self.data.root(), preset)?.name;
+        let (adder, wish) = (self.adder()?, self.wish(id, preset, skipped).await);
+        let title = fill(
+            "preset.applying",
+            &[("name", &instance.name), ("preset", &called)],
+        );
+        let of = ForInstance {
+            id: id.to_owned(),
+            work: InstanceWork::Apply,
+            project: None,
+        };
+        let token = token.to_owned();
+        self.tasks.start_for(of, title, move |step| {
+            let (adder, wish, token) = (adder.clone(), wish.clone(), token.clone());
+            async move { preset::apply::apply(&adder, &wish, &token, &step).await }
+        })
+    }
+
+    async fn wish(&self, id: &str, preset: &str, skipped: Vec<String>) -> Wish {
+        Wish {
+            instance: id.to_owned(),
+            preset: preset.to_owned(),
+            skipped: skipped.into_iter().collect(),
+            games: Arc::new(self.games().await),
+        }
     }
 
     /// What of the mods of an instance goes into a preset, and what does not. It asks nobody. It runs inside a

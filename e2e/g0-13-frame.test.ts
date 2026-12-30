@@ -123,6 +123,14 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
     await look(title, { width: SIDEBAR[title]! });
   }
 
+  // Both have the name of the preset as the way back.
+  for (const [screen, what] of [["add-to-preset", "Add mods to a preset"], ["apply-preset", "Apply a preset"]] as const) {
+    await page.evaluate((screen) => (location.hash = `#/${screen}/long`), screen);
+    await main.getByRole("link", { name: "W".repeat(60) }).waitFor();
+    await main.getByRole("button", { name: "Try again" }).waitFor();
+    await look(what, { width: screen === "apply-preset" ? WIDTHS.form : WIDTHS.list });
+  }
+
   await items.filter({ hasText: "Instances" }).click();
   await main.getByRole("link", { name: "New instance" }).click();
   await main.getByRole("radio").first().waitFor();
@@ -180,7 +188,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await main.getByRole("region", { name: "Game log" }).waitFor();
 
   expect(Object.fromEntries(Object.entries(looked).filter(([, problems]) => problems.length > 0))).toEqual({});
-  expect(Object.keys(looked)).toHaveLength(24);
+  expect(Object.keys(looked)).toHaveLength(26);
 
   // What is wrong is noticed: each of these breaks one rule on the screen that is open.
   const wrong: Record<string, [string, string]> = {

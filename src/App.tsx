@@ -8,10 +8,11 @@ import { InstancesScreen } from "./instances/InstancesScreen";
 import { NewInstance } from "./new-instance/NewInstance";
 import { Icon } from "./parts/Icon";
 import { AddToPreset } from "./presets/AddToPreset";
+import { ApplyPreset } from "./presets/ApplyPreset";
 import { PresetsScreen } from "./presets/PresetsScreen";
 import { EasterEgg } from "./settings/egg/EasterEgg";
 import { Settings } from "./settings/Settings";
-import { ADD_MODS, ADD_TO_PRESET, goTo, INSTANCE, NEW_INSTANCE, sidebarOf, SIGN_IN, useShownId, useScreen } from "./shell/route";
+import { ADD_MODS, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE, goTo, INSTANCE, NEW_INSTANCE, sidebarOf, SIGN_IN, useShownId, useScreen } from "./shell/route";
 import { ScreenHead } from "./shell/ScreenHead";
 import { ABOUT } from "./shell/screens";
 import "./shell/shell.css";
@@ -69,7 +70,7 @@ function Screens() {
   return (
     <>
       <Sidebar open={screen} signIn={signIn} current={current} onTrayGone={() => current.current?.focus()} />
-      <main aria-label={say("app.name")} className={open === NEW_INSTANCE ? "as-form" : open === INSTANCE || open === ADD_MODS ? undefined : width}>
+      <main aria-label={say("app.name")} className={[NEW_INSTANCE, APPLY_PRESET, APPLY_TO_INSTANCE].includes(open) ? "as-form" : open === INSTANCE || open === ADD_MODS ? undefined : width}>
         {open === NEW_INSTANCE ? (
           <NewInstance heading={heading} />
         ) : open === INSTANCE ? (
@@ -78,6 +79,10 @@ function Screens() {
           <AddMods key={shownId} id={shownId} heading={heading} />
         ) : open === ADD_TO_PRESET ? (
           <AddToPreset key={shownId} id={shownId} heading={heading} />
+        ) : open === APPLY_PRESET ? (
+          <ApplyPreset key={place} preset={shownId} heading={heading} />
+        ) : open === APPLY_TO_INSTANCE ? (
+          <ApplyPreset key={place} instance={shownId} heading={heading} />
         ) : open === "presets" ? (
           <PresetsScreen heading={heading} />
         ) : open === "instances" ? (

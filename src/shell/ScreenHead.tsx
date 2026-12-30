@@ -28,7 +28,7 @@ export function ScreenHead({ name, line, from, picture, tags, heading, children 
           <Icon size={14}>
             <path d="M19 12H5M11 18l-6-6 6-6" />
           </Icon>
-          <span>{from.name}</span>
+          <span title={from.name}>{from.name}</span>
         </a>
       )}
       <div className="screen-head">

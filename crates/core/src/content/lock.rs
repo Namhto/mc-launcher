@@ -2,6 +2,7 @@
 //! player has put there and a source knows. With it the same files
 //! can be had again, and nothing that the player chose is taken for a library that nobody needs any more.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -95,6 +96,31 @@ pub(crate) struct Update {
     /// The player has chosen a version, which can be an older one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chosen: bool,
+    /// The entries of the mods that went away. Their files are kept as well.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<Entry>,
+    /// It was a preset that was applied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<FromPreset>,
+}
+
+/// What applying a preset has changed beside the files.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FromPreset {
+    pub id: String,
+    /// What it was called then.
+    pub name: String,
+    /// The presets that the instance had before, in the order in which they were applied.
+    #[serde(default)]
+    pub before: Vec<String>,
+    /// The projects that were there as libraries and count as mods of the preset since then, each with the project
+    /// that needed it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub adopted: BTreeMap<String, String>,
+    /// The projects that were there and that no update changes since then, because the preset names their build.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub held: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -142,8 +168,14 @@ impl Lock {
             let reason = format!("{:?} is no name of a mod", wrong.file);
             return Err(store::damaged(&path, reason));
         }
-        let before = lock.last_update.iter_mut().flat_map(|last| &mut last.mods);
-        let before = before.map(|one| &mut one.before);
+        let mut before = Vec::new();
+        if let Some(last) = &mut lock.last_update {
+            before.extend(last.mods.iter_mut().map(|one| &mut one.before));
+            before.extend(&mut last.removed);
+            if let Some(preset) = &mut last.preset {
+                preset.name = on_one_line(&preset.name);
+            }
+        }
         for entry in lock.content.iter_mut().chain(before) {
             entry.name = on_one_line(&entry.name);
         }
@@ -253,6 +285,7 @@ impl Update {
             && self.folder.bytes().all(is_plain)
             && is_file_name(&self.folder)
             && self.mods.iter().all(|one| one.before.is_safe())
+            && self.removed.iter().all(Entry::is_safe)
     }
 }
 
@@ -419,6 +452,14 @@ mod tests {
         for hash in ["", "AB", &"AB".repeat(64), &"xy".repeat(64)] {
             let error = read(&with("sha512", json!(hash))).unwrap_err();
             assert_eq!(error.code, ErrorCode::DamagedFile, "{hash}");
+        }
+        // Nor does one that went away with the last update come from there.
+        for (place, is_fine) in [("mods/../evil.jar", false), ("mods/old.jar", true)] {
+            let mut lock = with("file", json!(place));
+            let removed = std::mem::replace(&mut lock["content"], json!([]));
+            lock["lastUpdate"] =
+                json!({ "at": 1, "folder": "a", "mods": [], "brought": [], "removed": removed });
+            assert_eq!(read(&lock).is_ok(), is_fine, "{place}");
         }
         assert!(read(&with("file", json!("mods/My Mod.JAR"))).is_ok());
     }

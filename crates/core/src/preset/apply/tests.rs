@@ -1,0 +1,600 @@
+use std::fs;
+
+use mc_launcher_test_server::Answer;
+use serde_json::{Value, json};
+
+use super::*;
+use crate::busy::InstanceWork;
+use crate::content::add::tests::{Mod, Trial, build, error_of, root_of, says};
+use crate::content::lock::Lock;
+use crate::task::{Task, TaskState};
+
+/// Three mods. The first one needs the last one.
+fn three() -> [Mod; 3] {
+    let needs = json!([{ "project_id": "lib", "dependency_type": "required" }]);
+    [
+        ("one", "first", needs),
+        ("two", "second", json!([])),
+        ("lib", "a library", json!([])),
+    ]
+}
+
+/// Writes the preset "mine" with these entries: a project, and the build that it names.
+fn preset(trial: &Trial, entries: &[(&str, Option<&str>)]) {
+    preset_as(trial, "mine", entries);
+}
+
+fn preset_as(trial: &Trial, id: &str, entries: &[(&str, Option<&str>)]) {
+    let entries = entries.iter().map(|(project, version)| {
+        json!({ "source": "modrinth", "project": project, "version": version })
+    });
+    let entries: Vec<Value> = entries.collect();
+    let all = json!({ "schema": 1, "name": "Mine", "loader": "fabric", "entries": entries });
+    let folder = trial.root.path().join("presets");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join(format!("{id}.json")), all.to_string()).unwrap();
+}
+
+async fn plan(trial: &Trial) -> PresetPlanSeen {
+    let plan = trial.core.plan_preset_for("modded", "mine", vec![]).await;
+    plan.unwrap()
+}
+
+/// Applies another preset than "mine".
+async fn apply_other(trial: &Trial, id: &str) {
+    let plan = trial.core.plan_preset_for("modded", id, vec![]).await;
+    let token = plan.unwrap().token;
+    let begun = trial.core.apply_preset("modded", id, vec![], &token).await;
+    let task = trial.end_of(begun.unwrap().task().unwrap()).await;
+    assert_eq!(task.state, TaskState::Finished);
+}
+
+async fn apply_as(trial: &Trial, token: &str) -> Task {
+    let begun = trial.core.apply_preset("modded", "mine", vec![], token);
+    let id = begun.await.unwrap().task().expect("it begins");
+    trial.end_of(id).await
+}
+
+async fn apply(trial: &Trial) -> Task {
+    let token = plan(trial).await.token;
+    apply_as(trial, &token).await
+}
+
+/// The names of the mods that the next apply takes away.
+async fn leaving(trial: &Trial) -> Vec<String> {
+    let removed = plan(trial).await.removed.into_iter();
+    removed.map(|one| one.name).collect()
+}
+
+async fn go_back(trial: &Trial) -> Task {
+    let id = trial.core.undo_update("modded").unwrap().task().unwrap();
+    trial.end_of(id).await
+}
+
+/// Every file of the instance and what is in it.
+fn all_files(trial: &Trial) -> Vec<(String, Vec<u8>)> {
+    fn below(folder: &Path, found: &mut Vec<(String, Vec<u8>)>) {
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            match path.is_dir() {
+                true => below(&path, found),
+                false => found.push((path.display().to_string(), fs::read(&path).unwrap())),
+            }
+        }
+    }
+    let mut found = Vec::new();
+    below(&root_of(trial), &mut found);
+    found.sort();
+    found
+}
+
+/// The projects in the lockfile, and why each is there.
+fn reasons(trial: &Trial) -> Vec<(String, Reason)> {
+    let lock = Lock::read(&root_of(trial)).unwrap();
+    let mut all: Vec<_> = lock
+        .mods()
+        .map(|one| (one.project.clone(), one.reason.clone()))
+        .collect();
+    all.sort_by(|one, other| one.0.cmp(&other.0));
+    all
+}
+
+fn presets_of(trial: &Trial) -> Vec<String> {
+    trial.core.instance("modded").unwrap().presets
+}
+
+fn from_mine() -> Reason {
+    Reason::Preset { id: "mine".into() }
+}
+
+fn library_of(id: &str) -> Reason {
+    Reason::Dependency { id: id.into() }
+}
+
+/// A trial with the three mods, a file of the player, and the preset with the first two.
+fn trial() -> Trial {
+    let trial = Trial::new(&three(), &[]);
+    fs::write(trial.mods().join("mine.jar"), "my own").unwrap();
+    preset(&trial, &[("one", None), ("two", None)]);
+    trial
+}
+
+/// The next build of a mod, with this in its file. It comes before the one that is there.
+fn has_newer(trial: &Trial, one: &Mod, content: &'static str) {
+    let mut newer = build(&trial.server, &(one.0, content, one.2.clone()));
+    newer["id"] = json!(format!("{}2", one.0));
+    newer["version_number"] = json!("2");
+    newer["date_published"] = json!("2026-12-20T00:00:00Z");
+    newer["files"][0]["url"] = json!(trial.server.url(&format!("/{}2.jar", one.0)));
+    newer["files"][0]["filename"] = json!(format!("{}2.jar", one.0));
+    let builds = json!([newer, build(&trial.server, one)]);
+    says(
+        &trial.server,
+        &format!("/v2/project/{}/version", one.0),
+        builds,
+    );
+    let file = Answer::status(200).body(content);
+    trial.server.serve(&format!("/{}2.jar", one.0), [file]);
+}
+
+#[tokio::test]
+async fn a_look_changes_nothing_and_says_what_comes() {
+    let trial = trial();
+    let before = all_files(&trial);
+
+    let plan = plan(&trial).await;
+
+    assert_eq!(all_files(&trial), before);
+    assert_eq!(plan.game, "26.4.1");
+    let results: Vec<_> = plan
+        .mods
+        .iter()
+        .map(|one| {
+            (
+                one.name.as_str(),
+                one.version.as_deref(),
+                one.result.clone(),
+            )
+        })
+        .collect();
+    let added = PlannedResult::Added {
+        needed_by: "ONE".into(),
+        is_there: false,
+    };
+    let ready = PlannedResult::Ready { is_another: false };
+    let expected = [
+        ("ONE", Some("1"), ready.clone()),
+        ("TWO", Some("1"), ready),
+        ("LIB", Some("1"), added),
+    ];
+    assert_eq!(results, expected);
+    let size = "first".len() + "second".len() + "a library".len();
+    assert_eq!((plan.files, plan.bytes), (3, size as u64));
+    assert!(plan.changes);
+}
+
+#[tokio::test]
+async fn all_of_it_comes_beside_what_the_player_has_and_can_go_again() {
+    let trial = trial();
+
+    let task = apply(&trial).await;
+
+    assert_eq!(task.state, TaskState::Finished);
+    assert_eq!(&*task.title, "Modded: applying Mine");
+    assert_eq!(&*task.stage, "Mine is applied.");
+    assert_eq!(task.instance.unwrap().work, InstanceWork::Apply);
+    let names = ["lib.jar", "mine.jar", "one.jar", "two.jar"];
+    assert_eq!(trial.names(), names);
+    let expected = [
+        ("lib".into(), library_of("one")),
+        ("one".into(), from_mine()),
+        ("two".into(), from_mine()),
+    ];
+    assert_eq!(reasons(&trial), expected);
+    assert_eq!(presets_of(&trial), ["mine"]);
+    assert!(trial.is_nothing_aside());
+    let last = trial
+        .core
+        .instance_mods("modded")
+        .await
+        .unwrap()
+        .last_update;
+    assert_eq!(last.unwrap().preset.as_deref(), Some("Mine"));
+
+    // There is nothing more to do then.
+    trial.knows(&three());
+    let again = plan(&trial).await;
+    assert!(!again.changes);
+    assert!(
+        again
+            .mods
+            .iter()
+            .all(|one| one.result == PlannedResult::There)
+    );
+
+    assert_eq!(go_back(&trial).await.state, TaskState::Finished);
+    assert_eq!(trial.names(), ["mine.jar"]);
+    assert_eq!(reasons(&trial), []);
+    assert_eq!(presets_of(&trial), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn what_the_preset_has_no_more_goes_and_comes_back() {
+    let trial = trial();
+    fs::remove_file(trial.mods().join("mine.jar")).unwrap();
+    apply(&trial).await;
+    trial.knows(&three());
+    preset(&trial, &[("two", None)]);
+
+    assert_eq!(leaving(&trial).await, ["LIB", "ONE"]);
+    let task = apply(&trial).await;
+
+    assert_eq!(task.state, TaskState::Finished);
+    assert_eq!(trial.names(), ["two.jar"]);
+    assert_eq!(reasons(&trial), [("two".into(), from_mine())]);
+    // They are not in the recycle bin, because the player can go back.
+    assert_eq!(trial.recycled(), Vec::<String>::new());
+
+    go_back(&trial).await;
+    assert_eq!(trial.names(), ["lib.jar", "one.jar", "two.jar"]);
+    assert_eq!(reasons(&trial).len(), 3);
+    // It had the preset before as well.
+    assert_eq!(presets_of(&trial), ["mine"]);
+}
+
+#[tokio::test]
+async fn the_build_that_the_preset_names_takes_the_place_of_another_one_and_stays() {
+    let trial = trial();
+    apply(&trial).await;
+    trial.knows(&three());
+    let [_, two, _] = three();
+    has_newer(&trial, &two, "the second build");
+    // This asks anew, and what it says is not wanted here.
+    let _ = trial.core.mod_updates("modded", true).await;
+    // Without a build that it names, what is there stays.
+    assert!(!plan(&trial).await.changes);
+
+    preset(&trial, &[("one", None), ("two", Some("two2"))]);
+    let seen = plan(&trial).await;
+    let changed = PlannedResult::Changed { from: "1".into() };
+    assert_eq!(seen.mods[1].result, changed);
+    assert_eq!(seen.files, 1);
+    apply(&trial).await;
+
+    assert_eq!(
+        trial.names(),
+        ["lib.jar", "mine.jar", "one.jar", "two2.jar"]
+    );
+    let mods = trial.core.instance_mods("modded").await.unwrap();
+    let pinned: Vec<_> = mods.mods.iter().filter(|one| one.is_pinned).collect();
+    assert_eq!(pinned.len(), 1);
+    assert_eq!(pinned[0].project.as_deref(), Some("two"));
+
+    go_back(&trial).await;
+    assert_eq!(trial.names(), ["lib.jar", "mine.jar", "one.jar", "two.jar"]);
+    let mods = trial.core.instance_mods("modded").await.unwrap().mods;
+    assert!(mods.iter().all(|one| !one.is_pinned && one.is_on));
+}
+
+#[tokio::test]
+async fn a_file_that_is_wrong_changes_nothing() {
+    let trial = trial();
+    preset(&trial, &[("two", None)]);
+    apply(&trial).await;
+    trial.knows(&three());
+    // One goes, one comes, and its library cannot come.
+    preset(&trial, &[("one", None)]);
+    let wrong = Answer::status(200).body("a libraro");
+    trial.server.serve("/lib.jar", [wrong]);
+    let before = all_files(&trial);
+    let seen = plan(&trial).await;
+    assert_eq!((seen.files, seen.removed.len()), (2, 1));
+
+    let error = error_of(apply_as(&trial, &seen.token).await);
+
+    assert_eq!(error.code, ErrorCode::WrongContent);
+    assert!(
+        error.message.ends_with("Nothing was changed."),
+        "{}",
+        error.message
+    );
+    assert_eq!(all_files(&trial), before);
+    assert!(trial.is_nothing_aside());
+}
+
+#[tokio::test]
+async fn only_what_the_player_has_seen_is_done() {
+    let trial = trial();
+    let token = plan(&trial).await.token;
+    assert_eq!(plan(&trial).await.token, token, "it says the same");
+    preset(&trial, &[("one", None)]);
+
+    let error = error_of(apply_as(&trial, &token).await);
+
+    assert_eq!(error.code, ErrorCode::InvalidInput);
+    assert_eq!(trial.names(), ["mine.jar"]);
+    assert_eq!(presets_of(&trial), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_library_that_the_preset_names_itself_is_one_of_its_mods() {
+    let trial = trial();
+    trial.add("one").await;
+    trial.knows(&three());
+    preset(&trial, &[("lib", None), ("two", None)]);
+
+    apply(&trial).await;
+
+    let expected = [
+        ("lib".into(), from_mine()),
+        ("one".into(), Reason::User),
+        ("two".into(), from_mine()),
+    ];
+    assert_eq!(reasons(&trial), expected);
+    go_back(&trial).await;
+    let before = [
+        ("lib".into(), library_of("one")),
+        ("one".into(), Reason::User),
+    ];
+    assert_eq!(reasons(&trial), before);
+}
+
+#[tokio::test]
+async fn once_the_player_adds_another_mod_there_is_nothing_to_go_back_to() {
+    let trial = trial();
+    preset(&trial, &[("two", None)]);
+    apply(&trial).await;
+    trial.knows(&three());
+
+    trial.add("one").await;
+
+    let mods = trial.core.instance_mods("modded").await.unwrap();
+    assert_eq!(mods.last_update, None);
+    assert_eq!(trial.names(), ["lib.jar", "mine.jar", "one.jar", "two.jar"]);
+}
+
+#[tokio::test]
+async fn a_name_from_a_strange_lockfile_is_not_the_one_that_is_shown() {
+    let trial = trial();
+    apply(&trial).await;
+    trial.knows(&three());
+    let file = root_of(&trial).join("content.lock.json");
+    let lock = fs::read_to_string(&file)
+        .unwrap()
+        .replace("\"TWO\"", "\"Sodium\"");
+    assert!(lock.contains("Sodium"));
+    fs::write(&file, lock).unwrap();
+
+    let names: Vec<_> = plan(&trial)
+        .await
+        .mods
+        .into_iter()
+        .map(|one| one.name)
+        .collect();
+
+    assert_eq!(names, ["ONE", "TWO"]);
+}
+
+#[tokio::test]
+async fn a_mod_of_the_preset_is_no_library_also_when_another_one_needs_it() {
+    let trial = trial();
+    preset(&trial, &[("one", None), ("lib", None)]);
+
+    apply(&trial).await;
+
+    let expected = [("lib".into(), from_mine()), ("one".into(), from_mine())];
+    assert_eq!(reasons(&trial), expected);
+    go_back(&trial).await;
+    assert_eq!(trial.names(), ["mine.jar"]);
+}
+
+#[tokio::test]
+async fn a_library_stays_beside_a_file_of_which_nobody_knows_what_it_needs() {
+    let trial = trial();
+    apply(&trial).await;
+    trial.knows(&three());
+    preset(&trial, &[("two", None)]);
+
+    assert_eq!(leaving(&trial).await, ["ONE"]);
+    apply(&trial).await;
+
+    assert_eq!(trial.names(), ["lib.jar", "mine.jar", "two.jar"]);
+}
+
+#[tokio::test]
+async fn what_another_preset_of_the_instance_has_stays() {
+    let trial = trial();
+    preset_as(&trial, "other", &[("two", None)]);
+    apply(&trial).await;
+    trial.knows(&three());
+    preset(&trial, &[("one", None)]);
+    assert_eq!(leaving(&trial).await, ["TWO"]);
+
+    // It has all of its mods then, so somebody notes it by hand.
+    let file = root_of(&trial).join("instance.json");
+    let kept = fs::read_to_string(&file).unwrap();
+    let mut kept: Value = serde_json::from_str(&kept).unwrap();
+    kept["presets"] = json!(["mine", "other"]);
+    fs::write(&file, kept.to_string()).unwrap();
+
+    assert_eq!(leaving(&trial).await, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn both_files_of_a_mod_that_is_there_twice_go() {
+    let trial = trial();
+    apply(&trial).await;
+    trial.knows(&three());
+    let mods = trial.mods();
+    fs::copy(mods.join("two.jar"), mods.join("two - Copy.jar")).unwrap();
+    preset(&trial, &[("one", None)]);
+
+    let task = apply(&trial).await;
+
+    assert_eq!(task.state, TaskState::Finished);
+    assert_eq!(trial.names(), ["lib.jar", "mine.jar", "one.jar"]);
+}
+
+#[tokio::test]
+async fn a_build_that_is_there_and_that_the_preset_names_stays_from_then_on() {
+    let trial = trial();
+    preset(&trial, &[("two", None)]);
+    apply(&trial).await;
+    trial.knows(&three());
+    let id = plan_of_two(&trial);
+    preset(&trial, &[("two", Some(&id)), ("one", None)]);
+    let pinned = || {
+        let lock = Lock::read(&root_of(&trial)).unwrap();
+        let pinned = lock.mods().filter(|one| one.pinned);
+        pinned.map(|one| one.project.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(pinned(), Vec::<String>::new());
+
+    apply(&trial).await;
+    assert_eq!(pinned(), ["two"]);
+
+    go_back(&trial).await;
+    assert_eq!(pinned(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn going_back_keeps_a_version_that_was_kept_before() {
+    let trial = trial();
+    preset(&trial, &[("two", None)]);
+    apply(&trial).await;
+    trial.knows(&three());
+    let id = plan_of_two(&trial);
+    preset(&trial, &[("two", Some(&id)), ("lib", None)]);
+    apply(&trial).await;
+    preset(&trial, &[("two", Some(&id)), ("lib", None), ("one", None)]);
+    apply(&trial).await;
+
+    go_back(&trial).await;
+
+    let lock = Lock::read(&root_of(&trial)).unwrap();
+    let two = lock.mods().find(|one| one.project == "two").unwrap();
+    assert!(two.pinned);
+}
+
+/// The ID of the build of the second mod that is there.
+fn plan_of_two(trial: &Trial) -> String {
+    let lock = Lock::read(&root_of(trial)).unwrap();
+    lock.mods()
+        .find(|one| one.project == "two")
+        .unwrap()
+        .version
+        .clone()
+}
+
+#[tokio::test]
+async fn a_mod_that_the_player_has_put_there_again_is_theirs_after_going_back() {
+    let trial = trial();
+    apply(&trial).await;
+    trial.knows(&three());
+    preset(&trial, &[("one", None)]);
+    apply(&trial).await;
+    fs::write(trial.mods().join("my two.jar"), "second").unwrap();
+    says(&trial.server, "/v2/version_files/update", json!({}));
+    trial.core.mod_updates("modded", false).await.unwrap();
+    assert!(reasons(&trial).contains(&("two".into(), Reason::User)));
+
+    assert_eq!(go_back(&trial).await.state, TaskState::Finished);
+
+    let names = ["lib.jar", "mine.jar", "my two.jar", "one.jar"];
+    assert_eq!(trial.names(), names);
+    assert!(reasons(&trial).contains(&("two".into(), Reason::User)));
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn an_instance_does_not_name_a_preset_that_could_not_be_written_down() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let trial = trial();
+    preset_as(&trial, "other", &[("two", None)]);
+    apply_other(&trial, "other").await;
+    trial.knows(&three());
+    let token = plan(&trial).await.token;
+    // Another program has the lockfile open, which can be read and not replaced.
+    let lock = root_of(&trial).join("content.lock.json");
+    let open = fs::File::options().read(true).share_mode(1).open(&lock);
+
+    error_of(apply_as(&trial, &token).await);
+    drop(open.unwrap());
+
+    assert_eq!(presets_of(&trial), ["other"]);
+    assert_eq!(trial.names(), ["mine.jar", "two.jar"]);
+}
+
+#[tokio::test]
+async fn the_preset_that_was_applied_last_comes_last() {
+    let trial = trial();
+    preset(&trial, &[("two", None)]);
+    apply(&trial).await;
+    trial.knows(&three());
+    preset_as(&trial, "other", &[("lib", None)]);
+    apply_other(&trial, "other").await;
+    assert_eq!(presets_of(&trial), ["mine", "other"]);
+
+    preset(&trial, &[("two", None), ("one", None)]);
+    apply(&trial).await;
+    assert_eq!(presets_of(&trial), ["other", "mine"]);
+
+    go_back(&trial).await;
+    assert_eq!(presets_of(&trial), ["mine", "other"]);
+}
+
+#[tokio::test]
+async fn an_entry_of_a_strange_lockfile_takes_no_other_file_away() {
+    let trial = trial();
+    apply(&trial).await;
+    trial.knows(&three());
+    preset(&trial, &[("two", None)]);
+    let file = root_of(&trial).join("content.lock.json");
+    let mut lock: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    let content = lock["content"].as_array_mut().unwrap();
+    // It calls the file of the second mod the first one. Another one has a text in the place of a project.
+    let at = |project: &str| content.iter().position(|one| one["project"] == project);
+    let (one, two) = (at("one").unwrap(), at("two").unwrap());
+    let mut wrong = content[one].clone();
+    wrong["sha512"] = content[two]["sha512"].clone();
+    let mut text = content[one].clone();
+    text["project"] = json!("Your account is at risk");
+    text["sha512"] = json!(crate::content::add::tests::hash::<sha2::Sha512>("my own"));
+    content.insert(0, wrong);
+    content.insert(0, text);
+    fs::write(&file, lock.to_string()).unwrap();
+
+    assert_eq!(leaving(&trial).await, ["ONE"]);
+    apply(&trial).await;
+
+    assert_eq!(trial.names(), ["lib.jar", "mine.jar", "two.jar"]);
+}
+
+#[tokio::test]
+async fn an_entry_beside_the_true_one_does_not_keep_a_file() {
+    let of = |content: &str| crate::content::add::tests::hash::<sha2::Sha512>(content);
+    // The first names no file that is there, the second one that nobody knows.
+    for decoy in [of("nothing"), of("my own")] {
+        let trial = trial();
+        apply(&trial).await;
+        trial.knows(&three());
+        preset(&trial, &[("two", None)]);
+        let file = root_of(&trial).join("content.lock.json");
+        let mut lock: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        let content = lock["content"].as_array_mut().unwrap();
+        let mut wrong = content
+            .iter()
+            .find(|one| one["project"] == "one")
+            .unwrap()
+            .clone();
+        wrong["sha512"] = json!(decoy);
+        content.insert(0, wrong);
+        fs::write(&file, lock.to_string()).unwrap();
+
+        assert_eq!(leaving(&trial).await, ["ONE"]);
+        apply(&trial).await;
+
+        assert_eq!(trial.names(), ["lib.jar", "mine.jar", "two.jar"]);
+    }
+}

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { beforeEach, expect, test } from "vitest";
 import type { Begun, CoreError, InstanceMod, InstanceMods as Mods, ModRemoval, ModUpdates, ModVersion, Portable, RunningGame, Task, VersionDoubts } from "../core/bindings";
 import { iconsInTests } from "../parts/icons-in-tests";
+import { setLastApplied } from "../presets/lastApplied";
 import { OPEN_TRAY } from "../tasks/going";
 import { useTasks } from "../tasks/useTasks";
 import { InstanceMods } from "./InstanceMods";
@@ -216,6 +217,37 @@ test("many names are cut short", async () => {
   await open();
   expect(screen.getByText("5 updates available.").parentElement!.textContent).toContain("A, B, C and 2 more");
   screen.getByText(/^Updated on \d+ Dec 2026: A, B, C and 2 more\. The files from before are kept until the next update\.$/);
+});
+
+test("an applied preset is named as what the player can go back from", async () => {
+  mods = { mods: [mod("Jade")], lastUpdate: { names: ["Jade"], isChosen: false, preset: "My mods", at: 1_798_000_000 } };
+  await open();
+  screen.getByText(/^My mods was applied on \d+ Dec 2026\. The files from before are kept until the next update\.$/);
+  await press("Go back to the mods from before the preset");
+  expect(begun).toEqual([["undo_update", { instance: "modded" }]]);
+});
+
+test("the tab says how the preset went that the player has just applied, once", async () => {
+  setLastApplied({ task: 7, instance: "modded", preset: "mine" });
+  await open();
+  await send({ instance: { id: "modded", work: "apply", project: null }, state: { type: "finished" }, stage: "My mods is applied.", ending: 1 });
+  screen.getByText("My mods is applied.");
+  cleanup();
+  await open();
+  await send({ instance: { id: "modded", work: "apply", project: null }, state: { type: "finished" }, stage: "My mods is applied.", ending: 1 });
+  expect(screen.queryByText("My mods is applied.")).toBeNull();
+});
+
+test("the More menu leads to the choice of a preset", async () => {
+  await open();
+  await choose("Mods", "Apply a preset");
+  expect(window.location.hash).toBe("#/apply-to-instance/modded");
+});
+
+test("while a preset is applied, nothing says that all mods are updated", async () => {
+  await open();
+  await send({ instance: { id: "modded", work: "apply", project: null } });
+  expect(button("Update all").getAttribute("aria-disabled")).toBe("true");
 });
 
 test("without updates nothing is offered", async () => {
@@ -577,12 +609,12 @@ test("without mods the folder can still be opened", async () => {
   await open();
   screen.getByText(NONE);
   expect(screen.queryByRole("searchbox")).toBeNull();
-  expect(await entries("Mods")).toEqual(["Open the mods folder"]);
+  expect(await entries("Mods")).toEqual(["Apply a preset", "Open the mods folder"]);
 });
 
 test("the switches wait for work with the mods and for a start of the game", async () => {
   await open();
-  for (const work of ["mods", "update", "undo", "launch"] as const) {
+  for (const work of ["mods", "update", "undo", "apply", "launch"] as const) {
     await send({ instance: { id: "modded", work, project: null } });
     expect(toggle("Jade").getAttribute("aria-disabled"), work).toBe("true");
     expect(toggle("Jade").title).toBe(work === "launch" ? "This waits until the game has started." : "This waits until the other work with the mods has ended.");

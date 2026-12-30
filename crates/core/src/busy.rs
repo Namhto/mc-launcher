@@ -41,6 +41,8 @@ pub enum InstanceWork {
     Update,
     /// Its mods go back to what they were before the last update.
     Undo,
+    /// A preset is applied to it, which can take mods away.
+    Apply,
     /// Mods that are there are turned on or off, or removed. That is no task and takes a moment.
     Change,
     /// It goes into the recycle bin.
@@ -77,19 +79,22 @@ impl InstanceWork {
             // They have the folder of the instance open.
             (Copy | Game, Delete) => true,
             // A copy would get half of what belongs together.
-            (Copy, Mods | Update | Undo) | (Mods | Update | Undo, Copy) => true,
+            (Copy, Mods | Update | Undo | Apply) | (Mods | Update | Undo | Apply, Copy) => true,
             // They look at the mods and write down what is there. A change waits for its own turn, and is over
             // before they look.
-            (Mods | Update | Undo | Copy, Change) | (Change, Copy) => true,
+            (Mods | Update | Undo | Apply | Copy, Change) | (Change, Copy) => true,
             // The mods of a game that runs are changed when it has ended. One that starts reads them.
             (Launch, Change) => !is_ending,
             (Install | Verify | Game, Change) => false,
             (Change, _) => false,
             // The game has the files open that an update takes away.
-            (Game, Update | Undo) => true,
-            (Launch, Update | Undo) | (Update | Undo, Launch) => !is_ending,
-            (Update | Undo, Install | Verify | Game | Mods | Update | Undo | Delete) => false,
-            (Install | Verify | Mods, Update | Undo) => false,
+            (Game, Update | Undo | Apply) => true,
+            (Launch, Update | Undo | Apply) | (Update | Undo | Apply, Launch) => !is_ending,
+            (
+                Update | Undo | Apply,
+                Install | Verify | Game | Mods | Update | Undo | Apply | Delete,
+            ) => false,
+            (Install | Verify | Mods, Update | Undo | Apply) => false,
             // They come one after another by themselves. The game reads them when it starts, and what a mod
             // needs is there before the mod.
             (Mods, Install | Verify | Launch | Game | Mods | Delete) => false,
@@ -250,8 +255,8 @@ mod tests {
     use super::InstanceWork::*;
     use super::*;
 
-    const ALL: [InstanceWork; 10] = [
-        Install, Verify, Launch, Game, Copy, Mods, Update, Undo, Change, Delete,
+    const ALL: [InstanceWork; 11] = [
+        Install, Verify, Launch, Game, Copy, Mods, Update, Undo, Apply, Change, Delete,
     ];
 
     #[test]
@@ -300,16 +305,18 @@ mod tests {
     #[test]
     fn what_goes_on_says_what_may_begin_beside_it() {
         for work in [Install, Verify] {
-            let expected = [Game, Copy, Mods, Update, Undo, Change, Delete];
+            let expected = [Game, Copy, Mods, Update, Undo, Apply, Change, Delete];
             assert_eq!(beside(work, false), expected, "{work:?}");
             assert_eq!(beside(work, true), ALL, "{work:?}");
         }
         assert_eq!(beside(Launch, false), [Game, Copy, Mods, Delete]);
         assert_eq!(beside(Launch, true), ALL);
         assert_eq!(beside(Game, false), [Install, Verify, Copy, Mods, Change]);
-        let all_but_a_copy = [Install, Verify, Launch, Game, Mods, Update, Undo, Delete];
+        let all_but_a_copy = [
+            Install, Verify, Launch, Game, Mods, Update, Undo, Apply, Delete,
+        ];
         assert_eq!(beside(Mods, false), all_but_a_copy);
-        let without_a_launch = [Install, Verify, Game, Mods, Update, Undo, Delete];
+        let without_a_launch = [Install, Verify, Game, Mods, Update, Undo, Apply, Delete];
         assert_eq!(beside(Update, false), without_a_launch);
         assert_eq!(beside(Undo, false), without_a_launch);
         let all_but_a_copy = ALL.into_iter().filter(|work| *work != Copy);

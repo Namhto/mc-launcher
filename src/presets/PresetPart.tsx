@@ -10,12 +10,14 @@ import { Row } from "../parts/Rows";
 import { Table } from "../parts/Table";
 import { TextRow } from "../parts/TextRow";
 import { openHere } from "../shell/openHere";
-import { addressOfAddToPreset } from "../shell/route";
+import { addressOfAddToPreset, addressOfApplyPreset } from "../shell/route";
 import { say, type TextKey } from "../text/say";
 import { useModNames } from "./useModNames";
 
 interface Props {
   preset: PresetSeen;
+  /** The names of the instances that it was applied to. */
+  usedBy: string[];
   /** Gets the keyboard when the preset was just made. */
   title: Ref<HTMLHeadingElement>;
   /** Changes it, which is seen at once. */
@@ -33,7 +35,7 @@ const BUILDS: Record<Stage, { name: TextKey; line: TextKey }> = {
 };
 
 /** One preset: what is in it, and what can be done with it. */
-export function PresetPart({ preset, title, onChange, onAsk, onDuplicate, onDelete }: Props) {
+export function PresetPart({ preset, usedBy, title, onChange, onAsk, onDuplicate, onDelete }: Props) {
   const { id, name, description, builds, entries } = preset;
   const known = useModNames(entries.map(({ project }) => project));
   const nameOf = ({ project, kind, short }: EntrySeen) => known(project) ?? short ?? say(kind === "datapack" ? "presets.unknown-pack" : "presets.unknown-mod");
@@ -82,6 +84,11 @@ export function PresetPart({ preset, title, onChange, onAsk, onDuplicate, onDele
           groups={[entries.length > 0 ? [{ name: addMods, onChoose: openAddMods }] : [], [{ name: say("duplicate.menu"), onChoose: onDuplicate }]]}
           danger={[{ name: say("delete.menu"), onChoose: onDelete }]}
         />
+        {entries.length > 0 && (
+          <ButtonLink primary href={addressOfApplyPreset(id)} onClick={openHere}>
+            {say("apply.to-an-instance")}
+          </ButtonLink>
+        )}
       </div>
       <Problem toView>{notOpened}</Problem>
       {/* It stays, so that a screen reader hears what appears in it. */}
@@ -127,10 +134,11 @@ export function PresetPart({ preset, title, onChange, onAsk, onDuplicate, onDele
           })}
         </Table>
       )}
-      <MoreOptions rows hint={say("presets.more")} changed={builds !== "release"}>
+      <MoreOptions rows hint={say(usedBy.length > 0 ? "presets.more-and-use" : "presets.more")} changed={builds !== "release"}>
         <TextRow name={say("presets.name")} value={name} onChange={(data) => onChange({ type: "name", data })} />
         <TextRow name={say("presets.description")} value={description} onChange={(data) => onChange({ type: "description", data })} />
         <Builds value={builds} onChange={(data) => onChange({ type: "builds", data })} />
+        {usedBy.length > 0 && <Row name={say("presets.used-by")} line={usedBy.join(", ")} />}
       </MoreOptions>
     </section>
   );

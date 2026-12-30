@@ -144,8 +144,9 @@ export function modrinth(mods: Mod[]) {
       const { name, downloads = 0 } = mods[at]!;
       return send({ id: id(at), slug: id(at), title: name, description: "", downloads, game_versions: [], updated: "2026-12-01T10:00:00Z" });
     }
-    const wanted = (name: string) => JSON.parse(url.searchParams.get(name)!) as string[];
-    const isWanted = ({ game, loader }: { game: string; loader: string }) => wanted("game_versions").includes(game) && wanted("loaders").includes(loader);
+    // Without a list every one is wanted.
+    const isIn = (name: string, one: string) => (JSON.parse(url.searchParams.get(name) ?? "null") as string[] | null)?.includes(one) ?? true;
+    const isWanted = ({ game, loader }: { game: string; loader: string }) => isIn("game_versions", game) && isIn("loaders", loader);
     send([...(mods[at]!.hasNewer ? buildsOf(at, isWanted, true) : []), ...buildsOf(at, isWanted)]);
   };
   return { answers, asked, busy: (seconds: number) => void (quiet = seconds) };

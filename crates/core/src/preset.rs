@@ -3,6 +3,7 @@
 //! applied. Each is a file in `presets/`, and its name without the ending is the ID: nothing is kept about it
 //! elsewhere, so the list is right whatever was done to the files meanwhile.
 
+pub mod apply;
 pub mod plan;
 
 use std::collections::HashSet;

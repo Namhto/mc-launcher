@@ -14,12 +14,13 @@ use super::about::{About, seen, shown};
 use super::add::{Adder, Places, changes_of, name_of, record, what_they_say};
 use super::change::ModChange;
 use super::folder::{self, Change, ModFile};
-use super::lock::{Entry, KEPT, Lock, Reason, Update, Updated, is_mod_name};
+use super::lock::{Entry, FromPreset, KEPT, Lock, Reason, Update, Updated, is_mod_name};
 use super::plan::{self, Plan, Present, What, plan};
 use super::resolve;
 use super::{Build, BuildFile, Fits, Kind, Stage};
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
+use crate::instance;
 use crate::net::sha512_of;
 use crate::store::aside::{Aside, MODS};
 use crate::store::{on_the_disk, patiently};
@@ -92,6 +93,8 @@ pub struct LastUpdate {
     pub names: Vec<String>,
     /// The player has chosen that build, which can be an older one.
     pub is_chosen: bool,
+    /// The name of the preset that was applied, when it was no update.
+    pub preset: Option<String>,
     /// In seconds since 1970.
     pub at: i64,
 }
@@ -124,8 +127,13 @@ pub(super) struct Newer {
     pub builds: BTreeMap<String, Build>,
 }
 
-/// The updates that go together with everything else.
-pub(super) struct Settled {
+/// The mods of an instance as they are now.
+pub(crate) type Seen = (Lock, Places, Vec<ModFile>);
+
+/// What changes about the mods of an instance, all of it or nothing.
+#[derive(Default)]
+pub(crate) struct Settled {
+    /// The builds that take the place of others, by their projects.
     pub builds: BTreeMap<String, Build>,
     /// What comes with them.
     pub steps: Vec<plan::Step>,
@@ -133,6 +141,19 @@ pub(super) struct Settled {
     pub left: BTreeSet<String>,
     /// The player has chosen these builds, so no update takes their place.
     pub stays: bool,
+    /// The projects of the mods that go away.
+    pub removed: BTreeSet<String>,
+    /// All of it comes from a preset.
+    pub preset: Option<Applied>,
+}
+
+/// The preset that changes the mods of an instance.
+pub(crate) struct Applied {
+    pub about: FromPreset,
+    /// The projects of which the preset names the build that comes.
+    pub pinned: BTreeSet<String>,
+    /// The projects that the preset gives. One of them is no library, also when another mod needs it.
+    pub mods: BTreeSet<String>,
 }
 
 impl Adder {
@@ -185,6 +206,7 @@ impl Adder {
                 names: names(last.mods.iter().map(|one| &one.before)),
                 at: last.at,
                 is_chosen: last.chosen,
+                preset: last.preset.map(|one| one.name),
             }),
         })
     }
@@ -259,7 +281,13 @@ impl Adder {
         let updated = names(settled.builds.keys().filter_map(of)).join(", ");
         let brought: Vec<&str> = settled.steps.iter().map(|one| one.name.as_str()).collect();
         let line = format!("{id:?} has newer builds now: {updated}; with them came {brought:?}");
-        self.replace(newer, settled, step)
+        let Newer {
+            lock,
+            places,
+            files,
+            ..
+        } = newer;
+        self.replace((lock, places, files), settled, step)
             .await
             .map_err(nothing_changed)?;
         self.out.log(LogLevel::Info, line);
@@ -335,6 +363,34 @@ impl Adder {
             }
             lock.put(before);
         }
+        for before in last.removed {
+            // The player may have added it again since.
+            if lock.mods().any(|one| one.project == before.project) {
+                continue;
+            }
+            let from = kept.join(before.name_now());
+            back.push(Change::Move(
+                from.clone(),
+                places.mods.join(before.name_now()),
+            ));
+            there.push((from, before.sha512.clone()));
+            lock.put(before);
+        }
+        if let Some(preset) = &last.preset {
+            for (project, by) in &preset.adopted {
+                let entry = lock.of_mut(Kind::Mod, project);
+                let is_of_it = |one: &&mut Entry| matches!(&one.reason, Reason::Preset { id } if *id == preset.id);
+                if let Some(entry) = entry.filter(is_of_it) {
+                    entry.reason = Reason::Dependency { id: by.clone() };
+                }
+            }
+            for project in &preset.held {
+                if let Some(entry) = lock.of_mut(Kind::Mod, project) {
+                    entry.pinned = false;
+                }
+            }
+        }
+        let presets = last.preset.map(|one| one.before);
         for sha512 in &last.brought {
             let is_it = |one: &Entry| one.kind == Kind::Mod && one.sha512 == *sha512;
             // The player may have asked for it since.
@@ -347,6 +403,7 @@ impl Adder {
         }
         changes.append(&mut back);
         let mods = places.mods.clone();
+        let (root, this_id) = (self.root.clone(), id.to_owned());
         let put = on_the_disk(&places.instance, move |instance| {
             for (file, sha512) in &there {
                 if sha512_of(file).ok().as_ref() != Some(sha512) {
@@ -356,6 +413,10 @@ impl Adder {
             }
             let moves = folder::moves(&changes, aside.path(), &mods)?;
             folder::put(&moves, &mods, || lock.write(instance))?;
+            if let Some(presets) = presets {
+                // The mods are back, and what is left is only that the preset still names this instance.
+                let _ = instance::set_presets(&root, &this_id, presets);
+            }
             // Behind it is nothing any more that somebody could go back to.
             let _ = patiently(|| fs::remove_dir_all(&kept));
             drop(aside);
@@ -376,7 +437,7 @@ impl Adder {
     }
 
     /// What these files are, asked in one question.
-    pub(super) async fn known(&self, files: &[ModFile]) -> Result<HashMap<String, Build>> {
+    pub(crate) async fn known(&self, files: &[ModFile]) -> Result<HashMap<String, Build>> {
         let hashes: Vec<String> = files.iter().map(|file| file.sha512.clone()).collect();
         self.source.builds_of(&hashes).await
     }
@@ -494,7 +555,7 @@ impl Adder {
             builds,
             steps,
             left: out,
-            stays: false,
+            ..Settled::default()
         })
     }
 
@@ -560,23 +621,27 @@ impl Adder {
         plan.await.map(Some)
     }
 
-    pub(super) async fn replace(&self, newer: Newer, settled: Settled, step: &Step) -> Result<()> {
-        let Newer {
-            mut lock,
-            places,
-            files,
-            ..
-        } = newer;
+    /// Makes the changes. The files that go away are kept until the next time, so the player can go back.
+    pub(crate) async fn replace(&self, seen: Seen, settled: Settled, step: &Step) -> Result<()> {
+        let (mut lock, places, files) = seen;
         let Settled {
             builds,
             steps,
             stays,
+            removed,
+            preset,
             ..
         } = settled;
         // One that is off, and that an updated mod needs now, comes in on.
-        let (turned_on, steps): (Vec<_>, Vec<_>) = steps
+        let (turned_on, mut steps): (Vec<_>, Vec<_>) = steps
             .into_iter()
             .partition(|one| builds.contains_key(&one.project));
+        if let Some(preset) = &preset {
+            let mut own = steps.iter_mut();
+            while let Some(one) = own.find(|one| preset.mods.contains(&one.project)) {
+                one.by = None;
+            }
+        }
         let aside = Aside::new(&self.root, MODS);
         let folder = format!("{:016x}", fastrand::u64(..));
         let mut last = Update {
@@ -585,7 +650,9 @@ impl Adder {
             mods: Vec::new(),
             brought: Vec::new(),
             turned_on: Vec::new(),
-            chosen: stays,
+            chosen: stays && preset.is_none(),
+            removed: Vec::new(),
+            preset: None,
         };
         let kept = last.place(&places.instance);
         let (instance, place) = (places.instance.clone(), kept.clone());
@@ -601,7 +668,13 @@ impl Adder {
             };
             list.push(build.file.sha512.clone());
         }
-        record(steps, &mut lock);
+        let wanted = match &preset {
+            None => Reason::User,
+            Some(one) => Reason::Preset {
+                id: one.about.id.clone(),
+            },
+        };
+        record(steps, &mut lock, &wanted);
         for (project, build) in &builds {
             let entry = lock.of_mut(Kind::Mod, project);
             let sha512 = entry.map(|one| one.sha512.clone());
@@ -622,7 +695,7 @@ impl Adder {
                 let name = copy.path.file_name().unwrap_or_default();
                 away.push(Change::Move(copy.path.clone(), kept.join(name)));
             }
-            let is_turned_on = turned_on.iter().any(|one| one.project == *project);
+            let is_turned_on = !file.is_on && turned_on.iter().any(|one| one.project == *project);
             if is_turned_on {
                 last.turned_on.push(build.file.sha512.clone());
             }
@@ -644,11 +717,68 @@ impl Adder {
             });
             lock.put(entry);
         }
+        for project in &removed {
+            let entry = lock.of_mut(Kind::Mod, project);
+            let sha512 = entry.map(|one| one.sha512.clone());
+            let copies = copies_of(&files, &sha512.unwrap_or_default());
+            // Only the first one is kept under the name that the entry says.
+            if let Some(file) = copies.first() {
+                lock.is_as(file);
+            }
+            let Some(before) = lock.of_mut(Kind::Mod, project).cloned() else {
+                continue;
+            };
+            for (at, copy) in copies.into_iter().enumerate() {
+                let name = match at {
+                    0 => before.name_now(),
+                    _ => copy.name_now(),
+                };
+                away.push(Change::Move(copy.path.clone(), kept.join(name)));
+            }
+            lock.content
+                .retain(|one| one.kind != Kind::Mod || one.project != *project);
+            last.removed.push(before);
+        }
+        let applied = preset.as_ref().map(|one| one.about.clone());
+        if let Some(Applied {
+            mut about, pinned, ..
+        }) = preset
+        {
+            // Going back lets go only of those that nobody has kept before.
+            about.held.retain(|project| {
+                let entry = lock.of_mut(Kind::Mod, project);
+                entry.is_some_and(|entry| !entry.pinned)
+            });
+            for project in about.adopted.keys() {
+                if let Some(entry) = lock.of_mut(Kind::Mod, project) {
+                    entry.reason = wanted.clone();
+                }
+            }
+            for project in pinned.iter().chain(&about.held) {
+                if let Some(entry) = lock.of_mut(Kind::Mod, project) {
+                    entry.pinned = true;
+                }
+            }
+            last.preset = Some(about);
+        }
         let changes = away.into_iter().chain(brought).chain(new).collect();
         let older = lock.last_update.replace(last);
+        let root = self.root.clone();
         let place = kept.clone();
         let done = self.fetch(aside, changes, downloads, places, step, move |instance| {
-            lock.write(instance)?;
+            let id = instance.file_name().unwrap_or_default().to_string_lossy();
+            if let Some(one) = &applied {
+                // The one that was applied last comes last.
+                let mut presets = one.before.clone();
+                presets.retain(|preset| *preset != one.id);
+                presets.push(one.id.clone());
+                instance::set_presets(&root, &id, presets)?;
+            }
+            lock.write(instance).inspect_err(|_| {
+                if let Some(one) = &applied {
+                    let _ = instance::set_presets(&root, &id, one.before.clone());
+                }
+            })?;
             if let Some(older) = older {
                 let _ = patiently(|| fs::remove_dir_all(older.place(instance)));
             }
@@ -738,7 +868,7 @@ fn now() -> i64 {
     now.map_or(0, |now| i64::try_from(now.as_secs()).unwrap_or(i64::MAX))
 }
 
-pub(super) fn nothing_changed(error: Error) -> Error {
+pub(crate) fn nothing_changed(error: Error) -> Error {
     match error.code {
         ErrorCode::Cancelled => error,
         _ => error.with_state(say("mods.nothing-changed")),

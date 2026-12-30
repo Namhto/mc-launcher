@@ -274,6 +274,22 @@ main p {
   text-decoration: none;
 }
 
+/* The name of an instance or a preset can be longer than the window. */
+.screen-back {
+  max-width: 100%;
+}
+
+.screen-back > svg {
+  flex: none;
+}
+
+.screen-back > span {
+  max-width: var(--width-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* The ring of the keyboard goes around the line, so that it does not cut through the title. */
 .screen-back:focus-visible {
   outline: none;

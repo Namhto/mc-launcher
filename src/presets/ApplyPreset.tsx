@@ -1,0 +1,253 @@
+import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { commands, type Instance, type PlannedMod, type PresetPlanSeen, type PresetSeen } from "../core/bindings";
+import { useInstances } from "../instances/useInstances";
+import { Button, ButtonLink } from "../parts/Button";
+import { Dropdown } from "../parts/Dropdown";
+import { FormFoot } from "../parts/FormFoot";
+import { Problem } from "../parts/Problem";
+import { Row, Rows } from "../parts/Rows";
+import { useIsThere } from "../parts/useIsThere";
+import { openHere } from "../shell/openHere";
+import { addressOf, addressOfAddToPreset, addressOfInstance, addressOfPreset, MODDED } from "../shell/route";
+import { ScreenHead } from "../shell/ScreenHead";
+import { size } from "../tasks/format";
+import { inShort, isGoing, openTray, whyNotBegun } from "../tasks/going";
+import { lineOf } from "../tasks/lineOf";
+import { lastEnding, useTasks } from "../tasks/useTasks";
+import { say } from "../text/say";
+import "./applyPreset.css";
+import { lastApplied, setLastApplied } from "./lastApplied";
+import { PlanInFull, PlanInShort } from "./PlanInWords";
+import { usePlan } from "./usePlan";
+import { usePresets } from "./usePresets";
+
+interface Props {
+  /** The preset, when the player came from it. */
+  preset?: string;
+  /** The instance, when the player came from that one. */
+  instance?: string;
+  heading: RefObject<HTMLHeadingElement | null>;
+}
+
+/** What a preset will do to an instance, and the button that does it, as the mockup "ApplyPreset". */
+export function ApplyPreset({ preset: from, instance: to, heading }: Props) {
+  const { presets, problem: noPresets } = usePresets();
+  const { instances, problem: noInstances } = useInstances();
+  const [chosenPreset, setChosenPreset] = useState(from);
+  const [chosenInstance, setChosenInstance] = useState(to);
+
+  const all = presets?.all ?? [];
+  // Mods need a loader.
+  const modded = (instances?.all ?? []).filter(({ loader }) => loader);
+  // One that the player came from and that is gone is not replaced by another one.
+  const preset = chosenPreset === undefined ? all[0] : all.find(({ id }) => id === chosenPreset);
+  const instance = chosenInstance === undefined ? modded[0] : modded.find(({ id }) => id === chosenInstance);
+  const isKnown = presets !== undefined && instances !== undefined;
+  const back =
+    to === undefined
+      ? { name: preset?.name ?? say("screen.presets"), address: from === undefined ? addressOf("presets") : addressOfPreset(from) }
+      : { name: instances?.all.find(({ id }) => id === to)?.name ?? to, address: addressOfInstance(to, "mods") };
+
+  return (
+    <>
+      <ScreenHead
+        name={from !== undefined && preset ? say("apply.title", { name: preset.name }) : say("apply.title.any")}
+        line={say("apply.line")}
+        from={back}
+        heading={heading}
+      />
+      <Problem>{noPresets || noInstances}</Problem>
+      {isKnown && (
+        <>
+          {(from === undefined || modded.length > 0) && (
+            <Rows>
+              {from === undefined && all.length > 0 && (
+                <Choice name={say("apply.preset")} all={all} value={preset?.id} onChange={setChosenPreset} />
+              )}
+              {modded.length > 0 && <Choice name={say("apply.to")} all={modded} value={instance?.id} onChange={setChosenInstance} />}
+            </Rows>
+          )}
+          {all.length === 0 && from === undefined ? (
+            <NotYet text={say("apply.no-preset")} button={say("apply.to-presets")} address={addressOf("presets")} />
+          ) : !preset ? (
+            <Problem>{say("presets.gone")}</Problem>
+          ) : modded.length === 0 ? (
+            <NotYet text={say("apply.no-instance")} button={say("no-fabric.new-instance")} address={MODDED} />
+          ) : !instance ? (
+            <Problem>{say("apply.instance-gone")}</Problem>
+          ) : preset.entries.length === 0 ? (
+            <NotYet text={say("presets.empty")} button={say("mods.title")} address={addressOfAddToPreset(preset.id)} />
+          ) : (
+            <Review key={JSON.stringify([preset.id, instance.id])} preset={preset} instance={instance} back={back.address} heading={heading} />
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+interface OfAChoice {
+  name: string;
+  all: { id: string; name: string }[];
+  value: string | undefined;
+  onChange: (id: string) => void;
+}
+
+/** A preset or an instance, by its name. */
+function Choice({ name, all, value, onChange }: OfAChoice) {
+  const id = useId();
+  return (
+    <Row name={<span id={id}>{name}</span>}>
+      <Dropdown labelledBy={id} options={Object.fromEntries(all.map((one) => [one.id, one.name]))} value={value ?? ""} onChange={onChange} />
+    </Row>
+  );
+}
+
+/** What is missing before a preset can be applied, and where the player gets it. */
+const NotYet = ({ text, button, address }: { text: string; button: string; address: string }) => (
+  <div className="not-here-yet">
+    <p>{text}</p>
+    <ButtonLink href={address} onClick={openHere}>
+      {button}
+    </ButtonLink>
+  </div>
+);
+
+/** What came of the task that the player began here. */
+interface Ending {
+  id: number;
+  /** The number of the ending. A task that is tried again has another one. */
+  number: number;
+  isDone: boolean;
+  /** Why it failed. */
+  failed: string;
+  /** That the player stopped it. */
+  stopped: string;
+}
+
+interface OfAReview {
+  preset: PresetSeen;
+  instance: Instance;
+  /** Where the player came from. */
+  back: string;
+  heading: RefObject<HTMLHeadingElement | null>;
+}
+
+/** The plan for one preset and one instance. */
+function Review({ preset, instance, back, heading }: OfAReview) {
+  /** The projects that the player does without. */
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const [looks, setLooks] = useState(0);
+  const tasks = useTasks().filter((task) => task.instance?.id === instance.id);
+  // Whatever ended there can have changed the mods, so the plan is another one.
+  const { plan, problem, isAsking } = usePlan(instance.id, preset.id, skipped, `${looks} ${lastEnding(tasks)}`);
+  const [refused, setRefused] = useState("");
+  /** The number of the task that the player began here, and what came of it. It can leave the tray at any time. */
+  const [started, setStarted] = useState<number>();
+  const [ending, setEnding] = useState<Ending>();
+  const isBeginning = useRef(false);
+  const isThere = useIsThere();
+
+  const going = tasks.findLast((task) => task.instance?.work === "apply" && isGoing(task));
+  const last = lastApplied();
+  // The player has left the screen and is back.
+  if (going && going.id !== started && last?.task === going.id && last.preset === preset.id) setStarted(going.id);
+  const task = tasks.find(({ id }) => id === started);
+  if (task && !isGoing(task) && (ending?.id !== task.id || ending.number !== (task.ending ?? 0))) {
+    const state = task.state.type;
+    setEnding({ id: task.id, number: task.ending ?? 0, isDone: state === "finished", failed: state === "failed" ? lineOf(task) : "", stopped: state === "cancelled" ? lineOf(task) : "" });
+  }
+  const end = started !== undefined && ending?.id === started && !(task && isGoing(task)) ? ending : undefined;
+  const isWorking = going !== undefined || (started !== undefined && !end) || end?.isDone === true;
+
+  useEffect(() => {
+    if (end?.isDone) {
+      setLastApplied({ task: end.id, instance: instance.id, preset: preset.id });
+      window.location.hash = addressOfInstance(instance.id, "mods");
+    }
+    // It is said here, and not once more in the mods.
+    else if (end) setLastApplied(undefined);
+  }, [end, instance.id, preset.id]);
+
+  /** The player has pressed something here, which can go away with what comes of it. */
+  const wasPressed = useRef(false);
+  useLayoutEffect(() => {
+    if (!wasPressed.current || document.activeElement !== document.body) return;
+    wasPressed.current = false;
+    heading.current?.focus({ preventScroll: true });
+  });
+
+  /** What was said before is not the answer to what comes now. */
+  const forget = () => {
+    setRefused("");
+    setStarted(undefined);
+    wasPressed.current = true;
+  };
+  const decide = ({ project }: PlannedMod, isWanted: boolean) => {
+    if (isWorking) return;
+    forget();
+    setSkipped((before) => [...before.filter((one) => one !== project), ...(isWanted ? [] : [project])]);
+  };
+  const apply = async () => {
+    if (!plan || isAsking || isBeginning.current) return;
+    isBeginning.current = true;
+    forget();
+    const answer = await commands.applyPreset(instance.id, preset.id, skipped, plan.token);
+    isBeginning.current = false;
+    if (answer.status === "ok" && answer.data.type === "task") setLastApplied({ task: answer.data.data, instance: instance.id, preset: preset.id });
+    if (!isThere()) return;
+    const why = whyNotBegun(answer);
+    setRefused(why);
+    // Something about the mods can be another one than what the player has seen.
+    if (why) setLooks((before) => before + 1);
+    if (answer.status === "ok" && answer.data.type === "task") setStarted(answer.data.data);
+  };
+  const shown = going ?? task;
+  const words = shown && isGoing(shown) ? inShort(shown) : say("task.applying");
+
+  return (
+    <>
+      <Problem toView>{refused || end?.failed}</Problem>
+      <div className="apply-news">
+        <Problem>{problem}</Problem>
+        {problem && (
+          <Button
+            onClick={() => {
+              wasPressed.current = true;
+              setLooks((before) => before + 1);
+            }}
+          >
+            {say("browse.try-again")}
+          </Button>
+        )}
+        {/* It stays, so that a screen reader hears what appears in it. */}
+        <p role="status">{end?.stopped || (isAsking && !plan && say("apply.looking"))}</p>
+      </div>
+      {plan && (
+        <>
+          <PlanInShort plan={plan} skipped={skipped} onDecide={decide} />
+          <PlanInFull plan={plan} onPage={(project) => void commands.openModPage(project).then((answer) => setRefused(answer.status === "ok" ? "" : answer.error.message))} />
+          <FormFoot line={isAsking ? say("apply.looking") : whatComes(plan)}>
+            <ButtonLink href={back} onClick={openHere}>
+              {say("dialog.cancel")}
+            </ButtonLink>
+            {isWorking ? (
+              <Button progress={shown?.percent ?? null} aria-label={say("task.open-tray", { task: words, name: instance.name })} onClick={openTray}>
+                <span>{words}</span>
+              </Button>
+            ) : (
+              plan.changes && (
+                <Button primary aria-disabled={isAsking || undefined} onClick={() => void apply()}>
+                  {plan.files > 0 ? say("apply.install", { count: plan.files }) : say("apply.do")}
+                </Button>
+              )
+            )}
+          </FormFoot>
+        </>
+      )}
+    </>
+  );
+}
+
+/** What has to be fetched. */
+const whatComes = ({ files, bytes }: PresetPlanSeen) => (files > 0 ? say("apply.files", { count: files, size: size(bytes) }) : say("apply.no-files"));

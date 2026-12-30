@@ -1,14 +1,16 @@
 import { expect, test } from "vitest";
-import { ADD_MODS, ADD_TO_PRESET, addressOf, addressOfAddToPreset, addressOfInstance, addressOfPreset, idAt, INSTANCE, MODDED, nameThePreset, NEW_INSTANCE, partAt, screenAt, SCREENS, sidebarOf, SIGN_IN } from "./route";
+import { ADD_MODS, ADD_TO_PRESET, addressOf, addressOfAddToPreset, addressOfApplyPreset, addressOfApplyTo, addressOfInstance, addressOfPreset, APPLY_PRESET, APPLY_TO_INSTANCE, idAt, INSTANCE, MODDED, nameThePreset, NEW_INSTANCE, partAt, screenAt, SCREENS, sidebarOf, SIGN_IN } from "./route";
 
 test("an address leads to its screen, and any other to the instances", () => {
-  for (const screen of [...SCREENS, SIGN_IN, NEW_INSTANCE, INSTANCE, ADD_MODS, ADD_TO_PRESET] as const) expect(screenAt(addressOf(screen))).toBe(screen);
+  for (const screen of [...SCREENS, SIGN_IN, NEW_INSTANCE, INSTANCE, ADD_MODS, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE] as const) expect(screenAt(addressOf(screen))).toBe(screen);
 
   expect(sidebarOf(NEW_INSTANCE)).toBe("instances");
   expect(screenAt(MODDED)).toBe(NEW_INSTANCE);
   expect(sidebarOf(INSTANCE)).toBe("instances");
   expect(sidebarOf(ADD_MODS)).toBe("instances");
   expect(sidebarOf(ADD_TO_PRESET)).toBe("presets");
+  expect(sidebarOf(APPLY_PRESET)).toBe("presets");
+  expect(sidebarOf(APPLY_TO_INSTANCE)).toBe("instances");
   expect(sidebarOf("settings")).toBe("settings");
   expect(screenAt("#/presets/42")).toBe("presets");
   for (const other of ["", "#", "#/", "#presets", "#/Presets", "#/presetsx", "#/nothing", "#/constructor"]) {
@@ -39,6 +41,10 @@ test("the address of a preset has the name of its file, whatever it is", () => {
     expect(idAt(addressOfPreset(id))).toBe(id);
     expect(screenAt(addressOfAddToPreset(id))).toBe(ADD_TO_PRESET);
     expect(idAt(addressOfAddToPreset(id))).toBe(id);
+    expect(screenAt(addressOfApplyPreset(id))).toBe(APPLY_PRESET);
+    expect(idAt(addressOfApplyPreset(id))).toBe(id);
+    expect(screenAt(addressOfApplyTo(id))).toBe(APPLY_TO_INSTANCE);
+    expect(idAt(addressOfApplyTo(id))).toBe(id);
   }
 });
 

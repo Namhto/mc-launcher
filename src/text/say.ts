@@ -38,7 +38,11 @@ export function putIn(text: string, values: Values): string {
 
 /** Words for the player: the text with this key, with its values in it. */
 export function say(key: TextKey, values: Values = {}): string {
-  return putIn(formOf(english[key], values) ?? key, values);
+  const entry: Entry = english[key];
+  const text = formOf(entry, values) ?? key;
+  // The number can choose the form alone: "It stays as it is.", "They stay as they are."
+  if (typeof entry === "string" || text.includes("{count}")) return putIn(text, values);
+  return putIn(text, Object.fromEntries(Object.entries(values).filter(({ 0: name }) => name !== "count")));
 }
 
 /** The same words in two parts, before and after the value with this name, which is drawn in a way of its own. */
