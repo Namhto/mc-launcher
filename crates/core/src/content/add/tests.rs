@@ -293,6 +293,85 @@ async fn a_library_for_another_version_gives_way_to_the_build_that_fits() {
 }
 
 #[tokio::test]
+async fn what_takes_the_place_of_a_library_is_there_for_the_same_reason() {
+    let fog = ("fog", "a mod with fog", needs("sodium"));
+    let dependency = Reason::Dependency { id: "fog".into() };
+    let preset = Reason::Preset { id: "fps".into() };
+    // One without an entry was put there by hand.
+    for (known, expected) in [
+        (None, Reason::User),
+        (Some(Reason::User), Reason::User),
+        (Some(preset.clone()), preset),
+        (Some(dependency.clone()), dependency),
+    ] {
+        for file in ["old.jar", "old.jar.disabled"] {
+            let trial = Trial::new(&[iris(), sodium(), fog.clone()], &[(file, old_sodium())]);
+            are_known_for(&trial, "26.3", &[old_sodium()]);
+            if let Some(reason) = known.clone() {
+                let (_, content, _) = old_sodium();
+                let entry = json!({ "kind": "mod", "source": "modrinth", "project": "sodium", "version": "sodium0",
+                    "name": "Sodium", "versionName": "0", "file": "mods/old.jar", "size": content.len(),
+                    "sha512": hash::<Sha512>(content), "reason": reason, "enabled": file == "old.jar" });
+                let lock = json!({ "schema": 1, "content": [entry] });
+                fs::write(root_of(&trial).join("content.lock.json"), lock.to_string()).unwrap();
+            }
+            assert_eq!(trial.add("iris").await.state, TaskState::Finished);
+            assert_eq!(
+                trial.names(),
+                ["iris.jar", "old.jar.disabled", "sodium.jar"]
+            );
+            let lock = Lock::read(&root_of(&trial)).unwrap();
+            let sodium = lock.mods().find(|one| one.project == "sodium").unwrap();
+            assert_eq!(
+                (&sodium.reason, sodium.file.as_str()),
+                (&expected, "mods/sodium.jar")
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn nothing_is_turned_off_when_the_last_plan_brings_nothing_for_it() {
+    // Only the newest build of "base" needs "extra". The old "lib" stays, because nothing fits, and names another one.
+    let both = json!([needs("lib")[0], needs("base")[0]]);
+    let (wanted, base, extra) = (
+        ("wanted", "a mod", both),
+        ("base", "the newest", needs("extra")),
+        ("extra", "new", json!([])),
+    );
+    let lib = (
+        "lib",
+        "an old lib",
+        json!([{ "project_id": "base", "version_id": "base0", "dependency_type": "required" }]),
+    );
+    let old_extra = ("extra", "an old extra", json!([]));
+    let there = [
+        ("lib-old.jar", lib.clone()),
+        ("extra-old.jar", old_extra.clone()),
+    ];
+    let trial = Trial::new(&[wanted, base.clone(), extra, lib.clone()], &there);
+    are_known_for(&trial, "26.3", &[lib.clone(), old_extra]);
+    says(&trial.server, "/v2/project/lib/version", json!([]));
+    let mut before = build(&trial.server, &("base", "the one before", json!([])));
+    before["id"] = "base0".into();
+    before["files"][0]["url"] = trial.server.url("/base0.jar").into();
+    trial
+        .server
+        .serve("/base0.jar", [Answer::status(200).body("the one before")]);
+    before["date_published"] = "2026-11-01T00:00:00Z".into();
+    let builds = json!([build(&trial.server, &base), before]);
+    says(&trial.server, "/v2/project/base/version", builds);
+
+    let plan = trial.plan("wanted").await.unwrap();
+    assert_eq!((plan.brings, plan.replaces.len()), (vec!["BASE".into()], 0));
+    assert_eq!(trial.add("wanted").await.state, TaskState::Finished);
+    assert_eq!(
+        trial.names(),
+        ["base.jar", "extra-old.jar", "lib-old.jar", "wanted.jar"]
+    );
+}
+
+#[tokio::test]
 async fn a_library_for_another_version_stays_when_no_build_fits() {
     let trial = Trial::new(&[iris(), sodium()], &[("old.jar", old_sodium())]);
     are_known_for(&trial, "26.3", &[old_sodium()]);

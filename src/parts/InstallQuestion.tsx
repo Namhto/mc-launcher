@@ -15,9 +15,13 @@ export function InstallQuestion({ plan, onAnswer }: { plan: ModPlan; onAnswer: (
       {plan.problems.map((problem) => (
         <p key={JSON.stringify(problem)}>{problemInWords(problem)}</p>
       ))}
+      {plan.replaces.length > 0 && <p>{replacedInWords(plan)}.</p>}
     </Dialog>
   );
 }
+
+/** What is turned off, because what comes takes its place. */
+export const replacedInWords = ({ replaces }: ModPlan) => say("mods.replaces", { names: replaces.join(", "), count: replaces.length });
 
 /** What the source says against a build. */
 export function problemInWords({ type, data }: ModProblem): string {
