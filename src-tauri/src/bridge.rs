@@ -1556,7 +1556,8 @@ mod tests {
         let wanted = json!({ "words": "", "styles": ["realistic"], "resolutions": ["16x", "512x+"],
             "order": "relevance", "page": 0, "older": true, "without": [] });
         let one = json!({ "id": "50dA9Sha", "name": "Fancy", "summary": "Shiny blocks.",
-            "categories": ["16x"], "stage": "release", "size": pack.len(), "newestFor": null });
+            "categories": ["16x"], "stage": "release", "size": pack.len(), "newestFor": null,
+            "isTooOld": false });
         let all = json!({ "packs": [one], "total": 1, "there": 0, "older": 0 });
         assert_eq!(ask("find_packs", json!({ "wanted": wanted })), all);
         assert_eq!(ask("packs_there", json!({})), json!([]));
