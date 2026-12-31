@@ -45,9 +45,10 @@ test("G1-10 A setting is there after a restart, and the data folder is one step 
   await start.evaluate((element) => (element.textContent = `${element.textContent}${"\\folder".repeat(30)}`));
   expect([await isCut(start), await isCut(end)]).toEqual([true, false]);
   expect((await folder.boundingBox())!.height).toBeLessThan(24);
-  for (const name of ["Search in world names", "Copy: Data folder"]) {
+  const inside = [again.getByRole("switch", { name: "Search in world names" }), again.getByRole("combobox", { name: /^World backups kept/ }), again.getByRole("button", { name: "Copy: Data folder" })];
+  for (const control of inside) {
     await again.keyboard.press("Tab");
-    expect(await again.evaluate(() => document.activeElement!.getAttribute("aria-label"))).toBe(name);
+    expect(await control.evaluate((element) => element === document.activeElement)).toBe(true);
   }
   expect(await again.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth)).toBe(0);
 
