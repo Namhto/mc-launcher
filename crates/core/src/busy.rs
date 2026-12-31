@@ -390,6 +390,22 @@ mod tests {
     }
 
     #[test]
+    fn works_with_packs_are_about_their_kind_and_all_others_about_none() {
+        let groups = [vec![Packs, UpdatePacks], vec![Shaders, UpdateShaders]];
+        let group_of = |work| groups.iter().position(|group| group.contains(&work));
+        for one in ALL {
+            for other in ALL {
+                let is_same = group_of(one) == group_of(other);
+                assert_eq!(
+                    one.is_about_the_same(other),
+                    is_same,
+                    "{one:?} and {other:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn what_goes_on_says_what_may_begin_beside_it() {
         for work in [Install, Verify] {
             let expected = [
