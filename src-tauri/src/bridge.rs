@@ -1706,7 +1706,7 @@ mod tests {
             instances,
             json!({ "all": [{ "id": "survival", "name": "Survival",
                 "game": { "version": "26.4.1", "type": "release" }, "loader": null, "worlds": 0,
-                "mods": 0, "resourcePacks": 0, "lastPlayed": null, "window": null, "java": {}, "installed": false, "colour": "green", "presets": [], "modpack": false }], "unusable": [] })
+                "mods": 0, "resourcePacks": 0, "packInGame": false, "lastPlayed": null, "window": null, "java": {}, "installed": false, "colour": "green", "presets": [], "modpack": false }], "unusable": [] })
         );
         let world = one.join(".minecraft/saves/Oakridge");
         std::fs::create_dir_all(&world).unwrap();

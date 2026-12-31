@@ -87,8 +87,13 @@ const ROWS: [Row; 27] = [
 /// Says of each pack whether it is made for other versions than `game`, whose client is at this place when it is
 /// installed. A pack that does not say its format is left alone, and so are all when that of the game is not known.
 /// It blocks.
-pub(super) fn compare(packs: &mut [InstancePack], game: &str, client: &Path, all: &Releases) {
-    let Some(wanted) = stated(client).or_else(|| listed(game)) else {
+pub(super) fn compare(
+    packs: &mut [InstancePack],
+    game: &str,
+    client: Option<&Path>,
+    all: &Releases,
+) {
+    let Some(wanted) = client.and_then(stated).or_else(|| listed(game)) else {
         return;
     };
     for pack in packs {
@@ -161,7 +166,7 @@ pub(super) fn is_far_behind(old: &str, game: &str, all: &Releases) -> bool {
 
 /// Whether the player chooses the pack in the game alone. From 1.6.1 to 1.6.4 it uses one at a
 /// time and writes that down in another way. The versions before have no resource packs.
-pub(super) fn is_chosen_in_game(game: &str) -> bool {
+pub(crate) fn is_chosen_in_game(game: &str) -> bool {
     let [first, end] = ["1.6", "1.7"].map(Version::read);
     let game = Version::read(game);
     first <= game && game < end

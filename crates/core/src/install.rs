@@ -471,8 +471,14 @@ pub(crate) fn in_the_store(resolved: &Resolved, root: &Path) -> InTheStore {
     }
 }
 
+/// Where the game itself is kept once it is installed. A version is named in the file of an instance, which can come
+/// from anybody, so a name that leads somewhere else has no place.
+pub(crate) fn place_of_the_client(root: &Path, version: &str) -> Option<PathBuf> {
+    is_name(version).then(|| client_of(root, version))
+}
+
 /// Where the game itself is kept, beside its description.
-pub(crate) fn client_of(root: &Path, version: &str) -> PathBuf {
+fn client_of(root: &Path, version: &str) -> PathBuf {
     let versions = root.join(kept::FOLDER);
     versions.join(version).join(format!("{version}.jar"))
 }

@@ -18,6 +18,7 @@ fn all() -> Releases {
         ("1.13", 2018),
         ("1.14.4", 2019),
         ("1.19.2", 2022),
+        ("1.20.4", 2023),
         ("1.21.4", 2024),
         ("1.21.11", 2025),
         ("26.3", 2026),
@@ -43,7 +44,7 @@ fn a_pack(says: &str) -> TempDir {
 /// What the player hears of a pack in a version whose client is at this place.
 fn hint_with(says: &str, game: &str, client: &Path, all: &Releases) -> Option<OtherVersion> {
     let mut packs = packs_in(a_pack(says).path(), &Lock::default(), &[]).unwrap();
-    compare(&mut packs, game, client, all);
+    compare(&mut packs, game, Some(client), all);
     packs.remove(0).other_version
 }
 
@@ -85,6 +86,7 @@ fn a_pack_for_another_version_says_which_and_how_far_away_that_is() {
         (r#""pack_format": 75"#, "26.4.1", is(Older, Some("1.21.11"))),
         // Two years are the border.
         (r#""pack_format": 46"#, "26.4.1", is(Older, Some("1.21.4"))),
+        (r#""pack_format": 22"#, "26.4.1", is(TooOld, Some("1.20.4"))),
         (r#""pack_format": 4"#, "26.4.1", is(TooOld, Some("1.14.4"))),
         (r#""pack_format": 1"#, "1.12.2", is(Older, Some("1.8.9"))),
         // The textures got other names between them.
@@ -155,6 +157,9 @@ fn the_client_of_the_game_says_which_format_it_takes() {
         hint(old, r#"{ "pack_version": 107 }"#),
         Some(PackAge::Older)
     );
+    // What the client says comes before the table.
+    let of_a_release = hint_with(new, "26.4.1", &client(whole), &all());
+    assert_eq!(of_a_release, None);
     // Nothing is known of this version, so nothing is said.
     for unclear in ["{}", "[", r#"{ "pack_version": { "resource_major": 1 } }"#] {
         assert_eq!(hint(old, unclear), None, "{unclear}");

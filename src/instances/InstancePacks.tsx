@@ -26,6 +26,8 @@ interface Props {
   tasks: Task[];
   /** The game of the instance, while it runs. */
   game: RunningGame | undefined;
+  /** The player chooses the pack in the game alone. */
+  isChosenInGame: boolean;
   /** How many packs it has, as far as the screen knows. */
   count: number;
   /** A pack has gone, and the instance has another number of them. */
@@ -70,7 +72,7 @@ const columns = (hasDetails: boolean, isChosenInGame: boolean): Column[] => [
 ];
 
 /** The resource packs of one instance: which are on and which wins, the ways to add one, and which have a newer version. */
-export function InstancePacks({ id, tasks, game, count, onRemoved }: Props) {
+export function InstancePacks({ id, tasks, game, isChosenInGame, count, onRemoved }: Props) {
   // The game has changed which are on, and what the player has done meanwhile is done when it has ended.
   const ending = `${lastEnding(tasks)} ${game?.since}`;
   const looked = useInstancePacks(id, ending);
@@ -118,8 +120,6 @@ export function InstancePacks({ id, tasks, game, count, onRemoved }: Props) {
   const words = typed.trim().toLowerCase();
   const listed = all.filter(({ name }) => name.toLowerCase().includes(words));
   // They come first, and the filter changes nothing about their places.
-  // The game keeps the one that it uses to itself then.
-  const isChosenInGame = all.some((pack) => pack.isChosenInGame);
   const on = isChosenInGame ? [] : all.filter(({ isOn }) => isOn);
   const placeOf = (pack: InstancePack | undefined) => (pack && on.includes(pack) ? on.indexOf(pack) + 1 : undefined);
   const place = placeOf(all.find(({ file }) => file === placed));
@@ -316,6 +316,7 @@ export function InstancePacks({ id, tasks, game, count, onRemoved }: Props) {
               place={placeOf(pack)}
               of={on.length}
               isOn={switched[pack.file]?.isOn ?? willBeOn(pack)}
+              isChosenInGame={isChosenInGame}
               isRunning={game !== undefined}
               waitsFor={waitsFor}
               isSwitching={pack.file in switched}

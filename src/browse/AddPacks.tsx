@@ -138,7 +138,7 @@ export function AddPacks({ id, heading }: Props) {
           };
         }}
         none={<Button onClick={() => (window.location.hash = tab)}>{say("mods.to-instance")}</Button>}
-        note={say("find-packs.about-install")}
+        note={say(instance?.packInGame ? "find-packs.about-install.in-game" : "find-packs.about-install")}
       />
     </>
   );

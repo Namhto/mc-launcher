@@ -25,11 +25,11 @@ const HINTS: Record<PackAge, () => string> = {
 };
 
 /** What it means for the player that a pack is made for other versions of the game. */
-function lineFor({ age, game: version }: OtherVersion, isOn: boolean): string {
+function lineFor({ age, game: version }: OtherVersion, isOn: boolean, isLeaving: boolean): string {
   if (age === "older") return version ? say("instance-packs.older.for", { version }) : say("instance-packs.older.unnamed");
   if (age === "newer") return version ? say("instance-packs.newer.for", { version }) : say("instance-packs.newer.unnamed");
   const madeFor = version ? say("instance-packs.too-old.for", { version }) : say("instance-packs.too-old.unnamed");
-  return `${madeFor} ${say(isOn ? "instance-packs.too-old.on" : "instance-packs.too-old.off")}`;
+  return isLeaving ? madeFor : `${madeFor} ${say(isOn ? "instance-packs.too-old.on" : "instance-packs.too-old.off")}`;
 }
 
 /** The one format that a pack is made for, or the first and the last. */
@@ -49,6 +49,8 @@ interface Props {
   of: number;
   /** What its switch says. */
   isOn: boolean;
+  /** The player chooses the pack in the game alone, so it has no place and no switch here. */
+  isChosenInGame: boolean;
   isRunning: boolean;
   /** What the switch and the order have to wait for, while something goes on. */
   waitsFor: string | undefined;
@@ -81,9 +83,9 @@ function statusOf({ project }: InstancePack, known: Known): string {
 
 /** One pack in the table of the Resource packs tab. */
 export function PackRow(props: Props) {
-  const { instance, pack, row, place, of, isOn, isRunning, waitsFor, isSwitching, onTurn, onMove, onRemove, onKeep } = props;
+  const { instance, pack, row, place, of, isOn, isChosenInGame, isRunning, waitsFor, isSwitching, onTurn, onMove, onRemove, onKeep } = props;
   const { hasDetails, isNew, isNewer, known, task, isWaiting, onUpdate, onPage } = props;
-  const { file, name, description, fault, stamp, project, version, shownFile, stage, waiting, otherVersion, isChosenInGame } = pack;
+  const { file, name, description, fault, stamp, project, version, shownFile, stage, waiting, otherVersion } = pack;
   const isLeaving = waiting === "remove";
   const isOffered = isNewer && !isLeaving;
   const off = whatWaits(waiting, isRunning) || (pack.isOn || isChosenInGame ? "" : say("instance-mods.off"));
@@ -140,7 +142,7 @@ export function PackRow(props: Props) {
             {fault ? (
               <span className="mods-line packs-fault">{FAULTS[fault]()}</span>
             ) : otherVersion ? (
-              <span className="mods-line">{lineFor(otherVersion, isOn)}</span>
+              <span className="mods-line">{lineFor(otherVersion, isOn, isLeaving)}</span>
             ) : (
               description && (
                 <span className="mods-line mods-does" title={description}>

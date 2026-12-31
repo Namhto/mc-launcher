@@ -14,7 +14,7 @@ const instance: Instance = {
   loader: null,
   worlds: 0,
   mods: 0,
-  resourcePacks: 0,
+  resourcePacks: 0, packInGame: false,
   lastPlayed: null,
   window: null,
   java: {},
@@ -101,6 +101,14 @@ test("the packs for the instance are there with what helps to choose", async () 
   const back = await screen.findByRole("link", { name: "PvP" });
   expect(back.getAttribute("href")).toBe("#/instance/pvp/resource-packs");
   expect(screen.getByText("A new pack goes to the top of the list and is turned on.")).toBeTruthy();
+});
+
+test("in a version that uses one pack at a time, the player reads where to choose it", async () => {
+  instance.packInGame = true;
+  open();
+  await screen.findByText("This game version uses one pack at a time. Choose a new one in the game, under Options.");
+  expect(screen.queryByText(/is turned on/)).toBeNull();
+  instance.packInGame = false;
 });
 
 test("the styles and the resolutions narrow the list together", async () => {

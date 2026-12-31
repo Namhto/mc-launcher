@@ -26,6 +26,10 @@ test.skipIf(!inject("testBuild"))("G2-5 A resource pack that is too old says so,
   for (const [name, format] of [["Fits", 104], ["Behind", 97], ["Ancient", 1]] as const) await writeFile(path.join(packs, `${name}.zip`), pack(format));
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const before = path.join(dataFolder, "instances", "before");
+  await mkdir(path.join(before, ".minecraft", "resourcepacks"), { recursive: true });
+  await writeFile(path.join(before, "instance.json"), JSON.stringify({ schema: 1, name: "Before", game: { version: "1.6.4", type: "release" } }));
+  await writeFile(path.join(before, ".minecraft", "resourcepacks", "Late.zip"), pack(104));
   const row = (name: string) => main.getByRole("row", { name, exact: true });
   const toggle = (name: string) => main.getByRole("switch", { name, exact: true });
 
@@ -65,4 +69,19 @@ test.skipIf(!inject("testBuild"))("G2-5 A resource pack that is too old says so,
   await main.getByText(/^Newest is for 26\.3 · /).waitFor();
   await main.getByRole("button", { name: "Install Old Bricks" }).click();
   await expect.poll(() => readFile(path.join(packs, "old-bricks.zip"), "utf8").catch(() => "")).toContain("Old Bricks");
+
+  // 1.6.4 keeps to itself which pack it uses, so nothing here says that one is on.
+  await page.getByRole("navigation").getByRole("link", { name: "Instances" }).click();
+  await main.getByRole("link", { name: "Manage Before" }).click();
+  await main.getByRole("link", { name: "Resource packs" }).click();
+  await row("Late").getByText("For a newer version", { exact: true }).waitFor();
+  await main.getByText("This game version uses one pack at a time. Choose it in the game, under Options.").waitFor();
+  expect(await main.getByRole("switch").count()).toBe(0);
+  for (const size of [{ width: 960, height: 640 }, { width: 1280, height: 800 }]) {
+    await page.setViewportSize(size);
+    expect(await frameProblems(page, { width: WIDTHS.list }), `1.6.4 at ${size.width}`).toEqual([]);
+  }
+  await main.getByRole("link", { name: "Browse packs" }).click();
+  await main.getByRole("button", { name: "Show packs for other versions" }).click();
+  await main.getByText("This game version uses one pack at a time. Choose a new one in the game, under Options.").waitFor();
 });

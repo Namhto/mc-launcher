@@ -736,6 +736,8 @@ export type Instance = {
 	worlds: number,
 	mods: number,
 	resourcePacks: number,
+	/**  Its resource pack is chosen in the game alone, because this version keeps that in a way of its own. */
+	packInGame: boolean,
 	/**  When it was played last, in seconds since 1970. */
 	lastPlayed?: number | null,
 	/**  The window of the game. Without one it is the usual one of the launcher. */
@@ -845,8 +847,6 @@ export type InstancePack = {
 	stamp: string,
 	/**  Whether the game uses it. It says so itself, in its own file. */
 	isOn: boolean,
-	/**  The player chooses it in the game alone, because this version of the game keeps that in another way. */
-	isChosenInGame: boolean,
 	/**  What happens to it once the game has ended. */
 	waiting?: ModChange | null,
 };

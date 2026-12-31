@@ -21,8 +21,9 @@ let then: InstancePack[] | undefined;
 let icons: ReturnType<typeof iconsInTests>;
 /** How many packs the screen knows of before the tab has looked. */
 let count: number;
+let isChosenInGame: boolean;
 
-const pack = (name: string, more: Partial<InstancePack> = {}): InstancePack => ({ file: `${name}.zip`, name, shownFile: `${name}.zip`, project: null, version: "", stage: null, description: `What ${name} draws`, formats: { from: "15", to: "15" }, otherVersion: null, fault: null, stamp: "1", isOn: true, isChosenInGame: false, ...more });
+const pack = (name: string, more: Partial<InstancePack> = {}): InstancePack => ({ file: `${name}.zip`, name, shownFile: `${name}.zip`, project: null, version: "", stage: null, description: `What ${name} draws`, formats: { from: "15", to: "15" }, otherVersion: null, fault: null, stamp: "1", isOn: true, ...more });
 const refuses = (...refused: RefusedPack[]): AddedPacks => ({ begun: null, refused });
 const begins: AddedPacks = { begun: { type: "task", data: 7 }, refused: [] };
 
@@ -35,6 +36,7 @@ beforeEach(() => {
   added = begins;
   asked = [];
   count = 2;
+  isChosenInGame = false;
   updates = { newer: [], known: [], unknown: [], joined: false };
   isAnew = [];
   updated = { type: "task", data: 7 };
@@ -70,7 +72,7 @@ beforeEach(() => {
   }, { shouldMockEvents: true });
 });
 
-const Tab = ({ game }: { game?: RunningGame }) => <InstancePacks id="pvp" tasks={useTasks()} game={game} count={count} onRemoved={() => asked.push("another number")} />;
+const Tab = ({ game }: { game?: RunningGame }) => <InstancePacks id="pvp" tasks={useTasks()} game={game} isChosenInGame={isChosenInGame} count={count} onRemoved={() => asked.push("another number")} />;
 const settle = () => act(() => new Promise((done) => setTimeout(done, 5)));
 const open = async () => {
   render(<Tab />);
@@ -170,6 +172,13 @@ test("a pack that is made for another version says so, and is turned on like any
   expect(asked).toEqual(["Old.zip turnOn"]);
 });
 
+test("a pack that leaves with the end of the game is not offered to be turned on", async () => {
+  packs = [pack("Old", { otherVersion: { age: "tooOld", game: "1.8.9" }, waiting: "remove" })];
+  await open();
+  expect(screen.getByText(/^Made for/).textContent).toBe("Made for 1.8.9, a much older game version.");
+  expect(screen.queryByText("Too old")).toBeNull();
+});
+
 test("a newer build and a file that nobody knows are said beside the hint", async () => {
   const other = { age: "older" as const, game: "26.3" };
   packs = [pack("Fancy", { project: "fancy", otherVersion: other }), pack("Plain", { project: "plain", otherVersion: other })];
@@ -183,7 +192,8 @@ test("a newer build and a file that nobody knows are said beside the hint", asyn
 });
 
 test("in a version that uses one pack at a time, the player reads where to choose it", async () => {
-  packs = [pack("Fancy", { isOn: true, isChosenInGame: true }), pack("Plain", { isOn: false, isChosenInGame: true })];
+  packs = [pack("Fancy", { isOn: true }), pack("Plain", { isOn: false })];
+  isChosenInGame = true;
   await open();
   await screen.findByText("This game version uses one pack at a time. Choose it in the game, under Options.");
   expect(screen.queryByRole("switch")).toBeNull();

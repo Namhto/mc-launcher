@@ -359,6 +359,7 @@
   "find-packs.newest-for": "Newest is for {version}",
   "find-packs.too-old": "Too old · Newest is for {version}",
   "find-packs.about-install": "A new pack goes to the top of the list and is turned on.",
+  "find-packs.about-install.in-game": "This game version uses one pack at a time. Choose a new one in the game, under Options.",
   "pack-category.vanilla-like": "Vanilla-like",
   "pack-category.realistic": "Realistic",
   "pack-category.simplistic": "Simple",

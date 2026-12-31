@@ -116,7 +116,7 @@ A resource pack is made for one or more pack formats, and each version of the ga
 - **The format of the game** stands in the `version.json` of its client since 1.14. For a version that is not installed yet, and for those before, the launcher has a table of all releases, which also says for which release a pack is. A snapshot that is not installed has no format, and nothing is said then.
 - **Far behind** is more than two years between the release of the pack and the version of the instance, by the days in Mojang's list of versions, or 1.13 between them, because that version gave the textures of blocks and items other names. Browse packs marks a pack for another version by the same rule, by the version that its newest build is for.
 - An update comes before the hint: the newer build may be for this version.
-- The versions 1.6.1 to 1.6.4 use one pack at a time and write that down in another way. The tab has no switch and no order there, and says that the pack is chosen in the game.
+- The versions 1.6.1 to 1.6.4 use one pack at a time and write that down in another way. The tab has no switch and no order there, and says that the pack is chosen in the game, as Browse packs does. A new pack is only put into the folder.
 
 ## Mods that do not fit
 

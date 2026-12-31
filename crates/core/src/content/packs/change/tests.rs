@@ -7,7 +7,7 @@ use crate::busy::Begun;
 use crate::content::add::tests::{Trial, root_of};
 use crate::content::packs::InstancePack;
 use crate::content::packs::made_for::PackAge;
-use crate::content::packs::tests::a_pack;
+use crate::content::packs::tests::{a_pack, zip};
 use crate::instance::InstanceCopy;
 
 /// An instance with these packs in its folder, none of which is on.
@@ -395,15 +395,45 @@ async fn a_pack_that_is_much_too_old_is_turned_on_and_off_like_any_other() {
             (hint.age, hint.game.as_deref()),
             (PackAge::TooOld, Some("1.8.9"))
         );
-        assert!(!pack.is_chosen_in_game);
     }
 }
 
 #[tokio::test]
 async fn in_1_6_the_player_chooses_the_pack_in_the_game() {
     let trial = with(&["a.zip"]);
+    let is_in_game = || trial.core.instance("modded").unwrap().pack_in_game;
+    assert!(!is_in_game());
     plays(&trial, "1.6.4");
-    let pack = seen(&trial).await.remove(0);
-    assert!(pack.is_chosen_in_game);
-    assert_eq!(pack.other_version.unwrap().age, PackAge::Newer);
+    assert!(is_in_game());
+    let hint = seen(&trial).await.remove(0).other_version.unwrap();
+    assert_eq!(hint.age, PackAge::Newer);
+
+    // A new one stays as it is, also while the game runs.
+    add(&trial, &["b.zip"]).await;
+    let running = game(&trial);
+    add(&trial, &["c.zip"]).await;
+    assert_eq!(list(&trial).await, "a b c");
+    assert_eq!(waiting(&trial).await, []);
+    ends(&trial, running);
+    assert!(!root_of(&trial).join(".minecraft/options.txt").exists());
+}
+
+#[tokio::test]
+async fn a_version_that_is_a_path_leads_to_no_file() {
+    let trial = with(&["old.zip"]);
+    let elsewhere = tempfile::tempdir().unwrap();
+    let version = r#"{ "pack_version": { "resource": 900 } }"#;
+    let client = zip(&[("version.json", version.as_bytes())]);
+    fs::write(elsewhere.path().join("game.jar"), &client).unwrap();
+    let store = trial.root.path().join("shared/versions/real");
+    fs::create_dir_all(&store).unwrap();
+    fs::write(store.join("real.jar"), client).unwrap();
+
+    plays(&trial, "real");
+    assert!(seen(&trial).await[0].other_version.is_some());
+    let outside = elsewhere.path().join("game");
+    for version in [outside.to_str().unwrap(), "../versions/real/real"] {
+        plays(&trial, version);
+        assert_eq!(seen(&trial).await[0].other_version, None, "{version}");
+    }
 }
