@@ -63,6 +63,13 @@ pub enum InstanceWork {
     Delete,
 }
 
+/// The two kinds of packs, as far as the works go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OfPacks {
+    Resource,
+    Shader,
+}
+
 /// What came of asking for some work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "type", content = "data", rename_all = "camelCase")]
@@ -86,9 +93,27 @@ impl Begun {
 impl InstanceWork {
     /// Whether both are about the same kind of packs, or neither is about packs.
     pub(crate) fn is_about_the_same(self, other: Self) -> bool {
-        let is_for_packs = |one| matches!(one, Self::Packs | Self::UpdatePacks);
-        let is_for_shaders = |one| matches!(one, Self::Shaders | Self::UpdateShaders);
-        is_for_packs(self) == is_for_packs(other) && is_for_shaders(self) == is_for_shaders(other)
+        self.packs() == other.packs()
+    }
+
+    /// The kind of the packs that it is about, if any. Each new work has to say it.
+    fn packs(self) -> Option<OfPacks> {
+        match self {
+            Self::Packs | Self::UpdatePacks | Self::ChangePacks => Some(OfPacks::Resource),
+            Self::Shaders | Self::UpdateShaders | Self::ChangeShaders => Some(OfPacks::Shader),
+            Self::Install
+            | Self::Verify
+            | Self::Launch
+            | Self::Game
+            | Self::Copy
+            | Self::Mods
+            | Self::Update
+            | Self::Undo
+            | Self::Apply
+            | Self::Change
+            | Self::TestJava
+            | Self::Delete => None,
+        }
     }
 
     /// Every rule about two things at the same instance is here: whether this one, which goes on, keeps
@@ -391,10 +416,12 @@ mod tests {
 
     #[test]
     fn works_with_packs_are_about_their_kind_and_all_others_about_none() {
-        let groups = [vec![Packs, UpdatePacks], vec![Shaders, UpdateShaders]];
+        let shaders = [Shaders, UpdateShaders, ChangeShaders];
+        let groups = [[Packs, UpdatePacks, ChangePacks], shaders];
+        let all = ALL.into_iter().chain(shaders);
         let group_of = |work| groups.iter().position(|group| group.contains(&work));
-        for one in ALL {
-            for other in ALL {
+        for one in all.clone() {
+            for other in all.clone() {
                 let is_same = group_of(one) == group_of(other);
                 assert_eq!(
                     one.is_about_the_same(other),
