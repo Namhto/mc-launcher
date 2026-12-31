@@ -15,6 +15,7 @@ use super::add::{not_added, settle};
 use super::find::{best, fits};
 use super::{in_folder, is_pack_name, options, stamp_of};
 use crate::Outlet;
+use crate::content::change::Changer;
 use crate::content::lock::{Entry, Lock};
 use crate::content::update::nothing_changed;
 use crate::content::{Build, Source, Stage};
@@ -71,6 +72,7 @@ pub(crate) struct Packer {
     /// Whoever has it changes packs of the lockfile.
     pub turn: Arc<tokio::sync::Mutex<()>>,
     pub hashes: Arc<Hashes>,
+    pub changer: Arc<Changer>,
 }
 
 /// A pack in the folder that is one file.
@@ -176,7 +178,8 @@ impl Packer {
             .await?;
         let line = format!("{id:?} has the resource pack {} now", build.file.name);
         let (root, this_id, called) = (self.root.clone(), id.to_owned(), name.to_owned());
-        on_the_disk(&seen.folder, move |folder| {
+        let changer = Arc::clone(&self.changer);
+        let said = on_the_disk(&seen.folder, move |folder| {
             // An instance that is gone does not come back.
             instance::game_of(&root, &this_id)?;
             fs::create_dir_all(folder).map_err(|error| not_added(folder, &error))?;
@@ -187,11 +190,13 @@ impl Packer {
                 if is_new {
                     let _ = patiently(|| fs::rename(folder.join(&file), &copy));
                 }
-            })
+            })?;
+            let said = fill("packs.added", &[("names", &called)]);
+            Ok(changer.turn_on_new(&this_id, &[file], said))
         })
         .await?;
         self.out.log(LogLevel::Info, line);
-        Ok(fill("packs.added", &[("names", name)]))
+        Ok(said)
     }
 
     /// The build that is installed for a version of the game.
@@ -257,6 +262,13 @@ impl Packer {
 
     async fn update_now(&self, id: &str, project: Option<&str>, step: &Step) -> Result<Text> {
         let look = async {
+            let (changer, this_id) = (Arc::clone(&self.changer), id.to_owned());
+            // What waits names the files as they are now.
+            let settle = move |_: &Path| {
+                changer.settle_packs(&this_id);
+                Ok(())
+            };
+            on_the_disk(&self.root, settle).await?;
             let game = self.game(id).await?;
             let seen = self.see(id).await?;
             let known = self.known(&seen).await?;

@@ -88,3 +88,13 @@ body {
   outline: var(--focus-ring);
   outline-offset: var(--space-1);
 }
+
+/* What only a screen reader says. */
+.only-heard {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

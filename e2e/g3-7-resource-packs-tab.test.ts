@@ -91,7 +91,7 @@ test.skipIf(!inject("testBuild"))("G3-7 Resource packs are listed, chosen and dr
   await main.getByRole("button", { name: "More for Resource packs" }).click();
   await page.getByRole("menuitemcheckbox", { name: "Show versions and formats" }).click();
   for (const [name, formats] of [["Fancy", "1"], ["Newer", "88.1–104"], ["Fancy (1)", "34–46"], ["broken", "Not given"]] as const) {
-    expect(await row(name).getByRole("cell").nth(1).innerText()).toBe(formats);
+    expect(await row(name).getByRole("cell").nth(2).innerText()).toBe(formats);
   }
   for (const size of [{ width: 1280, height: 800 }, { width: 960, height: 600 }]) {
     await page.setViewportSize(size);

@@ -107,7 +107,7 @@ test("the styles and the resolutions narrow the list together", async () => {
   await screen.findByText("Pack 1");
   const filters = within(screen.getByRole("complementary", { name: "Filters" }));
   const boxes = filters.getAllByRole("checkbox").map((one) => one.closest("label")!.textContent);
-  expect(boxes).toEqual(["Vanilla-like", "Realistic", "Simple", "Themed", "16x or less", "32x", "64x", "128x or more", "Not already installed", "Older packs too"]);
+  expect(boxes).toEqual(["Vanilla-like", "Realistic", "Simple", "Themed", "16x or less", "32x", "64x", "128x or more", "Not already installed", "Packs for other versions too"]);
 
   fireEvent.click(button("Next"));
   await screen.findByText("Pack 2");
@@ -143,13 +143,13 @@ test("older packs come when the player wants them, and each says what it is for"
   await screen.findByText("Pack 2");
 
   // They are another list, which begins at its first page.
-  fireEvent.click(button("Show older packs"));
+  fireEvent.click(button("Show packs for other versions"));
   // It stands out from what the pack is like.
   expect((await screen.findByText("Newest is for 1.20.4")).className).toBe("browse-warning");
   // All of it is one line, and each child of the row's line is one.
   expect(screen.getByText("Newest is for 1.20.4").parentElement!.textContent).toBe("Newest is for 1.20.4 · 32x · 4.0 MB");
   expect(last()).toEqual({ ...usual, older: true });
-  expect(box("Older packs too").checked).toBe(true);
+  expect(box("Packs for other versions too").checked).toBe(true);
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Resource packs" }));
 
   // It can be installed all the same.
@@ -161,7 +161,7 @@ test("when only packs for other versions fit, the line says so", async () => {
   answer = ({ older }) => (older ? { packs: [pack("Old Library")], total: 1, there: 0, older: 0 } : { packs: [], total: 0, there: 0, older: 1 });
   open();
   await screen.findByText("No resource pack for this game version fits. 1 that is made for another one does.");
-  fireEvent.click(button("Show older packs"));
+  fireEvent.click(button("Show packs for other versions"));
   await screen.findByText("What Old Library looks like.");
 });
 

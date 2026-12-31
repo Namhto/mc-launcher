@@ -158,6 +158,10 @@ export const commands = {
 	choosePacks: (instance: string, options?: InvokeOptions) => typedError<AddedPacks, CoreError>(__TAURI_INVOKE("choose_packs", { instance }, options)),
 	/** Adds the files that the player has dropped on the window to the resource packs of an instance. */
 	addDroppedPacks: (instance: string, options?: InvokeOptions) => typedError<AddedPacks, CoreError>(__TAURI_INVOKE("add_dropped_packs", { instance }, options)),
+	/** Turns a resource pack of an instance on or off, or removes it. While its game runs, that waits for the end. */
+	changePack: (instance: string, file: string, change: ModChange, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("change_pack", { instance, file, change }, options)),
+	/** Lets a resource pack of an instance change places with the next one that is on, above it or below it. */
+	movePack: (instance: string, file: string, isUp: boolean, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("move_pack", { instance, file, isUp }, options)),
 	/** Shows the player the folder with the resource packs of an instance. */
 	showPacksFolder: (instance: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("show_packs_folder", { instance }, options)),
 	/** Turns mods of an instance on or off, or removes them. While its game runs, that waits for the end. */
@@ -835,6 +839,10 @@ export type InstancePack = {
 	fault?: PackFault | null,
 	/**  Changes when the file does. */
 	stamp: string,
+	/**  Whether the game uses it. It says so itself, in its own file. */
+	isOn: boolean,
+	/**  What happens to it once the game has ended. */
+	waiting?: ModChange | null,
 };
 
 export type InstanceWork = 
@@ -860,6 +868,8 @@ export type InstanceWork =
 "packs" | 
 /**  Newer builds take the place of its resource packs. */
 "updatePacks" | 
+/**  The same is done with its resource packs, or their order changes. */
+"changePacks" | 
 /**  Mods that are there are turned on or off, or removed. That is no task and takes a moment. */
 "change" | 
 /**  Its Java is tried with its options, without the game. That is no task, and the player waits for it. */
@@ -1060,11 +1070,11 @@ export type MemoryOf =
 /**  What a mod is about, as Modrinth sorts them. Its names are those of Modrinth. */
 export type ModCategory = "adventure" | "cursed" | "decoration" | "economy" | "equipment" | "food" | "game-mechanics" | "library" | "magic" | "management" | "minigame" | "mobs" | "optimization" | "social" | "storage" | "technology" | "transportation" | "utility" | "worldgen";
 
-/**  What the player does with a mod that is there. */
+/**  What the player does with a mod or a resource pack that is there. */
 export type ModChange = 
-/**  Its file gets the name back that the loader looks for. */
+/**  The file of a mod gets the name back that the loader looks for. */
 "turnOn" | 
-/**  Its file gets a name that the loader passes over. */
+/**  The file of a mod gets a name that the loader passes over. */
 "turnOff" | 
 /**  Its file goes into the recycle bin. */
 "remove" | 

@@ -146,7 +146,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
               onRemoved={() => setRemovals((before) => before + 1)}
             />
           ) : part === "resource-packs" ? (
-            <InstancePacks id={id} tasks={tasks} count={instance.resourcePacks} />
+            <InstancePacks id={id} tasks={tasks} game={game} count={instance.resourcePacks} onRemoved={() => setRemovals((before) => before + 1)} />
           ) : part === "java" ? (
             <JavaOptions instance={instance} ask={ask} startWithout={isAllowed && !game && !task ? startWithout : undefined} />
           ) : (

@@ -1,0 +1,291 @@
+use std::fs;
+
+use serde_json::Value;
+
+use super::*;
+use crate::busy::Begun;
+use crate::content::add::tests::{Trial, root_of};
+use crate::content::packs::InstancePack;
+use crate::content::packs::tests::a_pack;
+use crate::instance::InstanceCopy;
+
+/// An instance with these packs in its folder, none of which is on.
+fn with(names: &[&str]) -> Trial {
+    let trial = Trial::new(&[], &[]);
+    for name in names {
+        put(&trial, name);
+    }
+    trial
+}
+
+fn put(trial: &Trial, name: &str) {
+    let folder = root_of(trial).join(".minecraft/resourcepacks");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join(name), a_pack(name, 88)).unwrap();
+}
+
+async fn seen(trial: &Trial) -> Vec<InstancePack> {
+    trial.core.instance_packs("modded").await.unwrap()
+}
+
+/// The names of all packs as the player sees them, with a sign before each that is on.
+async fn list(trial: &Trial) -> String {
+    let packs = seen(trial).await.into_iter();
+    let names = packs.map(|pack| match pack.is_on {
+        true => format!("+{}", pack.name),
+        false => pack.name,
+    });
+    names.collect::<Vec<_>>().join(" ")
+}
+
+async fn change(trial: &Trial, name: &str, change: ModChange) -> Result<()> {
+    trial.core.change_pack("modded", name, change).await
+}
+
+async fn turned_on(trial: &Trial, names: &[&str]) {
+    for name in names {
+        change(trial, name, ModChange::TurnOn).await.unwrap();
+    }
+}
+
+async fn waiting(trial: &Trial) -> Vec<(String, ModChange)> {
+    let packs = seen(trial).await.into_iter();
+    packs
+        .filter_map(|pack| Some((pack.name, pack.waiting?)))
+        .collect()
+}
+
+fn options(trial: &Trial) -> PathBuf {
+    root_of(trial).join(".minecraft/options.txt")
+}
+
+fn game(trial: &Trial) -> Held {
+    let held = trial.core.busy.begin("modded", InstanceWork::Game);
+    held.ok().unwrap()
+}
+
+fn ends(trial: &Trial, game: Held) {
+    let _turn = trial.core.changer.settle_after_the_game("modded");
+    drop(game);
+}
+
+/// Files of the player come into the instance. The answer is what the player reads then.
+async fn add(trial: &Trial, names: &[&str]) -> String {
+    let own = tempfile::tempdir().unwrap();
+    let files = names.iter().map(|name| {
+        let path = own.path().join(name);
+        fs::write(&path, a_pack(&format!("new {name}"), 88)).unwrap();
+        path
+    });
+    let begun = trial.core.add_packs("modded", files.collect()).await;
+    let Some(Begun::Task(task)) = begun.unwrap().begun else {
+        panic!("nothing began");
+    };
+    trial.end_of(task).await.stage.to_string()
+}
+
+#[tokio::test]
+async fn packs_are_turned_on_ordered_and_turned_off() {
+    let trial = with(&["a.zip", "b.zip", "c.zip"]);
+    assert_eq!(list(&trial).await, "a b c");
+
+    turned_on(&trial, &["a.zip", "c.zip"]).await;
+    assert_eq!(list(&trial).await, "+c +a b");
+    trial.core.move_pack("modded", "a.zip", true).await.unwrap();
+    assert_eq!(list(&trial).await, "+a +c b");
+    trial
+        .core
+        .move_pack("modded", "a.zip", false)
+        .await
+        .unwrap();
+    assert_eq!(list(&trial).await, "+c +a b");
+    change(&trial, "c.zip", ModChange::TurnOff).await.unwrap();
+    assert_eq!(list(&trial).await, "+a b c");
+    assert!(waiting(&trial).await.is_empty());
+}
+
+#[tokio::test]
+async fn what_the_game_has_changed_is_read_back() {
+    let trial = with(&["a.zip", "b.zip"]);
+    turned_on(&trial, &["a.zip"]).await;
+    let line = "resourcePacks:[\"vanilla\",\"file/a.zip\",\"file/b.zip\"]\n";
+    fs::write(options(&trial), line).unwrap();
+    assert_eq!(list(&trial).await, "+b +a");
+    // While it cannot be read, nobody says that all of them are off.
+    fs::remove_file(options(&trial)).unwrap();
+    fs::create_dir(options(&trial)).unwrap();
+    trial.core.instance_packs("modded").await.unwrap_err();
+}
+
+#[tokio::test]
+async fn new_packs_win_and_are_on() {
+    let trial = with(&["mine.zip", "off.zip"]);
+    turned_on(&trial, &["mine.zip"]).await;
+    assert_eq!(add(&trial, &["x.zip", "y.zip"]).await, "Added: x, y");
+    assert_eq!(list(&trial).await, "+x +y +mine off");
+    // One that is there already stays as the player has it.
+    change(&trial, "y.zip", ModChange::TurnOff).await.unwrap();
+    assert_eq!(add(&trial, &["y.zip"]).await, "In this instance already: y");
+    assert_eq!(list(&trial).await, "+x +mine off y");
+}
+
+#[tokio::test]
+async fn new_packs_are_there_also_when_the_list_cannot_be_changed() {
+    let trial = with(&[]);
+    fs::create_dir_all(options(&trial)).unwrap();
+    let said = add(&trial, &["x.zip"]).await;
+    assert_eq!(said, &*fill("packs.added-but-off", &[("said", "Added: x")]));
+    assert!(
+        root_of(&trial)
+            .join(".minecraft/resourcepacks/x.zip")
+            .exists()
+    );
+}
+
+#[tokio::test]
+async fn what_is_done_while_the_game_runs_waits_for_its_end() {
+    let trial = with(&["a.zip", "b.zip", "c.zip"]);
+    turned_on(&trial, &["b.zip", "a.zip"]).await;
+    let before = fs::read(options(&trial)).unwrap();
+    let running = game(&trial);
+
+    turned_on(&trial, &["c.zip"]).await;
+    change(&trial, "a.zip", ModChange::Remove).await.unwrap();
+    change(&trial, "b.zip", ModChange::TurnOff).await.unwrap();
+    add(&trial, &["x.zip", "y.zip"]).await;
+    let error = trial.core.move_pack("modded", "b.zip", true).await;
+    assert_eq!(error.unwrap_err().code, ErrorCode::GameRunning);
+
+    assert_eq!(fs::read(options(&trial)).unwrap(), before);
+    assert_eq!(list(&trial).await, "+a +b c x y");
+    use ModChange::*;
+    let all = [
+        ("a", Remove),
+        ("b", TurnOff),
+        ("c", TurnOn),
+        ("x", TurnOn),
+        ("y", TurnOn),
+    ];
+    let all = all.map(|(name, change)| (name.to_owned(), change));
+    assert_eq!(waiting(&trial).await, all);
+    // Mods that change meanwhile leave that alone.
+    let lock = Lock::read(&root_of(&trial)).unwrap();
+    Lock::default().write(&root_of(&trial)).unwrap();
+    let after = Lock::read(&root_of(&trial)).unwrap();
+    assert_eq!(after.waiting_packs, lock.waiting_packs);
+    // What the player thinks better of does not wait, nor what would change nothing.
+    change(&trial, "b.zip", TurnOn).await.unwrap();
+    change(&trial, "a.zip", Keep).await.unwrap();
+    assert_eq!(waiting(&trial).await, all[2..]);
+    change(&trial, "a.zip", Remove).await.unwrap();
+
+    // The game writes its list at its end, and the player has put another pack there.
+    let line = "version:4600\nresourcePacks:[\"vanilla\",\"file/a.zip\",\"file/b.zip\"]\n";
+    fs::write(options(&trial), line).unwrap();
+    ends(&trial, running);
+
+    assert_eq!(list(&trial).await, "+x +y +c +b");
+    assert_eq!(trial.recycled(), ["a.zip"]);
+    let file: Value =
+        serde_json::from_slice(&fs::read(root_of(&trial).join("content.lock.json")).unwrap())
+            .unwrap();
+    assert_eq!(file.get("waitingPacks"), None);
+}
+
+#[tokio::test]
+async fn another_file_with_the_name_of_one_that_waits_stays() {
+    let trial = with(&["a.zip"]);
+    let running = game(&trial);
+    change(&trial, "a.zip", ModChange::Remove).await.unwrap();
+    let path = root_of(&trial).join(".minecraft/resourcepacks/a.zip");
+    fs::write(&path, a_pack("another one with more words", 88)).unwrap();
+    assert!(waiting(&trial).await.is_empty());
+
+    ends(&trial, running);
+
+    assert!(path.exists() && trial.recycled().is_empty());
+}
+
+#[tokio::test]
+async fn a_pack_that_comes_while_the_game_starts_is_on_after_it() {
+    let trial = with(&["mine.zip"]);
+    let launch = trial.core.busy.begin("modded", InstanceWork::Launch);
+    add(&trial, &["x.zip"]).await;
+    assert_eq!(list(&trial).await, "mine x");
+    let error = change(&trial, "mine.zip", ModChange::TurnOn).await;
+    assert_eq!(error.unwrap_err().code, ErrorCode::InstanceBusy);
+    drop(launch);
+    // The next launch begins like this.
+    trial.core.changer.settle("modded");
+    assert_eq!(list(&trial).await, "+x mine");
+}
+
+#[tokio::test]
+async fn a_copy_has_the_packs_as_they_were_and_what_waits() {
+    let trial = with(&["a.zip"]);
+    let running = game(&trial);
+    turned_on(&trial, &["a.zip"]).await;
+    let copy = InstanceCopy {
+        name: "Copy".to_owned(),
+        worlds: false,
+    };
+    let task = trial.core.duplicate_instance("modded", copy).unwrap();
+    assert!(!trial.end_of(task).await.state.is_going());
+    ends(&trial, running);
+    assert_eq!(list(&trial).await, "+a");
+    trial.core.changer.settle("copy");
+    let packs = trial.core.instance_packs("copy").await.unwrap();
+    assert!(packs[0].is_on);
+}
+
+#[tokio::test]
+async fn a_removed_pack_is_in_the_recycle_bin_and_nothing_else_knows_it() {
+    let trial = with(&["a.zip", "b.zip"]);
+    fs::create_dir_all(root_of(&trial).join(".minecraft/resourcepacks/Folder")).unwrap();
+    let about = root_of(&trial).join(".minecraft/resourcepacks/Folder/pack.mcmeta");
+    fs::write(about, "{}").unwrap();
+    turned_on(&trial, &["a.zip", "b.zip", "Folder"]).await;
+
+    for name in ["a.zip", "Folder"] {
+        change(&trial, name, ModChange::Remove).await.unwrap();
+    }
+
+    assert_eq!(list(&trial).await, "+b");
+    assert_eq!(trial.recycled(), ["Folder", "a.zip"]);
+    let options = fs::read_to_string(options(&trial)).unwrap();
+    assert!(
+        !options.contains("a.zip") && !options.contains("Folder"),
+        "{options}"
+    );
+    // A name leads nowhere else.
+    for name in ["a.zip", "..", "../mods", ""] {
+        let error = change(&trial, name, ModChange::Remove).await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidInput, "{name:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_pack_that_the_recycle_bin_does_not_take_stays_as_it_is() {
+    let trial = with(&["a.zip"]);
+    turned_on(&trial, &["a.zip"]).await;
+    // Its own recycle bin cannot take what has the name of a file that is there.
+    let bin = trial.root.path().join("bin");
+    fs::write(&bin, "no folder").unwrap();
+    let error = change(&trial, "a.zip", ModChange::Remove)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.message,
+        fill("packs.not-removed", &[("file", "a.zip")])
+    );
+    assert_eq!(list(&trial).await, "+a");
+
+    // What waits goes on waiting then, and is done by the next look.
+    let running = game(&trial);
+    change(&trial, "a.zip", ModChange::Remove).await.unwrap();
+    ends(&trial, running);
+    assert_eq!(waiting(&trial).await, [("a".to_owned(), ModChange::Remove)]);
+    fs::remove_file(&bin).unwrap();
+    trial.core.changer.settle_packs("modded");
+    assert_eq!(list(&trial).await, "");
+}

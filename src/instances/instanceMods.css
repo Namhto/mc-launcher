@@ -193,3 +193,37 @@
 .instance-mods-news:empty {
   position: absolute;
 }
+
+/* The mockup "ResourcePacks". */
+.packs-of-place {
+  width: 132px;
+}
+
+.instance-mods .table .packs-place {
+  padding-inline: var(--space-8) 0;
+}
+
+.packs-place > span {
+  display: flex;
+  align-items: center;
+}
+
+/* As calm as the menu of the row. */
+.packs-place .button {
+  border-color: transparent;
+}
+
+/* The buttons of all rows stand below each other, also when there are ten packs and more. */
+.packs-place > span > span {
+  min-width: 2.5ch;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--size-label);
+}
+
+.packs-order {
+  margin: 0;
+  max-width: var(--width-text);
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}

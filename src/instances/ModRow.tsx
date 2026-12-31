@@ -54,6 +54,9 @@ const NEXT: Record<ModChange, () => string> = {
   keep: () => "",
 };
 
+/** What happens to a mod or a resource pack later, and nothing when it stays as it is. */
+export const whatWaits = (waiting: ModChange | null | undefined, isRunning: boolean) => (waiting ? (isRunning ? LATER : NEXT)[waiting]() : "");
+
 /** Where a mod is from, as far as somebody has said so. The lockfile alone can come from anybody. */
 export function sourceOf({ project }: InstanceMod, known: Known): string {
   if (!project) return say("instance-mods.by-hand");
@@ -83,8 +86,7 @@ export function ModRow(props: Props) {
   const why = whyOf(mod, known);
   const isLeaving = waiting === "remove";
   const isOffered = isNewer && !isLeaving;
-  const later = waiting && (isRunning ? LATER : NEXT)[waiting]();
-  const off = later || (mod.isOn ? "" : say("instance-mods.off"));
+  const off = whatWaits(waiting, isRunning) || (mod.isOn ? "" : say("instance-mods.off"));
   // What the player has to know about it, else why it is there, else what it does.
   const isPinned = mod.isPinned && known !== "no";
   const line =

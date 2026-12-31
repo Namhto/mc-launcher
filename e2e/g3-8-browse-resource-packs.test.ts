@@ -78,15 +78,15 @@ test.skipIf(!inject("testBuild"))("G3-8 Resource packs are found on Modrinth, in
   // One for another version says which, and comes all the same.
   await main.getByRole("searchbox").fill("library");
   await main.getByText("No resource pack for this game version fits. 1 that is made for another one does.").waitFor();
-  await button("Show older packs").click();
+  await button("Show packs for other versions").click();
   const about = main.getByText(/^Newest is for 1\.0 · Vanilla-like · 32x · /);
   await about.waitFor();
   expect((await about.boundingBox())!.height).toBeLessThan(30);
-  expect(await main.getByRole("checkbox", { name: "Older packs too" }).isChecked()).toBe(true);
+  expect(await main.getByRole("checkbox", { name: "Packs for other versions too" }).isChecked()).toBe(true);
   const installed = (name: string) => main.locator(".rows .row").filter({ hasText: name }).getByText("Installed", { exact: true }).waitFor();
   await button("Install Old Library").click();
   await installed("Old Library");
-  await main.getByRole("checkbox", { name: "Older packs too" }).uncheck();
+  await main.getByRole("checkbox", { name: "Packs for other versions too" }).uncheck();
   await main.getByRole("searchbox").fill("");
   for (const name of ["Stone and Timber", "True Ground"]) {
     await button(`Install ${name}`).click();
@@ -107,7 +107,8 @@ test.skipIf(!inject("testBuild"))("G3-8 Resource packs are found on Modrinth, in
   for (const at of [0, 1]) PACKS[at]!.hasNewer = true;
   await writeFile(path.join(game, "resourcepacks", "night.zip"), PACKS[2]!.jar!);
   await writeFile(path.join(game, "resourcepacks", "mine.zip"), file("My own"));
-  await writeFile(path.join(game, "options.txt"), 'fov:0.5\nresourcePacks:["vanilla","file/true-ground.zip","file/stone-and-timber.zip"]\n');
+  const others = '"file/mine.zip","file/night.zip","file/old-library.zip"';
+  await writeFile(path.join(game, "options.txt"), `fov:0.5\nresourcePacks:["vanilla",${others},"file/true-ground.zip","file/stone-and-timber.zip"]\n`);
   await main.getByRole("link", { name: "PvP" }).click();
   await main.getByText("2 updates available.").waitFor();
   await row("mine").getByText("Added by hand").waitFor();
@@ -130,7 +131,7 @@ test.skipIf(!inject("testBuild"))("G3-8 Resource packs are found on Modrinth, in
   await row("True Ground").getByText("True Ground, the second").waitFor();
   expect(await files()).toEqual(["mine.zip", "night.zip", "old-library.zip", "stone-and-timber.zip", "true-ground - Copy.zip", "true-ground-2.zip"]);
   const options = () => readFile(path.join(game, "options.txt"), "utf8");
-  expect(await options()).toBe('fov:0.5\nresourcePacks:["vanilla","file/true-ground-2.zip","file/stone-and-timber.zip"]\n');
+  expect(await options()).toBe(`fov:0.5\nresourcePacks:["vanilla",${others},"file/true-ground-2.zip","file/stone-and-timber.zip"]\n`);
   await button("Update all").click();
   await main.getByText("Updated: Stone and Timber", { exact: true }).waitFor();
   await expect.poll(() => main.getByText("Update available").count()).toBe(0);

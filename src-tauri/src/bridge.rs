@@ -471,6 +471,30 @@ async fn add_dropped_packs(
     core.answer_async("add_dropped_packs", work).await
 }
 
+/// Turns a resource pack of an instance on or off, or removes it. While its game runs, that waits for the end.
+#[tauri::command]
+async fn change_pack(
+    core: State<'_, Core>,
+    instance: String,
+    file: String,
+    change: ModChange,
+) -> Result<()> {
+    core.answer_async("change_pack", core.change_pack(&instance, &file, change))
+        .await
+}
+
+/// Lets a resource pack of an instance change places with the next one that is on, above it or below it.
+#[tauri::command]
+async fn move_pack(
+    core: State<'_, Core>,
+    instance: String,
+    file: String,
+    is_up: bool,
+) -> Result<()> {
+    core.answer_async("move_pack", core.move_pack(&instance, &file, is_up))
+        .await
+}
+
 /// Shows the player the folder with the resource packs of an instance.
 #[tauri::command(async)]
 fn show_packs_folder(core: State<'_, Core>, instance: String) -> Result<()> {
@@ -885,6 +909,8 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             update_packs,
             choose_packs,
             add_dropped_packs,
+            change_pack,
+            move_pack,
             show_packs_folder,
             change_mods,
             mod_removal,

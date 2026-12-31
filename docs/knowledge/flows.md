@@ -94,7 +94,18 @@ A zip file that the player has put there is known as with mods: when Modrinth kn
 3. The good files are copied as one task, which can be cancelled, into `cache/packs/`. Each copy is looked at once more in the same way, because the file can have changed since, above all before a Retry. They go into `resourcepacks` when all of them are there, and when one of them finds no place there, none stays. The file of the player stays where it is. A game that runs is no hindrance: it finds the pack when its own list is opened.
 4. No file is replaced. The same content under the same name is there already, and the launcher says so. Another content gets the next free name, such as "Fancy (1)". The game looks for `.zip` in small letters only, so the copy has it so.
 
-The tab lists what the game takes for a pack: every `.zip`, and every folder with a `pack.mcmeta`. The name is that of the project for a pack in the lockfile, else that of the file, as in the game. The description and the pack format come from `pack.mcmeta`, in every form that the versions of the game have had: `pack_format`, `supported_formats` (1.20.2 to 1.21.8), and `min_format` with `max_format` (since 1.21.9, which can be numbers like 88.1). The list is read anew when a task ends and when the player comes back to the window. Versions before 1.6 have texture packs in another folder and another form. The launcher does not know them.
+The tab lists what the game takes for a pack: every `.zip`, and every folder with a `pack.mcmeta`. The name is that of the project for a pack in the lockfile, else that of the file, as in the game. The description and the pack format come from `pack.mcmeta`, in every form that the versions of the game have had: `pack_format`, `supported_formats` (1.20.2 to 1.21.8), and `min_format` with `max_format` (since 1.21.9, which can be numbers like 88.1). The list is read anew when a task ends and when the player comes back to the window. Versions before 1.6 have texture packs in another folder and another form. The launcher does not know them. The versions 1.6.1 to 1.6.4 use one pack at a time, which they name in another line of their options, so there the player chooses it in the game.
+
+## Turn a resource pack on or off, order it, or remove it
+
+1. The game keeps in its own `options.txt` which packs are on (`packs/options.rs`). The launcher has no list beside it: each look at the tab reads the file, so what the player does in the game shows there as well.
+2. The switch in the row of a pack writes it there. One that is turned on goes to the top and wins, as in the game, and so does a pack that has just come. Of several that come at once the first one wins.
+3. The two buttons before the name let a pack change places with the next one above it or below it. The arrow keys do the same while one of them has the keyboard, and the keyboard goes along with the pack. Packs of the game itself and those whose file is gone keep their places in the file, and nobody sees them.
+4. Remove in the menu of the row asks first. The file goes into the recycle bin, and the pack out of both files.
+
+While the game runs it would write its own list over that of the launcher. So the switch, Remove and a new pack wait in the lockfile (`waitingPacks`) and are done as the game ends, as with mods. The order stays as it is until then. While an instance starts, a new pack waits as well.
+
+In the file the last pack is the one that wins. Its name has `file/` before it since 1.13, which the launcher sees from the names that stand there or from the version line. Without either it writes the name alone, which each version finds. A pack that the launcher turns on stands in `incompatibleResourcePacks` as well, because the game turns off one that is made for another version unless the player has agreed to it there. The game takes out again what does not belong there.
 
 ## Turn a mod off or on, or remove it
 

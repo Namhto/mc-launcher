@@ -43,7 +43,8 @@ export function frameProblems(page: Page, { width, head = width }: Frame) {
       const named = (part: Element) =>
         `${part.tagName.toLowerCase()}.${part.className.toString()} "${(part.textContent ?? "").slice(0, 40)}"`;
       const isSeen = (part: Element) => part.checkVisibility({ visibilityProperty: true }) && part.getBoundingClientRect().width > 0;
-      const seen = [...document.querySelectorAll("body *")].filter((part) => isSeen(part) && !part.closest("svg svg, svg > *"));
+      // What only a screen reader says takes no room.
+      const seen = [...document.querySelectorAll("body *")].filter((part) => isSeen(part) && !part.closest("svg svg, svg > *, .only-heard"));
 
       if (root.scrollWidth > room) problems.push(`scrolls sideways by ${root.scrollWidth - room}`);
       // What stands beside the sidebar on purpose would look like something that its part is too narrow for.

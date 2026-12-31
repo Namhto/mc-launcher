@@ -166,8 +166,10 @@ async fn a_pack_comes_into_the_instance_and_joins_the_lockfile() {
     assert!(is_nothing_aside(&trial));
     let file = "resourcepacks/stones-7.zip".to_owned();
     assert_eq!(locked(&trial), [("stones".into(), file, "v7".into())]);
-    // The list has the name of the project, and what the file says.
-    let packs = packs(&trial).await;
+    // The list has the name of the project, and what the file says. The new one is on, and wins.
+    let mut packs = packs(&trial).await;
+    assert_eq!((packs[0].is_on, packs[1].is_on), (true, false));
+    packs.reverse();
     assert_eq!((packs[0].name.as_str(), &packs[0].project), ("mine", &None));
     assert_eq!(packs[1].name, "STONES");
     assert_eq!(packs[1].project.as_deref(), Some("stones"));
@@ -313,6 +315,7 @@ async fn whoever_has_to_turn_a_pack_on_again_reads_so() {
     add(&trial, "stones").await;
     has_newer(&trial, &[(&now, &next)]);
     // Nobody can read a folder as a file.
+    fs::remove_file(root_of(&trial).join(".minecraft/options.txt")).unwrap();
     fs::create_dir_all(root_of(&trial).join(".minecraft/options.txt")).unwrap();
 
     let task = update(&trial, None).await;

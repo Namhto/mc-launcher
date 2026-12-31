@@ -1,10 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { type AddedPacks, commands, type CoreError, type InstancePack, type PackFault, type RefusedPack, type Task } from "../core/bindings";
+import { type AddedPacks, commands, type CoreError, type InstancePack, type PackFault, type RefusedPack, type RunningGame, type Task } from "../core/bindings";
 import { Button, ButtonLink } from "../parts/Button";
 import { DropFiles } from "../parts/DropFiles";
 import { Icon } from "../parts/Icon";
-import { ModName, ModPicture } from "../parts/ModLooks";
-import { type MenuAction, MoreMenu } from "../parts/MoreMenu";
+import { MoreMenu } from "../parts/MoreMenu";
 import { Problem } from "../parts/Problem";
 import { Search } from "../parts/Search";
 import { someOf } from "../parts/someOf";
@@ -12,19 +11,25 @@ import { type Column, Table } from "../parts/Table";
 import { UpdateButton } from "../parts/UpdateButton";
 import { openHere } from "../shell/openHere";
 import { addressOfAddPacks } from "../shell/route";
-import { inShort, isGoing, whyNotBegun } from "../tasks/going";
+import { isGoing, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
 import { lastEnding } from "../tasks/useTasks";
 import { say } from "../text/say";
 import "./instanceMods.css";
 import type { Known } from "./ModRow";
+import { PackRow } from "./PackRow";
+import { RemovePack } from "./RemovePack";
 import { useInstancePacks } from "./useInstancePacks";
 
 interface Props {
   id: string;
   tasks: Task[];
+  /** The game of the instance, while it runs. */
+  game: RunningGame | undefined;
   /** How many packs it has, as far as the screen knows. */
   count: number;
+  /** A pack has gone, and the instance has another number of them. */
+  onRemoved: () => void;
 }
 
 /** How many files are named that are no packs. */
@@ -39,15 +44,6 @@ const REFUSED: Record<PackFault, (name: string) => string> = {
   unclear: (name) => say("instance-packs.refused.damaged", { name }),
 };
 
-/** Why a pack that is there may not be in the game. The core looks for the first two only while a file comes in. */
-const FAULTS: Record<PackFault, () => string> = {
-  noZip: () => say("instance-packs.no-pack"),
-  unsafe: () => say("instance-packs.no-pack"),
-  noPack: () => say("instance-packs.no-pack"),
-  damaged: () => say("instance-packs.damaged"),
-  unclear: () => say("instance-packs.unclear"),
-};
-
 /** A line for each of the first files, and one for the rest. */
 function whyRefused(refused: RefusedPack[]): string {
   const said = refused.slice(0, NAMED).map(({ name, why }) => REFUSED[why](name));
@@ -56,14 +52,11 @@ function whyRefused(refused: RefusedPack[]): string {
   return said.join("\n");
 }
 
-/** The one format that a pack is made for, or the first and the last. */
-function Format({ of: { formats } }: { of: InstancePack }) {
-  if (!formats) return say("instance-packs.no-format");
-  const { from, to } = formats;
-  return <code>{from === to ? from : `${from}–${to}`}</code>;
-}
+/** Whether the game uses a pack at its next start. */
+const willBeOn = ({ isOn, waiting }: InstancePack) => (waiting ? waiting === "turnOn" : isOn);
 
 const columns = (hasDetails: boolean): Column[] => [
+  { name: say("instance-packs.order"), width: "packs-of-place" },
   { name: say("instance-packs.pack") },
   ...(hasDetails
     ? [
@@ -72,13 +65,16 @@ const columns = (hasDetails: boolean): Column[] => [
       ]
     : []),
   { name: say("instance-mods.status"), width: "mods-of-status" },
+  { name: say("instance-mods.on"), width: "mods-of-switch" },
   { name: say("more-menu.title"), width: "mods-of-menu", isQuiet: true },
 ];
 
-/** The resource packs of one instance, the ways to add one, and which have a newer version. */
-export function InstancePacks({ id, tasks, count }: Props) {
-  const ending = lastEnding(tasks);
-  const { packs, of, updates, isChecked, problem, notChecked, lookAgain, checkNow } = useInstancePacks(id, ending);
+/** The resource packs of one instance: which are on and which wins, the ways to add one, and which have a newer version. */
+export function InstancePacks({ id, tasks, game, count, onRemoved }: Props) {
+  // The game has changed which are on, and what the player has done meanwhile is done when it has ended.
+  const ending = `${lastEnding(tasks)} ${game?.since}`;
+  const looked = useInstancePacks(id, ending);
+  const { packs, of, updates, isChecked, problem, notChecked, switched, lookAgain, checkNow, lookAtThePacks, turn, move } = looked;
   const [typed, setTyped] = useState("");
   const [hasDetails, setHasDetails] = useState(false);
   const [refused, setRefused] = useState("");
@@ -95,8 +91,24 @@ export function InstancePacks({ id, tasks, count }: Props) {
   const part = useRef<HTMLElement>(null);
   /** The player has begun an update, and its button goes away once there is nothing more to do with it. */
   const wasPressed = useRef(false);
+  /** The pack that the question is about, and the name of the one that the player has removed. */
+  const [asked, setAsked] = useState<InstancePack>();
+  const [removed, setRemoved] = useState("");
+  /** The file of the pack that the player has moved or turned on last, and whether it comes into view when it is there. */
+  const [placed, setPlaced] = useState<string>();
+  const isToBeSeen = useRef(false);
+  /** The rows that get the keyboard when one is gone or has other buttons: itself, those after it, those before. */
+  const around = useRef<string[]>([]);
   useLayoutEffect(() => {
-    if (!wasPressed.current || document.activeElement !== document.body) return;
+    if (document.activeElement !== document.body) return;
+    const rows = [...(part.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])];
+    const isHeld = around.current.length > 0;
+    const next = around.current.map((key) => rows.find((row) => row.dataset.row === key)).find(Boolean);
+    around.current = [];
+    if (next) return next.focus();
+    // The filter shows no other one, or there is none left.
+    if (isHeld && search.current) return search.current.focus();
+    if (!isHeld && !wasPressed.current) return;
     wasPressed.current = false;
     part.current?.focus({ preventScroll: true });
   });
@@ -105,6 +117,13 @@ export function InstancePacks({ id, tasks, count }: Props) {
   const isEmpty = !problem && (packs ? all.length === 0 : count === 0);
   const words = typed.trim().toLowerCase();
   const listed = all.filter(({ name }) => name.toLowerCase().includes(words));
+  // They come first, and the filter changes nothing about their places.
+  const on = all.filter(({ isOn }) => isOn);
+  const placeOf = (pack: InstancePack | undefined) => (pack?.isOn ? on.indexOf(pack) + 1 : undefined);
+  const place = placeOf(all.find(({ file }) => file === placed));
+  const isOfThis = (task: Task) => task.instance?.id === id && ["launch", "updatePacks"].includes(task.instance.work);
+  const work = tasks.find((task) => isGoing(task) && isOfThis(task))?.instance?.work;
+  const waitsFor = work && say(work === "launch" ? "instance-mods.wait-start" : "instance-packs.wait");
   const knownOf = ({ file }: InstancePack): Known =>
     notChecked ? "notAsked" : updates?.known.includes(file) ? "yes" : updates?.unknown.includes(file) ? "no" : "asking";
   const isNewer = (pack: InstancePack) => !!pack.project && !!updates?.newer.includes(pack.project) && knownOf(pack) !== "no";
@@ -113,10 +132,21 @@ export function InstancePacks({ id, tasks, count }: Props) {
   /** Its row stays the same one when an update brings another file. A strange lockfile can name a project twice. */
   const keyOf = ({ project, file }: InstancePack) =>
     project && all.filter((pack) => pack.project === project).length === 1 ? `/${project}` : file;
+  const holdTheKeyboard = (pack: InstancePack) => {
+    const keys = listed.map(keyOf);
+    const at = keys.indexOf(keyOf(pack));
+    around.current = [...keys.slice(at), ...keys.slice(0, at).reverse()];
+  };
   const last = tasks.find((task) => task.id === started);
   const failed = last?.state.type === "failed" ? lineOf(last) : "";
   const news = last && !isGoing(last) && !failed ? lineOf(last) : "";
   const hasBrought = last?.state.type === "finished" && of === ending;
+
+  // A row takes the keyboard along to its new place.
+  useLayoutEffect(() => {
+    if (isToBeSeen.current) document.activeElement?.closest("[data-row]")?.scrollIntoView({ block: "nearest" });
+    isToBeSeen.current = false;
+  }, [packs]);
 
   // What was added comes into view, unless there is something to read about the others.
   useLayoutEffect(() => {
@@ -138,6 +168,7 @@ export function InstancePacks({ id, tasks, count }: Props) {
       return setRefused(answer.error.message);
     }
     const { begun, refused } = answer.data;
+    if (begun) setRemoved("");
     // The player has closed the dialog, and what was said before is still true.
     if (!begun && refused.length === 0) return;
     setAnswers((before) => before + 1);
@@ -153,6 +184,7 @@ export function InstancePacks({ id, tasks, count }: Props) {
     wasPressed.current = true;
     before.current = undefined;
     setNotShown("");
+    setRemoved("");
     const answer = await commands.updatePacks(id, project);
     setAnswers((before) => before + 1);
     setRefused(whyNotBegun(answer));
@@ -162,6 +194,7 @@ export function InstancePacks({ id, tasks, count }: Props) {
   const check = () => {
     setNotShown("");
     setRefused("");
+    setRemoved("");
     if (last && !isGoing(last)) setStarted(undefined);
     checkNow();
   };
@@ -170,6 +203,8 @@ export function InstancePacks({ id, tasks, count }: Props) {
     if (answer.status === "error") setAnswers((before) => before + 1);
     setNotShown(answer.status === "ok" ? "" : answer.error.message);
   };
+  /** After a change to a row. What stands above stays, so that its buttons do not move away from the pointer. */
+  const sayWhyNot = (why: string) => sayHow(why ? { status: "error", error: { code: "storage", message: why } } : { status: "ok" });
   const choose = () => void add(() => commands.choosePacks(id));
 
   const browse = (
@@ -243,7 +278,7 @@ export function InstancePacks({ id, tasks, count }: Props) {
       )}
       {/* It stays, so that a screen reader hears what appears in it. */}
       <p role="status" className="instance-mods-news">
-        {news || (isChecked && newer.length === 0 && say("instance-mods.none-newer"))}
+        {removed || news || (isChecked && newer.length === 0 && say("instance-mods.none-newer"))}
       </p>
       {isEmpty && (
         <div className="not-here-yet">
@@ -277,6 +312,34 @@ export function InstancePacks({ id, tasks, count }: Props) {
               key={keyOf(pack)}
               instance={id}
               pack={pack}
+              row={keyOf(pack)}
+              place={placeOf(pack)}
+              of={on.length}
+              isOn={switched[pack.file]?.isOn ?? willBeOn(pack)}
+              isRunning={game !== undefined}
+              waitsFor={waitsFor}
+              isSwitching={pack.file in switched}
+              onTurn={(isOn) => {
+                if (isOn) setPlaced(pack.file);
+                // It wins now, so it goes to the top. A pointer stays where the next switch is.
+                isToBeSeen.current = document.activeElement?.matches(":focus-visible") ?? false;
+                void turn(pack, isOn).then(sayWhyNot);
+              }}
+              onMove={(isUp) => {
+                setPlaced(pack.file);
+                isToBeSeen.current = true;
+                void move(pack, isUp).then(sayWhyNot);
+              }}
+              onRemove={() => setAsked(pack)}
+              onKeep={() => {
+                holdTheKeyboard(pack);
+                void commands.changePack(id, pack.file, "keep").then(async (answer) => {
+                  sayHow(answer);
+                  // Its button stays then, and keeps the keyboard.
+                  if (answer.status === "error") around.current = [];
+                  await lookAtThePacks();
+                });
+              }}
               hasDetails={hasDetails}
               isNew={pack.file === arrived}
               isNewer={isNewer(pack)}
@@ -289,90 +352,31 @@ export function InstancePacks({ id, tasks, count }: Props) {
           ))}
         </Table>
       )}
-    </section>
-  );
-}
-
-interface RowProps {
-  instance: string;
-  pack: InstancePack;
-  /** Whether the versions and formats are shown. */
-  hasDetails: boolean;
-  /** Whether it was just added. */
-  isNew: boolean;
-  /** Whether it has a newer build. */
-  isNewer: boolean;
-  known: Known;
-  /** The update of this pack alone, while it goes on. */
-  task: Task | undefined;
-  /** Another update goes on. */
-  isWaiting: boolean;
-  onUpdate: () => void;
-  onPage: () => void;
-}
-
-function statusOf({ project }: InstancePack, known: Known): string {
-  if (!project) return say("instance-mods.by-hand");
-  if (known === "yes") return say("instance-mods.up-to-date");
-  if (known === "no") return say("instance-mods.not-known");
-  return known === "asking" ? say("instance-mods.looking") : say("mods.installed");
-}
-
-function PackRow({ instance, pack, hasDetails, isNew, isNewer, known, task, isWaiting, onUpdate, onPage }: RowProps) {
-  const { file, name, description, fault, stamp, project, version, shownFile, stage } = pack;
-  const actions: MenuAction[] = isNewer && !isWaiting ? [{ name: say("instance-packs.update-this"), onChoose: onUpdate }] : [];
-  if (project && known !== "no") actions.push({ name: say("instance-mods.open-page"), onChoose: onPage });
-  const format = <Format of={pack} />;
-  const row = useRef<HTMLTableRowElement>(null);
-  useLayoutEffect(() => {
-    if (isNew) row.current?.scrollIntoView({ block: "nearest" });
-  }, [isNew]);
-  return (
-    <tr ref={row} aria-label={name}>
-      <th scope="row">
-        <div className="mods-name">
-          <ModPicture of={{ instance, pack: file, stamp }} />
-          <div>
-            <ModName name={name} stage={stage} />
-            {fault ? (
-              <span className="mods-line packs-fault">{FAULTS[fault]()}</span>
-            ) : (
-              description && (
-                <span className="mods-line mods-does" title={description}>
-                  {description}
-                </span>
-              )
-            )}
-            {/* A narrow window has no room for two more columns. */}
-            {hasDetails && (
-              <span className="mods-line mods-narrow">
-                {version && <code>{version}</code>}
-                <code>{shownFile}</code>
-                <span>
-                  {say("instance-packs.format")}: {format}
-                </span>
-              </span>
-            )}
-          </div>
-        </div>
-      </th>
-      {hasDetails && (
-        <>
-          <td className="mods-wide">
-            <span className="mods-version">
-              {version && <code>{version}</code>}
-              <code>{shownFile}</code>
-            </span>
-          </td>
-          <td className="mods-wide mods-quiet">{format}</td>
-        </>
+      {on.length > 1 && <p className="packs-order">{game ? say("instance-packs.order-later") : say("instance-packs.which-wins")}</p>}
+      <p role="status" className="only-heard">
+        {place && say("instance-packs.place", { name: all.find(({ file }) => file === placed)!.name, place, count: on.length })}
+      </p>
+      {asked && (
+        <RemovePack
+          id={id}
+          pack={asked}
+          isRunning={game !== undefined}
+          onClose={() => {
+            // The row is still there, and its menu has the keyboard.
+            around.current = [];
+            setAsked(undefined);
+          }}
+          onDone={() => {
+            holdTheKeyboard(asked);
+            setAsked(undefined);
+            setNotShown("");
+            setRefused("");
+            // While the game runs, its row says it.
+            setRemoved(game ? "" : say("remove-mod.done", { names: asked.name }));
+            void lookAtThePacks().then(onRemoved);
+          }}
+        />
       )}
-      <td className="mods-quiet">
-        <span className={isNewer && !task ? "mods-state mods-newer" : "mods-state"}>
-          {task ? inShort(task) : isNewer ? say("instance-mods.newer") : statusOf(pack, known)}
-        </span>
-      </td>
-      <td>{actions.length > 0 && <MoreMenu of={name} groups={[actions]} />}</td>
-    </tr>
+    </section>
   );
 }
