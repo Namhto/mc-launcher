@@ -262,7 +262,7 @@ test("shader packs are looked for by their style and the graphics card", async (
   hasIris = true;
   fireEvent(window, new Event("focus"));
   expect(await screen.findByText("For this instance, with Iris")).toBeTruthy();
-  expect(screen.getByText("A new pack takes the place of the one in use.")).toBeTruthy();
+  expect(screen.getByText("A new pack becomes the one in use. The others stay in the list.")).toBeTruthy();
   expect(screen.getByRole("link", { name: /PvP/ }).getAttribute("href")).toBe("#/instance/pvp/shader-packs");
 
   const filters = within(screen.getByRole("complementary", { name: "Filters" }));

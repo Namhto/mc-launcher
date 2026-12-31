@@ -67,12 +67,20 @@ fn set(game: &Path, content: &[u8], values: &[(&str, &str)]) -> Result<()> {
     write(game, content, &now)
 }
 
-/// Writes the file, when it says something else now. A link in the place of its folder leads to the settings of another
-/// instance, or to somebody else's.
+/// Writes the file, when it says something else now.
 fn write(game: &Path, before: &[u8], now: &[u8]) -> Result<()> {
     if now == before {
         return Ok(());
     }
+    leads_nowhere_else(game)?;
+    let path = game.join(FILE);
+    make_room(&path)?;
+    replace(&path, now)
+}
+
+/// Refuses a link in the place of the folder with the settings. It leads to those of another instance, or to somebody
+/// else's. It blocks.
+pub(super) fn leads_nowhere_else(game: &Path) -> Result<()> {
     let path = game.join(FILE);
     let folder = path.parent().unwrap_or(game);
     if fs::symlink_metadata(folder).is_ok_and(|about| about.is_symlink()) {
@@ -80,8 +88,7 @@ fn write(game: &Path, before: &[u8], now: &[u8]) -> Result<()> {
         let message = say("shaders.settings-elsewhere");
         return Err(Error::new(ErrorCode::Storage, message, detail));
     }
-    make_room(&path)?;
-    replace(&path, now)
+    Ok(())
 }
 
 fn lines(content: &[u8]) -> impl Iterator<Item = &[u8]> {

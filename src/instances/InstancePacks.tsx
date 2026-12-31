@@ -136,6 +136,7 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
   const work = tasks.find((task) => isGoing(task) && isOfThis(task))?.instance?.work;
   /** The other shader packs go off with the press that turns this one on. */
   const turnedOn = isShader && placed && switched[placed]?.isOn ? placed : undefined;
+  const isTurnedOn = (pack: InstancePack) => (turnedOn ? pack.file === turnedOn : (switched[pack.file]?.isOn ?? willBeOn(pack)));
   const waitsFor = work && say(work === "launch" ? "instance-mods.wait-start" : "instance-packs.wait");
   const knownOf = ({ file }: InstancePack): Known =>
     notChecked ? "notAsked" : updates?.known.includes(file) ? "yes" : updates?.unknown.includes(file) ? "no" : "asking";
@@ -366,7 +367,7 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
               row={keyOf(pack)}
               place={placeOf(pack)}
               of={on.length}
-              isOn={turnedOn ? pack.file === turnedOn : (switched[pack.file]?.isOn ?? willBeOn(pack))}
+              isOn={isTurnedOn(pack)}
               isOrdered={isOrdered}
               hasSwitch={hasSwitch}
               isRunning={game !== undefined}
@@ -407,7 +408,9 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
         </Table>
       )}
       {!hasSwitch && listed.length > 0 && <p className="packs-order">{say("instance-packs.in-game")}</p>}
-      {isShader && listed.length > 1 && !waitsForIris && <p className="packs-order">{say("instance-shaders.one-at-a-time")}</p>}
+      {isShader && listed.length > 0 && (all.length > 1 || !all.some(isTurnedOn)) && (
+        <p className="packs-order">{say(all.some(isTurnedOn) ? "instance-shaders.one-at-a-time" : "instance-shaders.none-on")}</p>
+      )}
       {waitsForIris && isHidden && <p className="packs-order">{say("needs-iris.needed")}</p>}
       {on.length > 1 && <p className="packs-order">{game ? say("instance-packs.order-later") : say("instance-packs.which-wins")}</p>}
       <p role="status" className="only-heard">
@@ -419,6 +422,7 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
           kind={kind}
           pack={asked}
           isRunning={game !== undefined}
+          isInUse={isShader && isTurnedOn(asked)}
           onClose={() => {
             // The row is still there, and its menu has the keyboard.
             around.current = [];

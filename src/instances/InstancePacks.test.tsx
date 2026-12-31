@@ -737,7 +737,7 @@ test("shader packs have their own words", async () => {
   kind = "shader";
   isOrdered = false;
   const plain = { description: "", formats: null, isOn: false };
-  packs = [pack("Mist", { ...plain, project: "mist", version: "1.2" }), pack("Mine", plain), pack("Bricks", { ...plain, fault: "noPack" })];
+  packs = [pack("Mist", { ...plain, project: "mist", version: "1.2", isOn: true }), pack("Mine", plain), pack("Bricks", { ...plain, fault: "noPack" })];
   icons = iconsInTests({ mist: { picture: "data:image/png;base64,AA" } });
   added = { ...begins, ...refuses({ name: "Bricks.zip", why: "noPack" }, { name: "a.rar", why: "noZip" }), begun: begins.begun };
   await open();
@@ -800,7 +800,8 @@ test("a vanilla instance says why it ignores shader packs, and one press adds al
   expect(screen.getByRole("row", { name: "Mist" }).textContent).toContain("Waits for Iris");
   // They have something else to say.
   expect(screen.getAllByText("Waits for Iris")).toHaveLength(1);
-  expect(screen.queryByText(/^Iris uses one shader pack/)).toBeNull();
+  // The switches work the same without Iris.
+  expect(screen.getByText(/^Iris uses one shader pack/)).toBeTruthy();
 
   await press(button("Add Fabric, Iris and Sodium"));
   expect(asked).toEqual(["add_iris false"]);
@@ -888,6 +889,8 @@ test("one shader pack is on at a time, and all of them can be off", async () => 
   await press(screen.getByRole("switch", { name: "Mist" }));
   expect(on()).toEqual(["false", "false"]);
   expect(asked).toEqual(["Mist.zip turnOn", "Mist.zip turnOff"]);
+  expect(screen.getByText("No shader pack is on, so the game draws without shaders. Turn on the one that you want to use.")).toBeTruthy();
+  expect(screen.queryByText(/^Iris uses one shader pack/)).toBeNull();
 
   // Of two that are turned on at once, the last one counts.
   then = [pack("Fog", { isOn: false }), pack("Mist")];
@@ -896,6 +899,27 @@ test("one shader pack is on at a time, and all of them can be off", async () => 
   expect(on()).toEqual(["false", "true"]);
   await settle();
   expect(on()).toEqual(["false", "true"]);
+});
+
+test("a single shader pack says when it is not on, and what its removal does when it is", async () => {
+  isShaderTab([pack("Mist", { isOn: false })]);
+  await open();
+  const line = () => screen.queryByText(/^No shader pack is on/);
+  expect(line()).toBeTruthy();
+  const question = async () => {
+    await press(button("More for Mist"));
+    await press(screen.getByRole("menuitem", { name: "Remove" }));
+    const said = [...screen.getByRole("dialog").querySelectorAll("p")].map((one) => one.textContent).filter(Boolean);
+    await press(button("Cancel"));
+    return said;
+  };
+  const bin = "Its file goes to the recycle bin. You can get it back from there.";
+  expect(await question()).toEqual([bin]);
+  then = [pack("Mist")];
+  await press(screen.getByRole("switch", { name: "Mist" }));
+  expect(line()).toBeNull();
+  expect(screen.queryByText(/^Iris uses one shader pack/)).toBeNull();
+  expect(await question()).toEqual([bin, "It is the one in use. Without it, the game draws without shaders until you turn on another one."]);
 });
 
 test("what is said about Iris can be put away and comes back from the menu", async () => {

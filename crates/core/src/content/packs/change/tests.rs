@@ -561,6 +561,7 @@ async fn a_shader_pack_chosen_while_the_game_runs_waits_for_its_end() {
     let running = game(&trial);
     shader(&trial, "c.zip", ModChange::Remove).await;
     shader(&trial, "a.zip", ModChange::TurnOn).await;
+    assert_eq!(shaders(&trial).await, "a:TurnOn +c:Remove");
     shader(&trial, "c.zip", ModChange::Keep).await;
     assert_eq!(shaders(&trial).await, "a:TurnOn +c:TurnOff");
     fs::write(
@@ -582,6 +583,24 @@ async fn a_shader_pack_chosen_while_the_game_runs_waits_for_its_end() {
     shader(&trial, "a.zip", ModChange::TurnOff).await;
     ends(&trial, running);
     assert_eq!(shaders(&trial).await, "a c");
+}
+
+#[tokio::test]
+async fn settings_that_are_elsewhere_are_told_before_the_game_has_ended() {
+    let trial = with_shaders(&["a.zip"]);
+    let elsewhere = tempfile::tempdir().unwrap();
+    let config = root_of(&trial).join(".minecraft/config");
+    crate::store::link_to(elsewhere.path(), &config);
+    let running = game(&trial);
+    let turned = trial
+        .core
+        .change_pack("modded", PackKind::Shader, "a.zip", ModChange::TurnOn);
+    assert_eq!(turned.await.unwrap_err().code, ErrorCode::Storage);
+    assert_eq!(shaders(&trial).await, "a");
+    // It can be removed all the same.
+    shader(&trial, "a.zip", ModChange::Remove).await;
+    ends(&trial, running);
+    assert_eq!(shaders(&trial).await, "");
 }
 
 #[tokio::test]

@@ -37,7 +37,13 @@ impl Changer {
         self.out.log(LogLevel::Info, line);
         let waits = self.busy.goes_on(id, InstanceWork::Game);
         let on = match waits {
-            true => packs_on(&instance::game_of(&self.root, id)?, kind)?,
+            true => {
+                let game = instance::game_of(&self.root, id)?;
+                if matches!(change, ModChange::TurnOn | ModChange::TurnOff) {
+                    can_be_turned(&game, kind)?;
+                }
+                packs_on(&game, kind)?
+            }
             false => Vec::new(),
         };
         let is_on = on.iter().any(|one| one == file);
@@ -122,8 +128,9 @@ impl Changer {
         let new = new.collect::<Result<Vec<WaitingPack>>>()?;
         let others = match (kind, files.first()) {
             (PackKind::Shader, Some(file)) => {
-                let on = packs_on(&instance::game_of(&self.root, id)?, kind)?;
-                self.others_go_off(id, &on, file)
+                let game = instance::game_of(&self.root, id)?;
+                can_be_turned(&game, kind)?;
+                self.others_go_off(id, &packs_on(&game, kind)?, file)
             }
             _ => Vec::new(),
         };
@@ -251,6 +258,14 @@ pub(super) fn packs_on(game: &Path, kind: PackKind) -> Result<Vec<String>> {
     match kind {
         PackKind::Resource => options::packs_on(game),
         PackKind::Shader => Ok(iris::pack_on(game)?.into_iter().collect()),
+    }
+}
+
+/// What cannot be done once the game has ended is said now.
+fn can_be_turned(game: &Path, kind: PackKind) -> Result<()> {
+    match kind {
+        PackKind::Resource => Ok(()),
+        PackKind::Shader => iris::leads_nowhere_else(game),
     }
 }
 
