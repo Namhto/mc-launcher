@@ -72,6 +72,11 @@
 }
 
 .instance-unusable p,
+/* As in the list of the mods. */
+.instance-updates {
+  color: var(--attention);
+}
+
 .instance .instance-needs-you {
   color: var(--attention);
 }

@@ -5,6 +5,7 @@ import { ButtonLink } from "../parts/Button";
 import { Icon } from "../parts/Icon";
 import { MoreMenu } from "../parts/MoreMenu";
 import { Problem } from "../parts/Problem";
+import { RenameDialog } from "../parts/RenameDialog";
 import { Tab, Tabs } from "../parts/Tabs";
 import { openHere } from "../shell/openHere";
 import { addressOf, addressOfApplyPreset, addressOfNewWith, addressOfPreset, goInstead, goToPreset, type PresetPart, usePresetPart } from "../shell/route";
@@ -41,6 +42,8 @@ export function PresetScreen({ id, heading }: Props) {
   // One with Java settings alone has nothing to show among its mods, as an instance without Fabric.
   if (preset && !suits) setSuits(!hasMods && hasJava(preset.java) ? "settings" : "mods");
   const part = named ?? suits ?? "mods";
+  /** Which question is open. */
+  const [asked, setAsked] = useState<"rename" | "duplicate" | "delete">();
 
   return (
     <>
@@ -64,12 +67,28 @@ export function PresetScreen({ id, heading }: Props) {
             </ButtonLink>
           </>
         )}
+        {preset && (
+          <MoreMenu
+            groups={[
+              [
+                { name: say("rename.menu"), onChoose: () => setAsked("rename") },
+                { name: say("duplicate.menu"), onChoose: () => setAsked("duplicate") },
+              ],
+            ]}
+            danger={[{ name: say("delete.menu"), onChoose: () => setAsked("delete") }]}
+          />
+        )}
       </ScreenHead>
       {!preset && <Problem>{problem || gone}</Problem>}
+      {preset && asked === "rename" && (
+        <RenameDialog name={preset.name} rename={(data) => ask(edit({ type: "name", data }), () => true)} onClose={() => setAsked(undefined)} />
+      )}
       {preset && (
         <PresetParts
           preset={preset}
           part={part}
+          asked={asked}
+          onClose={() => setAsked(undefined)}
           problem={problem}
           onChange={(wanted) => change(edit(wanted))}
           // The screen says why it was refused, because the tab may be gone by then.
@@ -82,6 +101,9 @@ export function PresetScreen({ id, heading }: Props) {
 
 interface OfThePreset {
   preset: PresetSeen;
+  /** The question that is open, and its end. */
+  asked: "rename" | "duplicate" | "delete" | undefined;
+  onClose: () => void;
   /** The tab that is open. */
   part: PresetPart;
   /** What was refused, or why the presets cannot be read now. */
@@ -93,16 +115,12 @@ interface OfThePreset {
 }
 
 /** The tabs, and below them the one that is open. */
-export function PresetParts({ preset, part, problem, onChange, onAsk }: OfThePreset) {
+export function PresetParts({ preset, part, asked, onClose, problem, onChange, onAsk }: OfThePreset) {
   const { id, name, entries } = preset;
   const { instances } = useInstances();
   // Here, so that the way from one tab to the other and back asks nobody again.
   const answer = useGames(preset);
-  const { games } = answer;
   const [hasNumbers, setHasNumbers] = useState(false);
-  /** Which question is open. */
-  const [asked, setAsked] = useState<"duplicate" | "delete">();
-  const onClose = () => setAsked(undefined);
   const linkTo = (to: PresetPart) => ({ href: addressOfPreset(id, to), isOpen: part === to, onClick: openHere });
 
   return (
@@ -110,23 +128,13 @@ export function PresetParts({ preset, part, problem, onChange, onAsk }: OfThePre
       <Tabs label={say("presets.parts")}>
         <Tab {...linkTo("mods")} name={say("instance-mods.title")} count={entries.length} />
         <Tab {...linkTo("settings")} name={say("instance.settings")} />
-        <MoreMenu
-          tab
-          groups={[
-            part === "mods" && games && games.mods > 0 && games.games.length > 0
-              ? [{ name: say("presets.games.numbers"), on: hasNumbers, onChange: setHasNumbers }]
-              : [],
-            [{ name: say("duplicate.menu"), onChoose: () => setAsked("duplicate") }],
-          ]}
-          danger={[{ name: say("delete.menu"), onChoose: () => setAsked("delete") }]}
-        />
       </Tabs>
       {/* Below the tabs: a press on one of them ends the typing, and would miss it if the tabs moved. */}
       <Problem toView>{problem}</Problem>
       {part === "settings" ? (
         <PresetSettings preset={preset} onChange={onChange} />
       ) : (
-        <PresetMods preset={preset} answer={answer} hasNumbers={hasNumbers} onAsk={onAsk} />
+        <PresetMods preset={preset} answer={answer} hasNumbers={hasNumbers} onNumbers={setHasNumbers} onAsk={onAsk} />
       )}
       {asked === "duplicate" && <DuplicatePreset preset={{ id, name }} onClose={onClose} onDone={goToPreset} />}
       {/* The list takes the place of this screen, which has nothing to show any more. */}

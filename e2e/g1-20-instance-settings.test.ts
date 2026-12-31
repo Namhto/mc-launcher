@@ -43,12 +43,18 @@ test.skipIf(!inject("testBuild"))("G1-20 The settings of one instance leave the 
   expect(await hasLine()).toBe(true);
   await main.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menuitem", { name: "Logs" }).click();
-  await main.getByRole("button", { name: "More: Logs" }).waitFor();
+  await main.getByRole("navigation").getByRole("link", { name: "Logs" }).waitFor();
   expect(await hasLine()).toBe(false);
   await tab.click();
   await page.emulateMedia({ forcedColors: "none" });
   await expect.poll(() => size.innerText()).toBe("As usual: Maximised");
 
+  // It can be renamed from its menu as well.
+  await main.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByRole("dialog", { name: "Rename Survival" }).getByRole("textbox", { name: "Name" }).fill("Old survival");
+  await page.getByRole("dialog").getByRole("button", { name: "Rename" }).click();
+  await main.getByRole("heading", { name: "Old survival" }).waitFor();
   await name.fill("Long-term survival");
   await name.press("Enter");
   await main.getByRole("heading", { name: "Long-term survival" }).waitFor();

@@ -136,6 +136,7 @@ test.skipIf(!inject("testBuild"))("G2-27 A preset is applied to an instance, all
   // A new instance is a way on from here too, and Cancel leads back to the same choice.
   await main.getByRole("link", { name: "New instance" }).click();
   await main.getByRole("link", { name: "Cancel" }).click();
+  await expect.poll(() => main.getByRole("combobox", { name: "Preset" }).innerText()).toBe("Torch");
   await expect.poll(lines).toEqual(["Fabric is added", "1 mod is ready"]);
   await looks("a Vanilla instance");
   const plain = path.join(dataFolder, "instances", "plain", "instance.json");

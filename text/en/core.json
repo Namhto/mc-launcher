@@ -137,7 +137,7 @@
   "launch.game.running": "The game is running",
   "launch.game.ended": "The game has ended",
   "launch.game.failed": "Running the game",
-  "game.failed": "The game ended with an error (number {code}). Try again. If it ends like this again, check the game files in the settings of the instance.",
+  "game.failed": "The game ended with an error (number {code}). Try again. If it ends like this again, check the game files.",
   "packs.choose": "Add resource packs",
   "packs.files": "Resource packs (.zip)",
   "packs.updating": "{name}: updating resource packs",

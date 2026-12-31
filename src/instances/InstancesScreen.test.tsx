@@ -6,6 +6,7 @@ import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { CoreError, Instance, Instances, InstanceWork, Layout, RunningGame, SettingChange, SignIn, Task, WorldNames } from "../core/bindings";
 import { OPEN_TRAY } from "../tasks/going";
 import { InstancesScreen } from "./InstancesScreen";
+import { forgetModUpdates } from "./useModUpdates";
 import { setLastCopy } from "./lastCopy";
 
 const instance = (id: string, name: string, version: string, more: Partial<Instance> = {}): Instance => ({
@@ -59,12 +60,18 @@ let isKept: boolean;
 let searchesWorlds: boolean;
 let worldNames: Promise<WorldNames[]>;
 let asksForWorlds: number;
+/** Which mods have an update, by the ID of the instance, and which instances were asked about. */
+let updates: Record<string, { newer: string[]; left: string[] } | CoreError>;
+let asksForUpdates: string[];
 beforeEach(() => {
   layout = "cards";
   isKept = true;
   searchesWorlds = true;
   worldNames = Promise.resolve([]);
   asksForWorlds = 0;
+  updates = {};
+  asksForUpdates = [];
+  forgetModUpdates();
   player = signedIn;
   refusal = undefined;
 });
@@ -104,6 +111,14 @@ async function open(...answers: (Instances | Promise<Instances> | Error)[]) {
       return { type: "task", data: 1 };
     }
     if (command === "settings") return { settings: { whenGameStarts: "keepOpen", java: {}, layout, searchWorldNames: searchesWorlds }, problem: null };
+    if (command === "mod_updates") {
+      const { instance } = args as { instance: string };
+      asksForUpdates.push(instance);
+      const answer = updates[instance] ?? { newer: [], left: [] };
+      // eslint-disable-next-line @typescript-eslint/only-throw-error
+      if ("code" in answer) throw answer;
+      return { ...answer, known: [], unknown: [], joined: false };
+    }
     if (command === "world_names") {
       asksForWorlds++;
       return worldNames;
@@ -123,6 +138,29 @@ async function open(...answers: (Instances | Promise<Instances> | Error)[]) {
   // The screen asks once it hears the events.
   await act(() => new Promise((done) => setTimeout(done)));
 }
+
+inBoth("an instance says how many of its mods have an update, and Modrinth is not asked each time", async (of) => {
+  layout = of;
+  const other = instance("other", "Other", "1.21.11", { loader: { kind: "fabric", version: "0.20.1" }, mods: 2 });
+  const empty = instance("empty", "Empty", "1.21.11", { loader: { kind: "fabric", version: "0.20.1" } });
+  updates = { performance: { newer: ["a", "b", "c"], left: ["c"] } };
+  await open({ all: [performance, survival, other, empty], unusable: [] });
+  // One that did not fit the others is not offered, and nobody asks about instances without mods.
+  expect(screen.getAllByText("2 updates")).toHaveLength(1);
+  expect(asksForUpdates).toEqual(["performance", "other"]);
+  cleanup();
+
+  await open({ all: [performance, survival, { ...other, mods: 3 }, empty], unusable: [] });
+  screen.getByText("2 updates");
+  expect(asksForUpdates).toEqual(["performance", "other", "other"]);
+});
+
+test("without a connection nothing is said about updates, and the next instance is not asked about", async () => {
+  updates = { performance: { code: "network", message: "Modrinth cannot be reached." } };
+  await open({ all: [performance, { ...performance, id: "other", name: "Other" }], unusable: [] });
+  expect(asksForUpdates).toEqual(["performance"]);
+  expect(screen.queryByText(/update|Modrinth/)).toBeNull();
+});
 
 const copying = (more: Partial<Task> = {}): Task => ({ ...task, id: 9, title: "Survival: making a copy", instance: null, made: null, ...more });
 const isMade = (more: Partial<Task> = {}) => act(() => emit("core-event", { type: "task", data: copying({ state: { type: "finished" }, made: "copy", ...more }) }));

@@ -170,7 +170,7 @@
   gap: var(--space-4);
 }
 
-.findings-fixes {
+.launch-fixes {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-4) var(--space-6);
@@ -205,6 +205,16 @@
 .launch-word {
   color: var(--muted);
   font-weight: var(--weight-normal);
+}
+
+/* It takes no room before there is something to say. */
+.launch-check:empty {
+  position: absolute;
+}
+
+/* Below the buttons, not beside them. */
+.launch-check {
+  flex: 1 0 100%;
 }
 
 /* The log has the whole width, and the command stands below it. */
@@ -247,6 +257,17 @@
     flex: none;
   }
 
+  /* The steps have all the room, and the page scrolls. */
+  .logs-without-log > .logs-about {
+    contain: none;
+    margin-right: 0;
+    overflow: visible;
+  }
+
+  .logs-without-log .logs-card ~ .logs-card {
+    flex: none;
+  }
+
   /* With the highest command, nothing scrolls in a window of 800 pixels. */
   .logs-alone > .game-log > .game-log-box {
     flex-basis: 270px;
@@ -259,7 +280,7 @@
   }
 
   /* Below the log there is room for all of a usual one. */
-  .logs-alone .launch-command {
+  :is(.logs-alone, .logs-without-log) .launch-command {
     contain: none;
     flex: none;
     max-height: 150px;

@@ -1,8 +1,8 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { Launch, LaunchStep, ModFinding, ModPlan, RunningGame, SignIn } from "../core/bindings";
+import type { GameLogLine, Launch, LaunchStep, ModFinding, ModPlan, RunningGame, SignIn, Task } from "../core/bindings";
 import { InstanceLogs } from "./InstanceLogs";
 
 const step = (part: LaunchStep["part"], text: string, state: LaunchStep["state"]): LaunchStep => ({ part, text, state });
@@ -20,6 +20,10 @@ const signedIn: SignIn = { type: "signedIn", player: { name: "PixelMarten", face
 /** What the core answers when it is asked for the launch. */
 let kept: Launch | null;
 let findings: ModFinding[];
+/** Whether the instance has mods, what its game has written, and what the core was asked to do. */
+let hasMods: boolean;
+let log: GameLogLine[];
+let checks: number;
 /** What the look at a mod to install comes to. */
 let planned: Promise<ModPlan>;
 let play: ReturnType<typeof vi.fn<() => Promise<void>>>;
@@ -27,6 +31,9 @@ let play: ReturnType<typeof vi.fn<() => Promise<void>>>;
 beforeEach(() => {
   kept = launch;
   findings = [];
+  hasMods = false;
+  log = [];
+  checks = 0;
   play = vi.fn(async () => {});
   mockIPC(
     (command) => {
@@ -35,7 +42,8 @@ beforeEach(() => {
       if (command === "mod_findings") return findings;
       if (command === "plan_mod") return planned;
       if (command === "mods_there" || command === "tasks") return [];
-      return command === "game_log" ? { lines: [], first: 0, next: 0 } : null;
+      if (command === "verify_instance") return { type: "task", data: 40 + ++checks };
+      return command === "game_log" ? { lines: log, first: 0, next: log.length } : null;
     },
     { shouldMockEvents: true },
   );
@@ -43,9 +51,9 @@ beforeEach(() => {
 
 const wait = () => act(() => new Promise((done) => setTimeout(done, 5)));
 async function open() {
-  const { rerender } = render(<InstanceLogs id="survival" signIn={signedIn} play={play} onRemoved={() => {}} />);
+  const { rerender } = render(<InstanceLogs id="survival" hasMods={hasMods} signIn={signedIn} play={play} onRemoved={() => {}} />);
   await wait();
-  return (signIn: SignIn) => rerender(<InstanceLogs id="survival" signIn={signIn} play={play} onRemoved={() => {}} />);
+  return (signIn: SignIn) => rerender(<InstanceLogs id="survival" hasMods={hasMods} signIn={signIn} play={play} onRemoved={() => {}} />);
 }
 const tell = (told: Launch) => act(() => emit("core-event", { type: "launch", data: told }));
 const launchSteps = () => within(screen.getByRole("region", { name: "Launch steps" }));
@@ -94,7 +102,7 @@ test("a check that failed says why, and offers what helps", async () => {
 
   await tell(withStep(1, { state: { type: "failed", error: { code: "signInOver", message: "Sign in again." } } }));
   nowIs({ type: "signedOut" });
-  expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("#/sign-in");
+  expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("#/sign-in/survival/logs");
   expect(launchSteps().queryByRole("button")).toBeNull();
   // Back from the sign-in.
   nowIs(signedIn);
@@ -174,6 +182,50 @@ test("options that Java does not take can be left out once, and what the player 
   nowIs({ type: "signedOut" });
   launchSteps().getByRole("link", { name: "Sign in" });
   expect(launchSteps().queryByRole("button")).toBeNull();
+});
+
+const line: GameLogLine = { number: 0, at: null, clock: "12:01:07", thread: "main", level: "info", text: "Setting user" };
+const gameLog = () => screen.queryByRole("region", { name: "Game log" });
+
+test("no empty log stands beside the mods that stop the game", async () => {
+  const mods = step("mods", "Checking your mods", { type: "failed", error: { code: "modsDoNotFit", message: "In the tray." } });
+  kept = { ...launch, steps: [mods] };
+  await open();
+  launchSteps();
+  expect(gameLog()).toBeNull();
+
+  // The log of the game before has something to say.
+  log = [line];
+  await act(() => emit("core-event", { type: "gameLog", data: "survival" }));
+  await wait();
+  expect(gameLog()).not.toBeNull();
+
+  // Beside any other step an empty one stays, because the next lines come there.
+  cleanup();
+  log = [];
+  kept = launch;
+  await open();
+  expect(gameLog()).not.toBeNull();
+});
+
+test("after a crash the game files can be checked, and an instance with mods leads to them", async () => {
+  kept = { ...launch, steps: [step("game", "The game", { type: "failed", error: { code: "gameFailed", message: "The game ended with an error." } })], hasStarted: true };
+  await open();
+  expect(launchSteps().queryByRole("link", { name: "Go to the mods" })).toBeNull();
+  cleanup();
+  hasMods = true;
+  await open();
+  expect(launchSteps().getByRole("link", { name: "Go to the mods" }).getAttribute("href")).toBe("#/instance/survival/mods");
+
+  fireEvent.click(launchSteps().getByRole("button", { name: "Check game files" }));
+  await wait();
+  expect(checks).toBe(1);
+  const check: Task = { id: 41, title: "Survival: checking the game files", instance: { id: "survival", work: "verify", project: null }, state: { type: "running" }, stage: "", percent: 30, doneBytes: null, totalBytes: null, ended: null, ending: null, made: null };
+  await act(() => emit("core-event", { type: "task", data: check }));
+  launchSteps().getByRole("button", { name: "Checking 30%" });
+  await act(() => emit("core-event", { type: "task", data: { ...check, state: { type: "finished" }, stage: "Every file is as it should be", ended: 1, ending: 1 } }));
+  expect(launchSteps().getByRole("status").textContent).toBe("Every file is as it should be");
+  launchSteps().getByRole("button", { name: "Check game files" });
 });
 
 test("mods that stop the game are named with what helps, and who is signed out signs in", async () => {

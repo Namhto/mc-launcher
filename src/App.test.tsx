@@ -233,6 +233,26 @@ test("after the first sign-in the window goes to the instances by itself, unless
   expect(title().textContent).toBe("Welcome, PixelMarten");
 });
 
+test("who signs in from an instance is back at it, in the same part", async () => {
+  const state = { type: "signedIn", player: { name: "PixelMarten", face: null }, problem: null };
+  const tell = (data: object) => act(() => emit("core-event", { type: "signIn", data }));
+  await openWindow();
+  await go("#/instance/a%20pack/logs");
+  await go("#/sign-in/a%20pack/logs");
+  const before = window.history.length;
+
+  // A message about the sign-in stays to be read, and the button leads back.
+  await tell({ ...state, problem: { code: "storage", message: "It ends with MC Launcher." } });
+  expect(title().textContent).toBe("Welcome, PixelMarten");
+  screen.getByRole("button", { name: "Back to the instance" });
+
+  await tell(state);
+  await vi.waitFor(() => expect(title().textContent).toBe("a pack"));
+  expect(window.location.hash).toBe("#/instance/a%20pack/logs");
+  // Back does not lead to the sign-in again.
+  expect(window.history.length).toBe(before);
+});
+
 test("each instance has a screen of its own, also when one leads to the other", async () => {
   await openWindow();
   for (const id of ["survival", "pvp"]) {

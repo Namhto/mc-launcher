@@ -1,22 +1,28 @@
 import { type FocusEvent, useLayoutEffect, useRef, useState } from "react";
 import type { LaunchStep, LaunchWish, SignIn } from "../core/bindings";
 import { canPlay } from "../instances/play";
+import { useFileCheck } from "../instances/useFileCheck";
 import { Button, ButtonLink } from "../parts/Button";
 import { Fold } from "../parts/Fold";
 import { Icon } from "../parts/Icon";
 import { WithOptions } from "../parts/WithOptions";
 import { openHere } from "../shell/openHere";
-import { addressOf, addressOfInstance, SIGN_IN } from "../shell/route";
+import { addressOfInstance, addressOfSignIn } from "../shell/route";
+import { inShort } from "../tasks/going";
+import { useTasks } from "../tasks/useTasks";
 import { say } from "../text/say";
 import "../parts/codeBox.css";
 import "./launch.css";
 import { useGames } from "./useGames";
 import { GameLog } from "./GameLog";
 import { ModFindings } from "./ModFindings";
+import { useGameLog } from "./useGameLog";
 import { useLaunch } from "./useLaunch";
 
 interface Props {
   id: string;
+  /** Whether it has mods that the game loads. */
+  hasMods: boolean;
   signIn: SignIn | undefined;
   play: (wish?: Partial<LaunchWish>) => Promise<void>;
   /** There are fewer mods now. */
@@ -27,8 +33,9 @@ interface Props {
  * The log of the game of an instance. While a launch goes on or after one that failed, its steps stand beside it. Once
  * the game runs, the log has all the room, and what a step had to say stands above it in short.
  */
-export function InstanceLogs({ id, signIn, play, onRemoved }: Props) {
+export function InstanceLogs({ id, hasMods, signIn, play, onRemoved }: Props) {
   const launch = useLaunch(id);
+  const written = useGameLog(id);
   const isRunning = useGames().some((game) => game.instance === id);
   const heading = useRef<HTMLHeadingElement>(null);
   const log = useRef<HTMLElement>(null);
@@ -59,6 +66,8 @@ export function InstanceLogs({ id, signIn, play, onRemoved }: Props) {
   if (launch === undefined) return null;
   // What helps with the mods needs more room than the log of a game that has not started.
   const isAboutMods = steps.some(({ part, state }) => part === "mods" && state.type === "failed");
+  // Until the core has given the log, it is not known to be empty.
+  const isWithoutLog = hasSteps && isAboutMods && written.lines?.length === 0 && !written.problem;
   const notes = steps.filter(({ state }) => state.type === "noted");
   const command = launch?.command && (
     <section className="logs-card" aria-labelledby="launch-command">
@@ -68,7 +77,7 @@ export function InstanceLogs({ id, signIn, play, onRemoved }: Props) {
     </section>
   );
   return (
-    <div className={!hasSteps ? "logs logs-alone" : isAboutMods ? "logs logs-about-mods" : "logs"}>
+    <div className={!hasSteps ? "logs logs-alone" : isWithoutLog ? "logs logs-without-log" : isAboutMods ? "logs logs-about-mods" : "logs"}>
       {hasSteps ? (
         <div className="logs-about" {...keyboard}>
           <section className="logs-card" aria-labelledby="launch-steps">
@@ -77,7 +86,7 @@ export function InstanceLogs({ id, signIn, play, onRemoved }: Props) {
             </h2>
             <ol className="launch-steps">
               {steps.map((step) => (
-                <Step key={step.part} id={id} isRunning={isRunning} step={step} signIn={signIn} tryAgain={tryAgain} onRemoved={onRemoved} onAsking={onAsking} />
+                <Step key={step.part} id={id} hasMods={hasMods} isRunning={isRunning} step={step} signIn={signIn} tryAgain={tryAgain} onRemoved={onRemoved} onAsking={onAsking} />
               ))}
             </ol>
           </section>
@@ -101,7 +110,7 @@ export function InstanceLogs({ id, signIn, play, onRemoved }: Props) {
         )
       )}
       {/* Always the same one, so that a search in it and its place stay. */}
-      <GameLog id={id} ref={log} />
+      {!isWithoutLog && <GameLog id={id} log={written} ref={log} />}
       {!hasSteps && command}
     </div>
   );
@@ -124,9 +133,31 @@ const SIGNS = {
   failed: <path d="M6 6l12 12M18 6 6 18" />,
 };
 
+/** What can help when the game has ended with an error. What the log says about it comes with E18-4. */
+function AfterACrash({ id, hasMods }: { id: string; hasMods: boolean }) {
+  const { checking, press, news, isFailed } = useFileCheck(id, useTasks());
+  return (
+    <>
+      <Button progress={checking && (checking.percent ?? null)} onClick={press}>
+        <span>{checking ? inShort(checking) : say("instance.check")}</span>
+      </Button>
+      {hasMods && (
+        <ButtonLink href={addressOfInstance(id, "mods")} onClick={openHere}>
+          {say("launch.to-mods")}
+        </ButtonLink>
+      )}
+      {/* It stays, so that a screen reader hears what appears in it. */}
+      <p role="status" className={isFailed ? "launch-check launch-why" : "launch-check"}>
+        {news}
+      </p>
+    </>
+  );
+}
+
 interface StepProps {
   /** The instance, and whether its game runs. */
   id: string;
+  hasMods: boolean;
   isRunning: boolean;
   step: LaunchStep;
   signIn: SignIn | undefined;
@@ -135,14 +166,14 @@ interface StepProps {
   onAsking: (isOpen: boolean) => void;
 }
 
-function Step({ id, isRunning, step: { part, state, text }, signIn, tryAgain, onRemoved, onAsking }: StepProps) {
+function Step({ id, hasMods, isRunning, step: { part, state, text }, signIn, tryAgain, onRemoved, onAsking }: StepProps) {
   const word = WORDS[state.type];
   const failed = state.type === "failed" ? state.error : undefined;
   const hasFindings = part === "mods" && (failed ? failed.code === "modsDoNotFit" : state.type === "noted");
   const goOn = (isAnywayOffered: boolean) =>
     // Nobody who is signed out can try again, and whoever has signed in since then can.
     signIn && !canPlay(signIn) ? (
-      <ButtonLink href={addressOf(SIGN_IN)} onClick={openHere}>
+      <ButtonLink href={addressOfSignIn(id, "logs")} onClick={openHere}>
         {say("launch.sign-in")}
       </ButtonLink>
     ) : (
@@ -178,25 +209,28 @@ function Step({ id, isRunning, step: { part, state, text }, signIn, tryAgain, on
             <p className="launch-why" role="alert">
               <WithOptions>{failed.message}</WithOptions>
             </p>
-            {failed.code === "javaOptionsRefused" && canPlay(signIn) ? (
-              <>
-                <ButtonLink href={addressOfInstance(id, "java")} onClick={openHere}>
-                  {say("launch.java-options")}
-                </ButtonLink>
-                <Button link onClick={() => tryAgain({ withoutOptions: true })}>
-                  {say("java.test.start-without")}
-                </Button>
-              </>
-            ) : (
-              <>
-                {goOn(false)}
-                {failed.code === "javaHasNoMemory" && (
-                  <ButtonLink href={addressOfInstance(id, "settings")} onClick={openHere}>
-                    {say("java.to-memory")}
+            <div className="launch-fixes">
+              {failed.code === "javaOptionsRefused" && canPlay(signIn) ? (
+                <>
+                  <ButtonLink href={addressOfInstance(id, "java")} onClick={openHere}>
+                    {say("launch.java-options")}
                   </ButtonLink>
-                )}
-              </>
-            )}
+                  <Button link onClick={() => tryAgain({ withoutOptions: true })}>
+                    {say("java.test.start-without")}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  {goOn(false)}
+                  {failed.code === "gameFailed" && <AfterACrash id={id} hasMods={hasMods} />}
+                  {failed.code === "javaHasNoMemory" && (
+                    <ButtonLink href={addressOfInstance(id, "settings")} onClick={openHere}>
+                      {say("java.to-memory")}
+                    </ButtonLink>
+                  )}
+                </>
+              )}
+            </div>
           </>
         )}
       </div>

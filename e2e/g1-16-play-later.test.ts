@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
 import { stepsOf } from "./launch";
-import { type Reply, renewed, restOfTheWay, signInWithCode, standIn } from "./microsoft";
+import { beginSignInWithCode, type Reply, renewed, restOfTheWay, signInWithCode, standIn } from "./microsoft";
 import { mojang } from "./mojang";
 
 test.skipIf(!inject("testBuild"))("G1-16 Play works days later, and without a network", async () => {
@@ -82,9 +82,8 @@ test.skipIf(!inject("testBuild"))("G1-16 Play works days later, and without a ne
     "Starting the game",
   ]);
   await refused.steps.getByRole("link", { name: "Sign in" }).click();
-  await signInWithCode(page, microsoft);
-  await page.getByRole("button", { name: "Go to your instances" }).click();
-  await page.evaluate(() => (location.hash = "#/instance/pvp/logs"));
+  await beginSignInWithCode(page, microsoft);
+  // The player is back at the logs by themselves.
   await refused.steps.getByRole("button", { name: "Try again" }).click();
   await expect.poll(refused.all, { timeout: 20_000 }).toEqual(["The game is not running yet (done)", "Signed in as PixelMarten (done)", ...ready]);
   await fourth.finish();

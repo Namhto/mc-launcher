@@ -14,7 +14,7 @@ import { PresetScreen } from "./presets/PresetScreen";
 import { PresetsScreen } from "./presets/PresetsScreen";
 import { EasterEgg } from "./settings/egg/EasterEgg";
 import { Settings } from "./settings/Settings";
-import { ADD_MODS, ADD_PACKS, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE, goTo, INSTANCE, NEW_IN_PLACE, NEW_INSTANCE, NEW_WITH_PRESET, PRESET, sidebarOf, SIGN_IN, useGivenPreset, useIsChoice, useShownId, useScreen } from "./shell/route";
+import { ADD_MODS, ADD_PACKS, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE, goBackToInstance, goTo, INSTANCE, NEW_IN_PLACE, NEW_INSTANCE, NEW_WITH_PRESET, PRESET, sidebarOf, SIGN_IN, useGivenPreset, useInstancePart, useIsChoice, useShownId, useScreen } from "./shell/route";
 import { ScreenHead } from "./shell/ScreenHead";
 import { ABOUT } from "./shell/screens";
 import "./shell/shell.css";
@@ -50,9 +50,12 @@ function Screens() {
   // Whoever signs in once more later stays where they are.
   if (isReady && open !== SIGN_IN) setIsReady(false);
   useEffect(() => onCoreEvent("firstInstance", () => setIsReady(true)).stop, []);
+  const part = useInstancePart();
+  // Whoever came from an instance is back at it.
   useEffect(() => {
-    if (isDone && isReady) goTo("instances");
-  }, [isDone, isReady]);
+    if (isDone && shownId) goBackToInstance(shownId, part);
+    else if (isDone && isReady) goTo("instances");
+  }, [isDone, isReady, shownId, part]);
   const current = useRef<HTMLAnchorElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -103,7 +106,7 @@ function Screens() {
         ) : open === "instances" ? (
           <InstancesScreen signIn={signIn} heading={heading} />
         ) : open === SIGN_IN ? (
-          <SignInScreen signIn={signIn} heading={heading} />
+          <SignInScreen signIn={signIn} from={shownId} heading={heading} />
         ) : (
           <>
             <ScreenHead name={say(name)} line={line && say(line)} heading={heading} />

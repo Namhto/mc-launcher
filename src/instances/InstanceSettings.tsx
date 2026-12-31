@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { commands, type GameWindow, type Instance, type InstanceChange, type Task } from "../core/bindings";
+import type { GameWindow, Instance, InstanceChange, Task } from "../core/bindings";
 import { Dropdown } from "../parts/Dropdown";
 import { InstanceMemory } from "../parts/Memory";
 import { MoreOptions } from "../parts/MoreOptions";
@@ -10,12 +10,13 @@ import { lastApplied, useSaysTheLastApplied } from "../presets/lastApplied";
 import { openHere } from "../shell/openHere";
 import { addressOfInstance } from "../shell/route";
 import { useSettings } from "../settings/useSettings";
-import { goingFor, inShort, isForContent, isGoing, openTray, whyNotBegun } from "../tasks/going";
+import { inShort, isGoing } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
 import { say } from "../text/say";
 import { FabricOption } from "./FabricOption";
 import { hasJavaOptions, useJavaInShort } from "./JavaOptions";
 import { LoaderVersion } from "./LoaderVersion";
+import { useFileCheck } from "./useFileCheck";
 import type { Ask } from "./useInstance";
 
 interface Props {
@@ -107,29 +108,17 @@ function WindowSize({ value, onChange }: { value: GameWindow | null; onChange: (
 
 /** Starts the check of the game files, and says how it stands. The task tray shows it as well. */
 function FileCheck({ id, tasks }: { id: string; tasks: Task[] }) {
-  /** The number of the task. */
-  const [started, setStarted] = useState<number>();
-  const [refused, setRefused] = useState("");
-  const task = tasks.find((task) => task.id === started);
-  const going = goingFor(tasks, id);
-  const checking = going?.instance?.work === "verify" ? going : undefined;
-  // No check begins while something else runs for the instance, so a press shows what it waits for.
-  const isBusy = !checking && going?.state.type === "running" && !isForContent(going);
+  const { checking, isBusy, press, news, isFailed } = useFileCheck(id, tasks);
   const line = isBusy ? "instance.check.busy" : checking ? "instance.check.open" : "instance.check.line";
-  const check = async () => {
-    const answer = await commands.verifyInstance(id);
-    setRefused(whyNotBegun(answer));
-    if (answer.status === "ok" && answer.data.type === "task") setStarted(answer.data.data);
-  };
   return (
     <>
-      <button type="button" className="option" onClick={() => (checking || isBusy ? openTray() : void check())}>
+      <button type="button" className="option" onClick={press}>
         <span className="option-name">{checking ? inShort(checking) : say("instance.check")}</span>
         <span>{say(line)}</span>
       </button>
       {/* It stays, so that a screen reader hears what appears in it. */}
-      <p className={refused || task?.state.type === "failed" ? "option-news option-failed" : "option-news"} role="status">
-        {refused || (task && lineOf(task))}
+      <p className={isFailed ? "option-news option-failed" : "option-news"} role="status">
+        {news}
       </p>
     </>
   );

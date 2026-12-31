@@ -393,7 +393,7 @@ main p {
   align-items: flex-start;
 }
 
-.screen-head > div {
+.screen-head > div:where(:not(.more-menu)) {
   align-self: flex-start;
   flex: 1 1 320px;
   display: flex;
@@ -401,6 +401,11 @@ main p {
   align-items: flex-start;
   gap: var(--space-2);
   min-width: 0;
+}
+
+/* The actions of an instance and of a preset stay beside the name in the smallest window. */
+.screen-head:has(> .more-menu) > div:has(> h1) {
+  flex-basis: 220px;
 }
 
 /* A title alone leaves the rest of its line to what stands beside it. */

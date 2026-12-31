@@ -73,7 +73,12 @@ test.skipIf(!inject("testBuild"))("G2-28 A preset says for which game versions o
   ];
   await expect.poll(table).toEqual(full);
   await looks("the table");
-  await main.getByRole("button", { name: "More", exact: true }).click();
+  // What can be done with the preset stands in one line beside its name, in the smallest window too.
+  await page.setViewportSize({ width: 960, height: 600 });
+  const tops = await main.locator(".screen-head > :is(.button, .more-menu)").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().top));
+  expect(tops).toHaveLength(3);
+  expect(new Set(tops).size).toBe(1);
+  await main.getByRole("button", { name: "More for Mods" }).click();
   await page.getByRole("menuitemcheckbox", { name: "Show version numbers" }).click();
   await expect.poll(async () => (await table())[1]).toEqual(["Lamps", "1.0", "1.1"]);
   await looks("with numbers");

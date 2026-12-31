@@ -28,6 +28,7 @@ import { LayoutSwitch } from "./LayoutSwitch";
 import { canPlay, PlayButton, SignInNotice, Tags, usePlay } from "./play";
 import { played } from "./played";
 import { useInstances } from "./useInstances";
+import { useModUpdates } from "./useModUpdates";
 import { useWorldNames } from "./useWorldNames";
 
 type Shown = "all" | "modded" | "modpack" | "preset" | "vanilla";
@@ -46,6 +47,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
   const { name, line, drawing } = ABOUT.instances;
 
   useOpensTheCopy(tasks);
+  const updates = useModUpdates(instances?.all, lastEnding(tasks));
   const isDeleted = useGoneRow(instances?.unusable, heading);
 
   // Until the layout is known there would be cards for a moment.
@@ -186,6 +188,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
               key={instance.id}
               instance={instance}
               found={worlds}
+              updates={updates.get(instance.id)}
               {...tasksOf(instance.id)}
               game={games.find((game) => game.instance === instance.id)}
               onStop={stop.ask}
@@ -240,11 +243,12 @@ interface About {
 }
 
 /** What there is to say of an instance. */
-function about(instance: Instance, { task, going }: Pick<CardProps, "task" | "going">, isBroken: boolean, found: string[] = []): About {
+function about(instance: Instance, { task, going }: Pick<CardProps, "task" | "going">, isBroken: boolean, found: string[] = [], updates = 0): About {
   const { game, loader, worlds, mods, installed, lastPlayed } = instance;
   const kind = kindOf(game) ? [kindOf(game)] : [];
   const counted: ReactNode[] = [
     ...(loader ? [mods ? say("instances.mods", { count: mods }) : say("instances.no-mods")] : []),
+    ...(loader && updates > 0 ? [<span className="instance-updates">{say("instances.updates", { count: updates })}</span>] : []),
     found.length > 0 ? (
       <FoundBy worlds={found} />
     ) : worlds ? (
@@ -309,6 +313,8 @@ interface CardProps {
   instance: Instance;
   /** The worlds that the search has found it by. */
   found?: string[];
+  /** How many of its mods have an update, when that is known. */
+  updates?: number;
   /** The last task for its game. */
   task: Task | undefined;
   /** What the button shows. */
@@ -324,9 +330,9 @@ interface CardProps {
   isMain?: boolean;
 }
 
-function Card({ instance, found, task, going, game, onStop, heading, isAllowed, isMain }: CardProps) {
+function Card({ instance, found, updates, task, going, game, onStop, heading, isAllowed, isMain }: CardProps) {
   const { id, name } = instance;
-  const { facts, state, needsYou } = about(instance, { task, going }, hasBroken(useLaunch(id)), found);
+  const { facts, state, needsYou } = about(instance, { task, going }, hasBroken(useLaunch(id)), found, updates);
   const { refused, play } = usePlay(id, isAllowed);
 
   return (
@@ -370,9 +376,9 @@ function Card({ instance, found, task, going, game, onStop, heading, isAllowed, 
 }
 
 /** One line of the list. It leads into the instance as a whole, so it has no Manage. */
-function Row({ instance, found, task, going, game, onStop, heading, isAllowed, isMain }: CardProps) {
+function Row({ instance, found, updates, task, going, game, onStop, heading, isAllowed, isMain }: CardProps) {
   const { id, name, loader } = instance;
-  const { facts, state, needsYou } = about(instance, { task, going }, hasBroken(useLaunch(id)), found);
+  const { facts, state, needsYou } = about(instance, { task, going }, hasBroken(useLaunch(id)), found, updates);
   const { refused, play } = usePlay(id, isAllowed);
   const stands = game ? <RunsFor game={game} /> : <span className={needsYou ? "instance-needs-you" : undefined}>{state}</span>;
 

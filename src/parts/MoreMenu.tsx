@@ -27,10 +27,6 @@ interface Props {
   of?: string;
   /** The name of the list that the menu is for, when the screen has another menu. A screen reader reads it. */
   list?: string;
-  /** Whether the button stands at the end of a row of tabs, and looks like one of them. */
-  tab?: boolean;
-  /** The name of the entry whose screen is open. The button names it, and looks like the current tab. */
-  open?: string;
 }
 
 /** Where the keyboard goes from entry `at` of `count`, or from the button, for which `at` is -1. */
@@ -42,7 +38,7 @@ const MOVES: Record<string, (at: number, count: number) => number> = {
 };
 
 /** The menu for the less common actions of a screen, a tab or a row of a list. */
-export function MoreMenu({ groups, danger = [], of, list, tab = false, open: shownScreen }: Props) {
+export function MoreMenu({ groups, danger = [], of, list }: Props) {
   // Which entry gets the keyboard as the menu opens. Without one the menu is closed.
   const [open, setOpen] = useState<"first" | "last">();
   const button = useRef<HTMLButtonElement>(null);
@@ -118,9 +114,8 @@ export function MoreMenu({ groups, danger = [], of, list, tab = false, open: sho
         ref={button}
         id={id}
         type="button"
-        className={of !== undefined ? "more-menu-dots" : tab ? "more-menu-tab" : "button"}
+        className={of !== undefined ? "more-menu-dots" : "button"}
         aria-label={(of ?? list) === undefined ? undefined : say("more-menu.of", { name: (of ?? list)! })}
-        aria-current={shownScreen === undefined ? undefined : "page"}
         aria-haspopup="menu"
         aria-expanded={open !== undefined}
         aria-controls={open && `${id}-menu`}
@@ -128,7 +123,7 @@ export function MoreMenu({ groups, danger = [], of, list, tab = false, open: sho
       >
         {of === undefined ? (
           <>
-            {shownScreen === undefined ? say("more-menu.title") : say("more-menu.open", { name: shownScreen })}
+            {say("more-menu.title")}
             <Icon size={14} strokeWidth={2.5}>
               <path d="m6 9 6 6 6-6" />
             </Icon>

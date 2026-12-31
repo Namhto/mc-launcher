@@ -889,7 +889,7 @@ fn the_exit_code_of_a_game_that_breaks_is_recorded() {
 
     assert_eq!(launch.exit_code, Some(3));
     assert!(launch.has_started);
-    let message = "The game ended with an error (number 3). Try again. If it ends like this again, check the game files in the settings of the instance.";
+    let message = "The game ended with an error (number 3). Try again. If it ends like this again, check the game files.";
     assert_eq!(
         seen(&launch)[4],
         (LaunchPart::Game, "failed", message.to_owned())

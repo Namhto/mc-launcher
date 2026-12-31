@@ -29,7 +29,6 @@ function Sample() {
     <div id="sample" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <div id="tabs" style={{ display: "flex", justifyContent: "end" }}>
         <MoreMenu
-          tab
           groups={[
             [action("History"), action("Logs"), action("Find the broken mod")],
             [action("Move up to a new game version"), action("Duplicate"), action("Open folder")],

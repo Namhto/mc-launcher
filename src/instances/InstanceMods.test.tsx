@@ -321,7 +321,9 @@ test("all are updated with one press, and one press goes back", async () => {
   await send({ state: { type: "finished" }, stage: "Updated: Fabric API, Jade", ended: 1, ending: 1 });
 
   begins = { type: "task", data: 8 };
-  await screen.findByText("Go back");
+  const goBack = await screen.findByText("Go back");
+  // One line says it, with the button beside it.
+  expect(goBack.closest(".instance-mods-last")!.textContent).toBe("Updated: Fabric API, JadeGo back");
   await screen.findByText("1 update available.");
   await press("Go back to the mods from before the update");
   expect(begun[1]).toEqual(["undo_update", { instance: "modded" }]);
@@ -335,9 +337,9 @@ test("all are updated with one press, and one press goes back", async () => {
   await send({ id: 8, instance: undoing, state: { type: "finished" }, stage: "The mods are as before the update", ended: 2, ending: 2 });
   await waitFor(() => expect(screen.queryByText("Go back")).toBeNull());
   expect(said()).toEqual(["The mods are as before the update"]);
-  // It stands below the mods, where the button was.
+  // It stands above the mods, where the button was.
   const rows = document.querySelector(".rows")!;
-  expect(rows.compareDocumentPosition(screen.getByText("The mods are as before the update"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(rows.compareDocumentPosition(screen.getByText("The mods are as before the update"))).toBe(Node.DOCUMENT_POSITION_PRECEDING);
 });
 
 test("why an update did not come is said", async () => {
@@ -831,8 +833,19 @@ test("another version takes the place of a mod, and the row says that it stays",
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Mods" }));
   expect(below("Jade")).toBe("Stays on the version that you chose");
   expect(said()).toContain("Jade 2.0 is there");
-  screen.getByText(/^Changed on \d+ Dec 2026: Jade\. The files from before are kept until the next update\.$/);
+  expect(document.querySelector(".instance-mods-last")!.textContent).toBe("Jade 2.0 is thereGo back");
   expect(await entries("Jade")).toEqual(["Let it be updated again", "Details", "Choose another version", "Open its page on Modrinth", "Remove"]);
+});
+
+test("what was said about something else does not stand beside Go back", async () => {
+  mods = { mods: [mod("Jade")], lastUpdate: { names: ["Jade"], isChosen: true, at: 1_798_000_000 } };
+  updates = [];
+  await open();
+  await choose("Mods", "Check for updates now");
+  await settle();
+  const [news, last] = document.querySelectorAll(".instance-mods-last > p");
+  expect(news!.textContent).toBe("No newer versions found.");
+  expect(last!.textContent).toMatch(/^Changed on \d+ Dec 2026: Jade\. The files from before are kept until the next update\.$/);
 });
 
 test("one entry lets a mod be updated again, and the updates are looked at anew", async () => {

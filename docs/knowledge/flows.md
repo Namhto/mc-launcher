@@ -49,7 +49,7 @@ Decided on 28 Dec 2026, built in E12-4 and E12-9 to E12-11. "Importing a world" 
 2. The player chooses "Update this mod" in the menu of a row, or presses Update all. One mod brings the newer builds of what it needs along. The row or the button shows how far it is, and Cancel is in the task tray.
 3. The new files are fetched and checked in the cache. Then the old ones move into `history/`, the new ones into the mods folder, and the lockfile is written. A failure or Cancel leaves the instance as it was.
 4. The tab says what was updated, and which mods stayed as they were because their newer build does not fit the others. Their rows go on saying it, and they are not offered with the others again until something about the mods changes.
-5. Below the mods stands when the last update was and what it changed, with Go back. One press puts the files from before back, and the answer stands in the same place. After that, or after the next update, there is nothing to go back to.
+5. Above the mods stands what was just updated, and later when the last update was and what it changed, with Go back beside it (E8-16). One press puts the files from before back, and the answer stands in the same place. After that, or after the next update, there is nothing to go back to.
 
 Neither begins while the game of the instance starts or runs.
 

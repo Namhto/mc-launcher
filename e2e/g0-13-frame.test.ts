@@ -176,12 +176,12 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await main.getByRole("button", { name: "More for Mods" }).click();
   await page.getByRole("menuitemcheckbox", { name: "Show versions and sources" }).click();
   await look("Mods with their versions and sources", { width: WIDTHS.list });
+  // Every button of the app has the same corners.
+  const corners = (of: string) => main.locator(of).first().evaluate((button) => getComputedStyle(button).borderRadius);
+  expect(await corners(".more-menu-dots")).toBe(await corners(".button"));
   await main.getByRole("link", { name: "Settings" }).click();
   await main.getByRole("slider").waitFor();
   await main.getByText(/^W+ needs Fabric Loader/).waitFor({ state: "attached" });
-  // Every button of the app has the same corners.
-  const corners = (of: string) => main.locator(of).first().evaluate((button) => getComputedStyle(button).borderRadius);
-  expect(await corners(".more-menu-tab")).toBe(await corners(".button"));
   await look("Settings of an instance", { width: WIDTHS.form, head: WIDTHS.list });
   await main.getByRole("link", { name: /^Java options/ }).click();
   await main.getByText("Ignored: the memory is set with the slider.").waitFor();
@@ -266,7 +266,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   // Without the padding of the scrolling, the keyboard gets behind the notice.
   await page.setViewportSize(WINDOWS[0]!);
   // All that the keyboard reaches there would be in view without scrolling.
-  await set(".logs", "margin-top: 300px");
+  await set(".logs", "margin-top: 280px");
   expect((await behindTheNotice(page)).hidden).toEqual([]);
   await set("html", "scroll-padding: 0");
   expect((await behindTheNotice(page)).hidden).not.toEqual([]);

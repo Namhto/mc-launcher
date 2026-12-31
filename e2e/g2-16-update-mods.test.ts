@@ -45,6 +45,15 @@ test.skipIf(!inject("testBuild"))("G2-16 Mods are updated, and the last update c
   for (const name of ["Lamps", "Glass", "Candles"]) MODS.find((mod) => mod.name === name)!.hasNewer = true;
   const before = asked("/version_files/update");
   await main.getByRole("link", { name: "Modded" }).click();
+  // The card and the row say it too.
+  await main.getByText("3 updates available.").waitFor();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Instances" }).click();
+  for (const layout of ["List", "Cards"]) {
+    await button(layout).click();
+    await main.getByText("3 updates", { exact: true }).waitFor();
+    expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
+  }
+  await main.getByRole("link", { name: "Manage Modded" }).click();
 
   // One question finds all of them.
   await main.getByText("3 updates available.").waitFor();
@@ -84,6 +93,19 @@ test.skipIf(!inject("testBuild"))("G2-16 Mods are updated, and the last update c
   expect(await files()).toEqual(["candles-2.jar", "glass-2.jar", "lamps-2.jar", "mine.jar", "torches.jar"]);
   expect(await readFile(path.join(mods, "glass-2.jar"), "utf8")).toBe(contentOf(glass, true));
   expect(await readdir(path.join(folder, "history"))).toHaveLength(1);
+  // Go back stands beside what was updated, above the mods, and goes away with it when they are scrolled.
+  const goBack = button("Go back to the mods from before the update");
+  const line = (await main.getByText("Updated: Glass, Lamps", { exact: true }).boundingBox())!;
+  const at = (await goBack.boundingBox())!;
+  expect(Math.abs(at.y + at.height / 2 - line.y - line.height / 2)).toBeLessThan(2);
+  expect(at.y + at.height).toBeLessThan((await main.getByRole("table").boundingBox())!.y);
+  await page.setViewportSize({ width: 960, height: 600 });
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect.poll(async () => (await goBack.boundingBox())!.y).toBeLessThan(at.y);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  // Later the line says when that was.
+  await main.getByRole("link", { name: /^Settings/ }).click();
+  await main.getByRole("link", { name: /^Mods/ }).click();
   await main.getByText(/^Updated on .*: Glass, Lamps\. The files from before are kept until the next update\.$/).waitFor();
   expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
   await button("Go back to the mods from before the update").click();

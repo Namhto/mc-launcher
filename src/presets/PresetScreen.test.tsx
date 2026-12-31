@@ -250,6 +250,25 @@ test("alphas can be chosen only where the file has them already", async () => {
   expect(entriesOf(screen.getByRole("combobox", { name: /^Builds/ }))).toEqual(["Releases only", "Betas too", "Betas and alphas too"]);
 });
 
+test("a preset gets another name from the menu beside its buttons", async () => {
+  core.there.all = [preset("a")];
+  await open();
+  await pick("More", "Rename");
+  const dialog = within(screen.getByRole("dialog", { name: "Rename Name of a" }));
+  fireEvent.change(dialog.getByRole("textbox", { name: "Name" }), { target: { value: "" } });
+  core.refusal = wrong("Give the preset a name.");
+  await press("Rename", dialog);
+  await dialog.findByText(/Give the preset a name\.$/);
+  // It is said there alone.
+  expect(screen.getAllByText(/Give the preset a name\.$/)).toHaveLength(1);
+
+  core.refusal = undefined;
+  fireEvent.change(dialog.getByRole("textbox", { name: "Name" }), { target: { value: "For houses" } });
+  await press("Rename", dialog);
+  await waitFor(() => expect(title()).toBe("For houses"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 test("a copy gets a name of its own and opens", async () => {
   core.there.all = [preset("a", { entries: [entry("1")] })];
   await open();

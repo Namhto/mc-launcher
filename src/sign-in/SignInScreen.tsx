@@ -3,7 +3,7 @@ import { commands, type SignIn } from "../core/bindings";
 import { Button } from "../parts/Button";
 import { Icon } from "../parts/Icon";
 import { Problem } from "../parts/Problem";
-import { goTo } from "../shell/route";
+import { goBackToInstance, goTo, partAt } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { say } from "../text/say";
 import { CopyCode } from "./CopyCode";
@@ -12,6 +12,8 @@ import "./signIn.css";
 
 interface Props {
   signIn: SignIn | undefined;
+  /** The ID of the instance that the player came from, or nothing. */
+  from?: string;
   /** The title of the screen. */
   heading: Ref<HTMLHeadingElement>;
 }
@@ -50,7 +52,7 @@ function progress(signIn: SignIn | undefined): { title?: string; line?: string; 
 const SECOND_PRESS_MS = 500;
 
 /** The sign-in, beside the sidebar like every screen. The password is typed in the browser and never here. */
-export function SignInScreen({ signIn, heading }: Props) {
+export function SignInScreen({ signIn, from = "", heading }: Props) {
   /** The buttons that are there now: they change with how far the sign-in is. */
   const buttons = useRef<HTMLDivElement>(null);
   // Why a press did not work, and how far the sign-in was then: it is no news once that has changed.
@@ -143,11 +145,12 @@ export function SignInScreen({ signIn, heading }: Props) {
           <Button
             primary
             onClick={() => {
-              if (signedIn) goTo("instances");
+              if (signedIn && from) goBackToInstance(from, partAt(window.location.hash));
+              else if (signedIn) goTo("instances");
               else void press(commands.startSignIn);
             }}
           >
-            {signedIn ? say("sign-in.to-instances") : say("sign-in.start")}
+            {signedIn ? say(from ? "sign-in.to-instance" : "sign-in.to-instances") : say("sign-in.start")}
             <Icon size={16} strokeWidth={2.5}>
               <path d="M5 12h14M13 6l6 6-6 6" />
             </Icon>

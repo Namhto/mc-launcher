@@ -71,8 +71,8 @@ export function InstanceMods({ id, name, tasks, game, count, takesKeyboard, onRe
   /** The mod whose version the player chooses. */
   const [choosing, setChoosing] = useState<InstanceMod>();
   const search = useRef<HTMLInputElement>(null);
-  /** The number of the task that the player began here last, and whether it goes back. */
-  const [started, setStarted] = useState<{ id: number; isBack: boolean } | undefined>(() => {
+  /** The number of the task that the player began here last, whether it goes back, and what the last update was before it. */
+  const [started, setStarted] = useState<{ id: number; isBack: boolean; before?: string } | undefined>(() => {
     // The player came here from the plan of a preset.
     const applied = lastApplied();
     return applied?.instance === id ? { id: applied.task, isBack: false } : undefined;
@@ -134,9 +134,10 @@ export function InstanceMods({ id, name, tasks, game, count, takesKeyboard, onRe
   const begin = async (ask: () => Promise<{ status: "ok"; data: Begun } | { status: "error"; error: CoreError }>, isBack = false) => {
     wasPressed.current = true;
     setRemoved("");
+    const before = JSON.stringify(mods?.lastUpdate ?? null);
     const answer = await ask();
     setRefused(whyNotBegun(answer));
-    if (answer.status === "ok" && answer.data.type === "task") setStarted({ id: answer.data.data, isBack });
+    if (answer.status === "ok" && answer.data.type === "task") setStarted({ id: answer.data.data, isBack, before });
   };
   /** What was said before is not the answer to what comes now. A task that goes on will still say how it went. */
   const forgetTheLast = () => {
@@ -162,12 +163,9 @@ export function InstanceMods({ id, name, tasks, game, count, takesKeyboard, onRe
   /** The same mod can be there twice, once on and once off. */
   const isAlone = ({ base }: InstanceMod) => all.filter((mod) => mod.base === base).length === 1;
   const sayHow = (answer: { status: "ok" } | { status: "error"; error: CoreError }) => setRefused(answer.status === "ok" ? "" : answer.error.message);
-  const saidBack = started?.isBack && !lastUpdate ? news : "";
-  // The mods above it can move it out of the window, because they have updates again.
-  const answer = useRef<HTMLParagraphElement>(null);
-  useLayoutEffect(() => {
-    if (saidBack) answer.current?.scrollIntoView({ block: "nearest" });
-  }, [saidBack, newer.length]);
+  const said = removed || news || (isChecked && newer.length === 0 ? noneNewer() : "");
+  /** What is said is about the update that the player can go back from, so it is not said twice. */
+  const isOfTheLast = !removed && news !== "" && !started?.isBack && (started?.before === undefined ? lastUpdate?.preset != null : started.before !== JSON.stringify(lastUpdate));
 
   const addMods = (
     <ButtonLink href={addressOfAddMods(id)} onClick={openHere}>
@@ -232,10 +230,24 @@ export function InstanceMods({ id, name, tasks, game, count, takesKeyboard, onRe
           />
         </div>
       )}
-      {/* It stays, so that a screen reader hears what appears in it. */}
-      <p role="status" className="instance-mods-news">
-        {removed || (!started?.isBack && news) || (isChecked && newer.length === 0 && noneNewer())}
-      </p>
+      <div className="instance-mods-last">
+        {/* It stays, so that a screen reader hears what appears in it. */}
+        <p role="status" className="instance-mods-news">
+          {said}
+        </p>
+        {lastUpdate && !isOfTheLast && <p>{whatWasLast(lastUpdate)}</p>}
+        {lastUpdate && (
+          <UpdateButton
+            key="back"
+            words={say("instance-mods.go-back")}
+            label={say(lastUpdate.preset != null ? "instance-mods.go-back-preset" : "instance-mods.go-back-which")}
+            name={say("instance-mods.title")}
+            task={back}
+            isWaiting={going.length > 0}
+            onUpdate={() => void begin(() => commands.undoUpdate(id), true)}
+          />
+        )}
+      </div>
       {isEmpty &&
         (isApplying(tasks, id) ? (
           <PresetComes />
@@ -306,23 +318,6 @@ export function InstanceMods({ id, name, tasks, game, count, takesKeyboard, onRe
           ))}
         </Table>
       )}
-      {lastUpdate && (
-        <div className="instance-mods-last">
-          <p>{whatWasLast(lastUpdate)}</p>
-          <UpdateButton
-            words={say("instance-mods.go-back")}
-            label={say(lastUpdate.preset != null ? "instance-mods.go-back-preset" : "instance-mods.go-back-which")}
-            name={say("instance-mods.title")}
-            task={back}
-            isWaiting={going.length > 0}
-            onUpdate={() => void begin(() => commands.undoUpdate(id), true)}
-          />
-        </div>
-      )}
-      {/* The answer stands where the button was. */}
-      <p ref={answer} role="status" className="instance-mods-news">
-        {saidBack}
-      </p>
       {shown && <ModDetails mod={shown} known={knownOf(shown)} onClose={() => setShown(undefined)} />}
       {choosing && (
         <ChooseVersion
@@ -337,7 +332,7 @@ export function InstanceMods({ id, name, tasks, game, count, takesKeyboard, onRe
             wasPressed.current = true;
             setRemoved("");
             setRefused("");
-            setStarted({ id: task, isBack: false });
+            setStarted({ id: task, isBack: false, before: JSON.stringify(lastUpdate ?? null) });
           }}
         />
       )}

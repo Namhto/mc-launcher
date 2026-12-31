@@ -141,7 +141,6 @@ test("the button looks as its place asks, and is not there when the menu is empt
   render(
     <>
       <MoreMenu groups={some} />
-      <MoreMenu groups={some} tab />
       <MoreMenu groups={some} of="Sodium" />
       <MoreMenu groups={[[], []]} danger={[]} />
     </>,
@@ -149,7 +148,6 @@ test("the button looks as its place asks, and is not there when the menu is empt
 
   expect(screen.getAllByRole("button").map((each) => each.className)).toEqual([
     "button",
-    "more-menu-tab",
     "more-menu-dots",
   ]);
 });

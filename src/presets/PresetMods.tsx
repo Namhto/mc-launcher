@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { commands, type EntrySeen, type PresetChange, type PresetSeen } from "../core/bindings";
 import { ButtonLink } from "../parts/Button";
 import { Icon } from "../parts/Icon";
+import { MoreMenu } from "../parts/MoreMenu";
 import { Problem } from "../parts/Problem";
 import { openHere } from "../shell/openHere";
 import { addressOfAddToPreset } from "../shell/route";
@@ -16,12 +17,13 @@ interface Props {
   answer: ReturnType<typeof useGames>;
   /** Whether the numbers of the builds are shown. */
   hasNumbers: boolean;
+  onNumbers: (hasNumbers: boolean) => void;
   /** Changes it, and says why that was refused, or nothing. It is seen when it is saved. */
   onAsk: (change: PresetChange) => Promise<string>;
 }
 
 /** What is in a preset. */
-export function PresetMods({ preset: { id, entries }, answer: { tries, ...answer }, hasNumbers, onAsk }: Props) {
+export function PresetMods({ preset: { id, entries }, answer: { tries, ...answer }, hasNumbers, onNumbers, onAsk }: Props) {
   const known = useModNames(entries.map(({ project }) => project), tries);
   const nameOf = ({ project, kind, short }: EntrySeen) => known(project) ?? short ?? say(kind === "datapack" ? "presets.unknown-pack" : "presets.unknown-mod");
   const [notOpened, setNotOpened] = useState("");
@@ -81,7 +83,14 @@ export function PresetMods({ preset: { id, entries }, answer: { tries, ...answer
           entries={entries}
           nameOf={nameOf}
           {...answer}
-          addMods={addMods}
+          tools={
+            <>
+              {answer.games && answer.games.mods > 0 && answer.games.games.length > 0 && (
+                <MoreMenu list={say("instance-mods.title")} groups={[[{ name: say("presets.games.numbers"), on: hasNumbers, onChange: onNumbers }]]} />
+              )}
+              {addMods}
+            </>
+          }
           hasNumbers={hasNumbers}
           onPage={(project) => void openPage(project)}
           onRemove={(entry) => void remove(entry)}

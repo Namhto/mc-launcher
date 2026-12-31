@@ -58,7 +58,8 @@ test.skipIf(!inject("testBuild"))("G2-20 Mods that do not fit are said before th
   expect(fetched).toBe(0);
   expect(await found.innerText()).not.toMatch(TECHNICAL);
   expect(await filledActions(page)).toEqual(["Play"]);
-  // With what helps beside it, the log has the least room.
+  // The game has written nothing yet, so there is no log beside them.
+  expect(await main.getByRole("region", { name: "Game log" }).count()).toBe(0);
   for (const window of WINDOWS) {
     await page.setViewportSize(window);
     expect(await frameProblems(page, { width: WIDTHS.list }), `at ${window.width}`).toEqual([]);
