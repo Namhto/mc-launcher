@@ -39,6 +39,10 @@ use crate::text::say;
 /// How many a page of what was found has at most. The UI has it from the bindings.
 pub const FOUND_ON_A_PAGE: u32 = 10;
 
+/// For how many seconds an answer of Modrinth holds. A new build is no hurry, and going back to a list should not take a
+/// moment.
+pub const MODRINTH_HOLDS: u32 = 5 * 60;
+
 /// How much of what the player types is looked for. An address has no room for a whole book.
 const LONGEST_WORDS: usize = 100;
 

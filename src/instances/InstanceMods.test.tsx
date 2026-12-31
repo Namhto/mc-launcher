@@ -306,6 +306,16 @@ test("one mod is updated from its menu, and its row says how far that is", async
   expect(document.activeElement).toBe(button("More for Fabric API"));
 });
 
+test("what came of an update that changed nothing does not hide when the last one was", async () => {
+  mods = { mods: [mod("Fabric API"), mod("Jade")], lastUpdate: { names: ["Jade"], isChosen: false, at: 1_798_000_000 } };
+  await open();
+  await press("Update all");
+  await send();
+  await send({ state: { type: "finished" }, stage: "Nothing was newer", ended: 1, ending: 1 });
+  await waitFor(() => expect(said()).toEqual(["Nothing was newer"]));
+  screen.getByText(/^Updated on .*: Jade\./);
+});
+
 test("all are updated with one press, and one press goes back", async () => {
   await open();
   await press("Update all");

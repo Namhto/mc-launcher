@@ -24,6 +24,9 @@ let findings: ModFinding[];
 let hasMods: boolean;
 let log: GameLogLine[];
 let checks: number;
+/** The log comes after this, and why it cannot be read. */
+let logComes: Promise<void> | undefined;
+let logProblem: string;
 /** What the look at a mod to install comes to. */
 let planned: Promise<ModPlan>;
 let play: ReturnType<typeof vi.fn<() => Promise<void>>>;
@@ -34,16 +37,22 @@ beforeEach(() => {
   hasMods = false;
   log = [];
   checks = 0;
+  logComes = undefined;
+  logProblem = "";
   play = vi.fn(async () => {});
   mockIPC(
-    (command) => {
+    async (command) => {
       if (command === "launch_of") return kept;
       if (command === "running_games") return [] satisfies RunningGame[];
       if (command === "mod_findings") return findings;
       if (command === "plan_mod") return planned;
       if (command === "mods_there" || command === "tasks") return [];
       if (command === "verify_instance") return { type: "task", data: 40 + ++checks };
-      return command === "game_log" ? { lines: log, first: 0, next: log.length } : null;
+      if (command !== "game_log") return null;
+      await logComes;
+      // eslint-disable-next-line @typescript-eslint/only-throw-error
+      if (logProblem) throw { code: "storage", message: logProblem };
+      return { lines: log, first: 0, next: log.length };
     },
     { shouldMockEvents: true },
   );
@@ -206,6 +215,24 @@ test("no empty log stands beside the mods that stop the game", async () => {
   kept = launch;
   await open();
   expect(gameLog()).not.toBeNull();
+});
+
+test("a log that nobody has read or that cannot be read is not taken for an empty one", async () => {
+  kept = { ...launch, steps: [step("mods", "Checking your mods", { type: "failed", error: { code: "modsDoNotFit", message: "In the tray." } })] };
+  let answer = () => {};
+  logComes = new Promise((done) => (answer = done));
+  await open();
+  expect(gameLog()).not.toBeNull();
+  await act(async () => {
+    answer();
+    await new Promise((done) => setTimeout(done, 5));
+  });
+  expect(gameLog()).toBeNull();
+
+  logProblem = "The log cannot be read.";
+  await act(() => emit("core-event", { type: "gameLog", data: "survival" }));
+  await wait();
+  screen.getByText("The log cannot be read.");
 });
 
 test("after a crash the game files can be checked, and an instance with mods leads to them", async () => {

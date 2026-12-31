@@ -20,7 +20,7 @@ import { ABOUT } from "./shell/screens";
 import "./shell/shell.css";
 import { Sidebar } from "./shell/Sidebar";
 import { useCollapsed } from "./shell/useCollapsed";
-import { SignInScreen } from "./sign-in/SignInScreen";
+import { SignInFromInstance, SignInScreen } from "./sign-in/SignInScreen";
 import { useSignIn } from "./sign-in/useSignIn";
 import { ClosingQuestion } from "./tasks/ClosingQuestion";
 import { say } from "./text/say";
@@ -105,8 +105,10 @@ function Screens() {
           <PresetsScreen heading={heading} />
         ) : open === "instances" ? (
           <InstancesScreen signIn={signIn} heading={heading} />
+        ) : open === SIGN_IN && shownId ? (
+          <SignInFromInstance id={shownId} signIn={signIn} heading={heading} />
         ) : open === SIGN_IN ? (
-          <SignInScreen signIn={signIn} from={shownId} heading={heading} />
+          <SignInScreen signIn={signIn} heading={heading} />
         ) : (
           <>
             <ScreenHead name={say(name)} line={line && say(line)} heading={heading} />

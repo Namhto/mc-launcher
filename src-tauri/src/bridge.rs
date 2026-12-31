@@ -10,7 +10,6 @@ use std::thread;
 
 use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::busy::Begun;
-use mc_launcher_core::content::FOUND_ON_A_PAGE;
 use mc_launcher_core::content::change::{ModChange, ModRemoval};
 use mc_launcher_core::content::choose::{ModVersion, VersionDoubts};
 use mc_launcher_core::content::faults::ModFinding;
@@ -23,6 +22,7 @@ use mc_launcher_core::content::packs::online::PackUpdates;
 use mc_launcher_core::content::plan::ModPlan;
 use mc_launcher_core::content::portable::Portable;
 use mc_launcher_core::content::update::{InstanceMods, ModUpdates};
+use mc_launcher_core::content::{FOUND_ON_A_PAGE, MODRINTH_HOLDS};
 use mc_launcher_core::error::Result;
 use mc_launcher_core::event::Event;
 use mc_launcher_core::instance::{
@@ -929,6 +929,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
         // What both sides go by is written down in the core alone.
         .constant("FOUND_ON_A_PAGE", FOUND_ON_A_PAGE)
         .constant("LONGEST_INSTANCE_NAME", LONGEST_NAME)
+        .constant("MODRINTH_HOLDS", MODRINTH_HOLDS)
         .error_handling(ErrorHandlingMode::Result)
         .typed_error_impl(TYPED_ERROR)
         // Every type of the core looks the same in both directions, so one TypeScript type each is enough.

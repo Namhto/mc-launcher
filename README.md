@@ -54,6 +54,7 @@ This is how the launcher works with Microsoft's and Mojang's services. All of it
 - **The game has to be owned.** The launcher checks the licence of the account, and a released launcher has no way to play without one. Development builds can start the demo mode of the game for automated tests; released builds do not contain that switch.
 - **No game files are redistributed.** Everything is downloaded from Mojang's servers to the player's computer and checked against Mojang's hashes.
 - **The Minecraft API is used for** the game session, the licence check, the player's profile, and changing the player's own skin and cape. Requests are throttled, and skin changes are never retried automatically.
+- **Modrinth is asked about mods and packs.** To find updates the launcher sends the hashes of the files of mods and resource packs, with the version of the game and the name of the mod loader, when the player opens Instances or one of these lists. It sends no names of files, nothing about the account and nothing about the computer.
 - **No telemetry by default.** Logs and crash reports stay on the player's computer.
 
 The full rules are in [Security and compliance](docs/knowledge/architecture.md#security-and-compliance).

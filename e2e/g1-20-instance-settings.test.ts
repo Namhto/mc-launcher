@@ -3,11 +3,13 @@ import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
 import { choose } from "./dropdown";
+import { beginSignInWithCode, standIn } from "./microsoft";
 import { mojang } from "./mojang";
 import { filledActions, TECHNICAL } from "./screen-rules";
 
 test.skipIf(!inject("testBuild"))("G1-20 The settings of one instance leave the others alone", async () => {
-  const server = await mojang();
+  const microsoft = await standIn();
+  const server = await mojang(microsoft.listener);
   const app = await startApp(inject("executable"), undefined, { MC_LAUNCHER_TEST_SERVICES: server.address });
   const { page, dataFolder } = app;
   const folder = path.join(dataFolder, "instances");
@@ -98,5 +100,12 @@ test.skipIf(!inject("testBuild"))("G1-20 The settings of one instance leave the 
   await main.getByRole("heading", { name: "PvP" }).waitFor();
   await size.waitFor();
   expect(await main.getByText("Give the instance a name.").count()).toBe(0);
+
+  // Who signs in from a tab of an instance is back at it by themselves.
+  await main.getByRole("link", { name: /^Resource packs/ }).click();
+  await main.getByRole("link", { name: "Sign in" }).click();
+  await beginSignInWithCode(page, microsoft);
+  await main.getByRole("heading", { name: "PvP" }).waitFor({ timeout: 20_000 });
+  expect(await main.getByRole("link", { name: /^Resource packs/ }).getAttribute("aria-current")).toBe("page");
   await app.finish();
 });

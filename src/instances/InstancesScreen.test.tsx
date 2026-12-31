@@ -6,7 +6,7 @@ import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { CoreError, Instance, Instances, InstanceWork, Layout, RunningGame, SettingChange, SignIn, Task, WorldNames } from "../core/bindings";
 import { OPEN_TRAY } from "../tasks/going";
 import { InstancesScreen } from "./InstancesScreen";
-import { forgetModUpdates } from "./useModUpdates";
+import { forgetModUpdates, tellModUpdates } from "./useModUpdates";
 import { setLastCopy } from "./lastCopy";
 
 const instance = (id: string, name: string, version: string, more: Partial<Instance> = {}): Instance => ({
@@ -63,6 +63,8 @@ let asksForWorlds: number;
 /** Which mods have an update, by the ID of the instance, and which instances were asked about. */
 let updates: Record<string, { newer: string[]; left: string[] } | CoreError>;
 let asksForUpdates: string[];
+/** The answer about them comes after this. */
+let updatesCome: Promise<void> | undefined;
 beforeEach(() => {
   layout = "cards";
   isKept = true;
@@ -71,6 +73,7 @@ beforeEach(() => {
   asksForWorlds = 0;
   updates = {};
   asksForUpdates = [];
+  updatesCome = undefined;
   forgetModUpdates();
   player = signedIn;
   refusal = undefined;
@@ -114,6 +117,7 @@ async function open(...answers: (Instances | Promise<Instances> | Error)[]) {
     if (command === "mod_updates") {
       const { instance } = args as { instance: string };
       asksForUpdates.push(instance);
+      await updatesCome;
       const answer = updates[instance] ?? { newer: [], left: [] };
       // eslint-disable-next-line @typescript-eslint/only-throw-error
       if ("code" in answer) throw answer;
@@ -153,6 +157,61 @@ inBoth("an instance says how many of its mods have an update, and Modrinth is no
   await open({ all: [performance, survival, { ...other, mods: 3 }, empty], unusable: [] });
   screen.getByText("2 updates");
   expect(asksForUpdates).toEqual(["performance", "other", "other"]);
+});
+
+const ended = (id: string, ending: number) =>
+  act(async () => {
+    await emit("core-event", { type: "task", data: { ...task, id: ending, instance: { id, work: "updateMods" }, state: { type: "finished" }, ending } });
+    await new Promise((done) => setTimeout(done));
+  });
+
+inBoth("what is said about updates is about the mods that are there now: %s", async (of) => {
+  layout = of;
+  updates = { performance: { newer: ["a", "b"], left: [] } };
+  await open({ all: [performance, survival], unusable: [] });
+  screen.getByText("2 updates");
+
+  // Another instance has nothing to do with it.
+  await ended("survival", 1);
+  expect(asksForUpdates).toEqual(["performance"]);
+  // After an update they are others, also when nobody can say anything about them.
+  updates = { performance: { code: "network", message: "Modrinth cannot be reached." } };
+  await ended("performance", 2);
+  expect(asksForUpdates).toEqual(["performance", "performance"]);
+  expect(screen.queryByText("2 updates")).toBeNull();
+  updates = { performance: { newer: ["b"], left: [] } };
+  await ended("performance", 3);
+  screen.getByText("1 update");
+  cleanup();
+
+  // Without any mod there is nothing to update.
+  await open({ all: [{ ...performance, mods: 0 }], unusable: [] });
+  expect(screen.queryByText("1 update")).toBeNull();
+});
+
+test("the cards say what the tab Mods has been told", async () => {
+  await open({ all: [performance], unusable: [] });
+  expect(screen.queryByText(/ updates?$/)).toBeNull();
+  cleanup();
+  tellModUpdates("performance", { newer: ["a", "b"], left: ["b"], known: [], unknown: [], joined: false });
+  await open({ all: [performance], unusable: [] });
+  screen.getByText("1 update");
+  expect(asksForUpdates).toEqual(["performance"]);
+});
+
+test("whoever leaves before the answer and comes back does not have the mods read twice", async () => {
+  let answer = () => {};
+  updatesCome = new Promise((done) => (answer = done));
+  updates = { performance: { newer: ["a"], left: [] } };
+  await open({ all: [performance], unusable: [] });
+  cleanup();
+  await open({ all: [performance], unusable: [] });
+  await act(async () => {
+    answer();
+    await new Promise((done) => setTimeout(done));
+  });
+  screen.getByText("1 update");
+  expect(asksForUpdates).toEqual(["performance"]);
 });
 
 test("without a connection nothing is said about updates, and the next instance is not asked about", async () => {

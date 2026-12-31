@@ -3,7 +3,8 @@ import { commands, type SignIn } from "../core/bindings";
 import { Button } from "../parts/Button";
 import { Icon } from "../parts/Icon";
 import { Problem } from "../parts/Problem";
-import { goBackToInstance, goTo, partAt } from "../shell/route";
+import { useInstance } from "../instances/useInstance";
+import { addressOfInstance, goBackToInstance, goTo, partAt } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { say } from "../text/say";
 import { CopyCode } from "./CopyCode";
@@ -12,8 +13,8 @@ import "./signIn.css";
 
 interface Props {
   signIn: SignIn | undefined;
-  /** The ID of the instance that the player came from, or nothing. */
-  from?: string;
+  /** The instance that the player came from. */
+  from?: { id: string; name: string };
   /** The title of the screen. */
   heading: Ref<HTMLHeadingElement>;
 }
@@ -51,8 +52,14 @@ function progress(signIn: SignIn | undefined): { title?: string; line?: string; 
 /** Within this time a second press of a key is taken for a part of the first one. */
 const SECOND_PRESS_MS = 500;
 
+/** The sign-in that a player opened from an instance, with the way back to it. */
+export function SignInFromInstance({ id, ...rest }: Omit<Props, "from"> & { id: string }) {
+  const { instance } = useInstance(id, "");
+  return <SignInScreen from={{ id, name: instance?.name ?? id }} {...rest} />;
+}
+
 /** The sign-in, beside the sidebar like every screen. The password is typed in the browser and never here. */
-export function SignInScreen({ signIn, from = "", heading }: Props) {
+export function SignInScreen({ signIn, from, heading }: Props) {
   /** The buttons that are there now: they change with how far the sign-in is. */
   const buttons = useRef<HTMLDivElement>(null);
   // Why a press did not work, and how far the sign-in was then: it is no news once that has changed.
@@ -107,11 +114,12 @@ export function SignInScreen({ signIn, from = "", heading }: Props) {
   return (
     <>
       {/* The title says at the end that it is done, so a screen reader hears what changes in it. */}
-      <div role="status">
+      <div role="status" className="sign-in-head">
         <ScreenHead
           name={player ? say("sign-in.signed-in.title", { name: player.name }) : say("sign-in.title")}
           // With a problem the sign-in may not last, so this is not promised beside it.
           line={player ? `${say("sign-in.signed-in")}${promise}` : say("sign-in.line")}
+          from={from && { name: from.name, address: addressOfInstance(from.id, partAt(window.location.hash)) }}
           heading={heading}
         />
       </div>
@@ -145,7 +153,7 @@ export function SignInScreen({ signIn, from = "", heading }: Props) {
           <Button
             primary
             onClick={() => {
-              if (signedIn && from) goBackToInstance(from, partAt(window.location.hash));
+              if (signedIn && from) goBackToInstance(from.id, partAt(window.location.hash));
               else if (signedIn) goTo("instances");
               else void press(commands.startSignIn);
             }}

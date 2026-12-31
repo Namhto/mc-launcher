@@ -164,6 +164,10 @@ export function InstanceMods({ id, name, tasks, game, count, takesKeyboard, onRe
   const isAlone = ({ base }: InstanceMod) => all.filter((mod) => mod.base === base).length === 1;
   const sayHow = (answer: { status: "ok" } | { status: "error"; error: CoreError }) => setRefused(answer.status === "ok" ? "" : answer.error.message);
   const said = removed || news || (isChecked && newer.length === 0 ? noneNewer() : "");
+  // A line that comes above the mods moves them down. The one that has the keyboard stays in view, above the notice.
+  useLayoutEffect(() => {
+    document.activeElement?.closest("[data-row]")?.scrollIntoView({ block: "nearest" });
+  }, [said]);
   /** What is said is about the update that the player can go back from, so it is not said twice. */
   const isOfTheLast = !removed && news !== "" && !started?.isBack && (started?.before === undefined ? lastUpdate?.preset != null : started.before !== JSON.stringify(lastUpdate));
 

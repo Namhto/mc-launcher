@@ -478,6 +478,27 @@ test("Play is there as on the card, with the reason when nobody is signed in", a
   );
 });
 
+test("the sign-in knows which tab of the instance it was opened from", async () => {
+  window.location.hash = addressOfInstance("survival", "resource-packs");
+  await open("survival", signedOut);
+  expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("#/sign-in/survival/resource-packs");
+});
+
+test.each([
+  ["Vanilla", null, 2, false],
+  ["without mods", { kind: "fabric" as const, version: "0.20.1" }, 0, false],
+  ["with mods", { kind: "fabric" as const, version: "0.20.1" }, 2, true],
+])("after a crash an instance %s leads to its mods when it has some that load", async (_, loader, mods, isThere) => {
+  saved = [{ ...saved[0]!, loader, mods }];
+  window.location.hash = addressOfInstance("survival", "logs");
+  await open();
+  const error = { code: "gameFailed", message: "The game ended with an error." };
+  const steps = [{ part: "game", text: "Running the game", state: { type: "failed", error } }];
+  await act(() => emit("core-event", { type: "launch", data: { instance: "survival", wish: { despiteMods: false, withoutOptions: false }, steps, command: null, hasStarted: true } }));
+  await screen.findByText("The game ended with an error.");
+  expect(screen.queryByRole("link", { name: "Go to the mods" }) !== null).toBe(isThere);
+});
+
 test("a refusal of Play is at the top", async () => {
   await open();
   await act(async () => {

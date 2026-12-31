@@ -136,6 +136,11 @@ const SIGNS = {
 /** What can help when the game has ended with an error. What the log says about it comes with E18-4. */
 function AfterACrash({ id, hasMods }: { id: string; hasMods: boolean }) {
   const { checking, press, news, isFailed } = useFileCheck(id, useTasks());
+  /** The steps scroll on their own beside the log, and the answer comes at their end. */
+  const answer = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (news) answer.current?.scrollIntoView({ block: "nearest" });
+  }, [news]);
   return (
     <>
       <Button progress={checking && (checking.percent ?? null)} onClick={press}>
@@ -147,7 +152,7 @@ function AfterACrash({ id, hasMods }: { id: string; hasMods: boolean }) {
         </ButtonLink>
       )}
       {/* It stays, so that a screen reader hears what appears in it. */}
-      <p role="status" className={isFailed ? "launch-check launch-why" : "launch-check"}>
+      <p ref={answer} role="status" className={isFailed ? "launch-check launch-why" : "launch-check"}>
         {news}
       </p>
     </>

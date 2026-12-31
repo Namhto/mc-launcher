@@ -58,6 +58,10 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
     const java = at === 1 ? { extraArgs: [`-Dlong=${"W".repeat(600)}`, "-Xmx8G"] } : undefined;
     await writeFile(path.join(folder, "instance.json"), JSON.stringify({ schema: 1, name, game: { version: "1.1", type: "release" }, loader, java }));
   }
+  await page.evaluate(() => (location.hash = "#/sign-in/world-1/settings"));
+  await main.getByRole("link", { name: /^Vanilla/ }).waitFor();
+  await look("Sign-in from an instance", { width: WIDTHS.form });
+  await page.evaluate(() => (location.hash = "#/instances"));
   // It has Fabric, and a mod with such a name asks for a newer one.
   const mods = path.join(dataFolder, "instances", "world-1", ".minecraft", "mods");
   await mkdir(mods);
@@ -204,7 +208,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await main.getByRole("region", { name: "Game log" }).waitFor();
 
   expect(Object.fromEntries(Object.entries(looked).filter(([, problems]) => problems.length > 0))).toEqual({});
-  expect(Object.keys(looked)).toHaveLength(30);
+  expect(Object.keys(looked)).toHaveLength(31);
 
   // What is wrong is noticed: each of these breaks one rule on the screen that is open.
   const wrong: Record<string, [string, string]> = {

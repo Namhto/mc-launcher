@@ -814,6 +814,18 @@ async fn what_the_mods_of_a_preset_need_is_no_other_mod_whatever_the_lockfile_sa
     assert_eq!((seen.wakes, seen.removed.len()), (1, 0));
 }
 
+/// The library is there, and the mod that needs it is still to come.
+#[tokio::test]
+async fn a_library_that_waits_for_a_mod_of_the_preset_is_no_other_mod() {
+    let trial = trial();
+    is_vanilla(&trial, &["26.4.1"]);
+    fs::write(trial.mods().join("lib.jar"), "a library").unwrap();
+    trial.knows(&three());
+    let seen = plan(&trial).await;
+    // Only the file of the player is another one.
+    assert_eq!((seen.files, seen.wakes), (2, 1));
+}
+
 fn read(trial: &Trial, name: &str) -> Value {
     serde_json::from_slice(&fs::read(root_of(trial).join(name)).unwrap()).unwrap()
 }

@@ -56,6 +56,7 @@
 /* What was just done is not about the last update, which has the button. */
 .instance-mods-last > .instance-mods-news:not(:empty):has(+ p) {
   flex-basis: 100%;
+  max-width: none;
 }
 
 .instance-mods-last > .instance-mods-news + p {

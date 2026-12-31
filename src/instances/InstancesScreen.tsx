@@ -47,7 +47,7 @@ export function InstancesScreen({ signIn, heading }: { signIn: SignIn | undefine
   const { name, line, drawing } = ABOUT.instances;
 
   useOpensTheCopy(tasks);
-  const updates = useModUpdates(instances?.all, lastEnding(tasks));
+  const updates = useModUpdates(instances?.all, tasks);
   const isDeleted = useGoneRow(instances?.unusable, heading);
 
   // Until the layout is known there would be cards for a moment.

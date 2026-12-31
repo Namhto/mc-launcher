@@ -103,11 +103,25 @@ test.skipIf(!inject("testBuild"))("G2-16 Mods are updated, and the last update c
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await expect.poll(async () => (await goBack.boundingBox())!.y).toBeLessThan(at.y);
   await page.evaluate(() => window.scrollTo(0, 0));
+  // The card says nothing any more about what is up to date now.
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Instances" }).click();
+  await main.getByText("5 mods", { exact: false }).first().waitFor();
+  expect(await main.getByText(/ updates?$/).count()).toBe(0);
+  await main.getByRole("link", { name: "Manage Modded" }).click();
   // Later the line says when that was.
   await main.getByRole("link", { name: /^Settings/ }).click();
   await main.getByRole("link", { name: /^Mods/ }).click();
   await main.getByText(/^Updated on .*: Glass, Lamps\. The files from before are kept until the next update\.$/).waitFor();
   expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
+  // Another message has a line of its own above, and the button stays beside its sentence.
+  await main.getByRole("button", { name: "More for Mods" }).click();
+  await page.getByRole("menuitem", { name: "Check for updates now" }).click();
+  const [ofCheck, ofUpdate, ofBack] = [main.getByText("No newer versions found."), main.getByText(/^Updated on /), goBack];
+  const box = async (part: typeof goBack) => (await part.boundingBox())!;
+  await ofCheck.waitFor();
+  expect((await box(ofCheck)).y + (await box(ofCheck)).height).toBeLessThanOrEqual((await box(ofBack)).y);
+  expect(Math.abs((await box(ofUpdate)).y + (await box(ofUpdate)).height / 2 - (await box(ofBack)).y - 22)).toBeLessThan(2);
+  expect((await box(ofUpdate)).width).toBeGreaterThan(400);
   await button("Go back to the mods from before the update").click();
   await main.getByText("The mods are as before the update").waitFor();
   expect(await files()).toEqual(["candles-2.jar", "glass.jar", "lamps.jar", "mine.jar", "torches.jar"]);
