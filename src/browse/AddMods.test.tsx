@@ -53,6 +53,7 @@ let icons: ReturnType<typeof iconsInTests>;
 const plan = (name: string, more: Partial<ModPlan> = {}): ModPlan => ({
   name,
   brings: [],
+  replaces: [],
   turnsOn: [],
   problems: [],
   isThere: false,
@@ -454,6 +455,13 @@ test("an answer that comes late does not take the place of a newer one", async (
   waiting[3]!();
   await screen.findByText("Mod 1");
   expect(button("Next").getAttribute("aria-disabled")).toBe("false");
+});
+
+test("what is there for another game version and gives way is named", async () => {
+  planned = (name) => plan(name, { brings: ["Sodium"], replaces: ["Sodium"] });
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: "Install Mod 1" }));
+  await screen.findByText("Comes with Sodium · The Sodium that is here is for another game version and will be turned off");
 });
 
 test("one press installs a mod, and says before it begins what comes along", async () => {

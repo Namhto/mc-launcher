@@ -51,9 +51,10 @@ export function AddMods({ id, heading }: Props) {
 }
 
 /** What comes into the instance with a mod, or nothing. */
-function alongWith({ brings, turnsOn }: ModPlan): string[] {
+function alongWith({ brings, turnsOn, replaces }: ModPlan): string[] {
   return [
     ...(brings.length > 0 ? [say("mods.brings", { names: brings.join(", ") })] : []),
     ...(turnsOn.length > 0 ? [say("mods.turns-on", { names: turnsOn.join(", ") })] : []),
+    ...(replaces.length > 0 ? [say("mods.replaces", { names: replaces.join(", "), count: replaces.length })] : []),
   ];
 }

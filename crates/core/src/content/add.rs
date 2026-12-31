@@ -47,8 +47,8 @@ pub(crate) struct Adder {
 pub(crate) struct Terms {
     /// The loader that an instance without one gets along with the mod.
     pub gets: Option<Loader>,
-    /// Whether a file of a mod counts only when Modrinth has it as a build for the version of the game. Another one
-    /// gives way to a build that fits.
+    /// Whether a file of a mod counts only when Modrinth has it as a build for the version of the game. Without this a file
+    /// for another version still counts when it is the mod itself, or when no build fits that could take its place.
     pub only_fitting: bool,
 }
 
@@ -69,6 +69,14 @@ pub(crate) struct Places {
     pub mods: PathBuf,
 }
 
+impl Look {
+    /// What comes in the place of a file that is turned off.
+    pub fn replaced(&self) -> impl Iterator<Item = &plan::Step> {
+        let goes = |project: &str| self.give_way.iter().any(|(one, _)| one == project);
+        self.plan.steps.iter().filter(move |one| goes(&one.project))
+    }
+}
+
 impl Adder {
     /// The name of a mod, for the title of the task.
     pub async fn name_of(&self, project: &str) -> Result<String> {
@@ -81,7 +89,12 @@ impl Adder {
     /// What comes with a mod, for the player to see before it begins.
     pub async fn plan(&self, id: &str, project: &str) -> Result<ModPlan> {
         let look = self.look(id, project, &Terms::default()).await?;
-        Ok(look.plan.for_the_player())
+        let replaces = look.replaced();
+        let replaces = replaces.map(|one| one.name.clone()).collect();
+        Ok(ModPlan {
+            replaces,
+            ..look.plan.for_the_player()
+        })
     }
 
     /// Does what has waited for the end of the game, unless it still runs.
@@ -170,6 +183,13 @@ impl Adder {
             ));
         }
         let (files, others) = (names_of(plan), plan.others(|_| true));
+        for (_, file) in &look.give_way {
+            let line = format!(
+                "{:?} of {id:?} is for another version and gives way",
+                file.name
+            );
+            self.out.log(LogLevel::Info, line);
+        }
         let last = move |lock: Lock, folder: &Path| {
             instance::with_loader(&root, &this_id, gets, |_| lock.write(folder))
         };
@@ -258,7 +278,10 @@ impl Adder {
         let known = mods.into_iter().filter_map(|file| {
             let entry = lock.mod_of(&file);
             let build = builds.get(&file.sha512).cloned();
-            let is_fitting = build.as_ref().is_some_and(|build| fits.has_game(build));
+            // One that is gone from the source gives way only where nothing else counts.
+            let is_fitting = build
+                .as_ref()
+                .map_or(!terms.only_fitting, |build| fits.has_game(build));
             // The lockfile alone is not enough to turn a file on: the instance can come from somebody else.
             let locked = entry.filter(|_| file.is_on).map(Entry::as_build);
             let present = Present {
@@ -272,7 +295,8 @@ impl Adder {
         });
         let (mut present, mut give_way) = (Vec::new(), Vec::new());
         for (file, one, is_fitting) in known {
-            match is_fitting || !terms.only_fitting {
+            let is_wanted = !terms.only_fitting && one.build.project == project;
+            match is_fitting || is_wanted {
                 true => present.push(one),
                 false => give_way.push((file, one)),
             }
@@ -281,9 +305,13 @@ impl Adder {
         let mut plan = work(present.clone()).await?;
         if !give_way.is_empty() {
             // Those that the mod has nothing to do with stay, and may not go with it.
+            let goes = |project: &str| match terms.only_fitting {
+                true => plan.is_about(project),
+                false => plan.comes_with(project),
+            };
             let (own, others): (Vec<_>, Vec<_>) = give_way
                 .into_iter()
-                .partition(|(_, one)| plan.is_about(&one.build.project));
+                .partition(|(_, one)| goes(&one.build.project));
             present.extend(others.into_iter().map(|(_, one)| one));
             plan = work(present).await?;
             give_way = own;

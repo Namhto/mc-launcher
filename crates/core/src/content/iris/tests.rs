@@ -10,7 +10,8 @@ use super::*;
 use crate::busy::InstanceWork;
 use crate::content::about::tests::a_mod;
 use crate::content::add::tests::{
-    Mod, Trial, build, error_of, is_vanilla, loader_of, named, needs, root_of, says, sodium,
+    Mod, Trial, are_known_for, build, error_of, is_vanilla, loader_of, named, needs, old_sodium,
+    root_of, says, sodium,
 };
 use crate::content::lock::{Lock, Reason};
 use crate::error::ErrorCode;
@@ -46,18 +47,6 @@ async fn add(trial: &Trial, despite: bool) -> Task {
 
 async fn has_iris(trial: &Trial) -> bool {
     trial.core.has_iris("modded").await.unwrap()
-}
-
-/// From now on Modrinth knows the files of these mods, as builds for this version of the game.
-fn are_known_for(trial: &Trial, game: &str, mods: &[Mod]) {
-    let known = mods.iter().map(|one| {
-        let mut there = build(&trial.server, one);
-        there["game_versions"] = json!([game]);
-        let hash = there["files"][0]["hashes"]["sha512"].as_str().unwrap();
-        (hash.to_owned(), there)
-    });
-    let known = Value::Object(known.collect());
-    says(&trial.server, "/v2/version_files", known);
 }
 
 /// From now on this is what Modrinth has of a mod for the instance.
@@ -368,10 +357,6 @@ async fn an_instance_stays_vanilla_when_not_all_of_it_comes() {
 
 fn old_iris() -> Mod {
     (PROJECT, "shaders of before", json!([]))
-}
-
-fn old_sodium() -> Mod {
-    ("sodium", "a mod of before", json!([]))
 }
 
 #[tokio::test]

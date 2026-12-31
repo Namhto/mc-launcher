@@ -167,9 +167,7 @@ pub(crate) async fn plan(adder: &Adder, id: &str, loader: ForIris) -> Result<Iri
     let is_coming = steps.iter().any(|one| one.project == PROJECT);
     let mut mods: Vec<String> = is_coming.then(|| NAME.to_owned()).into_iter().collect();
     mods.extend(look.plan.others(|_| true));
-    let goes = |project: &str| look.give_way.iter().any(|(one, _)| one == project);
-    let replaced = steps.iter().filter(|one| goes(&one.project));
-    let replaced = replaced.map(|one| match one.project == PROJECT {
+    let replaced = look.replaced().map(|one| match one.project == PROJECT {
         true => NAME.to_owned(),
         false => one.name.clone(),
     });

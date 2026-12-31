@@ -1178,6 +1178,8 @@ export type ModPlan = {
 	brings: string[],
 	/**  The names of those that are there and are turned on again. */
 	turnsOn: string[],
+	/**  The names of those that are there for another version of the game, and are turned off for the build that fits. */
+	replaces: string[],
 	/**  What the player has to decide first. */
 	problems: ModProblem[],
 	/**  The mod is there, and so is all of what it needs that can be had. */

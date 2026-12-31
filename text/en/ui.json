@@ -331,6 +331,7 @@
   "mods.installed": "Installed",
   "mods.brings": "Comes with {names}",
   "mods.turns-on": "Turned on again: {names}",
+  "mods.replaces": { "one": "The {names} that is here is for another game version and will be turned off", "other": "The {names} that are here are for another game version and will be turned off" },
   "mods.ask.title": "Install {name} all the same?",
   "mods.ask.do": "Install anyway",
   "mods.ask.incompatible": "{one} and {other} do not work together. The game may not start with both.",
