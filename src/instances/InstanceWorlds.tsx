@@ -83,13 +83,15 @@ export function InstanceWorlds({ id, tasks, since, count, folder }: Props) {
   // The player left the tab and is back, and wants to know how it ends as well.
   if (going && !told) tell({ task: going.id });
 
-  // What was said is old news when the player comes back, because the list is new then. What goes on is none yet.
-  const isStillGoing = going !== undefined && going.id === told?.task;
+  // What was said is old news when the player comes back, because the list is new then. What goes on is none yet,
+  // and why something failed they may not have seen.
+  const begun = tasks.find((one) => one.id === told?.task);
+  const isKept = begun !== undefined && (isGoing(begun) || begun.state.type === "failed");
   useEffect(() => {
-    const forget = () => setTold((before) => before && { at: before.at, number: before.number, ...(isStillGoing && { task: before.task! }) });
+    const forget = () => setTold((before) => before && { at: before.at, number: before.number, ...(isKept && { task: before.task! }) });
     window.addEventListener("focus", forget);
     return () => window.removeEventListener("focus", forget);
-  }, [isStillGoing]);
+  }, [isKept]);
 
   /** The row that is about to go, and those that get the keyboard then: the ones after it, then the ones before. */
   const leaving = useRef<{ row: string; next: string[] }>(undefined);

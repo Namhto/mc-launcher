@@ -387,6 +387,24 @@ test("work that goes on is shown to whoever comes to the tab, with how it ends",
   expect(screen.queryByText("The world is back")).toBeNull();
 });
 
+test("why something failed is still there when the player comes back", async () => {
+  const view = await open();
+  await press("Back up Oakridge");
+  await view.now({ tasks: [task("backUpWorld")] });
+  await view.now({ tasks: [task("backUpWorld", { type: "failed", error }, { ending: 1 })] });
+  await comeBack();
+  screen.getByText(error.message);
+});
+
+test("work of another instance is not shown", async () => {
+  const other = { instance: { id: "other", work: "restoreWorld" as const, project: "a.zip" } };
+  backups = [backup("a.zip", { world: null })];
+  const view = await open(1, { tasks: [task("restoreWorld", { type: "running" }, other)] });
+  expect(screen.queryByText("Restoring 40%")).toBeNull();
+  await view.now({ tasks: [task("restoreWorld", { type: "finished" }, { ...other, stage: "The world is back", ending: 1 })] });
+  expect(screen.queryByText("The world is back")).toBeNull();
+});
+
 test("the details lead to the world that came back beside this one", async () => {
   backups = [backup("a.zip")];
   const view = await open(1, { folder: "Oakridge" });
@@ -396,6 +414,13 @@ test("the details lead to the world that came back beside this one", async () =>
   worlds = [world("Oakridge"), world("Oakridge", { folder: "Oakridge (1)" })];
   await view.now({ tasks: [task("restoreWorld", { type: "finished" }, { stage: "The world is back", ending: 1 })] });
   expect(screen.getByRole("link", { name: "Show the restored world" }).getAttribute("href")).toBe("#/instance/pvp/worlds/Oakridge%20(1)");
+  // It goes with the next news, and a world that turns up beside a backup is not the one that came back.
+  begun = { type: "task", data: 2 };
+  await press("Back up Oakridge");
+  worlds = [...worlds, world("Of the game")];
+  await view.now({ tasks: [task("backUpWorld", { type: "finished" }, { id: 2, stage: "The backup is ready", ending: 2 })] });
+  screen.getByText("The backup is ready");
+  expect(screen.queryByRole("link", { name: "Show the restored world" })).toBeNull();
 });
 
 test("without worlds the backups of the deleted ones are still there", async () => {
