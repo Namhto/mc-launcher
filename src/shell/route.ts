@@ -34,6 +34,9 @@ export const ADD_MODS = "add-mods";
 /** The resource packs that an instance can have. Its address goes on with the ID of the instance. */
 export const ADD_PACKS = "add-resource-packs";
 
+/** The same for shader packs. */
+export const ADD_SHADERS = "add-shader-packs";
+
 /** One preset. Its address goes on with the ID. */
 export const PRESET = "preset";
 
@@ -52,6 +55,7 @@ const OPENS_FROM = {
   [INSTANCE]: "instances",
   [ADD_MODS]: "instances",
   [ADD_PACKS]: "instances",
+  [ADD_SHADERS]: "instances",
   [APPLY_TO_INSTANCE]: "instances",
   [NEW_IN_PLACE]: "instances",
   [PRESET]: "presets",
@@ -78,7 +82,7 @@ export const addressOfNewWith = (preset: string, from?: string) =>
   from === undefined ? `${addressOf(NEW_WITH_PRESET)}/${encodeURIComponent(preset)}` : `${addressOf(NEW_IN_PLACE)}/${encodeURIComponent(from)}/${encodeURIComponent(preset)}`;
 
 /** What the screen of an instance shows below its head. The Java options open from the settings. */
-const INSTANCE_PARTS = ["mods", "resource-packs", "settings", "java", "logs"] as const;
+const INSTANCE_PARTS = ["mods", "resource-packs", "shader-packs", "settings", "java", "logs"] as const;
 
 export type InstancePart = (typeof INSTANCE_PARTS)[number];
 
@@ -93,8 +97,8 @@ export const addressOfSignIn = (id: string, part?: InstancePart) => `${addressOf
 /** Where a link to the mods leads that an instance can have. */
 export const addressOfAddMods = (id: string) => `${addressOf(ADD_MODS)}/${encodeURIComponent(id)}`;
 
-/** Where a link to the resource packs leads that an instance can have. */
-export const addressOfAddPacks = (id: string) => `${addressOf(ADD_PACKS)}/${encodeURIComponent(id)}`;
+/** Where a link to the packs leads that an instance can have. */
+export const addressOfBrowse = (packs: typeof ADD_PACKS | typeof ADD_SHADERS, id: string) => `${addressOf(packs)}/${encodeURIComponent(id)}`;
 
 /** What the screen of a preset shows below its head. */
 const PRESET_PARTS = ["mods", "settings"] as const;

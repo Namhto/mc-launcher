@@ -269,7 +269,7 @@ function about(instance: Instance, { task, going }: Pick<CardProps, "task" | "go
   }
   if (installed && isBroken) return { facts, state: <WhyInLogs of={instance}>{say("instances.broke")}</WhyInLogs>, needsYou: true };
   if (installed && lastPlayed != null) return { facts, state: played(lastPlayed) };
-  if (going) return { facts, state: say(isForMods(going) ? "instances.changing-mods" : "instances.adding-packs") };
+  if (going) return { facts, state: say(isForMods(going) ? "instances.changing-mods" : "instances.changing-packs") };
   return { facts, state: say(installed ? "instances.ready" : "instances.gets-it-first") };
 }
 

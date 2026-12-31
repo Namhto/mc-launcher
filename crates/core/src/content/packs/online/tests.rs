@@ -1,3 +1,5 @@
+use std::slice;
+
 use mc_launcher_test_server::Answer;
 use serde_json::{Value, json};
 use sha1::Sha1;
@@ -5,9 +7,11 @@ use sha2::Sha512;
 
 use super::*;
 use crate::busy::{Begun, InstanceWork};
+use crate::content::Kind;
 use crate::content::add::tests::{Trial, error_of, hash, root_of, says};
+use crate::content::change::ModChange;
 use crate::content::packs::InstancePack;
-use crate::content::packs::tests::a_pack;
+use crate::content::packs::tests::{a_pack, a_shader_pack};
 use crate::task::{Task, TaskState};
 
 /// A build of a pack that the stand-in for Modrinth has.
@@ -113,7 +117,7 @@ fn is_nothing_aside(trial: &Trial) -> bool {
 /// The entries of the lockfile, each with its project, its file and the number of its build.
 fn locked(trial: &Trial) -> Vec<(String, String, String)> {
     let lock = Lock::read(&root_of(trial)).unwrap();
-    let packs = lock.packs();
+    let packs = lock.packs(PackKind::Resource);
     packs
         .map(|one| {
             (
@@ -130,19 +134,40 @@ async fn end(trial: &Trial, begun: Result<Begun>) -> Task {
 }
 
 async fn add(trial: &Trial, project: &str) -> Task {
-    end(trial, trial.core.install_pack("modded", project).await).await
+    end(
+        trial,
+        trial
+            .core
+            .install_pack("modded", PackKind::Resource, project)
+            .await,
+    )
+    .await
 }
 
 async fn update(trial: &Trial, project: Option<&str>) -> Task {
-    end(trial, trial.core.update_packs("modded", project)).await
+    end(
+        trial,
+        trial
+            .core
+            .update_packs("modded", PackKind::Resource, project),
+    )
+    .await
 }
 
 async fn packs(trial: &Trial) -> Vec<InstancePack> {
-    trial.core.instance_packs("modded").await.unwrap()
+    trial
+        .core
+        .instance_packs("modded", PackKind::Resource)
+        .await
+        .unwrap()
 }
 
 async fn updates(trial: &Trial) -> PackUpdates {
-    trial.core.pack_updates("modded", true).await.unwrap()
+    trial
+        .core
+        .pack_updates("modded", PackKind::Resource, true)
+        .await
+        .unwrap()
 }
 
 #[tokio::test]
@@ -179,7 +204,11 @@ async fn a_pack_comes_into_the_instance_and_joins_the_lockfile() {
         ("v7", Some(Stage::Release))
     );
     assert_eq!(packs[1].shown_file, "stones-7.zip");
-    let there = trial.core.packs_there("modded").await.unwrap();
+    let there = trial
+        .core
+        .packs_there("modded", PackKind::Resource)
+        .await
+        .unwrap();
     assert_eq!(there, ["stones"]);
 
     // It does not come twice.
@@ -211,7 +240,11 @@ async fn a_pack_that_is_gone_or_that_the_game_cannot_read_is_not_added() {
     };
     let trial = trial(&[jar]);
 
-    let error = trial.core.install_pack("modded", "gone").await.unwrap_err();
+    let error = trial
+        .core
+        .install_pack("modded", PackKind::Resource, "gone")
+        .await
+        .unwrap_err();
     assert_eq!(error.message, say("packs.gone"));
     let error = error_of(add(&trial, "stones").await);
     assert!(
@@ -304,7 +337,11 @@ async fn a_newer_build_takes_the_place_of_the_pack_and_the_game_knows_its_name()
     assert_eq!(&*update(&trial, None).await.stage, "Updated: TREES");
     assert_eq!(names(&trial), ["stones-9.zip", "trees-2.zip"]);
     knows(&trial, &[]);
-    trial.core.pack_updates("modded", true).await.unwrap();
+    trial
+        .core
+        .pack_updates("modded", PackKind::Resource, true)
+        .await
+        .unwrap();
     let nothing = update(&trial, None).await;
     assert_eq!(&*nothing.stage, "Every resource pack is up to date");
 }
@@ -319,7 +356,7 @@ async fn what_waits_is_done_before_an_update() {
     let off = crate::content::change::ModChange::TurnOff;
     trial
         .core
-        .change_pack("modded", "stones-7.zip", off)
+        .change_pack("modded", PackKind::Resource, "stones-7.zip", off)
         .await
         .unwrap();
     // Nobody has seen to it at the end of the game.
@@ -339,7 +376,7 @@ async fn a_removed_pack_leaves_the_lockfile_and_the_others_stay() {
     let remove = crate::content::change::ModChange::Remove;
     trial
         .core
-        .change_pack("modded", "stones-7.zip", remove)
+        .change_pack("modded", PackKind::Resource, "stones-7.zip", remove)
         .await
         .unwrap();
     let left = locked(&trial);
@@ -528,7 +565,11 @@ async fn a_file_put_there_by_hand_joins_the_lockfile() {
     put(&trial, "§6My Stones.zip", &stones.content);
     put(&trial, "mine.zip", &a_pack("Mine", 1));
     assert_eq!(packs(&trial).await[1].name, "My Stones");
-    let there = trial.core.packs_there("modded").await.unwrap();
+    let there = trial
+        .core
+        .packs_there("modded", PackKind::Resource)
+        .await
+        .unwrap();
     assert_eq!(there, ["stones"]);
 
     let found = updates(&trial).await;
@@ -577,7 +618,14 @@ async fn a_file_beside_the_pack_does_not_stand_for_it() {
 
     // The pack itself would take its place with the next update. It can still be installed.
     assert!(!found.joined && found.newer.is_empty());
-    assert!(trial.core.packs_there("modded").await.unwrap().is_empty());
+    assert!(
+        trial
+            .core
+            .packs_there("modded", PackKind::Resource)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert!(locked(&trial).is_empty());
 }
 
@@ -622,6 +670,7 @@ async fn a_file_that_was_replaced_since_is_not_taken_away() {
 
     let all = [coming];
     let error = exchange(
+        PackKind::Resource,
         folder.path(),
         folder.path(),
         &aside,
@@ -638,7 +687,10 @@ async fn an_update_waits_until_the_game_has_ended_and_a_new_pack_does_not() {
     let trial = trial(&[pack("stones", 7)]);
     let _game = trial.core.busy.begin("modded", InstanceWork::Game).ok();
 
-    let begun = trial.core.update_packs("modded", None).unwrap();
+    let begun = trial
+        .core
+        .update_packs("modded", PackKind::Resource, None)
+        .unwrap();
     assert_eq!(begun, Begun::InTheWay(InstanceWork::Game));
     assert_eq!(add(&trial, "stones").await.state, TaskState::Finished);
 }
@@ -660,4 +712,128 @@ fn a_file_is_read_again_only_when_it_has_changed() {
 
     fs::write(&path, b"longer").unwrap();
     assert_eq!(hashes.of(&path).unwrap(), hash::<Sha512>("longer"));
+}
+
+#[tokio::test]
+async fn a_shader_pack_is_installed_updated_and_removed_beside_a_resource_pack() {
+    let shader = |number: u32| Pack {
+        content: a_shader_pack(&format!("mist {number}")),
+        ..pack("mist", number)
+    };
+    let (first, second) = (shader(1), shader(2));
+    // A resource pack whose file is called like the shader pack is after its update.
+    let stones = Pack {
+        file: second.file.clone(),
+        ..pack("stones", 7)
+    };
+    let trial = trial(&[first.clone(), stones.clone()]);
+    add(&trial, "stones").await;
+    let of_stones = (Kind::ResourcePack, "resourcepacks/mist-2.zip".to_owned());
+    let game = root_of(&trial).join(".minecraft");
+    let options = fs::read_to_string(game.join("options.txt")).unwrap();
+    fs::create_dir_all(game.join("config")).unwrap();
+    let iris = game.join("config/iris.properties");
+    fs::write(&iris, "shaderPack=mist-1.zip\n").unwrap();
+    let core = &trial.core;
+    let kind = PackKind::Shader;
+    let shaders = || {
+        let entries = fs::read_dir(game.join("shaderpacks")).unwrap().flatten();
+        let names = entries.map(|entry| entry.file_name().into_string().unwrap());
+        let mut names: Vec<String> = names.collect();
+        names.sort();
+        names
+    };
+    let entries = || {
+        let lock = Lock::read(&root_of(&trial)).unwrap();
+        let packs = lock.content.into_iter();
+        packs.map(|one| (one.kind, one.file)).collect::<Vec<_>>()
+    };
+    let locked = |file: &str| {
+        let shader = (Kind::ShaderPack, format!("shaderpacks/{file}"));
+        vec![of_stones.clone(), shader]
+    };
+
+    let task = end(&trial, core.install_pack("modded", kind, "mist").await).await;
+
+    assert_eq!(&*task.stage, "Added: MIST");
+    assert_eq!(task.instance.unwrap().work, InstanceWork::Shaders);
+    assert_eq!(shaders(), ["mist-1.zip"]);
+    assert_eq!(entries(), locked("mist-1.zip"));
+    assert_eq!(core.packs_there("modded", kind).await.unwrap(), ["mist"]);
+    let asked = trial.server.requests();
+    let builds = asked.iter().find(|one| one.path.contains("mist/version?"));
+    assert!(builds.unwrap().path.contains("iris"), "{asked:?}");
+    let list = core.instance_packs("modded", kind).await.unwrap();
+    assert_eq!(
+        (list[0].name.as_str(), &*list[0].version, list[0].is_on),
+        ("MIST", "v1", false)
+    );
+    let one = core.instance("modded").unwrap();
+    assert_eq!((one.shader_packs, one.resource_packs), (1, 1));
+
+    // Its settings go along with it, and Iris goes on with the new one.
+    fs::write(game.join("shaderpacks/mist-1.zip.txt"), "FOG=1").unwrap();
+    knows(&trial, &[first.clone(), second.clone(), stones]);
+    has_newer(&trial, &[(&first, &second)]);
+    let updates = core.pack_updates("modded", kind, true).await.unwrap();
+    assert_eq!(updates.newer, ["mist"]);
+    let task = end(&trial, core.update_packs("modded", kind, None)).await;
+    assert_eq!(&*task.stage, "Updated: MIST");
+    assert_eq!(shaders(), ["mist-2.zip", "mist-2.zip.txt"]);
+    assert_eq!(entries(), locked("mist-2.zip"));
+    assert_eq!(
+        fs::read_to_string(&iris).unwrap(),
+        "shaderPack=mist-2.zip\n"
+    );
+
+    // While the game runs it is only written down.
+    let running = core.busy.begin("modded", InstanceWork::Game).ok();
+    let remove = async || {
+        let file = "mist-2.zip";
+        core.change_pack("modded", kind, file, ModChange::Remove)
+            .await
+    };
+    remove().await.unwrap();
+    let list = core.instance_packs("modded", kind).await.unwrap();
+    assert_eq!(list[0].waiting, Some(ModChange::Remove));
+    assert_eq!(shaders(), ["mist-2.zip", "mist-2.zip.txt"]);
+    drop(running);
+    core.changer.settle("modded");
+    assert_eq!(shaders(), ["mist-2.zip.txt"]);
+    assert_eq!(entries(), slice::from_ref(&of_stones));
+
+    // One that the player puts there joins, and the resource pack and the settings of the game are as they were.
+    fs::write(game.join("shaderpacks/by hand.zip"), &second.content).unwrap();
+    let updates = core.pack_updates("modded", kind, true).await.unwrap();
+    assert!(updates.joined);
+    assert_eq!(entries(), locked("by hand.zip"));
+    assert_eq!(names(&trial), ["mist-2.zip"]);
+    let now = fs::read_to_string(game.join("options.txt"));
+    assert_eq!(now.unwrap(), options);
+}
+
+#[tokio::test]
+async fn an_update_says_when_iris_does_not_learn_the_new_name() {
+    let shader = |number: u32| Pack {
+        content: a_shader_pack(&format!("mist {number}")),
+        ..pack("mist", number)
+    };
+    let (first, second) = (shader(1), shader(2));
+    let trial = trial(slice::from_ref(&first));
+    let (core, kind) = (&trial.core, PackKind::Shader);
+    end(&trial, core.install_pack("modded", kind, "mist").await).await;
+    let game = root_of(&trial).join(".minecraft");
+    fs::write(game.join("shaderpacks/mist-1.zip.txt"), "FOG=1").unwrap();
+    // Nobody can read this one.
+    fs::create_dir_all(game.join("config/iris.properties")).unwrap();
+    knows(&trial, &[first.clone(), second.clone()]);
+    has_newer(&trial, &[(&first, &second)]);
+
+    let task = end(&trial, core.update_packs("modded", kind, None)).await;
+
+    assert_eq!(task.state, TaskState::Finished);
+    let said = "Updated: MIST. The settings of Iris could not be changed";
+    assert!(task.stage.starts_with(said), "{}", task.stage);
+    // What the player has set for the pack goes along all the same.
+    assert!(game.join("shaderpacks/mist-2.zip.txt").is_file());
 }

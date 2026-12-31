@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { commands, type ModPlan, type Task } from "../core/bindings";
+import { commands, type ModPlan, type PackKind, type Task } from "../core/bindings";
 import { onCoreEvent } from "../core/events";
 import { isGoing, whyNotBegun } from "../tasks/going";
 
@@ -16,14 +16,18 @@ export interface Install {
 
 const NOTHING: Install = { state: "none", problem: "" };
 
-/** How each kind comes into an instance, by the work that brings it. A resource pack brings nothing along to ask about. */
+/** How packs come into an instance. They bring nothing along to ask about. */
+const packs = (kind: PackKind) => ({
+  there: (instance: string) => commands.packsThere(instance, kind),
+  plan: undefined,
+  add: (instance: string, project: string) => commands.installPack(instance, kind, project),
+});
+
+/** How each kind comes into an instance, by the work that brings it. */
 const WAYS = {
   mods: { there: commands.modsThere, plan: commands.planMod, add: commands.addMod },
-  packs: {
-    there: commands.packsThere,
-    plan: undefined,
-    add: (instance: string, project: string) => commands.installPack(instance, project),
-  },
+  packs: packs("resource"),
+  shaders: packs("shader"),
 };
 
 /** What a task says about what it adds. */
@@ -34,7 +38,7 @@ function told(task: Task): Install {
 }
 
 /**
- * Installs mods or resource packs into an instance. A mod whose plan has a problem waits for the word of the player.
+ * Installs mods or packs into an instance. A mod whose plan has a problem waits for the word of the player.
  * What has become of each stays here, also when its task is taken out of the tray.
  */
 export function useInstalls(instance: string, kind: keyof typeof WAYS = "mods") {

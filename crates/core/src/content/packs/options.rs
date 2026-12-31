@@ -227,15 +227,19 @@ fn change(game: &Path, change: impl FnOnce(&mut Lists)) -> Result<()> {
 /// What is in the file, which is not there before the first game. Old versions write it in the charset of the
 /// computer, so it is not always UTF-8.
 fn read(game: &Path) -> Result<Vec<u8>> {
-    let path = game.join(FILE);
-    let size = match fs::metadata(&path) {
+    content_of(&game.join(FILE))
+}
+
+/// What is in a file with settings, which may not be there yet.
+pub(super) fn content_of(path: &Path) -> Result<Vec<u8>> {
+    let size = match fs::metadata(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        about => about.map_err(|error| unreadable(&path, error))?.len(),
+        about => about.map_err(|error| unreadable(path, error))?.len(),
     };
     if size > LARGEST {
-        return Err(unreadable(&path, "it is too large"));
+        return Err(unreadable(path, "it is too large"));
     }
-    patiently(|| fs::read(&path)).map_err(|error| unreadable(&path, error))
+    patiently(|| fs::read(path)).map_err(|error| unreadable(path, error))
 }
 
 /// Tells the game the new names of packs, so that they stay on and in their order. Each has its old name and its new

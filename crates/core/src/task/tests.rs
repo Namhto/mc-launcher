@@ -454,6 +454,11 @@ fn resource_packs_and_the_game_leave_what_failed_of_the_other() {
     assert_eq!(left(), [install, again]);
     let launch = fail(InstanceWork::Launch);
     assert_eq!(left(), [again, launch]);
+    // Shader packs take the place of shader packs.
+    let shaders = fail(InstanceWork::Shaders);
+    assert_eq!(left(), [again, launch, shaders]);
+    let update = fail(InstanceWork::UpdateShaders);
+    assert_eq!(left(), [again, launch, update]);
 }
 
 #[test]

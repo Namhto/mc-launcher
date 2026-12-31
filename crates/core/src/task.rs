@@ -17,6 +17,7 @@ use tokio::time::MissedTickBehavior;
 
 use crate::Outlet;
 use crate::busy::{Begun, Busy, ForInstance, Held, InstanceWork};
+use crate::content::packs::PackKind;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
 use crate::net::{CancellationToken, Transfer};
@@ -76,14 +77,17 @@ impl Task {
         self.instance.as_ref().is_some_and(|one| one.id == instance)
     }
 
-    /// Whether this work takes the place of the task once it has failed. A mod takes that of the same mod, resource
-    /// packs that of resource packs, and everything else that of everything else.
+    /// Whether this work takes the place of the task once it has failed. A mod takes that of the same mod, packs of one
+    /// kind that of the same kind, and everything else that of everything else.
     fn is_before(&self, next: &ForInstance) -> bool {
         let this = self.instance.as_ref();
-        let is_for_packs =
-            |one: &ForInstance| matches!(one.work, InstanceWork::Packs | InstanceWork::UpdatePacks);
+        let packs_of = |one: &ForInstance| match one.work {
+            InstanceWork::Packs | InstanceWork::UpdatePacks => Some(PackKind::Resource),
+            InstanceWork::Shaders | InstanceWork::UpdateShaders => Some(PackKind::Shader),
+            _ => None,
+        };
         this.is_some_and(|this| {
-            let is_alike = is_for_packs(this) == is_for_packs(next);
+            let is_alike = packs_of(this) == packs_of(next);
             this.id == next.id && this.project == next.project && is_alike
         })
     }

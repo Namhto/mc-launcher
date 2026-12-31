@@ -11,8 +11,8 @@ const pack = (format: number) => archive([["pack.mcmeta", Buffer.from(JSON.strin
 
 test.skipIf(!inject("testBuild"))("G2-5 A resource pack that is too old says so, and is turned on and off like any other", async () => {
   const source = modrinth([
-    { name: "Old Bricks", isPack: true, builds: [{ game: "1.8.9" }] },
-    { name: "Late Bricks", isPack: true, builds: [{ game: "26.3" }] },
+    { name: "Old Bricks", kind: "resourcepack", builds: [{ game: "1.8.9" }] },
+    { name: "Late Bricks", kind: "resourcepack", builds: [{ game: "26.3" }] },
   ]);
   const server = await mojang(source.answers, { "26.4.1": "2026-12-17", "26.3": "2026-09-15", "1.8.9": "2015-12-09" });
   const app = await startApp(inject("executable"), undefined, { MC_LAUNCHER_TEST_SERVICES: server.address });

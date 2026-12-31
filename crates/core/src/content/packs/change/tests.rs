@@ -26,7 +26,11 @@ fn put(trial: &Trial, name: &str) {
 }
 
 async fn seen(trial: &Trial) -> Vec<InstancePack> {
-    trial.core.instance_packs("modded").await.unwrap()
+    trial
+        .core
+        .instance_packs("modded", PackKind::Resource)
+        .await
+        .unwrap()
 }
 
 /// Gives the instance this version of the game.
@@ -48,7 +52,10 @@ async fn list(trial: &Trial) -> String {
 }
 
 async fn change(trial: &Trial, name: &str, change: ModChange) -> Result<()> {
-    trial.core.change_pack("modded", name, change).await
+    trial
+        .core
+        .change_pack("modded", PackKind::Resource, name, change)
+        .await
 }
 
 async fn turned_on(trial: &Trial, names: &[&str]) {
@@ -90,7 +97,10 @@ async fn add(trial: &Trial, names: &[&str]) -> String {
         fs::write(&path, a_pack(&format!("new {name}"), 88)).unwrap();
         path
     });
-    let begun = trial.core.add_packs("modded", files.collect()).await;
+    let begun = trial
+        .core
+        .add_packs("modded", PackKind::Resource, files.collect())
+        .await;
     let Some(Begun::Task(task)) = begun.unwrap().begun else {
         panic!("nothing began");
     };
@@ -144,7 +154,11 @@ async fn what_the_game_has_changed_is_read_back() {
     // While it cannot be read, nobody says that all of them are off.
     fs::remove_file(options(&trial)).unwrap();
     fs::create_dir(options(&trial)).unwrap();
-    trial.core.instance_packs("modded").await.unwrap_err();
+    trial
+        .core
+        .instance_packs("modded", PackKind::Resource)
+        .await
+        .unwrap_err();
 }
 
 #[tokio::test]
@@ -302,6 +316,36 @@ async fn a_pack_that_comes_while_the_game_starts_is_on_after_it() {
 }
 
 #[tokio::test]
+async fn what_waits_for_a_pack_says_nothing_about_a_shader_pack_with_its_name() {
+    let trial = with(&["a.zip"]);
+    let shaders = root_of(&trial).join(".minecraft/shaderpacks");
+    fs::create_dir_all(&shaders).unwrap();
+    fs::copy(
+        root_of(&trial).join(".minecraft/resourcepacks/a.zip"),
+        shaders.join("a.zip"),
+    )
+    .unwrap();
+    let running = game(&trial);
+    let of_kind = async |kind, change| {
+        let changed = trial.core.change_pack("modded", kind, "a.zip", change);
+        changed.await.unwrap();
+        let mut packs = trial.core.instance_packs("modded", kind).await.unwrap();
+        packs.remove(0).waiting
+    };
+
+    turned_on(&trial, &["a.zip"]).await;
+    let remove = Some(ModChange::Remove);
+    assert_eq!(of_kind(PackKind::Shader, ModChange::Remove).await, remove);
+    assert_eq!(waiting(&trial).await, [("a".into(), ModChange::TurnOn)]);
+    assert_eq!(of_kind(PackKind::Shader, ModChange::Keep).await, None);
+    assert_eq!(waiting(&trial).await, [("a".into(), ModChange::TurnOn)]);
+    assert_eq!(of_kind(PackKind::Shader, ModChange::Remove).await, remove);
+    ends(&trial, running);
+    assert_eq!(list(&trial).await, "+a");
+    assert!(!shaders.join("a.zip").exists());
+}
+
+#[tokio::test]
 async fn a_copy_has_the_packs_as_they_were_and_what_waits() {
     let trial = with(&["a.zip"]);
     let running = game(&trial);
@@ -315,7 +359,11 @@ async fn a_copy_has_the_packs_as_they_were_and_what_waits() {
     ends(&trial, running);
     assert_eq!(list(&trial).await, "+a");
     trial.core.changer.settle("copy");
-    let packs = trial.core.instance_packs("copy").await.unwrap();
+    let packs = trial
+        .core
+        .instance_packs("copy", PackKind::Resource)
+        .await
+        .unwrap();
     assert!(packs[0].is_on);
 }
 

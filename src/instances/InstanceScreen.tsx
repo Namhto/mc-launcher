@@ -122,6 +122,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
           <Tabs label={say("instance.parts")}>
             <Tab {...linkTo("mods")} name={say("instance-mods.title")} count={instance.mods} />
             <Tab {...linkTo("resource-packs")} name={say("instance-packs.title")} count={instance.resourcePacks} />
+            <Tab {...linkTo("shader-packs")} name={say("instance-shaders.title")} count={instance.shaderPacks} />
             <Tab {...linkTo("settings")} isOpen={part === "settings" || part === "java"} name={say("instance.settings")} />
             {/* They open from the menu, and have a tab as long as they are open. */}
             {part === "logs" && <Tab {...linkTo("logs")} name={say("instance.logs")} />}
@@ -146,7 +147,27 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
               onRemoved={() => setRemovals((before) => before + 1)}
             />
           ) : part === "resource-packs" ? (
-            <InstancePacks id={id} tasks={tasks} game={game} isChosenInGame={instance.packInGame} count={instance.resourcePacks} onRemoved={() => setRemovals((before) => before + 1)} />
+            <InstancePacks
+              key="resource"
+              id={id}
+              kind="resource"
+              tasks={tasks}
+              game={game}
+              isOrdered={!instance.packInGame}
+              count={instance.resourcePacks}
+              onRemoved={() => setRemovals((before) => before + 1)}
+            />
+          ) : part === "shader-packs" ? (
+            <InstancePacks
+              key="shader"
+              id={id}
+              kind="shader"
+              tasks={tasks}
+              game={game}
+              isOrdered={false}
+              count={instance.shaderPacks}
+              onRemoved={() => setRemovals((before) => before + 1)}
+            />
           ) : part === "java" ? (
             <JavaOptions instance={instance} ask={ask} startWithout={isAllowed && !game && !task ? startWithout : undefined} />
           ) : (

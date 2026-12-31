@@ -5,8 +5,8 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::content::lock::Lock;
-use crate::content::packs::packs_in;
 use crate::content::packs::tests::zip;
+use crate::content::packs::{PackKind, packs_in};
 
 const YEAR: i64 = 365 * 24 * 60 * 60;
 
@@ -43,7 +43,13 @@ fn a_pack(says: &str) -> TempDir {
 
 /// What the player hears of a pack in a version whose client is at this place.
 fn hint_with(says: &str, game: &str, client: &Path, all: &Releases) -> Option<OtherVersion> {
-    let mut packs = packs_in(a_pack(says).path(), &Lock::default(), &[]).unwrap();
+    let mut packs = packs_in(
+        a_pack(says).path(),
+        PackKind::Resource,
+        &Lock::default(),
+        &[],
+    )
+    .unwrap();
     compare(&mut packs, game, Some(client), all);
     packs.remove(0).other_version
 }

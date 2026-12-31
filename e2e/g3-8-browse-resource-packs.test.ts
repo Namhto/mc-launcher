@@ -9,7 +9,7 @@ import { filledActions, frameProblems, WIDTHS, WINDOWS } from "./screen-rules";
 
 const file = (description: string) =>
   archive([["pack.mcmeta", Buffer.from(JSON.stringify({ pack: { pack_format: 1, description } }))], ["pack.png", aPng(64, [177, 151, 247])]]);
-const pack = (name: string, more: Partial<Mod> = {}): Mod => ({ name, isPack: true, jar: file(`${name}, the first`), ...more });
+const pack = (name: string, more: Partial<Mod> = {}): Mod => ({ name, kind: "resourcepack", jar: file(`${name}, the first`), ...more });
 
 const PACKS: Mod[] = [
   pack("Stone and Timber", { categories: ["vanilla-like", "16x"], downloads: 900, newerJar: file("Stone and Timber, the second") }),

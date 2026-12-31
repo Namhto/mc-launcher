@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
-import { commands, type FoundPack, type PackCategory } from "../core/bindings";
+import { commands, type FoundPack, type PackCategory, type PackKind } from "../core/bindings";
+import { PACKS } from "../instances/packKinds";
 import { Tags } from "../instances/play";
 import { useInstance } from "../instances/useInstance";
 import { Button } from "../parts/Button";
@@ -13,8 +14,9 @@ import { say, type TextKey } from "../text/say";
 import { Browser, type Shelf } from "./Browser";
 
 interface Props {
-  /** The instance that gets the packs. */
+  /** The instance that gets the packs, and which ones. */
   id: string;
+  kind: PackKind;
   heading: RefObject<HTMLHeadingElement | null>;
 }
 
@@ -31,44 +33,72 @@ const NAMES: Record<PackCategory, TextKey> = {
   "128x": "pack-category.128x",
   "256x": "pack-category.256x",
   "512x+": "pack-category.512x",
+  "semi-realistic": "pack-category.realistic",
+  fantasy: "pack-category.fantasy",
+  cartoon: "pack-category.cartoon",
+  potato: "pack-category.any-card",
+  low: "pack-category.any-card",
+  medium: "pack-category.medium-card",
+  high: "pack-category.strong-card",
+  screenshot: "pack-category.strong-card",
 };
 
-type Style = Extract<PackCategory, "vanilla-like" | "realistic" | "simplistic" | "themed">;
-const STYLES: Style[] = ["vanilla-like", "realistic", "simplistic", "themed"];
-
-/** The boxes for the resolutions. Each stands for all that a player would look for there. */
+/** The boxes for the resolutions and for the graphics cards. Each stands for all that a player would look for there. */
 const RESOLUTIONS = {
   upTo16: ["8x-", "16x"],
   of32: ["32x", "48x"],
   of64: ["64x"],
   from128: ["128x", "256x", "512x+"],
 } as const satisfies Record<string, PackCategory[]>;
-type Resolution = keyof typeof RESOLUTIONS;
+/** What runs on a weak card runs on a stronger one too. So each box has all that somebody with that card can use. */
+const CARDS = {
+  any: ["potato", "low"],
+  medium: ["potato", "low", "medium"],
+  strong: ["potato", "low", "medium", "high", "screenshot"],
+} as const satisfies Record<string, PackCategory[]>;
+/** A shader pack that is half realistic is what somebody looks for who wants a realistic one. */
+const STYLES_OF_SHADERS = {
+  "vanilla-like": ["vanilla-like"],
+  realistic: ["realistic", "semi-realistic"],
+  fantasy: ["fantasy"],
+  cartoon: ["cartoon"],
+} as const satisfies Record<string, PackCategory[]>;
 
-interface Chosen {
-  styles: Style[];
-  resolutions: Resolution[];
+interface Resource {
+  styles: Extract<PackCategory, "vanilla-like" | "realistic" | "simplistic" | "themed">[];
+  resolutions: (keyof typeof RESOLUTIONS)[];
+}
+interface Shader {
+  styles: (keyof typeof STYLES_OF_SHADERS)[];
+  cards: (keyof typeof CARDS)[];
 }
 
-const PACKS: Shelf<Chosen, FoundPack> = {
-  ask: async (instance, { chosen: { styles, resolutions }, others: older, ...wanted }) => {
-    const all = resolutions.flatMap((resolution) => RESOLUTIONS[resolution]);
-    const answer = await commands.findPacks(instance!, { ...wanted, styles, resolutions: all, older });
+/** All that the ticked boxes of a group stand for. */
+const all = <Box extends string>(ticked: Box[], group: Record<Box, readonly PackCategory[]>): PackCategory[] => [...new Set(ticked.flatMap((box) => group[box]))];
+
+/** Asks for a page of packs. `categories` are the groups of the filters. */
+const asking =
+  <Chosen,>(kind: PackKind, categories: (chosen: Chosen) => PackCategory[][]): Shelf<Chosen, FoundPack>["ask"] =>
+  async (instance, { chosen, others: older, ...wanted }) => {
+    const answer = await commands.findPacks(instance!, kind, { ...wanted, categories: categories(chosen), older });
     if (answer.status === "error") return answer;
     const { packs, total, there, older: others } = answer.data;
     return { status: "ok", data: { list: packs, total, there, others } };
-  },
+  };
+
+const RESOURCES: Shelf<Resource, FoundPack> = {
+  ask: asking("resource", ({ styles, resolutions }) => [styles, all(resolutions, RESOLUTIONS)]),
   unfiltered: { styles: [], resolutions: [] },
   isFiltered: ({ styles, resolutions }) => styles.length + resolutions.length > 0,
   filters: (chosen, onChange) => (
     <>
       <Ticks
         name={say("find-packs.style")}
-        choices={STYLES.map((style) => [style, say(NAMES[style])])}
+        choices={(["vanilla-like", "realistic", "simplistic", "themed"] as const).map((style) => [style, say(NAMES[style])])}
         ticked={chosen.styles}
         onChange={(styles) => onChange({ ...chosen, styles })}
       />
-      <Ticks<Resolution>
+      <Ticks<Resource["resolutions"][number]>
         name={say("find-packs.resolution")}
         choices={[
           ["upTo16", say("find-packs.up-to-16")],
@@ -81,11 +111,8 @@ const PACKS: Shelf<Chosen, FoundPack> = {
       />
     </>
   ),
-  warning: ({ newestFor, isTooOld }) => (newestFor ? say(isTooOld ? "find-packs.too-old" : "find-packs.newest-for", { version: newestFor }) : null),
-  about: ({ categories, size: bytes }) => [
-    ...categories.map((category) => say(NAMES[category])),
-    size(bytes),
-  ],
+  warning,
+  about: ({ categories, size: bytes }) => [...categories.map((category) => say(NAMES[category])), size(bytes)],
   hasOthersOnPage: false,
   words: {
     list: () => say("instance-packs.title"),
@@ -110,36 +137,100 @@ const PACKS: Shelf<Chosen, FoundPack> = {
   },
 };
 
-/** The resource packs of Modrinth that an instance can have. */
-export function AddPacks({ id, heading }: Props) {
+const SHADERS: Shelf<Shader, FoundPack> = {
+  ask: asking("shader", ({ styles, cards }) => [all(styles, STYLES_OF_SHADERS), all(cards, CARDS)]),
+  unfiltered: { styles: [], cards: [] },
+  isFiltered: ({ styles, cards }) => styles.length + cards.length > 0,
+  filters: (chosen, onChange) => (
+    <>
+      <Ticks<Shader["styles"][number]>
+        name={say("find-packs.style")}
+        choices={(["vanilla-like", "realistic", "fantasy", "cartoon"] as const).map((style) => [style, say(NAMES[style])])}
+        ticked={chosen.styles}
+        onChange={(styles) => onChange({ ...chosen, styles })}
+      />
+      <Ticks<Shader["cards"][number]>
+        name={say("find-shaders.card")}
+        choices={[
+          ["any", say("find-shaders.card.any")],
+          ["medium", say("find-shaders.card.medium")],
+          ["strong", say("find-shaders.card.strong")],
+        ]}
+        ticked={chosen.cards}
+        onChange={(cards) => onChange({ ...chosen, cards })}
+      />
+    </>
+  ),
+  warning,
+  about: ({ categories, size: bytes }) => {
+    // Many packs suit several cards. The weakest one says what the player needs.
+    const card = CARDS.strong.find((one) => categories.includes(one));
+    const styles = Object.values(STYLES_OF_SHADERS).flat().filter((one) => categories.includes(one));
+    const names = [...styles, ...(card ? [card] : [])].map((category) => say(NAMES[category]));
+    return [...new Set(names), size(bytes)];
+  },
+  hasOthersOnPage: false,
+  words: {
+    list: () => say("instance-shaders.title"),
+    search: () => say("find-shaders.search"),
+    searchAll: (count) => say("find-shaders.search-all", { count }),
+    asking: () => say("find-shaders.asking"),
+    noMatch: () => say("find-shaders.no-match"),
+    none: () => say("find-shaders.none"),
+    noneHere: () => say("find-shaders.none-here"),
+    showAll: () => say("instance-shaders.show-all"),
+    there: {
+      box: () => say("mods.show.new"),
+      line: (count) => say("find-shaders.there", { count }),
+      show: () => say("find-packs.show-there"),
+    },
+    others: {
+      box: () => say("find-packs.show.older"),
+      line: (count) => say("find-shaders.older", { count }),
+      alone: (count) => say("find-shaders.only-older", { count }),
+      show: () => say("find-packs.show-older"),
+    },
+  },
+};
+
+/** What is said first of a pack that has no build for the version of the instance. */
+function warning({ newestFor, isTooOld }: FoundPack) {
+  return newestFor ? say(isTooOld ? "find-packs.too-old" : "find-packs.newest-for", { version: newestFor }) : null;
+}
+
+/** The packs of Modrinth that an instance can have: resource packs, or shader packs for Iris. */
+export function AddPacks({ id, kind, heading }: Props) {
   const { instance, problem: gone } = useInstance(id, "");
-  const installs = useInstalls(id, "packs");
-  const tab = addressOfInstance(id, "resource-packs");
+  const installs = useInstalls(id, PACKS[kind].adding);
+  const tab = addressOfInstance(id, PACKS[kind].part);
+  const isShader = kind === "shader";
+  const inGame = isShader ? say("find-shaders.about-install") : say("find-packs.about-install.in-game");
+  const isInGame = isShader || instance?.packInGame;
+  const shared = {
+    instance: id,
+    gone,
+    there: installs.there,
+    standing: ({ id: project, name }: FoundPack) => {
+      const install = installs.of(project);
+      return {
+        problem: install.problem,
+        along: [],
+        button: <InstallButton name={name} install={install} onInstall={() => installs.install(project)} />,
+      };
+    },
+    none: <Button onClick={() => (window.location.hash = tab)}>{say("mods.to-instance")}</Button>,
+    note: !instance ? "" : isInGame ? inGame : say("find-packs.about-install"),
+  };
   return (
     <>
       <ScreenHead
-        name={say("find-packs.title")}
-        line={say("find-packs.line")}
+        name={say(isShader ? "find-shaders.title" : "find-packs.title")}
+        line={say(isShader ? "find-shaders.line" : "find-packs.line")}
         from={{ name: instance?.name ?? id, address: tab }}
         tags={instance && <Tags {...instance} />}
         heading={heading}
       />
-      <Browser
-        shelf={PACKS}
-        instance={id}
-        gone={gone}
-        there={installs.there}
-        standing={({ id: project, name }) => {
-          const install = installs.of(project);
-          return {
-            problem: install.problem,
-            along: [],
-            button: <InstallButton name={name} install={install} onInstall={() => installs.install(project)} />,
-          };
-        }}
-        none={<Button onClick={() => (window.location.hash = tab)}>{say("mods.to-instance")}</Button>}
-        note={instance ? say(instance.packInGame ? "find-packs.about-install.in-game" : "find-packs.about-install") : ""}
-      />
+      {isShader ? <Browser shelf={SHADERS} {...shared} /> : <Browser shelf={RESOURCES} {...shared} />}
     </>
   );
 }

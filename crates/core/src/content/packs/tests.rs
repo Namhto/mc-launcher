@@ -31,7 +31,7 @@ fn found(pack: &str) -> InstancePack {
         zip(&[(ABOUT, about.as_bytes())]),
     )
     .unwrap();
-    packs_in(folder.path(), &Lock::default(), &[])
+    packs_in(folder.path(), PackKind::Resource, &Lock::default(), &[])
         .unwrap()
         .remove(0)
 }
@@ -61,7 +61,7 @@ fn every_pack_in_the_folder_is_listed() {
     put("nested.zip", &zip(&[("Pack/pack.mcmeta", b"{}")]));
     put("odd.zip", &zip(&[(ABOUT, b"{ \"pack\": ")]));
 
-    let packs = packs_in(folder.path(), &Lock::default(), &[]).unwrap();
+    let packs = packs_in(folder.path(), PackKind::Resource, &Lock::default(), &[]).unwrap();
 
     let seen: Vec<_> = packs
         .iter()
@@ -79,13 +79,13 @@ fn every_pack_in_the_folder_is_listed() {
         ]
     );
     assert_eq!(packs[1].file, "§6Fancy§r Pack.zip");
-    assert_eq!(count(folder.path()), 6);
+    assert_eq!(count(folder.path(), PackKind::Resource), 6);
     // An instance that never had one.
     let none = folder.path().join("none");
     assert_eq!(
         (
-            packs_in(&none, &Lock::default(), &[]).unwrap(),
-            count(&none)
+            packs_in(&none, PackKind::Resource, &Lock::default(), &[]).unwrap(),
+            count(&none, PackKind::Resource)
         ),
         (Vec::new(), 0)
     );
@@ -191,7 +191,7 @@ fn the_description_can_be_a_text_of_the_game() {
     )
     .unwrap();
     assert_eq!(
-        packs_in(folder.path(), &Lock::default(), &[]).unwrap()[0].description,
+        packs_in(folder.path(), PackKind::Resource, &Lock::default(), &[]).unwrap()[0].description,
         "One two"
     );
 }
@@ -210,7 +210,7 @@ fn a_huge_description_is_not_read_to_its_end() {
     .unwrap();
 
     assert_eq!(
-        packs_in(folder.path(), &Lock::default(), &[]).unwrap()[0].fault,
+        packs_in(folder.path(), PackKind::Resource, &Lock::default(), &[]).unwrap()[0].fault,
         Some(PackFault::Unclear)
     );
 }
@@ -232,4 +232,55 @@ fn another_file_with_the_same_name_has_another_stamp() {
 
     fs::write(&file, a_pack("Another one", 15)).unwrap();
     assert_ne!(stamp_of(&file), before);
+}
+
+/// A shader pack with this file in it.
+pub(crate) fn a_shader_pack(content: &str) -> Vec<u8> {
+    zip(&[("shaders/final.fsh", content.as_bytes())])
+}
+
+#[test]
+fn a_shader_pack_is_one_when_iris_finds_shaders_in_it() {
+    let folder = folder();
+    let put = |name: &str, content: &[u8]| {
+        let path = folder.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    };
+    put("§6Mist§r.zip", &a_shader_pack("fog"));
+    put(
+        "nested.zip",
+        &zip(&[("Mist 1.2/shaders/world0/a.fsh", b"")]),
+    );
+    // Shaders of the game itself, in a resource pack.
+    let core = "assets/minecraft/shaders/core/a.fsh";
+    put("resources.zip", &zip(&[(ABOUT, b"{}"), (core, b"")]));
+    put("file.zip", &zip(&[("shaders", b""), ("my-shaders/a", b"")]));
+    put("broken.zip", b"no archive");
+    put("Loose/shaders/final.fsh", b"");
+    put("Deeper/Mist/shaders/final.fsh", b"");
+    put("Resources/pack.mcmeta", b"{}");
+    // What the player has set for a pack.
+    put("§6Mist§r.zip.txt", b"FOG=1");
+
+    let packs = packs_in(folder.path(), PackKind::Shader, &Lock::default(), &[]).unwrap();
+
+    let seen: Vec<_> = packs
+        .iter()
+        .map(|pack| (pack.name.as_str(), pack.fault))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("broken", Some(PackFault::Damaged)),
+            ("file", Some(PackFault::NoPack)),
+            ("Loose", None),
+            ("Mist", None),
+            ("nested", None),
+            ("resources", Some(PackFault::NoPack)),
+        ]
+    );
+    let is_plain = |pack: &InstancePack| pack.description.is_empty() && pack.formats.is_none();
+    assert!(packs.iter().all(is_plain));
+    assert_eq!(count(folder.path(), PackKind::Shader), 6);
 }

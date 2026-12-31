@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { AddedPacks, Begun, CoreError, Drag, InstancePack, PackUpdates, RefusedPack, RunningGame, Task } from "../core/bindings";
+import type { AddedPacks, Begun, CoreError, Drag, InstancePack, PackKind, PackUpdates, RefusedPack, RunningGame, Task } from "../core/bindings";
 import { iconsInTests } from "../parts/icons-in-tests";
 import { useTasks } from "../tasks/useTasks";
 import { InstancePacks } from "./InstancePacks";
@@ -21,7 +21,10 @@ let then: InstancePack[] | undefined;
 let icons: ReturnType<typeof iconsInTests>;
 /** How many packs the screen knows of before the tab has looked. */
 let count: number;
-let isChosenInGame: boolean;
+let isOrdered: boolean;
+let kind: PackKind;
+/** The commands with the kind of packs that they were for. */
+let kinds: string[];
 
 const pack = (name: string, more: Partial<InstancePack> = {}): InstancePack => ({ file: `${name}.zip`, name, shownFile: `${name}.zip`, project: null, version: "", stage: null, description: `What ${name} draws`, formats: { from: "15", to: "15" }, otherVersion: null, fault: null, stamp: "1", isOn: true, ...more });
 const refuses = (...refused: RefusedPack[]): AddedPacks => ({ begun: null, refused });
@@ -36,7 +39,9 @@ beforeEach(() => {
   added = begins;
   asked = [];
   count = 2;
-  isChosenInGame = false;
+  isOrdered = true;
+  kind = "resource";
+  kinds = [];
   updates = { newer: [], known: [], unknown: [], joined: false };
   isAnew = [];
   updated = { type: "task", data: 7 };
@@ -45,6 +50,7 @@ beforeEach(() => {
   icons = iconsInTests({ "Fancy.zip": { picture: "data:image/png;base64,AA" } });
   mockIPC((command, args) => {
     if (command === "tasks") return [];
+    if (args && "kind" in args) kinds.push(`${command} ${String(args.kind)}`);
     if (command === "icons") return icons.answer(args);
     if (command === "instance_packs") return "code" in packs ? fail(packs) : packs;
     if (command === "pack_updates") {
@@ -72,7 +78,7 @@ beforeEach(() => {
   }, { shouldMockEvents: true });
 });
 
-const Tab = ({ game }: { game?: RunningGame }) => <InstancePacks id="pvp" tasks={useTasks()} game={game} isChosenInGame={isChosenInGame} count={count} onRemoved={() => asked.push("another number")} />;
+const Tab = ({ game }: { game?: RunningGame }) => <InstancePacks id="pvp" kind={kind} tasks={useTasks()} game={game} isOrdered={isOrdered} count={count} onRemoved={() => asked.push("another number")} />;
 const settle = () => act(() => new Promise((done) => setTimeout(done, 5)));
 const open = async () => {
   render(<Tab />);
@@ -193,7 +199,7 @@ test("a newer build and a file that nobody knows are said beside the hint", asyn
 
 test("in a version that uses one pack at a time, the player reads where to choose it", async () => {
   packs = [pack("Fancy", { isOn: true }), pack("Plain", { isOn: false })];
-  isChosenInGame = true;
+  isOrdered = false;
   await open();
   await screen.findByText("This game version uses one pack at a time. Choose it in the game, under Options.");
   expect(screen.queryByRole("switch")).toBeNull();
@@ -710,4 +716,73 @@ test("while the game runs a removed pack says in its row that it goes later", as
   expect(news()).toBe("");
   expect(document.activeElement).toBe(screen.getByRole("row", { name: "Fancy" }));
   expect(button("Keep Fancy")).toBeTruthy();
+});
+
+test("shader packs have their own words, and are chosen in the game", async () => {
+  kind = "shader";
+  isOrdered = false;
+  const plain = { description: "", formats: null, isOn: false };
+  packs = [pack("Mist", { ...plain, project: "mist", version: "1.2" }), pack("Mine", plain), pack("Bricks", { ...plain, fault: "noPack" })];
+  icons = iconsInTests({ mist: { picture: "data:image/png;base64,AA" } });
+  added = { ...begins, ...refuses({ name: "Bricks.zip", why: "noPack" }, { name: "a.rar", why: "noZip" }), begun: begins.begun };
+  await open();
+
+  expect(names()).toEqual(["Mist", "Mine", "Bricks"]);
+  expect(screen.getByText("Shader packs need the mod Iris. Choose a pack in the game, under Options, Video Settings.")).toBeTruthy();
+  expect(screen.queryByRole("switch")).toBeNull();
+  expect(screen.getByRole("row", { name: "Bricks" }).textContent).toContain("Iris finds no shader pack in this file");
+  // A shader pack has no picture of its own, so it has the one of its project.
+  expect(icons.asked).toEqual([{ type: "project", data: "mist" }]);
+  expect(screen.getByRole("row", { name: "Mist" }).querySelector("img")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Browse packs" }).getAttribute("href")).toBe("#/add-shader-packs/pvp");
+  expect(screen.getByRole("searchbox", { name: "Filter shader packs" })).toBeTruthy();
+
+  const menu = async (entry: string, role = "menuitem") => {
+    fireEvent.click(button("More for Shader packs"));
+    fireEvent.click(screen.getByRole(role, { name: entry }));
+    await settle();
+  };
+  await menu("Show versions", "menuitemcheckbox");
+  expect(screen.queryByText("Pack format")).toBeNull();
+  await menu("Open the shader packs folder");
+  await menu("Add a file from this computer");
+  expect(asked).toEqual(["show_packs_folder pvp", "choose_packs pvp"]);
+  expect(problems()).toMatch(/^Bricks\.zip was not added, because Iris .*\na\.rar was not added\. A shader pack is a zip file\./);
+  await drag("over");
+  expect(area()!.textContent).toMatch(/^Let go to add the shader packs/);
+});
+
+test("an instance without shader packs says what they are and what they need", async () => {
+  kind = "shader";
+  isOrdered = false;
+  packs = [];
+  count = 0;
+  await open();
+  expect(screen.getByText(/^No shader packs yet\. .* need the mod Iris\./)).toBeTruthy();
+  expect(screen.queryByText(/^Shader packs need/)).toBeNull();
+});
+
+test("all that is done with shader packs is done with shader packs", async () => {
+  kind = "shader";
+  isOrdered = false;
+  packs = [pack("Mist", { project: "mist", isOn: false }), pack("Mine", { isOn: false }), pack("Gone", { isOn: false, waiting: "remove" })];
+  updates = { newer: ["mist"], known: ["Mist.zip"], unknown: [], joined: false };
+  await open();
+
+  await press(button("Update all"));
+  await press(button("Keep Gone"));
+  await press(button("More for Mine"));
+  await press(screen.getByRole("menuitem", { name: "Remove" }));
+  await press(button("Remove"));
+  await press(button("More for Shader packs"));
+  await press(screen.getByRole("menuitem", { name: "Add a file from this computer" }));
+  await press(button("More for Shader packs"));
+  await press(screen.getByRole("menuitem", { name: "Open the shader packs folder" }));
+  await drag("over");
+  await drag("dropped");
+  await settle();
+
+  expect(asked).toEqual(expect.arrayContaining(["update_packs null", "Gone.zip keep", "Mine.zip remove", "choose_packs pvp", "show_packs_folder pvp", "add_dropped_packs pvp"]));
+  const commands = ["add_dropped_packs", "change_pack", "choose_packs", "instance_packs", "pack_updates", "show_packs_folder", "update_packs"];
+  expect([...new Set(kinds)].sort()).toEqual(commands.map((command) => `${command} shader`));
 });

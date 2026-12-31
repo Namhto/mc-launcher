@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { type AddedPacks, commands, type CoreError, type InstancePack, type PackFault, type RefusedPack, type RunningGame, type Task } from "../core/bindings";
+import { type AddedPacks, commands, type CoreError, type InstancePack, type PackKind, type RefusedPack, type RunningGame, type Task } from "../core/bindings";
 import { Button, ButtonLink } from "../parts/Button";
 import { DropFiles } from "../parts/DropFiles";
 import { Icon } from "../parts/Icon";
@@ -10,24 +10,26 @@ import { someOf } from "../parts/someOf";
 import { type Column, Table } from "../parts/Table";
 import { UpdateButton } from "../parts/UpdateButton";
 import { openHere } from "../shell/openHere";
-import { addressOfAddPacks } from "../shell/route";
+import { addressOfBrowse } from "../shell/route";
 import { isGoing, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
 import { lastEnding } from "../tasks/useTasks";
 import { say } from "../text/say";
 import "./instanceMods.css";
 import type { Known } from "./ModRow";
+import { PACKS } from "./packKinds";
 import { PackRow } from "./PackRow";
 import { RemovePack } from "./RemovePack";
 import { useInstancePacks } from "./useInstancePacks";
 
 interface Props {
   id: string;
+  kind: PackKind;
   tasks: Task[];
   /** The game of the instance, while it runs. */
   game: RunningGame | undefined;
-  /** The player chooses the pack in the game alone. */
-  isChosenInGame: boolean;
+  /** Whether the packs are turned on and put in their order here. Else the player chooses one of them in the game. */
+  isOrdered: boolean;
   /** How many packs it has, as far as the screen knows. */
   count: number;
   /** A pack has gone, and the instance has another number of them. */
@@ -37,18 +39,9 @@ interface Props {
 /** How many files are named that are no packs. */
 const NAMED = 3;
 
-const REFUSED: Record<PackFault, (name: string) => string> = {
-  noZip: (name) => say("instance-packs.refused.no-zip", { name }),
-  damaged: (name) => say("instance-packs.refused.damaged", { name }),
-  unsafe: (name) => say("instance-packs.refused.unsafe", { name }),
-  noPack: (name) => say("instance-packs.refused.no-pack", { name }),
-  // The core adds such a pack.
-  unclear: (name) => say("instance-packs.refused.damaged", { name }),
-};
-
 /** A line for each of the first files, and one for the rest. */
-function whyRefused(refused: RefusedPack[]): string {
-  const said = refused.slice(0, NAMED).map(({ name, why }) => REFUSED[why](name));
+function whyRefused(refused: RefusedPack[], kind: PackKind): string {
+  const said = refused.slice(0, NAMED).map(({ name, why }) => PACKS[kind].refused[why](name));
   const more = refused.length - NAMED;
   if (more > 0) said.push(say("instance-packs.refused.more", { count: more }));
   return said.join("\n");
@@ -57,25 +50,26 @@ function whyRefused(refused: RefusedPack[]): string {
 /** Whether the game uses a pack at its next start. */
 const willBeOn = ({ isOn, waiting }: InstancePack) => (waiting ? waiting === "turnOn" : isOn);
 
-const columns = (hasDetails: boolean, isChosenInGame: boolean): Column[] => [
-  ...(isChosenInGame ? [] : [{ name: say("instance-packs.order"), width: "packs-of-place" }]),
+const columns = (kind: PackKind, hasDetails: boolean, isOrdered: boolean): Column[] => [
+  ...(!isOrdered ? [] : [{ name: say("instance-packs.order"), width: "packs-of-place" }]),
   { name: say("instance-packs.pack") },
   ...(hasDetails
     ? [
         { name: say("instance-packs.version"), width: "mods-wide mods-of-version" },
-        { name: say("instance-packs.format"), width: "mods-wide mods-of-source" },
+        ...(PACKS[kind].hasFormats ? [{ name: say("instance-packs.format"), width: "mods-wide mods-of-source" }] : []),
       ]
     : []),
   { name: say("instance-mods.status"), width: "mods-of-status" },
-  ...(isChosenInGame ? [] : [{ name: say("instance-mods.on"), width: "mods-of-switch" }]),
+  ...(!isOrdered ? [] : [{ name: say("instance-mods.on"), width: "mods-of-switch" }]),
   { name: say("more-menu.title"), width: "mods-of-menu", isQuiet: true },
 ];
 
-/** The resource packs of one instance: which are on and which wins, the ways to add one, and which have a newer version. */
-export function InstancePacks({ id, tasks, game, isChosenInGame, count, onRemoved }: Props) {
+/** The packs of one kind of an instance: which are on and which wins, the ways to add one, and which have a newer version. */
+export function InstancePacks({ id, kind, tasks, game, isOrdered, count, onRemoved }: Props) {
+  const about = PACKS[kind];
   // The game has changed which are on, and what the player has done meanwhile is done when it has ended.
   const ending = `${lastEnding(tasks)} ${game?.since}`;
-  const looked = useInstancePacks(id, ending);
+  const looked = useInstancePacks(id, kind, ending);
   const { packs, of, updates, isChecked, problem, notChecked, switched, lookAgain, checkNow, lookAtThePacks, turn, move } = looked;
   const [typed, setTyped] = useState("");
   const [hasDetails, setHasDetails] = useState(false);
@@ -120,17 +114,17 @@ export function InstancePacks({ id, tasks, game, isChosenInGame, count, onRemove
   const words = typed.trim().toLowerCase();
   const listed = all.filter(({ name }) => name.toLowerCase().includes(words));
   // They come first, and the filter changes nothing about their places.
-  const on = isChosenInGame ? [] : all.filter(({ isOn }) => isOn);
+  const on = !isOrdered ? [] : all.filter(({ isOn }) => isOn);
   const placeOf = (pack: InstancePack | undefined) => (pack && on.includes(pack) ? on.indexOf(pack) + 1 : undefined);
   const place = placeOf(all.find(({ file }) => file === placed));
-  const isOfThis = (task: Task) => task.instance?.id === id && ["launch", "updatePacks"].includes(task.instance.work);
+  const isOfThis = (task: Task) => task.instance?.id === id && ["launch", about.updating].includes(task.instance.work);
   const work = tasks.find((task) => isGoing(task) && isOfThis(task))?.instance?.work;
   const waitsFor = work && say(work === "launch" ? "instance-mods.wait-start" : "instance-packs.wait");
   const knownOf = ({ file }: InstancePack): Known =>
     notChecked ? "notAsked" : updates?.known.includes(file) ? "yes" : updates?.unknown.includes(file) ? "no" : "asking";
   const isNewer = (pack: InstancePack) => !!pack.project && !!updates?.newer.includes(pack.project) && knownOf(pack) !== "no";
   const newer = all.filter(isNewer);
-  const updating = tasks.filter(({ instance }) => instance?.id === id && instance.work === "updatePacks").filter(isGoing);
+  const updating = tasks.filter(({ instance }) => instance?.id === id && instance.work === about.updating).filter(isGoing);
   /** Its row stays the same one when an update brings another file. A strange lockfile can name a project twice. */
   const keyOf = ({ project, file }: InstancePack) =>
     project && all.filter((pack) => pack.project === project).length === 1 ? `/${project}` : file;
@@ -177,7 +171,7 @@ export function InstancePacks({ id, tasks, game, isChosenInGame, count, onRemove
     before.current = all.map(({ file }) => file);
     setArrived(undefined);
     const notBegun = begun ? whyNotBegun({ status: "ok", data: begun }) : "";
-    setRefused([notBegun, whyRefused(refused)].filter(Boolean).join("\n"));
+    setRefused([notBegun, whyRefused(refused, kind)].filter(Boolean).join("\n"));
     setStarted(begun?.type === "task" ? begun.data : undefined);
     // What the empty list says goes away with it.
     if (begun && isEmpty) part.current?.focus({ preventScroll: true });
@@ -187,7 +181,7 @@ export function InstancePacks({ id, tasks, game, isChosenInGame, count, onRemove
     before.current = undefined;
     setNotShown("");
     setRemoved("");
-    const answer = await commands.updatePacks(id, project);
+    const answer = await commands.updatePacks(id, kind, project);
     setAnswers((before) => before + 1);
     setRefused(whyNotBegun(answer));
     setStarted(answer.status === "ok" && answer.data.type === "task" ? answer.data.data : undefined);
@@ -205,10 +199,10 @@ export function InstancePacks({ id, tasks, game, isChosenInGame, count, onRemove
     if (answer.status === "error") setAnswers((before) => before + 1);
     setNotShown(answer.status === "ok" ? "" : answer.error.message);
   };
-  const choose = () => void add(() => commands.choosePacks(id));
+  const choose = () => void add(() => commands.choosePacks(id, kind));
 
   const browse = (
-    <ButtonLink href={addressOfAddPacks(id)} onClick={openHere}>
+    <ButtonLink href={addressOfBrowse(about.browse, id)} onClick={openHere}>
       <Icon size={16} strokeWidth={2.5}>
         <path d="M12 5v14M5 12h14" />
       </Icon>
@@ -217,26 +211,26 @@ export function InstancePacks({ id, tasks, game, isChosenInGame, count, onRemove
   );
 
   return (
-    <section ref={part} tabIndex={-1} aria-label={say("instance-packs.title")} className="instance-mods">
+    <section ref={part} tabIndex={-1} aria-label={about.title()} className="instance-mods">
       <DropFiles
-        title={say("instance-packs.drop")}
-        line={say("instance-packs.drop.line")}
-        onDrop={() => void add(() => commands.addDroppedPacks(id))}
+        title={about.drop()}
+        line={about.dropLine()}
+        onDrop={() => void add(() => commands.addDroppedPacks(id, kind))}
       />
       <div className="instance-mods-tools">
-        {all.length > 0 && <Search ref={search} label={say("instance-packs.filter")} typed={typed} onType={setTyped} />}
+        {all.length > 0 && <Search ref={search} label={about.filter()} typed={typed} onType={setTyped} />}
         <MoreMenu
-          list={say("instance-packs.title")}
+          list={about.title()}
           groups={[
             [
               { name: say("instance-packs.add"), onChoose: choose },
               ...(all.length > 0 ? [{ name: say("instance-mods.check"), onChoose: check }] : []),
             ],
             [
-              ...(all.length > 0 ? [{ name: say("instance-packs.show-details"), on: hasDetails, onChange: setHasDetails }] : []),
+              ...(all.length > 0 ? [{ name: about.details(), on: hasDetails, onChange: setHasDetails }] : []),
               {
-                name: say("instance-packs.open-folder"),
-                onChoose: () => void commands.showPacksFolder(id).then(sayHow),
+                name: about.openFolder(),
+                onChoose: () => void commands.showPacksFolder(id, kind).then(sayHow),
               },
             ],
           ]}
@@ -269,7 +263,7 @@ export function InstancePacks({ id, tasks, game, isChosenInGame, count, onRemove
           <UpdateButton
             words={say("instance-mods.update-all")}
             label={say("instance-mods.update-all")}
-            name={say("instance-packs.title")}
+            name={about.title()}
             task={updating.find((task) => !task.instance?.project)}
             isWaiting={updating.length > 0}
             onUpdate={() => void update(null)}
@@ -283,14 +277,14 @@ export function InstancePacks({ id, tasks, game, isChosenInGame, count, onRemove
       {isEmpty && (
         <div className="not-here-yet">
           <p>
-            {say("instance-packs.none")} {say("instance-packs.none.how")}
+            {about.none()} {say("instance-packs.none.how")}
           </p>
           {browse}
         </div>
       )}
       {all.length > 0 && listed.length === 0 && (
         <div className="not-here-yet">
-          <p>{say("instance-packs.no-match")}</p>
+          <p>{about.noMatch()}</p>
           <Button
             onClick={() => {
               setTyped("");
@@ -298,25 +292,23 @@ export function InstancePacks({ id, tasks, game, isChosenInGame, count, onRemove
               search.current?.focus();
             }}
           >
-            {say("instance-packs.show-all")}
+            {about.showAll()}
           </Button>
         </div>
       )}
       {listed.length > 0 && (
-        <Table
-          label={say("instance-packs.title")}
-          columns={columns(hasDetails, isChosenInGame)}
-        >
+        <Table label={about.title()} columns={columns(kind, hasDetails, isOrdered)}>
           {listed.map((pack) => (
             <PackRow
               key={keyOf(pack)}
               instance={id}
+              kind={kind}
               pack={pack}
               row={keyOf(pack)}
               place={placeOf(pack)}
               of={on.length}
               isOn={switched[pack.file]?.isOn ?? willBeOn(pack)}
-              isChosenInGame={isChosenInGame}
+              isOrdered={isOrdered}
               isRunning={game !== undefined}
               waitsFor={waitsFor}
               isSwitching={pack.file in switched}
@@ -334,7 +326,7 @@ export function InstancePacks({ id, tasks, game, isChosenInGame, count, onRemove
               onRemove={() => setAsked(pack)}
               onKeep={() => {
                 holdTheKeyboard(pack);
-                void commands.changePack(id, pack.file, "keep").then(async (answer) => {
+                void commands.changePack(id, kind, pack.file, "keep").then(async (answer) => {
                   sayHow(answer);
                   // Its button stays then, and keeps the keyboard.
                   if (answer.status === "error") around.current = [];
@@ -353,7 +345,7 @@ export function InstancePacks({ id, tasks, game, isChosenInGame, count, onRemove
           ))}
         </Table>
       )}
-      {isChosenInGame && listed.length > 0 && <p className="packs-order">{say("instance-packs.in-game")}</p>}
+      {!isOrdered && listed.length > 0 && <p className="packs-order">{about.inGame()}</p>}
       {on.length > 1 && <p className="packs-order">{game ? say("instance-packs.order-later") : say("instance-packs.which-wins")}</p>}
       <p role="status" className="only-heard">
         {place && say("instance-packs.place", { name: all.find(({ file }) => file === placed)!.name, place, count: on.length })}
@@ -361,6 +353,7 @@ export function InstancePacks({ id, tasks, game, isChosenInGame, count, onRemove
       {asked && (
         <RemovePack
           id={id}
+          kind={kind}
           pack={asked}
           isRunning={game !== undefined}
           onClose={() => {

@@ -1,4 +1,4 @@
-//! Files of the player that become resource packs of an instance. Each is looked at before anything is copied. The
+//! Files of the player that become packs of an instance. Each is looked at before anything is copied. The
 //! copies are made aside and go into the folder when all of them are there.
 
 use std::fs::{self, File};
@@ -11,7 +11,7 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 use zip::ZipArchive;
 
-use super::{ENDING, PackFault, about, name_of, open};
+use super::{ENDING, PackFault, PackKind, about, has_shaders, name_of, open};
 use crate::busy::Begun;
 use crate::content::about::seen;
 use crate::error::{Error, ErrorCode, Result};
@@ -44,10 +44,10 @@ pub struct RefusedPack {
 }
 
 /// Tells the packs among these files from the rest. It reads what is needed for that, and blocks.
-pub(crate) fn sort_out(files: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<RefusedPack>) {
+pub(crate) fn sort_out(files: Vec<PathBuf>, kind: PackKind) -> (Vec<PathBuf>, Vec<RefusedPack>) {
     let mut refused = Vec::new();
     let mut packs = files;
-    packs.retain(|file| match check(file) {
+    packs.retain(|file| match check(file, kind) {
         Ok(()) => true,
         Err(why) => {
             let name = file.file_name().unwrap_or(file.as_os_str());
@@ -60,20 +60,23 @@ pub(crate) fn sort_out(files: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<RefusedPack>) 
 }
 
 /// Whether a file is a pack that can be added.
-fn check(file: &Path) -> std::result::Result<(), PackFault> {
+fn check(file: &Path, kind: PackKind) -> std::result::Result<(), PackFault> {
     if name_for(file).is_none() || file.is_dir() {
         return Err(PackFault::NoZip);
     }
-    check_content(file)
+    check_content(file, kind)
 }
 
 /// Whether what is in a file is a pack that can be added, whatever its name is.
-fn check_content(file: &Path) -> std::result::Result<(), PackFault> {
+fn check_content(file: &Path, kind: PackKind) -> std::result::Result<(), PackFault> {
     let archive = open(file)?;
     let is_unsafe = archive.file_names_raw().any(leads_out)
         || has_a_name_that_leads_out(file, &archive).map_err(|_| PackFault::Damaged)?;
     if is_unsafe {
         return Err(PackFault::Unsafe);
+    }
+    if kind == PackKind::Shader {
+        return has_shaders(file);
     }
     match about(file) {
         // The game may read it all the same. The list says so.
@@ -181,13 +184,14 @@ pub(crate) struct Copied {
 pub(crate) fn add(
     root: &Path,
     id: &str,
+    kind: PackKind,
     packs: &[PathBuf],
     percent: impl Fn(u8),
     stop: &CancellationToken,
 ) -> Result<Copied> {
     // An instance that is gone does not come back.
     instance::game_of(root, id)?;
-    let folder = instance::packs_of(root, id)?;
+    let folder = instance::packs_of(root, id, kind)?;
     let aside = Aside::new(root, PACKS);
     fs::create_dir_all(aside.path()).map_err(|error| not_added(aside.path(), &error))?;
     let sizes = packs
@@ -204,7 +208,7 @@ pub(crate) fn add(
             percent((done * 99).checked_div(total).unwrap_or(99).min(99) as u8);
         })?;
         // The file can be another one by now, above all when the player tries again later.
-        check_content(&copy).map_err(|why| has_changed(pack, why))?;
+        check_content(&copy, kind).map_err(|why| has_changed(pack, kind, why))?;
         copies.push((copy, name_for(pack).unwrap_or_default()));
     }
     fs::create_dir_all(&folder).map_err(|error| not_added(&folder, &error))?;
@@ -298,10 +302,14 @@ fn is_same(one: &Path, other: &Path) -> io::Result<bool> {
     Ok(is_as_long && sha512_of(one)? == sha512_of(other)?)
 }
 
-fn has_changed(pack: &Path, why: PackFault) -> Error {
+fn has_changed(pack: &Path, kind: PackKind, why: PackFault) -> Error {
     let name = pack.file_name().unwrap_or_default().to_string_lossy();
     let detail = format!("{}: {why:?}", pack.display());
-    let message = fill("packs.changed", &[("name", &seen(&name))]);
+    let name = seen(&name);
+    let message = kind.pick(
+        fill("packs.changed", &[("name", &name)]),
+        fill("shaders.changed", &[("name", &name)]),
+    );
     Error::new(ErrorCode::InvalidInput, message, detail)
 }
 
@@ -318,8 +326,9 @@ mod tests {
     use zip::CompressionMethod;
     use zip::write::{FullFileOptions, SimpleFileOptions, ZipWriter};
 
-    use super::super::tests::{a_pack, zip};
+    use super::super::tests::{a_pack, a_shader_pack, zip};
     use super::*;
+    use crate::content::packs::PackKind::{Resource, Shader};
 
     /// A data folder with one instance, and the folder that the player has files in.
     struct Trial {
@@ -344,11 +353,11 @@ mod tests {
 
         fn add(&self, packs: &[PathBuf]) -> Result<Text> {
             let stop = CancellationToken::new();
-            add(self.root.path(), "pvp", packs, |_| {}, &stop).map(|copied| copied.said)
+            add(self.root.path(), "pvp", Resource, packs, |_| {}, &stop).map(|copied| copied.said)
         }
 
         fn folder(&self) -> PathBuf {
-            instance::packs_of(self.root.path(), "pvp").unwrap()
+            instance::packs_of(self.root.path(), "pvp", Resource).unwrap()
         }
 
         fn names(&self) -> Vec<String> {
@@ -363,6 +372,41 @@ mod tests {
             let aside = fs::read_dir(self.root.path().join(PACKS));
             aside.map_or(true, |mut left| left.next().is_none())
         }
+    }
+
+    #[test]
+    fn a_shader_pack_goes_into_its_own_folder_and_a_resource_pack_does_not() {
+        let trial = Trial::new();
+        let files = vec![
+            trial.file("Mist.ZIP", &a_shader_pack("fog")),
+            trial.file("Bricks.zip", &a_pack("Bricks", 15)),
+            trial.file("up.zip", &zip(&[("shaders/../../evil.dll", b"")])),
+            trial.file("text.zip", b"no archive"),
+        ];
+
+        let (packs, refused) = sort_out(files.clone(), Shader);
+
+        assert_eq!(packs, files[..1]);
+        let why: Vec<_> = refused.iter().map(|one| one.why).collect();
+        let expected = [PackFault::NoPack, PackFault::Unsafe, PackFault::Damaged];
+        assert_eq!(why, expected);
+        let stop = CancellationToken::new();
+        let copied = add(trial.root.path(), "pvp", Shader, &packs, |_| {}, &stop).unwrap();
+        assert_eq!(
+            (&*copied.said, copied.files),
+            ("Added: Mist", vec!["Mist.zip".into()])
+        );
+        let there = trial
+            .root
+            .path()
+            .join("instances/pvp/.minecraft/shaderpacks/Mist.zip");
+        assert_eq!(fs::read(there).unwrap(), a_shader_pack("fog"));
+        assert!(trial.names().is_empty());
+
+        // The file can be another one by the time it is copied.
+        fs::write(&packs[0], a_pack("Bricks", 15)).unwrap();
+        let error = add(trial.root.path(), "pvp", Shader, &packs, |_| {}, &stop).unwrap_err();
+        assert!(error.message.contains("no shader pack"), "{error}");
     }
 
     #[test]
@@ -392,7 +436,7 @@ mod tests {
             trial.file("bare.zip", &with("c:evil.dll")),
         ];
 
-        let (packs, refused) = sort_out(files.clone());
+        let (packs, refused) = sort_out(files.clone(), Resource);
 
         assert_eq!(packs, files[..4]);
         let refused: Vec<_> = refused
@@ -490,7 +534,7 @@ mod tests {
         };
 
         let files = [good.clone(), large];
-        let error = add(trial.root.path(), "pvp", &files, percent, &stop).unwrap_err();
+        let error = add(trial.root.path(), "pvp", Resource, &files, percent, &stop).unwrap_err();
         assert_eq!(error.code, ErrorCode::Cancelled);
         assert_eq!(*heard.borrow(), [0, 33]);
 
@@ -525,7 +569,7 @@ mod tests {
         // The archive can stand behind something else.
         let behind = |archive: &[u8]| [b"something else", archive].concat();
 
-        let of = |archive: &[u8]| check(&trial.file("Good.zip", archive));
+        let of = |archive: &[u8]| check(&trial.file("Good.zip", archive), Resource);
         assert_eq!(of(&good), Ok(()));
         assert_eq!(of(&behind(&good)), Ok(()));
         // In front of the content, then in the list.
@@ -564,7 +608,7 @@ mod tests {
             let mut names = opened.file_names_raw();
             assert!(names.any(|name| name == b"assets/a.png"));
 
-            assert_eq!(check(&file), Err(PackFault::Unsafe));
+            assert_eq!(check(&file, Resource), Err(PackFault::Unsafe));
         }
     }
 
@@ -623,10 +667,10 @@ mod tests {
 
         for has_size in [false, true] {
             let large = large(has_size);
-            assert_eq!(check(&trial.file("Large.zip", &large)), Ok(()));
+            assert_eq!(check(&trial.file("Large.zip", &large), Resource), Ok(()));
             let bad = renamed(&large, "assets/evil.dll", "../../.evil.dll", 0);
             let bad = trial.file("Large.zip", &bad);
-            assert_eq!(check(&bad), Err(PackFault::Unsafe));
+            assert_eq!(check(&bad, Resource), Err(PackFault::Unsafe));
         }
     }
 
@@ -644,7 +688,7 @@ mod tests {
         let name = (0..archive.len()).find(|&at| archive[at..].starts_with(b"a.png"));
         let at = name.unwrap() - 4;
         archive[at..at + 2].copy_from_slice(&u16::MAX.to_le_bytes());
-        assert_eq!(check(&trial.file("One.zip", &archive)), Ok(()));
+        assert_eq!(check(&trial.file("One.zip", &archive), Resource), Ok(()));
 
         let (entry, end) = (last(&archive, LISTED), last(&archive, END));
         let again = archive[entry..end].repeat(100);
@@ -655,7 +699,7 @@ mod tests {
         let file = trial.file("Many.zip", &archive);
         assert!(open(&file).is_ok());
 
-        assert_eq!(check(&file), Err(PackFault::Damaged));
+        assert_eq!(check(&file, Resource), Err(PackFault::Damaged));
     }
 
     /// The sum that archives have of their content.
@@ -673,7 +717,7 @@ mod tests {
         let good = trial.file("Good.zip", &a_pack("Good", 15));
         let other = trial.file("Other.zip", &a_pack("Other", 15));
         let files = vec![good, other];
-        assert_eq!(sort_out(files.clone()), (files.clone(), vec![]));
+        assert_eq!(sort_out(files.clone(), Resource), (files.clone(), vec![]));
 
         trial.file(
             "Other.zip",
@@ -714,7 +758,7 @@ mod tests {
         let good = trial.file("Good.zip", &a_pack("Good", 15));
         let stop = CancellationToken::new();
 
-        let error = add(trial.root.path(), "gone", &[good], |_| {}, &stop).unwrap_err();
+        let error = add(trial.root.path(), "gone", Resource, &[good], |_| {}, &stop).unwrap_err();
 
         assert_eq!(error.message, "This instance is not there any more.");
         assert!(!trial.root.path().join("instances/gone").exists());
