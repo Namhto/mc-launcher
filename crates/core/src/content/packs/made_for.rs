@@ -10,6 +10,8 @@ use specta::Type;
 use super::{Format, Formats, InstancePack, format, read};
 use crate::content::about::{LARGEST, from_json};
 use crate::content::version::Version;
+use crate::install;
+use crate::instance;
 use crate::meta::versions::Releases;
 
 /// A pack that is made for other versions of the game than that of its instance.
@@ -83,6 +85,17 @@ const ROWS: [Row; 27] = [
     row(97, 1, "26.3", "26.3"),
     row(104, 0, "26.4", "26.4.1"),
 ];
+
+/// Compares the packs with the version of the game of an instance. It blocks.
+pub(super) fn compare_for(root: &Path, id: &str, packs: &mut [InstancePack], all: &Releases) {
+    // Nobody knows its version then, and the packs are there all the same.
+    let Ok(instance) = instance::one(root, id) else {
+        return;
+    };
+    let game = instance.played().game;
+    let client = install::place_of_the_client(root, &game);
+    compare(packs, &game, client.as_deref(), all);
+}
 
 /// Says of each pack whether it is made for other versions than `game`, whose client is at this place when it is
 /// installed. A pack that does not say its format is left alone, and so are all when that of the game is not known.

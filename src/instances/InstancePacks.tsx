@@ -21,6 +21,7 @@ import type { Known } from "./ModRow";
 import { NeedsIris } from "./NeedsIris";
 import { PACKS } from "./packKinds";
 import { PackRow } from "./PackRow";
+import { CopyPacks } from "./CopyPacks";
 import { RemovePack } from "./RemovePack";
 import { useInstancePacks } from "./useInstancePacks";
 import { useIris } from "./useIris";
@@ -105,6 +106,8 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
   /** The pack that the question is about, and the name of the one that the player has removed. */
   const [asked, setAsked] = useState<InstancePack>();
   const [removed, setRemoved] = useState("");
+  /** The question is open which packs of another instance are copied. */
+  const [isCopying, setCopying] = useState(false);
   /** The file of the pack that the player has moved or turned on last, and whether it comes into view when it is there. */
   const [placed, setPlaced] = useState<string>();
   const isToBeSeen = useRef(false);
@@ -137,6 +140,8 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
   /** The other shader packs go off with the press that turns this one on. */
   const turnedOn = isShader && placed && switched[placed]?.isOn ? placed : undefined;
   const isTurnedOn = (pack: InstancePack) => (turnedOn ? pack.file === turnedOn : (switched[pack.file]?.isOn ?? willBeOn(pack)));
+  /** While one that the game still draws with goes off or away, its row says what comes. */
+  const isNoneOn = !all.some((pack) => pack.isOn || isTurnedOn(pack));
   const waitsFor = work && say(work === "launch" ? "instance-mods.wait-start" : "instance-packs.wait");
   const knownOf = ({ file }: InstancePack): Known =>
     notChecked ? "notAsked" : updates?.known.includes(file) ? "yes" : updates?.unknown.includes(file) ? "no" : "asking";
@@ -253,6 +258,7 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
           groups={[
             [
               { name: say("instance-packs.add"), onChoose: choose },
+              { name: say("copy-packs.menu"), onChoose: () => setCopying(true) },
               ...(all.length > 0 ? [{ name: say("instance-mods.check"), onChoose: check }] : []),
             ],
             ...(waitsForIris && isHidden
@@ -408,21 +414,34 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
         </Table>
       )}
       {!hasSwitch && listed.length > 0 && <p className="packs-order">{say("instance-packs.in-game")}</p>}
-      {isShader && listed.length > 0 && (all.length > 1 || !all.some(isTurnedOn)) && (
-        <p className="packs-order">{say(all.some(isTurnedOn) ? "instance-shaders.one-at-a-time" : "instance-shaders.none-on")}</p>
+      {isShader && listed.length > 0 && (all.length > 1 || isNoneOn) && (
+        <p className="packs-order">{say(isNoneOn ? "instance-shaders.none-on" : "instance-shaders.one-at-a-time")}</p>
       )}
       {waitsForIris && isHidden && <p className="packs-order">{say("needs-iris.needed")}</p>}
       {on.length > 1 && <p className="packs-order">{game ? say("instance-packs.order-later") : say("instance-packs.which-wins")}</p>}
       <p role="status" className="only-heard">
         {place && say("instance-packs.place", { name: all.find(({ file }) => file === placed)!.name, place, count: on.length })}
       </p>
+      {isCopying && (
+        <CopyPacks
+          id={id}
+          kind={kind}
+          version={version}
+          there={all.flatMap(({ project }) => project ?? [])}
+          onClose={() => setCopying(false)}
+          onCopy={(from, files) => {
+            setCopying(false);
+            void add(() => commands.copyPacks(id, kind, from, files));
+          }}
+        />
+      )}
       {asked && (
         <RemovePack
           id={id}
           kind={kind}
           pack={asked}
           isRunning={game !== undefined}
-          isInUse={isShader && isTurnedOn(asked)}
+          isInUse={isShader && asked.isOn && isTurnedOn(asked)}
           onClose={() => {
             // The row is still there, and its menu has the keyboard.
             around.current = [];

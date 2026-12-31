@@ -512,6 +512,31 @@ async fn add_dropped_packs(
     core.answer_async("add_dropped_packs", work).await
 }
 
+/// The packs of another instance that this one can get, with what the player hears about its version of the game.
+#[tauri::command]
+async fn packs_of_another(
+    core: State<'_, Core>,
+    instance: String,
+    kind: PackKind,
+    from: String,
+) -> Result<Vec<InstancePack>> {
+    let work = core.packs_of_another(&instance, kind, &from);
+    core.answer_async("packs_of_another", work).await
+}
+
+/// Begins to copy packs of another instance into this one, by the names of their files.
+#[tauri::command]
+async fn copy_packs(
+    core: State<'_, Core>,
+    instance: String,
+    kind: PackKind,
+    from: String,
+    files: Vec<String>,
+) -> Result<AddedPacks> {
+    let work = core.copy_packs_of(&instance, kind, &from, files);
+    core.answer_async("copy_packs", work).await
+}
+
 /// Turns a resource pack of an instance on or off, or removes a pack of any kind. While its game runs, that waits for the end.
 #[tauri::command]
 async fn change_pack(
@@ -963,6 +988,8 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             update_packs,
             choose_packs,
             add_dropped_packs,
+            packs_of_another,
+            copy_packs,
             change_pack,
             move_pack,
             show_packs_folder,
@@ -1687,6 +1714,18 @@ mod tests {
         assert_eq!(packs[0]["name"], "Fancy");
         assert_eq!(packs[0]["description"], "A pack for tests");
         assert_eq!(packs[0]["formats"], json!({ "from": "15", "to": "15" }));
+
+        // Another instance gets it from this one.
+        let copy = folder.path().join("instances/copy");
+        fs::create_dir_all(&copy).unwrap();
+        fs::write(copy.join("instance.json"), kept.to_string()).unwrap();
+        let mut args = json!({ "instance": "copy", "kind": "resource", "from": "pvp" });
+        let found = call(&window, "packs_of_another", args.clone()).unwrap();
+        assert_eq!(found[0]["otherVersion"]["age"], "newer");
+        args["files"] = json!(["Fancy.zip"]);
+        let answer = call(&window, "copy_packs", args).unwrap();
+        assert_eq!(end_of(&window, &answer["begun"])["stage"], "Added: Fancy");
+        assert!(copy.join(".minecraft/resourcepacks/Fancy.zip").is_file());
 
         let app = window.app_handle();
         let position = PhysicalPosition::default();

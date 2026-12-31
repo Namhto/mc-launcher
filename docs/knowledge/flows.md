@@ -98,6 +98,14 @@ A zip file that the player has put there is known as with mods: when Modrinth kn
 
 The tab lists what the game takes for a pack: every `.zip`, and every folder with a `pack.mcmeta`. The name is that of the project for a pack in the lockfile, else that of the file, as in the game. The description and the pack format come from `pack.mcmeta`, in every form that the versions of the game have had: `pack_format`, `supported_formats` (1.20.2 to 1.21.8), and `min_format` with `max_format` (since 1.21.9, which can be numbers like 88.1). The list is read anew when a task ends and when the player comes back to the window. Versions before 1.6 have texture packs in another folder and another form. The launcher does not know them. The versions 1.6.1 to 1.6.4 use one pack at a time, which they name in another line of their options, so there the player chooses it in the game, and the tab says so in the place of the switches. How a pack for another version is marked stands in `rules.md` ("Packs for another version").
 
+## Copy packs from another instance
+
+1. "Copy packs from another instance" in the More menu of the Resource packs tab and of the Shader packs tab opens a question (`src/instances/CopyPacks.tsx`). It offers the other instances that have packs of this kind, the one played last first.
+2. The packs of the chosen one are listed (`crates/core/src/content/packs/copy.rs`), those that are on there first. Each is compared with the game version of the instance that would get it. A resource pack says itself what it is made for (`rules.md`, "Packs for another version"). A shader pack does not, so Modrinth is asked which versions that very file is for, and the nearest one is named. Without an answer within four seconds the list comes without that. It is a hint and stops nothing. A folder, a damaged file and a pack whose project is in this instance already cannot be ticked, and say why.
+3. The files that the player has ticked are copied as in "Add a resource pack from a file", from its second step on: looked at, copied aside, all or none, and nothing is replaced. They are files of this instance then, and never links, so what becomes of the ones in the other instance changes nothing here.
+4. What the lockfile of the other instance knows about a file is taken over when the hash fits: its project, name and version. So the pack has its name at once and gets updates. A project that this instance has already keeps its own entry.
+5. The new packs are turned on as every new pack is. Of shader packs the first of the list is the one in use.
+
 ## What is different for a shader pack
 
 The Shader packs tab and Browse shader packs work as described above, with these differences (E11-5). They were read in the source of Iris.

@@ -1,0 +1,34 @@
+/* The dropdown is as wide as the dialog, below its name. */
+.copy-packs-from .dropdown {
+  flex: none;
+}
+
+.copy-packs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.copy-packs .dialog-check {
+  padding: var(--space-3) 0;
+}
+
+.copy-packs .dialog-check > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.copy-packs-name {
+  font-weight: var(--weight-strong);
+}
+
+.copy-packs-line {
+  display: block;
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+/* The line below its name says why it cannot be ticked. */
+.copy-packs .dialog-check:has(:disabled) {
+  color: var(--muted);
+}

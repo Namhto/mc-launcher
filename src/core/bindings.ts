@@ -158,6 +158,10 @@ export const commands = {
 	choosePacks: (instance: string, kind: PackKind, options?: InvokeOptions) => typedError<AddedPacks, CoreError>(__TAURI_INVOKE("choose_packs", { instance, kind }, options)),
 	/** Adds the files that the player has dropped on the window to the packs of an instance. */
 	addDroppedPacks: (instance: string, kind: PackKind, options?: InvokeOptions) => typedError<AddedPacks, CoreError>(__TAURI_INVOKE("add_dropped_packs", { instance, kind }, options)),
+	/** The packs of another instance that this one can get, with what the player hears about its version of the game. */
+	packsOfAnother: (instance: string, kind: PackKind, from: string, options?: InvokeOptions) => typedError<InstancePack[], CoreError>(__TAURI_INVOKE("packs_of_another", { instance, kind, from }, options)),
+	/** Begins to copy packs of another instance into this one, by the names of their files. */
+	copyPacks: (instance: string, kind: PackKind, from: string, files: string[], options?: InvokeOptions) => typedError<AddedPacks, CoreError>(__TAURI_INVOKE("copy_packs", { instance, kind, from, files }, options)),
 	/** Turns a resource pack of an instance on or off, or removes a pack of any kind. While its game runs, that waits for the end. */
 	changePack: (instance: string, kind: PackKind, file: string, change: ModChange, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("change_pack", { instance, kind, file, change }, options)),
 	/** Lets a resource pack of an instance change places with the next one that is on, above it or below it. */

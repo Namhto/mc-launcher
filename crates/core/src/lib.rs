@@ -61,7 +61,7 @@ use content::mods::{self, FoundMods, ModSearch};
 use content::packs::add::{self as add_packs, AddedPacks};
 use content::packs::find::{self as find_packs, FoundPacks, PackSearch};
 use content::packs::online::{Hashes, PackUpdates, Packer};
-use content::packs::{self, InstancePack, PackKind};
+use content::packs::{self, InstancePack, PackKind, copy};
 use content::plan::ModPlan;
 use content::portable::Portable;
 use content::update::{InstanceMods, ModUpdates};
@@ -1452,7 +1452,51 @@ impl Core {
         let (packs, refused) = store::on_the_disk(self.data.root(), sort_out).await?;
         let begun = match packs.is_empty() {
             true => None,
-            false => Some(self.copy_packs(&instance, kind, packs)?),
+            false => Some(self.copy_packs(&instance, kind, packs, None)?),
+        };
+        Ok(AddedPacks { begun, refused })
+    }
+
+    /// The packs of another instance, `from`, that this one can get, compared with its version of the game. It runs
+    /// inside a tokio runtime.
+    pub async fn packs_of_another(
+        &self,
+        id: &str,
+        kind: PackKind,
+        from: &str,
+    ) -> Result<Vec<InstancePack>> {
+        let (this, other) = (id.to_owned(), from.to_owned());
+        let all = self.releases().await;
+        let look = move |root: &Path| {
+            let packs = copy::of_another(root, &this, kind, &other, &all)?;
+            Ok((packs, all))
+        };
+        let (mut packs, all) = store::on_the_disk(self.data.root(), look).await?;
+        if kind == PackKind::Shader && !packs.is_empty() {
+            self.packer(kind)?.compare(id, from, &mut packs, &all).await;
+        }
+        Ok(packs)
+    }
+
+    /// Copies packs of the instance `from` into this one, by the names of their files, as a task. Those that cannot be
+    /// added are left out, and the answer says why. It runs inside a tokio runtime.
+    pub async fn copy_packs_of(
+        &self,
+        id: &str,
+        kind: PackKind,
+        from: &str,
+        files: Vec<String>,
+    ) -> Result<AddedPacks> {
+        let instance = instance::one(self.data.root(), id)?;
+        let other = from.to_owned();
+        let sort_out = move |root: &Path| {
+            let paths = copy::paths_of(root, &other, kind, &files)?;
+            Ok(add_packs::sort_out(paths, kind))
+        };
+        let (packs, refused) = store::on_the_disk(self.data.root(), sort_out).await?;
+        let begun = match packs.is_empty() {
+            true => None,
+            false => Some(self.copy_packs(&instance, kind, packs, Some(from))?),
         };
         Ok(AddedPacks { begun, refused })
     }
@@ -1462,6 +1506,7 @@ impl Core {
         instance: &Instance,
         kind: PackKind,
         packs: Vec<PathBuf>,
+        from: Option<&str>,
     ) -> Result<Begun> {
         let title = kind.pick(
             fill("packs.adding", &[("name", &instance.name)]),
@@ -1473,15 +1518,26 @@ impl Core {
             work: kind.adding(),
             project: None,
         };
-        let changer = Arc::clone(&self.changer);
+        let from = from.map(String::from);
+        let (changer, out) = (Arc::clone(&self.changer), Arc::clone(&self.out));
         self.tasks.start_for(of, title, move |step| {
             let (root, id, packs) = (root.clone(), id.clone(), packs.clone());
-            let changer = Arc::clone(&changer);
+            let (changer, out, from) = (Arc::clone(&changer), Arc::clone(&out), from.clone());
             async move {
                 step.stage(say("packs.copying"));
                 store::on_the_disk(&root, move |root| {
                     let percent = |percent| step.percent(percent);
                     let copied = add_packs::add(root, &id, kind, &packs, percent, step.stop())?;
+                    if let Some(from) = from {
+                        let known = copy::take_over(root, &id, kind, &from, &copied.files);
+                        // They are there all the same, as files that the player has put there.
+                        if let Err(error) = known {
+                            let line = format!(
+                                "what {from:?} knows of its packs is not taken over: {error}"
+                            );
+                            out.log(LogLevel::Warning, line);
+                        }
+                    }
                     Ok(changer.turn_on_new(&id, kind, &copied.files, copied.said))
                 })
                 .await
@@ -2498,7 +2554,7 @@ mod tests {
         let in_use = kept_from_others(&file);
 
         let begun = core
-            .copy_packs(&survival, PackKind::Resource, vec![file.clone()])
+            .copy_packs(&survival, PackKind::Resource, vec![file.clone()], None)
             .unwrap();
         let id = begun.task().unwrap();
         core.tasks().cancel(id);

@@ -1,4 +1,4 @@
-import type { InstanceWork, PackFault, PackKind } from "../core/bindings";
+import type { InstanceWork, OtherVersion, PackFault, PackKind } from "../core/bindings";
 import { ADD_PACKS, ADD_SHADERS, type InstancePart } from "../shell/route";
 import { say } from "../text/say";
 
@@ -21,11 +21,25 @@ interface AboutPacks {
   openFolder: () => string;
   drop: () => string;
   dropLine: () => string;
+  /** The question which packs of another instance are copied, and what stands there when no other one has any. */
+  copyTitle: () => string;
+  copyNone: () => string;
   /** Why a pack that is there may not be in the game. The core looks for the first two only while a file comes in. */
   faults: Record<PackFault, () => string>;
   /** Why a file was not added. */
   refused: Record<PackFault, (name: string) => string>;
 }
+
+/** What a pack is made for that is made for other versions of the game than that of an instance. */
+export function madeFor({ age, game: version }: OtherVersion): string {
+  if (age === "older") return version ? say("instance-packs.older.for", { version }) : say("instance-packs.older.unnamed");
+  if (age === "newer") return version ? say("instance-packs.newer.for", { version }) : say("instance-packs.newer.unnamed");
+  return version ? say("instance-packs.too-old.for", { version }) : say("instance-packs.too-old.unnamed");
+}
+
+/** The same for a pack that could come into an instance with this version of the game. A shader pack draws no textures. */
+export const inAnother = (kind: PackKind, other: OtherVersion, version: string) =>
+  kind === "shader" && other.game ? say("copy-packs.made-for", { other: other.game, version }) : madeFor(other);
 
 const damaged = () => say("instance-packs.damaged");
 const isDamaged = (name: string) => say("instance-packs.refused.damaged", { name });
@@ -46,6 +60,8 @@ export const PACKS: Record<PackKind, AboutPacks> = {
     details: () => say("instance-packs.show-details"),
     openFolder: () => say("instance-packs.open-folder"),
     drop: () => say("instance-packs.drop"),
+    copyTitle: () => say("copy-packs.title"),
+    copyNone: () => say("copy-packs.none"),
     dropLine: () => say("instance-packs.drop.line"),
     faults: {
       noZip: () => say("instance-packs.no-pack"),
@@ -77,6 +93,8 @@ export const PACKS: Record<PackKind, AboutPacks> = {
     details: () => say("instance-shaders.show-details"),
     openFolder: () => say("instance-shaders.open-folder"),
     drop: () => say("instance-shaders.drop"),
+    copyTitle: () => say("copy-packs.shaders.title"),
+    copyNone: () => say("copy-packs.shaders.none"),
     dropLine: () => say("instance-packs.drop.line"),
     faults: {
       noZip: () => say("instance-shaders.no-pack"),
