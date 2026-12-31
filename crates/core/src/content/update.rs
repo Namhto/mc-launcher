@@ -144,6 +144,8 @@ pub(crate) struct Settled {
     pub stays: bool,
     /// The projects of the mods that go away.
     pub removed: BTreeSet<String>,
+    /// The files that are turned off, because a build that fits takes their place, with their projects.
+    pub give_way: Vec<(String, ModFile)>,
     /// All of it comes from a preset.
     pub preset: Option<Applied>,
 }
@@ -641,6 +643,7 @@ impl Adder {
             steps,
             stays,
             removed,
+            give_way,
             preset,
             ..
         } = settled;
@@ -688,16 +691,29 @@ impl Adder {
                 id: one.about.id.clone(),
             },
         };
-        let came = steps.iter();
-        let came = came.filter(|one| matches!(one.what, What::Fetch(_)));
-        let came: BTreeSet<String> = came.map(|one| one.project.clone()).collect();
+        let came: BTreeSet<String> = steps.iter().map(|one| one.project.clone()).collect();
+        // What takes the place of another one is there for the same reason. One without an entry was put there by hand.
+        let reasons = give_way.iter().map(|(project, _)| {
+            let mut entries = lock.mods();
+            let entry = entries.find(|entry| entry.project == *project);
+            let reason = entry.map(|entry| entry.reason.clone());
+            (project.clone(), reason.unwrap_or(Reason::User))
+        });
+        let reasons: Vec<(String, Reason)> = reasons.collect();
         record(steps, &mut lock, &wanted);
-        for project in preset.iter().flat_map(|one| &one.own) {
-            let entry = lock.of_mut(Kind::Mod, project);
-            if let Some(entry) = entry.filter(|_| came.contains(project)) {
-                entry.reason = Reason::User;
+        let own = preset.iter().flat_map(|one| &one.own);
+        let own = own.filter(|project| came.contains(*project));
+        let own = own.map(|project| (project.clone(), Reason::User));
+        for (project, reason) in reasons.into_iter().chain(own) {
+            if let Some(entry) = lock.of_mut(Kind::Mod, &project) {
+                entry.reason = reason;
             }
         }
+        // Their names are free then.
+        away.extend(give_way.into_iter().map(|(_, file)| {
+            let name = folder::file_name(&file.name, false);
+            Change::Move(file.path, places.mods.join(name))
+        }));
         for (project, build) in &builds {
             let entry = lock.of_mut(Kind::Mod, project);
             let sha512 = entry.map(|one| one.sha512.clone());

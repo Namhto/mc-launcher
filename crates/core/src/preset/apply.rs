@@ -15,12 +15,13 @@ use super::plan::{Gives, Here, PlannedEntry, PresetPlan, Torn, plan};
 use super::{Preset, find, java_of, one};
 use crate::content::about::shown;
 use crate::content::add::Adder;
+use crate::content::folder::ModFile;
 use crate::content::lock::{Entry, FromPreset, Reason};
 use crate::content::mods::fits_of;
 use crate::content::packs::PackKind;
 use crate::content::packs::find::newest_game;
 use crate::content::packs::online::Packer;
-use crate::content::plan::{ModProblem, NamedMod, Present, What};
+use crate::content::plan::{ModProblem, NamedMod, Present, What, plan as mod_plan};
 use crate::content::resolve::{by_project, projects_needed};
 use crate::content::update::{Applied, Seen, Settled, nothing_changed};
 use crate::content::{Build, Fits, Kind, Source, Stage, iris};
@@ -54,10 +55,15 @@ pub struct PresetPlanSeen {
     pub packs: Vec<SeenPack>,
     /// Whether the resource packs that are there get the order of the preset.
     pub sorts_packs: bool,
+    /// Whether they go above one of the player's own that wins now, or that nothing stood above.
+    pub packs_go_above: bool,
     /// The name of the shader pack that is in use from then on, when another one is now.
     pub shader: Option<String>,
     /// What there is to say about Iris, when the shader packs need it.
     pub iris: Option<ForShaders>,
+    /// The mods for another version of the game that are turned off, because Iris or a mod that it needs comes in a build
+    /// that fits.
+    pub turned_off: Vec<String>,
     /// Whether there is nothing to decide, and nothing that the player should read before.
     pub is_plain: bool,
     /// Whether the instance gets Fabric, because it has no mod loader yet and mods need one.
@@ -142,6 +148,8 @@ pub enum ForShaders {
         project: String,
         version: Option<String>,
         stage: Option<Stage>,
+        /// How large its file is, when it is fetched.
+        bytes: Option<u64>,
     },
     /// The player does without it.
     Skipped { project: String },
@@ -237,19 +245,39 @@ pub(crate) async fn whole(
         .entries
         .iter()
         .any(|one| one.kind == Kind::Mod && one.project == iris::PROJECT);
+    let skipped = || ForShaders::Skipped {
+        project: iris::PROJECT.to_owned(),
+    };
+    let is_skipped = here.skipped.contains(iris::PROJECT);
     let mut said = match iris_here {
-        _ if has_it || !packs.has_shaders() => None,
-        IrisHere::There => None,
+        _ if !packs.has_shaders() => None,
         IrisHere::NoLoader => Some(ForShaders::NoFabric),
-        IrisHere::Missing if here.skipped.contains(iris::PROJECT) => Some(ForShaders::Skipped {
-            project: iris::PROJECT.to_owned(),
-        }),
+        IrisHere::There => {
+            // Else it goes when it came with this preset, or as a library of one of its mods. A file that nobody knows
+            // does not go, and another one must not come beside it.
+            here.wants_iris = !has_it && here.there.contains_key(iris::PROJECT);
+            None
+        }
+        IrisHere::Missing if !has_it && is_skipped => Some(skipped()),
         IrisHere::Missing => {
-            here.wants_iris = true;
+            here.wants_iris = !has_it;
+            if !is_skipped {
+                here.give_way_to_iris(source, fits).await?;
+            }
             None
         }
     };
     let mut mods = plan(Arc::clone(source), fits, (id, preset), &here, games).await?;
+    if has_it && packs.has_shaders() && iris_here == IrisHere::Missing {
+        let entry = mods.entries.iter().find(|one| one.project == iris::PROJECT);
+        said = match entry.map(|one| &one.gives) {
+            Some(Gives::Skipped {
+                needed_by: None, ..
+            }) => Some(skipped()),
+            Some(Gives::Missing { .. } | Gives::Gone) => Some(ForShaders::NoBuild),
+            _ => None,
+        };
+    }
     if here.wants_iris {
         // It does not start without what it needs.
         let lacks = mods.problems.iter().any(|one| match one {
@@ -262,6 +290,7 @@ pub(crate) async fn whole(
             project: iris::PROJECT.to_owned(),
             version: build.map(|build| shown(&build.version)),
             stage: build.map(|build| build.stage),
+            bytes: build.map(|build| build.file.size),
         };
         said = match &mods.iris {
             _ if lacks => Some(ForShaders::NoBuild),
@@ -285,6 +314,40 @@ pub(crate) async fn whole(
     ))
 }
 
+impl Here {
+    /// A file of Iris, or of a mod that it needs, for another version of the game would stop the game at its start. Where
+    /// a build that fits can take its place, it does not count as there.
+    async fn give_way_to_iris(&mut self, source: &Arc<dyn Source>, fits: &Fits) -> Result<()> {
+        let is_old = |project: &str| self.old.iter().any(|one| one.build.project == project);
+        let has_fitting = !is_old(iris::PROJECT) && self.there.contains_key(iris::PROJECT);
+        let builds = source.builds(iris::PROJECT, fits).await?;
+        if !has_fitting && builds.is_none_or(|builds| builds.is_empty()) {
+            return Ok(());
+        }
+        let fitting = self.there.values();
+        let fitting = fitting.filter(|one| !is_old(&one.build.project)).cloned();
+        let alone = mod_plan(Arc::clone(source), fits, iris::PROJECT, fitting.collect()).await?;
+        // Iris does not come then.
+        let lacks =
+            |one: &ModProblem| matches!(one, ModProblem::Missing { .. } | ModProblem::Gone { .. });
+        if alone.problems.iter().any(lacks) {
+            return Ok(());
+        }
+        self.give_way = self.old.clone();
+        self.give_way
+            .retain(|one| alone.comes_with(&one.build.project));
+        // The player reads their names in this order, and the token stands for it.
+        self.give_way.sort_by_key(|one| {
+            let project = one.build.project.clone();
+            (project != iris::PROJECT, project)
+        });
+        for one in &self.give_way {
+            self.there.remove(&one.build.project);
+        }
+        Ok(())
+    }
+}
+
 /// What was found out about an instance and a preset for it.
 struct Look {
     preset: Preset,
@@ -299,6 +362,15 @@ struct Look {
     links: Option<Followed>,
     /// The mod loader that it gets, when it has none and has mods of the preset afterwards.
     gets: Option<NewLoader>,
+    /// The files that are on and are turned off, with the names that the player reads for them.
+    give_way: Vec<GivesWay>,
+}
+
+/// A mod for another version of the game that is turned off, because a build that fits takes its place.
+struct GivesWay {
+    project: String,
+    name: String,
+    file: ModFile,
 }
 
 /// The mod loader for an instance that has none.
@@ -315,9 +387,14 @@ pub(crate) async fn plan_for(applier: &Applier, wish: &Wish) -> Result<PresetPla
         game,
         links,
         gets,
+        give_way,
         ..
     } = look(applier, wish).await?;
-    Ok(PresetPlanSeen::of(plan, game, links, gets.as_ref()))
+    let token = token_of(&plan, links.as_ref(), gets.as_ref(), &give_way);
+    let mut seen = PresetPlanSeen::of(plan, game, links, gets.as_ref());
+    seen.token = token;
+    seen.turned_off = give_way.into_iter().map(|one| one.name).collect();
+    Ok(seen)
 }
 
 /// Applies a preset, as the work of a task. `token` stands for the plan that the player has seen.
@@ -329,8 +406,20 @@ pub(crate) async fn apply(
 ) -> Result<Text> {
     let Applier { adder, packers } = applier;
     let _turn = adder.turn(&wish.instance, step).await?;
-    // Nobody else changes packs meanwhile, of either kind.
-    let _packs_turn = packers[0].turn(step).await?;
+    let id = wish.preset.clone();
+    let has_packs = move |root: &Path| {
+        let preset = one(root, &id)?;
+        Ok(packs::KINDS
+            .into_iter()
+            .any(|kind| preset.packs(kind).next().is_some()))
+    };
+    let has_packs = on_the_disk(&adder.root, has_packs).await;
+    // Nobody else changes packs meanwhile, of either kind. When the preset gets one after this look, its plan is another
+    // one than the player has seen.
+    let _packs_turn = match has_packs.map_err(nothing_changed)? {
+        true => Some(packers[0].turn(step).await?),
+        false => None,
+    };
     let look = step.unless_stopped(look(applier, wish)).await;
     let Look {
         preset,
@@ -341,9 +430,10 @@ pub(crate) async fn apply(
         presets,
         links,
         gets,
+        give_way,
         ..
     } = look.map_err(nothing_changed)?;
-    if token_of(&plan, links.as_ref(), gets.as_ref()) != token {
+    if token_of(&plan, links.as_ref(), gets.as_ref(), &give_way) != token {
         let detail = format!("{:?} for {:?}", wish.preset, wish.instance);
         let error = Error::new(ErrorCode::InvalidInput, say("preset.changed"), detail);
         return Err(nothing_changed(error));
@@ -387,7 +477,10 @@ pub(crate) async fn apply(
         .then(|| iris::PROJECT.to_owned())
         .into_iter()
         .collect();
-    let settled = settled(plan, about, (own, gets.map(|one| one.loader)));
+    let mut settled = settled(plan, about, (own, gets.map(|one| one.loader)));
+    let off: Vec<String> = give_way.iter().map(|one| one.file.name.clone()).collect();
+    let give_way = give_way.into_iter().map(|one| (one.project, one.file));
+    settled.give_way = give_way.collect();
     let id = wish.instance.clone();
     let place = move |root: &Path| fetched.place(root, &id);
     let placed = on_the_disk(&adder.root, place)
@@ -404,6 +497,11 @@ pub(crate) async fn apply(
         return Err(nothing_changed(error));
     }
     adder.out.log(LogLevel::Info, line);
+    for file in off {
+        let id = &wish.instance;
+        let line = format!("{file:?} of {id:?} was for another version and is off now");
+        adder.out.log(LogLevel::Info, line);
+    }
     let said = fill("preset.applied", &[("preset", &preset.name)]);
     let (packer, id) = (packers[0].clone(), wish.instance.clone());
     let turn_on = move |_: &Path| {
@@ -568,13 +666,26 @@ async fn look(Applier { adder, packers }: &Applier, wish: &Wish) -> Result<Look>
             is_new: false,
         });
     }
+    let is_old = |one: &&Present| {
+        let is_known = seen.2.iter().any(|file| {
+            file.path == one.file
+                && known
+                    .get(&file.sha512)
+                    .is_some_and(|build| fits.has_game(build))
+        });
+        !is_known
+    };
+    let there = by_project(present.clone());
     let here = Here {
-        there: by_project(present),
+        // Of two files of one mod, one that fits counts.
+        old: there.values().filter(is_old).cloned().collect(),
+        there,
         why,
         others,
         skipped: wish.skipped.clone(),
         is_unsure: files.iter().any(|file| !known.contains_key(&file.sha512)),
         wants_iris: false,
+        give_way: Vec::new(),
     };
     let about = (wish.preset.as_str(), &preset);
     let here = (here, &packs_here, iris_here);
@@ -589,7 +700,27 @@ async fn look(Applier { adder, packers }: &Applier, wish: &Wish) -> Result<Look>
         loader,
         wakes: others_on(mods, &seen, &known),
     });
+    let give_way = here.give_way.iter().filter_map(|one| {
+        let project = one.build.project.clone();
+        let mut files = seen.2.iter();
+        let file = files.find(|file| file.is_on && file.path == one.file)?;
+        let step = plan
+            .mods
+            .steps
+            .iter()
+            .find(|step| step.project == project)?;
+        Some(GivesWay {
+            name: match project == iris::PROJECT {
+                true => iris::NAME.to_owned(),
+                false => step.name.clone(),
+            },
+            file: file.clone(),
+            project,
+        })
+    });
+    let give_way = give_way.collect();
     Ok(Look {
+        give_way,
         gets,
         links,
         game: fits.game.unwrap_or_default(),
@@ -646,7 +777,12 @@ fn others_on(plan: &PresetPlan, (lock, _, files): &Seen, known: &HashMap<String,
 }
 
 /// Another one as soon as anything else would happen. It is good for as long as the launcher runs.
-fn token_of(whole: &Whole, links: Option<&Followed>, gets: Option<&NewLoader>) -> String {
+fn token_of(
+    whole: &Whole,
+    links: Option<&Followed>,
+    gets: Option<&NewLoader>,
+    give_way: &[GivesWay],
+) -> String {
     let Whole {
         mods: plan,
         packs,
@@ -654,6 +790,9 @@ fn token_of(whole: &Whole, links: Option<&Followed>, gets: Option<&NewLoader>) -
     } = whole;
     let mut all = DefaultHasher::new();
     links.hash(&mut all);
+    for one in give_way {
+        (&one.project, &one.file.sha512).hash(&mut all);
+    }
     gets.map(|one| (&one.loader.version, one.wakes))
         .hash(&mut all);
     for one in &plan.steps {
@@ -682,7 +821,7 @@ impl PresetPlanSeen {
         links: Option<Followed>,
         gets: Option<&NewLoader>,
     ) -> Self {
-        let token = token_of(&whole, links.as_ref(), gets);
+        let token = token_of(&whole, links.as_ref(), gets, &[]);
         let is_plain = whole.is_plain() && links.as_ref().is_none_or(|links| links.off == 0);
         let Whole {
             mods: plan,
@@ -719,7 +858,9 @@ impl PresetPlanSeen {
                 || packs.changes(),
             is_plain,
             iris,
-            sorts_packs: packs.is_sorted,
+            turned_off: Vec::new(),
+            sorts_packs: packs.sorts,
+            packs_go_above: packs.goes_above,
             shader: packs.shader_name(),
             packs: packs.packs.into_iter().map(SeenPack::of).collect(),
             adds_fabric: gets.is_some(),

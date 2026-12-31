@@ -261,12 +261,12 @@ test("an applied preset is named as what the player can go back from", async () 
 test("the tab says how the preset went that the player has just applied, once", async () => {
   setLastApplied({ task: 7, instance: "modded", preset: "mine" });
   await open();
-  await send({ instance: { id: "modded", work: "apply", project: null }, state: { type: "finished" }, stage: "My mods is applied.", ending: 1 });
-  screen.getByText("My mods is applied.");
+  await send({ instance: { id: "modded", work: "apply", project: null }, state: { type: "finished" }, stage: "My mods is applied", ending: 1 });
+  screen.getByText("My mods is applied");
   cleanup();
   await open();
-  await send({ instance: { id: "modded", work: "apply", project: null }, state: { type: "finished" }, stage: "My mods is applied.", ending: 1 });
-  expect(screen.queryByText("My mods is applied.")).toBeNull();
+  await send({ instance: { id: "modded", work: "apply", project: null }, state: { type: "finished" }, stage: "My mods is applied", ending: 1 });
+  expect(screen.queryByText("My mods is applied")).toBeNull();
 });
 
 test("the More menu leads to the choice of a preset", async () => {

@@ -1,5 +1,6 @@
 import { type ReactNode, useId } from "react";
 import type { ForShaders, ModProblem, PackResult, PlannedMod, PlannedResult, PresetPlanSeen, SeenPack, Torn } from "../core/bindings";
+import { allOf } from "../parts/allOf";
 import { Dropdown } from "../parts/Dropdown";
 import { Fold } from "../parts/Fold";
 import { Icon } from "../parts/Icon";
@@ -40,7 +41,7 @@ interface Props {
 
 /** What a preset will do, in a few lines, with the decisions of the player. */
 export function PlanInShort({ plan, skipped, onDecide }: Props) {
-  const { game: version, mods, removed, problems, torn, links, packs, iris, shader, sortsPacks } = plan;
+  const { game: version, mods, removed, problems, torn, links, packs, iris, turnedOff, shader, sortsPacks, packsGoAbove } = plan;
   const of = (...kinds: Kind[]) => mods.filter(({ result }) => kinds.includes(result.type));
   // A decision has a line of its own, and stays there whatever the player decides.
   const isAsked = ({ result, isOptional }: PlannedMod) =>
@@ -58,7 +59,7 @@ export function PlanInShort({ plan, skipped, onDecide }: Props) {
   // Its line above says it already.
   const isSaid = (problem: ModProblem) =>
     problem.type === "unfinished" && mods.some((mod) => mod.project === problem.data.needed.project && isAsked(mod));
-  const hasAllPacks = packsThere.length === packs.length && !sortsPacks && !shader && !iris;
+  const hasAllPacks = packsThere.length === packs.length && !sortsPacks && !packsGoAbove && !shader && !iris;
   const hasAll = !plan.addsFabric && removed.length === 0 && problems.length === 0 && there.length === mods.length && hasAllPacks;
 
   /** One line for all of these, when there are any. */
@@ -75,7 +76,8 @@ export function PlanInShort({ plan, skipped, onDecide }: Props) {
     ...about(others, "others", "look", say("apply.other-version", count(others)), say("apply.other-version.line", { names: names(others), version })),
     ...about(changed, "changed", "more", say("apply.changed", count(changed)), names(changed)),
     // The libraries that it needs are named right below it.
-    ...(iris ? [aboutIris(iris, version, onDecide)] : []),
+    ...(iris ? [aboutIris(iris, version, mods.some(({ project }) => iris.type === "skipped" && project === iris.data.project) ? undefined : onDecide)] : []),
+    ...about(turnedOff, "off", "look", say("mods.replaced", { names: allOf(turnedOff), count: turnedOff.length })),
     ...about(added, "added", "more", say("apply.added", count(added)), whyAdded(added)),
     ...about(turnedOn, "on", "more", say("apply.turned-on", count(turnedOn)), names(turnedOn)),
     ...(hasAll ? [] : about(there, "there", "good", say("apply.there", count(there)), say("apply.there.line", count(there)))),
@@ -83,8 +85,13 @@ export function PlanInShort({ plan, skipped, onDecide }: Props) {
     ...packs.filter(isAskedPack).map((pack) => decisionOnPack(pack, version, !skipped.includes(pack.project), (isWanted) => onDecide(pack.project, isWanted))),
     ...about(packsOn, "packs-on", "more", say("apply.packs.on", count(packsOn)), names(packsOn)),
     ...(hasAll ? [] : about(packsThere, "packs-there", "good", say("apply.packs.there", count(packsThere)), say("apply.there.line", count(packsThere)))),
-    ...(sortsPacks ? [{ key: "sorted", sign: "more" as const, name: say("apply.packs.sorted"), line: say("apply.packs.sorted.line") }] : []),
-    ...(shader ? [{ key: "shader", sign: "more" as const, name: say("apply.shader", { name: shader }), line: say("apply.shader.line") }] : []),
+    ...(sortsPacks
+      ? [{ key: "sorted", sign: "more" as const, name: say("apply.packs.sorted"), line: say("apply.packs.sorted.line") }]
+      : packsGoAbove
+        ? [{ key: "above", sign: "more" as const, name: say("apply.packs.above"), line: say("instance-packs.which-wins") }]
+        : []),
+    // Without Iris no pack is in use yet.
+    ...(shader ? [{ key: "shader", sign: "more" as const, name: say(!iris || iris.type === "comes" ? "apply.shader" : "apply.shader.later", { name: shader }), line: say("apply.shader.line") }] : []),
     ...about(removed, "removed", "look", say("apply.removed", count(removed)), say("apply.removed.line", { ...count(removed), names: names(removed) })),
     ...(links?.isSaid ? [{ key: "java", sign: "more" as const, name: say("apply.java"), line: followedInWords(links) }] : []),
     ...about(missing, "missing", "look", say("apply.missing", count(missing)), say("apply.missing.line", { ...count(missing), names: names(missing), version })),
@@ -164,8 +171,9 @@ function decisionOnPack({ project, name, result }: SeenPack, version: string, is
   };
 }
 
-/** What there is to say about Iris, without which the game ignores shader packs. */
-function aboutIris(iris: ForShaders, version: string, onDecide: Props["onDecide"]): Line {
+/** What there is to say about Iris, without which the game ignores shader packs. Where it is a mod of the preset, the
+    player decides about it there. */
+function aboutIris(iris: ForShaders, version: string, onDecide: Props["onDecide"] | undefined): Line {
   if (iris.type === "noBuild") return { key: "iris", sign: "look", name: say("apply.iris.no-build", { version }), line: say("apply.iris.without") };
   if (iris.type === "noFabric") return { key: "iris", sign: "look", name: say("apply.iris.no-fabric", { version }), line: say("apply.iris.without") };
   const { project } = iris.data;
@@ -176,7 +184,7 @@ function aboutIris(iris: ForShaders, version: string, onDecide: Props["onDecide"
     sign: comes && (!comes.stage || comes.stage === "release") ? "more" : "look",
     name: say("needs-iris.title"),
     line: why,
-    control: (
+    control: onDecide && (
       <Decision
         name={say("apply.iris")}
         install={say(comes && !comes.version ? "apply.iris.turn-on" : "apply.iris.take")}
@@ -271,8 +279,12 @@ export function PlanInFull({ plan, onPage }: OfAList) {
         {iris && (
           <PlanRow name={say("apply.iris")} project={iris.project} onPage={onPage}>
             <td className="plan-build">{iris.version}</td>
-            <td />
-            <td className="plan-quiet">{iris.version ? say("apply.result.ready") : say("apply.result.on")}</td>
+            <td className="plan-quiet">{iris.bytes != null && size(iris.bytes)}</td>
+            {iris.stage === "beta" || iris.stage === "alpha" ? (
+              <td className="plan-to-read">{say(iris.stage === "alpha" ? "browse.stage.alpha" : "browse.stage.beta")}</td>
+            ) : (
+              <td className={iris.version ? "plan-quiet" : "plan-to-read"}>{iris.version ? say("apply.result.iris") : say("apply.result.on")}</td>
+            )}
           </PlanRow>
         )}
         {packs.map((pack) => {

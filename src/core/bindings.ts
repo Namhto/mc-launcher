@@ -592,6 +592,8 @@ export type ForShaders =
 	project: string,
 	version?: string | null,
 	stage?: Stage | null,
+	/**  How large its file is, when it is fetched. */
+	bytes?: number | null,
 } } | 
 /**  The player does without it. */
 { type: "skipped"; data: {
@@ -1589,10 +1591,17 @@ export type PresetPlanSeen = {
 	packs: SeenPack[],
 	/**  Whether the resource packs that are there get the order of the preset. */
 	sortsPacks: boolean,
+	/**  Whether they go above one of the player's own that wins now, or that nothing stood above. */
+	packsGoAbove: boolean,
 	/**  The name of the shader pack that is in use from then on, when another one is now. */
 	shader?: string | null,
 	/**  What there is to say about Iris, when the shader packs need it. */
 	iris?: ForShaders | null,
+	/**
+	 *  The mods for another version of the game that are turned off, because Iris or a mod that it needs comes in a build
+	 *  that fits.
+	 */
+	turnedOff: string[],
 	/**  Whether there is nothing to decide, and nothing that the player should read before. */
 	isPlain: boolean,
 	/**  Whether the instance gets Fabric, because it has no mod loader yet and mods need one. */

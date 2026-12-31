@@ -291,7 +291,7 @@ test("after a question a preset is gone, and the list is there in its place", as
   const before = window.history.length;
   await pick("More", "Delete");
   const dialog = within(screen.getByRole("dialog", { name: "Delete Name of a?" }));
-  dialog.getByText("The preset goes to the recycle bin. Your instances keep their mods.");
+  dialog.getByText("The preset goes to the recycle bin. Your instances keep their mods and packs.");
   await press("Delete", dialog);
   expect(core.asked).toEqual([["delete_preset", { preset: "a" }]]);
   await waitFor(() => expect(window.location.hash).toBe("#/presets"));
@@ -304,7 +304,7 @@ test("who deletes a preset with Java settings is told that they hold no longer, 
   core.instances = [...["One", "Two", "Three", "Four", "Five"].map((name) => ({ name, presets: ["a"] })), { name: "Other", presets: [] }];
   await open();
   await pick("More", "Delete");
-  screen.getByText("The preset goes to the recycle bin. Your instances keep their mods, but no longer follow its Java settings.");
+  screen.getByText("The preset goes to the recycle bin. Your instances keep their mods and packs, but no longer follow its Java settings.");
   await screen.findByText("5 instances use it: One, Two, Three, Four, Five");
 });
 

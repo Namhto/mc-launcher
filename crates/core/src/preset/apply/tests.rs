@@ -278,7 +278,7 @@ async fn all_of_it_comes_beside_what_the_player_has_and_can_go_again() {
 
     assert_eq!(task.state, TaskState::Finished);
     assert_eq!(&*task.title, "Modded: applying Mine");
-    assert_eq!(&*task.stage, "Mine is applied.");
+    assert_eq!(&*task.stage, "Mine is applied");
     assert_eq!(task.instance.unwrap().work, InstanceWork::Apply);
     let names = ["lib.jar", "mine.jar", "one.jar", "two.jar"];
     assert_eq!(trial.names(), names);

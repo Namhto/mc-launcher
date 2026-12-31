@@ -87,11 +87,12 @@ test.skipIf(!inject("testBuild"))("G3-14 A preset brings resource packs and shad
 
   // The plan names the pack for another version and offers Iris. Each can be left out.
   await main.getByRole("link", { name: "Apply to an instance" }).click();
-  await expect.poll(lines).toEqual(["Fabric is added", "Shader packs need the mod Iris", "1 library is added for you", "4 packs are ready", "Old Library has no build for 1.1", "Haze becomes the shader pack in use"]);
+  await expect.poll(lines).toEqual(["Fabric is added", "Shader packs need the mod Iris", "1 library is added for you", "4 packs are ready", "Old Library has no build for 1.1", "The resource packs go above the others of this instance", "Haze becomes the shader pack in use"]);
   await looks("the plan", WIDTHS.form);
   await button("Install 7 files").waitFor();
   await choose(main.getByRole("combobox", { name: "Iris" }), "Skip it for now");
   await button("Install 5 packs").waitFor();
+  await main.getByText("Haze is the shader pack in use once Iris is there").waitFor();
   await choose(main.getByRole("combobox", { name: "Iris" }), "Add Iris");
   await choose(main.getByRole("combobox", { name: "Old Library" }), "Skip it for now");
   await button("Install 6 files").waitFor();
@@ -99,7 +100,7 @@ test.skipIf(!inject("testBuild"))("G3-14 A preset brings resource packs and shad
   await button("Install 7 files").click();
 
   // The packs are on, in the order of the preset and above the player's own.
-  await main.getByText("Looks is applied.").waitFor();
+  await main.getByText("Looks is applied").waitFor();
   await main.getByRole("heading", { level: 1, name: "PvP" }).waitFor();
   await expect.poll(places).toEqual(["1 Fancy", "2 Old Library", `3 ${LONG}`, "4 Own"]);
   await main.getByRole("link", { name: /^Shader packs/ }).click();
@@ -122,12 +123,24 @@ test.skipIf(!inject("testBuild"))("G3-14 A preset brings resource packs and shad
   await main.getByRole("link", { name: /^Resource packs/ }).click();
   await expect.poll(async () => (await cells()).map((row) => row[1])).toEqual(["Fancy", "Old Library", LONG]);
 
+  // With instances of more versions the columns are narrow, and still no word is broken.
+  for (const version of ["1.0", "0.9", "0.8"]) {
+    await mkdir(path.join(dataFolder, "instances", `on-${version}`), { recursive: true });
+    await writeFile(path.join(dataFolder, "instances", `on-${version}`, "instance.json"), JSON.stringify({ schema: 1, name: version, game: { version, type: "release" } }));
+  }
+  const gone = { source: "modrinth", project: "AAAAgone", slug: "gone", kind: "resourcepack" };
+  await writeFile(path.join(presets, "wide.json"), JSON.stringify({ schema: 1, name: "Wide", loader: "fabric", entries: [kept.entries[0], gone] }));
+  await main.getByRole("link", { name: "Presets" }).click();
+  await main.getByRole("link", { name: "Wide" }).click();
+  await expect.poll(cells).toEqual([["1", "Fancy", "Ready", "For 1.1", "For 1.1"], ["2", "gone", ...Array.from({ length: 3 }, () => "Not on Modrinth")]]);
+  await looks("three versions");
+
   // Resource packs alone need nothing, so a new Vanilla instance has them at once.
   await writeFile(path.join(presets, "plain.json"), JSON.stringify({ schema: 1, name: "Plain", loader: "fabric", entries: [kept.entries[0]] }));
   await main.getByRole("link", { name: "Presets" }).click();
   await main.getByRole("link", { name: "Plain" }).click();
   // It opens where there is something to see.
-  await expect.poll(cells).toEqual([["1", "Fancy", "Ready"]]);
+  await expect.poll(cells).toEqual([["1", "Fancy", "Ready", "For 1.1", "For 1.1"]]);
   await main.getByRole("link", { name: "New instance" }).click();
   await main.getByText("For 1.1: 1 pack is ready.").waitFor();
   expect(await main.getByRole("radio", { name: /^Vanilla/ }).isChecked()).toBe(true);
@@ -135,7 +148,7 @@ test.skipIf(!inject("testBuild"))("G3-14 A preset brings resource packs and shad
   await main.getByRole("textbox", { name: "Name", exact: true }).fill("Plain one");
   await button("Create instance").click();
   await main.getByRole("heading", { level: 1, name: "Plain one" }).waitFor();
-  await main.getByText("Plain is applied.").waitFor();
+  await main.getByText("Plain is applied").waitFor();
   await expect.poll(places).toEqual(["1 Fancy"]);
   await app.finish();
 });

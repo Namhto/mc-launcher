@@ -22,7 +22,7 @@ use crate::store::on_the_disk;
 use crate::task::Step;
 use crate::text::{Text, say};
 
-const KINDS: [PackKind; 2] = [PackKind::Resource, PackKind::Shader];
+pub(super) const KINDS: [PackKind; 2] = [PackKind::Resource, PackKind::Shader];
 
 /// How many packs the source is asked about at once.
 const AT_ONCE: usize = 8;
@@ -80,7 +80,9 @@ pub struct PackPlan {
     /// The resource packs in the order of the preset, and then the shader packs.
     pub packs: Vec<PlannedPack>,
     /// The resource packs are on in another order than that of the preset, and get that.
-    pub is_sorted: bool,
+    pub sorts: bool,
+    /// They go above a resource pack of the player that wins over them now, or will be on beside them.
+    pub goes_above: bool,
     /// The project of the shader pack that is in use then, when another one was before.
     pub shader: Option<String>,
 }
@@ -132,6 +134,11 @@ impl PlannedPack {
     pub(crate) fn is_there(&self) -> bool {
         self.comes().is_some() || matches!(self.gives, PackGives::There | PackGives::TurnedOn)
     }
+
+    /// Whether it comes or is turned on.
+    fn is_new(&self) -> bool {
+        self.comes().is_some() || self.gives == PackGives::TurnedOn
+    }
 }
 
 impl PackPlan {
@@ -155,8 +162,7 @@ impl PackPlan {
 
     /// Whether anything changes, apart from what the first time brings.
     pub fn changes(&self) -> bool {
-        let is_new = |one: &PlannedPack| one.comes().is_some() || one.gives == PackGives::TurnedOn;
-        self.is_sorted || self.packs.iter().any(is_new)
+        self.sorts || self.goes_above || self.packs.iter().any(PlannedPack::is_new)
     }
 }
 
@@ -269,9 +275,26 @@ pub(crate) async fn plan(
             .position(|(kind, on)| *kind == one.kind && on == file)
     };
     let resources = packs.iter().filter(|one| one.kind.is_resource());
-    let places: Vec<usize> = resources.filter_map(place).collect();
+    let places: Vec<usize> = resources.clone().filter_map(place).collect();
+    let sorts = !here.is_in_game && !places.is_sorted();
+    let of_the_preset = |file: &String| {
+        let mut files = resources
+            .clone()
+            .filter_map(|one| here.file_of(one.kind, &one.project));
+        files.any(|one| one == file)
+    };
+    let own = here
+        .on
+        .iter()
+        .position(|(kind, on)| kind.is_resource() && !of_the_preset(on));
+    // One that is not on yet has no place, and goes to the top.
+    let is_below = |one: &PlannedPack| own < place(one).or(Some(usize::MAX));
+    let is_put = !here.has_it || sorts || resources.clone().any(PlannedPack::is_new);
+    let mut there = resources.filter(|one| one.is_there());
+    let goes_above = !here.is_in_game && own.is_some() && is_put && there.any(is_below);
     Ok(PackPlan {
-        is_sorted: !here.is_in_game && !places.is_sorted(),
+        sorts,
+        goes_above,
         packs,
         shader,
     })
@@ -395,10 +418,7 @@ pub(crate) fn turn_on(
         false => packer.changer.turn_on_new(id, kind, &files, said),
     };
     // All of them, so that they are in the order of the preset, above those of the player.
-    let is_changed = plan.is_sorted
-        || plan
-            .of(PackKind::Resource)
-            .any(|one| one.gives != PackGives::There);
+    let is_changed = plan.sorts || plan.of(PackKind::Resource).any(PlannedPack::is_new);
     let resources = plan
         .of(PackKind::Resource)
         .filter(|_| !here.has_it || is_changed);

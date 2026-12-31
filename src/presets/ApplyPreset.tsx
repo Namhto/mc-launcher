@@ -46,19 +46,22 @@ export function ApplyPreset({ preset: from, instance: to, chosen, heading }: Pro
   const there = instances?.all ?? [];
   // One that the player came from and that is gone is not replaced by another one.
   const preset = chosenPreset === undefined ? all[0] : all.find(({ id }) => id === chosenPreset);
-  // The first one is one that can get something from it, and that has Fabric already when it needs that.
+  // The first one is one that can get something from it, and that has Fabric already when it needs that. Shader packs come
+  // without Fabric too, but Iris cannot come with them then.
   const isWithout = ({ presets }: Instance) => preset !== undefined && !presets.includes(preset.id);
   const needsFabric = preset !== undefined && hasMods(preset);
-  const isReady = ({ loader }: Instance) => !!loader || !needsFabric;
+  const wantsFabric = needsFabric || preset?.entries.some(({ kind }) => kind === "shaderpack") === true;
+  const isReady = ({ loader }: Instance) => !!loader || !wantsFabric;
   const without = useWithoutFabric(there.filter((one) => !isReady(one)).map(({ game }) => game.version));
-  const isOut = (one: Instance) => !isReady(one) && without?.includes(one.game.version) === true;
-  const others = without && there.filter((one) => !isOut(one));
+  const hasNoFabric = (one: Instance) => !isReady(one) && without?.includes(one.game.version) === true;
+  const isOut = (one: Instance) => needsFabric && hasNoFabric(one);
+  const others = without && there.filter((one) => !hasNoFabric(one));
   const first = there.find((one) => isWithout(one) && isReady(one)) ?? (others && (others.find(isWithout) ?? others[0] ?? there[0]));
   if (chosenInstance === undefined && first && preset) setChosenInstance(first.id);
   const instance = there.find(({ id }) => id === chosenInstance);
   const notFor = ({ game }: Instance) => say("new-instance.modded.not-for", { version: game.version });
   /** What there is to know about an instance before it is chosen. */
-  const about = (one: Instance) => (isOut(one) ? notFor(one) : !isReady(one) ? say("apply.adds-fabric") : preset && !isWithout(one) ? say("apply.has-it") : undefined);
+  const about = (one: Instance) => (isOut(one) ? notFor(one) : hasNoFabric(one) ? say("apply.iris.no-fabric", { version: one.game.version }) : !isReady(one) ? say("apply.adds-fabric") : preset && !isWithout(one) ? say("apply.has-it") : undefined);
   const isKnown = presets !== undefined && instances !== undefined;
   const back =
     to === undefined

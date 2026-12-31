@@ -31,8 +31,12 @@ pub(crate) struct Here {
     pub skipped: BTreeSet<String>,
     /// A file is there of which nobody can say what it needs. It may be any library.
     pub is_unsure: bool,
-    /// Its shader packs need Iris, and neither the preset nor the instance has it.
+    /// Its shader packs need Iris, and the preset does not have it. One that is there stays then.
     pub wants_iris: bool,
+    /// The files that are there in builds for another version of the game, on or off.
+    pub old: Vec<Present>,
+    /// Those of them that give way to a build that fits, because Iris is one of them or needs it.
+    pub give_way: Vec<Present>,
 }
 
 /// What a preset gives.

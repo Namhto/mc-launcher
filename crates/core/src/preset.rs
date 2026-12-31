@@ -557,10 +557,16 @@ pub(crate) fn java_of(root: &Path, ids: &[String]) -> (Vec<(String, JavaSettings
     (said, faults)
 }
 
-/// Adds an entry at the end. One that is there already stays as it is. It blocks.
+/// Adds an entry at the end, or a resource pack before the others. One that is there already stays as it is. It blocks.
 pub fn add(root: &Path, id: &str, entry: Entry) -> Result<Saved> {
     let mut is_full = false;
     let preset = change(root, id, |preset| {
+        let is_it = |one: &Entry| {
+            (one.source, one.kind, &one.project) == (entry.source, entry.kind, &entry.project)
+        };
+        if preset.entries.iter().any(is_it) {
+            return;
+        }
         is_full = preset.entries.len() >= MOST_ENTRIES;
         if !is_full {
             // A new resource pack wins over the others, as in an instance. A new shader pack is not the one in use.

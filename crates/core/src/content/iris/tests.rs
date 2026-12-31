@@ -355,7 +355,7 @@ async fn an_instance_stays_vanilla_when_not_all_of_it_comes() {
     assert_eq!((loader_of(&trial), trial.names().len()), (None, 0));
 }
 
-fn old_iris() -> Mod {
+pub(crate) fn old_iris() -> Mod {
     (PROJECT, "shaders of before", json!([]))
 }
 

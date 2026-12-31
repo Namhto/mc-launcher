@@ -6,11 +6,14 @@ use sha1::Sha1;
 use sha2::Sha512;
 
 use super::*;
+use crate::busy::InstanceWork;
 use crate::content::add::tests::{
-    Mod, Trial, build, error_of, hash, is_vanilla, loader_of, root_of, says, sodium,
+    Mod, Trial, are_known_for, build, error_of, hash, is_vanilla, loader_of, needs, old_sodium,
+    root_of, says, sodium,
 };
+use crate::content::change::ModChange;
 use crate::content::iris::PROJECT as IRIS;
-use crate::content::iris::tests::iris;
+use crate::content::iris::tests::{iris, old_iris};
 use crate::content::lock::Reason;
 use crate::content::packs::tests::{a_pack, a_shader_pack};
 use crate::content::{Kind, Stage};
@@ -183,7 +186,7 @@ async fn resource_packs_come_into_a_vanilla_instance_in_the_order_of_the_preset(
     assert!(!folder(&trial, PackKind::Resource).join("old.zip").exists());
 
     let task = apply(&trial).await;
-    assert_eq!(&*task.stage, "Mine is applied.");
+    assert_eq!(&*task.stage, "Mine is applied");
     assert_eq!(
         on(&trial, PackKind::Resource).await,
         ["OLD", "FANCY", "Own"]
@@ -245,6 +248,44 @@ async fn packs_that_are_there_come_on_and_into_the_order_of_the_preset() {
 }
 
 #[tokio::test]
+async fn the_plan_says_when_the_packs_go_above_those_of_the_player() {
+    let trial = trial(&[], &[FANCY, OLD]);
+    preset(&trial, &[], &[FANCY, OLD]);
+    // Nothing of the player's own is on.
+    put(&trial, "Own.zip", PLAIN);
+    assert!(!plan(&trial).await.packs_go_above);
+    listed(&trial, "\"file/Own.zip\"");
+    assert!(plan(&trial).await.packs_go_above);
+    apply(&trial).await;
+    assert_eq!(
+        on(&trial, PackKind::Resource).await,
+        ["FANCY", "OLD", "Own"]
+    );
+    // The player has put it at the top, and it stays there.
+    listed(
+        &trial,
+        "\"file/old.zip\",\"file/fancy.zip\",\"file/Own.zip\"",
+    );
+    assert!(!plan(&trial).await.packs_go_above);
+}
+
+#[tokio::test]
+async fn packs_that_are_there_go_above_as_well_the_first_time() {
+    let trial = trial(&[], &[FANCY]);
+    preset(&trial, &[], &[FANCY]);
+    put(&trial, "Mine.zip", FANCY);
+    put(&trial, "Own.zip", PLAIN);
+    listed(&trial, "\"file/Own.zip\",\"file/Mine.zip\"");
+    assert!(!plan(&trial).await.packs_go_above);
+    listed(&trial, "\"file/Mine.zip\",\"file/Own.zip\"");
+    let seen = plan(&trial).await;
+    assert_eq!(results(&seen), [("fancy", PackResult::There)]);
+    assert_eq!((seen.packs_go_above, seen.changes), (true, true));
+    apply(&trial).await;
+    assert_eq!(on(&trial, PackKind::Resource).await, ["Mine", "Own"]);
+}
+
+#[tokio::test]
 async fn a_mod_that_is_new_in_the_preset_does_not_move_the_packs() {
     let own: Mod = ("one", "first", json!([]));
     let trial = trial(&[own], &[FANCY, OLD]);
@@ -278,6 +319,10 @@ async fn where_the_pack_is_chosen_in_the_game_there_is_no_order() {
     let there = [("fancy", PackResult::There), ("plain", PackResult::There)];
     assert_eq!(results(&seen), there);
     assert_eq!((seen.sorts_packs, seen.changes), (false, false));
+    // There is no other one to go above either.
+    put(&trial, "Own.zip", OLD);
+    listed(&trial, "\"file/fancy.zip\",\"file/Own.zip\"");
+    assert!(!plan(&trial).await.packs_go_above);
 }
 
 /// Gives the instance another version of the game.
@@ -300,6 +345,7 @@ async fn shader_packs_bring_iris_and_fabric_and_the_first_is_in_use() {
         project: IRIS.to_owned(),
         version: Some("1".to_owned()),
         stage: Some(Stage::Release),
+        bytes: Some("shaders".len() as u64),
     };
     assert_eq!(seen.iris, Some(comes));
     assert_eq!(seen.shader.as_deref(), Some("MIST"));
@@ -621,4 +667,352 @@ async fn the_table_goes_with_the_build_that_the_preset_names() {
     assert_eq!(cells(false).await, [Cell::NotKnown]);
     let old = cells(true).await;
     assert!(matches!(&old[..], [Cell::ForAnother { version, .. }] if version == "v0"));
+}
+
+/// Why a mod is there, as the lockfile says it.
+fn why(trial: &Trial, project: &str) -> Option<Reason> {
+    let lock = Lock::read(&root_of(trial)).unwrap();
+    let mut mods = lock.mods();
+    mods.find(|one| one.project == project)
+        .map(|one| one.reason.clone())
+}
+
+fn is_turned_on() -> ForShaders {
+    ForShaders::Comes {
+        project: IRIS.to_owned(),
+        version: None,
+        stage: None,
+        bytes: None,
+    }
+}
+
+#[tokio::test]
+async fn iris_that_is_off_is_turned_on_for_the_shader_packs() {
+    let trial = trial(&[iris(), sodium()], &[SUN]);
+    preset(&trial, &[], &[SUN]);
+    fs::write(trial.mods().join("iris.jar.disabled"), iris().1).unwrap();
+    fs::write(trial.mods().join("sodium.jar"), sodium().1).unwrap();
+    let seen = plan(&trial).await;
+    assert_eq!((seen.iris, seen.is_plain), (Some(is_turned_on()), false));
+    apply(&trial).await;
+    assert_eq!(trial.names(), ["iris.jar", "sodium.jar"]);
+}
+
+/// The preset had Iris itself before, or a mod that needs it.
+#[tokio::test]
+async fn iris_stays_for_the_shader_packs_when_the_preset_does_not_have_it_any_more() {
+    let addon: Mod = ("addon", "an addon", needs(IRIS));
+    for with_it in [IRIS, "addon"] {
+        let trial = trial(&[iris(), sodium(), addon.clone()], &[SUN]);
+        preset(&trial, &[with_it], &[SUN]);
+        apply(&trial).await;
+        assert!(trial.core.has_iris("modded").await.unwrap());
+
+        preset(&trial, &[], &[SUN]);
+        let seen = plan(&trial).await;
+        let removed: Vec<&str> = seen
+            .removed
+            .iter()
+            .map(|one| one.project.as_str())
+            .collect();
+        let expected: &[&str] = if with_it == IRIS { &[] } else { &["addon"] };
+        assert_eq!((removed.as_slice(), seen.iris), (expected, None));
+        apply(&trial).await;
+        assert!(trial.core.has_iris("modded").await.unwrap(), "{with_it}");
+
+        // Without shader packs it goes like any other mod that came with the preset.
+        if with_it == IRIS {
+            preset(&trial, &[], &[]);
+            apply(&trial).await;
+            assert!(trial.names().is_empty());
+        }
+    }
+}
+
+/// The player has agreed to it.
+#[tokio::test]
+async fn iris_that_was_turned_on_is_a_mod_of_the_player() {
+    let trial = trial(&[iris(), sodium()], &[SUN]);
+    preset(&trial, &[IRIS], &[]);
+    apply(&trial).await;
+    let mine = Reason::Preset { id: "mine".into() };
+    assert_eq!(why(&trial, IRIS), Some(mine));
+    let off = ModChange::TurnOff;
+    let file = trial.names().into_iter().next().unwrap();
+    trial
+        .core
+        .change_mods("modded", vec![file], off)
+        .await
+        .unwrap();
+
+    preset(&trial, &[], &[SUN]);
+    assert_eq!(plan(&trial).await.iris, Some(is_turned_on()));
+    apply(&trial).await;
+    assert_eq!(why(&trial, IRIS), Some(Reason::User));
+    preset(&trial, &[], &[]);
+    assert!(plan(&trial).await.removed.is_empty());
+}
+
+/// They would stop the game at its start.
+#[tokio::test]
+async fn iris_and_sodium_for_another_version_give_way() {
+    for has_it in [false, true] {
+        let trial = trial(&[iris(), sodium()], &[SUN]);
+        is_vanilla(&trial, &["26.4.1"]);
+        for (name, old) in [("iris.jar", old_iris()), ("sodium.jar", old_sodium())] {
+            fs::write(trial.mods().join(name), old.1).unwrap();
+        }
+        are_known_for(&trial, "26.3", &[old_iris(), old_sodium()]);
+        let mods: &[&str] = if has_it { &[IRIS] } else { &[] };
+        preset(&trial, mods, &[SUN]);
+
+        let seen = plan(&trial).await;
+        assert_eq!(seen.turned_off, ["Iris", "SODIUM"]);
+        assert_eq!((seen.adds_fabric, seen.wakes, seen.files), (true, 0, 3));
+        assert_eq!(seen.iris.is_some(), !has_it);
+
+        // With another file there, something else would happen.
+        let late = trial.mods().join("iris.jar");
+        fs::remove_file(&late).unwrap();
+        assert_ne!(plan(&trial).await.token, seen.token);
+        fs::write(&late, old_iris().1).unwrap();
+
+        apply(&trial).await;
+        let iris = format!("{IRIS}.jar");
+        let expected = [
+            iris.as_str(),
+            "iris.jar.disabled",
+            "sodium.jar",
+            "sodium.jar.disabled",
+        ];
+        assert_eq!(trial.names(), expected);
+        assert_eq!(fs::read(trial.mods().join(&iris)).unwrap(), b"shaders");
+        assert_eq!(why(&trial, IRIS), Some(Reason::User));
+    }
+}
+
+/// When Iris cannot come, what is there stays.
+#[tokio::test]
+async fn nothing_gives_way_to_an_iris_that_does_not_come() {
+    let trial = trial(&[iris(), sodium()], &[SUN]);
+    is_vanilla(&trial, &["26.4.1"]);
+    fs::write(trial.mods().join("old.jar"), old_sodium().1).unwrap();
+    are_known_for(&trial, "26.3", &[old_sodium()]);
+    says(
+        &trial.server,
+        &format!("/v2/project/{IRIS}/version"),
+        json!([]),
+    );
+    preset(&trial, &[], &[SUN]);
+    let seen = plan(&trial).await;
+    assert_eq!(seen.iris, Some(ForShaders::NoBuild));
+    assert!(seen.turned_off.is_empty());
+    let left_out = plan_without(&trial, &[IRIS]).await;
+    assert!(left_out.turned_off.is_empty());
+    apply(&trial).await;
+    assert_eq!(trial.names(), ["old.jar"]);
+}
+
+#[tokio::test]
+async fn the_plan_says_when_the_iris_of_the_preset_does_not_come() {
+    let with_iris = || {
+        let trial = trial(&[iris(), sodium()], &[SUN]);
+        preset(&trial, &[IRIS], &[SUN]);
+        trial
+    };
+    let skipped = ForShaders::Skipped {
+        project: IRIS.to_owned(),
+    };
+    let left_out = plan_without(&with_iris(), &[IRIS]).await;
+    assert_eq!(left_out.iris, Some(skipped));
+    let trial = with_iris();
+    says(
+        &trial.server,
+        &format!("/v2/project/{IRIS}/version"),
+        json!([]),
+    );
+    assert_eq!(plan(&trial).await.iris, Some(ForShaders::NoBuild));
+    // One that is there does.
+    fs::write(trial.mods().join("iris.jar"), iris().1).unwrap();
+    assert_eq!(plan(&trial).await.iris, None);
+}
+
+/// A preset that changes after the player has seen the plan does nothing.
+#[tokio::test]
+async fn the_packs_and_iris_belong_to_what_the_player_has_seen() {
+    let trial = trial(&[iris(), sodium()], &[FANCY, OLD, SUN]);
+    preset(&trial, &[], &[FANCY]);
+    let packs = plan(&trial).await.token;
+    preset(&trial, &[], &[SUN]);
+    let iris = plan_without(&trial, &[IRIS]).await.token;
+    for (then, token) in [(vec![OLD, FANCY], packs), (vec![SUN], iris)] {
+        preset(&trial, &[], &then);
+        let begun = trial
+            .core
+            .apply_preset("modded", "mine", vec![], &token)
+            .await;
+        error_of(trial.end_of(begun.unwrap().task().unwrap()).await);
+        for kind in KINDS {
+            assert!(on(&trial, kind).await.is_empty());
+        }
+        assert!(trial.names().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn two_packs_whose_files_have_the_same_name_both_come() {
+    let trial = trial(&[], &[FANCY, PLAIN]);
+    for one in [FANCY, PLAIN] {
+        let mut build = build_of(&trial.server, one);
+        build["files"][0]["filename"] = json!("pack.zip");
+        let path = format!("/v2/project/{}/version", one.0);
+        says(&trial.server, &path, json!([build]));
+    }
+    preset(&trial, &[], &[FANCY, PLAIN]);
+    apply(&trial).await;
+    assert_eq!(on(&trial, PackKind::Resource).await, ["FANCY", "PLAIN"]);
+}
+
+/// It can come from somebody else.
+#[tokio::test]
+async fn a_lockfile_that_calls_a_pack_another_one_is_not_believed() {
+    let trial = trial(&[], &[FANCY, PLAIN]);
+    preset(&trial, &[], &[FANCY]);
+    apply(&trial).await;
+    let packs = folder(&trial, PackKind::Resource);
+    fs::remove_file(packs.join("fancy.zip")).unwrap();
+    put(&trial, "fancy.zip", PLAIN);
+    Lock::change_packs(&root_of(&trial), |lock| {
+        let entry = lock.of_mut(Kind::ResourcePack, "fancy").unwrap();
+        entry.sha512 = hash::<Sha512>(&content(PLAIN));
+    })
+    .unwrap();
+    assert_eq!(results(&plan(&trial).await), [("fancy", PackResult::Ready)]);
+}
+
+/// Another program has the lockfile open.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_pack_goes_again_when_the_lockfile_cannot_be_written() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let trial = trial(&[], &[FANCY]);
+    preset(&trial, &[], &[]);
+    apply(&trial).await;
+    preset(&trial, &[], &[FANCY]);
+    let file = root_of(&trial).join("content.lock.json");
+    fs::write(&file, json!({ "schema": 1, "content": [] }).to_string()).unwrap();
+    let held = fs::File::options().read(true).share_mode(1).open(&file);
+    let error = error_of(apply_without(&trial, &[]).await);
+    drop(held);
+    assert!(error.message.ends_with("was changed."), "{error:?}");
+    let files = fs::read_dir(folder(&trial, PackKind::Resource));
+    assert_eq!(files.map_or(0, Iterator::count), 0);
+}
+
+/// What waits for the end of the game counts as done.
+#[tokio::test]
+async fn a_preset_is_saved_with_the_packs_as_they_will_be() {
+    let trial = trial(&[], &[FANCY, PLAIN, OLD, SUN, MIST]);
+    preset(&trial, &[], &[FANCY, PLAIN, OLD, MIST, SUN]);
+    apply_without(&trial, &[IRIS]).await;
+    let game = trial.core.busy.begin("modded", InstanceWork::Game).ok();
+    let change = async |kind, file, change| {
+        let done = trial.core.change_pack("modded", kind, file, change).await;
+        done.unwrap();
+    };
+    change(PackKind::Resource, "fancy.zip", ModChange::TurnOff).await;
+    change(PackKind::Resource, "old.zip", ModChange::Remove).await;
+    change(PackKind::Shader, "sun.zip", ModChange::TurnOn).await;
+    let saved = trial.core.save_as_preset("modded", "First", true).await;
+    saved.unwrap();
+    assert_eq!(entries(&trial, "first"), ["plain", "sun", "mist"]);
+
+    // The one that is turned on last wins.
+    change(PackKind::Resource, "fancy.zip", ModChange::TurnOn).await;
+    let saved = trial.core.save_as_preset("modded", "Second", true).await;
+    saved.unwrap();
+    assert_eq!(entries(&trial, "second"), ["fancy", "plain", "sun", "mist"]);
+    drop(game);
+}
+
+/// The settings of the game can come from somebody else, and name a file on another computer. Whoever looks for it says
+/// hello to that computer.
+#[test]
+fn a_pack_that_is_not_in_the_folder_is_not_looked_for() {
+    let trial = trial(&[], &[FANCY, SUN]);
+    let outside = trial.root.path().join("outside.zip");
+    fs::write(&outside, content(FANCY)).unwrap();
+    let outside = outside.to_str().unwrap().replace('\\', "/");
+    put(&trial, "Fancy.zip", FANCY);
+    put(&trial, "Sun.zip", SUN);
+    let later = |kind| on_later(trial.root.path(), "modded", kind).unwrap();
+
+    let files = ["Fancy.zip", &outside, "//127.0.0.1/none/a.zip", "../a.zip"];
+    let files = files.map(|file| format!("\"file/{file}\""));
+    listed(&trial, &files.join(","));
+    assert_eq!(later(PackKind::Resource), ["Fancy.zip"]);
+
+    let config = root_of(&trial).join(".minecraft/config");
+    fs::create_dir_all(&config).unwrap();
+    for (name, expected) in [("Sun.zip", vec!["Sun.zip"]), (&outside, vec![])] {
+        let said = format!("enableShaders=true\nshaderPack={name}\n");
+        fs::write(config.join("iris.properties"), said).unwrap();
+        assert_eq!(later(PackKind::Shader), expected, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn a_pack_that_the_preset_has_already_stays_as_it_is() {
+    let trial = trial(&[], &[FANCY, PLAIN]);
+    let entry =
+        |project: &str| json!({ "source": "modrinth", "project": project, "kind": "resourcepack" });
+    let mut plain = entry("plain");
+    plain["optional"] = json!(true);
+    plain["version"] = json!("plain1");
+    let all = json!({ "schema": 1, "name": "Mine", "loader": "fabric", "entries": [entry("fancy"), plain] });
+    let folder = trial.root.path().join("presets");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("mine.json"), all.to_string()).unwrap();
+    let before = trial.core.presets().unwrap().all.remove(0).entries;
+    let added = trial
+        .core
+        .add_to_preset("mine", "plain", Kind::ResourcePack);
+    added.await.unwrap();
+    let after = trial.core.presets().unwrap().all.remove(0).entries;
+    assert_eq!(after, before);
+}
+
+#[tokio::test]
+async fn a_preset_with_mods_alone_does_not_wait_for_the_packs() {
+    let own: Mod = ("one", "first", json!([]));
+    let trial = trial(&[own], &[]);
+    preset(&trial, &["one"], &[]);
+    let packer = trial.core.applier().unwrap().packers[0].clone();
+    // It has the turn of the packs until it is cancelled.
+    let work = move |step: Step| {
+        let packer = packer.clone();
+        async move {
+            let _turn = packer.turn(&step).await?;
+            step.stop().cancelled().await;
+            Ok(say("cancelled"))
+        }
+    };
+    let busy = trial
+        .core
+        .tasks()
+        .start(say("packs.waiting"), work)
+        .unwrap();
+    while trial
+        .core
+        .tasks()
+        .list()
+        .iter()
+        .any(|task| task.id == busy && *task.stage != *say("packs.looking"))
+    {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    apply(&trial).await;
+    assert_eq!(trial.names(), ["one.jar"]);
+    trial.core.tasks().cancel(busy);
 }

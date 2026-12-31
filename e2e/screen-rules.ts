@@ -158,6 +158,13 @@ export function frameProblems(page: Page, { width, head = width }: Frame) {
         const line = document.createRange();
         line.selectNodeContents(texts.currentNode);
         if ([...line.getClientRects()].some((box) => box.width > 600.5)) problems.push(`a line of more than 600 px: ${named(around)}`);
+        // A name or a number may be too long for a cell, and a word may not.
+        if (!around.closest("td, thead th")) continue;
+        for (const word of texts.currentNode.textContent!.matchAll(/(?<=^|\s)[A-Za-z]{2,14}(?=[\s.,]|$)/g)) {
+          line.setStart(texts.currentNode, word.index);
+          line.setEnd(texts.currentNode, word.index + word[0].length);
+          if (line.getClientRects().length > 1) problems.push(`breaks the word "${word[0]}": ${named(around)}`);
+        }
       }
       return problems;
     },

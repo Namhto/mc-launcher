@@ -349,15 +349,20 @@ fn seen_in(root: &Path, id: &str, kind: PackKind) -> Result<Vec<InstancePack>> {
     packs_in(&folder, kind, &lock, &on)
 }
 
-/// The files of the packs of an instance that are on once the game has ended, beginning with the one that wins. When the
-/// file of the game cannot be read, none is. It blocks.
+/// The files of the packs of an instance that are there and are on once the game has ended, beginning with the one that
+/// wins. When the file of the game cannot be read, none is. It blocks.
 pub(crate) fn on_later(root: &Path, id: &str, kind: PackKind) -> Result<Vec<String>> {
     let lock = Lock::read(&instance::folder_of(root, id)?).unwrap_or_default();
     let folder = instance::packs_of(root, id, kind)?;
     let game = instance::game_of(root, id)?;
-    let on = change::packs_on(&game, kind).unwrap_or_default();
+    // A name in the file of the game can be anything, also the address of another computer. So nobody looks for it.
+    let there = in_folder(&folder, kind).map_err(|error| not_read(&folder, kind, &error))?;
+    let is_there = |file: &String| there.iter().any(|(name, _)| name == file);
+    let mut on = change::packs_on(&game, kind).unwrap_or_default();
+    on.retain(is_there);
     let waits = |file: &str| lock.waits_for_pack(kind, file, &stamp_of(&folder.join(file)));
-    let comes = lock.waiting_packs.iter().filter(|one| one.kind == kind);
+    let comes = lock.waiting_packs.iter();
+    let comes = comes.filter(|one| one.kind == kind && is_there(&one.file));
     let comes = comes.filter(|one| waits(&one.file) == Some(ModChange::TurnOn));
     // The one that is done last wins.
     let mut later: Vec<String> = comes.rev().map(|one| one.file.clone()).collect();

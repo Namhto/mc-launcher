@@ -61,7 +61,7 @@ let notOpened: CoreError | undefined;
 const planOf = (game: string, results: PlannedResult[]): PresetPlanSeen => {
   const mods = results.map((result, at): PlannedMod => ({ project: `p${at}`, name: `Mod ${at}`, kind: "mod", version: "1.0", bytes: 1024, result, isOptional: false }));
   const files = results.filter(({ type }) => ["ready", "unfinished", "added"].includes(type)).length;
-  return { game, mods, removed: [], problems: [], torn: [], files, bytes: 1024 * files, changes: true, addsFabric: false, wakes: 0, token: "one", packs: [], sortsPacks: false, isPlain: results.every(({ type }) => type === "ready" || type === "added") };
+  return { game, mods, removed: [], problems: [], torn: [], files, bytes: 1024 * files, changes: true, addsFabric: false, wakes: 0, token: "one", packs: [], sortsPacks: false, packsGoAbove: false, turnedOff: [], isPlain: results.every(({ type }) => type === "ready" || type === "added") };
 };
 const READY: PlannedResult = { type: "ready", data: { isAnother: false } };
 const MISSING: PlannedResult = { type: "missing", data: { newestGame: null } };
@@ -768,6 +768,24 @@ test("with nothing left to decide the mods of the preset come with Create", asyn
   expect(lastApplied()).toEqual({ task: 7, instance: "made", preset: "mine" });
 });
 
+test("packs alone come with Create too", async () => {
+  presets = [preset("mine", 0, { entries: [{ project: "b", kind: "resourcepack", short: null }] })];
+  planOfTheNew = () => ({ ...planOf("26.4.1", []), isPlain: true });
+  await openModded(addressOfNewWith("mine"));
+  await waitFor(() => expect(presetBox()!.textContent).toContain("Name of mine"));
+  press();
+  await waitFor(() => expect(applied).toEqual([{ instance: "made", preset: "mine", skipped: [], token: "one" }]));
+});
+
+test("shader packs name Iris and Fabric before Create", async () => {
+  presets = [preset("mine", 0, { entries: [{ project: "sun", kind: "shaderpack", short: null }] })];
+  const sun: PresetPlanSeen["packs"][number] = { project: "sun", name: "Sun", kind: "shader", version: "1", bytes: 1024, result: { type: "ready" }, isOptional: false };
+  plan = (game) => ({ ...planOf(game, []), packs: [sun], files: 3, iris: { type: "comes", data: { project: "iris", version: "1.9", stage: "release", bytes: 1024 } }, isPlain: false });
+  await openModded(addressOfNewWith("mine"));
+  await screen.findByText("For 26.4.1: 1 pack is ready, Iris comes with the shader packs. After Create you see all of it before it is installed.");
+  screen.getByText("Will download Minecraft 26.4.1 and the Java it needs. Then Fabric and 3 files for the preset.");
+});
+
 test("what the core does not call plain is seen before it comes", async () => {
   presets = [preset("mine", 1)];
   planOfTheNew = () => ({ ...planOf("26.4.1", [READY]), isPlain: false });
@@ -829,7 +847,7 @@ test("the presets can be chosen at once, and one with mods brings Modded along",
   open();
   await waitFor(() => expect(presetBox()).not.toBeNull());
   expect(vanilla().checked).toBe(true);
-  screen.getByText("Brings its mods and settings along, and Fabric when it needs it.");
+  screen.getByText("Brings its mods, packs and settings along, and Fabric when it needs it.");
   choose(presetBox()!, "Name of heavy, Java settings only");
   expect(vanilla().checked).toBe(true);
   choose(presetBox()!, "Name of mine, 2 mods");

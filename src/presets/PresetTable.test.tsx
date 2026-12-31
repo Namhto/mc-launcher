@@ -309,6 +309,15 @@ test("resource packs have their order, and say for which version their newest bu
   expect(asked).toHaveLength(2);
 });
 
+test("beside the order of the packs three versions have room", async () => {
+  render(part(mine({ entries: [entry("fancy", "resourcepack")] }), "resource-packs"));
+  await settled();
+  const cells = [ready("1"), ready("1"), ready("1"), missing];
+  await says({ ...about({ "26.4": null, "26.3": null, "26.2": null, "26.1": null }, {}), entries: [{ project: "fancy", kind: "resourcepack", cells }] });
+  expect(table()[0]).toEqual(["Order", "Pack", "26.4", "26.3", "26.2"]);
+  screen.getByText("Versions 1 to 3 of 4");
+});
+
 test("of the shader packs the first is the one in use", async () => {
   render(part(mine({ entries: [entry("sun", "shaderpack"), entry("mist", "shaderpack")] }), "shader-packs"));
   await settled();

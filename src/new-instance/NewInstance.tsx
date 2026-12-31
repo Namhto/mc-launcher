@@ -332,6 +332,8 @@ function Choices({ versions, known: { presets, problem: noPresets }, preset: giv
 /** What is downloaded for it. */
 function whatComes(version: string, isModded: boolean, mods: number, packs: number): string {
   const game = !isModded ? say("new-instance.download", { version }) : mods > 0 ? say("new-instance.download.mods", { version, count: mods }) : say("new-instance.download.fabric", { version });
+  // Shader packs bring Iris along, and it needs Fabric.
+  if (!isModded && mods > 0) return `${game} ${say("new-instance.download.iris", { count: mods + packs })}`;
   return packs > 0 ? `${game} ${say("new-instance.download.packs", { count: packs })}` : game;
 }
 

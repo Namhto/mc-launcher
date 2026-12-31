@@ -14,8 +14,8 @@ import { say } from "../text/say";
 import "./presetTable.css";
 import { ABOUT_SHELF, keyOf } from "./shelves";
 
-/** How many versions of the game have room beside each other in the smallest window. */
-const GAMES_AT_ONCE = 4;
+/** How many versions of the game have room beside each other in the smallest window. The order of the packs takes some. */
+const GAMES_AT_ONCE = { mods: 4, packs: 3 };
 
 interface Props {
   shelf: PresetShelf;
@@ -43,13 +43,14 @@ interface Props {
 /** What is in one part of a preset, and for which versions of the game each mod or pack has a build. */
 export function PresetTable({ shelf, entries, nameOf, games: known, isAsking, silent, failed, onAgain, tools, hasNumbers, onPage, onRemove, onMove }: Props) {
   const about = ABOUT_SHELF[shelf];
+  const atOnce = about.packs ? GAMES_AT_ONCE.packs : GAMES_AT_ONCE.mods;
   const [page, setPage] = useState(0);
   // Data packs alone have nothing to be ready for.
   const all = known && (about.packs || known.mods > 0) ? known.games : [];
   // An instance can be gone meanwhile, and its version with it.
-  const shown = Math.min(page, Math.max(0, Math.ceil(all.length / GAMES_AT_ONCE) - 1));
-  const from = shown * GAMES_AT_ONCE;
-  const games = all.slice(from, from + GAMES_AT_ONCE);
+  const shown = Math.min(page, Math.max(0, Math.ceil(all.length / atOnce) - 1));
+  const from = shown * atOnce;
+  const games = all.slice(from, from + atOnce);
   const cells = new Map(known?.entries.map((entry) => [keyOf(entry), entry.cells]));
 
   // An answer from before is good enough without a new one from Modrinth, and the line says that it is old.
@@ -98,8 +99,8 @@ export function PresetTable({ shelf, entries, nameOf, games: known, isAsking, si
         {tools}
       </div>
       {/* Right above the table, because the heads of the columns are what its pages change. */}
-      {all.length > GAMES_AT_ONCE && (
-        <Pages page={shown} size={GAMES_AT_ONCE} total={all.length} onPage={setPage} shown={(values) => say("presets.games.shown", values)} />
+      {all.length > atOnce && (
+        <Pages page={shown} size={atOnce} total={all.length} onPage={setPage} shown={(values) => say("presets.games.shown", values)} />
       )}
       <Table label={about.list()} columns={columns}>
         {entries.map((entry, place) => {

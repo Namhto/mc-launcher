@@ -1,4 +1,5 @@
 import type { IrisPlan, ModProblem, Task } from "../core/bindings";
+import { allOf } from "../parts/allOf";
 import { Button, ButtonLink } from "../parts/Button";
 import { problemInWords } from "../parts/InstallQuestion";
 import { UpdateButton } from "../parts/UpdateButton";
@@ -24,10 +25,6 @@ interface Props {
   onHide: () => void;
 }
 
-/** "Fabric, Iris and Sodium" */
-const all = (names: string[]) =>
-  names.length < 2 ? names.join() : say("needs-iris.and", { names: names.slice(0, -1).join(", "), last: names.at(-1)! });
-
 const inWords = (problem: ModProblem) =>
   problem.type === "unfinished"
     ? say(problem.data.stage === "beta" ? "needs-iris.beta" : "needs-iris.alpha", { name: problem.data.needed.name })
@@ -41,19 +38,19 @@ export function NeedsIris({ version, hasLoader, plan, isUnknown, task, isDone, o
   const isOff = comes !== undefined && !comes.addsFabric && comes.bytes === 0;
   const lines = (): string[] => {
     if (plan?.type === "noFabric") return [say("needs-iris.no-fabric", { version }), say("needs-iris.other-version")];
-    if (plan?.type === "noBuild") return [say("needs-iris.no-build", { names: all(plan.data), version, count: plan.data.length }), say("needs-iris.other-version")];
+    if (plan?.type === "noBuild") return [say("needs-iris.no-build", { names: allOf(plan.data), version, count: plan.data.length }), say("needs-iris.other-version")];
     return [
       say("needs-iris.ignored"),
       ...(hasLoader ? [] : [say("needs-iris.stays")]),
       ...(comes && comes.wakes > 0 ? [say("needs-iris.wakes", { count: comes.wakes })] : []),
-      ...(comes && comes.replaced.length > 0 ? [say("mods.replaced", { names: all(comes.replaced), count: comes.replaced.length })] : []),
+      ...(comes && comes.replaced.length > 0 ? [say("mods.replaced", { names: allOf(comes.replaced), count: comes.replaced.length })] : []),
       ...(comes?.problems.map(inWords) ?? []),
       ...(comes && comes.bytes > 0 ? [say("needs-iris.size", { size: size(comes.bytes) })] : []),
     ];
   };
   // Nothing that the player does here helps.
   const isHopeless = plan?.type === "noFabric" || plan?.type === "noBuild";
-  const words = !comes ? say("needs-iris.asking") : say(isOff ? "needs-iris.turn-on" : "needs-iris.add", { names: all(names) });
+  const words = !comes ? say("needs-iris.asking") : say(isOff ? "needs-iris.turn-on" : "needs-iris.add", { names: allOf(names) });
   return (
     <section aria-label={say("needs-iris.name")} className="instance-mods-notice needs-iris">
       <p>

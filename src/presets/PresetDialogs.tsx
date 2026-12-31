@@ -84,6 +84,7 @@ export function SaveAsPreset({ instance, portable, ...events }: { instance: Of; 
         {mods.length === 0 ? say("presets.save.none") : <strong>{say("presets.save.mods", { count: mods.length })}</strong>}
         {mods.length > 0 && ` ${someOf(mods)}`}
       </p>
+      {libraries && <p>{say("presets.save.libraries")}</p>}
       {packs.length > 0 &&
         (mods.length === 0 ? (
           <p>
@@ -97,7 +98,6 @@ export function SaveAsPreset({ instance, portable, ...events }: { instance: Of; 
             </span>
           </label>
         ))}
-      {libraries && <p>{say("presets.save.libraries")}</p>}
       {pinned.length > 0 && <p>{say("presets.save.pinned", { names: pinned.join(", ") })}</p>}
       {local.length > 0 && <p>{say("presets.save.local", { names: local.join(", ") })}</p>}
       {off.length > 0 && <p>{say("presets.save.off", { names: off.join(", ") })}</p>}

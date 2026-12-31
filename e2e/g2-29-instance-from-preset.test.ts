@@ -83,7 +83,7 @@ test.skipIf(!inject("testBuild"))("G2-29 A new instance begins with a preset", a
 
   await choose(main.getByRole("combobox", { name: "Early Lamps" }), "Skip it for now");
   await main.getByRole("button", { name: "Install 2 mods" }).click();
-  await main.getByText("Lights is applied.").waitFor();
+  await main.getByText("Lights is applied").waitFor();
   await expect.poll(rows).toEqual(["Glass", "Lamps"]);
   expect((await readdir(path.join(folder, ".minecraft", "mods"))).sort()).toEqual(["glass.jar", "lamps.jar"]);
   expect(await instance()).toMatchObject({ name: "Fabric 1.1", loader: { kind: "fabric", version: LOADER }, presets: ["lights"] });
@@ -101,7 +101,7 @@ test.skipIf(!inject("testBuild"))("G2-29 A new instance begins with a preset", a
   await main.getByRole("button", { name: "Create instance" }).click();
   await main.getByRole("heading", { level: 1, name: "At once" }).waitFor();
   await expect.poll(rows, { timeout: 20_000 }).toEqual(["Glass", "Lamps"]);
-  await main.getByText("Ready is applied.").waitFor();
+  await main.getByText("Ready is applied").waitFor();
 
   // Mods that do not work together are not installed without a word.
   await page.getByRole("link", { name: "Presets" }).click();

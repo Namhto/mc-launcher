@@ -402,9 +402,9 @@ test("the settings say that a preset is applied, once, and a look at them meanwh
 
   await open();
   await send(task);
-  expect(screen.queryByText("Heavy is applied.")).toBeNull();
-  await send({ ...task, state: { type: "finished" }, stage: "Heavy is applied.", ending: 1 });
-  screen.getByText("Heavy is applied.");
+  expect(screen.queryByText("Heavy is applied")).toBeNull();
+  await send({ ...task, state: { type: "finished" }, stage: "Heavy is applied", ending: 1 });
+  screen.getByText("Heavy is applied");
   cleanup();
   expect(lastApplied()).toBeUndefined();
 

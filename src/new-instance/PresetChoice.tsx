@@ -109,7 +109,7 @@ export function PresetChoice({ presets, value, noFabric, onChange, found }: Prop
 
 /** "For 26.4.1: 10 are ready, 1 is a beta, 2 are not there yet." */
 function inOneLine(plan: PresetPlanSeen, isWithJava: boolean): string {
-  const { game: version, mods, packs, files } = plan;
+  const { game: version, mods, packs, iris, files } = plan;
   /** These mods in words, when there are any. */
   const some = (is: (result: PlannedMod["result"]) => boolean, words: (values: { count: number }) => string) => {
     const count = mods.filter(({ result }) => is(result)).length;
@@ -127,6 +127,7 @@ function inOneLine(plan: PresetPlanSeen, isWithJava: boolean): string {
     ...some(({ type }) => type === "gone", (values) => say("new-instance.preset.gone", values)),
     ...some(({ type }) => type === "notAMod", (values) => say("new-instance.preset.packs", values)),
     ...somePacks(["ready"], (values) => say("new-instance.preset.packs-ready", values)),
+    ...(iris?.type === "comes" ? [say("new-instance.preset.iris")] : []),
     ...somePacks(["forAnother"], (values) => say("new-instance.preset.packs-another", values)),
     ...somePacks(["missing", "gone"], (values) => say("new-instance.preset.packs-missing", values)),
   ];

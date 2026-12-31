@@ -80,7 +80,7 @@ test.skipIf(!inject("testBuild"))("G2-33 An instance follows the Java settings o
   await expect.poll(async () => (await kept()).presets).toEqual(["heavy"]);
 
   // What changed is seen in the settings.
-  await main.getByText("Heavy is applied.").waitFor();
+  await main.getByText("Heavy is applied").waitFor();
   await main.getByText("From the preset", { exact: true }).waitFor();
   await main.getByText("More options").click();
   await main.getByRole("link", { name: "Java options Garbage collector: ZGC · 1 extra option · From the preset" }).waitFor();
