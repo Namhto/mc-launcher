@@ -41,6 +41,8 @@ interface Props {
   /** The version of the game, and whether the instance has Fabric. */
   version: string;
   hasLoader: boolean;
+  /** How many mods it has. */
+  mods: number;
   /** How many packs it has, as far as the screen knows. */
   count: number;
   /** A pack has gone, and the instance has another number of them. */
@@ -76,7 +78,7 @@ const columns = (kind: PackKind, hasDetails: boolean, isOrdered: boolean, hasSwi
 ];
 
 /** The packs of one kind of an instance: which are on and which wins, the ways to add one, and which have a newer version. */
-export function InstancePacks({ id, name, kind, tasks, game, isOrdered, version, hasLoader, count, onRemoved }: Props) {
+export function InstancePacks({ id, name, kind, tasks, game, isOrdered, version, hasLoader, mods, count, onRemoved }: Props) {
   const about = PACKS[kind];
   // The game has changed which are on, and what the player has done meanwhile is done when it has ended.
   const ending = `${lastEnding(tasks)} ${game?.since}`;
@@ -272,8 +274,8 @@ export function InstancePacks({ id, name, kind, tasks, game, isOrdered, version,
             [
               { name: say("instance-packs.add"), onChoose: choose },
               { name: say("copy-packs.menu"), onChoose: () => setCopying(true) },
-              // With Fabric the Mods tab has it, for the mods and the packs together.
-              ...(all.length > 0 && !hasLoader ? [{ name: say("presets.save-packs"), onChoose: () => void askToSave() }] : []),
+              // The Mods tab has it where there are mods, for them and the packs together.
+              ...(all.length > 0 && (!hasLoader || mods === 0) ? [{ name: say("presets.save-packs"), onChoose: () => void askToSave() }] : []),
               ...(all.length > 0 ? [{ name: say("instance-mods.check"), onChoose: check }] : []),
             ],
             ...(waitsForIris && isHidden

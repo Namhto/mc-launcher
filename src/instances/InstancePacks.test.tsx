@@ -27,6 +27,7 @@ let kind: PackKind;
 /** Whether the instance has Iris and Fabric, and what it lacks. */
 let hasIris: boolean;
 let hasLoader: boolean;
+let mods: number;
 let irisPlan: IrisPlan | CoreError;
 /** What of the instance can go into a preset, and what the player has saved. */
 let portable: Portable | CoreError;
@@ -60,6 +61,7 @@ beforeEach(() => {
   thereAlready = [];
   hasIris = true;
   hasLoader = true;
+  mods = 1;
   irisPlan = { type: "ready", data: { addsFabric: true, mods: ["Iris", "Sodium"], bytes: 5_600_000, wakes: 0, replaced: [], problems: [] } };
   showIris("pvp");
   updates = { newer: [], known: [], unknown: [], joined: false };
@@ -120,7 +122,7 @@ beforeEach(() => {
   }, { shouldMockEvents: true });
 });
 
-const Tab = ({ game }: { game?: RunningGame }) => <InstancePacks id="pvp" name="PvP" kind={kind} tasks={useTasks()} game={game} isOrdered={isOrdered} version="26.4.1" hasLoader={hasLoader} count={count} onRemoved={() => asked.push("another number")} />;
+const Tab = ({ game }: { game?: RunningGame }) => <InstancePacks id="pvp" name="PvP" kind={kind} tasks={useTasks()} game={game} isOrdered={isOrdered} version="26.4.1" hasLoader={hasLoader} mods={mods} count={count} onRemoved={() => asked.push("another number")} />;
 const settle = () => act(() => new Promise((done) => setTimeout(done, 5)));
 const open = async () => {
   const { unmount } = render(<Tab />);
@@ -1109,7 +1111,7 @@ const SAVE_PACKS = "Save these packs as a preset";
 
 test("without Fabric the packs become a preset from their own tab", async () => {
   hasLoader = false;
-  portable = { mods: [], pinned: [], local: [], off: [], libraries: false, strays: [], packs: [{ kind: "resource", known: ["Fancy"], local: ["own.zip"] }] };
+  portable = { mods: [], pinned: [], local: [], off: [], libraries: false, strays: [], packs: [{ kind: "resource", known: ["Fancy"], local: ["own.zip"], off: [] }] };
   await open();
   await choose(SAVE_PACKS);
 
@@ -1124,7 +1126,7 @@ test("without Fabric the packs become a preset from their own tab", async () => 
 
 test("mods that wait for Fabric go along, and the packs are ticked where the player was at the packs", async () => {
   hasLoader = false;
-  portable = { mods: ["Jade"], pinned: [], local: [], off: [], libraries: false, strays: [], packs: [{ kind: "resource", known: ["Fancy"], local: [] }] };
+  portable = { mods: ["Jade"], pinned: [], local: [], off: [], libraries: false, strays: [], packs: [{ kind: "resource", known: ["Fancy"], local: [], off: [] }] };
   await open();
   await choose(SAVE_PACKS);
 
@@ -1134,12 +1136,13 @@ test("mods that wait for Fabric go along, and the packs are ticked where the pla
 
 test("packs that no preset can hold are named, and why nothing can be saved is said", async () => {
   hasLoader = false;
-  portable = { mods: [], pinned: [], local: [], off: [], libraries: false, strays: [], packs: [{ kind: "resource", known: [], local: ["own.zip"] }] };
+  portable = { mods: [], pinned: [], local: [], off: [], libraries: false, strays: [], packs: [{ kind: "resource", known: [], local: ["own.zip"], off: ["Plain"] }] };
   await open();
   await choose(SAVE_PACKS);
   const dialog = screen.getByRole("dialog", { name: SAVE_PACKS });
   expect(dialog.textContent).toContain("None of these packs can go into a preset.");
   expect(dialog.textContent).toContain("own.zip");
+  expect(dialog.textContent).toContain("Turned off, so they stay out: Plain");
   expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   await press(button("Close"));
 
@@ -1148,10 +1151,17 @@ test("packs that no preset can hold are named, and why nothing can be saved is s
   expect(problems()).toContain("The folder cannot be read.");
 });
 
-test("with Fabric, and without a pack, the tab does not offer a preset", async () => {
+test("where the Mods tab offers it, and without a pack, the tab does not offer a preset", async () => {
   await open();
   fireEvent.click(button("More for Resource packs"));
   expect(screen.queryByRole("menuitem", { name: SAVE_PACKS })).toBeNull();
+  cleanup();
+
+  // Without a mod that tab does not.
+  mods = 0;
+  await open();
+  fireEvent.click(button("More for Resource packs"));
+  screen.getByRole("menuitem", { name: SAVE_PACKS });
   cleanup();
 
   hasLoader = false;

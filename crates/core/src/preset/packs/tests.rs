@@ -560,12 +560,16 @@ async fn the_packs_of_an_instance_go_into_its_preset_when_the_player_wants_them(
     let told = trial.core.mods_for_preset("modded").await.unwrap().packs;
     let told: Vec<_> = told
         .iter()
-        .map(|one| (one.kind, one.known.join(" "), one.local.len()))
+        .map(|one| (one.kind, one.known.join(" "), one.off.join(" ")))
         .collect();
     let expected = [
-        (PackKind::Resource, "OLD FANCY".to_owned(), 0),
+        (
+            PackKind::Resource,
+            "OLD FANCY".to_owned(),
+            "Own.zip".to_owned(),
+        ),
         // The one in use stands first.
-        (PackKind::Shader, "MIST SUN".to_owned(), 0),
+        (PackKind::Shader, "MIST SUN".to_owned(), String::new()),
     ];
     assert_eq!(told, expected);
 
@@ -577,6 +581,16 @@ async fn the_packs_of_an_instance_go_into_its_preset_when_the_player_wants_them(
         entries(&trial, "with"),
         ["one", "old", "fancy", "mist", "sun"]
     );
+
+    let off = ModChange::TurnOff;
+    let turned = trial
+        .core
+        .change_pack("modded", PackKind::Resource, "old.zip", off);
+    turned.await.unwrap();
+    let told = trial.core.mods_for_preset("modded").await.unwrap().packs;
+    assert_eq!(told[0].known, ["FANCY"]);
+    assert_eq!(told[0].off, ["OLD", "Own.zip"]);
+    assert!(told.iter().all(|one| one.local.is_empty()));
 }
 
 #[tokio::test]

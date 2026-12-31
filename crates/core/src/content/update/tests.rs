@@ -824,6 +824,8 @@ async fn a_file_that_another_one_took_the_place_of_is_known_as_such() {
     let write = |name: &str, content: Vec<u8>| fs::write(trial.mods().join(name), content).unwrap();
     write("new.jar", of("sodium", "2"));
     write("old.jar.disabled", of("sodium", "1"));
+    // The very same file again is no other version.
+    write("same.jar.disabled", of("sodium", "2"));
     write("alone.jar.disabled", of("iris", "1"));
     fs::write(trial.mods().join("what.jar"), "no mod").unwrap();
     fs::write(trial.mods().join("else.jar.disabled"), "none either").unwrap();

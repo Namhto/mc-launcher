@@ -1113,8 +1113,8 @@ test("the mods become a preset, which is shown then", async () => {
 
 test("the packs of an instance go into its preset when the player wants them", async () => {
   const packs: Portable["packs"] = [
-    { kind: "resource", known: ["Fancy", "Plain"], local: ["own.zip"] },
-    { kind: "shader", known: ["Mist"], local: [] },
+    { kind: "resource", known: ["Fancy", "Plain"], local: ["own.zip"], off: ["Dark"] },
+    { kind: "shader", known: ["Mist"], local: [], off: [] },
   ];
   portable = { mods: ["Jade"], pinned: [], local: ["mine.jar"], off: [], libraries: false, strays: [], packs };
   await open();
@@ -1125,6 +1125,7 @@ test("the packs of an instance go into its preset when the player wants them", a
   fireEvent.click(box);
   // What cannot come along is said once somebody wants the packs.
   expect(lines()[1]).toBe("Added by hand, so a preset cannot hold them: mine.jar, own.zip");
+  expect(lines()[2]).toBe("Turned off, so they stay out: Dark");
   await press("Save");
   expect(begun.at(-1)).toEqual(["save_as_preset", { instance: "modded", name: "Fabric Performance", withPacks: true }]);
   cleanup();
@@ -1133,7 +1134,7 @@ test("the packs of an instance go into its preset when the player wants them", a
   portable = { mods: [], pinned: [], local: [], off: [], libraries: false, strays: [], packs };
   await open();
   await choose("Mods", SAVE);
-  expect(lines("Save these packs as a preset")).toEqual(["3 packs go into the preset: Fancy, Plain, Mist", "Added by hand, so a preset cannot hold them: own.zip"]);
+  expect(lines("Save these packs as a preset")).toEqual(["3 packs go into the preset: Fancy, Plain, Mist", "Added by hand, so a preset cannot hold them: own.zip", "Turned off, so they stay out: Dark"]);
   expect(screen.queryByRole("checkbox")).toBeNull();
   await press("Save");
   expect(begun.at(-1)).toEqual(["save_as_preset", { instance: "modded", name: "Fabric Performance", withPacks: true }]);

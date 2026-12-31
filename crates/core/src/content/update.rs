@@ -67,7 +67,7 @@ pub struct InstanceMod {
     pub why: Option<WhyThere>,
     /// What its file says it is.
     pub says: ModSays,
-    /// It is off, and another file of the same mod is on. So it was replaced by a build for the version of the game.
+    /// It is off, and another file of the same mod is on, with another content.
     pub is_replaced: bool,
 }
 
@@ -181,7 +181,8 @@ impl Adder {
         };
         let id_of = |file: &ModFile| says.get(&file.path).map(About::id).unwrap_or_default();
         let on = files.iter().filter(|file| file.is_on);
-        let ids_on: HashSet<String> = on.map(id_of).filter(|id| !id.is_empty()).collect();
+        let ids_on: HashSet<String> = on.clone().map(id_of).filter(|id| !id.is_empty()).collect();
+        let files_on: HashSet<&str> = on.map(|file| file.sha512.as_str()).collect();
         let mut mods: Vec<InstanceMod> = files
             .iter()
             .map(|file| {
@@ -203,7 +204,9 @@ impl Adder {
                         id: about.map(About::id).unwrap_or_default(),
                         version: about.map(About::version).unwrap_or_default(),
                     },
-                    is_replaced: !file.is_on && ids_on.contains(&id_of(file)),
+                    is_replaced: !file.is_on
+                        && ids_on.contains(&id_of(file))
+                        && !files_on.contains(file.sha512.as_str()),
                     project: entry.map(|entry| entry.project.clone()),
                     is_on: file.is_on,
                     base: file.name.clone(),

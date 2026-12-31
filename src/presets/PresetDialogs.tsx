@@ -85,6 +85,7 @@ export function SaveAsPreset({ instance, portable, isForPacks = false, ...events
   // Without mods the packs are all there is.
   const isWithPacks = packs.length > 0 && (isTicked || mods.length === 0);
   const local = [...portable.local, ...(isWithPacks || !hasMods ? portable.packs.flatMap(({ local }) => local) : [])];
+  const isOff = [...off, ...(isWithPacks || !hasMods ? portable.packs.flatMap((packs) => packs.off) : [])];
   const title = hasMods ? say("presets.save") : say("presets.save-packs");
   const lines = (
     <>
@@ -111,7 +112,7 @@ export function SaveAsPreset({ instance, portable, isForPacks = false, ...events
         ))}
       {pinned.length > 0 && <p>{say("presets.save.pinned", { names: pinned.join(", ") })}</p>}
       {local.length > 0 && <p>{say("presets.save.local", { names: local.join(", ") })}</p>}
-      {off.length > 0 && <p>{say("presets.save.off", { names: off.join(", ") })}</p>}
+      {isOff.length > 0 && <p>{say("presets.save.off", { names: isOff.join(", ") })}</p>}
       {strays.length > 0 && <p>{say("presets.save.strays", { names: strays.join(", ") })}</p>}
     </>
   );

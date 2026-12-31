@@ -117,11 +117,22 @@ test("why the instances cannot be read is left to the table where there is one",
   core.instancesAreUnreadable = true;
   await open();
   await screen.findByRole("rowheader", { name: "Mod 1" });
-  expect(screen.queryByText("The folder cannot be read.")).toBeNull();
-  await goTo("#/preset/a/settings");
-  await screen.findByText("The folder cannot be read.");
-  await goTo("#/preset/a/resource-packs");
-  expect(screen.getAllByText("The folder cannot be read.")).toHaveLength(1);
+  const said = () => screen.queryAllByText("The folder cannot be read.");
+  await waitFor(() => expect(said()).toHaveLength(1));
+  for (const tab of ["settings", "resource-packs", "mods"]) {
+    await goTo(`#/preset/a/${tab}`);
+    expect(said()).toHaveLength(1);
+  }
+  // One press asks for both, or the line of the instances would stay empty without a word.
+  core.instancesAreUnreadable = false;
+  core.instances = [user("Survival", "a")];
+  await settled(() => fireEvent.click(screen.getByRole("button", { name: "Try again" })));
+  await waitFor(() => expect(within(usedBy()).getByRole("link").textContent).toBe("Survival"));
+  expect(said()).toHaveLength(0);
+  // The table has its answer now, and does not say it when it happens later.
+  core.instancesAreUnreadable = true;
+  await settled(() => window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(said()).toHaveLength(1));
 });
 
 test("one whose file is damaged still names the instances that use it", async () => {

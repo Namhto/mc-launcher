@@ -861,7 +861,7 @@ export type InstanceMod = {
 	why?: WhyThere | null,
 	/**  What its file says it is. */
 	says: ModSays,
-	/**  It is off, and another file of the same mod is on. So it was replaced by a build for the version of the game. */
+	/**  It is off, and another file of the same mod is on, with another content. */
 	isReplaced: boolean,
 };
 
@@ -1527,6 +1527,8 @@ export type PortablePacks = {
 	known: string[],
 	/**  The files that the launcher does not know as a pack of the source. */
 	local: string[],
+	/**  The resource packs that are turned off. */
+	off: string[],
 };
 
 /**  One change that the player makes to a preset. */
