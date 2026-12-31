@@ -462,6 +462,43 @@ fn a_world_comes_back_when_the_new_one_does_not_go() {
     assert!(names_in(&aside).is_empty());
 }
 
+/// A world that is deleted has nothing else than its backup.
+#[cfg(windows)]
+#[test]
+fn a_world_that_could_not_be_restored_is_not_deleted() {
+    for odd in ["prn", "with a dot.", "with a space "] {
+        let bench = Bench::new();
+        let world = bench.world("World", "Oakridge", 7, "first");
+        // In this form of a path Windows takes every name as it stands.
+        let world = fs::canonicalize(world).unwrap();
+        fs::write(world.join(odd), "mine").unwrap();
+
+        let error = bench.delete("World").unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::InvalidInput, "{odd:?}: {error}");
+        assert_eq!(bench.state("World"), "first");
+        assert_eq!(fs::read_to_string(world.join(odd)).unwrap(), "mine");
+        assert!(bench.backups().is_empty() && bench.has_nothing_aside());
+    }
+}
+
+#[test]
+fn a_backup_of_a_newer_launcher_is_not_listed() {
+    let bench = Bench::new();
+    let level = [("World/level.dat", "")];
+    let newer = comment("World").replace(r#""mcLauncherBackup":1"#, r#""mcLauncherBackup":2"#);
+    archive(&bench.places.backups.join("newer.zip"), &newer, &level);
+    archive(
+        &bench.places.backups.join("known.zip"),
+        &comment("World"),
+        &level,
+    );
+
+    let files: Vec<String> = bench.backups().into_iter().map(|one| one.file).collect();
+
+    assert_eq!(files, ["known.zip"]);
+}
+
 #[test]
 fn work_that_is_stopped_leaves_nothing_behind() {
     let bench = Bench::new();
