@@ -1,10 +1,12 @@
-import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { commands, type Instance, type PlannedMod, type PresetPlanSeen, type PresetSeen } from "../core/bindings";
 import { useInstances } from "../instances/useInstances";
 import { Button, ButtonLink } from "../parts/Button";
 import { Dropdown } from "../parts/Dropdown";
 import { FormFoot } from "../parts/FormFoot";
+import { Icon } from "../parts/Icon";
 import { Problem } from "../parts/Problem";
+import { useWithoutFabric } from "../parts/useFabric";
 import { Row, Rows } from "../parts/Rows";
 import { useIsThere } from "../parts/useIsThere";
 import { openHere } from "../shell/openHere";
@@ -21,28 +23,42 @@ import { PlanInFull, PlanInShort } from "./PlanInWords";
 import { hasJava } from "./PresetJava";
 import { usePlan } from "./usePlan";
 import { usePresets } from "./usePresets";
+import { hasMods } from "./whatIsIn";
 
 interface Props {
   /** The preset, when the player came from it. */
   preset?: string;
   /** The instance, when the player came from that one. With both, that is a new one, made to have this preset. */
   instance?: string;
+  /** The preset that is chosen at first, when the player comes back to the choice. */
+  chosen?: string;
   heading: RefObject<HTMLHeadingElement | null>;
 }
 
 /** What a preset will do to an instance, and the button that does it, as the mockup "ApplyPreset". */
-export function ApplyPreset({ preset: from, instance: to, heading }: Props) {
+export function ApplyPreset({ preset: from, instance: to, chosen, heading }: Props) {
   const { presets, problem: noPresets } = usePresets();
   const { instances, problem: noInstances } = useInstances();
-  const [chosenPreset, setChosenPreset] = useState(from);
+  const [chosenPreset, setChosenPreset] = useState(from ?? chosen);
   const [chosenInstance, setChosenInstance] = useState(to);
 
   const all = presets?.all ?? [];
-  // Mods need a loader.
-  const modded = (instances?.all ?? []).filter(({ loader }) => loader);
+  const there = instances?.all ?? [];
   // One that the player came from and that is gone is not replaced by another one.
   const preset = chosenPreset === undefined ? all[0] : all.find(({ id }) => id === chosenPreset);
-  const instance = chosenInstance === undefined ? modded[0] : modded.find(({ id }) => id === chosenInstance);
+  // The first one is one that can get something from it, and that has Fabric already when it needs that.
+  const isWithout = ({ presets }: Instance) => preset !== undefined && !presets.includes(preset.id);
+  const needsFabric = preset !== undefined && hasMods(preset);
+  const isReady = ({ loader }: Instance) => !!loader || !needsFabric;
+  const without = useWithoutFabric(there.filter((one) => !isReady(one)).map(({ game }) => game.version));
+  const isOut = (one: Instance) => !isReady(one) && without?.includes(one.game.version) === true;
+  const others = without && there.filter((one) => !isOut(one));
+  const first = there.find((one) => isWithout(one) && isReady(one)) ?? (others && (others.find(isWithout) ?? others[0] ?? there[0]));
+  if (chosenInstance === undefined && first && preset) setChosenInstance(first.id);
+  const instance = there.find(({ id }) => id === chosenInstance);
+  const notFor = ({ game }: Instance) => say("new-instance.modded.not-for", { version: game.version });
+  /** What there is to know about an instance before it is chosen. */
+  const about = (one: Instance) => (isOut(one) ? notFor(one) : !isReady(one) ? say("apply.adds-fabric") : preset && !isWithout(one) ? say("apply.has-it") : undefined);
   const isKnown = presets !== undefined && instances !== undefined;
   const back =
     to === undefined
@@ -60,22 +76,48 @@ export function ApplyPreset({ preset: from, instance: to, heading }: Props) {
       <Problem>{noPresets || noInstances}</Problem>
       {isKnown && (
         <>
-          {(from === undefined || modded.length > 0) && (
+          {(from === undefined || there.length > 0) && (
             <Rows>
               {from === undefined && all.length > 0 && (
                 <Choice name={say("apply.preset")} all={all} value={preset?.id} onChange={setChosenPreset} />
               )}
-              {modded.length > 0 && <Choice name={say("apply.to")} all={modded} value={instance?.id} onChange={setChosenInstance} />}
+              {there.length > 0 && (
+                <Choice
+                  name={say("apply.to")}
+                  all={there}
+                  lines={Object.fromEntries(there.map((one) => [one.id, about(one)]))}
+                  greyed={there.filter(isOut).map(({ id }) => id)}
+                  value={instance?.id}
+                  onChange={setChosenInstance}
+                >
+                  {/* One that was just made for this preset needs no other one. */}
+                  {preset && !(from !== undefined && to !== undefined) && (
+                    <ButtonLink href={addressOfNewWith(preset.id, to)} onClick={openHere}>
+                      <Icon size={16} strokeWidth={2.5}>
+                        <path d="M12 5v14M5 12h14" />
+                      </Icon>
+                      {say("new-instance.title")}
+                    </ButtonLink>
+                  )}
+                </Choice>
+              )}
             </Rows>
           )}
           {all.length === 0 && from === undefined ? (
             <NotYet text={say("apply.no-preset")} button={say("apply.to-presets")} address={addressOf("presets")} />
           ) : !preset ? (
             <Problem>{say("presets.gone")}</Problem>
-          ) : modded.length === 0 ? (
-            <NotYet text={say("apply.no-instance")} button={say("no-fabric.new-instance")} address={addressOfNewWith(preset.id)} />
+          ) : there.length === 0 ? (
+            <NotYet text={say("apply.no-instance")} button={say("new-instance.title")} address={addressOfNewWith(preset.id)} />
+          ) : chosenInstance === undefined ? (
+            // Which instances can have it is being asked.
+            <p role="status">{say("apply.looking")}</p>
           ) : !instance ? (
             <Problem>{say("apply.instance-gone")}</Problem>
+          ) : isOut(instance) ? (
+            <div className="not-here-yet">
+              <p>{`${notFor(instance)} ${say("new-instance.preset.without")}`}</p>
+            </div>
           ) : preset.entries.length === 0 && !hasJava(preset.java) ? (
             <NotYet text={say("presets.empty")} button={say("mods.title")} address={addressOfAddToPreset(preset.id)} />
           ) : (
@@ -90,16 +132,23 @@ export function ApplyPreset({ preset: from, instance: to, heading }: Props) {
 interface OfAChoice {
   name: string;
   all: { id: string; name: string }[];
+  /** What there is to know about some of them. */
+  lines?: Record<string, string | undefined>;
+  /** Those that cannot be chosen. Their line says why. */
+  greyed?: string[];
   value: string | undefined;
   onChange: (id: string) => void;
+  /** What stands beside the choice. */
+  children?: ReactNode;
 }
 
 /** A preset or an instance, by its name. */
-function Choice({ name, all, value, onChange }: OfAChoice) {
+function Choice({ name, all, lines, greyed, value, onChange, children }: OfAChoice) {
   const id = useId();
   return (
     <Row name={<span id={id}>{name}</span>}>
-      <Dropdown labelledBy={id} options={new Map(all.map((one) => [one.id, one.name]))} value={value ?? ""} onChange={onChange} />
+      <Dropdown labelledBy={id} options={new Map(all.map((one) => [one.id, one.name]))} lines={lines} greyed={greyed} value={value ?? ""} onChange={onChange} />
+      {children}
     </Row>
   );
 }

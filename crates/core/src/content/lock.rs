@@ -130,6 +130,9 @@ pub(crate) struct FromPreset {
     /// The projects that were there and that no update changes since then, because the preset names their build.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub held: BTreeSet<String>,
+    /// The version of the mod loader that the instance got for the mods of the preset, when it had none before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added_loader: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

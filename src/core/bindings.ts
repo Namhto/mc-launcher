@@ -1438,6 +1438,10 @@ export type PresetPlanSeen = {
 	bytes: number,
 	/**  Whether applying it changes anything. */
 	changes: boolean,
+	/**  Whether the instance gets Fabric, because it has no mod loader yet and mods need one. */
+	addsFabric: boolean,
+	/**  How many mods that are in its folder already load then too, and have nothing to do with the preset. */
+	wakes: number,
 	/**  What the instance follows of the Java settings once it has the preset. Nothing when it has the preset already. */
 	links?: Followed | null,
 	/**  Stands for all of this. Whoever applies the preset gives it back, and so agrees to this and to nothing else. */
@@ -1576,6 +1580,8 @@ export type Task = {
 	 *  in the same second, so this is what says which of them ended last.
 	 */
 	ending?: number | null,
+	/**  The ID of the instance that came of it: a copy. */
+	made?: string | null,
 };
 
 export type TaskState = { type: "running" } | 

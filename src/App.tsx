@@ -14,7 +14,7 @@ import { PresetScreen } from "./presets/PresetScreen";
 import { PresetsScreen } from "./presets/PresetsScreen";
 import { EasterEgg } from "./settings/egg/EasterEgg";
 import { Settings } from "./settings/Settings";
-import { ADD_MODS, ADD_PACKS, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE, goTo, INSTANCE, NEW_INSTANCE, PRESET, sidebarOf, SIGN_IN, useGivenPreset, useShownId, useScreen } from "./shell/route";
+import { ADD_MODS, ADD_PACKS, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE, goTo, INSTANCE, NEW_IN_PLACE, NEW_INSTANCE, NEW_WITH_PRESET, PRESET, sidebarOf, SIGN_IN, useGivenPreset, useIsChoice, useShownId, useScreen } from "./shell/route";
 import { ScreenHead } from "./shell/ScreenHead";
 import { ABOUT } from "./shell/screens";
 import "./shell/shell.css";
@@ -57,6 +57,7 @@ function Screens() {
   const heading = useRef<HTMLHeadingElement>(null);
 
   const givenPreset = useGivenPreset();
+  const isChoice = useIsChoice();
 
   // A new screen begins at its top, and the keyboard and a screen reader go on from its title. The
   // first screen leaves both where the window puts them.
@@ -76,9 +77,13 @@ function Screens() {
   return (
     <>
       <Sidebar open={screen} signIn={signIn} isCollapsed={isCollapsed} onCollapse={change} refused={refused} current={current} onTrayGone={() => current.current?.focus()} />
-      <main aria-label={say("app.name")} className={[NEW_INSTANCE, APPLY_PRESET, APPLY_TO_INSTANCE].includes(open) ? "as-form" : [INSTANCE, ADD_MODS, ADD_PACKS].includes(open) ? undefined : width}>
+      <main aria-label={say("app.name")} className={[NEW_INSTANCE, NEW_WITH_PRESET, NEW_IN_PLACE, APPLY_PRESET, APPLY_TO_INSTANCE].includes(open) ? "as-form" : [INSTANCE, ADD_MODS, ADD_PACKS].includes(open) ? undefined : width}>
         {open === NEW_INSTANCE ? (
-          <NewInstance preset={givenPreset} heading={heading} />
+          <NewInstance heading={heading} />
+        ) : open === NEW_WITH_PRESET ? (
+          <NewInstance key={shownId} preset={shownId} heading={heading} />
+        ) : open === NEW_IN_PLACE ? (
+          <NewInstance key={place} preset={givenPreset} from={shownId} heading={heading} />
         ) : open === INSTANCE ? (
           <InstanceScreen key={shownId} id={shownId} signIn={signIn} heading={heading} />
         ) : open === ADD_MODS ? (
@@ -92,7 +97,7 @@ function Screens() {
         ) : open === APPLY_PRESET ? (
           <ApplyPreset key={place} preset={shownId} heading={heading} />
         ) : open === APPLY_TO_INSTANCE ? (
-          <ApplyPreset key={place} instance={shownId} preset={givenPreset} heading={heading} />
+          <ApplyPreset key={place} instance={shownId} preset={isChoice ? undefined : givenPreset} chosen={givenPreset} heading={heading} />
         ) : open === "presets" ? (
           <PresetsScreen heading={heading} />
         ) : open === "instances" ? (

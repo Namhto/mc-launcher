@@ -67,7 +67,13 @@ test.skipIf(!inject("testBuild"))("G2-33 An instance follows the Java settings o
   await main.getByText("1 option may do more than tune Java, and stays off until you add it to the instance itself.").waitFor();
   await looks("the preset", { width: WIDTHS.form, head: WIDTHS.list });
 
+  // A preset with Java settings alone opens on them.
+  await main.getByRole("link", { name: "Presets" }).click();
+  await main.getByRole("link", { name: "Heavy" }).click();
+  await memory.waitFor();
   await main.getByRole("link", { name: "Apply to an instance" }).click();
+  // Without mods it needs no Fabric, so the Vanilla instance of the first start is there to be chosen as well.
+  await choose(main.getByRole("combobox", { name: "Apply to" }), "Tuned");
   await main.getByText("The instance follows these until you set its own: 6 GB for the game, ZGC as garbage collector, 1 extra option. 1 option stays off, because it may do more than tune Java.").waitFor();
   await looks("the plan", { width: WIDTHS.form });
   await main.getByRole("button", { name: "Apply" }).click();

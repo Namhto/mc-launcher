@@ -147,6 +147,11 @@ pub struct PresetJava {
 }
 
 impl Preset {
+    /// Whether an instance needs a mod loader for it.
+    pub(crate) fn has_mods(&self) -> bool {
+        self.entries.iter().any(|one| one.kind == Kind::Mod)
+    }
+
     fn java_settings(&self) -> JavaSettings {
         let java = self.java.as_ref();
         java.map(|java| java.settings.clone()).unwrap_or_default()

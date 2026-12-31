@@ -19,6 +19,12 @@ export const SIGN_IN = "sign-in";
 /** The start of an instance. */
 export const NEW_INSTANCE = "new-instance";
 
+/** The same for a player who comes from a preset. Its address goes on with the ID of the preset. */
+export const NEW_WITH_PRESET = "new-with-preset";
+
+/** The same for a player who came from an instance to the presets. Its address goes on with the ID of the instance and that of the preset. */
+export const NEW_IN_PLACE = "new-in-place-of";
+
 /** One instance. Its address goes on with the ID. */
 export const INSTANCE = "instance";
 
@@ -47,9 +53,11 @@ const OPENS_FROM = {
   [ADD_MODS]: "instances",
   [ADD_PACKS]: "instances",
   [APPLY_TO_INSTANCE]: "instances",
+  [NEW_IN_PLACE]: "instances",
   [PRESET]: "presets",
   [ADD_TO_PRESET]: "presets",
   [APPLY_PRESET]: "presets",
+  [NEW_WITH_PRESET]: "presets",
   [SIGN_IN]: "account",
 } as const;
 
@@ -63,10 +71,11 @@ export const addressOf = (screen: Place) => `#/${screen}`;
 export const MODDED = `${addressOf(NEW_INSTANCE)}/modded`;
 
 /** Whether the window came to the start of an instance by that link. */
-export const asksForMods = () => window.location.hash === MODDED || window.location.hash.startsWith(`${MODDED}/`);
+export const asksForMods = () => window.location.hash === MODDED;
 
-/** Where a link to the start of an instance leads that begins with this preset. */
-export const addressOfNewWith = (preset: string) => `${MODDED}/${encodeURIComponent(preset)}`;
+/** Where a link to the start of an instance leads that begins with this preset. `from` is the instance that the player came from. */
+export const addressOfNewWith = (preset: string, from?: string) =>
+  from === undefined ? `${addressOf(NEW_WITH_PRESET)}/${encodeURIComponent(preset)}` : `${addressOf(NEW_IN_PLACE)}/${encodeURIComponent(from)}/${encodeURIComponent(preset)}`;
 
 /** What the screen of an instance shows below its head. The Java options open from the settings. */
 const INSTANCE_PARTS = ["mods", "resource-packs", "settings", "java", "logs"] as const;
@@ -103,6 +112,12 @@ export const addressOfApplyPreset = (id: string) => `${addressOf(APPLY_PRESET)}/
 export const addressOfApplyTo = (id: string, preset?: string) =>
   `${addressOf(APPLY_TO_INSTANCE)}/${encodeURIComponent(id)}${preset === undefined ? "" : `/${encodeURIComponent(preset)}`}`;
 
+/** Where a link leads that comes back to that choice for an instance, with the preset that the player had chosen. */
+export const addressOfChoiceFor = (id: string, preset: string) => `${addressOfApplyTo(id, preset)}/chosen`;
+
+/** Whether the preset in the address is one that the player can still change. */
+export const isChoiceAt = (hash: string): boolean => hash.split("/")[4] === "chosen";
+
 /** Opens a preset, such as one that was just made. */
 export function goToPreset(id: string) {
   window.location.hash = addressOfPreset(id);
@@ -111,7 +126,7 @@ export function goToPreset(id: string) {
 /** The ID in the address of an instance or a preset, of what opens from it or of the instances with a new one, or nothing. */
 export const idAt = (hash: string): string => decoded(hash.split("/")[2]);
 
-/** The preset in the address of a new instance or of an instance that gets one, or nothing. */
+/** The preset in the address of an instance that gets one, or nothing. */
 export const presetAt = (hash: string): string | undefined => decoded(hash.split("/")[3]) || undefined;
 
 function decoded(part = ""): string {
@@ -139,6 +154,16 @@ export function nameThePart(id: string, part: InstancePart) {
 /** Opens the logs of an instance. */
 export function goToLogs(id: string) {
   window.location.hash = addressOfLogs(id);
+}
+
+/** Opens an instance, such as one that was just made. */
+export function goToInstance(id: string, part?: InstancePart) {
+  window.location.hash = addressOfInstance(id, part);
+}
+
+/** Opens the mods that an instance can have. */
+export function goToAddMods(id: string) {
+  window.location.hash = addressOfAddMods(id);
 }
 
 /** Opens the choice of a preset for an instance, or this preset for it. */
@@ -187,6 +212,11 @@ export function useShownId(): string {
 /** The preset that the open screen begins with, or nothing. */
 export function useGivenPreset(): string | undefined {
   return useSyncExternalStore(onMove, () => presetAt(window.location.hash));
+}
+
+/** Whether the player can still choose another preset than the one that the open screen begins with. */
+export function useIsChoice(): boolean {
+  return useSyncExternalStore(onMove, () => isChoiceAt(window.location.hash));
 }
 
 /** The ID of the instance that was just made, while the instances are open for it. */

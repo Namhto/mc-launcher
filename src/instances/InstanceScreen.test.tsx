@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { Begun, CoreError, FabricVersions, GameWindow, Instance, InstanceChange, Memory, RunningGame, SignIn, Task } from "../core/bindings";
 import { lastApplied, setLastApplied } from "../presets/lastApplied";
 import { addressOfInstance } from "../shell/route";
@@ -87,6 +87,7 @@ beforeEach(() => {
   asking = [];
   mockIPC(async (command, args) => {
     if (command === "tasks" || command === "running_games") return [];
+    if (command === "presets") return { all: [{ id: "mine" }], unusable: [] };
     if (command === "instance_mods") return { mods: [], lastUpdate: null };
     if (command === "instance_packs") return [];
     if (command === "pack_updates") return { newer: [], known: [], unknown: [], joined: false };
@@ -966,12 +967,33 @@ test("the Mods tab of a Vanilla instance adds Fabric with one press, and goes on
   screen.getByRole("heading", { name: "No mods yet" });
   screen.getByText(/^Mods need Fabric, a small add-on that loads them\. MC Launcher adds it to this instance in one step\./);
   const add = screen.getByRole("button", { name: "Add Fabric and choose mods" });
+  // A preset brings Fabric along.
+  expect((await screen.findByRole("link", { name: "Apply a preset" })).getAttribute("href")).toBe("#/apply-to-instance/survival");
   fireEvent.click(add);
   fireEvent.click(add);
   expect(add.textContent).toBe("Adding Fabric");
+  expect(screen.queryByRole("link", { name: "Apply a preset" })).toBeNull();
   await waitFor(() => expect(window.location.hash).toBe("#/add-mods/survival"));
   expect(asked).toEqual([["add_fabric", { instance: "survival" }]]);
   expect(saved[0]!.loader).toEqual({ kind: "fabric", version: "0.20.1" });
+});
+
+test("the Mods tab of a Vanilla instance says that a preset is on its way, and why it failed", async () => {
+  await openMods();
+  await screen.findByRole("link", { name: "Apply a preset" });
+  cleanup();
+  setLastApplied({ task: 9, instance: "survival", preset: "mine" });
+  onTestFinished(() => setLastApplied(undefined));
+  await openMods();
+  const applying: Task = { id: 9, title: "Survival: applying Lights", instance: { id: "survival", work: "apply", project: null }, state: { type: "running" }, stage: "", percent: 10, doneBytes: null, totalBytes: null, ended: null, ending: null, made: null };
+  const send = (more: Partial<Task> = {}) => act(() => emit("core-event", { type: "task", data: { ...applying, ...more } }));
+  await send();
+  screen.getByText("The mods of the preset are on their way.");
+  expect(screen.queryByRole("button", { name: "Add Fabric and choose mods" })).toBeNull();
+
+  await send({ state: { type: "failed", error: { code: "network", message: "Modrinth is busy." } }, ending: 1 });
+  screen.getByText("Modrinth is busy.");
+  screen.getByRole("button", { name: "Add Fabric and choose mods" });
 });
 
 test("mods that were there before Fabric are in the tab after it, which has the keyboard", async () => {

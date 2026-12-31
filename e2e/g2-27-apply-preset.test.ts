@@ -126,6 +126,28 @@ test.skipIf(!inject("testBuild"))("G2-27 A preset is applied to an instance, all
   await expect.poll(rows).toEqual(["Candles", "Early Lamps", "Glass", "Lamps"]);
   await expect.poll(onDisk).toEqual(known);
 
+  // A Vanilla instance gets Fabric with the mods, and going back takes it out again.
+  await save("torch", "Torch", ["Torches"]);
+  await main.getByRole("link", { name: "Instances" }).click();
+  await main.getByRole("link", { name: "Manage Plain" }).click();
+  await main.getByRole("link", { name: /^Mods/ }).click();
+  await main.getByRole("link", { name: "Apply a preset" }).click();
+  await choose(main.getByRole("combobox", { name: "Preset" }), "Torch");
+  // A new instance is a way on from here too, and Cancel leads back to the same choice.
+  await main.getByRole("link", { name: "New instance" }).click();
+  await main.getByRole("link", { name: "Cancel" }).click();
+  await expect.poll(lines).toEqual(["Fabric is added", "1 mod is ready"]);
+  await looks("a Vanilla instance");
+  const plain = path.join(dataFolder, "instances", "plain", "instance.json");
+  const itsLoader = async () => (JSON.parse(await readFile(plain, "utf8")) as { loader?: unknown }).loader ?? null;
+  expect(await itsLoader()).toBeNull();
+  await main.getByRole("button", { name: "Install 1 mod" }).click();
+  await expect.poll(rows).toEqual(["Torches"]);
+  expect(await itsLoader()).toEqual({ kind: "fabric", version: LOADER });
+  await main.getByRole("button", { name: "Go back to the mods from before the preset" }).click();
+  await main.getByRole("button", { name: "Add Fabric and choose mods" }).waitFor();
+  expect(await itsLoader()).toBeNull();
+
   await page.getByRole("link", { name: "Presets" }).click();
   await main.getByRole("listitem").filter({ hasText: "Lights" }).getByText("Used by Modded").filter({ visible: true }).waitFor();
   await app.finish();

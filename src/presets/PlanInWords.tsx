@@ -52,13 +52,15 @@ export function PlanInShort({ plan, skipped, onDecide }: Props) {
   // Its line above says it already.
   const isSaid = (problem: ModProblem) =>
     problem.type === "unfinished" && mods.some((mod) => mod.project === problem.data.needed.project && isAsked(mod));
-  const hasAll = removed.length === 0 && problems.length === 0 && there.length === mods.length;
+  const hasAll = !plan.addsFabric && removed.length === 0 && problems.length === 0 && there.length === mods.length;
 
   /** One line for all of these, when there are any. */
   const about = (all: unknown[], key: string, sign: Sign, name: string, line?: string): Line[] => (all.length > 0 ? [{ key, sign, name, line }] : []);
   const count = (all: unknown[]) => ({ count: all.length });
   const lines: Line[] = [
     ...(hasAll && !links ? [{ key: "nothing", sign: "good" as const, name: say("apply.nothing"), line: say("apply.nothing.line") }] : []),
+    ...(plan.addsFabric ? [{ key: "fabric", sign: "more" as const, name: say("apply.fabric"), line: say("apply.fabric.line") }] : []),
+    ...(plan.wakes > 0 ? [{ key: "wakes", sign: "look" as const, name: say("apply.wakes", { count: plan.wakes }), line: say("apply.wakes.line", { count: plan.wakes }) }] : []),
     // The mods of the preset came one by one before.
     ...(hasAll && links ? about(mods, "nothing", "good", say("apply.has-mods"), links.isSaid ? say("apply.nothing.line") : say("apply.has-mods.line")) : []),
     ...about(ready, "ready", "good", say("apply.ready", count(ready)), say("apply.ready.line", { ...count(ready), version })),

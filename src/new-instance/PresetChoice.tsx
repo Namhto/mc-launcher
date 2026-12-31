@@ -4,9 +4,10 @@ import { Button } from "../parts/Button";
 import { Dropdown } from "../parts/Dropdown";
 import { Problem } from "../parts/Problem";
 import { PlanInFull } from "../presets/PlanInWords";
+import { isPlain } from "../presets/applyAtOnce";
 import { hasJava } from "../presets/PresetJava";
 import { usePlan } from "../presets/usePlan";
-import { whatIsIn } from "../presets/whatIsIn";
+import { hasMods, whatIsIn } from "../presets/whatIsIn";
 import { say } from "../text/say";
 import "./presetChoice.css";
 
@@ -30,13 +31,15 @@ interface Props {
   presets: PresetSeen[];
   /** The chosen one, or nothing. */
   value: PresetSeen | undefined;
-  onChange: (preset: string | undefined) => void;
+  /** Why one with mods cannot be chosen now. */
+  noFabric: string | undefined;
+  onChange: (preset: PresetSeen | undefined) => void;
   /** What the chosen one gives. */
   found: ReturnType<typeof useNewPlan>;
 }
 
 /** The preset to start from, and what it gives for the chosen version of the game. */
-export function PresetChoice({ presets, value, onChange, found }: Props) {
+export function PresetChoice({ presets, value, noFabric, onChange, found }: Props) {
   const { plan, problem, isAsking, askAgain } = found;
   const id = useId();
   const line = useRef<HTMLParagraphElement>(null);
@@ -44,7 +47,15 @@ export function PresetChoice({ presets, value, onChange, found }: Props) {
   const options = new Map([[NONE, say("new-instance.preset.none")]]);
   for (const preset of presets) options.set(preset.id, say("new-instance.preset.named", { name: preset.name, parts: whatIsIn(preset) }));
   const hasOnlyJava = value?.entries.length === 0 && hasJava(value.java);
-  const said = isAsking ? say("apply.looking") : hasOnlyJava ? say("new-instance.preset.only-java") : problem || (plan && inOneLine(plan, value !== undefined && hasJava(value.java)));
+  const greyed = noFabric ? presets.filter(hasMods).map(({ id }) => id) : [];
+  const about = greyed.length > 0 ? `${noFabric} ${say("new-instance.preset.without")}` : say("new-instance.preset.line");
+  const said = isAsking
+    ? say("apply.looking")
+    : !value
+      ? about
+      : hasOnlyJava
+        ? say("new-instance.preset.only-java")
+        : problem || (plan && inOneLine(plan, hasJava(value.java)));
 
   /** What comes of the choice is brought into view: in the smallest window it is below the edge. */
   const news = useRef<HTMLDivElement>(null);
@@ -65,11 +76,13 @@ export function PresetChoice({ presets, value, onChange, found }: Props) {
       <Dropdown
         labelledBy={id}
         options={options}
+        lines={Object.fromEntries(greyed.map((id) => [id, noFabric]))}
+        greyed={greyed}
         value={value?.id ?? NONE}
         onChange={(chosen) => {
           wasChosen.current = true;
           setNotOpened("");
-          onChange(chosen || undefined);
+          onChange(presets.find(({ id }) => id === chosen));
         }}
       />
       <Problem toView>{notOpened}</Problem>
@@ -96,7 +109,8 @@ export function PresetChoice({ presets, value, onChange, found }: Props) {
 }
 
 /** "For 26.4.1: 10 are ready, 1 is a beta, 2 are not there yet." */
-function inOneLine({ game: version, mods, files }: PresetPlanSeen, isWithJava: boolean): string {
+function inOneLine(plan: PresetPlanSeen, isWithJava: boolean): string {
+  const { game: version, mods, files } = plan;
   /** These mods in words, when there are any. */
   const some = (is: (result: PlannedMod["result"]) => boolean, words: (values: { count: number }) => string) => {
     const count = mods.filter(({ result }) => is(result)).length;
@@ -111,6 +125,8 @@ function inOneLine({ game: version, mods, files }: PresetPlanSeen, isWithJava: b
     ...some(({ type }) => type === "notAMod", (values) => say("new-instance.preset.packs", values)),
   ];
   const given = say("new-instance.preset.plan", { version, parts: parts.join(", ") });
-  if (isWithJava) return `${given} ${say("new-instance.preset.next-java")}`;
-  return files > 0 ? `${given} ${say("new-instance.preset.next")}` : given;
+  const java = isWithJava ? [say("new-instance.preset.java")] : [];
+  // Without anything to decide it all comes with Create.
+  const next = isPlain(plan) || (files === 0 && !isWithJava) ? [] : [say("new-instance.preset.next")];
+  return [given, ...java, ...next].join(" ");
 }

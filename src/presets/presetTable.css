@@ -16,6 +16,11 @@
   padding-block: 0;
 }
 
+/* A number can take two lines, which do not touch the lines of the table. */
+.preset-mods .table td:has(.preset-number) {
+  padding-block: var(--space-2);
+}
+
 .preset-cell {
   display: flex;
   flex-wrap: wrap;

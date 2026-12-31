@@ -56,6 +56,8 @@ pub struct Task {
     /// The how-manieth ending of a task this one was, counted over all tasks. Two tasks can end
     /// in the same second, so this is what says which of them ended last.
     pub ending: Option<u64>,
+    /// The ID of the instance that came of it: a copy.
+    pub made: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -134,6 +136,15 @@ impl Step {
             if entry.hears(self) {
                 entry.said = Some(percent);
                 entry.task.percent = Some(percent);
+            }
+        });
+    }
+
+    /// Says which instance came of the task.
+    pub(crate) fn made(&self, id: String) {
+        self.list.change(self.id, |entry| {
+            if entry.hears(self) {
+                entry.task.made = Some(id);
             }
         });
     }
@@ -449,6 +460,7 @@ impl Tasks {
                 total_bytes: None,
                 ended: None,
                 ending: None,
+                made: None,
             };
             self.list.out.send(Event::Task(task.clone()));
             entries.all.push(Entry {
@@ -565,6 +577,7 @@ impl Tasks {
                 total_bytes: None,
                 ended: None,
                 ending: None,
+                made: None,
             };
         });
         if again? { self.run(id) } else { Ok(()) }

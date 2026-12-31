@@ -9,14 +9,16 @@ import { Problem } from "../parts/Problem";
 import { Tile, Tiles } from "../parts/Tile";
 import { Row } from "../parts/Rows";
 import { openHere } from "../shell/openHere";
-import { addressOf, asksForMods, goToApplyTo, goToNew } from "../shell/route";
+import { addressOf, addressOfApplyTo, addressOfChoiceFor, addressOfPreset, asksForMods, goToAddMods, goToApplyTo, goToInstance, goToNew } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { day } from "../text/day";
+import { applyAtOnce, isPlain } from "../presets/applyAtOnce";
 import { hasJava } from "../presets/PresetJava";
 import { say } from "../text/say";
 import { useFabric } from "../parts/useFabric";
 import { usePresets } from "../presets/usePresets";
+import { hasMods } from "../presets/whatIsIn";
 import "./newInstance.css";
 import { PresetChoice, useNewPlan } from "./PresetChoice";
 import { useVersions } from "./useVersions";
@@ -44,22 +46,32 @@ function newsOfFabric({ asking, isAgain, problem }: ReturnType<typeof useFabric>
 interface Props {
   /** The preset to start from, when the player came with one. */
   preset?: string;
+  /** The instance, when they came from that one to the presets. */
+  from?: string;
   heading: Ref<HTMLHeadingElement>;
 }
 
 /** Where an instance begins. Every answer is there already, once the versions are known. */
-export function NewInstance({ preset, heading }: Props) {
+export function NewInstance({ preset, from, heading }: Props) {
   const list = useVersions();
   const { versions, problem, asking, askAgain } = list;
   const line = useRef<HTMLParagraphElement>(null);
   const isKnown = versions || asking;
+  const known = usePresets();
+  // Whoever came from a preset goes back to it, and whoever chose it for an instance to that choice.
+  const back =
+    from !== undefined
+      ? { name: say("apply.title.any"), address: preset === undefined ? addressOfApplyTo(from) : addressOfChoiceFor(from, preset) }
+      : preset === undefined
+        ? { name: say(ABOUT.instances.name), address: INSTANCES }
+        : { name: known.presets?.all.find(({ id }) => id === preset)?.name ?? say(ABOUT.presets.name), address: addressOfPreset(preset) };
 
   return (
     <>
       <ScreenHead
         name={say("new-instance.title")}
         line={isKnown ? say("new-instance.line") : undefined}
-        from={{ name: say(ABOUT.instances.name), address: INSTANCES }}
+        from={back}
         heading={heading}
       />
       <Problem>{!isKnown && problem?.message}</Problem>
@@ -80,13 +92,23 @@ export function NewInstance({ preset, heading }: Props) {
           </Button>
         )}
       </div>
-      {versions && <Choices versions={versions} preset={preset} />}
+      {versions && <Choices versions={versions} known={known} preset={preset} back={back.address} />}
     </>
   );
 }
 
+interface OfTheChoices {
+  versions: GameVersions;
+  /** The presets, as far as they are known. */
+  known: ReturnType<typeof usePresets>;
+  /** The ID of the preset that the player came with. */
+  preset?: string;
+  /** Where Cancel leads. */
+  back: string;
+}
+
 /** The choices of the player. A story that brings another one adds it here. */
-function Choices({ versions, preset: given }: { versions: GameVersions; preset?: string }) {
+function Choices({ versions, known: { presets, problem: noPresets }, preset: given, back }: OfTheChoices) {
   /** Nothing means the latest release, also when a newer list names another one. */
   const [wanted, setWanted] = useState<string>();
   // A newer list may not have it any more.
@@ -97,18 +119,19 @@ function Choices({ versions, preset: given }: { versions: GameVersions; preset?:
   const fabric = useFabric(version?.id, versions);
   // It can be chosen while nobody knows yet, but not after a question that got no answer.
   const canBeModded = fabric.versions !== undefined || (fabric.asking && !fabric.isAgain);
+  /** The ID of a preset, or nothing for none. */
+  const [wantedPreset, setWantedPreset] = useState(given);
+  const its = presets?.all.find(({ id }) => id === wantedPreset);
+  const bringsMods = its !== undefined && hasMods(its);
   // What the player wanted is the choice again with a version that has Fabric.
-  const isModded = wantsMods && canBeModded;
+  const isModded = (wantsMods || bringsMods) && canBeModded;
+  const preset = isModded || !bringsMods ? its : undefined;
 
   /** Nothing means the recommended one, also when the list has the wanted one no more. */
   const [wantedLoader, setWantedLoader] = useState<string>();
   const loaders = isModded ? fabric.versions : undefined;
   const loader = loaders?.all.find(({ version }) => version === wantedLoader)?.version ?? loaders?.usual;
 
-  const { presets, problem: noPresets } = usePresets();
-  /** The ID, or nothing for none. */
-  const [wantedPreset, setWantedPreset] = useState(given);
-  const preset = isModded ? presets?.all.find(({ id }) => id === wantedPreset) : undefined;
   const found = useNewPlan(version?.id, preset);
   const mods = found.plan?.files ?? 0;
 
@@ -134,7 +157,16 @@ function Choices({ versions, preset: given }: { versions: GameVersions; preset?:
     };
   }, []);
 
-  const isWaiting = isModded && fabric.asking;
+  const isAsking = isModded && fabric.asking;
+  // What the player came with is not known yet.
+  const isWaiting = isAsking || (given !== undefined && !presets && !noPresets);
+  /** Why no mods are possible. */
+  const noFabric =
+    version && !canBeModded
+      ? fabric.asking || fabric.problem
+        ? say("new-instance.modded.not-known")
+        : say("new-instance.modded.not-for", { version: version.id })
+      : undefined;
   const create = async () => {
     if (!version || isCreating || isWaiting) return;
     setIsCreating(true);
@@ -142,14 +174,21 @@ function Choices({ versions, preset: given }: { versions: GameVersions; preset?:
     const game = { version: version.id, type: version.kind };
     const fabrics = loader === undefined ? null : { kind: "fabric" as const, version: loader };
     const answer = await commands.createInstance({ name, game, loader: fabrics, folder: ownFolder, memoryMb });
-    // The player may have gone elsewhere meanwhile, and stays there.
-    if (!isOpen.current) return;
     if (answer.status === "ok") {
-      // What the preset does is seen before it is done, as for any other instance. The game comes meanwhile.
-      if (preset && (hasJava(preset.java) || preset.entries.some(({ kind }) => kind === "mod"))) goToApplyTo(answer.data.id, preset.id);
-      else goToNew(answer.data.id);
+      const { id } = answer.data;
+      const isApplied = preset !== undefined && (hasJava(preset.java) || bringsMods);
+      // The preset comes also when the player has left the screen meanwhile. The game is on its way beside it.
+      const isToDecide = found.plan && !isPlain(found.plan);
+      const isBegun = isApplied && !isToDecide && (await applyAtOnce(id, preset.id));
+      if (!isOpen.current) return;
+      if (isBegun) goToInstance(id, bringsMods ? "mods" : "settings");
+      else if (isApplied) goToApplyTo(id, preset.id);
+      else if (isModded) goToAddMods(id);
+      else goToNew(id);
       return;
     }
+    // The player may have gone elsewhere meanwhile, and stays there.
+    if (!isOpen.current) return;
     setProblem(answer.error.message);
     setIsCreating(false);
   };
@@ -163,7 +202,16 @@ function Choices({ versions, preset: given }: { versions: GameVersions; preset?:
         <fieldset className="new-instance-part">
           <legend>{say("new-instance.play")}</legend>
           <Tiles>
-            <Tile group="play" name={say("instances.vanilla")} checked={!isModded} onChange={() => setWantsMods(false)}>
+            <Tile
+              group="play"
+              name={say("instances.vanilla")}
+              checked={!isModded}
+              onChange={() => {
+                setWantsMods(false);
+                // It does nothing without them.
+                if (bringsMods) setWantedPreset(undefined);
+              }}
+            >
               {say("new-instance.play.vanilla")}
             </Tile>
             <Tile
@@ -174,13 +222,9 @@ function Choices({ versions, preset: given }: { versions: GameVersions; preset?:
               onChange={() => setWantsMods(true)}
             >
               {version &&
-                (isWaiting
+                (isAsking
                   ? say("new-instance.modded.asking", { version: version.id })
-                  : canBeModded
-                    ? say("new-instance.modded.line")
-                    : fabric.asking || fabric.problem
-                      ? say("new-instance.modded.not-known")
-                      : say("new-instance.modded.not-for", { version: version.id }))}
+                  : (noFabric ?? say("new-instance.modded.line")))}
             </Tile>
           </Tiles>
           <div className="versions-news">
@@ -201,15 +245,18 @@ function Choices({ versions, preset: given }: { versions: GameVersions; preset?:
             )}
           </div>
         </fieldset>
-        {isModded && <Problem>{noPresets}</Problem>}
-        {isModded && presets && presets.all.length > 0 && (
+        <Problem>{noPresets}</Problem>
+        {presets && presets.all.length > 0 && (
           <PresetChoice
             presets={presets.all}
             value={preset}
+            noFabric={noFabric}
             onChange={(chosen) => {
               // It sends no event of a change.
               setProblem("");
-              setWantedPreset(chosen);
+              // Modded stays the choice when another preset or none takes the place of one with mods.
+              setWantsMods(wantsMods || bringsMods || (chosen !== undefined && hasMods(chosen)));
+              setWantedPreset(chosen?.id);
             }}
             found={found}
           />
@@ -269,7 +316,7 @@ function Choices({ versions, preset: given }: { versions: GameVersions; preset?:
         </form>
       </div>
       <FormFoot line={version && whatComes(version.id, isModded, mods)}>
-        <ButtonLink href={INSTANCES} onClick={openHere}>
+        <ButtonLink href={back} onClick={openHere}>
           {say("new-instance.cancel")}
         </ButtonLink>
         <Button primary type="submit" form="new-instance" aria-disabled={isCreating || isWaiting}>

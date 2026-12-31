@@ -44,6 +44,8 @@ let letting: () => null;
 /** What it says when it opens something. */
 let opening: () => null | Promise<null>;
 let icons: ReturnType<typeof iconsInTests>;
+/** The presets that there are. Only their number counts here. */
+let presets: { id: string }[];
 /** What of the mods goes into a preset. */
 let portable: Portable | CoreError;
 
@@ -88,10 +90,12 @@ beforeEach(() => {
   letting = () => null;
   opening = () => null;
   icons = iconsInTests();
+  presets = [];
   portable = { mods: ["Jade", "Sodium"], pinned: [], local: [], off: [], libraries: false, strays: [] };
   window.location.hash = "#/instance/modded/mods";
   mockIPC(async (command, args) => {
     if (command === "tasks") return [];
+    if (command === "presets") return { all: presets, unusable: [] };
     if (command === "icons") return icons.answer(args);
     if (command === "instance_mods") {
       if (slow > 0) await new Promise((done) => setTimeout(done, slow));
@@ -609,7 +613,19 @@ test("without mods the folder can still be opened", async () => {
   await open();
   screen.getByText(NONE);
   expect(screen.queryByRole("searchbox")).toBeNull();
+  // There is no preset yet either.
+  expect(screen.queryByRole("link", { name: "Apply a preset" })).toBeNull();
   expect(await entries("Mods")).toEqual(["Apply a preset", "Open the mods folder"]);
+});
+
+test("an instance without mods can get a preset, and says when it is on its way", async () => {
+  mods = { mods: [], lastUpdate: null };
+  presets = [{ id: "mine" }];
+  await open();
+  expect((await screen.findByRole("link", { name: "Apply a preset" })).getAttribute("href")).toBe("#/apply-to-instance/modded");
+  await send({ instance: { id: "modded", work: "apply", project: null }, title: "Fabric Performance: applying Lights" });
+  expect(screen.queryByText(NONE)).toBeNull();
+  screen.getByText("The mods of the preset are on their way.");
 });
 
 test("the switches wait for work with the mods and for a start of the game", async () => {

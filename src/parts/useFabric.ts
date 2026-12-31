@@ -53,3 +53,25 @@ export function useFabric(game: string | undefined, since?: unknown) {
     askAgain: () => setTimes((times) => times + 1),
   };
 }
+
+/** Which of these versions of the game Fabric does not support, or nothing while that is asked. One that nobody can say
+ * anything about is not among them. */
+export function useWithoutFabric(games: string[]): string[] | undefined {
+  const [answer, setAnswer] = useState<{ asked: string; without: string[] }>();
+  const asked = JSON.stringify([...new Set(games)].sort());
+  useEffect(() => {
+    let active = true;
+    const all = (JSON.parse(asked) as string[]).map(async (game) => {
+      const answer = await commands.fabricVersions(game);
+      const isWithout = answer.status === "ok" && answer.data.support.type === "notSupported" && !answer.data.problem;
+      return isWithout ? [game] : [];
+    });
+    void Promise.all(all).then((without) => {
+      if (active) setAnswer({ asked, without: without.flat() });
+    });
+    return () => {
+      active = false;
+    };
+  }, [asked]);
+  return answer?.asked === asked ? answer.without : undefined;
+}

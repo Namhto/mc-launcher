@@ -355,7 +355,8 @@ main > * {
 }
 
 .as-form > *,
-main > .as-form {
+main > .as-form,
+.as-form > .not-here-yet {
   max-width: var(--width-form);
 }
 
@@ -526,6 +527,13 @@ main .not-here-yet {
   border-radius: var(--radius-card);
   color: var(--muted);
   text-align: center;
+}
+
+.not-here-yet-ways {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-5);
 }
 
 /* A high contrast mode takes the ground away, and would put a dark one behind each word. */

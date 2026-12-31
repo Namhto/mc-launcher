@@ -8,8 +8,9 @@ import { Search } from "../parts/Search";
 import { type Column, Table } from "../parts/Table";
 import { UpdateButton } from "../parts/UpdateButton";
 import { openHere } from "../shell/openHere";
+import { ApplyAPreset, PresetComes } from "../presets/ApplyAPreset";
 import { SaveAsPreset } from "../presets/PresetDialogs";
-import { lastApplied, useSaysTheLastApplied } from "../presets/lastApplied";
+import { isApplying, lastApplied, useSaysTheLastApplied } from "../presets/lastApplied";
 import { addressOfAddMods, goToApplyTo, goToPreset } from "../shell/route";
 import { isForMods, isGoing, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
@@ -235,12 +236,18 @@ export function InstanceMods({ id, name, tasks, game, count, takesKeyboard, onRe
       <p role="status" className="instance-mods-news">
         {removed || (!started?.isBack && news) || (isChecked && newer.length === 0 && noneNewer())}
       </p>
-      {isEmpty && (
-        <div className="not-here-yet">
-          <p>{say("instance-mods.none")}</p>
-          {addMods}
-        </div>
-      )}
+      {isEmpty &&
+        (isApplying(tasks, id) ? (
+          <PresetComes />
+        ) : (
+          <div className="not-here-yet">
+            <p>{say("instance-mods.none")}</p>
+            <div className="not-here-yet-ways">
+              {addMods}
+              <ApplyAPreset instance={id} />
+            </div>
+          </div>
+        ))}
       {all.length > 0 && listed.length === 0 && (
         <div className="not-here-yet">
           <p>{say("instance-mods.no-match")}</p>
