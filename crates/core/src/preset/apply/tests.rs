@@ -814,6 +814,19 @@ async fn what_the_mods_of_a_preset_need_is_no_other_mod_whatever_the_lockfile_sa
     assert_eq!((seen.wakes, seen.removed.len()), (1, 0));
 }
 
+/// It goes away with the same press, so it does not load from then on.
+#[tokio::test]
+async fn a_mod_that_the_preset_takes_away_is_no_other_mod() {
+    let trial = trial();
+    apply(&trial).await;
+    trial.knows(&three());
+    is_vanilla(&trial, &["26.4.1"]);
+    preset(&trial, &[("one", None)]);
+    let seen = plan(&trial).await;
+    // Only the file of the player is another one.
+    assert_eq!((seen.wakes, seen.removed.len()), (1, 1));
+}
+
 /// The library is there, and the mod that needs it is still to come.
 #[tokio::test]
 async fn a_library_that_waits_for_a_mod_of_the_preset_is_no_other_mod() {
