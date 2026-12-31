@@ -16,6 +16,8 @@ const MODS: Mod[] = [
   { name: "Torches", category: "decoration", downloads: 400 },
   { name: "Broken", category: "decoration", downloads: 300, needs: ["Paper"], isDamaged: true },
   { name: "Paper", category: "library", downloads: 200 },
+  { name: "Fog", category: "decoration", downloads: 100, needs: ["Mist"] },
+  { name: "Mist", category: "library", downloads: 50, older: { game: "1.0", jar: Buffer.from("the Mist of before") } },
 ];
 
 test.skipIf(!inject("testBuild"))("G2-14 A mod comes with the mods it needs", async () => {
@@ -139,7 +141,7 @@ test.skipIf(!inject("testBuild"))("G2-14 A mod comes with the mods it needs", as
   await main.getByRole("heading", { name: "Modded" }).waitFor();
   await main.getByRole("link", { name: "Add mods" }).click();
   await install("Paper").waitFor();
-  expect(await main.locator(".rows .row-name").allInnerTexts()).toEqual(["Broken", "Paper"]);
+  expect(await main.locator(".rows .row-name").allInnerTexts()).toEqual(["Broken", "Paper", "Fog", "Mist"]);
   // Whoever looks for one of them reads that it is there.
   await main.getByRole("searchbox").fill("lamps");
   await main.getByText("1 mod that fits is installed already.").waitFor();
@@ -149,7 +151,7 @@ test.skipIf(!inject("testBuild"))("G2-14 A mod comes with the mods it needs", as
   expect(await onlyNew.isChecked()).toBe(false);
   await main.getByRole("searchbox").fill("");
   for (const name of ["Lamps", "Glass", "Base", "Wires", "Candles", "Torches"]) await row(name).getByText("Installed").waitFor();
-  for (const name of ["Broken", "Paper"]) await install(name).waitFor();
+  for (const name of ["Broken", "Paper", "Fog", "Mist"]) await install(name).waitFor();
   expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
 
   // The instance has them, and a mod that failed does not stand for its game.
@@ -158,5 +160,21 @@ test.skipIf(!inject("testBuild"))("G2-14 A mod comes with the mods it needs", as
   await main.getByRole("link", { name: "Instances" }).click();
   await main.getByText(/7 mods/).waitFor();
   expect(await main.getByText(/did not finish/).count()).toBe(0);
+
+  // A library for another version of the game gives way to the one that fits, and the row says so.
+  await writeFile(path.join(mods, "old mist.jar"), MODS.find(({ name }) => name === "Mist")!.older!.jar);
+  await main.getByRole("link", { name: "Manage Modded" }).click();
+  await main.getByRole("row", { name: "Mist", exact: true }).waitFor();
+  await main.getByRole("link", { name: "Add mods" }).click();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const place = await row("Fog").boundingBox();
+  await install("Fog").click();
+  await row("Fog").getByText("Installed").waitFor();
+  await row("Fog").getByText("Comes with Mist · Turns off the Mist for another game version").waitFor();
+  expect(await row("Fog").boundingBox()).toEqual(place);
+  await page.setViewportSize({ width: 960, height: 600 });
+  expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
+  expect(await files()).toEqual(expect.arrayContaining(["fog.jar", "mist.jar", "old mist.jar.disabled"]));
+  expect(await readFile(path.join(mods, "mist.jar"), "utf8")).toBe(named("Mist"));
   await app.finish();
 });

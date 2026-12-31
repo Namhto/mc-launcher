@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { InstallButton } from "../parts/InstallButton";
-import { InstallQuestion } from "../parts/InstallQuestion";
+import { InstallQuestion, replacedInWords } from "../parts/InstallQuestion";
 import { useInstalls } from "../parts/useInstalls";
 import { commands, type FaultyMod, type ModFinding, type Task } from "../core/bindings";
 import { ChooseVersion } from "../parts/ChooseVersion";
@@ -148,13 +148,18 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, onAsking, ch
       <Problem toView>{whyNot}</Problem>
       {findings && findings.length > 0 && (
         <ul>
-          {findings.map((finding) => (
-            <li key={keyOf(finding)}>
-              <p>{findingInWords(finding)}</p>
-              {finding.project && installs.of(finding.project).problem && <p className="launch-why">{installs.of(finding.project).problem}</p>}
-              <div className="launch-fixes">{fixes(finding)}</div>
-            </li>
-          ))}
+          {findings.map((finding) => {
+            const { problem, plan } = finding.project ? installs.of(finding.project) : { problem: "" };
+            return (
+              <li key={keyOf(finding)}>
+                <p>{findingInWords(finding)}</p>
+                {problem && <p className="launch-why">{problem}</p>}
+                <div className="launch-fixes">{fixes(finding)}</div>
+                {/* Below the button that was pressed, which stays where it is. */}
+                {plan && plan.replaces.length > 0 && <p>{replacedInWords(plan)}</p>}
+              </li>
+            );
+          })}
         </ul>
       )}
       {notAsked && (

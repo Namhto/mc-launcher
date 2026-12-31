@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { CoreError, FaultyMod, ModFinding, Task } from "../core/bindings";
+import type { CoreError, FaultyMod, ModFinding, ModPlan, Task } from "../core/bindings";
 import { ModFindings } from "./ModFindings";
 
 const mod = (name: string, version = "1.0"): FaultyMod => ({ file: `${name.toLowerCase()}-${version}.jar`, name, version });
@@ -23,6 +23,7 @@ let findings: ModFinding[] | CoreError;
 /** What Modrinth knows about them besides. */
 let known: ModFinding[] | CoreError | Promise<ModFinding[]> | undefined;
 let changed: CoreError | undefined;
+let planned: ModPlan;
 let done: unknown[];
 let removals: number;
 let tryAgain: ReturnType<typeof vi.fn<(despite?: boolean) => void>>;
@@ -35,6 +36,7 @@ beforeEach(() => {
   findings = [];
   known = undefined;
   changed = undefined;
+  planned = { name: "Glass", brings: [], turnsOn: [], replaces: [], problems: [], isThere: false };
   done = [];
   removals = 0;
   tryAgain = vi.fn();
@@ -48,7 +50,7 @@ beforeEach(() => {
       if (command === "mod_versions") return [{ id: "glass2", version: "2.0", stage: "release", published: 1_798_000_000, isThere: false }];
       if (command === "version_doubts") return { problems: [], findings: [] };
       if (command === "mods_there" || command === "tasks") return [];
-      if (command === "plan_mod") return { name: "Glass", brings: [], turnsOn: [], problems: [], isThere: false };
+      if (command === "plan_mod") return planned;
       if (["add_mod", "change_mods", "choose_version"].includes(command)) done.push([command, asked]);
       if (command === "change_mods" && changed) fail(changed);
       return ["add_mod", "choose_version"].includes(command) ? { type: "task", data: 7 } : null;
@@ -167,6 +169,24 @@ test("a library is installed, and the mods are looked at again when it has come"
   await wait();
 
   screen.getByText("The game can start with your mods now.");
+});
+
+test("what an installed library turns off stands beside it, and in the question before it", async () => {
+  const words = "The Mist that is here is for another game version and will be turned off.";
+  planned.replaces = ["Mist"];
+  await open([finding("missing", "Glass", [mod("Lights")], { project: "glass" })]);
+  expect(screen.queryByText(words)).toBeNull();
+  await press("Install Glass");
+  // The button that was pressed stays where it is.
+  expect(within(line()).getByText(words).previousElementSibling!.className).toBe("launch-fixes");
+  expect(done).toHaveLength(1);
+  cleanup();
+
+  planned.problems = [{ type: "unfinished", data: { needed: { project: "mist", name: "Mist" }, stage: "beta" } }];
+  await open([finding("missing", "Glass", [mod("Lights")], { project: "glass" })]);
+  await press("Install Glass");
+  within(screen.getByRole("dialog")).getByText(words);
+  expect(done).toHaveLength(1);
 });
 
 test("the player can start all the same", async () => {

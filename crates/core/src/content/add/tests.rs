@@ -1,4 +1,5 @@
 use std::fs;
+use std::iter;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -46,7 +47,7 @@ pub(crate) fn build(server: &Server, (id, content, others): &Mod) -> Value {
     let file = json!({ "url": server.url(&format!("/{id}.jar")), "filename": format!("{id}.jar"),
         "size": content.len(), "hashes": hashes });
     json!({ "id": format!("{id}1"), "project_id": id, "version_number": "1", "version_type": "release",
-        "date_published": "2026-12-01T00:00:00Z", "game_versions": [], "files": [file],
+        "date_published": "2026-12-01T00:00:00Z", "game_versions": ["26.4.1"], "files": [file],
         "dependencies": others })
 }
 
@@ -214,6 +215,22 @@ pub(crate) fn sodium() -> Mod {
     ("sodium", "a mod", json!([]))
 }
 
+pub(crate) fn old_sodium() -> Mod {
+    ("sodium", "a mod of before", json!([]))
+}
+
+/// From now on Modrinth has these files as builds for this version of the game.
+pub(crate) fn are_known_for(trial: &Trial, game: &str, mods: &[Mod]) {
+    let known = mods.iter().map(|one| {
+        let mut there = build(&trial.server, one);
+        there["game_versions"] = json!([game]);
+        let hash = there["files"][0]["hashes"]["sha512"].as_str().unwrap();
+        (hash.to_owned(), there)
+    });
+    let known = Value::Object(known.collect());
+    says(&trial.server, "/v2/version_files", known);
+}
+
 /// A mod as a problem names it. The name is the ID in large letters.
 pub(crate) fn named(project: &str) -> NamedMod {
     NamedMod {
@@ -254,6 +271,203 @@ async fn a_library_that_is_there_is_not_fetched_again() {
     assert_eq!(trial.names(), ["iris.jar", "my-sodium.jar"]);
     let asked = trial.server.requests();
     assert!(asked.iter().all(|request| request.path != "/sodium.jar"));
+}
+
+#[tokio::test]
+async fn a_library_for_another_version_gives_way_to_the_build_that_fits() {
+    let zoom = || ("zoom", "another mod of before", json!([]));
+    let there = [("old.jar", old_sodium()), ("zoom.jar", zoom())];
+    let trial = Trial::new(&[iris(), sodium()], &there);
+    are_known_for(&trial, "26.3", &[old_sodium(), zoom()]);
+
+    let plan = trial.plan("iris").await.unwrap();
+    assert_eq!(
+        (plan.brings, plan.replaces),
+        (vec!["SODIUM".into()], vec!["SODIUM".into()])
+    );
+
+    let task = trial.add("iris").await;
+    assert_eq!(&*task.stage, "Added, with SODIUM");
+    // What the mod does not need stays, whatever it is for.
+    let names = ["iris.jar", "old.jar.disabled", "sodium.jar", "zoom.jar"];
+    assert_eq!(trial.names(), names);
+}
+
+#[tokio::test]
+async fn what_takes_the_place_of_a_library_is_there_for_the_same_reason() {
+    let fog = ("fog", "a mod with fog", needs("sodium"));
+    let dependency = Reason::Dependency { id: "fog".into() };
+    let preset = Reason::Preset { id: "fps".into() };
+    // One without an entry was put there by hand.
+    for (known, expected) in [
+        (None, Reason::User),
+        (Some(Reason::User), Reason::User),
+        (Some(preset.clone()), preset),
+        (Some(dependency.clone()), dependency),
+    ] {
+        for file in ["old.jar", "old.jar.disabled"] {
+            let trial = Trial::new(&[iris(), sodium(), fog.clone()], &[(file, old_sodium())]);
+            are_known_for(&trial, "26.3", &[old_sodium()]);
+            let entry = |project: &str, name: &str, content: &str, reason: Reason| {
+                json!({ "kind": "mod", "source": "modrinth", "project": project, "version": format!("{project}0"),
+                    "name": project, "versionName": "0", "file": format!("mods/{name}.jar"), "size": content.len(),
+                    "sha512": hash::<Sha512>(content), "reason": reason, "enabled": file == "old.jar" })
+            };
+            // The first of the list says nothing about another mod.
+            let zoom = entry(
+                "zoom",
+                "zoom",
+                "a mod that zooms",
+                Reason::Dependency { id: "lamps".into() },
+            );
+            let known = known
+                .clone()
+                .map(|reason| entry("sodium", "old", old_sodium().1, reason));
+            let content: Vec<Value> = iter::once(zoom).chain(known).collect();
+            let lock = json!({ "schema": 1, "content": content });
+            fs::write(root_of(&trial).join("content.lock.json"), lock.to_string()).unwrap();
+            assert_eq!(trial.add("iris").await.state, TaskState::Finished);
+            assert_eq!(
+                trial.names(),
+                ["iris.jar", "old.jar.disabled", "sodium.jar"]
+            );
+            let lock = Lock::read(&root_of(&trial)).unwrap();
+            let sodium = lock.mods().find(|one| one.project == "sodium").unwrap();
+            assert_eq!(
+                (&sodium.reason, sodium.file.as_str()),
+                (&expected, "mods/sodium.jar")
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_file_that_has_given_way_says_nothing_about_the_library_in_use() {
+    let fog = ("fog", "a mod with fog", needs("sodium"));
+    let trial = Trial::new(&[iris(), sodium(), fog], &[]);
+    // It came with Iris, and the player has turned it off since. The old file was there before.
+    trial.add("iris").await;
+    trial
+        .core
+        .change_mods("modded", vec!["sodium.jar".to_owned()], ModChange::TurnOff)
+        .await
+        .unwrap();
+    let reason = || {
+        let lock = Lock::read(&root_of(&trial)).unwrap();
+        let sodium = lock.mods().find(|one| one.project == "sodium").unwrap();
+        sodium.reason.clone()
+    };
+    let before = reason();
+    assert_eq!(before, Reason::Dependency { id: "iris".into() });
+    fs::write(trial.mods().join("old.jar.disabled"), old_sodium().1).unwrap();
+    let known = [("26.3", old_sodium()), ("26.4.1", sodium())].map(|(game, one)| {
+        let mut there = build(&trial.server, &one);
+        there["game_versions"] = json!([game]);
+        let hash = there["files"][0]["hashes"]["sha512"].as_str().unwrap();
+        (hash.to_owned(), there)
+    });
+    let known = Value::Object(known.into_iter().collect());
+    says(&trial.server, "/v2/version_files", known);
+    assert_eq!(trial.add("fog").await.state, TaskState::Finished);
+    assert_eq!(reason(), before);
+    assert_eq!(
+        trial.names(),
+        ["fog.jar", "iris.jar", "old.jar.disabled", "sodium.jar"]
+    );
+}
+
+#[tokio::test]
+async fn nothing_is_turned_off_when_the_last_plan_brings_nothing_for_it() {
+    // Only the newest build of "base" needs "extra". The old "lib" stays, because nothing fits, and names another one.
+    let both = json!([needs("lib")[0], needs("base")[0]]);
+    let (wanted, base, extra) = (
+        ("wanted", "a mod", both),
+        ("base", "the newest", needs("extra")),
+        ("extra", "new", json!([])),
+    );
+    let lib = (
+        "lib",
+        "an old lib",
+        json!([{ "project_id": "base", "version_id": "base0", "dependency_type": "required" }]),
+    );
+    let old_extra = ("extra", "an old extra", json!([]));
+    let there = [
+        ("lib-old.jar", lib.clone()),
+        ("extra-old.jar", old_extra.clone()),
+    ];
+    let trial = Trial::new(&[wanted, base.clone(), extra, lib.clone()], &there);
+    are_known_for(&trial, "26.3", &[lib.clone(), old_extra]);
+    says(&trial.server, "/v2/project/lib/version", json!([]));
+    let mut before = build(&trial.server, &("base", "the one before", json!([])));
+    before["id"] = "base0".into();
+    before["files"][0]["url"] = trial.server.url("/base0.jar").into();
+    trial
+        .server
+        .serve("/base0.jar", [Answer::status(200).body("the one before")]);
+    before["date_published"] = "2026-11-01T00:00:00Z".into();
+    let builds = json!([build(&trial.server, &base), before]);
+    says(&trial.server, "/v2/project/base/version", builds);
+
+    let plan = trial.plan("wanted").await.unwrap();
+    assert_eq!((plan.brings, plan.replaces.len()), (vec!["BASE".into()], 0));
+    assert_eq!(trial.add("wanted").await.state, TaskState::Finished);
+    assert_eq!(
+        trial.names(),
+        ["base.jar", "extra-old.jar", "lib-old.jar", "wanted.jar"]
+    );
+}
+
+#[tokio::test]
+async fn a_library_for_another_version_stays_when_no_build_fits() {
+    let trial = Trial::new(&[iris(), sodium()], &[("old.jar", old_sodium())]);
+    are_known_for(&trial, "26.3", &[old_sodium()]);
+    let mut other = build(&trial.server, &old_sodium());
+    other["game_versions"] = json!(["26.3"]);
+    let answers = [json!([]), json!([other])];
+    let answers = answers.map(|all| Answer::status(200).body(all.to_string()));
+    trial.server.serve("/v2/project/sodium/version", answers);
+
+    let plan = trial.plan("iris").await.unwrap();
+    assert_eq!(
+        (plan.brings.len(), plan.replaces.len(), plan.problems.len()),
+        (0, 0, 0)
+    );
+    assert_eq!(trial.add("iris").await.state, TaskState::Finished);
+    assert_eq!(trial.names(), ["iris.jar", "old.jar"]);
+}
+
+#[tokio::test]
+async fn a_library_that_the_source_no_longer_has_stays() {
+    let fog = ("fog", "a mod with fog", needs("sodium"));
+    let trial = Trial::new(&[iris(), sodium(), fog], &[]);
+    trial.add("iris").await;
+    // Only the lockfile says what it is.
+    trial.knows(&[]);
+    let plan = trial.plan("fog").await.unwrap();
+    assert_eq!((plan.brings.len(), plan.replaces.len()), (0, 0));
+    assert_eq!(trial.add("fog").await.state, TaskState::Finished);
+    assert_eq!(trial.names(), ["fog.jar", "iris.jar", "sodium.jar"]);
+}
+
+#[tokio::test]
+async fn a_mod_for_another_version_stays_when_the_player_adds_it() {
+    let trial = Trial::new(&[sodium()], &[("old.jar", old_sodium())]);
+    are_known_for(&trial, "26.3", &[old_sodium()]);
+    let task = trial.add("sodium").await;
+    assert_eq!(&*task.stage, "It is in this instance already");
+    assert_eq!(trial.names(), ["old.jar"]);
+}
+
+#[tokio::test]
+async fn a_library_that_the_game_has_open_does_not_give_way() {
+    let trial = Trial::new(&[iris(), sodium()], &[("old.jar", old_sodium())]);
+    are_known_for(&trial, "26.3", &[old_sodium()]);
+    let game = trial.core.busy.begin("modded", InstanceWork::Game).ok();
+    let error = error_of(trial.add("iris").await);
+    assert_eq!(error.code, ErrorCode::GameRunning);
+    assert_eq!(trial.names(), ["old.jar"]);
+    drop(game);
+    assert_eq!(trial.add("iris").await.state, TaskState::Finished);
 }
 
 #[tokio::test]

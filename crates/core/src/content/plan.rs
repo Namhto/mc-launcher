@@ -71,6 +71,8 @@ pub struct ModPlan {
     pub brings: Vec<String>,
     /// The names of those that are there and are turned on again.
     pub turns_on: Vec<String>,
+    /// The names of those that are there for another version of the game, and are turned off for the build that fits.
+    pub replaces: Vec<String>,
     /// What the player has to decide first.
     pub problems: Vec<ModProblem>,
     /// The mod is there, and so is all of what it needs that can be had.
@@ -141,10 +143,15 @@ impl Plan {
         self.steps.is_empty()
     }
 
-    /// Whether a project comes with it, or would have to.
+    /// Whether a project comes with it.
+    pub fn comes_with(&self, project: &str) -> bool {
+        self.steps.iter().any(|one| one.project == project)
+    }
+
+    /// The same, or whether it would have to.
     pub fn is_about(&self, project: &str) -> bool {
         let lacks = |one: &ModProblem| matches!(one, ModProblem::Missing { needed, .. } if needed.project == project);
-        self.steps.iter().any(|one| one.project == project) || self.problems.iter().any(lacks)
+        self.comes_with(project) || self.problems.iter().any(lacks)
     }
 
     pub fn for_the_player(self) -> ModPlan {
@@ -152,6 +159,7 @@ impl Plan {
             name: self.name.clone(),
             brings: self.others(|what| matches!(what, What::Fetch(_))),
             turns_on: self.others(|what| matches!(what, What::TurnOn(..))),
+            replaces: Vec::new(),
             is_there: self.is_nothing(),
             problems: self.problems,
         }
