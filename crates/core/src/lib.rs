@@ -102,6 +102,7 @@ use task::{Task, TaskState, Tasks};
 use text::{Text, fill, say};
 use throttle::{Pass, Throttle};
 use world::World;
+use world::backup::{Places, Progress, RestoreTo, WorldBackup};
 
 /// The name and the version as one text.
 fn title() -> String {
@@ -620,6 +621,115 @@ impl Core {
         let world = world::one(&instance::worlds_of(self.data.root(), id)?, folder)?;
         (self.show_folder)(&world).map_err(|error| {
             let detail = format!("{}: {error}", world.display());
+            Error::new(ErrorCode::Unavailable, say("log.folder-not-shown"), detail)
+        })
+    }
+
+    /// The backups of the worlds of an instance, the newest first. It opens each of them.
+    pub async fn world_backups(&self, id: &str) -> Result<Vec<WorldBackup>> {
+        let id = id.to_owned();
+        let look = move |root: &Path| Places::of(root, &id)?.backups();
+        store::on_the_disk(self.data.root(), look).await
+    }
+
+    /// Makes a backup of a world, as a task.
+    pub fn back_up_world(&self, id: &str, folder: &str) -> Result<Begun> {
+        let world = self.world_of(id, folder)?;
+        let folder = folder.to_owned();
+        let of = (InstanceWork::BackUpWorld, folder.clone());
+        self.with_the_world(id, of, world, move |places, most, progress| {
+            places.back_up(&folder, most, progress)
+        })
+    }
+
+    /// Makes a backup of a world and deletes the world then, as a task.
+    pub fn delete_world(&self, id: &str, folder: &str) -> Result<Begun> {
+        let world = self.world_of(id, folder)?;
+        let folder = folder.to_owned();
+        let of = (InstanceWork::DeleteWorld, folder.clone());
+        self.with_the_world(id, of, world, move |places, most, progress| {
+            places.delete(&folder, most, progress)
+        })
+    }
+
+    /// Takes a world out of a backup, as a task.
+    pub fn restore_world(&self, id: &str, file: &str, to: RestoreTo) -> Result<Begun> {
+        let world = Places::of(self.data.root(), id)?.world_in(file)?;
+        let file = file.to_owned();
+        let of = (InstanceWork::RestoreWorld, file.clone());
+        self.with_the_world(id, of, world, move |places, most, progress| {
+            places.restore(&file, to, most, progress)
+        })
+    }
+
+    /// The name of a world that is there.
+    fn world_of(&self, id: &str, folder: &str) -> Result<String> {
+        let world = world::one(&instance::worlds_of(self.data.root(), id)?, folder)?;
+        Ok(world::name_of(&world, folder))
+    }
+
+    /// Something that is done to a world, as a task. The work is about its folder or about the file of a backup. `does`
+    /// gets how many backups of the world the player wants to keep.
+    fn with_the_world(
+        &self,
+        id: &str,
+        (work, what): (InstanceWork, String),
+        world: String,
+        does: impl Fn(&Places, Option<u8>, &Progress) -> Result<Text> + Send + Sync + 'static,
+    ) -> Result<Begun> {
+        let instance = instance::one(self.data.root(), id)?;
+        let name = &instance.name;
+        let title = match work {
+            InstanceWork::BackUpWorld => {
+                fill("backup.making", &[("name", name), ("world", &world)])
+            }
+            InstanceWork::RestoreWorld => {
+                fill("backup.restoring", &[("name", name), ("world", &world)])
+            }
+            _ => fill("world.deleting", &[("name", name), ("world", &world)]),
+        };
+        let of = ForInstance {
+            id: id.to_owned(),
+            work,
+            project: Some(what),
+        };
+        let (root, id, does) = (self.data.root().to_owned(), id.to_owned(), Arc::new(does));
+        let settings = Arc::clone(&self.settings);
+        self.tasks.start_for(of, title, move |step| {
+            let (root, id, does) = (root.clone(), id.clone(), Arc::clone(&does));
+            let settings = Arc::clone(&settings);
+            async move {
+                let done = move |root: &Path| {
+                    let most = settings.current().settings.kept_backups;
+                    let progress = Progress {
+                        percent: &|percent| step.percent(percent),
+                        stop: step.stop(),
+                    };
+                    does(&Places::of(root, &id)?, most, &progress)
+                };
+                store::on_the_disk(&root, done).await
+            }
+        })
+    }
+
+    /// Puts a backup into the recycle bin of the system.
+    pub fn delete_world_backup(&self, id: &str, file: &str) -> Result<()> {
+        let _held = self
+            .busy
+            .begin(id, InstanceWork::DeleteBackup)
+            .map_err(|work| work.is_in_the_way(id))?;
+        let file = Places::of(self.data.root(), id)?.place(file)?;
+        (self.recycle)(&file).map_err(|error| {
+            let detail = format!("{}: {error}", file.display());
+            Error::new(ErrorCode::Storage, say("backup.not-deleted"), detail)
+        })
+    }
+
+    /// Shows the player the folder with the backups of an instance.
+    pub fn show_backups_folder(&self, id: &str) -> Result<()> {
+        let folder = instance::backups_of(self.data.root(), id)?;
+        (self.show_folder)(&folder).map_err(|error| {
+            let detail = format!("{}: {error}", folder.display());
             Error::new(ErrorCode::Unavailable, say("log.folder-not-shown"), detail)
         })
     }
@@ -2687,6 +2797,95 @@ mod tests {
         assert!(!packs.join("Good.zip").exists());
         let aside = std::fs::read_dir(folder.path().join(store::aside::PACKS));
         assert!(aside.map_or(true, |mut left| left.next().is_none()));
+    }
+
+    /// G3-4
+    #[test]
+    fn a_world_is_backed_up_deleted_and_brought_back() {
+        let folder = with_survival();
+        let world = folder
+            .path()
+            .join("instances/survival/.minecraft/saves/Oakridge");
+        std::fs::create_dir_all(&world).unwrap();
+        let level = world::tests::whole("Oakridge", 1_797_518_200);
+        std::fs::write(world.join("level.dat"), level).unwrap();
+        let (shows, shown) = mpsc::channel();
+        let outside = Outside {
+            recycle: Box::new(|file| std::fs::remove_file(file)),
+            show_folder: Box::new(move |folder| {
+                shows.send(folder.to_owned()).unwrap();
+                Ok(())
+            }),
+            ..Outside::default()
+        };
+        let data = DataFolder::open(folder.path()).unwrap();
+        let core = Core::with_outside(data, outside, |_| {});
+        core.change_setting(SettingChange::KeptBackups(Some(2)))
+            .unwrap();
+        let done = |begun: Result<Begun>| {
+            let id = begun.unwrap().task().expect("it began");
+            let task = || {
+                let all = core.tasks().list();
+                all.into_iter().find(|task| task.id == id).unwrap()
+            };
+            wait_until("the task goes on", || !task().state.is_going());
+            assert_eq!(task().state, TaskState::Finished, "{:?}", task());
+            task()
+        };
+        let backups = || {
+            let places = Places::of(folder.path(), "survival").unwrap();
+            places.backups().unwrap()
+        };
+
+        let game = core.busy.begin("survival", InstanceWork::Game).ok();
+        let refused = core.back_up_world("survival", "Oakridge").unwrap();
+        assert_eq!(refused, Begun::InTheWay(InstanceWork::Game));
+        drop(game);
+        for _ in 0..3 {
+            done(core.back_up_world("survival", "Oakridge"));
+        }
+        assert_eq!(backups().len(), 2);
+        let task = done(core.delete_world("survival", "Oakridge"));
+        assert_eq!(task.title, "Survival: deleting Oakridge");
+        let of = task.instance.unwrap();
+        assert_eq!(of.work, InstanceWork::DeleteWorld);
+        assert_eq!(of.project.as_deref(), Some("Oakridge"));
+        assert!(!world.exists());
+        let gone = core.back_up_world("survival", "Oakridge").unwrap_err();
+        assert_eq!(
+            gone.message,
+            "The folder with the worlds has no Oakridge any more."
+        );
+        let all = backups();
+        assert_eq!(all.len(), 2);
+
+        let task = done(core.restore_world("survival", &all[0].file, RestoreTo::New));
+        assert_eq!(task.title, "Survival: restoring Oakridge");
+        // Several backups can be of one world, so the screen has to know which one it is.
+        assert_eq!(task.instance.unwrap().project.as_ref(), Some(&all[0].file));
+
+        assert!(world.join("level.dat").exists());
+        let held = core.busy.begin("survival", InstanceWork::RestoreWorld);
+        let refused = core.delete_world_backup("survival", &all[0].file);
+        assert_eq!(refused.unwrap_err().code, ErrorCode::InstanceBusy);
+        drop(held);
+        core.delete_world_backup("survival", &all[0].file).unwrap();
+        assert_eq!(
+            backups(),
+            [all[1].clone()].map(|one| WorldBackup {
+                world: Some("Oakridge".to_owned()),
+                ..one
+            })
+        );
+        let gone = core.delete_world_backup("survival", &all[0].file);
+        assert_eq!(gone.unwrap_err().code, ErrorCode::InvalidInput);
+        std::fs::write(world.join("level.dat"), "what came after").unwrap();
+        done(core.restore_world("survival", &all[1].file, RestoreTo::Replace));
+        let level = world::tests::whole("Oakridge", 1_797_518_200);
+        assert_eq!(std::fs::read(world.join("level.dat")).unwrap(), level);
+        core.show_backups_folder("survival").unwrap();
+        let expected = folder.path().join("instances/survival/backups");
+        assert_eq!(shown.recv().unwrap(), expected);
     }
 
     #[test]

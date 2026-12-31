@@ -84,6 +84,7 @@ fn a_world_is_what_its_file_and_its_folder_say() {
     let picture = worlds[0].picture.clone();
     assert!(picture.as_ref().unwrap().ends_with("-7"), "{picture:?}");
     let expected = World {
+        shown_folder: "World (1)".to_owned(),
         folder: "World (1)".to_owned(),
         name: "Oakridge".to_owned(),
         mode: Some(WorldMode::Survival),
@@ -311,8 +312,8 @@ fn a_folder_from_a_stranger_does_not_turn_its_name_around() {
     saves.put("Mine\u{202e}\u{200b}/level.dat", b"damaged");
     let world = &saves.list()[0];
     assert_eq!(
-        (&*world.name, &*world.folder),
-        ("Mine", "Mine\u{202e}\u{200b}")
+        (&*world.name, &*world.shown_folder, &*world.folder),
+        ("Mine", "Mine", "Mine\u{202e}\u{200b}")
     );
     assert_eq!(names(saves.0.path()), ["Mine"]);
 }

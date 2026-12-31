@@ -39,11 +39,12 @@ use mc_launcher_core::meta::GameVersions;
 use mc_launcher_core::preset::apply::PresetPlanSeen;
 use mc_launcher_core::preset::matrix::PresetGames;
 use mc_launcher_core::preset::{PresetChange, PresetSeen, PresetsSeen};
-use mc_launcher_core::settings::{CurrentSettings, SettingChange};
+use mc_launcher_core::settings::{CurrentSettings, SettingChange, USUAL_BACKUPS};
 use mc_launcher_core::store::DataFolder;
 use mc_launcher_core::task::Task;
 use mc_launcher_core::text::say;
 use mc_launcher_core::world::World;
+use mc_launcher_core::world::backup::{RestoreTo, WorldBackup};
 use mc_launcher_core::{AppInfo, Core, Outside, Page};
 use serde::Serialize;
 use specta::Type;
@@ -717,6 +718,52 @@ fn show_world_folder(core: State<'_, Core>, instance: String, folder: String) ->
     })
 }
 
+/// The backups of the worlds of an instance. It opens each of them.
+#[tauri::command]
+async fn world_backups(core: State<'_, Core>, instance: String) -> Result<Vec<WorldBackup>> {
+    core.answer_async("world_backups", core.world_backups(&instance))
+        .await
+}
+
+/// Makes a backup of a world, which is a task.
+#[tauri::command(async)]
+fn back_up_world(core: State<'_, Core>, instance: String, folder: String) -> Result<Begun> {
+    core.answer("back_up_world", || core.back_up_world(&instance, &folder))
+}
+
+/// Makes a backup of a world and deletes the world then, which is a task.
+#[tauri::command(async)]
+fn delete_world(core: State<'_, Core>, instance: String, folder: String) -> Result<Begun> {
+    core.answer("delete_world", || core.delete_world(&instance, &folder))
+}
+
+/// Takes a world out of a backup, which is a task.
+#[tauri::command(async)]
+fn restore_world(
+    core: State<'_, Core>,
+    instance: String,
+    file: String,
+    to: RestoreTo,
+) -> Result<Begun> {
+    core.answer("restore_world", || core.restore_world(&instance, &file, to))
+}
+
+/// Puts a backup of a world into the recycle bin.
+#[tauri::command(async)]
+fn delete_world_backup(core: State<'_, Core>, instance: String, file: String) -> Result<()> {
+    core.answer("delete_world_backup", || {
+        core.delete_world_backup(&instance, &file)
+    })
+}
+
+/// Shows the player the folder with the backups of an instance.
+#[tauri::command(async)]
+fn show_backups_folder(core: State<'_, Core>, instance: String) -> Result<()> {
+    core.answer("show_backups_folder", || {
+        core.show_backups_folder(&instance)
+    })
+}
+
 /// The names of the worlds of every instance. It reads a file of each world.
 #[tauri::command(async)]
 fn world_names(core: State<'_, Core>) -> Result<Vec<WorldNames>> {
@@ -1032,6 +1079,12 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             world_names,
             worlds,
             show_world_folder,
+            world_backups,
+            back_up_world,
+            delete_world,
+            restore_world,
+            delete_world_backup,
+            show_backups_folder,
             create_instance,
             play,
             launch_of,
@@ -1063,6 +1116,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
         .constant("IRIS", iris::PROJECT)
         .constant("LONGEST_INSTANCE_NAME", LONGEST_NAME)
         .constant("MODRINTH_HOLDS", MODRINTH_HOLDS)
+        .constant("USUAL_BACKUPS", USUAL_BACKUPS)
         .error_handling(ErrorHandlingMode::Result)
         .typed_error_impl(TYPED_ERROR)
         // Every type of the core looks the same in both directions, so one TypeScript type each is enough.
@@ -1371,7 +1425,7 @@ mod tests {
         let (window, _events, folder) = window();
         let settings = |value: &str| {
             let settings = json!({ "whenGameStarts": value, "gameWindow": "maximised", "java": {},
-                "layout": "cards", "searchWorldNames": true, "collapsedSidebar": false });
+                "layout": "cards", "searchWorldNames": true, "keptBackups": 5, "collapsedSidebar": false });
             Ok(json!({ "settings": settings, "problem": null }))
         };
         assert_eq!(call(&window, "settings", json!({})), settings("keepOpen"));
@@ -1901,7 +1955,7 @@ mod tests {
         fs::write(one.join("instance.json"), content).unwrap();
 
         let worlds = call(&window, "worlds", json!({ "instance": "survival" }));
-        let expected = json!([{ "folder": "Oakridge", "name": "Oakridge", "mode": null, "lastPlayed": null,
+        let expected = json!([{ "folder": "Oakridge", "shownFolder": "Oakridge", "name": "Oakridge", "mode": null, "lastPlayed": null,
             "size": 7, "savedIn": null, "fault": "damaged", "picture": null }]);
         assert_eq!(worlds, Ok(expected));
 
@@ -1910,7 +1964,35 @@ mod tests {
             call(&window, "show_world_folder", which)
         };
         assert_eq!(show("Oakridge"), Ok(Value::Null));
-        assert_eq!(shows.try_recv(), Ok(world));
+        assert_eq!(shows.try_recv(), Ok(world.clone()));
+        let begun = |command: &str, asked: Value| {
+            let task = call(&window, command, asked).unwrap()["data"].clone();
+            let began = Instant::now();
+            while call(&window, "tasks", json!({})).unwrap()[0]["state"]["type"] != "finished" {
+                assert!(began.elapsed().as_secs() < 10, "the task goes on");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            call(&window, "dismiss_task", json!({ "task": task })).unwrap();
+        };
+        let which = || json!({ "instance": "survival", "folder": "Oakridge" });
+        begun("back_up_world", which());
+        begun("delete_world", which());
+        assert!(!world.exists());
+        let asked = || json!({ "instance": "survival" });
+        let backups = call(&window, "world_backups", asked()).unwrap();
+        let reasons = [&backups[0]["reason"], &backups[1]["reason"]];
+        assert_eq!(reasons, ["beforeDelete", "player"]);
+        let file = &backups[0]["file"];
+        begun(
+            "restore_world",
+            json!({ "instance": "survival", "file": file, "to": "new" }),
+        );
+        assert!(world.exists());
+        call(&window, "show_backups_folder", asked()).unwrap();
+        assert_eq!(shows.try_recv(), Ok(one.join("backups")));
+        let which = json!({ "instance": "survival", "file": "none.zip" });
+        let gone = call(&window, "delete_world_backup", which).unwrap_err();
+        assert_eq!(gone["code"], "invalidInput");
         assert_eq!(show("../saves").unwrap_err()["code"], "invalidInput");
         assert_eq!(show("Gone").unwrap_err()["code"], "invalidInput");
         shows.try_recv().unwrap_err();

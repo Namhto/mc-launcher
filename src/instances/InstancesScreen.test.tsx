@@ -889,6 +889,11 @@ inBoth("nothing says that an instance is ready while its button shows work: %s",
     for (const at of [0, 2]) expect(looks(at)).toContain("Changing its packs");
     for (const at of [0, 2]) expect(looks(at)).not.toMatch(/Ready to play|Play downloads/);
   }
+  for (const kind of ["backUpWorld", "restoreWorld", "deleteWorld"] as const) {
+    for (const at of [0, 1, 2]) await send(at, { percent: 7 }, kind);
+    for (const at of [0, 2]) expect(looks(at)).toContain("Changing its worlds");
+    for (const at of [0, 2]) expect(looks(at)).not.toMatch(/Ready to play|Play downloads|Starting/);
+  }
   expect(looks(1)).toContain("Played today");
 });
 

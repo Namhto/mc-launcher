@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { commands } from "../core/bindings";
+import { commands, USUAL_BACKUPS } from "../core/bindings";
 import { Detail } from "../parts/Detail";
 import { Dropdown } from "../parts/Dropdown";
 import { MemoryRow } from "../parts/Memory";
@@ -15,6 +15,18 @@ import "./settings.css";
 import { useSettings } from "./useSettings";
 
 const GAME_STARTS = "game-starts";
+const KEPT_BACKUPS = "kept-backups";
+
+/** How many backups of a world the player can choose to keep, beside all of them. */
+const NUMBERS = [3, 5, 10, 20];
+
+const ALL = "all";
+
+/** The numbers to choose from. A file can name another one, which is there as well then. */
+function keptBackups(now: number | null): Map<string, string> {
+  const numbers = [...new Set([...NUMBERS, ...(now === null ? [] : [now])])].sort((one, other) => one - other);
+  return new Map([...numbers.map((number): [string, string] => [String(number), String(number)]), [ALL, say("settings.kept-backups.all")]]);
+}
 
 /** What holds for the launcher as a whole. A story that brings such a setting adds it here. */
 export function Settings() {
@@ -53,13 +65,23 @@ export function Settings() {
         <Diagnostics />
         <LauncherLog />
       </Group>
-      <MoreOptions rows hint={say("settings.more-options")} changed={settings?.searchWorldNames === false}>
+      <MoreOptions rows hint={say("settings.more-options")} changed={settings !== undefined && (!settings.searchWorldNames || settings.keptBackups !== USUAL_BACKUPS)}>
         {settings && (
           <Row name={say("settings.search-worlds")} line={say("settings.search-worlds.line")}>
             <Switch
               label={say("settings.search-worlds")}
               isOn={settings.searchWorldNames}
               onChange={(data) => change({ type: "searchWorldNames", data })}
+            />
+          </Row>
+        )}
+        {settings && (
+          <Row name={<span id={KEPT_BACKUPS}>{say("settings.kept-backups")}</span>} line={say("settings.kept-backups.line")}>
+            <Dropdown
+              labelledBy={KEPT_BACKUPS}
+              options={keptBackups(settings.keptBackups)}
+              value={String(settings.keptBackups ?? ALL)}
+              onChange={(data) => change({ type: "keptBackups", data: data === ALL ? null : Number(data) })}
             />
           </Row>
         )}

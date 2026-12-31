@@ -3,6 +3,7 @@
 pub(crate) mod aside;
 mod folder;
 mod json;
+pub(crate) mod tree;
 
 use std::path::Path;
 

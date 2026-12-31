@@ -11,13 +11,135 @@
   width: 96px;
 }
 
-/* It takes no room, and a screen reader still knows it. */
-.worlds-looking:empty {
+/* The way back from a world, and what came of the last thing that the player did. Its place is there without a word in
+   it, so that no button moves away from the pointer when one comes. */
+.worlds-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--target);
+  margin-block: calc(0px - var(--space-6));
+}
+
+/* The button can be far down in a long list, and the words are in view all the same. */
+.worlds-bar-told {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--window);
+}
+
+.worlds-bar > .screen-back {
+  flex: none;
+  align-self: center;
+  margin-block: 0;
+}
+
+.worlds-brought {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: var(--target);
+}
+
+/* What the keyboard reaches scrolls clear of it. */
+html:has(.worlds-bar-told) {
+  scroll-padding-top: calc(var(--target) + var(--space-4));
+}
+
+/* They take no room, and a screen reader still knows them. */
+.worlds-looking:empty,
+.worlds-news:empty {
   position: absolute;
 }
 
-.worlds-of-menu {
-  width: 60px;
+.worlds-looking {
+  margin: 0;
+  color: var(--muted);
+}
+
+/* Most looks are over before anybody could read it. */
+.worlds-looking > span {
+  animation: worlds-looking-later 0.4s step-end;
+}
+
+@keyframes worlds-looking-later {
+  from {
+    visibility: hidden;
+  }
+}
+
+/* The button keeps its place when it says how far it is. */
+.worlds-of-actions {
+  width: 206px;
+}
+
+.instance-mods .table td.world-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.world-actions > * {
+  vertical-align: middle;
+}
+
+/* Large enough to press, and as tall as other names all the same. */
+.world-link {
+  min-width: 44px;
+  margin-block: calc(0px - var(--space-6));
+  padding-block: var(--space-6);
+  color: inherit;
+  text-decoration: none;
+}
+
+.world-link:hover {
+  text-decoration: underline;
+}
+
+/* The mockup "WorldDetails". */
+.world-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-6);
+}
+
+.world-head > .mods-name {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.world-head h2 {
+  max-width: var(--width-text);
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--size-heading);
+  font-weight: var(--weight-strong);
+}
+
+.world-tools {
+  display: flex;
+  flex: none;
+  gap: var(--space-4);
+}
+
+/* What the player can do stands below that of the worlds in the table. */
+.world-backup > .row {
+  gap: 0;
+  padding-inline: var(--space-8) var(--space-4);
+}
+
+.world-backup .row-words {
+  margin-right: var(--space-7);
+}
+
+.world-backup:focus-visible {
+  outline-offset: calc(0px - var(--space-1));
+}
+
+.world-backup + .world-backup {
+  border-top: 1px solid var(--line);
 }
 
 /* What is said below a name needs the room there. */

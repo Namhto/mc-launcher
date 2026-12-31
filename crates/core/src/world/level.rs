@@ -31,6 +31,8 @@ pub(super) struct Level {
     /// The number of the version that saved it, which it has since 1.9, and the name of that version.
     pub data_version: Option<i32>,
     pub version: Option<String>,
+    /// What the land is made from. From 26.1 on it is in a file of its own.
+    pub seed: Option<i64>,
 }
 
 /// Reads the file. With an error comes what was read before it.
@@ -41,6 +43,48 @@ pub(super) fn read(file: &Path) -> (Level, io::Result<()>) {
         level.read_data(&mut BufReader::new(unpacked))
     });
     (level, done)
+}
+
+/// The file with the seed from 26.1 on, below the folder of the world.
+const LAND: &str = "data/minecraft/world_gen_settings.dat";
+
+/// The seed of a world, wherever its version has it.
+pub(super) fn seed(world: &Path) -> Option<i64> {
+    let level = read(&world.join(super::LEVEL)).0;
+    level.seed.or_else(|| {
+        let unpacked = GzDecoder::new(BufReader::new(File::open(world.join(LAND)).ok()?));
+        let mut from = BufReader::new(unpacked.take(LARGEST));
+        let mut seed = None;
+        if number::<1>(&mut from).ok()? != [COMPOUND] {
+            return None;
+        }
+        text(&mut from).ok()?;
+        // What comes after the seed does not matter, and so neither does an error there.
+        let _ = each(&mut from, 0, |from, tag, name| {
+            let is_it = (tag, name) == (COMPOUND, "data");
+            if is_it {
+                each(from, 1, |from, tag, name| {
+                    take_seed(from, tag, name, &mut seed)
+                })?;
+            }
+            Ok(is_it)
+        });
+        seed
+    })
+}
+
+/// Takes the seed, which has this name from 1.16 on.
+fn take_seed(
+    from: &mut impl Read,
+    tag: u8,
+    name: &str,
+    seed: &mut Option<i64>,
+) -> io::Result<bool> {
+    let is_it = (tag, name) == (LONG, "seed");
+    if is_it {
+        *seed = Some(i64::from_be_bytes(number(from)?));
+    }
+    Ok(is_it)
 }
 
 const END: u8 = 0;
@@ -79,6 +123,11 @@ impl Level {
             (LONG, "LastPlayed") => self.last_played = Some(i64::from_be_bytes(number(from)?)),
             (INT, "DataVersion") => self.data_version = Some(i32::from_be_bytes(number(from)?)),
             (BYTE, "hardcore") => self.is_hardcore = number(from)? != [0],
+            (LONG, "RandomSeed") => self.seed = Some(i64::from_be_bytes(number(from)?)),
+            // Where it was from 1.16 on.
+            (COMPOUND, "WorldGenSettings") => each(from, 1, |from, tag, name| {
+                take_seed(from, tag, name, &mut self.seed)
+            })?,
             // Where it is from 26.1 on.
             (COMPOUND, "difficulty_settings") => each(from, 1, |from, tag, name| {
                 let is_it = (tag, name) == (BYTE, "hardcore");

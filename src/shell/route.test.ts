@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ADD_MODS, ADD_PACKS, ADD_SHADERS, ADD_TO_PRESET, addressOf, addressOfAddToPreset, addressOfApplyPreset, addressOfApplyTo, addressOfChoiceFor, addressOfInstance, addressOfNewWith, addressOfPreset, APPLY_PRESET, APPLY_TO_INSTANCE, idAt, INSTANCE, isChoiceAt, isFromListAt, MODDED, NEW_INSTANCE, NEW_IN_PLACE, NEW_WITH_PRESET, partAt, PRESET, presetAt, presetPartAt, screenAt, SCREENS, sidebarOf, SIGN_IN } from "./route";
+import { ADD_MODS, ADD_PACKS, ADD_SHADERS, ADD_TO_PRESET, addressOf, addressOfAddToPreset, addressOfApplyPreset, addressOfApplyTo, addressOfChoiceFor, addressOfInstance, addressOfNewWith, addressOfPreset, addressOfWorld, APPLY_PRESET, APPLY_TO_INSTANCE, idAt, INSTANCE, isChoiceAt, isFromListAt, MODDED, NEW_INSTANCE, NEW_IN_PLACE, NEW_WITH_PRESET, partAt, PRESET, presetAt, presetPartAt, screenAt, SCREENS, sidebarOf, SIGN_IN, worldAt } from "./route";
 
 test("an address leads to its screen, and any other to the instances", () => {
   for (const screen of [...SCREENS, SIGN_IN, NEW_INSTANCE, NEW_WITH_PRESET, INSTANCE, ADD_MODS, ADD_PACKS, ADD_SHADERS, PRESET, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE] as const) expect(screenAt(addressOf(screen))).toBe(screen);
@@ -35,6 +35,9 @@ test("the address of an instance has the name of its folder, whatever it is", ()
     expect(partAt(addressOfInstance(id, "resource-packs"))).toBe("resource-packs");
     expect(partAt(addressOfInstance(id, "shader-packs"))).toBe("shader-packs");
     expect(partAt(addressOfInstance(id, "logs"))).toBe("logs");
+    const world = addressOfWorld("survival", id);
+    expect([idAt(world), partAt(world), worldAt(world)]).toEqual(["survival", "worlds", id]);
+    expect(worldAt(addressOfInstance(id, "worlds"))).toBeUndefined();
     expect(idAt(addressOfInstance(id, "logs"))).toBe(id);
   }
   expect(partAt("#/instance/survival/nothing")).toBeUndefined();

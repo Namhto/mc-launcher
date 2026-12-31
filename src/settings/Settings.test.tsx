@@ -23,7 +23,7 @@ function fail(answer: unknown): never {
 }
 
 beforeEach(() => {
-  saved = { settings: { whenGameStarts: "keepOpen", java: {}, searchWorldNames: true }, problem: null };
+  saved = { settings: { whenGameStarts: "keepOpen", java: {}, searchWorldNames: true, keptBackups: 5 }, problem: null };
   memory = {
     totalMb: 32768,
     spareMb: 28672,
@@ -53,6 +53,9 @@ beforeEach(() => {
     }
     if (change.type === "searchWorldNames") {
       saved = { ...saved, settings: { ...saved.settings, searchWorldNames: change.data } };
+    }
+    if (change.type === "keptBackups") {
+      saved = { ...saved, settings: { ...saved.settings, keptBackups: change.data ?? null } };
     }
     if (change.type !== "whenGameStarts") return null;
     const { data } = change;
@@ -99,7 +102,7 @@ test("More options holds plain rows, and there is no list of the Java runtimes",
   await screen.findByTitle("D:\\Games\\data");
 
   const inside = container.querySelector("details .fold-rows")!;
-  expect([...inside.children].map((part) => part.className)).toEqual(["row", "row"]);
+  expect([...inside.children].map((part) => part.className)).toEqual(["row", "row", "row"]);
   expect(container.querySelector("details :is(h2, h3, table)")).toBeNull();
   expect(container.textContent).not.toContain("Java runtimes");
 });
@@ -267,4 +270,20 @@ test("the screen says why there are no settings to show", async () => {
 
   const words = await screen.findByText(message);
   expect(words.closest("[role=alert]")).not.toBeNull();
+});
+
+test("the player chooses how many backups of a world are kept", async () => {
+  saved = { ...saved, settings: { ...saved.settings, keptBackups: 7 } };
+  render(<Settings />);
+  fireEvent.click(await screen.findByText("More options"));
+  const kept = await screen.findByRole("combobox", { name: /^World backups kept/, hidden: true });
+  // A number that somebody wrote into the file is there as well.
+  expect(entriesOf(kept)).toEqual(["3", "5", "7", "10", "20", "All"]);
+  screen.getByText("Changed");
+  chooseFrom(kept, "All");
+  await waitFor(() => expect(saved.settings.keptBackups).toBeNull());
+  expect(kept.textContent).toContain("All");
+  chooseFrom(kept, "5");
+  await waitFor(() => expect(saved.settings.keptBackups).toBe(5));
+  expect(screen.queryByText("Changed")).toBeNull();
 });
