@@ -486,6 +486,9 @@ async fn a_lockfile_hides_no_mod_that_loads_from_now_on() {
     let off = json!({ "file": "evil.jar", "sha512": evil, "change": "turnOff" });
     let stays_off = json!({ "file": "evil.jar.disabled", "sha512": evil, "change": "turnOff" });
     let on = json!({ "file": "evil.jar.disabled", "sha512": evil, "change": "turnOn" });
+    // It waits for a file that is gone.
+    let gone = crate::content::add::tests::hash::<sha2::Sha512>("gone");
+    let of_another = json!({ "file": "evil.jar.disabled", "sha512": gone, "change": "turnOn" });
     let (jar, disabled) = ("evil.jar", "evil.jar.disabled");
     for (files, waiting, wakes) in [
         (&[jar][..], json!([]), 1),
@@ -495,6 +498,7 @@ async fn a_lockfile_hides_no_mod_that_loads_from_now_on() {
         (&[disabled], json!([on]), 1),
         (&[disabled], json!([stays_off, on]), 1),
         (&[disabled], json!([stays_off]), 0),
+        (&[disabled], json!([of_another]), 0),
         (&[disabled], json!([]), 0),
     ] {
         let trial = vanilla();

@@ -21,8 +21,6 @@ interface AboutPacks {
   openFolder: () => string;
   drop: () => string;
   dropLine: () => string;
-  /** Below the packs, when the player chooses one of them in the game. */
-  inGame: () => string;
   /** Why a pack that is there may not be in the game. The core looks for the first two only while a file comes in. */
   faults: Record<PackFault, () => string>;
   /** Why a file was not added. */
@@ -49,7 +47,6 @@ export const PACKS: Record<PackKind, AboutPacks> = {
     openFolder: () => say("instance-packs.open-folder"),
     drop: () => say("instance-packs.drop"),
     dropLine: () => say("instance-packs.drop.line"),
-    inGame: () => say("instance-packs.in-game"),
     faults: {
       noZip: () => say("instance-packs.no-pack"),
       unsafe: () => say("instance-packs.no-pack"),
@@ -81,7 +78,6 @@ export const PACKS: Record<PackKind, AboutPacks> = {
     openFolder: () => say("instance-shaders.open-folder"),
     drop: () => say("instance-shaders.drop"),
     dropLine: () => say("instance-packs.drop.line"),
-    inGame: () => say("instance-shaders.in-game"),
     faults: {
       noZip: () => say("instance-shaders.no-pack"),
       unsafe: () => say("instance-shaders.no-pack"),

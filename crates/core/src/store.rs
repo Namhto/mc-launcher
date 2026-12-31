@@ -14,7 +14,7 @@ pub use folder::DataFolder;
 pub(crate) use json::tests::hold;
 pub use json::{Document, read, set_aside, write};
 pub(crate) use json::{
-    allow_to_replace, damaged, in_use, not_saved, patiently, replace, unreadable,
+    allow_to_replace, damaged, in_use, make_room, not_saved, patiently, replace, unreadable,
 };
 
 /// Does work that waits for the disk, for the system or for a lock on a thread where that holds up nobody. This is

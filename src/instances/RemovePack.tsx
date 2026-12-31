@@ -10,12 +10,14 @@ interface Props {
   pack: Pick<InstancePack, "file" | "name">;
   /** Whether its game runs. The pack goes when that has ended. */
   isRunning: boolean;
+  /** Whether it is the shader pack in use. No other one takes its place. */
+  isInUse: boolean;
   onClose: () => void;
   onDone: () => void;
 }
 
 /** Asks before a pack goes. Unlike a mod, nothing else needs it. */
-export function RemovePack({ id, kind, pack: { file, name }, isRunning, onClose, onDone }: Props) {
+export function RemovePack({ id, kind, pack: { file, name }, isRunning, isInUse, onClose, onDone }: Props) {
   const { problem, isBusy, run } = useOnce(() => commands.changePack(id, kind, file, "remove"), onDone);
   return (
     <Dialog
@@ -28,6 +30,7 @@ export function RemovePack({ id, kind, pack: { file, name }, isRunning, onClose,
       onClose={onClose}
     >
       <p>{say(isRunning ? "remove-mod.line-later" : "remove-mod.line")}</p>
+      {isInUse && <p>{say("instance-shaders.remove-in-use")}</p>}
     </Dialog>
   );
 }

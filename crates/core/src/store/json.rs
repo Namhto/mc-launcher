@@ -199,6 +199,12 @@ pub(crate) fn allow_to_replace(file: &Path) {
 #[cfg(not(windows))]
 pub(crate) fn allow_to_replace(_file: &Path) {}
 
+/// Makes the folder that a file goes into. It blocks.
+pub(crate) fn make_room(path: &Path) -> Result<()> {
+    let made = path.parent().map_or(Ok(()), fs::create_dir_all);
+    made.map_err(|error| not_saved(path, error))
+}
+
 fn name(path: &Path) -> String {
     let name = path.file_name().unwrap_or(path.as_os_str());
     name.to_string_lossy().into_owned()

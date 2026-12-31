@@ -7,7 +7,7 @@ use crate::busy::Begun;
 use crate::content::add::tests::{Trial, root_of};
 use crate::content::packs::InstancePack;
 use crate::content::packs::made_for::PackAge;
-use crate::content::packs::tests::{a_pack, zip};
+use crate::content::packs::tests::{a_pack, a_shader_pack, zip};
 use crate::instance::InstanceCopy;
 
 /// An instance with these packs in its folder, none of which is on.
@@ -262,10 +262,12 @@ async fn whoever_changes_a_pack_that_cannot_wait_reads_so() {
         let error = change(&trial, name, one).await.unwrap_err();
         assert_eq!(error.code, ErrorCode::GameRunning);
     }
-    let said = trial
-        .core
-        .changer
-        .turn_on_new("modded", &files(&[name]), say("packs.up-to-date"));
+    let said = trial.core.changer.turn_on_new(
+        "modded",
+        PackKind::Resource,
+        &files(&[name]),
+        say("packs.up-to-date"),
+    );
     let off = fill("packs.added-but-off", &[("said", &say("packs.up-to-date"))]);
     assert_eq!(said, off);
     ends(&trial, running);
@@ -484,4 +486,175 @@ async fn a_version_that_is_a_path_leads_to_no_file() {
         plays(&trial, version);
         assert_eq!(seen(&trial).await[0].other_version, None, "{version}");
     }
+}
+
+/// An instance with these shader packs in its folder. Iris uses none of them.
+fn with_shaders(names: &[&str]) -> Trial {
+    let trial = Trial::new(&[], &[]);
+    let folder = root_of(&trial).join(".minecraft/shaderpacks");
+    fs::create_dir_all(&folder).unwrap();
+    for name in names {
+        fs::write(folder.join(name), a_shader_pack(name)).unwrap();
+    }
+    trial
+}
+
+async fn shader(trial: &Trial, name: &str, change: ModChange) {
+    let kind = PackKind::Shader;
+    let changed = trial.core.change_pack("modded", kind, name, change);
+    changed.await.unwrap();
+}
+
+/// The shader packs as the player sees them, with a sign before each that is on, and with what waits for each.
+async fn shaders(trial: &Trial) -> String {
+    let kind = PackKind::Shader;
+    let packs = trial.core.instance_packs("modded", kind).await.unwrap();
+    let names = packs.into_iter().map(|pack| {
+        let sign = if pack.is_on { "+" } else { "" };
+        let waits = pack.waiting.map(|change| format!(":{change:?}"));
+        format!("{sign}{}{}", pack.name, waits.unwrap_or_default())
+    });
+    names.collect::<Vec<_>>().join(" ")
+}
+
+#[tokio::test]
+async fn iris_uses_the_shader_pack_that_was_turned_on_last_or_none() {
+    let trial = with_shaders(&["a.zip", "b.zip"]);
+    shader(&trial, "b.zip", ModChange::TurnOn).await;
+    // It stays in its place.
+    assert_eq!(shaders(&trial).await, "a +b");
+    shader(&trial, "a.zip", ModChange::TurnOn).await;
+    assert_eq!(shaders(&trial).await, "+a b");
+    shader(&trial, "b.zip", ModChange::TurnOff).await;
+    assert_eq!(shaders(&trial).await, "+a b");
+    shader(&trial, "a.zip", ModChange::TurnOff).await;
+    assert_eq!(shaders(&trial).await, "a b");
+    // The game keeps its resource packs elsewhere.
+    assert!(!options(&trial).exists());
+
+    shader(&trial, "a.zip", ModChange::TurnOn).await;
+    shader(&trial, "a.zip", ModChange::Remove).await;
+    assert_eq!(shaders(&trial).await, "b");
+    let iris = root_of(&trial).join(".minecraft/config/iris.properties");
+    let iris = fs::read_to_string(iris).unwrap();
+    assert_eq!(iris, "shaderPack=a.zip\nenableShaders=false\n");
+}
+
+#[tokio::test]
+async fn a_shader_pack_chosen_while_the_game_runs_waits_for_its_end() {
+    let trial = with_shaders(&["a.zip", "b.zip", "c.zip"]);
+    shader(&trial, "a.zip", ModChange::TurnOn).await;
+    let running = game(&trial);
+    shader(&trial, "b.zip", ModChange::TurnOn).await;
+    assert_eq!(shaders(&trial).await, "+a:TurnOff b:TurnOn c");
+    // Another one takes its place, and what goes away still does.
+    shader(&trial, "b.zip", ModChange::Remove).await;
+    shader(&trial, "c.zip", ModChange::TurnOn).await;
+    assert_eq!(shaders(&trial).await, "+a:TurnOff b:Remove c:TurnOn");
+    shader(&trial, "a.zip", ModChange::TurnOn).await;
+    assert_eq!(shaders(&trial).await, "+a b:Remove c");
+    shader(&trial, "c.zip", ModChange::TurnOn).await;
+    ends(&trial, running);
+    assert_eq!(shaders(&trial).await, "a +c");
+
+    // The one that is on goes off as well when it was to be removed first, or was chosen in the game since.
+    let running = game(&trial);
+    shader(&trial, "c.zip", ModChange::Remove).await;
+    shader(&trial, "a.zip", ModChange::TurnOn).await;
+    assert_eq!(shaders(&trial).await, "a:TurnOn +c:Remove");
+    shader(&trial, "c.zip", ModChange::Keep).await;
+    assert_eq!(shaders(&trial).await, "a:TurnOn +c:TurnOff");
+    fs::write(
+        trial.mods().join("../shaderpacks/d.zip"),
+        a_shader_pack("d.zip"),
+    )
+    .unwrap();
+    let settings = trial.mods().join("../config/iris.properties");
+    fs::write(&settings, "shaderPack=d.zip\n").unwrap();
+    assert_eq!(shaders(&trial).await, "a:TurnOn c +d:TurnOff");
+    ends(&trial, running);
+    assert_eq!(shaders(&trial).await, "+a c d");
+    fs::remove_file(trial.mods().join("../shaderpacks/d.zip")).unwrap();
+    shader(&trial, "c.zip", ModChange::TurnOn).await;
+
+    // Neither is on when the player turns off what was to come.
+    let running = game(&trial);
+    shader(&trial, "a.zip", ModChange::TurnOn).await;
+    shader(&trial, "a.zip", ModChange::TurnOff).await;
+    ends(&trial, running);
+    assert_eq!(shaders(&trial).await, "a c");
+}
+
+#[tokio::test]
+async fn settings_that_are_elsewhere_are_told_before_the_game_has_ended() {
+    let trial = with_shaders(&["a.zip"]);
+    let elsewhere = tempfile::tempdir().unwrap();
+    let config = root_of(&trial).join(".minecraft/config");
+    crate::store::link_to(elsewhere.path(), &config);
+    let running = game(&trial);
+    let turned = trial
+        .core
+        .change_pack("modded", PackKind::Shader, "a.zip", ModChange::TurnOn);
+    assert_eq!(turned.await.unwrap_err().code, ErrorCode::Storage);
+    assert_eq!(shaders(&trial).await, "a");
+    // It can be removed all the same.
+    shader(&trial, "a.zip", ModChange::Remove).await;
+    ends(&trial, running);
+    assert_eq!(shaders(&trial).await, "");
+}
+
+#[tokio::test]
+async fn a_choice_of_a_shader_pack_leaves_waiting_resource_packs_alone() {
+    let trial = with_shaders(&["a.zip"]);
+    put(&trial, "r.zip");
+    let running = game(&trial);
+    turned_on(&trial, &["r.zip"]).await;
+    let waits = [("r".to_owned(), ModChange::TurnOn)];
+    shader(&trial, "a.zip", ModChange::TurnOn).await;
+    assert_eq!(waiting(&trial).await, waits);
+    // One that has just come takes the place of the others in another way.
+    let own = tempfile::tempdir().unwrap();
+    let new = own.path().join("b.zip");
+    fs::write(&new, a_shader_pack("b.zip")).unwrap();
+    let begun = trial
+        .core
+        .add_packs("modded", PackKind::Shader, vec![new])
+        .await;
+    let Some(Begun::Task(task)) = begun.unwrap().begun else {
+        panic!("nothing began");
+    };
+    trial.end_of(task).await;
+    assert_eq!(waiting(&trial).await, waits);
+    ends(&trial, running);
+    assert_eq!(
+        (list(&trial).await, shaders(&trial).await),
+        ("+r".into(), "a +b".into())
+    );
+}
+
+#[tokio::test]
+async fn the_first_of_several_new_shader_packs_is_the_one_in_use() {
+    let trial = with_shaders(&["a.zip"]);
+    shader(&trial, "a.zip", ModChange::TurnOn).await;
+    let own = tempfile::tempdir().unwrap();
+    let add = async |names: [&str; 2]| {
+        let files = names.map(|name| {
+            let path = own.path().join(name);
+            fs::write(&path, a_shader_pack(name)).unwrap();
+            path
+        });
+        let kind = PackKind::Shader;
+        let begun = trial.core.add_packs("modded", kind, files.to_vec()).await;
+        let Some(Begun::Task(task)) = begun.unwrap().begun else {
+            panic!("nothing began");
+        };
+        trial.end_of(task).await
+    };
+    add(["c.zip", "b.zip"]).await;
+    assert_eq!(shaders(&trial).await, "a b +c");
+    let running = game(&trial);
+    add(["e.zip", "d.zip"]).await;
+    assert_eq!(shaders(&trial).await, "a b +c:TurnOff d e:TurnOn");
+    ends(&trial, running);
+    assert_eq!(shaders(&trial).await, "a b c d +e");
 }

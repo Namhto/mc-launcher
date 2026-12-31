@@ -1,12 +1,13 @@
-//! Turns the resource packs of an instance on and off, puts them in their order, and removes them. The game keeps
-//! which are on in its own file, and writes that when it ends. So what the player changes while it runs waits in the
-//! lockfile, as with mods. A shader pack is only removed here, and Iris can have it open for as long as the game runs.
+//! Turns the packs of an instance on and off, puts the resource packs in their order, and removes packs. The game keeps
+//! which resource packs are on in its own file, and writes that when it ends. Iris uses one shader pack at a time, reads
+//! which one at the start, and can have it open for as long as the game runs. So what the player changes while it runs
+//! waits in the lockfile, as with mods.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use super::options::{move_pack, packs_on, turn_off, turn_on};
-use super::{PackKind, in_folder, is_pack, not_read, stamp_of};
+use super::options::{self, move_pack};
+use super::{PackKind, in_folder, iris, is_pack, not_read, stamp_of};
 use crate::busy::{Held, InstanceWork};
 use crate::content::change::{Changer, ModChange};
 use crate::content::lock::{Entry, Lock, WaitingPack};
@@ -16,8 +17,8 @@ use crate::instance;
 use crate::text::{Text, fill, say};
 
 impl Changer {
-    /// Turns a pack on or off or removes it, by the name of its file, or writes that down while the game runs. One that
-    /// is turned on wins over the others, as in the game. It blocks.
+    /// Turns a pack on or off or removes it, by the name of its file, or writes that down while the game runs. A resource
+    /// pack that is turned on wins over the others, as in the game. A shader pack is the only one that is on. It blocks.
     pub fn change_pack(
         &self,
         id: &str,
@@ -25,11 +26,6 @@ impl Changer {
         file: &str,
         change: ModChange,
     ) -> Result<()> {
-        let is_resource = kind.is_resource();
-        // Iris knows which one it uses, and nothing here tells it yet.
-        if !is_resource && matches!(change, ModChange::TurnOn | ModChange::TurnOff) {
-            return Ok(());
-        }
         let _turn = self.turn_after_the_look();
         let _held = self.hold_packs(id, kind)?;
         let instance = instance::folder_of(&self.root, id)?;
@@ -40,16 +36,31 @@ impl Changer {
         );
         self.out.log(LogLevel::Info, line);
         let waits = self.busy.goes_on(id, InstanceWork::Game);
-        let is_on = match waits && is_resource {
-            true => packs_on(&instance::game_of(&self.root, id)?)?.contains(&file.to_owned()),
-            false => false,
+        let on = match waits {
+            true => {
+                let game = instance::game_of(&self.root, id)?;
+                if matches!(change, ModChange::TurnOn | ModChange::TurnOff) {
+                    can_be_turned(&game, kind)?;
+                }
+                packs_on(&game, kind)?
+            }
+            false => Vec::new(),
         };
+        let is_on = on.iter().any(|one| one == file);
         let one = match waits && is_another(change, is_on) {
             true => Some(waiting(&path, kind, file, change)?),
             false => None,
         };
+        // The one that is on now goes off, so that the player sees it.
+        let other = match waits && change == ModChange::TurnOn && !kind.is_resource() {
+            true => self.others_go_off(id, &on, file),
+            false => Vec::new(),
+        };
         Lock::change_packs(&instance, |lock| {
             lock.waiting_packs.retain(|one| !one.is(kind, file));
+            if change == ModChange::TurnOn {
+                one_at_a_time(lock, kind, other);
+            }
             lock.waiting_packs.extend(one);
         })?;
         match waits {
@@ -74,12 +85,16 @@ impl Changer {
         move_pack(&game, file, is_up, |name| packs.contains(name))
     }
 
-    /// Turns on resource packs that have just come, and gives back what the player reads about them. While the game starts or
-    /// runs they wait for its end. It blocks.
-    pub fn turn_on_new(&self, id: &str, files: &[String], said: Text) -> Text {
-        // Where the player chooses the pack in the game, there is no list to put them in.
+    /// Turns on packs that have just come, and gives back what the player reads about them. Of shader packs that is the
+    /// first one. While the game starts or runs they wait for its end. It blocks.
+    pub fn turn_on_new(&self, id: &str, kind: PackKind, files: &[String], said: Text) -> Text {
+        // Where the player chooses the resource pack in the game, there is no list to put them in.
         let one = instance::one(&self.root, id);
-        let is_in_game = one.is_ok_and(|instance| instance.pack_in_game);
+        let is_in_game = kind.is_resource() && one.is_ok_and(|instance| instance.pack_in_game);
+        let files = match kind {
+            PackKind::Resource => files,
+            PackKind::Shader => files.get(..1).unwrap_or_default(),
+        };
         if files.is_empty() || is_in_game {
             return said;
         }
@@ -87,33 +102,54 @@ impl Changer {
         let works = [InstanceWork::Launch, InstanceWork::Game];
         let waits = works.iter().any(|work| self.busy.goes_on(id, *work));
         let turned = if waits {
-            self.let_wait(id, files)
+            self.let_wait(id, kind, files)
         } else {
-            instance::game_of(&self.root, id).and_then(|game| turn_on(&game, files))
+            instance::game_of(&self.root, id).and_then(|game| turn_on(&game, kind, files))
         };
         // They are there all the same.
         turned.map_or_else(
             |error| {
-                let line = format!("the new resource packs of {id:?} stay off: {error}");
+                let line = format!("the new packs {files:?} of {id:?} stay off: {error}");
                 self.out.log(LogLevel::Warning, line);
-                fill("packs.added-but-off", &[("said", &said)])
+                kind.pick(
+                    fill("packs.added-but-off", &[("said", &said)]),
+                    fill("shaders.added-but-off", &[("said", &said)]),
+                )
             },
             |()| said.clone(),
         )
     }
 
-    fn let_wait(&self, id: &str, files: &[String]) -> Result<()> {
-        let kind = PackKind::Resource;
+    fn let_wait(&self, id: &str, kind: PackKind, files: &[String]) -> Result<()> {
         let folder = instance::packs_of(&self.root, id, kind)?;
         // The one that is done last wins.
         let new = files.iter().rev();
         let new = new.map(|file| waiting(&folder.join(file), kind, file, ModChange::TurnOn));
         let new = new.collect::<Result<Vec<WaitingPack>>>()?;
+        let others = match (kind, files.first()) {
+            (PackKind::Shader, Some(file)) => {
+                let game = instance::game_of(&self.root, id)?;
+                can_be_turned(&game, kind)?;
+                self.others_go_off(id, &packs_on(&game, kind)?, file)
+            }
+            _ => Vec::new(),
+        };
         Lock::change_packs(&instance::folder_of(&self.root, id)?, |lock| {
             let is_new = |one: &WaitingPack| files.iter().any(|file| one.is(kind, file));
             lock.waiting_packs.retain(|one| !is_new(one));
+            one_at_a_time(lock, kind, others);
             lock.waiting_packs.extend(new);
         })
+    }
+
+    /// What waits for the shader pack that is on when another one takes its place.
+    fn others_go_off(&self, id: &str, on: &[String], file: &str) -> Vec<WaitingPack> {
+        let kind = PackKind::Shader;
+        let others = on.iter().filter(|one| *one != file);
+        // One that is gone has nothing to show.
+        let others = others.filter_map(|one| Some((self.pack_of(id, kind, one).ok()?, one)));
+        let others = others.map(|(path, one)| waiting(&path, kind, one, ModChange::TurnOff));
+        others.filter_map(Result::ok).collect()
     }
 
     /// Does what has waited for the end of the game, before somebody changes the packs of an instance. It blocks.
@@ -169,9 +205,9 @@ impl Changer {
         let files = [file.to_owned()];
         match (change, kind) {
             (ModChange::Remove, _) => self.remove_pack(id, kind, path, file),
-            (ModChange::Keep, _) | (_, PackKind::Shader) => Ok(()),
-            (ModChange::TurnOn, _) => turn_on(&instance::game_of(&self.root, id)?, &files),
-            (ModChange::TurnOff, _) => turn_off(&instance::game_of(&self.root, id)?, &files),
+            (ModChange::Keep, _) => Ok(()),
+            (ModChange::TurnOn, _) => turn_on(&instance::game_of(&self.root, id)?, kind, &files),
+            (ModChange::TurnOff, _) => turn_off(&instance::game_of(&self.root, id)?, kind, &files),
         }
     }
 
@@ -185,9 +221,7 @@ impl Changer {
         let line = format!("{} is in the recycle bin", path.display());
         self.out.log(LogLevel::Info, line);
         // The pack is gone, and the game itself forgets one that it does not find, as Iris does.
-        if kind.is_resource()
-            && let Err(error) = turn_off(&game, &[file.to_owned()])
-        {
+        if let Err(error) = turn_off(&game, kind, &[file.to_owned()]) {
             let line = format!("the game of {id:?} still has {file:?} in its list: {error}");
             self.out.log(LogLevel::Warning, line);
         }
@@ -217,6 +251,54 @@ impl Changer {
         let held = self.busy.begin(id, kind.changing());
         held.map_err(|in_the_way| in_the_way.is_in_the_way(id))
     }
+}
+
+/// The names of the packs that are on, beginning with the one that wins. Of shader packs there is one at most.
+pub(super) fn packs_on(game: &Path, kind: PackKind) -> Result<Vec<String>> {
+    match kind {
+        PackKind::Resource => options::packs_on(game),
+        PackKind::Shader => Ok(iris::pack_on(game)?.into_iter().collect()),
+    }
+}
+
+/// What cannot be done once the game has ended is said now.
+fn can_be_turned(game: &Path, kind: PackKind) -> Result<()> {
+    match kind {
+        PackKind::Resource => Ok(()),
+        PackKind::Shader => iris::leads_nowhere_else(game),
+    }
+}
+
+fn turn_on(game: &Path, kind: PackKind, files: &[String]) -> Result<()> {
+    match (kind, files.first()) {
+        (PackKind::Resource, _) => options::turn_on(game, files),
+        (PackKind::Shader, Some(file)) => iris::turn_on(game, file),
+        (PackKind::Shader, None) => Ok(()),
+    }
+}
+
+fn turn_off(game: &Path, kind: PackKind, files: &[String]) -> Result<()> {
+    match kind {
+        PackKind::Resource => options::turn_off(game, files),
+        PackKind::Shader => files.iter().try_for_each(|file| iris::turn_off(game, file)),
+    }
+}
+
+/// Another shader pack is to be turned on when the game has ended. What waited to turn others on or off gives way to
+/// `others`, and one that is to be removed still is.
+fn one_at_a_time(lock: &mut Lock, kind: PackKind, others: Vec<WaitingPack>) {
+    if kind.is_resource() {
+        return;
+    }
+    let is_switch = |one: &WaitingPack| one.kind == kind && one.change != ModChange::Remove;
+    lock.waiting_packs.retain(|one| !is_switch(one));
+    let is_leaving = |other: &WaitingPack| {
+        lock.waiting_packs
+            .iter()
+            .any(|one| one.is(kind, &other.file))
+    };
+    let others: Vec<WaitingPack> = others.into_iter().filter(|one| !is_leaving(one)).collect();
+    lock.waiting_packs.extend(others);
 }
 
 /// What stands in the lockfile until the game has ended.

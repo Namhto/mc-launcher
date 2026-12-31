@@ -1482,10 +1482,7 @@ impl Core {
                 store::on_the_disk(&root, move |root| {
                     let percent = |percent| step.percent(percent);
                     let copied = add_packs::add(root, &id, kind, &packs, percent, step.stop())?;
-                    Ok(match kind {
-                        PackKind::Resource => changer.turn_on_new(&id, &copied.files, copied.said),
-                        PackKind::Shader => copied.said,
-                    })
+                    Ok(changer.turn_on_new(&id, kind, &copied.files, copied.said))
                 })
                 .await
             }
