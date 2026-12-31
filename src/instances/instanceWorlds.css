@@ -81,6 +81,7 @@
 }
 
 .world-head h2 {
+  max-width: var(--width-text);
   margin: 0;
   overflow-wrap: anywhere;
   font-size: var(--size-heading);
@@ -91,6 +92,12 @@
   display: flex;
   flex: none;
   gap: var(--space-4);
+}
+
+/* What the player can do stands below that of the worlds in the table. */
+.world-backup > .row {
+  gap: var(--space-4);
+  padding-inline: var(--space-8) var(--space-4);
 }
 
 .world-backup:focus-visible {

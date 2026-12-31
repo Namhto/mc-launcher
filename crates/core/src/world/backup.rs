@@ -22,7 +22,7 @@ use crate::meta::description::is_device;
 use crate::store::aside::{Aside, WORLDS};
 use crate::store::tree::{Part, Parts};
 use crate::store::{in_use, patiently};
-use crate::text::{Text, fill, say};
+use crate::text::{Text, say};
 
 /// From 1.16 on the game keeps this file of a world to itself as long as it has the world open.
 const LOCK: &str = "session.lock";
@@ -608,13 +608,8 @@ fn failed(text: Text, path: &Path, error: &io::Error) -> Error {
 }
 
 fn damaged(archive: &Path, reason: &str) -> Error {
-    let name = archive.file_name().unwrap_or_default().to_string_lossy();
     let detail = format!("{}: {reason}", archive.display());
-    Error::new(
-        ErrorCode::DamagedFile,
-        fill("backup.damaged", &[("file", &shown(&name))]),
-        detail,
-    )
+    Error::new(ErrorCode::DamagedFile, say("backup.damaged"), detail)
 }
 
 #[cfg(test)]

@@ -476,7 +476,7 @@ fn an_archive_does_not_lead_out_of_the_world() {
         assert_eq!(error.code, ErrorCode::DamagedFile, "{bad}: {error}");
         assert_eq!(
             error.message,
-            "The backup theirs.zip is damaged, so nothing was restored."
+            "This backup is damaged, so nothing was restored."
         );
         assert!(bench.worlds().is_empty());
         assert_eq!(names_in(&bench.places.root), ["backups", "cache"]);

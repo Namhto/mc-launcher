@@ -80,7 +80,7 @@ test.skipIf(!inject("testBuild"))("G3-17 A world is backed up, restored and dele
 
   // In its place, the one that was there gets a backup.
   await main.getByRole("button", { name: /^Restore: / }).click();
-  await dialog.getByText("In place of the world that is there now").click();
+  await dialog.getByText("In its place", { exact: true }).click();
   await inDialog("Restore").click();
   await news("The world is back. The one before has a backup of its own.");
   expect(await house("Oakridge")).toBe("the first house");
@@ -120,11 +120,11 @@ test.skipIf(!inject("testBuild"))("G3-17 A world is backed up, restored and dele
   expect((await readdir(saves)).sort()).toEqual(["Long", "Oakridge", "Oakridge (1)"]);
 
   // As many are kept as the settings say, and those of the other worlds stay.
-  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
   await main.getByText("More options").click();
   await main.getByRole("combobox", { name: /^World backups kept/ }).click();
   await page.getByRole("option", { name: "3", exact: true }).click();
-  await page.getByRole("link", { name: "Instances" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Instances" }).click();
   await main.getByRole("link", { name: "Manage Survival" }).click();
   await main.getByRole("link", { name: /^Worlds/ }).click();
   await rm(path.join(saves, "Oakridge (1)"), { recursive: true });
