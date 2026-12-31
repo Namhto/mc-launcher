@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { type AddedPacks, commands, type CoreError, IRIS, type InstancePack, type PackKind, type RefusedPack, type RunningGame, type Task } from "../core/bindings";
+import { type AddedPacks, commands, type CoreError, IRIS, type InstancePack, type PackKind, type Portable, type RefusedPack, type RunningGame, type Task } from "../core/bindings";
 import { Button, ButtonLink } from "../parts/Button";
 import { DropFiles } from "../parts/DropFiles";
 import { Icon } from "../parts/Icon";
@@ -10,10 +10,11 @@ import { someOf } from "../parts/someOf";
 import { type Column, Table } from "../parts/Table";
 import { UpdateButton } from "../parts/UpdateButton";
 import { openHere } from "../shell/openHere";
-import { addressOfBrowse } from "../shell/route";
+import { addressOfBrowse, goToPreset } from "../shell/route";
 import { isGoing, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
 import { PresetComes } from "../presets/ApplyAPreset";
+import { SaveAsPreset } from "../presets/PresetDialogs";
 import { isApplying, lastApplied, useSaysTheLastApplied } from "../presets/lastApplied";
 import { lastEnding } from "../tasks/useTasks";
 import { say } from "../text/say";
@@ -30,6 +31,7 @@ import { useIris } from "./useIris";
 
 interface Props {
   id: string;
+  name: string;
   kind: PackKind;
   tasks: Task[];
   /** The game of the instance, while it runs. */
@@ -74,7 +76,7 @@ const columns = (kind: PackKind, hasDetails: boolean, isOrdered: boolean, hasSwi
 ];
 
 /** The packs of one kind of an instance: which are on and which wins, the ways to add one, and which have a newer version. */
-export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLoader, count, onRemoved }: Props) {
+export function InstancePacks({ id, name, kind, tasks, game, isOrdered, version, hasLoader, count, onRemoved }: Props) {
   const about = PACKS[kind];
   // The game has changed which are on, and what the player has done meanwhile is done when it has ended.
   const ending = `${lastEnding(tasks)} ${game?.since}`;
@@ -109,6 +111,8 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
   /** The pack that the question is about, and the name of the one that the player has removed. */
   const [asked, setAsked] = useState<InstancePack>();
   const [removed, setRemoved] = useState("");
+  /** What goes into a preset, while the player is asked for its name. */
+  const [portable, setPortable] = useState<Portable>();
   /** The question is open which packs of another instance are copied. */
   const [isCopying, setCopying] = useState(false);
   /** The file of the pack that the player has moved or turned on last, and whether it comes into view when it is there. */
@@ -237,6 +241,12 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
     setNotShown(answer.status === "ok" ? "" : answer.error.message);
   };
   const choose = () => void add(() => commands.choosePacks(id, kind));
+  const askToSave = async () => {
+    const answer = await commands.modsForPreset(id);
+    if (answer.status === "error") return sayHow(answer);
+    setNotShown("");
+    setPortable(answer.data);
+  };
 
   const browse = (
     <ButtonLink href={addressOfBrowse(about.browse, id)} onClick={openHere}>
@@ -262,6 +272,8 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
             [
               { name: say("instance-packs.add"), onChoose: choose },
               { name: say("copy-packs.menu"), onChoose: () => setCopying(true) },
+              // With Fabric the Mods tab has it, for the mods and the packs together.
+              ...(all.length > 0 && !hasLoader ? [{ name: say("presets.save-packs"), onChoose: () => void askToSave() }] : []),
               ...(all.length > 0 ? [{ name: say("instance-mods.check"), onChoose: check }] : []),
             ],
             ...(waitsForIris && isHidden
@@ -438,6 +450,9 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
             void add(() => commands.copyPacks(id, kind, from, files));
           }}
         />
+      )}
+      {portable && (
+        <SaveAsPreset instance={{ id, name }} portable={portable} isForPacks onClose={() => setPortable(undefined)} onDone={goToPreset} />
       )}
       {asked && (
         <RemovePack

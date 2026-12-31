@@ -112,6 +112,18 @@ test("a preset that no instance uses says so, and nothing is said while that is 
   expect(usedBy().textContent).toBe("\u00a0");
 });
 
+test("why the instances cannot be read is left to the table where there is one", async () => {
+  core.there.all = [preset("a", { entries: [entry("1")] })];
+  core.instancesAreUnreadable = true;
+  await open();
+  await screen.findByRole("rowheader", { name: "Mod 1" });
+  expect(screen.queryByText("The folder cannot be read.")).toBeNull();
+  await goTo("#/preset/a/settings");
+  await screen.findByText("The folder cannot be read.");
+  await goTo("#/preset/a/resource-packs");
+  expect(screen.getAllByText("The folder cannot be read.")).toHaveLength(1);
+});
+
 test("one whose file is damaged still names the instances that use it", async () => {
   core.there.unusable = [{ id: "broken", problem: wrong("The file is damaged.") }];
   core.instances = [user("Survival", "broken")];

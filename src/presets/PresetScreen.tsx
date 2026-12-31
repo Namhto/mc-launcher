@@ -95,7 +95,8 @@ export function PresetScreen({ id, heading }: Props) {
           part={part}
           asked={asked}
           onClose={() => setAsked(undefined)}
-          problem={problem || noInstances}
+          // The table of a tab asks for the instances too, and says it with a button to try again.
+          problem={problem || (part === "settings" || isEmptyShelf ? noInstances : "")}
           onChange={(wanted) => change(edit(wanted))}
           // The screen says why it was refused, because the tab may be gone by then.
           onAsk={(wanted) => ask(edit(wanted), () => false)}

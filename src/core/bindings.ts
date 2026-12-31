@@ -861,6 +861,8 @@ export type InstanceMod = {
 	why?: WhyThere | null,
 	/**  What its file says it is. */
 	says: ModSays,
+	/**  It is off, and another file of the same mod is on. So it was replaced by a build for the version of the game. */
+	isReplaced: boolean,
 };
 
 /**  The mods in the folder of an instance. */

@@ -26,6 +26,11 @@
   font-weight: var(--weight-strong);
 }
 
+/* It stands above the boxes that it is for, and is none of them. */
+.copy-packs-all {
+  color: var(--muted);
+}
+
 /* What a pack says about itself takes one line, and what the player should know is there as a whole. */
 .copy-packs-line {
   display: block;

@@ -734,11 +734,14 @@ async fn look(Applier { adder, packers }: &Applier, wish: &Wish) -> Result<Look>
         let file = files.find(|file| file.is_on && file.path == one.file)?;
         let mut steps = plan.mods.steps.iter();
         let step = steps.find(|step| step.project == project);
+        let name = match step {
+            _ if project == iris::PROJECT => iris::NAME.to_owned(),
+            Some(step) => step.name.clone(),
+            // Nothing takes its place: the preset names a build of Iris that needs other mods than the newest one.
+            None => return None,
+        };
         Some(GivesWay {
-            name: match step {
-                Some(step) if project != iris::PROJECT => step.name.clone(),
-                _ => iris::NAME.to_owned(),
-            },
+            name,
             file: file.clone(),
             project,
         })

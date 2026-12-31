@@ -69,21 +69,32 @@ export const DuplicatePreset = ({ preset, ...events }: { preset: Of } & Pick<Ask
   </NameDialog>
 );
 
+interface OfASave {
+  instance: Of;
+  portable: Portable;
+  /** The player was at the packs of the instance, so they are wanted at first. */
+  isForPacks?: boolean;
+}
+
 /** Asks for the name of a preset with the mods of an instance, and says which of them it gets. The packs come along when the player wants them. */
-export function SaveAsPreset({ instance, portable, ...events }: { instance: Of; portable: Portable } & Pick<Asks, "onClose" | "onDone">) {
+export function SaveAsPreset({ instance, portable, isForPacks = false, ...events }: OfASave & Pick<Asks, "onClose" | "onDone">) {
   const { mods, pinned, off, libraries, strays } = portable;
   const packs = portable.packs.flatMap(({ known }) => known);
-  const [isTicked, setTicked] = useState(false);
+  const [isTicked, setTicked] = useState(isForPacks);
+  const hasMods = [mods, portable.local, off, strays].some((some) => some.length > 0);
   // Without mods the packs are all there is.
   const isWithPacks = packs.length > 0 && (isTicked || mods.length === 0);
-  const local = [...portable.local, ...(isWithPacks ? portable.packs.flatMap(({ local }) => local) : [])];
-  const title = say("presets.save");
+  const local = [...portable.local, ...(isWithPacks || !hasMods ? portable.packs.flatMap(({ local }) => local) : [])];
+  const title = hasMods ? say("presets.save") : say("presets.save-packs");
   const lines = (
     <>
-      <p>
-        {mods.length === 0 ? say("presets.save.none") : <strong>{say("presets.save.mods", { count: mods.length })}</strong>}
-        {mods.length > 0 && ` ${someOf(mods)}`}
-      </p>
+      {mods.length > 0 ? (
+        <p>
+          <strong>{say("presets.save.mods", { count: mods.length })}</strong> {someOf(mods)}
+        </p>
+      ) : (
+        (hasMods || packs.length === 0) && <p>{say(hasMods ? "presets.save.none" : "presets.save.none-packs")}</p>
+      )}
       {libraries && <p>{say("presets.save.libraries")}</p>}
       {packs.length > 0 &&
         (mods.length === 0 ? (

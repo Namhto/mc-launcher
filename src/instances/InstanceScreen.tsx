@@ -152,6 +152,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
             <InstancePacks
               key="resource"
               id={id}
+              name={instance.name}
               kind="resource"
               tasks={tasks}
               game={game}
@@ -165,6 +166,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
             <InstancePacks
               key="shader"
               id={id}
+              name={instance.name}
               kind="shader"
               tasks={tasks}
               game={game}

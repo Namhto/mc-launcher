@@ -1,8 +1,8 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { AddedPacks, Begun, CoreError, Drag, Instance, InstancePack, IrisPlan, PackKind, PackUpdates, RefusedPack, RunningGame, Task } from "../core/bindings";
+import type { AddedPacks, Begun, CoreError, Drag, Instance, InstancePack, IrisPlan, PackKind, PackUpdates, Portable, RefusedPack, RunningGame, Task } from "../core/bindings";
 import { iconsInTests } from "../parts/icons-in-tests";
 import { useTasks } from "../tasks/useTasks";
 import { isIrisHidden, showIris } from "./hiddenIris";
@@ -28,6 +28,9 @@ let kind: PackKind;
 let hasIris: boolean;
 let hasLoader: boolean;
 let irisPlan: IrisPlan | CoreError;
+/** What of the instance can go into a preset, and what the player has saved. */
+let portable: Portable | CoreError;
+let saved: unknown;
 /** The commands with the kind of packs that they were for. */
 let kinds: string[];
 /** All instances, and what is in those that packs can be copied from. */
@@ -70,6 +73,11 @@ beforeEach(() => {
     if (args && "kind" in args) kinds.push(`${command} ${String(args.kind)}`);
     if (command === "icons") return icons.answer(args);
     if (command === "has_iris") return hasIris;
+    if (command === "mods_for_preset") return "code" in portable ? fail(portable) : portable;
+    if (command === "save_as_preset") {
+      saved = args;
+      return { id: "pvp" };
+    }
     if (command === "instances") return { all: instances, unusable: [] };
     if (command === "packs_of_another") {
       const found = theirs[(args as { from: string }).from]!;
@@ -112,7 +120,7 @@ beforeEach(() => {
   }, { shouldMockEvents: true });
 });
 
-const Tab = ({ game }: { game?: RunningGame }) => <InstancePacks id="pvp" kind={kind} tasks={useTasks()} game={game} isOrdered={isOrdered} version="26.4.1" hasLoader={hasLoader} count={count} onRemoved={() => asked.push("another number")} />;
+const Tab = ({ game }: { game?: RunningGame }) => <InstancePacks id="pvp" name="PvP" kind={kind} tasks={useTasks()} game={game} isOrdered={isOrdered} version="26.4.1" hasLoader={hasLoader} count={count} onRemoved={() => asked.push("another number")} />;
 const settle = () => act(() => new Promise((done) => setTimeout(done, 5)));
 const open = async () => {
   const { unmount } = render(<Tab />);
@@ -1009,7 +1017,7 @@ const others = (all: [string, number][], of: Record<string, InstancePack[] | Cor
   instances = all.map(([name, packs]) => ({ id: name.toLowerCase(), name, game: { version: "1.20.1", type: "release" }, resourcePacks: packs, shaderPacks: packs }) as Instance);
   theirs = of;
 };
-const boxes = () => screen.getAllByRole<HTMLInputElement>("checkbox").map((box) => `${box.closest("li")!.textContent}${box.disabled ? " (off)" : ""}${box.checked ? " (ticked)" : ""}`);
+const boxes = () => screen.getAllByRole<HTMLInputElement>("checkbox").filter((box) => box.closest("li")).map((box) => `${box.closest("li")!.textContent}${box.disabled ? " (off)" : ""}${box.checked ? " (ticked)" : ""}`);
 const box = (name: RegExp) => screen.getByRole("checkbox", { name });
 const status = () => [...screen.getByRole("dialog").querySelectorAll("[role=status]")].map((one) => one.textContent).join("");
 const openCopy = async (list = "Resource packs") => {
@@ -1063,6 +1071,95 @@ test("packs are picked from another instance, and each says how it goes with thi
   expect(screen.queryByRole("dialog")).toBeNull();
   await send({ state: { type: "finished" }, stage: "Added: Old, Plain" });
   expect(news()).toBe("Added: Old, Plain");
+});
+
+test("one box ticks all packs that can be copied, and none at first", async () => {
+  others([["Survival", 3], ["Skyblock", 1]], {
+    survival: [pack("Fancy"), pack("Folder", { fault: "noZip" }), pack("Plain")],
+    skyblock: [pack("Clouds")],
+  });
+  await open();
+  await openCopy();
+
+  const all = () => screen.getByRole<HTMLInputElement>("checkbox", { name: "All of them" });
+  const ticked = () => boxes().filter((one) => one.endsWith("(ticked)")).map((one) => one.split(" ")[0]);
+  const how = () => [all().checked, all().indeterminate, ticked()];
+  expect(how()).toEqual([false, false, []]);
+  fireEvent.click(all());
+  expect(how()).toEqual([true, false, ["Fancy", "Plain"]]);
+  fireEvent.click(box(/^Fancy/));
+  expect(how()).toEqual([false, true, ["Plain"]]);
+  fireEvent.click(all());
+  expect(ticked()).toEqual(["Fancy", "Plain"]);
+  fireEvent.click(all());
+  expect(how()).toEqual([false, false, []]);
+  fireEvent.click(all());
+  await press(button("Copy packs"));
+  expect(asked).toEqual(["survival Fancy.zip Plain.zip"]);
+
+  // One pack alone needs no second box.
+  await openCopy();
+  await press(screen.getByRole("combobox", { name: "Copy from" }));
+  await press(screen.getByRole("option", { name: /^Skyblock/ }));
+  expect(boxes()).toEqual(["Clouds What Clouds draws"]);
+  expect(screen.queryByRole("checkbox", { name: "All of them" })).toBeNull();
+});
+
+const SAVE_PACKS = "Save these packs as a preset";
+
+test("without Fabric the packs become a preset from their own tab", async () => {
+  hasLoader = false;
+  portable = { mods: [], pinned: [], local: [], off: [], libraries: false, strays: [], packs: [{ kind: "resource", known: ["Fancy"], local: ["own.zip"] }] };
+  await open();
+  await choose(SAVE_PACKS);
+
+  const dialog = screen.getByRole("dialog", { name: SAVE_PACKS });
+  expect(dialog.textContent).toContain("1 pack goes into the preset: Fancy");
+  expect(dialog.textContent).toContain("Added by hand, so a preset cannot hold them: own.zip");
+  expect(dialog.textContent).not.toContain("mods");
+  await press(button("Save"));
+  expect(saved).toEqual({ instance: "pvp", name: "PvP", withPacks: true });
+  expect(window.location.hash).toBe("#/preset/pvp");
+});
+
+test("mods that wait for Fabric go along, and the packs are ticked where the player was at the packs", async () => {
+  hasLoader = false;
+  portable = { mods: ["Jade"], pinned: [], local: [], off: [], libraries: false, strays: [], packs: [{ kind: "resource", known: ["Fancy"], local: [] }] };
+  await open();
+  await choose(SAVE_PACKS);
+
+  screen.getByRole("dialog", { name: "Save these mods as a preset" });
+  expect(box(/^Take its pack along/)).toHaveProperty("checked", true);
+});
+
+test("packs that no preset can hold are named, and why nothing can be saved is said", async () => {
+  hasLoader = false;
+  portable = { mods: [], pinned: [], local: [], off: [], libraries: false, strays: [], packs: [{ kind: "resource", known: [], local: ["own.zip"] }] };
+  await open();
+  await choose(SAVE_PACKS);
+  const dialog = screen.getByRole("dialog", { name: SAVE_PACKS });
+  expect(dialog.textContent).toContain("None of these packs can go into a preset.");
+  expect(dialog.textContent).toContain("own.zip");
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  await press(button("Close"));
+
+  portable = { code: "storage", message: "The folder cannot be read." };
+  await choose(SAVE_PACKS);
+  expect(problems()).toContain("The folder cannot be read.");
+});
+
+test("with Fabric, and without a pack, the tab does not offer a preset", async () => {
+  await open();
+  fireEvent.click(button("More for Resource packs"));
+  expect(screen.queryByRole("menuitem", { name: SAVE_PACKS })).toBeNull();
+  cleanup();
+
+  hasLoader = false;
+  packs = [];
+  count = 0;
+  await open();
+  fireEvent.click(button("More for Resource packs"));
+  expect(screen.queryByRole("menuitem", { name: SAVE_PACKS })).toBeNull();
 });
 
 test("another instance is chosen by its name, version and number of packs, and nothing stays ticked", async () => {

@@ -798,6 +798,31 @@ async fn iris_and_sodium_for_another_version_give_way() {
     }
 }
 
+/// The build that the preset names needs other mods than the newest one, so an old library is left as it is.
+#[tokio::test]
+async fn an_old_library_that_nothing_takes_the_place_of_stays() {
+    let files = [("iris.jar", old_iris()), ("sodium.jar", old_sodium())];
+    let trial = with_old(false, &files);
+    let newest = build(&trial.server, &iris());
+    let mut alone = newest.clone();
+    alone["id"] = json!("alone");
+    alone["dependencies"] = json!([]);
+    alone["date_published"] = json!("2026-01-01T00:00:00Z");
+    let all = format!("/v2/project/{IRIS}/version");
+    says(&trial.server, &all, json!([newest, alone]));
+    let iris = json!({ "source": "modrinth", "project": IRIS, "version": "alone" });
+    let sun = json!({ "source": "modrinth", "project": "sun", "kind": "shaderpack" });
+    let all = json!({ "schema": 1, "name": "Mine", "loader": "fabric", "entries": [iris, sun] });
+    fs::write(trial.root.path().join("presets/mine.json"), all.to_string()).unwrap();
+
+    let seen = plan(&trial).await;
+    assert_eq!(seen.turned_off, ["Iris"]);
+    apply(&trial).await;
+    let new = format!("{IRIS}.jar");
+    let expected = [new.as_str(), "iris.jar.disabled", "sodium.jar"];
+    assert_eq!(trial.names(), expected);
+}
+
 /// An instance with these files, which are for another version of the game, and a preset with a shader pack.
 fn with_old(vanilla: bool, files: &[(&str, Mod)]) -> Trial {
     let trial = trial(&[iris(), sodium()], &[SUN]);

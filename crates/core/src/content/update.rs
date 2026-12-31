@@ -1,7 +1,7 @@
 //! The mods of an instance as its tab shows them, and newer builds for them. The files that they replace are kept
 //! until the next update, so the player can go back.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -67,6 +67,8 @@ pub struct InstanceMod {
     pub why: Option<WhyThere>,
     /// What its file says it is.
     pub says: ModSays,
+    /// It is off, and another file of the same mod is on. So it was replaced by a build for the version of the game.
+    pub is_replaced: bool,
 }
 
 /// Why a mod is in an instance.
@@ -177,6 +179,9 @@ impl Adder {
             }
             Reason::Preset { .. } => None,
         };
+        let id_of = |file: &ModFile| says.get(&file.path).map(About::id).unwrap_or_default();
+        let on = files.iter().filter(|file| file.is_on);
+        let ids_on: HashSet<String> = on.map(id_of).filter(|id| !id.is_empty()).collect();
         let mut mods: Vec<InstanceMod> = files
             .iter()
             .map(|file| {
@@ -198,6 +203,7 @@ impl Adder {
                         id: about.map(About::id).unwrap_or_default(),
                         version: about.map(About::version).unwrap_or_default(),
                     },
+                    is_replaced: !file.is_on && ids_on.contains(&id_of(file)),
                     project: entry.map(|entry| entry.project.clone()),
                     is_on: file.is_on,
                     base: file.name.clone(),
