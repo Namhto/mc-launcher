@@ -124,7 +124,7 @@ impl Progress<'_> {
     }
 
     /// Says that so much of a part is done. The part is from one percent to another.
-    fn say(&self, (from, to): (u8, u8), done: u64, total: u64) {
+    fn tell(&self, (from, to): (u8, u8), done: u64, total: u64) {
         let width = u64::from(to - from);
         let done = (done.min(total) * width).checked_div(total);
         (self.percent)(from + done.unwrap_or(width) as u8);
@@ -165,7 +165,7 @@ impl Places {
         let entries = match fs::read_dir(&self.backups) {
             Ok(entries) => entries,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(error) => return Err(failed("backups.not-read", &self.backups, &error)),
+            Err(error) => return Err(failed(say("backups.not-read"), &self.backups, &error)),
         };
         let mut found: Vec<(String, u64, About)> = entries
             .flatten()
@@ -237,7 +237,7 @@ impl Places {
         if let Err(error) = gone {
             // It would say that the world was deleted.
             let _ = patiently(|| fs::remove_file(&made.path));
-            return Err(failed("world.not-deleted", &world, &error));
+            return Err(failed(say("world.not-deleted"), &world, &error));
         }
         self.keep(&made.about, most, None);
         Ok(say("world.deleted"))
@@ -263,11 +263,11 @@ impl Places {
         }
         if !replaces {
             let folder = self.settle(&new, &about.folder)?;
-            return Ok(say(if folder == about.folder {
-                "backup.restored"
+            return Ok(if folder == about.folder {
+                say("backup.restored")
             } else {
-                "backup.restored-beside"
-            }));
+                say("backup.restored-beside")
+            });
         }
         let world = self.saves.join(&about.folder);
         let made = self.pack(
@@ -284,7 +284,7 @@ impl Places {
         });
         if let Err(error) = swapped {
             let _ = patiently(|| fs::remove_file(&made.path));
-            return Err(failed("backup.not-restored", &world, &error));
+            return Err(failed(say("backup.not-restored"), &world, &error));
         }
         self.keep(&made.about, most, Some(file));
         Ok(say("backup.restored-in-place"))
@@ -294,7 +294,7 @@ impl Places {
     /// The answer is that folder.
     fn settle(&self, new: &Path, folder: &str) -> Result<String> {
         let is_taken = |path: &Path| fs::symlink_metadata(path).is_ok();
-        let not_restored = |error| failed("backup.not-restored", &self.saves, &error);
+        let not_restored = |error| failed(say("backup.not-restored"), &self.saves, &error);
         fs::create_dir_all(&self.saves).map_err(not_restored)?;
         // As the game names a second world of the same name.
         let others = (1..).map(|number| format!("{folder} ({number})"));
@@ -340,7 +340,7 @@ impl Places {
         let world = super::one(&self.saves, folder)?;
         // As long as this is held, no game opens the world.
         let _lock = lock(&world)?;
-        let not_made = |path: &Path, error: &io::Error| failed("backup.not-made", path, error);
+        let not_made = |path: &Path, error: &io::Error| failed(say("backup.not-made"), path, error);
         let about = About {
             mc_launcher_backup: 1,
             folder: folder.to_owned(),
@@ -378,7 +378,7 @@ impl Places {
             let mut content = patiently(|| File::open(&from)).map_err(|error| failed(&error))?;
             let copied = copy(&mut content, &mut archive, progress, |bytes| {
                 done += bytes;
-                progress.say(part, done, total);
+                progress.tell(part, done, total);
             });
             copied.map_err(|ended| match ended {
                 Ended::Stopped => Error::cancelled(),
@@ -462,13 +462,13 @@ fn unpack(
 ) -> Result<()> {
     let damaged = |reason: String| damaged(archive, &reason);
     let file = patiently(|| File::open(archive))
-        .map_err(|error| failed("backup.not-restored", archive, &error))?;
+        .map_err(|error| failed(say("backup.not-restored"), archive, &error))?;
     let mut entries =
         ZipArchive::new(BufReader::new(file)).map_err(|error| damaged(error.to_string()))?;
     let total = entries.decompressed_size().unwrap_or(0);
     let total = u64::try_from(total).unwrap_or(u64::MAX);
     let mut done = 0;
-    fs::create_dir_all(to).map_err(|error| failed("backup.not-restored", to, &error))?;
+    fs::create_dir_all(to).map_err(|error| failed(say("backup.not-restored"), to, &error))?;
     for at in 0..entries.len() {
         progress.is_stopped()?;
         let mut entry = entries
@@ -484,7 +484,7 @@ fn unpack(
             )));
         };
         let place = to.join(below);
-        let not_put = |error: io::Error| failed("backup.not-restored", &place, &error);
+        let not_put = |error: io::Error| failed(say("backup.not-restored"), &place, &error);
         if entry.is_dir() {
             fs::create_dir_all(&place).map_err(not_put)?;
             continue;
@@ -497,7 +497,7 @@ fn unpack(
         let mut content = (&mut entry).take(size);
         let copied = copy(&mut content, &mut file, progress, |bytes| {
             done += bytes;
-            progress.say(part, done, total);
+            progress.tell(part, done, total);
         });
         copied.map_err(|ended| match ended {
             Ended::Stopped => Error::cancelled(),
@@ -602,9 +602,9 @@ fn moment(seconds: i64) -> String {
     format!("{year}-{month:02}-{day:02} {hour:02}.{minute:02}.{second:02}")
 }
 
-fn failed(text: &str, path: &Path, error: &io::Error) -> Error {
+fn failed(text: Text, path: &Path, error: &io::Error) -> Error {
     let detail = format!("{}: {error}", path.display());
-    Error::new(ErrorCode::Storage, say(text), detail)
+    Error::new(ErrorCode::Storage, text, detail)
 }
 
 fn damaged(archive: &Path, reason: &str) -> Error {

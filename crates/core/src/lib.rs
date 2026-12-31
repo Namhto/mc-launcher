@@ -637,13 +637,9 @@ impl Core {
         let world = self.world_of(id, folder)?;
         let folder = folder.to_owned();
         let work = InstanceWork::BackUpWorld;
-        self.with_the_world(
-            id,
-            work,
-            "backup.making",
-            world,
-            move |places, most, progress| places.back_up(&folder, most, progress),
-        )
+        self.with_the_world(id, work, world, move |places, most, progress| {
+            places.back_up(&folder, most, progress)
+        })
     }
 
     /// Makes a backup of a world and deletes the world then, as a task.
@@ -651,13 +647,9 @@ impl Core {
         let world = self.world_of(id, folder)?;
         let folder = folder.to_owned();
         let work = InstanceWork::DeleteWorld;
-        self.with_the_world(
-            id,
-            work,
-            "world.deleting",
-            world,
-            move |places, most, progress| places.delete(&folder, most, progress),
-        )
+        self.with_the_world(id, work, world, move |places, most, progress| {
+            places.delete(&folder, most, progress)
+        })
     }
 
     /// Takes a world out of a backup, as a task.
@@ -665,13 +657,9 @@ impl Core {
         let world = Places::of(self.data.root(), id)?.world_in(file)?;
         let file = file.to_owned();
         let work = InstanceWork::RestoreWorld;
-        self.with_the_world(
-            id,
-            work,
-            "backup.restoring",
-            world,
-            move |places, most, progress| places.restore(&file, to, most, progress),
-        )
+        self.with_the_world(id, work, world, move |places, most, progress| {
+            places.restore(&file, to, most, progress)
+        })
     }
 
     /// The folder and the name of a world that is there.
@@ -685,12 +673,20 @@ impl Core {
         &self,
         id: &str,
         work: InstanceWork,
-        title: &str,
         (folder, world): (String, String),
         does: impl Fn(&Places, Option<u8>, &Progress) -> Result<Text> + Send + Sync + 'static,
     ) -> Result<Begun> {
         let instance = instance::one(self.data.root(), id)?;
-        let title = fill(title, &[("name", &instance.name), ("world", &world)]);
+        let name = &instance.name;
+        let title = match work {
+            InstanceWork::BackUpWorld => {
+                fill("backup.making", &[("name", name), ("world", &world)])
+            }
+            InstanceWork::RestoreWorld => {
+                fill("backup.restoring", &[("name", name), ("world", &world)])
+            }
+            _ => fill("world.deleting", &[("name", name), ("world", &world)]),
+        };
         let of = ForInstance {
             id: id.to_owned(),
             work,

@@ -47,7 +47,7 @@ test.skipIf(!inject("testBuild"))("G3-17 A world is backed up, restored and dele
   /** The backups of the group with this name, by what they are called. */
   const backups = (group: string) =>
     main
-      .getByRole("group", { name: group, exact: true })
+      .getByRole("region", { name: group, exact: true })
       .locator("[data-row]")
       .evaluateAll((rows) => rows.map((row) => row.getAttribute("aria-label")!));
 
@@ -96,7 +96,7 @@ test.skipIf(!inject("testBuild"))("G3-17 A world is backed up, restored and dele
   await choose(`More for ${LONG}`, "Delete");
   await looks("before a world is deleted");
   await inDialog("Delete").click();
-  await main.getByRole("group", { name: "Backups of deleted worlds" }).waitFor();
+  await main.getByRole("region", { name: "Backups of deleted worlds" }).waitFor();
   expect(await readdir(saves)).not.toContain("Long");
   expect(await backups("Backups of deleted worlds")).toEqual([expect.stringContaining(`${LONG}, `)]);
   await looks("the backup of a deleted world");
