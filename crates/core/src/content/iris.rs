@@ -9,11 +9,11 @@ use specta::Type;
 use super::add::{Adder, what_they_say};
 use super::folder::ModFile;
 use super::plan::{ModProblem, NamedMod, What};
-use super::{Source, Stage};
+use super::{Build, Fits, Source, Stage};
 use crate::error::{Error, ErrorCode, Result};
 use crate::loader::Loader;
 use crate::task::Step;
-use crate::text::{Text, say};
+use crate::text::{Text, fill, say};
 
 /// Its project at Modrinth, and what the player reads for it. The name of the project is "Iris Shaders".
 pub const PROJECT: &str = "YL57xq9U";
@@ -80,24 +80,29 @@ pub(crate) async fn is_there(adder: &Adder, id: &str) -> Result<bool> {
 
 /// What Modrinth says of the mods in an instance.
 struct Known {
-    /// Whether Iris is there, on or off.
+    /// Whether Iris is there, on or off, in a build for the version of the game.
     has_iris: bool,
     /// How many other mods a loader would read at the next start of the game. The lockfile and the files are not asked
     /// what they are: an instance can come from anybody, and the player is to know of each that loads.
     others_on: usize,
 }
 
-async fn known(adder: &Adder, id: &str) -> Result<Known> {
+async fn known(adder: &Adder, id: &str, fits: &Fits) -> Result<Known> {
     let (lock, _, files) = adder.see(id).await?;
     let builds = adder.known(&files).await?;
-    let is_iris = |file: &&ModFile| {
+    let iris_in = |file: &ModFile| {
         let build = builds.get(&file.sha512);
-        build.is_some_and(|build| build.project == PROJECT)
+        build.filter(|build| build.project == PROJECT)
+    };
+    let is_for = |build: &Build| {
+        fits.game
+            .as_ref()
+            .is_some_and(|one| build.games.contains(one))
     };
     let on = files.iter().filter(|file| lock.will_be_on(file));
     Ok(Known {
-        has_iris: files.iter().any(|file| is_iris(&file)),
-        others_on: on.filter(|file| !is_iris(file)).count(),
+        has_iris: files.iter().filter_map(iris_in).any(is_for),
+        others_on: on.filter(|file| iris_in(file).is_none()).count(),
     })
 }
 
@@ -114,7 +119,7 @@ pub(crate) async fn plan(adder: &Adder, id: &str, loader: ForIris) -> Result<Iri
     let fits = adder.fits(id, gets.as_ref()).await?;
     let source: &Arc<dyn Source> = &adder.source;
     let builds = source.builds(PROJECT, &fits).await?.unwrap_or_default();
-    let known = known(adder, id).await?;
+    let known = known(adder, id, &fits).await?;
     if builds.is_empty() && !known.has_iris {
         return Ok(IrisPlan::NoBuild(vec![NAME.to_owned()]));
     }
@@ -184,15 +189,21 @@ pub(crate) async fn add(
     };
     // Whoever adds one mod is not told that this very mod is unfinished. Here the player reads it before.
     let now = step.unless_stopped(plan(adder, id, loader)).await?;
-    if let IrisPlan::Ready(comes) = now
-        && !comes.problems.is_empty()
-        && !despite
-    {
-        return Err(Error::new(
-            ErrorCode::InvalidInput,
-            say("iris.changed"),
-            format!("{:?}", comes.problems),
-        ));
+    match now {
+        IrisPlan::Ready(comes) if !comes.problems.is_empty() && !despite => {
+            let detail = format!("{:?}", comes.problems);
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                say("iris.changed"),
+                detail,
+            ));
+        }
+        // Iris does not start without what it needs, whatever the player says.
+        IrisPlan::NoBuild(names) => {
+            let message = fill("mods.no-build", &[("name", &names.join(", "))]);
+            return Err(Error::new(ErrorCode::Unavailable, message, PROJECT));
+        }
+        IrisPlan::Ready(_) | IrisPlan::There | IrisPlan::NoFabric => {}
     }
     adder.add(id, PROJECT, gets, despite, step).await?;
     Ok(say("iris.added"))

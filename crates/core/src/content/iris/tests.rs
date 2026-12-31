@@ -1,4 +1,6 @@
 use std::fs;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use mc_launcher_test_server::Answer;
@@ -134,6 +136,9 @@ async fn what_has_no_build_for_the_version_is_named() {
     let answers = [json!([]), json!([other])].map(|all| Answer::status(200).body(all.to_string()));
     trial.server.serve("/v2/project/sodium/version", answers);
     assert_eq!(plan(&trial).await, IrisPlan::NoBuild(vec!["SODIUM".into()]));
+    let error = error_of(add(&trial, true).await);
+    assert!(error.message.contains("SODIUM has no build"), "{error}");
+    assert_eq!((loader_of(&trial), trial.names().len()), (None, 0));
 
     let trial = vanilla();
     has_builds(&trial, &iris(), json!([]));
@@ -183,7 +188,8 @@ async fn mods_that_are_in_a_vanilla_instance_already_get_fabric_alone() {
     let trial = Trial::new(&[iris(), sodium()], &there);
     is_vanilla(&trial, &["26.4.1"]);
     let comes = comes(&trial).await;
-    assert_eq!((comes.adds_fabric, comes.bytes), (true, 0));
+    // Sodium is the other one that loads from then on.
+    assert_eq!((comes.adds_fabric, comes.bytes, comes.wakes), (true, 0, 1));
     assert_eq!(comes.mods, Vec::<String>::new());
 
     assert_eq!(add(&trial, false).await.state, TaskState::Finished);
@@ -240,8 +246,8 @@ async fn a_mod_that_does_not_go_with_it_is_told_before() {
 
 /// Begins to add Iris, chooses another version of the loader while Sodium is on its way, and waits for the end.
 async fn choose_a_loader_meanwhile(trial: &Trial) -> Task {
-    let sodium = Answer::status(200).body("a mod");
-    let sodium = sodium.after(Duration::from_millis(700));
+    let is_chosen = Arc::new(AtomicBool::new(false));
+    let sodium = Answer::status(200).body("a mod").once(&is_chosen);
     trial.server.serve("/sodium.jar", [sodium]);
     let begun = trial.core.add_iris("modded", false).await;
     let limit = Instant::now() + Duration::from_secs(20);
@@ -256,6 +262,7 @@ async fn choose_a_loader_meanwhile(trial: &Trial) -> Task {
     };
     let change = crate::InstanceChange::Loader(Some(chosen));
     trial.core.change_instance("modded", change).unwrap();
+    is_chosen.store(true, Ordering::SeqCst);
     trial.end_of(begun.unwrap().task().unwrap()).await
 }
 
@@ -292,9 +299,38 @@ async fn what_says_that_it_is_iris_is_counted_unless_modrinth_says_so_too() {
 async fn iris_that_is_turned_off_is_turned_on_also_when_no_build_is_listed() {
     let trial = Trial::new(&[iris(), sodium()], &[("iris.jar.disabled", iris())]);
     has_builds(&trial, &iris(), json!([]));
+    is_known_for(&trial, "26.4.1");
     assert_eq!(comes(&trial).await.mods, ["Iris", "SODIUM"]);
     assert_eq!(add(&trial, false).await.state, TaskState::Finished);
     assert_eq!(trial.names(), ["iris.jar", "sodium.jar"]);
+}
+
+/// From now on Modrinth knows the file of Iris as a build for this version of the game.
+fn is_known_for(trial: &Trial, game: &str) {
+    let mut there = build(&trial.server, &iris());
+    there["game_versions"] = json!([game]);
+    let hash = there["files"][0]["hashes"]["sha512"].as_str().unwrap();
+    let known = json!({ hash: there });
+    says(&trial.server, "/v2/version_files", known);
+}
+
+#[tokio::test]
+async fn an_iris_for_another_version_does_not_hide_that_there_is_no_build() {
+    let no_build = IrisPlan::NoBuild(vec!["Iris".into()]);
+    let trial = Trial::new(&[iris(), sodium()], &[("iris.jar.disabled", iris())]);
+    has_builds(&trial, &iris(), json!([]));
+    is_known_for(&trial, "26.3");
+    assert_eq!(plan(&trial).await, no_build);
+    error_of(add(&trial, true).await);
+    assert_eq!(trial.names(), ["iris.jar.disabled"]);
+
+    let trial = Trial::new(&[iris(), sodium()], &[("iris.jar", iris())]);
+    is_vanilla(&trial, &["26.4.1"]);
+    has_builds(&trial, &iris(), json!([]));
+    is_known_for(&trial, "26.3");
+    assert_eq!(plan(&trial).await, no_build);
+    error_of(add(&trial, true).await);
+    assert_eq!(loader_of(&trial), None);
 }
 
 #[tokio::test]

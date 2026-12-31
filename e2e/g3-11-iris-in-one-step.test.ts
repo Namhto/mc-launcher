@@ -36,7 +36,9 @@ test.skipIf(!inject("testBuild"))("G3-11 A Vanilla instance gets Fabric, Iris an
   const lit = await make("Lit", "1.1", { kind: "fabric", version: LOADER });
   await writeFile(path.join(lit, "mods", "old-lights.jar"), MODS[3]!.jar!);
   await make("Older", "1.0");
-  await make("Modded", "1.0", { kind: "fabric", version: LOADER });
+  // Its Iris is for 1.1 and turned off, as in a copied folder.
+  const modded = await make("Modded", "1.0", { kind: "fabric", version: LOADER });
+  await writeFile(path.join(modded, "mods", "iris.jar.disabled"), MODS[0]!.jar!);
   const kept = async (id: string) => (JSON.parse(await readFile(path.join(folder(id), "instance.json"), "utf8")) as { loader?: unknown }).loader ?? null;
   const needs = main.getByRole("region", { name: "What shader packs need" });
   const button = (name: string) => main.getByRole("button", { name, exact: true });
