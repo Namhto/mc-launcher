@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use super::options::{self, move_pack};
-use super::{PackKind, file_of, in_folder, iris, is_pack, not_read, stamp_of};
+use super::{PackKind, in_folder, iris, is_pack, not_read, stamp_of};
 use crate::busy::{Held, InstanceWork};
 use crate::content::change::{Changer, ModChange};
 use crate::content::lock::{Entry, Lock, WaitingPack};
@@ -234,8 +234,17 @@ impl Changer {
     /// Where a pack of an instance is.
     fn pack_of(&self, id: &str, kind: PackKind, file: &str) -> Result<PathBuf> {
         let folder = instance::packs_of(&self.root, id, kind)?;
+        // The name comes from outside, so it is one of those that are there.
         let packs = in_folder(&folder, kind).map_err(|error| not_read(&folder, kind, &error))?;
-        file_of(&packs, kind, file)
+        let mut packs = packs.into_iter();
+        let one = packs.find(|(name, _)| name == file);
+        one.map(|(_, path)| path).ok_or_else(|| {
+            let message = kind.pick(
+                fill("packs.file-gone", &[("file", file)]),
+                fill("shaders.file-gone", &[("file", file)]),
+            );
+            Error::new(ErrorCode::InvalidInput, message, file)
+        })
     }
 
     fn hold_packs(&self, id: &str, kind: PackKind) -> Result<Held> {

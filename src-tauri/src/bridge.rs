@@ -17,6 +17,7 @@ use mc_launcher_core::content::icons::{Icon, IconOf};
 use mc_launcher_core::content::iris::{self, IrisPlan};
 use mc_launcher_core::content::mods::{FoundMods, ModSearch};
 use mc_launcher_core::content::packs::add::AddedPacks;
+use mc_launcher_core::content::packs::copy::PacksElsewhere;
 use mc_launcher_core::content::packs::find::{FoundPacks, PackSearch};
 use mc_launcher_core::content::packs::online::PackUpdates;
 use mc_launcher_core::content::packs::{InstancePack, PackKind};
@@ -512,14 +513,15 @@ async fn add_dropped_packs(
     core.answer_async("add_dropped_packs", work).await
 }
 
-/// The packs of another instance that this one can get, with what the player hears about its version of the game.
+/// The packs of another instance, with what the player hears about the version of the game of this one, and which of them
+/// it has already.
 #[tauri::command]
 async fn packs_of_another(
     core: State<'_, Core>,
     instance: String,
     kind: PackKind,
     from: String,
-) -> Result<Vec<InstancePack>> {
+) -> Result<PacksElsewhere> {
     let work = core.packs_of_another(&instance, kind, &from);
     core.answer_async("packs_of_another", work).await
 }
@@ -1721,11 +1723,15 @@ mod tests {
         fs::write(copy.join("instance.json"), kept.to_string()).unwrap();
         let mut args = json!({ "instance": "copy", "kind": "resource", "from": "pvp" });
         let found = call(&window, "packs_of_another", args.clone()).unwrap();
-        assert_eq!(found[0]["otherVersion"]["age"], "newer");
+        assert_eq!(found["packs"][0]["otherVersion"]["age"], "newer");
+        assert_eq!(found["there"], json!([]));
         args["files"] = json!(["Fancy.zip"]);
         let answer = call(&window, "copy_packs", args).unwrap();
         assert_eq!(end_of(&window, &answer["begun"])["stage"], "Added: Fancy");
         assert!(copy.join(".minecraft/resourcepacks/Fancy.zip").is_file());
+        let mut args = json!({ "instance": "copy", "kind": "resource", "from": "pvp" });
+        let found = call(&window, "packs_of_another", args.take()).unwrap();
+        assert_eq!(found["there"], json!(["Fancy.zip"]));
 
         let app = window.app_handle();
         let position = PhysicalPosition::default();

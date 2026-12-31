@@ -279,8 +279,12 @@ impl Lock {
         content.filter(move |one| one.kind == kind.content())
     }
 
-    /// These are all the packs of a kind.
-    pub fn has_packs(&mut self, kind: PackKind, packs: Vec<Entry>) {
+    /// These are all the packs of a kind, in the place of those that were there `before`. When they are others by now,
+    /// somebody has changed them meanwhile, and they stay as they are.
+    pub fn has_packs(&mut self, kind: PackKind, before: &[Entry], packs: Vec<Entry>) {
+        if !self.packs(kind).eq(before) {
+            return;
+        }
         self.content.retain(|one| one.kind != kind.content());
         self.content.extend(packs);
     }
@@ -710,6 +714,22 @@ mod tests {
             Lock::read(path).unwrap().packs(PackKind::Resource).count(),
             1
         );
+    }
+
+    #[test]
+    fn packs_that_somebody_has_changed_meanwhile_stay() {
+        let entry = |file: &str| {
+            let entry: Entry = serde_json::from_value(a_pack(file)).unwrap();
+            entry
+        };
+        let (one, two) = (entry("resourcepacks/a.zip"), entry("resourcepacks/b.zip"));
+        let kind = PackKind::Resource;
+        let mut lock = Lock::default();
+        lock.has_packs(kind, &[], vec![one.clone()]);
+        lock.has_packs(kind, &[], vec![two.clone()]);
+        assert!(lock.packs(kind).eq([&one]));
+        lock.has_packs(kind, &[one], vec![two.clone()]);
+        assert!(lock.packs(kind).eq([&two]));
     }
 
     #[test]

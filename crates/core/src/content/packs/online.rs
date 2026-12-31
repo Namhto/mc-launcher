@@ -468,10 +468,12 @@ impl Packer {
                 return Ok(false);
             }
             let change = move |instance: &Path| {
+                let before: Vec<Entry> = seen.lock.packs(kind).cloned().collect();
                 let packs = lock.packs(kind).cloned().collect();
-                Lock::change_packs(instance, |lock| lock.has_packs(kind, packs))
+                Lock::change_packs(instance, |lock| lock.has_packs(kind, &before, packs))
             };
-            on_the_disk(&seen.instance, change).await?;
+            let instance = seen.instance.clone();
+            on_the_disk(&instance, change).await?;
             Ok(true)
         };
         joined.await.unwrap_or_else(|error: Error| {

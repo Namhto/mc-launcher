@@ -24,6 +24,8 @@ interface AboutPacks {
   /** The question which packs of another instance are copied, and what stands there when no other one has any. */
   copyTitle: () => string;
   copyNone: () => string;
+  /** What becomes of the packs that are copied. */
+  copyLine: () => string;
   /** Why a pack that is there may not be in the game. The core looks for the first two only while a file comes in. */
   faults: Record<PackFault, () => string>;
   /** Why a file was not added. */
@@ -38,8 +40,10 @@ export function madeFor({ age, game: version }: OtherVersion): string {
 }
 
 /** The same for a pack that could come into an instance with this version of the game. A shader pack draws no textures. */
-export const inAnother = (kind: PackKind, other: OtherVersion, version: string) =>
-  kind === "shader" && other.game ? say("copy-packs.made-for", { other: other.game, version }) : madeFor(other);
+export function inAnother(kind: PackKind, other: OtherVersion, version: string): string {
+  const line = kind === "shader" && other.game ? say("copy-packs.made-for", { other: other.game, version }) : madeFor(other);
+  return other.age === "tooOld" ? `${say("instance-packs.too-old")} · ${line}` : line;
+}
 
 const damaged = () => say("instance-packs.damaged");
 const isDamaged = (name: string) => say("instance-packs.refused.damaged", { name });
@@ -62,6 +66,7 @@ export const PACKS: Record<PackKind, AboutPacks> = {
     drop: () => say("instance-packs.drop"),
     copyTitle: () => say("copy-packs.title"),
     copyNone: () => say("copy-packs.none"),
+    copyLine: () => say("copy-packs.line"),
     dropLine: () => say("instance-packs.drop.line"),
     faults: {
       noZip: () => say("instance-packs.no-pack"),
@@ -95,6 +100,7 @@ export const PACKS: Record<PackKind, AboutPacks> = {
     drop: () => say("instance-shaders.drop"),
     copyTitle: () => say("copy-packs.shaders.title"),
     copyNone: () => say("copy-packs.shaders.none"),
+    copyLine: () => say("copy-packs.shaders.line"),
     dropLine: () => say("instance-packs.drop.line"),
     faults: {
       noZip: () => say("instance-shaders.no-pack"),

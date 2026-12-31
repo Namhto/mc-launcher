@@ -3,7 +3,7 @@
 
 pub mod add;
 mod change;
-pub(crate) mod copy;
+pub mod copy;
 pub mod find;
 mod iris;
 pub(crate) mod made_for;
@@ -34,7 +34,7 @@ use crate::instance;
 use crate::meta::description::is_file_name;
 use crate::meta::versions::Releases;
 use crate::signs::without_colours;
-use crate::text::{fill, say};
+use crate::text::say;
 
 /// What the name of a pack ends in when it is one file. The game looks for small letters only.
 const ENDING: &str = ".zip";
@@ -341,18 +341,6 @@ fn seen_in(root: &Path, id: &str, kind: PackKind) -> Result<Vec<InstancePack>> {
     let on = folder.parent();
     let on = on.map_or(Ok(Vec::new()), |game| change::packs_on(game, kind))?;
     packs_in(&folder, kind, &lock, &on)
-}
-
-/// Where a pack is. The name of its file comes from outside, so it has to be one of those that are there.
-fn file_of(there: &[(String, PathBuf)], kind: PackKind, file: &str) -> Result<PathBuf> {
-    let one = there.iter().find(|(name, _)| name == file);
-    one.map(|(_, path)| path.clone()).ok_or_else(|| {
-        let message = kind.pick(
-            fill("packs.file-gone", &[("file", file)]),
-            fill("shaders.file-gone", &[("file", file)]),
-        );
-        Error::new(ErrorCode::InvalidInput, message, file)
-    })
 }
 
 /// The shader pack that is on goes off when another one waits to be turned on, whoever has turned it on since.

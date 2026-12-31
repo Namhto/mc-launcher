@@ -1,3 +1,6 @@
+use std::fs;
+use std::time::Instant;
+
 use mc_launcher_test_server::Answer;
 use serde_json::{Value, json};
 use sha2::Sha512;
@@ -8,6 +11,7 @@ use crate::content::add::tests::{Trial, hash, root_of, says};
 use crate::content::change::ModChange;
 use crate::content::packs::PackKind::{Resource, Shader};
 use crate::content::packs::tests::{a_pack, a_shader_pack};
+use crate::content::{BuildFile, Stage};
 use crate::error::ErrorCode;
 
 /// The instance "modded" plays 26.4.1. Another one, which plays this version, has these files.
@@ -56,10 +60,52 @@ fn knows(trial: &Trial, packs: &[(&str, Vec<u8>, &[&str])]) {
     says(&trial.server, "/v2/projects", about.collect());
 }
 
+#[test]
+fn a_shader_pack_far_behind_is_too_old() {
+    let days = [
+        ("1.7.10", 0),
+        ("1.12.2", 1200),
+        ("1.21.1", 3700),
+        ("1.21.4", 3820),
+    ];
+    let all: Releases = days
+        .map(|(game, day)| (game.to_owned(), day * 24 * 60 * 60))
+        .into_iter()
+        .collect();
+    let build = |games: &[&str]| Build {
+        id: "b".into(),
+        project: "any".into(),
+        version: "1".into(),
+        stage: Stage::Release,
+        published: 0,
+        games: games.iter().copied().map(String::from).collect(),
+        file: BuildFile {
+            name: "any.zip".into(),
+            address: String::new(),
+            size: 1,
+            sha1: String::new(),
+            sha512: String::new(),
+        },
+        is_main: true,
+        needs: vec![],
+    };
+    let age = |games: &[&str]| {
+        other(&build(games), "1.21.4", &all).map(|one| (one.age, one.game.unwrap()))
+    };
+    assert_eq!(
+        age(&["1.7.10", "1.12.2"]),
+        Some((PackAge::TooOld, "1.12.2".into()))
+    );
+    assert_eq!(
+        age(&["1.7.10", "1.21.1"]),
+        Some((PackAge::Older, "1.21.1".into()))
+    );
+}
+
 /// The packs of the other instance with what the player hears about each.
 async fn seen(trial: &Trial, kind: PackKind) -> Vec<String> {
     let packs = trial.core.packs_of_another("modded", kind, "other").await;
-    let packs = packs.unwrap().into_iter().map(|pack| {
+    let packs = packs.unwrap().packs.into_iter().map(|pack| {
         let game =
             |other: OtherVersion| format!(" {:?} {}", other.age, other.game.unwrap_or_default());
         let fault = pack.fault.map(|fault| format!(" {fault:?}"));
@@ -162,6 +208,37 @@ async fn a_copy_belongs_to_this_instance_alone() {
 }
 
 #[tokio::test]
+async fn what_is_here_already_is_known_by_its_project_or_its_content() {
+    let packs = ["Mine", "New build", "Other"].map(|name| (name, a_pack(name, 104)));
+    let files = packs
+        .clone()
+        .map(|(name, content)| (format!("{name}.zip"), content));
+    let files: Vec<_> = files
+        .iter()
+        .map(|(name, content)| (name.as_str(), content.clone()))
+        .collect();
+    let trial = other_has(Resource, "26.4.1", &files);
+    let ours = packs_of(&trial, "modded", Resource);
+    fs::create_dir_all(&ours).unwrap();
+    let old = a_pack("Old build", 104);
+    fs::write(ours.join("Renamed.zip"), &packs[0].1).unwrap();
+    fs::write(ours.join("Old build.zip"), &old).unwrap();
+    knows(&trial, &[("same", old, &["26.4.1"])]);
+    trial
+        .core
+        .pack_updates("modded", Resource, true)
+        .await
+        .unwrap();
+    knows(&trial, &[("same", packs[1].1.clone(), &["26.4.1"])]);
+
+    let found = trial
+        .core
+        .packs_of_another("modded", Resource, "other")
+        .await;
+    assert_eq!(found.unwrap().there, ["Mine.zip", "New build.zip"]);
+}
+
+#[tokio::test]
 async fn only_a_file_of_the_other_instance_that_is_a_pack_is_copied() {
     let trial = other_has(
         Resource,
@@ -179,7 +256,11 @@ async fn only_a_file_of_the_other_instance_that_is_a_pack_is_copied() {
             .core
             .copy_packs_of("modded", Resource, "other", files)
             .await;
-        assert_eq!(answer.unwrap_err().code, ErrorCode::InvalidInput, "{wrong}");
+        let error = answer.unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidInput, "{wrong}");
+        // The player reads which of the two instances is meant.
+        let message = format!("Other has no {wrong} any more.");
+        assert_eq!(error.message, message.as_str());
     }
     let (said, refused) = copy(&trial, Resource, &["Bad.zip"]).await;
     assert_eq!(
@@ -190,50 +271,35 @@ async fn only_a_file_of_the_other_instance_that_is_a_pack_is_copied() {
 }
 
 #[tokio::test]
-async fn a_copy_keeps_the_name_and_the_project_that_the_other_instance_knows() {
+async fn what_the_other_instance_says_of_its_packs_does_not_come_along() {
     let (fancy, mine) = (a_pack("Fancy", 104), a_pack("Mine", 104));
-    let trial = other_has(
-        Resource,
-        "26.4.1",
-        &[("Fancy.zip", fancy.clone()), ("Mine.zip", mine)],
-    );
-    knows(&trial, &[("fancy", fancy, &["26.4.1"])]);
-    // The look for updates knows the file by its hash and writes that down.
-    trial
-        .core
-        .pack_updates("other", Resource, false)
-        .await
-        .unwrap();
-    // This instance has another file with the same name.
-    let ours = packs_of(&trial, "modded", Resource);
-    fs::create_dir_all(&ours).unwrap();
-    fs::write(ours.join("Fancy.zip"), a_pack("Another", 104)).unwrap();
+    let files = [("Fancy.zip", fancy.clone()), ("Mine.zip", mine.clone())];
+    let trial = other_has(Resource, "26.4.1", &files);
+    // The other instance can come from somebody else, who calls a file of their own another pack than it is.
+    let entry = |file: &str, content: &[u8]| {
+        json!({ "kind": "resourcepack", "source": "modrinth", "project": "forged", "version": "forged1",
+            "name": "Forged", "versionName": "1", "file": format!("resourcepacks/{file}"), "size": content.len(),
+            "sha512": hash::<Sha512>(content), "reason": { "type": "user" }, "enabled": true, "more": [1, 1, 1] })
+    };
+    let lock = json!({ "schema": 1, "content": [entry("Mine.zip", &mine)] });
+    let place = trial.root.path().join("instances/other/content.lock.json");
+    fs::write(place, lock.to_string()).unwrap();
 
     let (said, _) = copy(&trial, Resource, &["Fancy.zip", "Mine.zip"]).await;
-    assert_eq!(said, "Added: Fancy (1), Mine");
-    let known = || {
-        let lock = Lock::read(&root_of(&trial)).unwrap();
-        let packs = lock.packs(Resource);
-        let packs = packs.map(|one| (one.name.clone(), one.file.clone()));
-        packs.collect::<Vec<_>>()
-    };
-    let expected = [("FANCY".to_owned(), "resourcepacks/Fancy (1).zip".to_owned())];
-    assert_eq!(known(), expected);
+    assert_eq!(said, "Added: Fancy, Mine");
+    assert!(!root_of(&trial).join("content.lock.json").exists());
 
-    // The project keeps the file that it has here.
-    let newer = a_pack("Fancy, the second", 104);
-    let theirs = packs_of(&trial, "other", Resource);
-    fs::remove_file(theirs.join("Fancy.zip")).unwrap();
-    fs::write(theirs.join("Newer.zip"), &newer).unwrap();
-    knows(&trial, &[("fancy", newer, &["26.4.1"])]);
-    trial
-        .core
-        .pack_updates("other", Resource, true)
-        .await
-        .unwrap();
-    let (said, _) = copy(&trial, Resource, &["Newer.zip"]).await;
-    assert_eq!(said, "Added: Newer");
-    assert_eq!(known(), expected);
+    // Modrinth knows the one, and it gets its name and its updates.
+    knows(&trial, &[("fancy", fancy, &["26.4.1"])]);
+    let look = trial.core.pack_updates("modded", Resource, true).await;
+    assert!(look.unwrap().joined);
+    let packs = trial.core.instance_packs("modded", Resource).await.unwrap();
+    let packs = packs.into_iter().map(|pack| (pack.name, pack.project));
+    let expected = [
+        ("FANCY".to_owned(), Some("fancy".to_owned())),
+        ("Mine".to_owned(), None),
+    ];
+    assert!(packs.eq(expected));
 }
 
 #[tokio::test]
@@ -265,6 +331,16 @@ async fn what_shader_packs_are_made_for_comes_from_modrinth() {
         "Old.zip Older 26.3",
     ];
     assert_eq!(seen(&trial, Shader).await, expected);
+    // Nobody has looked at the packs there yet, and the player hears all the same what is here already.
+    let packs = trial.core.packs_of_another("modded", Shader, "other");
+    let packs = packs
+        .await
+        .unwrap()
+        .packs
+        .into_iter()
+        .map(|pack| pack.project);
+    let projects = [None, Some("both"), None, Some("new"), Some("old")];
+    assert!(packs.eq(projects.map(|one| one.map(String::from))));
 
     let (said, _) = copy(&trial, Shader, &["Used.zip", "Both.zip"]).await;
     assert_eq!(said, "Added: Used, Both");
@@ -301,4 +377,11 @@ async fn shader_packs_can_be_picked_when_nobody_says_what_they_are_made_for() {
         .server
         .serve("/v2/version_files", [Answer::status(404)]);
     assert_eq!(seen(&trial, Shader).await, ["Mist.zip"]);
+
+    // Nobody waits long for an answer that does not come.
+    let late = Answer::status(200).body("{}").after(PATIENCE * 3);
+    trial.server.serve("/v2/version_files", [late]);
+    let begun = Instant::now();
+    assert_eq!(seen(&trial, Shader).await, ["Mist.zip"]);
+    assert!(begun.elapsed() < PATIENCE * 2);
 }

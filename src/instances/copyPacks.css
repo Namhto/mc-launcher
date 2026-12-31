@@ -13,19 +13,34 @@
   padding: var(--space-3) 0;
 }
 
-.copy-packs .dialog-check > span {
-  min-width: 0;
-  overflow-wrap: anywhere;
+.copy-packs li + li {
+  border-top: 1px solid var(--line);
 }
 
-.copy-packs-name {
+.copy-packs-pack {
+  flex: 1;
+  min-width: 0;
+}
+
+.copy-packs-pack .mod-name {
   font-weight: var(--weight-strong);
 }
 
+/* What a pack says about itself takes one line, and what the player should know is there as a whole. */
 .copy-packs-line {
   display: block;
+  overflow: hidden;
   color: var(--muted);
   font-size: var(--size-secondary);
+  text-overflow: ellipsis;
+}
+
+.copy-packs-line[title] {
+  white-space: nowrap;
+}
+
+.copy-packs-hint {
+  color: var(--attention);
 }
 
 /* The line below its name says why it cannot be ticked. */

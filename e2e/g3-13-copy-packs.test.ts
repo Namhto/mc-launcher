@@ -47,10 +47,11 @@ test.skipIf(!inject("testBuild"))("G3-13 Packs are copied from another instance"
   const row = (name: string) => main.getByRole("row", { name, exact: true });
   const news = (text: string) => main.getByRole("status").filter({ hasText: text }).waitFor();
 
-  // The instance that was played last has no packs. Of the one before it each pack says how it goes with this game.
+  // The keyboard begins in the choice of the instance. The one that was played last has no packs. Of the one before it each pack says how it goes with this game.
   await main.getByRole("link", { name: "Manage PvP" }).click();
   await main.getByRole("link", { name: "Resource packs" }).click();
   await open("Resource packs");
+  expect(await dialog.getByRole("combobox", { name: "Copy from" }).evaluate((one) => one === document.activeElement)).toBe(true);
   expect(await dialog.getByRole("listitem").allInnerTexts()).toEqual([
     expect.stringMatching(/^Fits\s+Fits blocks$/),
     expect.stringMatching(/^Folder\s+It is a folder, and only zip files can be copied$/),
@@ -68,9 +69,13 @@ test.skipIf(!inject("testBuild"))("G3-13 Packs are copied from another instance"
   // Nothing is copied without a tick, and another instance can be chosen.
   await copy.click();
   await dialog.getByText("Tick the packs that you want to copy.").waitFor();
-  await choose(dialog.getByRole("combobox", { name: "Copy from" }), /^Older/);
+  const from = dialog.getByRole("combobox", { name: "Copy from" });
+  const place = await from.boundingBox();
+  await choose(from, /^Older/);
   await dialog.getByRole("checkbox", { name: /^Mine/ }).waitFor();
-  await choose(dialog.getByRole("combobox", { name: "Copy from" }), /^Survival/);
+  // It stays where it is, whatever it brings.
+  expect(await from.boundingBox()).toEqual(place);
+  await choose(from, /^Survival/);
   await dialog.getByRole("checkbox", { name: /^Fits/ }).check();
   await dialog.getByRole("checkbox", { name: /^Newer/ }).check();
   await copy.click();
@@ -95,10 +100,12 @@ test.skipIf(!inject("testBuild"))("G3-13 Packs are copied from another instance"
   expect((await readdir(folder("pvp", "shaderpacks"))).sort()).toEqual(["Mist.zip", "Sun.zip"]);
   await expect.poll(() => readFile(folder("pvp", "config", "iris.properties"), "utf8")).toContain("shaderPack=Sun.zip");
 
-  // Once Modrinth has named it here and there, it is the same project, and does not come twice.
+  // Modrinth has named the one here by now, and nobody knows the other. Neither can come twice.
   await row("Old Sun").waitFor();
   await open("Shader packs");
-  await dialog.getByText("Mist").waitFor();
+  expect(await dialog.getByRole("listitem").allInnerTexts()).toEqual([expect.stringMatching(/^Sun\s+In this instance already$/), expect.stringMatching(/^Mist\s+In this instance already$/)]);
+  await dialog.getByText("No pack of this instance can be copied.").waitFor();
+  expect(await copy.count()).toBe(0);
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
   await app.finish();

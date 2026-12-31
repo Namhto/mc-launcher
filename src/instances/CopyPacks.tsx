@@ -1,7 +1,8 @@
-import { useEffect, useId, useState } from "react";
-import { commands, type Instance, type InstancePack, type PackKind } from "../core/bindings";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { commands, type Instance, type InstancePack, type PackKind, type PacksElsewhere } from "../core/bindings";
 import { Dialog } from "../parts/Dialog";
 import { Dropdown } from "../parts/Dropdown";
+import { ModName, ModPicture } from "../parts/ModLooks";
 import { say } from "../text/say";
 import "./copyPacks.css";
 import { inAnother, PACKS } from "./packKinds";
@@ -11,8 +12,8 @@ interface Props {
   id: string;
   kind: PackKind;
   version: string;
-  /** The projects of the packs that it has. */
-  there: string[];
+  /** Whether what comes in is turned on. Else the player chooses the pack in the game. */
+  isTurnedOn: boolean;
   onClose: () => void;
   /** The player has picked files of an instance. */
   onCopy: (from: string, files: string[]) => void;
@@ -21,18 +22,22 @@ interface Props {
 const countOf = (instance: Instance, kind: PackKind) => (kind === "resource" ? instance.resourcePacks : instance.shaderPacks);
 
 /** Asks which packs of which other instance are copied into this one. */
-export function CopyPacks({ id, kind, version, there, onClose, onCopy }: Props) {
+export function CopyPacks({ id, kind, version, isTurnedOn, onClose, onCopy }: Props) {
   const about = PACKS[kind];
   /** The other instances that have some, the one played last first. */
   const [others, setOthers] = useState<Instance[]>();
   const [chosen, setChosen] = useState<string>();
   /** The packs of the chosen one, once they are known, and which of them are ticked. */
-  const [found, setFound] = useState<{ from: string; packs: InstancePack[] }>();
+  const [found, setFound] = useState<{ from: string } & PacksElsewhere>();
   const [ticked, setTicked] = useState<string[]>([]);
   const [problem, setProblem] = useState("");
   const [isMissed, setMissed] = useState(false);
   const label = useId();
+  const field = useRef<HTMLDivElement>(null);
   const from = chosen ?? others?.[0]?.id;
+
+  // The question is there before its first field is.
+  useLayoutEffect(() => field.current?.querySelector("button")?.focus(), [others]);
 
   useEffect(() => {
     let active = true;
@@ -52,8 +57,7 @@ export function CopyPacks({ id, kind, version, there, onClose, onCopy }: Props) 
     void commands.packsOfAnother(id, kind, from).then((answer) => {
       if (!active) return;
       setProblem(answer.status === "ok" ? "" : answer.error.message);
-      setFound({ from, packs: answer.status === "ok" ? answer.data : [] });
-      setTicked([]);
+      setFound({ from, ...(answer.status === "ok" ? answer.data : { packs: [], there: [] }) });
     });
     return () => {
       active = false;
@@ -61,13 +65,15 @@ export function CopyPacks({ id, kind, version, there, onClose, onCopy }: Props) 
   }, [id, kind, from]);
 
   const packs = found?.from === from ? found?.packs : undefined;
-  const whyNot = ({ project, fault }: InstancePack) => {
-    if (project && there.includes(project)) return say("copy-packs.there");
+  const whyNot = ({ file, fault }: InstancePack) => {
+    if (found?.there.includes(file)) return say("copy-packs.there");
     if (fault === "noZip") return say("copy-packs.folder");
     // The game may read it all the same.
     return fault && !(fault === "unclear" && about.hasFormats) ? about.faults[fault]() : "";
   };
   const hasNone = others?.length === 0;
+  /** Its packs are known, and no box can be ticked. */
+  const isStuck = packs !== undefined && !problem && packs.every((pack) => whyNot(pack));
   const copy = () => {
     if (ticked.length === 0) return setMissed(true);
     // In the order of the list, because the first shader pack is the one in use.
@@ -77,15 +83,16 @@ export function CopyPacks({ id, kind, version, there, onClose, onCopy }: Props) 
   return (
     <Dialog
       title={about.copyTitle()}
-      action={hasNone ? undefined : say("copy-packs.do")}
+      isSteady={!hasNone}
+      action={hasNone || isStuck ? undefined : say("copy-packs.do")}
       cancel={hasNone ? say("dialog.close") : undefined}
       problem={problem || (isMissed && ticked.length === 0 ? say("copy-packs.tick") : "")}
-      onAction={hasNone ? undefined : copy}
+      onAction={hasNone || isStuck ? undefined : copy}
       onClose={onClose}
     >
       {hasNone && <p>{about.copyNone()}</p>}
       {others && from && (
-        <div className="dialog-field copy-packs-from">
+        <div ref={field} className="dialog-field copy-packs-from">
           <span id={label}>{say("copy-packs.from")}</span>
           <Dropdown
             labelledBy={label}
@@ -94,17 +101,24 @@ export function CopyPacks({ id, kind, version, there, onClose, onCopy }: Props) 
             value={from}
             onChange={(value) => {
               setChosen(value);
+              // Also when it is one that was looked at before.
+              setFound(undefined);
+              setTicked([]);
               setMissed(false);
             }}
           />
         </div>
       )}
-      {packs && packs.length > 0 && (
+      {!hasNone && <p>{isStuck ? say("copy-packs.stuck") : isTurnedOn ? about.copyLine() : say("find-packs.about-install.in-game")}</p>}
+      {/* It stays, so that a screen reader hears what appears in it. */}
+      <p role="status">{!problem && (!others || (from && !packs)) ? say("copy-packs.looking") : ""}</p>
+      {from && packs && packs.length > 0 && (
         <ul className="copy-packs" aria-label={about.title()}>
           {packs.map((pack) => {
-            const { file, name, fault, otherVersion, description } = pack;
+            const { file, name, fault, otherVersion, description, project, stage, stamp } = pack;
             const why = whyNot(pack);
-            const line = why || (fault ? about.faults[fault]() : otherVersion ? inAnother(kind, otherVersion, version) : description);
+            const hint = why ? "" : fault ? about.faults[fault]() : otherVersion ? inAnother(kind, otherVersion, version) : "";
+            const line = why || hint || description;
             return (
               <li key={file}>
                 <label className="dialog-check">
@@ -114,8 +128,15 @@ export function CopyPacks({ id, kind, version, there, onClose, onCopy }: Props) 
                     disabled={why !== ""}
                     onChange={({ target }) => setTicked((before) => (target.checked ? [...before, file] : before.filter((one) => one !== file)))}
                   />
-                  <span>
-                    <span className="copy-packs-name">{name}</span> {line && <span className="copy-packs-line">{line}</span>}
+                  {/* A shader pack has no picture of its own. */}
+                  <ModPicture of={kind === "resource" ? { instance: from, pack: file, stamp } : project ? { project } : undefined} />
+                  <span className="copy-packs-pack">
+                    <ModName name={name} stage={stage} />{" "}
+                    {line && (
+                      <span className={hint ? "copy-packs-line copy-packs-hint" : "copy-packs-line"} title={line === description ? line : undefined}>
+                        {line}
+                      </span>
+                    )}
                   </span>
                 </label>
               </li>
@@ -123,9 +144,6 @@ export function CopyPacks({ id, kind, version, there, onClose, onCopy }: Props) 
           })}
         </ul>
       )}
-      {!hasNone && <p>{say("copy-packs.line")}</p>}
-      {/* It stays, so that a screen reader hears what appears in it. */}
-      <p role="status">{!problem && (!others || (from && !packs)) ? say("copy-packs.looking") : ""}</p>
     </Dialog>
   );
 }

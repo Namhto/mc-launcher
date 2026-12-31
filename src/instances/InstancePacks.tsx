@@ -427,7 +427,7 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
           id={id}
           kind={kind}
           version={version}
-          there={all.flatMap(({ project }) => project ?? [])}
+          isTurnedOn={hasSwitch}
           onClose={() => setCopying(false)}
           onCopy={(from, files) => {
             setCopying(false);
