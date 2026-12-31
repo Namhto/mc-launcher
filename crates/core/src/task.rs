@@ -16,7 +16,7 @@ use tokio::runtime::Runtime;
 use tokio::time::MissedTickBehavior;
 
 use crate::Outlet;
-use crate::busy::{Begun, Busy, ForInstance, Held, InstanceWork};
+use crate::busy::{Begun, Busy, ForInstance, Held};
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
 use crate::net::{CancellationToken, Transfer};

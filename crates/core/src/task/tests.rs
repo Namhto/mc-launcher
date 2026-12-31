@@ -11,6 +11,7 @@ use sha1::{Digest, Sha1};
 use tempfile::TempDir;
 
 use super::*;
+use crate::busy::InstanceWork;
 use crate::event::LogLine;
 use crate::net::{Download, Expected, Net, Settings};
 
