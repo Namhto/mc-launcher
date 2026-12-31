@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { CoreError, FabricVersions, GameVersion, GameVersions, Kind, Memory, NewInstance as Wanted, PlannedMod, PlannedResult, PresetPlanSeen, PresetSeen } from "../core/bindings";
 import { choose, entriesOf } from "../parts/dropdown-in-tests";
 import { iconsInTests } from "../parts/icons-in-tests";
-import { FOLLOWS_NOTHING, NO_JAVA } from "../presets/java-in-tests";
+import { NO_JAVA } from "../presets/java-in-tests";
 import { lastApplied, setLastApplied } from "../presets/lastApplied";
 import { addressOfNewWith, MODDED } from "../shell/route";
 import { NewInstance } from "./NewInstance";
@@ -61,7 +61,7 @@ let notOpened: CoreError | undefined;
 const planOf = (game: string, results: PlannedResult[]): PresetPlanSeen => {
   const mods = results.map((result, at): PlannedMod => ({ project: `p${at}`, name: `Mod ${at}`, kind: "mod", version: "1.0", bytes: 1024, result, isOptional: false }));
   const files = results.filter(({ type }) => ["ready", "unfinished", "added"].includes(type)).length;
-  return { game, mods, removed: [], problems: [], torn: [], files, bytes: 1024 * files, changes: true, addsFabric: false, wakes: 0, token: "one" };
+  return { game, mods, removed: [], problems: [], torn: [], files, bytes: 1024 * files, changes: true, addsFabric: false, wakes: 0, token: "one", packs: [], sortsPacks: false, isPlain: results.every(({ type }) => type === "ready" || type === "added") };
 };
 const READY: PlannedResult = { type: "ready", data: { isAnother: false } };
 const MISSING: PlannedResult = { type: "missing", data: { newestGame: null } };
@@ -768,16 +768,9 @@ test("with nothing left to decide the mods of the preset come with Create", asyn
   expect(lastApplied()).toEqual({ task: 7, instance: "made", preset: "mine" });
 });
 
-test.for<[string, Partial<PresetPlanSeen>]>([
-  ["another version of a mod", { mods: planOf("", [{ type: "ready", data: { isAnother: true } }]).mods }],
-  ["a mod that stays out", { mods: planOf("", [READY, MISSING]).mods }],
-  ["a mod that somebody has to choose", { mods: [{ ...planOf("", [READY]).mods[0]!, isOptional: true }] }],
-  ["two mods that do not work together", { problems: [{ type: "breaks", data: { what: { project: "p0", name: "Fire" }, breaks: { project: "p1", name: "Ice" }, versions: "" } }] as unknown as PresetPlanSeen["problems"] }],
-  ["a mod of which two builds are wanted", { torn: [{ what: { project: "p0", name: "Fire" }, wantedBy: [], isNamedByThePreset: false }] }],
-  ["a Java option that stays off", { links: { ...FOLLOWS_NOTHING, off: 1 } }],
-])("%s is seen before it comes", async ([, more]) => {
+test("what the core does not call plain is seen before it comes", async () => {
   presets = [preset("mine", 1)];
-  planOfTheNew = () => ({ ...planOf("26.4.1", [READY]), ...more });
+  planOfTheNew = () => ({ ...planOf("26.4.1", [READY]), isPlain: false });
   await openModded(addressOfNewWith("mine"));
   press();
   await waitFor(() => expect(window.location.hash).toBe("#/apply-to-instance/made/mine"));

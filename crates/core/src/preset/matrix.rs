@@ -10,9 +10,12 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use super::packs::pack_for;
 use super::{Entry, Preset};
 use crate::Outlet;
 use crate::content::about::shown;
+use crate::content::packs::find::{fits, is_for, newest_game};
+use crate::content::packs::pack_kind;
 use crate::content::resolve::{Staged, best, is_mod};
 use crate::content::{Build, Kind, Source, Stage, side_by_side};
 use crate::error::{Error, ErrorCode};
@@ -82,6 +85,12 @@ pub enum Cell {
         version: String,
         stage: Stage,
     },
+    /// A pack without a build for this version. Its newest one comes, and this is the version that it is for.
+    ForAnother {
+        version: String,
+        stage: Stage,
+        game: Option<String>,
+    },
     Missing,
     /// The source does not have the project any more.
     Gone,
@@ -89,7 +98,7 @@ pub enum Cell {
     NotKnown,
     /// The loader of the preset is not there for this version.
     NoLoader,
-    /// It is not a mod, and nothing else can be applied yet.
+    /// It is a data pack, which cannot be applied yet.
     NotAMod,
 }
 
@@ -97,6 +106,9 @@ pub enum Cell {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Kept {
     projects: BTreeMap<String, Told>,
+    /// The same for the packs.
+    #[serde(default)]
+    packs: BTreeMap<String, ToldPack>,
 }
 
 impl Document for Kept {
@@ -122,6 +134,62 @@ struct ToldBuild {
     stage: Stage,
     /// Those that were asked for.
     games: Vec<String>,
+}
+
+/// What is kept of a pack.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct ToldPack {
+    updated: i64,
+    /// The build that the preset names.
+    named: Option<String>,
+    /// What comes for each version that it was asked for, or nothing when the source has the project no more.
+    comes: Option<BTreeMap<String, Option<ComingPack>>>,
+    games: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct ComingPack {
+    version: String,
+    stage: Stage,
+    is_for_it: bool,
+    /// The newest version of the game that it is for.
+    game: Option<String>,
+}
+
+impl ToldPack {
+    /// The build for each version is chosen as the plan does it.
+    fn new(named: Option<String>, games: &[String], builds: Option<&[Build]>) -> Self {
+        let coming = |game: &String, builds: &[Build]| {
+            let build = pack_for(builds, named.as_deref(), game)?;
+            Some(ComingPack {
+                version: shown(&build.version),
+                stage: build.stage,
+                is_for_it: is_for(build, game),
+                game: newest_game(build),
+            })
+        };
+        Self {
+            updated: now(),
+            comes: builds.map(|builds| {
+                let games = games.iter();
+                games
+                    .map(|game| (game.clone(), coming(game, builds)))
+                    .collect()
+            }),
+            games: games.to_vec(),
+            named,
+        }
+    }
+
+    fn is_enough(&self, named: Option<&String>, games: &[String]) -> bool {
+        is_fresh(self.updated)
+            && self.named.as_ref() == named
+            && games.iter().all(|game| self.games.contains(game))
+    }
+}
+
+fn is_fresh(updated: i64) -> bool {
+    (0..FRESH).contains(&(now() - updated))
 }
 
 impl Staged for ToldBuild {
@@ -151,8 +219,9 @@ impl Told {
 
     /// Whether the source need not be asked about these versions now.
     fn is_enough(&self, loader: LoaderKind, games: &[String]) -> bool {
-        let is_fresh = (0..FRESH).contains(&(now() - self.updated));
-        is_fresh && self.loader == loader && games.iter().all(|game| self.games.contains(game))
+        is_fresh(self.updated)
+            && self.loader == loader
+            && games.iter().all(|game| self.games.contains(game))
     }
 }
 
@@ -204,18 +273,32 @@ impl Look<'_> {
         let mut problem = None;
         if let Some(source) = &self.source {
             let answers;
-            (answers, problem) = asked(source, preset, &for_mods, kept, self.is_wanted).await;
+            let all: Vec<String> = games.iter().map(|game| game.id.clone()).collect();
+            let both = (for_mods.as_slice(), all.as_slice());
+            (answers, problem) = asked(source, preset, both, kept, self.is_wanted).await;
             if let Some(error) = &problem {
                 self.warn(error);
             }
             if !answers.is_empty() {
-                kept.projects.extend(answers);
+                for answer in answers {
+                    match answer {
+                        Answered::Mod(project, told) => {
+                            kept.projects.insert(project, told);
+                        }
+                        Answered::Pack(project, told) => {
+                            kept.packs.insert(project, told);
+                        }
+                    }
+                }
                 let here: HashSet<&str> = preset
                     .entries
                     .iter()
                     .map(|one| one.project.as_str())
                     .collect();
                 kept.projects.retain(|project, told| {
+                    here.contains(project.as_str()) || now() - told.updated < FORGOTTEN
+                });
+                kept.packs.retain(|project, told| {
                     here.contains(project.as_str()) || now() - told.updated < FORGOTTEN
                 });
                 let written = kept.clone();
@@ -234,25 +317,35 @@ impl Look<'_> {
     }
 }
 
-/// What the source says about the mods of which too little is kept, and why it did not say all.
+/// What the source said about one project.
+enum Answered {
+    Mod(String, Told),
+    Pack(String, ToldPack),
+}
+
+/// What the source says about the entries of which too little is kept, and why it did not say all. Mods are asked for the
+/// versions that the loader is there for, and packs for `all`.
 async fn asked(
     source: &Arc<dyn Source>,
     preset: &Preset,
-    games: &[String],
+    (games, all): (&[String], &[String]),
     kept: &Kept,
     is_wanted: &(dyn Fn() -> bool + Sync),
-) -> (Vec<(String, Told)>, Option<Error>) {
+) -> (Vec<Answered>, Option<Error>) {
     let loader = preset.loader;
-    if games.is_empty() {
-        return (Vec::new(), None);
-    }
     let is_enough = |project: &str| {
         let told = kept.projects.get(project);
         told.is_some_and(|told| told.is_enough(loader, games))
     };
-    let mods = preset.entries.iter().filter(|one| one.kind == Kind::Mod);
-    let mut wanted: Vec<String> = mods.map(|one| one.project.clone()).collect();
-    wanted.retain(|project| !is_enough(project));
+    let mut wanted: Vec<Entry> = preset.entries.clone();
+    wanted.retain(|one| match (one.kind, pack_kind(one.kind)) {
+        (Kind::Mod, _) => !games.is_empty() && !is_enough(&one.project),
+        (_, Some(_)) => {
+            let told = kept.packs.get(&one.project);
+            !all.is_empty() && !told.is_some_and(|told| told.is_enough(one.version.as_ref(), all))
+        }
+        _ => false,
+    });
     let mut told = Vec::new();
     let mut problem = None;
     let mut is_away = false;
@@ -260,12 +353,25 @@ async fn asked(
         if !is_wanted() {
             break;
         }
-        let answers = side_by_side(some.to_vec(), |project: String| {
-            let (source, games) = (Arc::clone(source), games.to_vec());
+        let answers = side_by_side(some.to_vec(), |one: Entry| {
+            let (source, games, all) = (Arc::clone(source), games.to_vec(), all.to_vec());
             async move {
-                let builds = source.builds_for(&project, loader, &games).await;
+                let project = one.project;
                 // One without an answer does not take the answers of the others away.
-                Ok(builds.map(|builds| (project, Told::new(loader, &games, builds))))
+                Ok(match pack_kind(one.kind) {
+                    None => {
+                        let builds = source.builds_for(&project, loader, &games).await;
+                        builds
+                            .map(|builds| Answered::Mod(project, Told::new(loader, &games, builds)))
+                    }
+                    Some(kind) => {
+                        let builds = source.builds(&project, &fits(kind, None)).await;
+                        builds.map(|builds| {
+                            let told = ToldPack::new(one.version, &all, builds.as_deref());
+                            Answered::Pack(project, told)
+                        })
+                    }
+                })
             }
         });
         let answers = match answers.await {
@@ -293,7 +399,12 @@ fn table(preset: &Preset, games: Vec<Column>, kept: &Kept, problem: Option<Error
     let entries = preset.entries.iter().map(|entry| {
         let told = kept.projects.get(&entry.project);
         let told = told.filter(|told| told.loader == preset.loader);
-        let cells = games.iter().map(|game| cell(entry, preset, game, told));
+        let told_pack = kept.packs.get(&entry.project);
+        let told_pack = told_pack.filter(|told| told.named == entry.version);
+        let cells = games.iter().map(|game| match pack_kind(entry.kind) {
+            Some(_) => cell_of_pack(&game.id, told_pack),
+            None => cell(entry, preset, game, told),
+        });
         EntryGames {
             project: entry.project.clone(),
             kind: entry.kind,
@@ -321,6 +432,35 @@ fn table(preset: &Preset, games: Vec<Column>, kept: &Kept, problem: Option<Error
         mods: count(mods().count()),
         entries,
         problem,
+    }
+}
+
+fn cell_of_pack(game: &str, told: Option<&ToldPack>) -> Cell {
+    let Some(told) = told else {
+        return Cell::NotKnown;
+    };
+    let Some(comes) = &told.comes else {
+        return Cell::Gone;
+    };
+    match comes.get(game).cloned() {
+        None => Cell::NotKnown,
+        Some(None) => Cell::Missing,
+        Some(Some(ComingPack {
+            version,
+            stage,
+            is_for_it: true,
+            ..
+        })) => Cell::Ready { version, stage },
+        Some(Some(ComingPack {
+            version,
+            stage,
+            game,
+            ..
+        })) => Cell::ForAnother {
+            version,
+            stage,
+            game,
+        },
     }
 }
 

@@ -155,6 +155,8 @@ pub(crate) struct Applied {
     pub pinned: BTreeSet<String>,
     /// The projects that the preset gives. One of them is no library, also when another mod needs it.
     pub mods: BTreeSet<String>,
+    /// The projects that come beside it because the player has agreed to them. They are the player's own.
+    pub own: BTreeSet<String>,
     /// The mod loader that the instance gets with it, when it has none.
     pub loader: Option<Loader>,
 }
@@ -648,7 +650,9 @@ impl Adder {
             .partition(|one| builds.contains_key(&one.project));
         if let Some(preset) = &preset {
             let mut own = steps.iter_mut();
-            while let Some(one) = own.find(|one| preset.mods.contains(&one.project)) {
+            let is_own =
+                |project: &String| preset.mods.contains(project) || preset.own.contains(project);
+            while let Some(one) = own.find(|one| is_own(&one.project)) {
                 one.by = None;
             }
         }
@@ -684,7 +688,16 @@ impl Adder {
                 id: one.about.id.clone(),
             },
         };
+        let came = steps.iter();
+        let came = came.filter(|one| matches!(one.what, What::Fetch(_)));
+        let came: BTreeSet<String> = came.map(|one| one.project.clone()).collect();
         record(steps, &mut lock, &wanted);
+        for project in preset.iter().flat_map(|one| &one.own) {
+            let entry = lock.of_mut(Kind::Mod, project);
+            if let Some(entry) = entry.filter(|_| came.contains(project)) {
+                entry.reason = Reason::User;
+            }
+        }
         for (project, build) in &builds {
             let entry = lock.of_mut(Kind::Mod, project);
             let sha512 = entry.map(|one| one.sha512.clone());

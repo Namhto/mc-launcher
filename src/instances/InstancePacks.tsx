@@ -13,6 +13,8 @@ import { openHere } from "../shell/openHere";
 import { addressOfBrowse } from "../shell/route";
 import { isGoing, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
+import { PresetComes } from "../presets/ApplyAPreset";
+import { isApplying, lastApplied, useSaysTheLastApplied } from "../presets/lastApplied";
 import { lastEnding } from "../tasks/useTasks";
 import { say } from "../text/say";
 import "./instanceMods.css";
@@ -97,8 +99,9 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
   const before = useRef<string[]>(undefined);
   /** The first pack that the task has brought. */
   const [arrived, setArrived] = useState<string>();
-  /** The number of the task that the player began here last. */
-  const [started, setStarted] = useState<number>();
+  /** The number of the task that the player began here last, or of the preset that they applied before they came here. */
+  const [started, setStarted] = useState(() => (lastApplied()?.instance === id ? lastApplied()!.task : undefined));
+  useSaysTheLastApplied(id, tasks);
   const search = useRef<HTMLInputElement>(null);
   const part = useRef<HTMLElement>(null);
   /** The player has begun an update, and its button goes away once there is nothing more to do with it. */
@@ -340,7 +343,8 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
       <p role="status" className="instance-mods-news">
         {removed || news || (isChecked && newer.length === 0 && say("instance-mods.none-newer"))}
       </p>
-      {isEmpty && (
+      {isEmpty && isApplying(tasks, id) && <PresetComes />}
+      {isEmpty && !isApplying(tasks, id) && (
         <div className="not-here-yet">
           <p>
             {about.none()} {say("instance-packs.none.how")}

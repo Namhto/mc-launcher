@@ -1035,7 +1035,7 @@ test("the Mods tab of a Vanilla instance says that a preset is on its way, and w
   const applying: Task = { id: 9, title: "Survival: applying Lights", instance: { id: "survival", work: "apply", project: null }, state: { type: "running" }, stage: "", percent: 10, doneBytes: null, totalBytes: null, ended: null, ending: null, made: null };
   const send = (more: Partial<Task> = {}) => act(() => emit("core-event", { type: "task", data: { ...applying, ...more } }));
   await send();
-  screen.getByText("The mods of the preset are on their way.");
+  screen.getByText("The preset is on its way.");
   expect(screen.queryByRole("button", { name: "Add Fabric and choose mods" })).toBeNull();
 
   await send({ state: { type: "failed", error: { code: "network", message: "Modrinth is busy." } }, ending: 1 });

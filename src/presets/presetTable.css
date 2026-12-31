@@ -6,6 +6,7 @@
 /* So that "No build yet" has room in the smallest window. */
 .preset-mods .table th + th,
 .preset-mods .table th + td,
+.preset-mods .table td + th,
 .preset-mods .table td + td {
   padding-inline: var(--space-4);
 }
@@ -16,8 +17,9 @@
   padding-block: 0;
 }
 
-/* A number can take two lines, which do not touch the lines of the table. */
-.preset-mods .table td:has(.preset-number) {
+/* A number and a name can take two lines, which do not touch the lines of the table. */
+.preset-mods .table td:has(.preset-number),
+.preset-mods .table th:has(.preset-kind) {
   padding-block: var(--space-2);
 }
 
@@ -59,6 +61,20 @@
   font-weight: var(--weight-strong);
 }
 
+/* What there is to know about the packs, below their table. */
+.preset-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.preset-notes > p {
+  margin: 0;
+  max-width: var(--width-text);
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
 /* What the columns are, and the button that adds a row. */
 .preset-about-games {
   display: flex;
@@ -67,8 +83,10 @@
   gap: var(--space-4) var(--space-8);
 }
 
+/* It takes all of the room, so that the buttons stand together at the end. */
 .preset-about-games > p {
   flex: 1 1 0;
+  max-width: none;
   margin: 0;
   color: var(--muted);
   font-size: var(--size-secondary);

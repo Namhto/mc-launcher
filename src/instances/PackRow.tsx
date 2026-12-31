@@ -1,9 +1,9 @@
-import { type KeyboardEvent, useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { InstancePack, OtherVersion, PackAge, PackKind, Task } from "../core/bindings";
 import { Button } from "../parts/Button";
-import { Icon } from "../parts/Icon";
 import { ModName, ModPicture } from "../parts/ModLooks";
 import { type MenuAction, MoreMenu } from "../parts/MoreMenu";
+import { PlaceInOrder } from "../parts/PlaceInOrder";
 import { Switch } from "../parts/Switch";
 import { inShort } from "../tasks/going";
 import { say } from "../text/say";
@@ -91,41 +91,11 @@ export function PackRow(props: Props) {
     if (isNew) own.current?.scrollIntoView({ block: "nearest" });
   }, [isNew]);
   const whyNot = waitsFor ?? (isRunning ? say("instance-packs.order-later") : undefined);
-  const move = (isUp: boolean) => {
-    if (!whyNot && place && place !== (isUp ? 1 : of)) onMove(isUp);
-  };
-  const moveByKey = (event: KeyboardEvent) => {
-    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-    // Else the page moves as well.
-    event.preventDefault();
-    move(event.key === "ArrowUp");
-  };
-  const arrow = (isUp: boolean) => (
-    <Button
-      square
-      aria-label={say(isUp ? "instance-packs.up" : "instance-packs.down", { name })}
-      title={whyNot ?? say(isUp ? "instance-packs.up.short" : "instance-packs.down.short")}
-      // It keeps the keyboard at the end of the list.
-      aria-disabled={!!whyNot || place === (isUp ? 1 : of) || undefined}
-      onKeyDown={moveByKey}
-      onClick={() => move(isUp)}
-    >
-      <Icon size={16} strokeWidth={2.5}>
-        <path d={isUp ? "m6 15 6-6 6 6" : "m6 9 6 6 6-6"} />
-      </Icon>
-    </Button>
-  );
   return (
     <tr ref={own} aria-label={name} data-row={row} tabIndex={-1}>
       {isOrdered && (
         <td className="packs-place">
-          {place && (
-            <span>
-              <span>{place}</span>
-              {arrow(true)}
-              {arrow(false)}
-            </span>
-          )}
+          {place && <PlaceInOrder name={name} place={place} of={of} whyNot={whyNot} onMove={onMove} />}
         </td>
       )}
       <th scope="row">

@@ -1,8 +1,9 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
-import type { Cell, CoreError, PresetGames, PresetSeen } from "../core/bindings";
+import type { Cell, CoreError, EntrySeen, PresetChange, PresetGames, PresetSeen } from "../core/bindings";
 import { iconsInTests } from "../parts/icons-in-tests";
+import type { PresetPart } from "../shell/route";
 import { NO_JAVA } from "./java-in-tests";
 import { PresetParts } from "./PresetScreen";
 import { forgetModNames } from "./useModNames";
@@ -12,7 +13,7 @@ const beta: Cell = { type: "unfinished", data: { version: "0.9", stage: "beta" }
 const missing: Cell = { type: "missing" };
 const notKnown: Cell = { type: "notKnown" };
 
-const entry = (project: string, kind: "mod" | "datapack" = "mod") => ({ project, kind, short: null });
+const entry = (project: string, kind: EntrySeen["kind"] = "mod") => ({ project, kind, short: null });
 const mine = (more: Partial<PresetSeen> = {}): PresetSeen => ({
   id: "mine",
   name: "Mine",
@@ -75,8 +76,8 @@ const settled = (action: () => unknown = () => undefined) =>
     await new Promise((resolve) => setTimeout(resolve));
   });
 const nobody = () => undefined;
-const part = (preset: PresetSeen) => (
-  <PresetParts preset={preset} part="mods" asked={undefined} onClose={nobody} problem="" onChange={nobody} onAsk={() => Promise.resolve("")} />
+const part = (preset: PresetSeen, shelf: PresetPart = "mods", onChange: (change: PresetChange) => void = nobody) => (
+  <PresetParts preset={preset} part={shelf} asked={undefined} onClose={nobody} problem="" onChange={onChange} onAsk={() => Promise.resolve("")} />
 );
 const open = async (preset = mine()) => {
   const { rerender } = render(part(preset));
@@ -269,4 +270,59 @@ test("the names that did not come are asked for again with the builds", async ()
   names = (project) => project.toUpperCase();
   await press("Try again");
   expect(table()[1]![0]).toBe("SODIUM");
+});
+
+const forAnother = (game: string | null): Cell => ({ type: "forAnother", data: { version: "1.2", stage: "release", game } });
+
+test("resource packs have their order, and say for which version their newest build is", async () => {
+  const entries = [entry("sodium"), entry("fancy", "resourcepack"), entry("plain", "resourcepack"), entry("sun", "shaderpack")];
+  const changes: PresetChange[] = [];
+  const preset = mine({ entries });
+  const { rerender } = render(part(preset, "resource-packs", (change) => changes.push(change)));
+  await settled();
+  const cells = { fancy: [ready("2.0"), forAnother("26.4-rc-1")], plain: [forAnother(null), missing] };
+  const packs = Object.entries(cells).map(([project, cells]) => ({ project, kind: "resourcepack" as const, cells }));
+  await says({ ...about({ "26.4.1": null, "1.20.1": null }, {}), mods: 1, entries: [...packs, { project: "sun", kind: "shaderpack", cells: [notKnown, notKnown] }] });
+  // No row counts them, because every pack is installed.
+  expect(table()).toEqual([
+    ["Order", "Pack", "26.4.1", "1.20.1"],
+    ["1", "FANCY", "Ready", "For 26.4-rc-1"],
+    ["2", "PLAIN", "For another version", "No build yet"],
+  ]);
+  // Of these packs everything is known.
+  screen.getByText("The columns are the game versions of your instances.");
+  screen.getByText("When two packs change the same texture, the one higher in the list wins.");
+  screen.getByText(/^Every pack is installed\./);
+  expect(screen.getByRole("link", { name: "Browse packs" }).getAttribute("href")).toBe("#/add-to-preset/mine/resource-packs");
+
+  await press("Move FANCY up");
+  expect(changes).toEqual([]);
+  const down = screen.getByRole("button", { name: "Move FANCY down" });
+  down.focus();
+  await press("Move FANCY down");
+  expect(changes).toEqual([{ type: "move", data: { project: "fancy", kind: "resourcepack", isUp: false } }]);
+  await settled(() => rerender(part(mine({ entries: [entries[0]!, entries[2]!, entries[1]!, entries[3]!] }), "resource-packs")));
+  expect(table().map((row) => row[1])).toEqual(["Pack", "PLAIN", "FANCY"]);
+  expect(document.activeElement).toBe(down);
+  screen.getByText("FANCY is 2 of 2");
+  // Another order is no reason to ask again.
+  expect(asked).toHaveLength(2);
+});
+
+test("of the shader packs the first is the one in use", async () => {
+  render(part(mine({ entries: [entry("sun", "shaderpack"), entry("mist", "shaderpack")] }), "shader-packs"));
+  await settled();
+  expect(table()[1]![1]).toBe("SUNWill be in use");
+  expect(table()[2]![1]).toBe("MIST");
+  screen.getByText("Shader packs need Iris. When an instance does not have it, Apply offers to add it.");
+  expect(screen.queryByText(/change the same texture/)).toBeNull();
+});
+
+test("a part without anything offers to add something", async () => {
+  render(part(mine(), "shader-packs"));
+  await settled();
+  screen.getByText("No shader packs in this preset yet. They need the mod Iris, which Apply offers to add.");
+  screen.getByRole("link", { name: "Browse packs" });
+  expect(screen.queryByRole("table")).toBeNull();
+  expect(screen.getAllByRole("link").map((one) => one.textContent).slice(0, 4)).toEqual(["Mods 2", "Resource packs", "Shader packs", "Settings"]);
 });

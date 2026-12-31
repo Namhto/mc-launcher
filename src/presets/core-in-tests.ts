@@ -35,6 +35,15 @@ function changed(one: PresetSeen, change: PresetChange): PresetSeen {
   if (change.type === "memory") return { ...one, java: { ...one.java, memoryMb: change.data } };
   if (change.type === "collector") return { ...one, java: { ...one.java, gc: change.data } };
   if (change.type === "javaOptions") return { ...one, java: { ...one.java, options: change.data, count: change.data ? change.data.split(" ").length : 0 } };
+  if (change.type === "move") {
+    const { project, kind, isUp } = change.data;
+    const entries = [...one.entries];
+    const at = entries.findIndex((entry) => entry.project === project && entry.kind === kind);
+    const isOfThem = (entry: EntrySeen, place: number) => entry.kind === kind && (isUp ? place < at : place > at);
+    const other = isUp ? entries.findLastIndex(isOfThem) : entries.findIndex(isOfThem);
+    if (at >= 0 && other >= 0) [entries[at], entries[other]] = [entries[other]!, entries[at]!];
+    return { ...one, entries };
+  }
   return { ...one, entries: one.entries.filter(({ project, kind }) => project !== change.data.project || kind !== change.data.kind) };
 }
 

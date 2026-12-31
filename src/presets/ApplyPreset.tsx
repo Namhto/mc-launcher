@@ -1,5 +1,5 @@
 import { type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { commands, type Instance, type PlannedMod, type PresetPlanSeen, type PresetSeen } from "../core/bindings";
+import { commands, type Instance, type PresetPlanSeen, type PresetSeen } from "../core/bindings";
 import { useInstances } from "../instances/useInstances";
 import { Button, ButtonLink } from "../parts/Button";
 import { Dropdown } from "../parts/Dropdown";
@@ -19,11 +19,11 @@ import { lastEnding, useTasks } from "../tasks/useTasks";
 import { say } from "../text/say";
 import "./applyPreset.css";
 import { lastApplied, setLastApplied } from "./lastApplied";
-import { PlanInFull, PlanInShort } from "./PlanInWords";
+import { packsToFetch, PlanInFull, PlanInShort } from "./PlanInWords";
 import { hasJava } from "./PresetJava";
 import { usePlan } from "./usePlan";
 import { usePresets } from "./usePresets";
-import { hasMods } from "./whatIsIn";
+import { hasMods, partFor } from "./whatIsIn";
 
 interface Props {
   /** The preset, when the player came from it. */
@@ -119,7 +119,7 @@ export function ApplyPreset({ preset: from, instance: to, chosen, heading }: Pro
               <p>{`${notFor(instance)} ${say("new-instance.preset.without")}`}</p>
             </div>
           ) : preset.entries.length === 0 && !hasJava(preset.java) ? (
-            <NotYet text={say("presets.empty")} button={say("mods.title")} address={addressOfAddToPreset(preset.id)} />
+            <NotYet text={say("presets.empty")} button={say("mods.title")} address={addressOfAddToPreset(preset.id, "mods")} />
           ) : (
             <Review key={JSON.stringify([preset.id, instance.id])} preset={preset} instance={instance} back={back.address} heading={heading} />
           )}
@@ -211,7 +211,7 @@ function Review({ preset, instance, back, heading }: OfAReview) {
   const isWorking = going !== undefined || (started !== undefined && !end) || end?.isDone === true;
 
   // What changed is seen there.
-  const part = preset.entries.length > 0 ? "mods" : "settings";
+  const part = partFor(preset);
   useEffect(() => {
     if (end?.isDone) {
       setLastApplied({ task: end.id, instance: instance.id, preset: preset.id });
@@ -235,7 +235,7 @@ function Review({ preset, instance, back, heading }: OfAReview) {
     setStarted(undefined);
     wasPressed.current = true;
   };
-  const decide = ({ project }: PlannedMod, isWanted: boolean) => {
+  const decide = (project: string, isWanted: boolean) => {
     if (isWorking) return;
     forget();
     setSkipped((before) => [...before.filter((one) => one !== project), ...(isWanted ? [] : [project])]);
@@ -290,7 +290,7 @@ function Review({ preset, instance, back, heading }: OfAReview) {
             ) : (
               plan.changes && (
                 <Button primary aria-disabled={isAsking || undefined} onClick={() => void apply()}>
-                  {plan.files > 0 ? say("apply.install", { count: plan.files }) : say("apply.do")}
+                  {install(plan)}
                 </Button>
               )
             )}
@@ -299,6 +299,15 @@ function Review({ preset, instance, back, heading }: OfAReview) {
       )}
     </>
   );
+}
+
+/** What the button does, for what is fetched. */
+function install(plan: PresetPlanSeen): string {
+  const { files: count } = plan;
+  const packs = packsToFetch(plan);
+  if (count === 0) return say("apply.do");
+  if (packs === 0) return say("apply.install", { count });
+  return packs === count ? say("apply.install-packs", { count }) : say("apply.install-files", { count });
 }
 
 /** What has to be fetched. */

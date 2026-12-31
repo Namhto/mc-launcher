@@ -49,8 +49,9 @@ test("the address of a preset has the name of its file, whatever it is", () => {
     expect(presetPartAt(addressOfPreset(id))).toBeUndefined();
     expect(idAt(addressOfPreset(id, "settings"))).toBe(id);
     expect(presetPartAt(addressOfPreset(id, "settings"))).toBe("settings");
-    expect(screenAt(addressOfAddToPreset(id))).toBe(ADD_TO_PRESET);
-    expect(idAt(addressOfAddToPreset(id))).toBe(id);
+    expect(screenAt(addressOfAddToPreset(id, "shader-packs"))).toBe(ADD_TO_PRESET);
+    expect(idAt(addressOfAddToPreset(id, "shader-packs"))).toBe(id);
+    expect(presetPartAt(addressOfAddToPreset(id, "shader-packs"))).toBe("shader-packs");
     expect(screenAt(addressOfApplyPreset(id))).toBe(APPLY_PRESET);
     expect(idAt(addressOfApplyPreset(id))).toBe(id);
     expect(screenAt(addressOfApplyTo(id))).toBe(APPLY_TO_INSTANCE);

@@ -10,6 +10,7 @@ use std::thread;
 
 use mc_launcher_core::auth::SignIn;
 use mc_launcher_core::busy::Begun;
+use mc_launcher_core::content::Kind;
 use mc_launcher_core::content::change::{ModChange, ModRemoval};
 use mc_launcher_core::content::choose::{ModVersion, VersionDoubts};
 use mc_launcher_core::content::faults::ModFinding;
@@ -261,27 +262,29 @@ async fn add_to_preset(
     core: State<'_, Core>,
     preset: String,
     project: String,
+    kind: Kind,
 ) -> Result<PresetSeen> {
-    core.answer_async("add_to_preset", core.add_to_preset(&preset, &project))
-        .await
+    let work = core.add_to_preset(&preset, &project, kind);
+    core.answer_async("add_to_preset", work).await
 }
 
-/// What of the mods of an instance goes into a preset. It reads their files.
+/// What of the mods and packs of an instance goes into a preset. It reads their files.
 #[tauri::command]
 async fn mods_for_preset(core: State<'_, Core>, instance: String) -> Result<Portable> {
     core.answer_async("mods_for_preset", core.mods_for_preset(&instance))
         .await
 }
 
-/// Saves the mods of an instance as a new preset. It can ask Modrinth for the names of their pages.
+/// Saves the mods of an instance as a new preset, with its packs of Modrinth when the player wants them. It can ask Modrinth for the names of their pages.
 #[tauri::command]
 async fn save_as_preset(
     core: State<'_, Core>,
     instance: String,
     name: String,
+    with_packs: bool,
 ) -> Result<PresetSeen> {
-    core.answer_async("save_as_preset", core.save_as_preset(&instance, &name))
-        .await
+    let work = core.save_as_preset(&instance, &name, with_packs);
+    core.answer_async("save_as_preset", work).await
 }
 
 /// For which versions of the player's instances a preset is ready. With `asks` it asks Modrinth about what is old or not
@@ -419,12 +422,12 @@ async fn instance_packs(
 #[tauri::command]
 async fn find_packs(
     core: State<'_, Core>,
-    instance: String,
+    instance: Option<String>,
     kind: PackKind,
     wanted: PackSearch,
 ) -> Result<FoundPacks> {
-    core.answer_async("find_packs", core.find_packs(&instance, kind, wanted))
-        .await
+    let work = core.find_packs(instance.as_deref(), kind, wanted);
+    core.answer_async("find_packs", work).await
 }
 
 /// The projects of the packs of a kind that are in an instance. It reads its files the first time, and asks Modrinth
@@ -1896,7 +1899,7 @@ mod tests {
         let mut with_sodium = made.clone();
         with_sodium["entries"] = json!([entry]);
         let add = |project: &str| {
-            let arguments = json!({ "preset": "mine", "project": project });
+            let arguments = json!({ "preset": "mine", "project": project, "kind": "mod" });
             ask("add_to_preset", arguments)
         };
         assert_eq!(add("AANobbMI"), Ok(with_sodium.clone()));
@@ -1946,15 +1949,15 @@ mod tests {
         fs::write(mods.join("mine.jar"), "my own").unwrap();
         let kept = r#"{ "schema": 1, "name": "Modded", "game": { "version": "26.4.1", "type": "release" } }"#;
         fs::write(folder.path().join("instances/modded/instance.json"), kept).unwrap();
-        let told = json!({ "mods": [], "pinned": [], "local": ["mine.jar"], "off": [], "libraries": false, "strays": [] });
+        let told = json!({ "mods": [], "pinned": [], "local": ["mine.jar"], "off": [], "libraries": false, "strays": [], "packs": [] });
         let asked = json!({ "instance": "modded" });
         assert_eq!(ask("mods_for_preset", asked), Ok(told));
-        let wanted = json!({ "instance": "modded", "name": "Mine" });
+        let wanted = json!({ "instance": "modded", "name": "Mine", "withPacks": false });
         let refused = ask("save_as_preset", wanted).unwrap_err();
         assert_eq!(refused["code"], "invalidInput");
 
         // Without an answer from Modrinth the mod goes in all the same.
-        let added = json!({ "preset": "mine-copy", "project": "gvQqBUqZ" });
+        let added = json!({ "preset": "mine-copy", "project": "gvQqBUqZ", "kind": "mod" });
         let added = ask("add_to_preset", added).unwrap();
         let entry = json!({ "project": "gvQqBUqZ", "kind": "mod", "short": null });
         assert_eq!(added["entries"][1], entry);

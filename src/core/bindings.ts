@@ -93,11 +93,11 @@ export const commands = {
 	/** Puts a preset into the recycle bin. */
 	deletePreset: (preset: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("delete_preset", { preset }, options)),
 	/** Adds a mod to a preset. It can ask Modrinth for the name of its page. */
-	addToPreset: (preset: string, project: string, options?: InvokeOptions) => typedError<PresetSeen, CoreError>(__TAURI_INVOKE("add_to_preset", { preset, project }, options)),
-	/** What of the mods of an instance goes into a preset. It reads their files. */
+	addToPreset: (preset: string, project: string, kind: ContentKind, options?: InvokeOptions) => typedError<PresetSeen, CoreError>(__TAURI_INVOKE("add_to_preset", { preset, project, kind }, options)),
+	/** What of the mods and packs of an instance goes into a preset. It reads their files. */
 	modsForPreset: (instance: string, options?: InvokeOptions) => typedError<Portable, CoreError>(__TAURI_INVOKE("mods_for_preset", { instance }, options)),
-	/** Saves the mods of an instance as a new preset. It can ask Modrinth for the names of their pages. */
-	saveAsPreset: (instance: string, name: string, options?: InvokeOptions) => typedError<PresetSeen, CoreError>(__TAURI_INVOKE("save_as_preset", { instance, name }, options)),
+	/** Saves the mods of an instance as a new preset, with its packs of Modrinth when the player wants them. It can ask Modrinth for the names of their pages. */
+	saveAsPreset: (instance: string, name: string, withPacks: boolean, options?: InvokeOptions) => typedError<PresetSeen, CoreError>(__TAURI_INVOKE("save_as_preset", { instance, name, withPacks }, options)),
 	/**
 	 * For which versions of the player's instances a preset is ready. With `asks` it asks Modrinth about what is old or not
 	 * known, and waits for the answer. Without it the answer comes at once, with what was known before.
@@ -136,7 +136,7 @@ export const commands = {
 	/** The packs of a kind in the folder of an instance. */
 	instancePacks: (instance: string, kind: PackKind, options?: InvokeOptions) => typedError<InstancePack[], CoreError>(__TAURI_INVOKE("instance_packs", { instance, kind }, options)),
 	/** A page of the packs of a kind that an instance can have. It asks Modrinth and waits for the answer. */
-	findPacks: (instance: string, kind: PackKind, wanted: PackSearch, options?: InvokeOptions) => typedError<FoundPacks, CoreError>(__TAURI_INVOKE("find_packs", { instance, kind, wanted }, options)),
+	findPacks: (instance: string | null, kind: PackKind, wanted: PackSearch, options?: InvokeOptions) => typedError<FoundPacks, CoreError>(__TAURI_INVOKE("find_packs", { instance, kind, wanted }, options)),
 	/**
 	 * The projects of the packs of a kind that are in an instance. It reads its files the first time, and asks Modrinth
 	 * about those that the launcher has not put there.
@@ -352,6 +352,12 @@ export type Cell =
 { type: "unfinished"; data: {
 	version: string,
 	stage: Stage,
+} } | 
+/**  A pack without a build for this version. Its newest one comes, and this is the version that it is for. */
+{ type: "forAnother"; data: {
+	version: string,
+	stage: Stage,
+	game?: string | null,
 } } | { type: "missing" } | 
 /**  The source does not have the project any more. */
 { type: "gone" } | 
@@ -359,7 +365,7 @@ export type Cell =
 { type: "notKnown" } | 
 /**  The loader of the preset is not there for this version. */
 { type: "noLoader" } | 
-/**  It is not a mod, and nothing else can be applied yet. */
+/**  It is a data pack, which cannot be applied yet. */
 { type: "notAMod" };
 
 /**  How Java frees the memory that the game no longer uses. */
@@ -578,6 +584,23 @@ export type ForInstance = {
 	/**  The project of the mod or the pack that is added or updated. */
 	project?: string | null,
 };
+
+/**  What the shader packs of a preset need, and the instance does not have. */
+export type ForShaders = 
+/**  Iris comes, or is turned on when there is no version. It is a mod of the player's own then. */
+{ type: "comes"; data: {
+	project: string,
+	version?: string | null,
+	stage?: Stage | null,
+} } | 
+/**  The player does without it. */
+{ type: "skipped"; data: {
+	project: string,
+} } | 
+/**  Iris, or something that it needs, has no build for this version of the game. */
+{ type: "noBuild" } | 
+/**  No mod runs with this version of the game. */
+{ type: "noFabric" };
 
 /**  The formats that a pack is made for, from the first to the last. */
 export type Formats = {
@@ -1350,6 +1373,22 @@ export type PackFault =
 /**  The kinds of packs that an instance has a folder for. The game reads resource packs, and Iris reads shader packs. */
 export type PackKind = "resource" | "shader";
 
+/**  What becomes of a pack. */
+export type PackResult = { type: "ready" } | 
+/**  It comes in its newest build, which is for this version of the game. */
+{ type: "forAnother"; data: {
+	game?: string | null,
+} } | { type: "there" } | { type: "turnedOn" } | 
+/**  The player does without it. `game` is the one that the build is for, when that is another one. */
+{ type: "skipped"; data: {
+	isForAnother: boolean,
+	game?: string | null,
+} } | 
+/**  It has no file that the game reads. */
+{ type: "missing" } | 
+/**  The source does not have it any more. */
+{ type: "gone" };
+
 /**  What the player wants to see. */
 export type PackSearch = {
 	words: string,
@@ -1464,6 +1503,17 @@ export type Portable = {
 	libraries: boolean,
 	/**  The libraries that came with a mod that is not in the preset. */
 	strays: string[],
+	/**  The packs, first the resource packs and then the shader packs. The player decides whether they come along. */
+	packs: PortablePacks[],
+};
+
+/**  The packs of one kind. */
+export type PortablePacks = {
+	kind: PackKind,
+	/**  Those that can go into the preset, beginning with the one that wins or that is in use. */
+	known: string[],
+	/**  The files that the launcher does not know as a pack of the source. */
+	local: string[],
 };
 
 /**  One change that the player makes to a preset. */
@@ -1480,6 +1530,12 @@ export type PresetChange = { type: "name"; data: string } | { type: "description
 { type: "remove"; data: {
 	project: string,
 	kind: ContentKind,
+} } | 
+/**  Lets an entry change places with the one of its kind above it or below it. */
+{ type: "move"; data: {
+	project: string,
+	kind: ContentKind,
+	isUp: boolean,
 } };
 
 export type PresetGame = {
@@ -1529,6 +1585,16 @@ export type PresetPlanSeen = {
 	bytes: number,
 	/**  Whether applying it changes anything. */
 	changes: boolean,
+	/**  The resource packs in the order of the preset, and then the shader packs. */
+	packs: SeenPack[],
+	/**  Whether the resource packs that are there get the order of the preset. */
+	sortsPacks: boolean,
+	/**  The name of the shader pack that is in use from then on, when another one is now. */
+	shader?: string | null,
+	/**  What there is to say about Iris, when the shader packs need it. */
+	iris?: ForShaders | null,
+	/**  Whether there is nothing to decide, and nothing that the player should read before. */
+	isPlain: boolean,
 	/**  Whether the instance gets Fabric, because it has no mod loader yet and mods need one. */
 	addsFabric: boolean,
 	/**  How many mods that are in its folder already load then too, and have nothing to do with the preset. */
@@ -1573,6 +1639,20 @@ export type RunningGame = {
 	since: number,
 	/**  Whether the player is stopping it. */
 	stopping: boolean,
+};
+
+/**  One pack of a preset. */
+export type SeenPack = {
+	project: string,
+	name: string,
+	kind: PackKind,
+	/**  What the player reads for the version of the build that comes, or that would. */
+	version?: string | null,
+	/**  How large its file is, when it is fetched. */
+	bytes?: number | null,
+	result: PackResult,
+	/**  The player decides about it each time. */
+	isOptional: boolean,
 };
 
 /**

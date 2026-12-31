@@ -69,9 +69,14 @@ export const DuplicatePreset = ({ preset, ...events }: { preset: Of } & Pick<Ask
   </NameDialog>
 );
 
-/** Asks for the name of a preset with the mods of an instance, and says which of them it gets. */
+/** Asks for the name of a preset with the mods of an instance, and says which of them it gets. The packs come along when the player wants them. */
 export function SaveAsPreset({ instance, portable, ...events }: { instance: Of; portable: Portable } & Pick<Asks, "onClose" | "onDone">) {
-  const { mods, pinned, local, off, libraries, strays } = portable;
+  const { mods, pinned, off, libraries, strays } = portable;
+  const packs = portable.packs.flatMap(({ known }) => known);
+  const [isTicked, setTicked] = useState(false);
+  // Without mods the packs are all there is.
+  const isWithPacks = packs.length > 0 && (isTicked || mods.length === 0);
+  const local = [...portable.local, ...(isWithPacks ? portable.packs.flatMap(({ local }) => local) : [])];
   const title = say("presets.save");
   const lines = (
     <>
@@ -79,6 +84,19 @@ export function SaveAsPreset({ instance, portable, ...events }: { instance: Of; 
         {mods.length === 0 ? say("presets.save.none") : <strong>{say("presets.save.mods", { count: mods.length })}</strong>}
         {mods.length > 0 && ` ${someOf(mods)}`}
       </p>
+      {packs.length > 0 &&
+        (mods.length === 0 ? (
+          <p>
+            <strong>{say("presets.save.packs-too", { count: packs.length })}</strong> {someOf(packs)}
+          </p>
+        ) : (
+          <label className="dialog-check">
+            <input type="checkbox" checked={isTicked} onChange={(event) => setTicked(event.target.checked)} />
+            <span>
+              {say("presets.save.packs", { count: packs.length })} {someOf(packs)}
+            </span>
+          </label>
+        ))}
       {libraries && <p>{say("presets.save.libraries")}</p>}
       {pinned.length > 0 && <p>{say("presets.save.pinned", { names: pinned.join(", ") })}</p>}
       {local.length > 0 && <p>{say("presets.save.local", { names: local.join(", ") })}</p>}
@@ -86,7 +104,7 @@ export function SaveAsPreset({ instance, portable, ...events }: { instance: Of; 
       {strays.length > 0 && <p>{say("presets.save.strays", { names: strays.join(", ") })}</p>}
     </>
   );
-  if (mods.length === 0) {
+  if (mods.length + packs.length === 0) {
     return (
       <Dialog title={title} cancel={say("dialog.close")} problem="" onClose={events.onClose}>
         {lines}
@@ -99,7 +117,7 @@ export function SaveAsPreset({ instance, portable, ...events }: { instance: Of; 
       action={say("presets.save.do")}
       label={say("presets.save.name")}
       begin={instance.name}
-      make={(name) => commands.saveAsPreset(instance.id, name)}
+      make={(name) => commands.saveAsPreset(instance.id, name, isWithPacks)}
       below={lines}
       {...events}
     />

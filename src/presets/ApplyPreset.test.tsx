@@ -3,7 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createRef } from "react";
 import { beforeEach, expect, test } from "vitest";
-import type { Begun, CoreError, Instance, PlannedMod, PlannedResult, PresetPlanSeen, PresetSeen, Task } from "../core/bindings";
+import type { Begun, CoreError, Instance, PlannedMod, PackResult, PlannedResult, PresetPlanSeen, PresetSeen, SeenPack, Task } from "../core/bindings";
 import { choose, entriesOf } from "../parts/dropdown-in-tests";
 import { iconsInTests } from "../parts/icons-in-tests";
 import { ApplyPreset } from "./ApplyPreset";
@@ -13,7 +13,8 @@ import { lastApplied, setLastApplied } from "./lastApplied";
 const wrong = (message: string): CoreError => ({ code: "storage", message });
 
 const mod = (name: string, result: PlannedResult = { type: "ready", data: { isAnother: false } }, more: Partial<PlannedMod> = {}): PlannedMod => ({ project: name.toLowerCase(), name, kind: "mod", version: "1.0", bytes: 1024 * 1024, result, isOptional: false, ...more });
-const planOf = (mods: PlannedMod[], more: Partial<PresetPlanSeen> = {}): PresetPlanSeen => ({ game: "26.4.1", mods, removed: [], problems: [], torn: [], files: mods.length, bytes: 1024 * 1024 * mods.length, changes: true, addsFabric: false, wakes: 0, links: null, token: "one", ...more });
+const planOf = (mods: PlannedMod[], more: Partial<PresetPlanSeen> = {}): PresetPlanSeen => ({ game: "26.4.1", mods, removed: [], problems: [], torn: [], files: mods.length, bytes: 1024 * 1024 * mods.length, changes: true, addsFabric: false, wakes: 0, links: null, token: "one", packs: [], sortsPacks: false, isPlain: false, ...more });
+const pack = (name: string, result: PackResult = { type: "ready" }, more: Partial<SeenPack> = {}): SeenPack => ({ project: name.toLowerCase(), name, kind: "resource", version: "2.0", bytes: result.type === "ready" || result.type === "forAnother" ? 2 * 1024 * 1024 : null, result, isOptional: false, ...more });
 const preset = (id: string, more: Partial<PresetSeen> = {}): PresetSeen => ({ id, name: `Name of ${id}`, description: "", builds: "release", java: NO_JAVA, entries: [{ project: "a", kind: "mod", short: "a" }], ...more });
 const instance = (id: string, more: Partial<Instance> = {}): Instance => ({ id, name: `The ${id}`, game: { version: "26.4.1", type: "release" }, loader: { kind: "fabric", version: "0.20.1" }, worlds: 0, mods: 0, resourcePacks: 0, shaderPacks: 0, packInGame: false, lastPlayed: null, java: {}, installed: true, colour: "green", presets: [], modpack: false, ...more });
 const task = (more: Partial<Task> = {}): Task => ({ id: 7, title: "The modded: applying Name of mine", instance: { id: "modded", work: "apply", project: null }, state: { type: "running" }, stage: "Downloading", percent: 40, doneBytes: null, totalBytes: null, ended: null, ending: null, ...more });
@@ -474,7 +475,7 @@ test("a preset or an instance that is gone is not replaced by another one", asyn
 test("an empty preset leads to its mods", async () => {
   presets = [preset("mine", { entries: [] })];
   await open();
-  expect(screen.getByRole("link", { name: "Add mods" }).getAttribute("href")).toBe("#/add-to-preset/mine");
+  expect(screen.getByRole("link", { name: "Add mods" }).getAttribute("href")).toBe("#/add-to-preset/mine/mods");
   expect(looked).toEqual([]);
 });
 
@@ -576,4 +577,87 @@ test("a failure that is tried again from the tray is over, and the player is led
   await send({ state: { type: "finished" }, ending: 3 });
   expect(window.location.hash).toBe("#/instance/modded/mods");
   expect(lastApplied()).toEqual({ task: 7, instance: "modded", preset: "mine" });
+});
+
+test("the packs of a preset are told apart from its mods, and one for another version can be left out", async () => {
+  presets = [preset("mine", { entries: [{ project: "sodium", kind: "mod", short: null }, { project: "fancy", kind: "resourcepack", short: null }] })];
+  plan = (skipped) => {
+    const old = pack("Old", skipped.includes("old") ? { type: "skipped", data: { isForAnother: true, game: "1.20.1" } } : { type: "forAnother", data: { game: "1.20.1" } });
+    const packs = [pack("Fancy"), old, pack("Here", { type: "there" }), pack("Off", { type: "turnedOn" }), pack("Lost", { type: "gone" }), pack("Odd", { type: "missing" })];
+    return planOf([mod("Sodium")], { packs, sortsPacks: true, files: skipped.length > 0 ? 2 : 3 });
+  };
+  await open();
+  await screen.findByText("1 pack is ready");
+  expect(lines().map((all) => all.join(" "))).toEqual([
+    "1 mod is ready It has a build for 26.4.1.",
+    "1 pack is ready Fancy",
+    "Old has no build for 26.4.1 Its newest one is for 1.20.1.",
+    "1 pack is turned on Off",
+    "1 pack is there already It stays as it is.",
+    "The resource packs get the order of the preset They go above the others of this instance.",
+    "1 pack is left out Odd has no file that the game can read.",
+    "1 pack is not on Modrinth any more Lost",
+  ]);
+  screen.getByRole("button", { name: "Install 3 files" });
+  choose(box("Old"), "Skip it for now");
+  await settled();
+  expect(looked.at(-1)).toEqual(["modded", "mine", "old"]);
+  // It stays where it was, so that the player can change their mind.
+  screen.getByText("Old has no build for 26.4.1");
+  screen.getByRole("button", { name: "Install 2 files" });
+});
+
+test("shader packs without Iris offer to add it", async () => {
+  presets = [preset("mine", { entries: [{ project: "sun", kind: "shaderpack", short: null }] })];
+  const sun = pack("Sun", { type: "ready" }, { kind: "shader" });
+  plan = (skipped) => planOf([], { packs: [sun], shader: "Sun", files: skipped.length > 0 ? 1 : 2, iris: skipped.length > 0 ? { type: "skipped", data: { project: "iris" } } : { type: "comes", data: { project: "iris", version: "1.9", stage: "release" } } });
+  await open();
+  await screen.findByText("Shader packs need the mod Iris");
+  expect(lines().map((all) => all.join(" "))).toEqual(["Shader packs need the mod Iris Without Iris, the game ignores them.", "1 pack is ready Sun", "Sun becomes the shader pack in use The others stay in the list."]);
+  screen.getByRole("button", { name: "Install 2 files" });
+  choose(box("Iris"), "Skip it for now");
+  await settled();
+  expect(looked.at(-1)).toEqual(["modded", "mine", "iris"]);
+  screen.getByText("Shader packs need the mod Iris");
+  choose(box("Iris"), "Add Iris");
+  await settled();
+  choose(box("Iris"), "Skip it for now");
+  await settled();
+  // What is left are packs alone, and the player sees them where they are.
+  await settled(() => fireEvent.click(screen.getByRole("button", { name: "Install 1 pack" })));
+  await send({ state: { type: "finished" }, stage: "Name of mine is applied." });
+  expect(window.location.hash).toBe("#/instance/modded/shader-packs");
+});
+
+test.each([
+  [{ type: "noBuild" }, "Iris has no build for 26.4.1 yet"],
+  [{ type: "noFabric" }, "Iris needs Fabric, which does not support 26.4.1"],
+] as const)("shader packs come also where Iris cannot: %o", async (iris, words) => {
+  plan = () => planOf([], { packs: [pack("Sun", { type: "ready" }, { kind: "shader" })], files: 1, iris });
+  await open();
+  await screen.findByText(words);
+  screen.getByText("The shader packs come all the same, and the game ignores them.");
+  screen.getByRole("button", { name: "Install 1 pack" });
+});
+
+test("an instance with all of it has nothing to install", async () => {
+  plan = () => planOf([mod("Sodium", { type: "there" })], { packs: [pack("Fancy", { type: "there" })], files: 0, changes: false });
+  await open();
+  await screen.findByText("This instance has everything that the preset gives");
+  expect(lines().map((all) => all.join(" "))).toHaveLength(1);
+});
+
+test("the list of a plan has the packs and Iris too", async () => {
+  const packs = [pack("Fancy"), pack("Old", { type: "forAnother", data: { game: "1.20.1" } })];
+  plan = () => planOf([mod("Sodium")], { packs, iris: { type: "comes", data: { project: "iris", version: "1.9", stage: "release" } } });
+  await open();
+  fireEvent.click(await screen.findByText("All 4 entries"));
+  const rows = within(screen.getByRole("table")).getAllByRole("row").map((row) => [...row.children].map((cell) => cell.textContent));
+  expect(rows).toEqual([
+    ["Name", "Build for 26.4.1", "Size", "Result"],
+    ["Sodium", "1.0", "1.0 MB", "Ready"],
+    ["Iris", "1.9", "", "Ready"],
+    ["Fancy", "2.0", "2.0 MB", "Ready"],
+    ["Old", "2.0", "2.0 MB", "For 1.20.1"],
+  ]);
 });

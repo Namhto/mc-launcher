@@ -83,14 +83,15 @@ use launch::{
 };
 use loader::demand::LoaderTooOld;
 use loader::fabric::{self, FabricVersions};
-use loader::{LoaderKind, Played};
+use loader::{Loader, LoaderKind, Played};
 use log::LogFile;
 use meta::description::kept::Sources;
 use meta::versions::Releases;
 use meta::{Computer, Described, Description, GameVersions, Resolved, versions};
 use net::Net;
-use preset::apply::{PresetPlanSeen, Wish};
+use preset::apply::{Applier, IrisHere, PresetPlanSeen, Whole, Wish};
 use preset::matrix::{Column, Look, PresetGames, columns};
+use preset::packs::PacksHere;
 use preset::plan::{Here, PresetPlan};
 use preset::{Entry, Preset, PresetChange, PresetSeen, PresetsSeen};
 use settings::{CurrentSettings, SettingChange, SettingsFile};
@@ -1082,9 +1083,12 @@ impl Core {
         preset::delete(self.data.root(), id, &self.recycle)
     }
 
-    /// Adds a mod of Modrinth to a preset. It runs inside a tokio runtime.
-    pub async fn add_to_preset(&self, id: &str, project: &str) -> Result<PresetSeen> {
-        let mut entries = vec![Entry::new(SourceId::Modrinth, project)];
+    /// Adds a mod or a pack of Modrinth to a preset. It runs inside a tokio runtime.
+    pub async fn add_to_preset(&self, id: &str, project: &str, kind: Kind) -> Result<PresetSeen> {
+        let mut entries = vec![Entry {
+            kind,
+            ..Entry::new(SourceId::Modrinth, project)
+        }];
         self.name_the_pages(&mut entries).await?;
         let id = id.to_owned();
         let work = move |root: &Path| {
@@ -1099,7 +1103,7 @@ impl Core {
     /// inside a tokio runtime.
     pub async fn plan_preset_on(&self, id: &str, game: &str) -> Result<PresetPlan> {
         let preset = self.preset(id).await?;
-        self.plan_new(id, &preset, game).await
+        Ok(self.plan_new(id, &preset, game).await?.mods)
     }
 
     async fn preset(&self, id: &str) -> Result<Preset> {
@@ -1107,7 +1111,7 @@ impl Core {
         store::on_the_disk(self.data.root(), move |root| preset::one(root, &id)).await
     }
 
-    async fn plan_new(&self, id: &str, preset: &Preset, game: &str) -> Result<PresetPlan> {
+    async fn plan_new(&self, id: &str, preset: &Preset, game: &str) -> Result<Whole> {
         let fits = Fits {
             kind: Kind::Mod,
             game: Some(game.to_owned()),
@@ -1115,7 +1119,25 @@ impl Core {
         };
         let source = self.content(SourceId::Modrinth)?;
         let games = self.games().await;
-        preset::plan::plan(source, &fits, (id, preset), &Here::default(), &games).await
+        let has_loader = preset.has_mods() || self.loader_for(preset, game).await?.is_some();
+        let iris = match has_loader {
+            true => IrisHere::Missing,
+            false => IrisHere::NoLoader,
+        };
+        let here = (Here::default(), &PacksHere::default(), iris);
+        let plan = preset::apply::whole(&source, &fits, (id, preset), here, &games).await?;
+        Ok(plan.0)
+    }
+
+    /// The mod loader that an instance without one gets for a preset. Shader packs come also where there is none.
+    async fn loader_for(&self, preset: &Preset, game: &str) -> Result<Option<Loader>> {
+        if preset.has_mods() {
+            return fabric::usual(game, &self.sources()?).await.map(Some);
+        }
+        match preset.packs(PackKind::Shader).next() {
+            Some(_) => fabric::usual_if_any(game, &self.sources()?).await,
+            None => Ok(None),
+        }
     }
 
     /// The same, in the words that the player sees before there is an instance. It runs inside a tokio runtime.
@@ -1193,7 +1215,7 @@ impl Core {
         skipped: Vec<String>,
     ) -> Result<PresetPlanSeen> {
         let wish = self.wish(id, preset, skipped).await?;
-        preset::apply::plan_for(&self.adder()?, &wish).await
+        preset::apply::plan_for(&self.applier()?, &wish).await
     }
 
     /// Applies a preset to an instance, as a task. `token` is that of the plan which the player has seen, and nothing
@@ -1207,7 +1229,7 @@ impl Core {
     ) -> Result<Begun> {
         let instance = instance::one(self.data.root(), id)?;
         let called = preset::one(self.data.root(), preset)?.name;
-        let (adder, wish) = (self.adder()?, self.wish(id, preset, skipped).await?);
+        let (applier, wish) = (self.applier()?, self.wish(id, preset, skipped).await?);
         let title = fill(
             "preset.applying",
             &[("name", &instance.name), ("preset", &called)],
@@ -1219,17 +1241,19 @@ impl Core {
         };
         let token = token.to_owned();
         self.tasks.start_for(of, title, move |step| {
-            let (adder, wish, token) = (adder.clone(), wish.clone(), token.clone());
-            async move { preset::apply::apply(&adder, &wish, &token, &step).await }
+            let (applier, wish, token) = (applier.clone(), wish.clone(), token.clone());
+            async move { preset::apply::apply(&applier, &wish, &token, &step).await }
         })
     }
 
     async fn wish(&self, id: &str, preset: &str, skipped: Vec<String>) -> Result<Wish> {
         let instance = instance::one(self.data.root(), id)?;
-        let is_missing = instance.loader.is_none() && self.preset(preset).await?.has_mods();
-        let loader = match is_missing {
-            true => Some(fabric::usual(&instance.game.version, &self.sources()?).await?),
-            false => None,
+        let loader = match instance.loader {
+            None => {
+                let preset = self.preset(preset).await?;
+                self.loader_for(&preset, &instance.game.version).await?
+            }
+            Some(_) => None,
         };
         Ok(Wish {
             loader,
@@ -1240,15 +1264,33 @@ impl Core {
         })
     }
 
-    /// What of the mods of an instance goes into a preset, and what does not. It asks nobody. It runs inside a
+    /// What of the mods and packs of an instance goes into a preset, and what does not. It asks nobody. It runs inside a
     /// tokio runtime.
     pub async fn mods_for_preset(&self, id: &str) -> Result<Portable> {
-        Ok(self.adder()?.portable(id).await?.1)
+        let mut told = self.adder()?.portable(id).await?.1;
+        for kind in [PackKind::Resource, PackKind::Shader] {
+            let (_, packs) = self.packer(kind)?.portable(id).await?;
+            if !packs.known.is_empty() || !packs.local.is_empty() {
+                told.packs.push(packs);
+            }
+        }
+        Ok(told)
     }
 
-    /// Saves the mods that the player chose for an instance as a new preset. It runs inside a tokio runtime.
-    pub async fn save_as_preset(&self, id: &str, name: &str) -> Result<PresetSeen> {
-        let (chosen, _) = self.adder()?.portable(id).await?;
+    /// Saves the mods that the player chose for an instance as a new preset, `with_packs` or without those of Modrinth.
+    /// It runs inside a tokio runtime.
+    pub async fn save_as_preset(
+        &self,
+        id: &str,
+        name: &str,
+        with_packs: bool,
+    ) -> Result<PresetSeen> {
+        let (mut chosen, _) = self.adder()?.portable(id).await?;
+        for kind in [PackKind::Resource, PackKind::Shader] {
+            if with_packs {
+                chosen.extend(self.packer(kind)?.portable(id).await?.0);
+            }
+        }
         // Nobody waits for Modrinth when the preset cannot be saved.
         preset::can_begin(name, chosen.len())?;
         let mut entries: Vec<_> = chosen.into_iter().map(Entry::from).collect();
@@ -1540,17 +1582,21 @@ impl Core {
         })
     }
 
-    /// A page of the packs of a kind that an instance can have. It runs inside a tokio runtime.
+    /// A page of the packs of a kind that an instance can have, or those for every version of the game, for a preset. It
+    /// runs inside a tokio runtime.
     pub async fn find_packs(
         &self,
-        id: &str,
+        id: Option<&str>,
         kind: PackKind,
         wanted: PackSearch,
     ) -> Result<FoundPacks> {
-        let game = instance::one(self.data.root(), id)?.played().game;
+        let instance = id
+            .map(|id| instance::one(self.data.root(), id))
+            .transpose()?;
+        let game = instance.map(|one| one.played().game);
         let all = self.releases().await;
         let source = self.content(SourceId::Modrinth)?;
-        find_packs::find(source, &game, kind, wanted, &all).await
+        find_packs::find(source, game.as_deref(), kind, wanted, &all).await
     }
 
     /// The projects of the packs that are in an instance. It runs inside a tokio runtime.
@@ -1766,6 +1812,16 @@ impl Core {
         self.tasks.start_for(of, title, move |step| {
             let (adder, id) = (adder.clone(), id.clone());
             async move { adder.restore(&id, &step).await }
+        })
+    }
+
+    fn applier(&self) -> Result<Applier> {
+        Ok(Applier {
+            adder: self.adder()?,
+            packers: [
+                self.packer(PackKind::Resource)?,
+                self.packer(PackKind::Shader)?,
+            ],
         })
     }
 

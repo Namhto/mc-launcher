@@ -13,7 +13,7 @@ use tokio::sync::MutexGuard;
 
 use super::add::{not_added, settle};
 use super::find::{best, fits};
-use super::{PackKind, in_folder, iris, is_pack_name, options, stamp_of};
+use super::{PackKind, in_folder, iris, is_pack_name, on_later, options, stamp_of};
 use crate::Outlet;
 use crate::content::change::Changer;
 use crate::content::lock::{Entry, Lock};
@@ -135,27 +135,62 @@ impl Packer {
 
     /// The projects of the packs that are there.
     pub async fn there(&self, id: &str) -> Result<Vec<String>> {
+        Ok(self.files(id).await?.into_keys().collect())
+    }
+
+    /// The names of the files that are there, by their projects. The lockfile can come from somebody else, so the source
+    /// has the last word about what a file is.
+    pub async fn files(&self, id: &str) -> Result<BTreeMap<String, String>> {
         let seen = self.see(id).await?;
-        let known = seen.files.iter().filter_map(|file| seen.entry_of(file));
-        let mut projects: BTreeSet<String> = known.map(|entry| entry.project.clone()).collect();
-        let others = seen
-            .files
-            .iter()
-            .filter(|file| seen.entry_of(file).is_none());
-        let others: Vec<String> = others.map(|file| file.sha512.clone()).collect();
-        match self.source.builds_of(&others).await {
-            // What only adds to a pack is not the pack.
-            Ok(builds) => {
-                let packs = builds.into_values().filter(|build| build.is_main);
-                projects.extend(packs.map(|build| build.project));
-            }
-            // Those of the lockfile are right all the same.
-            Err(error) => {
-                let line = format!("nobody says which packs {id:?} has: {error}");
-                self.out.log(LogLevel::Warning, line);
+        let known = self.known(&seen).await.unwrap_or_else(|error| {
+            let line = format!("nobody says which packs {id:?} has: {error}");
+            self.out.log(LogLevel::Warning, line);
+            HashMap::new()
+        });
+        let mut files = BTreeMap::new();
+        // The one that the lockfile names comes before a copy of it.
+        let is_named = |file: &&PackFile| {
+            let entry = seen.entry_of(file);
+            entry.is_some_and(|entry| entry.file_name() == file.name)
+        };
+        let (named, others): (Vec<_>, Vec<_>) = seen.files.iter().partition(is_named);
+        for file in named.into_iter().chain(others) {
+            let project = match known.get(&file.sha512) {
+                // What only adds to a pack is not the pack.
+                Some(build) => build.is_main.then_some(&build.project),
+                None => seen.entry_of(file).map(|entry| &entry.project),
+            };
+            if let Some(project) = project {
+                files
+                    .entry(project.clone())
+                    .or_insert_with(|| file.name.clone());
             }
         }
-        Ok(projects.into_iter().collect())
+        Ok(files)
+    }
+
+    /// The files that are there with what the lockfile knows about them, beginning with the one that wins. A resource pack
+    /// that is off is not among them, unless the player chooses the one in use in the game.
+    pub async fn in_order(&self, id: &str) -> Result<Vec<(String, Option<Entry>)>> {
+        let seen = self.see(id).await?;
+        let (this_id, kind) = (id.to_owned(), self.kind);
+        let look = move |root: &Path| {
+            Ok((
+                on_later(root, &this_id, kind)?,
+                instance::one(root, &this_id)?.pack_in_game,
+            ))
+        };
+        let (on, is_in_game) = on_the_disk(&self.root, look).await?;
+        let place = |file: &PackFile| on.iter().position(|one| *one == file.name);
+        let mut files: Vec<&PackFile> = seen.files.iter().collect();
+        if kind.is_resource() && !is_in_game {
+            files.retain(|file| place(file).is_some());
+        }
+        files.sort_by_key(|file| (place(file).unwrap_or(usize::MAX), file.name.to_lowercase()));
+        let files = files.into_iter();
+        Ok(files
+            .map(|file| (file.name.clone(), seen.entry_of(file).cloned()))
+            .collect())
     }
 
     /// Adds the best build of a pack for the version of the game, or its newest one, as the work of a task.
@@ -338,7 +373,7 @@ impl Packer {
         })
     }
 
-    async fn turn(&self, step: &Step) -> Result<MutexGuard<'_, ()>> {
+    pub(crate) async fn turn(&self, step: &Step) -> Result<MutexGuard<'_, ()>> {
         step.stage(say("packs.waiting"));
         let turn = async { Ok(self.turn.lock().await) };
         let turn = step.unless_stopped(turn).await?;
@@ -346,7 +381,7 @@ impl Packer {
         Ok(turn)
     }
 
-    async fn fetch(&self, files: Vec<Download>, step: &Step) -> Result<()> {
+    pub(crate) async fn fetch(&self, files: Vec<Download>, step: &Step) -> Result<()> {
         step.stage(say("mods.downloading"));
         self.net
             .download_all(files, step.transfer(), step.stop())
@@ -561,7 +596,7 @@ fn exchange(
 }
 
 /// Puts files back that were moved, the last one first: where each is now, and where it was.
-fn take_back(moved: &[(PathBuf, PathBuf)]) {
+pub(crate) fn take_back(moved: &[(PathBuf, PathBuf)]) {
     for (now, before) in moved.iter().rev() {
         // What cannot be moved can often still be read, and what stays aside is removed.
         let _ =

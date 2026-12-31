@@ -1,0 +1,30 @@
+.place-in-order {
+  display: flex;
+  align-items: center;
+}
+
+/* The buttons of all rows stand below each other, also when there are ten packs and more. */
+.place-in-order > span {
+  min-width: 2.5ch;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--size-label);
+}
+
+/* As calm as the menu of the row. */
+.place-in-order .button {
+  border-color: transparent;
+}
+
+.place-in-order .button[aria-disabled="true"] {
+  opacity: 0.5;
+}
+
+/* The column has the room of the number and the two buttons. */
+.packs-of-place {
+  width: 132px;
+}
+
+.table tbody .packs-place {
+  padding-inline: var(--space-8) 0;
+}

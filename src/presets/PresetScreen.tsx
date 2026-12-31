@@ -14,11 +14,13 @@ import { ABOUT } from "../shell/screens";
 import { say } from "../text/say";
 import { DeletePreset, DuplicatePreset } from "./PresetDialogs";
 import { hasJava } from "./PresetJava";
-import { PresetMods } from "./PresetMods";
+import { PresetEntries } from "./PresetEntries";
 import "./presets.css";
 import { PresetSettings } from "./PresetSettings";
+import { ABOUT_SHELF, entriesOn, SHELVES } from "./shelves";
 import { useGames } from "./useGames";
 import { usePresets } from "./usePresets";
+import { partFor } from "./whatIsIn";
 import { whoUses } from "./whoUses";
 
 interface Props {
@@ -26,7 +28,7 @@ interface Props {
   heading: RefObject<HTMLHeadingElement | null>;
 }
 
-/** One preset, on a screen like the one of an instance. The tabs for packs come with their stories (E11-9, E23-1). */
+/** One preset, on a screen like the one of an instance. The tab for data packs comes with E23-1. */
 export function PresetScreen({ id, heading }: Props) {
   const { presets, problem, change, ask } = usePresets();
   const preset = presets?.all.find((one) => one.id === id);
@@ -35,13 +37,15 @@ export function PresetScreen({ id, heading }: Props) {
   const gone = !presets || preset ? "" : (broken?.problem.message ?? say("presets.gone"));
   /** The name goes along, because another preset may be on the screen by the time a change is refused. */
   const edit = (change: PresetChange) => ({ preset: id, name: preset?.name ?? id, change });
-  const hasMods = preset !== undefined && preset.entries.length > 0;
+  const isFilled = preset !== undefined && preset.entries.length > 0;
   const named = usePresetPart();
-  /** Where it opens when the address names no part. It stays there when the last mod goes. */
+  /** Where it opens when the address names no part. It stays there when the last entry goes. */
   const [suits, setSuits] = useState<PresetPart>();
-  // One with Java settings alone has nothing to show among its mods, as an instance without Fabric.
-  if (preset && !suits) setSuits(!hasMods && hasJava(preset.java) ? "settings" : "mods");
+  // One with packs or Java settings alone has nothing to show among its mods.
+  if (preset && !suits) setSuits(isFilled || hasJava(preset.java) ? partFor(preset) : "mods");
   const part = named ?? suits ?? "mods";
+  /** There the filled button is the one that adds something. */
+  const isEmptyShelf = preset !== undefined && part !== "settings" && entriesOn(part, preset).length === 0;
   /** Which question is open. */
   const [asked, setAsked] = useState<"rename" | "duplicate" | "delete">();
 
@@ -53,7 +57,7 @@ export function PresetScreen({ id, heading }: Props) {
         from={{ name: say(ABOUT.presets.name), address: addressOf("presets") }}
         heading={heading}
       >
-        {preset && (hasMods || hasJava(preset.java)) && (
+        {preset && (isFilled || hasJava(preset.java)) && (
           <>
             <ButtonLink href={addressOfNewWith(id)} onClick={openHere}>
               <Icon size={16} strokeWidth={2.5}>
@@ -61,8 +65,7 @@ export function PresetScreen({ id, heading }: Props) {
               </Icon>
               {say("new-instance.title")}
             </ButtonLink>
-            {/* In the tab without mods the filled button is the one that adds them. */}
-            <ButtonLink primary={hasMods || part !== "mods"} href={addressOfApplyPreset(id)} onClick={openHere}>
+            <ButtonLink primary={!isEmptyShelf} href={addressOfApplyPreset(id)} onClick={openHere}>
               {say("apply.to-an-instance")}
             </ButtonLink>
           </>
@@ -116,7 +119,7 @@ interface OfThePreset {
 
 /** The tabs, and below them the one that is open. */
 export function PresetParts({ preset, part, asked, onClose, problem, onChange, onAsk }: OfThePreset) {
-  const { id, name, entries } = preset;
+  const { id, name } = preset;
   const { instances } = useInstances();
   // Here, so that the way from one tab to the other and back asks nobody again.
   const answer = useGames(preset);
@@ -126,7 +129,9 @@ export function PresetParts({ preset, part, asked, onClose, problem, onChange, o
   return (
     <>
       <Tabs label={say("presets.parts")}>
-        <Tab {...linkTo("mods")} name={say("instance-mods.title")} count={entries.length} />
+        {SHELVES.map((shelf) => (
+          <Tab key={shelf} {...linkTo(shelf)} name={ABOUT_SHELF[shelf].title()} count={entriesOn(shelf, preset).length} />
+        ))}
         <Tab {...linkTo("settings")} name={say("instance.settings")} />
       </Tabs>
       {/* Below the tabs: a press on one of them ends the typing, and would miss it if the tabs moved. */}
@@ -134,7 +139,7 @@ export function PresetParts({ preset, part, asked, onClose, problem, onChange, o
       {part === "settings" ? (
         <PresetSettings preset={preset} onChange={onChange} />
       ) : (
-        <PresetMods preset={preset} answer={answer} hasNumbers={hasNumbers} onNumbers={setHasNumbers} onAsk={onAsk} />
+        <PresetEntries key={part} preset={preset} shelf={part} answer={answer} hasNumbers={hasNumbers} onNumbers={setHasNumbers} onAsk={onAsk} onChange={onChange} />
       )}
       {asked === "duplicate" && <DuplicatePreset preset={{ id, name }} onClose={onClose} onDone={goToPreset} />}
       {/* The list takes the place of this screen, which has nothing to show any more. */}

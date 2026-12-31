@@ -1,4 +1,4 @@
-//! Which mods of an instance go into a preset. A preset names projects, so only what the launcher knows as one of
+//! Which mods and packs of an instance go into a preset. A preset names projects, so only what the launcher knows as one of
 //! the source can be in it, and what those mods need is worked out again when the preset is applied.
 
 use std::collections::HashSet;
@@ -6,10 +6,12 @@ use std::collections::HashSet;
 use serde::Serialize;
 use specta::Type;
 
-use super::SourceId;
 use super::add::{Adder, name_of, what_they_say};
 use super::folder::ModFile;
 use super::lock::{Entry, Reason};
+use super::packs::PackKind;
+use super::packs::online::Packer;
+use super::{Kind, SourceId};
 use crate::error::Result;
 use crate::signs::on_one_line;
 
@@ -28,11 +30,24 @@ pub struct Portable {
     pub libraries: bool,
     /// The libraries that came with a mod that is not in the preset.
     pub strays: Vec<String>,
+    /// The packs, first the resource packs and then the shader packs. The player decides whether they come along.
+    pub packs: Vec<PortablePacks>,
 }
 
-/// A mod that the player chose.
+/// The packs of one kind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct PortablePacks {
+    pub kind: PackKind,
+    /// Those that can go into the preset, beginning with the one that wins or that is in use.
+    pub known: Vec<String>,
+    /// The files that the launcher does not know as a pack of the source.
+    pub local: Vec<String>,
+}
+
+/// A mod or a pack that the player chose.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Chosen {
+    pub kind: Kind,
     pub source: SourceId,
     pub project: String,
     /// The ID of its build, when the player chose that too.
@@ -78,6 +93,7 @@ impl Adder {
                     }
                     told.mods.push(name);
                     chosen.push(Chosen {
+                        kind: Kind::Mod,
                         source: entry.source,
                         project: entry.project.clone(),
                         version: entry.pinned.then(|| entry.version.clone()),
@@ -101,6 +117,37 @@ impl Adder {
             }
         }
         told.strays = libraries.into_iter().map(|(.., name)| name).collect();
+        Ok((chosen, told))
+    }
+}
+
+impl Packer {
+    /// What of the packs of an instance goes into a preset, and what does not: the resource packs that are on, and all
+    /// shader packs, because only one of those is on at a time. It asks nobody.
+    pub async fn portable(&self, id: &str) -> Result<(Vec<Chosen>, PortablePacks)> {
+        let kind = self.kind;
+        let mut chosen = Vec::new();
+        let mut told = PortablePacks {
+            kind,
+            known: Vec::new(),
+            local: Vec::new(),
+        };
+        let mut seen = HashSet::new();
+        for (file, entry) in self.in_order(id).await? {
+            let Some(entry) = entry else {
+                told.local.push(file);
+                continue;
+            };
+            if seen.insert(entry.project.clone()) {
+                told.known.push(on_one_line(&entry.name));
+                chosen.push(Chosen {
+                    kind: kind.content(),
+                    source: entry.source,
+                    project: entry.project,
+                    version: None,
+                });
+            }
+        }
         Ok((chosen, told))
     }
 }

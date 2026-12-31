@@ -153,9 +153,15 @@ async fn a_pack_says_what_would_be_installed_of_it() {
         ..Shelf::default()
     });
 
-    let found = find(shelf.clone(), GAME, PackKind::Resource, wanted(), &all())
-        .await
-        .unwrap();
+    let found = find(
+        shelf.clone(),
+        Some(GAME),
+        PackKind::Resource,
+        wanted(),
+        &all(),
+    )
+    .await
+    .unwrap();
 
     let seen: Vec<_> = found
         .packs
@@ -216,9 +222,15 @@ async fn an_older_pack_says_which_version_its_newest_build_is_for() {
     wanted.older = true;
     wanted.words = "stone".into();
 
-    let found = find(shelf.clone(), GAME, PackKind::Resource, wanted, &all())
-        .await
-        .unwrap();
+    let found = find(
+        shelf.clone(),
+        Some(GAME),
+        PackKind::Resource,
+        wanted,
+        &all(),
+    )
+    .await
+    .unwrap();
 
     let versions = found.packs.iter().map(|one| one.newest_for.as_deref());
     let expected = [
@@ -255,7 +267,7 @@ async fn a_search_says_how_many_others_fit_it() {
         });
         let mut wanted = wanted();
         change(&mut wanted);
-        let found = find(shelf, GAME, PackKind::Resource, wanted, &all())
+        let found = find(shelf, Some(GAME), PackKind::Resource, wanted, &all())
             .await
             .unwrap();
         (found.total, found.there, found.older)
@@ -290,9 +302,15 @@ async fn the_search_is_the_one_of_the_player() {
         without: vec!["mine".into()],
     };
 
-    find(shelf.clone(), GAME, PackKind::Resource, wanted, &all())
-        .await
-        .unwrap();
+    find(
+        shelf.clone(),
+        Some(GAME),
+        PackKind::Resource,
+        wanted,
+        &all(),
+    )
+    .await
+    .unwrap();
 
     let first = Search {
         words: format!("é{}", "x".repeat(99)),
@@ -344,7 +362,7 @@ async fn shader_packs_are_those_for_iris_by_their_style_and_the_graphics_card() 
     }))
     .unwrap();
 
-    let found = find(shelf.clone(), GAME, PackKind::Shader, wanted, &all()).await;
+    let found = find(shelf.clone(), Some(GAME), PackKind::Shader, wanted, &all()).await;
 
     assert_eq!(found.unwrap().packs[0].newest_for.as_deref(), Some("26.4"));
     let any = Fits {
@@ -360,4 +378,35 @@ async fn shader_packs_are_those_for_iris_by_their_style_and_the_graphics_card() 
     ];
     assert_eq!(searched[0].categories, categories);
     assert_eq!(*shelf.looked_at.lock().unwrap(), [any]);
+}
+
+#[tokio::test]
+async fn for_a_preset_a_pack_is_made_for_every_version() {
+    let build = |games| vec![build("a.zip", Stage::Release, 5, games)];
+    let shelf = Arc::new(Shelf {
+        projects: vec![
+            ("ancient", build(&["1.8"])),
+            ("new", build(&[GAME])),
+            ("none", vec![]),
+        ],
+        counts: (42, 42, 3),
+        ..Shelf::default()
+    });
+
+    let games = all();
+    let found = find(shelf.clone(), None, PackKind::Shader, wanted(), &games);
+    let found = found.await.unwrap();
+
+    let packs = found.packs.iter();
+    let seen: Vec<_> = packs
+        .map(|one| (one.id.as_str(), &one.newest_for, one.is_too_old))
+        .collect();
+    assert_eq!(seen, [("ancient", &None, false), ("new", &None, false)]);
+    assert_eq!(found.older, 0);
+    let looked_at = shelf.looked_at.lock().unwrap();
+    assert!(
+        looked_at
+            .iter()
+            .all(|one| *one == fits(PackKind::Shader, None))
+    );
 }

@@ -18,7 +18,7 @@ use crate::error::ErrorCode;
 use crate::loader::LoaderKind;
 use crate::task::{Task, TaskState};
 
-fn iris() -> Mod {
+pub(crate) fn iris() -> Mod {
     (PROJECT, "shaders", needs("sodium"))
 }
 

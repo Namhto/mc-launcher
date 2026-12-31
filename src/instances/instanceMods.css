@@ -222,41 +222,10 @@
   position: absolute;
 }
 
-/* The mockup "ResourcePacks". */
-.packs-of-place {
-  width: 132px;
-}
-
-.instance-mods .table .packs-place {
-  padding-inline: var(--space-8) 0;
-}
-
-.packs-place > span {
-  display: flex;
-  align-items: center;
-}
-
-/* As calm as the menu of the row. */
-.packs-place .button {
-  border-color: transparent;
-}
-
-.packs-place .button[aria-disabled="true"] {
-  opacity: 0.5;
-}
-
 /* A pack that is turned on goes to the top. Else the page would go along with the element that has the keyboard, and
    the player would lose their place in a long list. */
 .instance-mods .table tr:has(.packs-place):has(.switch:focus) {
   overflow-anchor: none;
-}
-
-/* The buttons of all rows stand below each other, also when there are ten packs and more. */
-.packs-place > span > span {
-  min-width: 2.5ch;
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: var(--size-label);
 }
 
 .packs-order {

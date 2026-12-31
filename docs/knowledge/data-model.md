@@ -87,7 +87,7 @@ Mojang's list of game versions as the launcher last got it (`crates/core/src/met
 
 ## cache/preset-builds.json
 
-What Modrinth said about the builds of the mods in the presets (`crates/core/src/preset/matrix.rs`), for the table on the screen of a preset: `projects`, by the ID of the project, each with `updated` (seconds since 1970), the `loader` and the `games` that it was asked for, and `builds`, the newest first, or `null` when Modrinth does not have the project any more. A build has its `id`, `version`, `stage` and those of the `games` that it is for. One that cannot be read is made anew.
+What Modrinth said about the builds of the mods in the presets (`crates/core/src/preset/matrix.rs`), for the table on the screen of a preset: `projects`, by the ID of the project, each with `updated` (seconds since 1970), the `loader` and the `games` that it was asked for, and `builds`, the newest first, or `null` when Modrinth does not have the project any more. `packs` is about resource packs and shader packs: `updated`, the build that the preset names (`named`), and in `comes` for each of the `games` the build that would come, with its version, its stage, whether it is for that version of the game, and the newest one that it is for. A build has its `id`, `version`, `stage` and those of the `games` that it is for. One that cannot be read is made anew.
 
 ## cache/fabric-games.json, cache/fabric-loaders.json and cache/fabric/
 
@@ -209,7 +209,9 @@ In `java`, a missing or null value means "follow the preset, then the launcher d
     { "source": "modrinth", "project": "YL57xq9U",
       "slug": "iris", "optional": true },
     { "source": "modrinth", "project": "OCf6QSF2",
-      "slug": "show-player-health", "kind": "datapack" }
+      "slug": "show-player-health", "kind": "datapack" },
+    { "source": "modrinth", "project": "HVnmMxH1",
+      "slug": "complementary-reimagined", "kind": "shaderpack" }
   ]
 }
 ```
@@ -220,7 +222,7 @@ A preset names projects and holds no files (`crates/core/src/preset.rs`). The na
 - `project` is the ID at the source. `slug` is the name in the address of its page, for a person who reads the file; the launcher goes by the ID, and the field can be missing.
 - `optional` is `true` when the player decides about the entry each time the preset is applied. Otherwise it is missing.
 - `version` is the ID of one build at the source, to which the entry is pinned. Without it the newest build that fits is taken.
-- An entry is a mod unless it says `"kind": "datapack"`. A preset has no other kinds. Files name the kinds `mod`, `modpack`, `resourcepack`, `shaderpack` and `datapack`.
+- An entry is a mod unless it says `"kind": "datapack"`, `"resourcepack"` or `"shaderpack"`. A preset has no modpacks. The order of the entries counts for packs: of the resource packs the first one wins, as in the list of an instance, and of the shader packs the first one is in use. Files name the kinds `mod`, `modpack`, `resourcepack`, `shaderpack` and `datapack`.
 - `name` has 60 characters at most and `description` 300, each on one line; the rest is cut off. `description` is optional.
 - `java` is optional, and so is each field in it: `memoryMb`, `gc` and `extraArgs`, with the same meaning as in `instance.json`. Without one, an instance follows its next preset or the launcher default. A preset has 100 options at most. One with more, or with a `gc` that the launcher does not know, is damaged for it. What else is in the block stays as it is. An instance reads the block at every start and keeps no copy of it. So when the preset is deleted or damaged, the next one or the launcher default holds, and the log of the launcher names a damaged one. A new preset does not get the ID of a deleted one that an instance still names.
 - A field that the launcher does not know stays when it writes the file. A source, a loader or a kind that it does not know, or an ID that could not be one, makes the file damaged for it. A project that is there twice as the same kind counts once, as it stands there first. A file with more than 1000 entries is damaged as well, because a screen and Modrinth would be busy with it for minutes.
