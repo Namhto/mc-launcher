@@ -13,15 +13,15 @@ import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { say } from "../text/say";
 import { DeletePreset, DuplicatePreset } from "./PresetDialogs";
-import { hasJava } from "./PresetJava";
 import { PresetEntries } from "./PresetEntries";
 import "./presets.css";
 import { PresetSettings } from "./PresetSettings";
 import { ABOUT_SHELF, entriesOn, SHELVES } from "./shelves";
 import { useGames } from "./useGames";
 import { usePresets } from "./usePresets";
-import { partFor } from "./whatIsIn";
-import { whoUses } from "./whoUses";
+import { UsedByLine } from "./UsedBy";
+import { isFilled, partFor } from "./whatIsIn";
+import { namesOf, type User, whoUses } from "./whoUses";
 
 interface Props {
   id: string;
@@ -31,18 +31,19 @@ interface Props {
 /** One preset, on a screen like the one of an instance. The tab for data packs comes with E23-1. */
 export function PresetScreen({ id, heading }: Props) {
   const { presets, problem, change, ask } = usePresets();
+  const { instances, problem: noInstances } = useInstances();
+  const users = instances && whoUses(id, instances.all);
   const preset = presets?.all.find((one) => one.id === id);
   const broken = presets?.unusable.find((one) => one.id === id);
   // Without an answer from the core `problem` says why.
   const gone = !presets || preset ? "" : (broken?.problem.message ?? say("presets.gone"));
   /** The name goes along, because another preset may be on the screen by the time a change is refused. */
   const edit = (change: PresetChange) => ({ preset: id, name: preset?.name ?? id, change });
-  const isFilled = preset !== undefined && preset.entries.length > 0;
   const named = usePresetPart();
   /** Where it opens when the address names no part. It stays there when the last entry goes. */
   const [suits, setSuits] = useState<PresetPart>();
   // One with packs or Java settings alone has nothing to show among its mods.
-  if (preset && !suits) setSuits(isFilled || hasJava(preset.java) ? partFor(preset) : "mods");
+  if (preset && !suits) setSuits(isFilled(preset) ? partFor(preset) : "mods");
   const part = named ?? suits ?? "mods";
   /** There the filled button is the one that adds something. */
   const isEmptyShelf = preset !== undefined && part !== "settings" && entriesOn(part, preset).length === 0;
@@ -53,11 +54,12 @@ export function PresetScreen({ id, heading }: Props) {
     <>
       <ScreenHead
         name={preset?.name ?? id}
-        ownLine={preset?.description ?? ""}
         from={{ name: say(ABOUT.presets.name), address: addressOf("presets") }}
         heading={heading}
+        // Its place is there from the start. An instance can use one whose file is damaged, and none that is gone.
+        below={<UsedByLine users={gone && !broken ? undefined : users} />}
       >
-        {preset && (isFilled || hasJava(preset.java)) && (
+        {preset && isFilled(preset) && (
           <>
             <ButtonLink href={addressOfNewWith(id)} onClick={openHere}>
               <Icon size={16} strokeWidth={2.5}>
@@ -82,17 +84,18 @@ export function PresetScreen({ id, heading }: Props) {
           />
         )}
       </ScreenHead>
-      {!preset && <Problem>{problem || gone}</Problem>}
+      {!preset && <Problem>{problem || gone || noInstances}</Problem>}
       {preset && asked === "rename" && (
         <RenameDialog name={preset.name} rename={(data) => ask(edit({ type: "name", data }), () => true)} onClose={() => setAsked(undefined)} />
       )}
       {preset && (
         <PresetParts
           preset={preset}
+          users={users ?? []}
           part={part}
           asked={asked}
           onClose={() => setAsked(undefined)}
-          problem={problem}
+          problem={problem || noInstances}
           onChange={(wanted) => change(edit(wanted))}
           // The screen says why it was refused, because the tab may be gone by then.
           onAsk={(wanted) => ask(edit(wanted), () => false)}
@@ -104,6 +107,8 @@ export function PresetScreen({ id, heading }: Props) {
 
 interface OfThePreset {
   preset: PresetSeen;
+  /** The instances that it was applied to. */
+  users: User[];
   /** The question that is open, and its end. */
   asked: "rename" | "duplicate" | "delete" | undefined;
   onClose: () => void;
@@ -118,9 +123,8 @@ interface OfThePreset {
 }
 
 /** The tabs, and below them the one that is open. */
-export function PresetParts({ preset, part, asked, onClose, problem, onChange, onAsk }: OfThePreset) {
+export function PresetParts({ preset, users, part, asked, onClose, problem, onChange, onAsk }: OfThePreset) {
   const { id, name } = preset;
-  const { instances } = useInstances();
   // Here, so that the way from one tab to the other and back asks nobody again.
   const answer = useGames(preset);
   const [hasNumbers, setHasNumbers] = useState(false);
@@ -143,7 +147,7 @@ export function PresetParts({ preset, part, asked, onClose, problem, onChange, o
       )}
       {asked === "duplicate" && <DuplicatePreset preset={{ id, name }} onClose={onClose} onDone={goToPreset} />}
       {/* The list takes the place of this screen, which has nothing to show any more. */}
-      {asked === "delete" && <DeletePreset preset={preset} usedBy={whoUses(id, instances?.all)} onClose={onClose} onDone={() => goInstead("presets")} />}
+      {asked === "delete" && <DeletePreset preset={preset} usedBy={namesOf(users)} onClose={onClose} onDone={() => goInstead("presets")} />}
     </>
   );
 }

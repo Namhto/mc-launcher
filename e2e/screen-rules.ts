@@ -85,6 +85,22 @@ export function frameProblems(page: Page, { width, head = width }: Frame) {
         if (box.width < 44 || box.height < 44) problems.push(`${Math.round(box.width)} by ${Math.round(box.height)} is too small: ${named(target)}`);
       }
 
+      // A control that another one lies over is pressed only in a part of what the player sees of it. What is outside of
+      // the window or behind the notice scrolls into view, and the name in a row of a list has the buttons over it.
+      const foot = document.querySelector(".form-foot")?.getBoundingClientRect().top ?? innerHeight - 36;
+      for (const control of seen.filter((part) => part.matches("main a, main button") && !part.matches(".entry-row h2 > a"))) {
+        if (document.querySelector("dialog[open]") && !control.closest("dialog")) continue;
+        const { left, right, top, bottom } = control.getBoundingClientRect();
+        const middle = [(left + right) / 2, (top + bottom) / 2] as const;
+        const points = [[middle[0], top + 2], [middle[0], bottom - 2], [left + 2, middle[1]], [right - 2, middle[1]], [left + 6, top + 6], [right - 6, top + 6], [left + 6, bottom - 6], [right - 6, bottom - 6]] as const;
+        for (const [x, y] of points) {
+          const there = y < 0 || y > (control.closest(".form-foot") ? innerHeight - 36 : foot) ? undefined : document.elementFromPoint(x, y)?.closest("a, button");
+          if (!there || there === control) continue;
+          problems.push(`${named(there)} lies over: ${named(control)}`);
+          break;
+        }
+      }
+
       // The notice, once and at the lower edge, also at the end of a long screen.
       const words = "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.";
       if (document.body.innerText.split("Not an official").length !== 2) problems.push("the notice is not there once");

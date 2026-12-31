@@ -39,8 +39,6 @@ const ENDING: &str = ".json";
 /// The ID of a preset whose name has nothing that could go into one.
 const UNNAMED: &str = "preset";
 
-/// How many signs of a description are kept: a few lines on a screen.
-const LONGEST_DESCRIPTION: usize = 300;
 /// How many entries a preset has at most. A file with more would keep a screen and Modrinth busy for minutes.
 const MOST_ENTRIES: usize = 1000;
 /// The same for the Java options, of which each instance with the preset shows a row.
@@ -52,8 +50,6 @@ const MOST_OPTIONS: usize = 100;
 pub struct Preset {
     /// What the player calls it.
     pub name: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub description: String,
     /// The loader that its mods are for.
     pub loader: LoaderKind,
     /// The least finished builds that are taken without a question.
@@ -63,7 +59,8 @@ pub struct Preset {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) java: Option<KeptJava>,
     pub entries: Vec<Entry>,
-    /// What this launcher does not know, such as the settings of a later one. A change leaves it alone.
+    /// What this launcher does not know, such as the settings of a later one, and the description that presets had
+    /// until E11-10. A change leaves it alone.
     #[serde(flatten)]
     pub(crate) rest: Map<String, Value>,
 }
@@ -129,7 +126,6 @@ pub struct Presets {
 pub struct PresetSeen {
     pub id: String,
     pub name: String,
-    pub description: String,
     pub builds: Stage,
     pub java: PresetJava,
     pub entries: Vec<EntrySeen>,
@@ -236,7 +232,6 @@ impl From<Saved> for PresetSeen {
         Self {
             id,
             name: preset.name,
-            description: preset.description,
             builds: preset.builds,
             java,
             entries: entries.collect(),
@@ -258,7 +253,6 @@ impl From<Presets> for PresetsSeen {
 #[serde(tag = "type", content = "data", rename_all = "camelCase")]
 pub enum PresetChange {
     Name(String),
-    Description(String),
     /// The least finished builds that are taken without a question.
     Builds(Stage),
     /// The memory for the game, in megabytes. Nothing leaves it to the launcher.
@@ -322,7 +316,6 @@ impl Preset {
         let entries = &mut self.entries;
         entries.retain(|one| seen.insert((one.source, one.kind, one.project.clone())));
         self.name = short(&self.name, LONGEST_NAME);
-        self.description = short(&self.description, LONGEST_DESCRIPTION);
         if self.name.is_empty() {
             id.clone_into(&mut self.name);
         }
@@ -333,7 +326,6 @@ impl Preset {
     pub fn new(name: impl Into<String>, loader: LoaderKind) -> Self {
         Self {
             name: name.into(),
-            description: String::new(),
             loader,
             builds: releases(),
             java: None,
@@ -494,7 +486,6 @@ pub fn change_one(root: &Path, id: &str, wanted: PresetChange) -> Result<Saved> 
     // What is too long is refused here, and not cut like that of a file.
     let wanted = match wanted {
         PresetChange::Name(name) => PresetChange::Name(checked_name(&name)?),
-        PresetChange::Description(text) => PresetChange::Description(checked_description(&text)?),
         PresetChange::JavaOptions(line) if !line.trim().is_empty() => {
             let options = rows(&line);
             if options.is_empty() || options.len() > MOST_OPTIONS {
@@ -515,7 +506,6 @@ pub fn change_one(root: &Path, id: &str, wanted: PresetChange) -> Result<Saved> 
     };
     let preset = change(root, id, |preset| match wanted {
         PresetChange::Name(name) => preset.name = name,
-        PresetChange::Description(text) => preset.description = text,
         PresetChange::Builds(stage) => preset.builds = stage,
         PresetChange::Memory(memory) => {
             KeptJava::change(&mut preset.java, |java| java.memory_mb = memory);
@@ -609,18 +599,6 @@ fn checked_name(name: &str) -> Result<String> {
     checked_or(name, say("preset.no-name"))
 }
 
-fn checked_description(text: &str) -> Result<String> {
-    let text = on_one_line(text);
-    let length = text.chars().count();
-    if length > LONGEST_DESCRIPTION {
-        let most = LONGEST_DESCRIPTION.to_string();
-        let message = fill("preset.long-description", &[("most", &most)]);
-        let detail = format!("a description of {length} characters");
-        return Err(Error::new(ErrorCode::InvalidInput, message, detail));
-    }
-    Ok(text)
-}
-
 /// A change reads the file and writes it again, and a new preset looks for a free name. Nothing may come in
 /// between.
 fn alone() -> impl Drop {
@@ -696,7 +674,6 @@ mod tests {
     fn a_preset_is_a_list_of_projects_in_a_file_with_its_schema_number() {
         let root = with(&[]);
         let mut preset = Preset::new("Vanilla+ essentials", LoaderKind::Fabric);
-        preset.description = "Performance and small comforts".into();
         let entry = |project: &str| Entry::new(SourceId::Modrinth, project);
         preset.entries = vec![
             Entry {
@@ -722,7 +699,9 @@ mod tests {
 
         assert_eq!(saved.id, "vanilla-essentials");
         let mut expected = written();
-        expected.as_object_mut().unwrap().remove("java");
+        for later in ["java", "description"] {
+            expected.as_object_mut().unwrap().remove(later);
+        }
         assert_eq!(file(&root, "vanilla-essentials.json"), expected);
         assert_eq!(one(root.path(), &saved.id).unwrap(), preset);
         assert_eq!(find(root.path()).unwrap().all, [saved]);
@@ -760,6 +739,23 @@ mod tests {
         assert_eq!(file(&root, "mine.json"), expected);
         assert_eq!(one(root.path(), "mine").unwrap(), changed.unwrap());
         assert_eq!(fs::read_dir(root.path().join(FOLDER)).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_description_from_before_stays_in_the_file_whatever_it_is() {
+        // They had 300 signs at most, and one that was written by hand can be anything.
+        for description in [json!("For\nhouses"), json!("a".repeat(301)), json!([1])] {
+            let mut before = written();
+            before["description"] = description.clone();
+            let root = with(&[("mine.json", &before.to_string())]);
+            change_one(root.path(), "mine", PresetChange::Builds(Stage::Beta)).unwrap();
+            let copy = duplicate(root.path(), "mine", "Copy").unwrap();
+            assert_eq!(file(&root, "mine.json")["description"], description);
+            assert_eq!(
+                file(&root, &format!("{}.json", copy.id))["description"],
+                description
+            );
+        }
     }
 
     #[test]
@@ -816,15 +812,17 @@ mod tests {
         let root = with(&[]);
         create(root.path(), Preset::new("A", LoaderKind::Fabric)).unwrap();
         for round in 0..20 {
-            let text = round.to_string();
+            let (text, memory) = (round.to_string(), 1024 + round);
             std::thread::scope(|scope| {
                 scope.spawn(|| change(root.path(), "a", |one| one.name.clone_from(&text)).unwrap());
                 scope.spawn(|| {
-                    change(root.path(), "a", |one| one.description.clone_from(&text)).unwrap()
+                    let wanted = PresetChange::Memory(Some(memory));
+                    change_one(root.path(), "a", wanted).unwrap()
                 });
             });
             let now = one(root.path(), "a").unwrap();
-            assert_eq!((&now.name, &now.description), (&text, &text));
+            assert_eq!(now.name, text);
+            assert_eq!(now.java_settings().memory_mb, Some(memory));
         }
     }
 
@@ -951,16 +949,10 @@ mod tests {
         let root = with(&[]);
         let iris = Entry::new(SourceId::Modrinth, "YL57xq9U");
         let mut preset = Preset::new(" \n", LoaderKind::Fabric);
-        preset.description = format!("two\nlines {}", "é".repeat(400));
         preset.entries = vec![iris.clone(), iris.clone()];
 
         let saved = create(root.path(), preset).unwrap();
         assert_eq!((&*saved.id, &*saved.preset.name), ("preset", "preset"));
-        assert_eq!(
-            saved.preset.description.chars().count(),
-            LONGEST_DESCRIPTION
-        );
-        assert!(saved.preset.description.starts_with("two lines é"));
         assert_eq!(saved.preset.entries, [iris]);
         assert_eq!(one(root.path(), "preset").unwrap(), saved.preset);
 
@@ -1141,7 +1133,6 @@ mod tests {
         let change = |wanted| change_one(root_of, "my-mods", wanted).map(seen);
 
         change(PresetChange::Name("Building".into())).unwrap();
-        change(PresetChange::Description(" For\nhouses ".into())).unwrap();
         change(PresetChange::Builds(Stage::Beta)).unwrap();
         let mut sodium = Entry::new(SourceId::Modrinth, "AANobbMI");
         sodium.slug = Some("sodium".into());
@@ -1160,7 +1151,6 @@ mod tests {
         let expected = PresetSeen {
             id: "my-mods".into(),
             name: "Building".into(),
-            description: "For houses".into(),
             builds: Stage::Beta,
             java: PresetJava::default(),
             entries: vec![entry("AANobbMI", Some("sodium")), entry("gvQqBUqZ", None)],
@@ -1172,14 +1162,10 @@ mod tests {
         for wanted in [
             PresetChange::Name(" ".into()),
             PresetChange::Name("a".repeat(LONGEST_NAME + 1)),
-            PresetChange::Description("a".repeat(LONGEST_DESCRIPTION + 1)),
         ] {
             let error = change(wanted).unwrap_err();
             assert_eq!(error.code, ErrorCode::InvalidInput);
         }
-        change(PresetChange::Description("a".repeat(LONGEST_DESCRIPTION))).unwrap();
-        change(PresetChange::Description(String::new())).unwrap();
-        assert_eq!(file(&root, "my-mods.json").get("description"), None);
         assert_eq!(file(&root, "my-mods.json")["name"], "Building");
         for name in ["", "\u{200b}"] {
             assert!(begin(root_of, name, vec![]).is_err());

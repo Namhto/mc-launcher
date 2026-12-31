@@ -409,7 +409,7 @@ main p {
 }
 
 /* A title alone leaves the rest of its line to what stands beside it. */
-.screen-head > div:has(> h1:only-child) {
+.screen-head:not(:has(> .screen-below)) > div:has(> h1:only-child) {
   flex-basis: auto;
 }
 
@@ -436,20 +436,27 @@ main p {
   max-width: 100%;
 }
 
+/* A line with links or buttons. It is as high as they are, so that it lies over neither the buttons above it nor the
+   tabs below it, which stand where they stand on the screen of an instance. */
+.screen-head > .screen-below {
+  display: block;
+  flex: 0 0 100%;
+  min-width: 0;
+  height: var(--target);
+  margin: calc(0px - var(--space-8)) 0 calc(0px - var(--space-9));
+}
+
+.screen-head:has(> .screen-below) > :is(.button, .more-menu) {
+  align-self: flex-start;
+  margin-top: calc(var(--size-title) - var(--target));
+}
+
 /* One line on every screen, so that what is below it stays at its height from screen to screen. */
 .screen-head p {
   max-width: none;
   margin: 0;
   color: var(--muted);
   font-size: var(--size-secondary);
-}
-
-/* What the player wrote ends in dots where it has no room. */
-.screen-head .screen-own-line {
-  overflow: hidden;
-  max-width: 100%;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* The way back to the screen that this one opened from. It belongs to the title below it, which stands 30px

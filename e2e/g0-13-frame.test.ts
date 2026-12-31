@@ -56,7 +56,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
     const name = at === 1 ? `Vanilla+ ${"W".repeat(51)}` : `World ${at}`;
     const loader = at % 2 ? { kind: "fabric", version: "0.20.1" } : undefined;
     const java = at === 1 ? { extraArgs: [`-Dlong=${"W".repeat(600)}`, "-Xmx8G"] } : undefined;
-    await writeFile(path.join(folder, "instance.json"), JSON.stringify({ schema: 1, name, game: { version: "1.1", type: "release" }, loader, java }));
+    await writeFile(path.join(folder, "instance.json"), JSON.stringify({ schema: 1, name, game: { version: "1.1", type: "release" }, loader, java, presets: at <= 6 ? ["long"] : [] }));
   }
   await page.evaluate(() => (location.hash = "#/sign-in/world-1/settings"));
   await main.getByRole("link", { name: /^Vanilla/ }).waitFor();
@@ -108,10 +108,10 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
   await page.getByRole("button", { name: "Go to your instances" }).click();
   await items.first().waitFor();
 
-  // A preset with a name and a description as long and as wide as they can be, and a file that cannot be used.
+  // A preset with a name as long and as wide as it can be, which half of the instances have, and a file that cannot be used.
   const presets = path.join(dataFolder, "presets");
   const entries = Array.from({ length: 12 }, (_, at) => ({ source: "modrinth", project: `mod${String(at).padStart(5, "0")}`, slug: "w".repeat(at ? 20 : 64) }));
-  await writeFile(path.join(presets, "long.json"), JSON.stringify({ schema: 1, name: "W".repeat(60), loader: "fabric", description: "W".repeat(300), entries }));
+  await writeFile(path.join(presets, "long.json"), JSON.stringify({ schema: 1, name: "W".repeat(60), loader: "fabric", entries }));
   await writeFile(path.join(presets, `${"w".repeat(80)}.json`), "{");
 
   for (const name of await items.allInnerTexts()) {
@@ -217,6 +217,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
     "scrolls sideways": [".tabs", "min-width: 3000px"],
     "outside of the window": [".tabs", "margin-left: -300px"],
     "is too small": [".tabs a", "height: 30px"],
+    "lies over": [".tabs a", "position: relative; left: 60px"],
     "cut off at the side": [".tabs", "width: 40px"],
     "cut off below": [".game-log-tools", "height: 20px; overflow: hidden"],
     "its name is cut off": [".game-log-tools > .search", "flex: 0 0 110px"],

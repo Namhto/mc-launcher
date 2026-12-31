@@ -98,10 +98,8 @@ test.skipIf(!inject("testBuild"))("G2-24 A preset is made, filled and changed, a
   await main.getByRole("link", { name: "Settings" }).click();
   await main.getByRole("slider", { name: "Memory for the game" }).waitFor();
   await main.getByRole("textbox", { name: "Name" }).fill("Building");
-  await main.getByRole("textbox", { name: "Description" }).fill("For houses");
   await choose(main.getByRole("combobox", { name: "Builds" }), "Betas too");
   await main.getByRole("heading", { level: 1, name: "Building" }).waitFor();
-  await main.getByText("For houses").waitFor();
   await main.getByText("More options").click();
   await looks("the settings", { width: WIDTHS.form, head: WIDTHS.list });
 
@@ -120,6 +118,8 @@ test.skipIf(!inject("testBuild"))("G2-24 A preset is made, filled and changed, a
   expect(await readdir(first.recycleBin)).toEqual(["building-copy.json"]);
   await first.finish();
 
+  // One from before had a description. It is not shown any more, and stays in the file.
+  await writeFile(path.join(folder, "my-mods.json"), JSON.stringify({ ...(await kept("my-mods")), description: "For houses" }));
   // A file that somebody has damaged stands beside it, and the list of the other is there without a network.
   await writeFile(path.join(folder, "broken.json"), "{");
   const second = await startApp(inject("executable"), dataFolder, { MC_LAUNCHER_TEST_SERVICES: "http://127.0.0.1:9" });
@@ -133,9 +133,12 @@ test.skipIf(!inject("testBuild"))("G2-24 A preset is made, filled and changed, a
   await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
   await expect.poll(entries).toEqual(["Building"]);
   expect(await readdir(folder)).toEqual(["my-mods.json"]);
-  await main.getByRole("link", { name: "Building" }).click();
-  await main.getByText("For houses").waitFor();
-  expect(await kept("my-mods")).toMatchObject({ name: "Building", description: "For houses", builds: "beta", entries: [{ slug: "mod00001" }, {}] });
+  await main.getByRole("link", { name: "Building", exact: true }).click();
+  expect(await main.getByText("For houses").count()).toBe(0);
+  await main.getByRole("link", { name: "Settings" }).click();
+  await choose(main.getByRole("combobox", { name: "Builds" }), "Releases only");
+  await expect.poll(async () => await kept("my-mods")).toMatchObject({ name: "Building", description: "For houses", builds: "release", entries: [{ slug: "mod00001" }, {}] });
+  await main.getByRole("link", { name: /^Mods/ }).click();
   await expect.poll(names).toEqual(["mod00001", "mod00003"]);
   await second.finish();
 });
@@ -158,14 +161,15 @@ test.skipIf(!inject("testBuild"))("G2-24 Each of a dozen presets opens from the 
     await writeFile(path.join(dataFolder, "instances", id, "instance.json"), JSON.stringify(instance));
   }
   const title = (name: string) => main.getByRole("heading", { level: 1, name, exact: true });
-  const used = `Used by Survival, ${"W".repeat(60)}`;
+  const used = `Survival, ${"W".repeat(60)}`;
 
   await page.getByRole("link", { name: "Presets" }).click();
   await main.getByRole("listitem").nth(11).waitFor();
   for (const size of WINDOWS) {
     await page.setViewportSize(size);
-    // At the right in a wide window, and in a narrow one in the line below the name: never twice.
-    await expect.poll(() => main.getByText(used).filter({ visible: true }).count()).toBe(1);
+    // Two names in a wide window, and their number in a narrow one: never both.
+    const [names, count] = [main.getByText(used, { exact: true }), main.getByText("2 instances", { exact: true })].map((words) => words.filter({ visible: true }));
+    await expect.poll(async () => [await names!.count(), await count!.count()]).toEqual(size.width > 1100 ? [1, 0] : [0, 1]);
     expect(await frameProblems(page, { width: WIDTHS.list }), `the list ${size.width}`).toEqual([]);
     // Every row is as wide as the card, and there is no second bar inside the page.
     const [list, row, scrolls] = await main.getByRole("list", { name: "Your presets" }).evaluate((list) => [list.clientWidth, list.lastElementChild!.clientWidth, list.scrollHeight - list.clientHeight]);
@@ -178,7 +182,9 @@ test.skipIf(!inject("testBuild"))("G2-24 Each of a dozen presets opens from the 
   const last = main.getByRole("listitem").last();
   await last.scrollIntoViewIfNeeded();
   const box = (await last.boundingBox())!;
-  await page.mouse.click(box.x + box.width - 20, box.y + box.height / 2);
+  // The instances are a part of the row, and the button at its end is not.
+  const cell = (await last.getByText("Used by").boundingBox())!;
+  await page.mouse.click(cell.x + 5, box.y + box.height / 2);
   await title("Preset L").waitFor();
   expect(await page.evaluate(() => document.documentElement.scrollTop)).toBe(0);
   await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe("Preset L");
@@ -191,11 +197,11 @@ test.skipIf(!inject("testBuild"))("G2-24 Each of a dozen presets opens from the 
   await title("Presets").waitFor();
 
   // A text that is too long says so, also when the player goes on at once.
-  await main.getByRole("link", { name: "Preset A" }).click();
+  await main.getByRole("link", { name: "Preset A", exact: true }).click();
   await main.getByRole("link", { name: "Settings" }).click();
-  await main.getByRole("textbox", { name: "Description" }).fill("a".repeat(301));
+  await main.getByRole("textbox", { name: "Name" }).fill("a".repeat(61));
   await main.getByRole("link", { name: "Presets" }).click({ delay: 200 });
   await title("Presets").waitFor();
-  await main.getByText("Preset A was not changed. This description is too long. It has 300 characters at most.", { exact: true }).waitFor();
+  await main.getByText("Preset A was not changed. This name is too long. A name has 60 characters at most.", { exact: true }).waitFor();
   await app.finish();
 });

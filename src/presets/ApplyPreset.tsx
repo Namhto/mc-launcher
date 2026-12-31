@@ -28,6 +28,8 @@ import { hasMods, partFor } from "./whatIsIn";
 interface Props {
   /** The preset, when the player came from it. */
   preset?: string;
+  /** They came from its row in the list. */
+  isFromList?: boolean;
   /** The instance, when the player came from that one. With both, that is a new one, made to have this preset. */
   instance?: string;
   /** The preset that is chosen at first, when the player comes back to the choice. */
@@ -36,7 +38,7 @@ interface Props {
 }
 
 /** What a preset will do to an instance, and the button that does it, as the mockup "ApplyPreset". */
-export function ApplyPreset({ preset: from, instance: to, chosen, heading }: Props) {
+export function ApplyPreset({ preset: from, isFromList = false, instance: to, chosen, heading }: Props) {
   const { presets, problem: noPresets } = usePresets();
   const { instances, problem: noInstances } = useInstances();
   const [chosenPreset, setChosenPreset] = useState(from ?? chosen);
@@ -65,7 +67,9 @@ export function ApplyPreset({ preset: from, instance: to, chosen, heading }: Pro
   const isKnown = presets !== undefined && instances !== undefined;
   const back =
     to === undefined
-      ? { name: preset?.name ?? say("screen.presets"), address: from === undefined ? addressOf("presets") : addressOfPreset(from) }
+      ? from === undefined || isFromList
+        ? { name: say("screen.presets"), address: addressOf("presets") }
+        : { name: preset?.name ?? say("screen.presets"), address: addressOfPreset(from) }
       : { name: instances?.all.find(({ id }) => id === to)?.name ?? to, address: addressOfInstance(to, "mods") };
 
   return (

@@ -1,0 +1,93 @@
+/* The instances of a preset in its row, as on the mockup "Presets". They stand below each other from row to row. */
+.used-by-cell {
+  flex: 0 0 310px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--size-secondary);
+}
+
+.used-by-cell > small {
+  font-size: var(--size-label);
+}
+
+.entry-row .used-by-cell > p {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--text);
+}
+
+.used-by-blocks {
+  flex: none;
+  display: inline-flex;
+  gap: var(--space-1);
+}
+
+.used-by-names,
+.used-by-count,
+.used-by > a > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* As the row of an instance: it has another arrangement where it is narrow. */
+@container (width >= 860px) {
+  .used-by-count {
+    display: none;
+  }
+}
+
+@container (width < 860px) {
+  .used-by-cell {
+    flex-basis: 204px;
+  }
+
+  .used-by-names {
+    display: none;
+  }
+}
+
+/* The same below the title of a preset, as on the mockup "PresetDetails": one line, whatever stands in it. As a grid,
+   because there a short name stays whole and only the long ones share what is left. */
+.used-by {
+  display: grid;
+  grid-template-rows: 100%;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(var(--target), max-content);
+  justify-content: start;
+  align-items: center;
+  gap: 0 var(--space-6);
+  min-width: 0;
+  height: 100%;
+  color: var(--muted);
+  font-size: var(--size-secondary);
+  white-space: nowrap;
+}
+
+.used-by > a {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: var(--target);
+  height: var(--target);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.used-by > a:hover > span {
+  text-decoration: underline;
+}
+
+/* The ring goes around the line, so that it does not cut through the title and the tabs. */
+.used-by > a:focus-visible {
+  outline: none;
+}
+
+.used-by > a:focus-visible > span {
+  outline: var(--focus-ring);
+}

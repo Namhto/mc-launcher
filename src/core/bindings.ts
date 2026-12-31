@@ -1528,7 +1528,7 @@ export type PortablePacks = {
 };
 
 /**  One change that the player makes to a preset. */
-export type PresetChange = { type: "name"; data: string } | { type: "description"; data: string } | 
+export type PresetChange = { type: "name"; data: string } | 
 /**  The least finished builds that are taken without a question. */
 { type: "builds"; data: Stage } | 
 /**  The memory for the game, in megabytes. Nothing leaves it to the launcher. */
@@ -1627,7 +1627,6 @@ export type PresetPlanSeen = {
 export type PresetSeen = {
 	id: string,
 	name: string,
-	description: string,
 	builds: Stage,
 	java: PresetJava,
 	entries: EntrySeen[],

@@ -122,7 +122,7 @@ beforeEach(() => {
     if (command === "version_doubts") return "code" in doubts ? fail(doubts) : doubts;
     begun.push([command, args]);
     if (command === "change_mods") return changes();
-    if (command === "save_as_preset") return Promise.resolve(opening()).then(() => ({ id: "shaders and more", name: "", description: "", builds: "release", entries: [] }));
+    if (command === "save_as_preset") return Promise.resolve(opening()).then(() => ({ id: "shaders and more", name: "", builds: "release", entries: [] }));
     if (command === "let_mod_update") return letting();
     if (command === "open_mod_page" || command === "show_mods_folder") return opening();
     return begins;

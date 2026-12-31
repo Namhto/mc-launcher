@@ -15,7 +15,7 @@ const wrong = (message: string): CoreError => ({ code: "storage", message });
 const mod = (name: string, result: PlannedResult = { type: "ready", data: { isAnother: false } }, more: Partial<PlannedMod> = {}): PlannedMod => ({ project: name.toLowerCase(), name, kind: "mod", version: "1.0", bytes: 1024 * 1024, result, isOptional: false, ...more });
 const planOf = (mods: PlannedMod[], more: Partial<PresetPlanSeen> = {}): PresetPlanSeen => ({ game: "26.4.1", mods, removed: [], problems: [], torn: [], files: mods.length, bytes: 1024 * 1024 * mods.length, changes: true, addsFabric: false, wakes: 0, links: null, token: "one", packs: [], sortsPacks: false, packsGoAbove: false, turnedOff: [], isPlain: false, ...more });
 const pack = (name: string, result: PackResult = { type: "ready" }, more: Partial<SeenPack> = {}): SeenPack => ({ project: name.toLowerCase(), name, kind: "resource", version: "2.0", bytes: result.type === "ready" || result.type === "forAnother" ? 2 * 1024 * 1024 : null, result, isOptional: false, ...more });
-const preset = (id: string, more: Partial<PresetSeen> = {}): PresetSeen => ({ id, name: `Name of ${id}`, description: "", builds: "release", java: NO_JAVA, entries: [{ project: "a", kind: "mod", short: "a" }], ...more });
+const preset = (id: string, more: Partial<PresetSeen> = {}): PresetSeen => ({ id, name: `Name of ${id}`, builds: "release", java: NO_JAVA, entries: [{ project: "a", kind: "mod", short: "a" }], ...more });
 const instance = (id: string, more: Partial<Instance> = {}): Instance => ({ id, name: `The ${id}`, game: { version: "26.4.1", type: "release" }, loader: { kind: "fabric", version: "0.20.1" }, worlds: 0, mods: 0, resourcePacks: 0, shaderPacks: 0, packInGame: false, lastPlayed: null, java: {}, installed: true, colour: "green", presets: [], modpack: false, ...more });
 const task = (more: Partial<Task> = {}): Task => ({ id: 7, title: "The modded: applying Name of mine", instance: { id: "modded", work: "apply", project: null }, state: { type: "running" }, stage: "Downloading", percent: 40, doneBytes: null, totalBytes: null, ended: null, ending: null, ...more });
 
@@ -83,7 +83,7 @@ const settled = (action: () => unknown = () => {}) =>
     action();
     await new Promise((done) => setTimeout(done, 5));
   });
-const open = async (from: { preset?: string; instance?: string; chosen?: string } = { preset: "mine" }) => {
+const open = async (from: { preset?: string; isFromList?: boolean; instance?: string; chosen?: string } = { preset: "mine" }) => {
   render(<ApplyPreset {...from} heading={createRef()} />);
   await settled();
 };
@@ -331,6 +331,13 @@ test("every instance can be chosen, and the way back leads to where the player w
   expect(screen.queryByRole("combobox", { name: "Preset" })).toBeNull();
   expect(screen.getByRole("link", { name: "Name of mine" }).getAttribute("href")).toBe("#/preset/mine");
   expect(screen.getByRole("link", { name: "Cancel" }).getAttribute("href")).toBe("#/preset/mine");
+});
+
+test("from the list of the presets the way back leads there again", async () => {
+  await open({ preset: "mine", isFromList: true });
+  expect(screen.getByRole("link", { name: "Presets" }).getAttribute("href")).toBe("#/presets");
+  expect(screen.getByRole("link", { name: "Cancel" }).getAttribute("href")).toBe("#/presets");
+  expect(screen.queryByRole("combobox", { name: "Preset" })).toBeNull();
 });
 
 test("the first choice is an instance that lacks the preset, and with Fabric if there is one", async () => {
