@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { type AddedPacks, commands, type CoreError, type InstancePack, type PackKind, type RefusedPack, type RunningGame, type Task } from "../core/bindings";
+import { type AddedPacks, commands, type CoreError, IRIS, type InstancePack, type PackKind, type RefusedPack, type RunningGame, type Task } from "../core/bindings";
 import { Button, ButtonLink } from "../parts/Button";
 import { DropFiles } from "../parts/DropFiles";
 import { Icon } from "../parts/Icon";
@@ -16,11 +16,14 @@ import { lineOf } from "../tasks/lineOf";
 import { lastEnding } from "../tasks/useTasks";
 import { say } from "../text/say";
 import "./instanceMods.css";
+import { hideIris, isIrisHidden, showIris } from "./hiddenIris";
 import type { Known } from "./ModRow";
+import { NeedsIris } from "./NeedsIris";
 import { PACKS } from "./packKinds";
 import { PackRow } from "./PackRow";
 import { RemovePack } from "./RemovePack";
 import { useInstancePacks } from "./useInstancePacks";
+import { useIris } from "./useIris";
 
 interface Props {
   id: string;
@@ -30,6 +33,9 @@ interface Props {
   game: RunningGame | undefined;
   /** Whether the packs are turned on and put in their order here. Else the player chooses one of them in the game. */
   isOrdered: boolean;
+  /** The version of the game, and whether the instance has Fabric. */
+  version: string;
+  hasLoader: boolean;
   /** How many packs it has, as far as the screen knows. */
   count: number;
   /** A pack has gone, and the instance has another number of them. */
@@ -65,12 +71,20 @@ const columns = (kind: PackKind, hasDetails: boolean, isOrdered: boolean): Colum
 ];
 
 /** The packs of one kind of an instance: which are on and which wins, the ways to add one, and which have a newer version. */
-export function InstancePacks({ id, kind, tasks, game, isOrdered, count, onRemoved }: Props) {
+export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLoader, count, onRemoved }: Props) {
   const about = PACKS[kind];
   // The game has changed which are on, and what the player has done meanwhile is done when it has ended.
   const ending = `${lastEnding(tasks)} ${game?.since}`;
   const looked = useInstancePacks(id, kind, ending);
   const { packs, of, updates, isChecked, problem, notChecked, switched, lookAgain, checkNow, lookAtThePacks, turn, move } = looked;
+  /** Shader packs do nothing without Iris. The player can put away what is said about it. */
+  const isShader = kind === "shader";
+  const [isHidden, setHidden] = useState(() => isIrisHidden(id));
+  const iris = useIris(isShader ? id : undefined, !isHidden, `${ending} ${hasLoader}`);
+  const waitsForIris = isShader && iris.isThere === false;
+  const isIrisShown = waitsForIris && !isHidden;
+  /** Often the same thing keeps both answers away, and it is said once. */
+  const unanswered = [...new Set([problem || notChecked, isIrisShown ? iris.problem : ""])].filter(Boolean).join("\n");
   const [typed, setTyped] = useState("");
   const [hasDetails, setHasDetails] = useState(false);
   const [refused, setRefused] = useState("");
@@ -186,6 +200,17 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, count, onRemov
     setRefused(whyNotBegun(answer));
     setStarted(answer.status === "ok" && answer.data.type === "task" ? answer.data.data : undefined);
   };
+  const adding = tasks.findLast(({ instance }) => instance?.id === id && instance.work === "mods" && instance.project === IRIS);
+  const addIris = async (despite: boolean) => {
+    wasPressed.current = true;
+    before.current = undefined;
+    setNotShown("");
+    setRemoved("");
+    const answer = await commands.addIris(id, despite);
+    setAnswers((before) => before + 1);
+    setRefused(whyNotBegun(answer));
+    setStarted(answer.status === "ok" && answer.data.type === "task" ? answer.data.data : undefined);
+  };
   /** What was said before is not the answer to what comes now. A task that goes on will still say how it went. */
   const check = () => {
     setNotShown("");
@@ -226,6 +251,19 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, count, onRemov
               { name: say("instance-packs.add"), onChoose: choose },
               ...(all.length > 0 ? [{ name: say("instance-mods.check"), onChoose: check }] : []),
             ],
+            ...(waitsForIris && isHidden
+              ? [
+                  [
+                    {
+                      name: say("needs-iris.show"),
+                      onChoose: () => {
+                        showIris(id);
+                        setHidden(false);
+                      },
+                    },
+                  ],
+                ]
+              : []),
             [
               ...(all.length > 0 ? [{ name: about.details(), on: hasDetails, onChange: setHasDetails }] : []),
               {
@@ -242,19 +280,37 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, count, onRemov
       </Problem>
       {/* Without an answer about updates the packs are there all the same. */}
       <div className="problem-and-button">
-        <Problem>{problem || notChecked}</Problem>
-        {(problem || notChecked) && (
+        <Problem>{unanswered}</Problem>
+        {unanswered && (
           <Button
             onClick={() => {
               // The button goes away.
               part.current?.focus({ preventScroll: true });
               lookAgain();
+              iris.lookAgain();
             }}
           >
             {say("browse.try-again")}
           </Button>
         )}
       </div>
+      {isIrisShown && (
+        <NeedsIris
+          version={version}
+          hasLoader={hasLoader}
+          plan={iris.plan}
+          isUnknown={iris.problem !== ""}
+          task={adding && isGoing(adding) ? adding : undefined}
+          isDone={adding?.state.type === "finished" && iris.of !== `${ending} ${hasLoader}`}
+          onAdd={(despite) => void addIris(despite)}
+          onHide={() => {
+            // The buttons go away.
+            wasPressed.current = true;
+            hideIris(id);
+            setHidden(true);
+          }}
+        />
+      )}
       {newer.length > 0 && (
         <div className="instance-mods-notice">
           <p>
@@ -310,6 +366,7 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, count, onRemov
               isOn={switched[pack.file]?.isOn ?? willBeOn(pack)}
               isOrdered={isOrdered}
               isRunning={game !== undefined}
+              waitsForIris={waitsForIris}
               waitsFor={waitsFor}
               isSwitching={pack.file in switched}
               onTurn={(isOn) => {
@@ -345,7 +402,8 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, count, onRemov
           ))}
         </Table>
       )}
-      {!isOrdered && listed.length > 0 && <p className="packs-order">{about.inGame()}</p>}
+      {!isOrdered && listed.length > 0 && !waitsForIris && <p className="packs-order">{about.inGame()}</p>}
+      {waitsForIris && isHidden && <p className="packs-order">{say("needs-iris.needed")}</p>}
       {on.length > 1 && <p className="packs-order">{game ? say("instance-packs.order-later") : say("instance-packs.which-wins")}</p>}
       <p role="status" className="only-heard">
         {place && say("instance-packs.place", { name: all.find(({ file }) => file === placed)!.name, place, count: on.length })}

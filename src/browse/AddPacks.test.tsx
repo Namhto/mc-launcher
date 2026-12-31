@@ -48,7 +48,9 @@ function fail(answer: unknown): never {
   throw answer;
 }
 
+let hasIris: boolean;
 beforeEach(() => {
+  hasIris = false;
   asked = [];
   kinds = [];
   there = [];
@@ -60,6 +62,7 @@ beforeEach(() => {
     if (command === "tasks") return [];
     if (command === "icons") return icons.answer(args);
     if (command === "instance") return instance;
+    if (command === "has_iris") return hasIris;
     if (["packs_there", "install_pack", "find_packs"].includes(command)) kinds.push((args as { kind: PackKind }).kind);
     if (command === "packs_there") return there;
     if (command === "install_pack") {
@@ -248,7 +251,13 @@ test("shader packs are looked for by their style and the graphics card", async (
   // Each is said once, and of the graphics cards the weakest one alone.
   expect(screen.getByText("Realistic · Any graphics card · 4.0 MB")).toBeTruthy();
   expect(screen.getByText(/26\.3/).parentElement!.textContent).toContain("Fantasy · Strong graphics card · 4.0 MB");
-  expect(screen.getByText("With Iris, choose a new pack in the game, under Options, Video Settings.")).toBeTruthy();
+  expect(screen.getByText("Without Iris the game ignores a new pack.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "See what this instance needs" }).getAttribute("href")).toBe("#/instance/pvp/shader-packs");
+  expect(screen.getByText("For this instance. Shader packs need the mod Iris.")).toBeTruthy();
+  hasIris = true;
+  fireEvent(window, new Event("focus"));
+  expect(await screen.findByText("For this instance, with Iris")).toBeTruthy();
+  expect(screen.getByText("Choose a new pack in the game, under Options, Video Settings.")).toBeTruthy();
   expect(screen.getByRole("link", { name: /PvP/ }).getAttribute("href")).toBe("#/instance/pvp/shader-packs");
 
   const filters = within(screen.getByRole("complementary", { name: "Filters" }));

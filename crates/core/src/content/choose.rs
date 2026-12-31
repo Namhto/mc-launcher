@@ -53,7 +53,7 @@ pub struct VersionDoubts {
 impl Adder {
     /// The versions of a mod for the instance, the newest first.
     pub async fn versions(&self, id: &str, project: &str) -> Result<Vec<ModVersion>> {
-        let fits = self.fits(id).await?;
+        let fits = self.fits(id, None).await?;
         let (lock, _, files) = self.see(id).await?;
         let (_, there) = the_mod(&lock, &files, project)?;
         let builds = self.builds_for(project, &fits).await?;
@@ -144,7 +144,7 @@ impl Adder {
     }
 
     async fn chosen(&self, id: &str, project: &str, build: &str) -> Result<Chosen> {
-        let fits = self.fits(id).await?;
+        let fits = self.fits(id, None).await?;
         let (lock, places, files) = self.see(id).await?;
         let (_, there) = the_mod(&lock, &files, project)?;
         let builds = self.builds_for(project, &fits).await?;

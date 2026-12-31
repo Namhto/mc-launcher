@@ -14,6 +14,7 @@ use mc_launcher_core::content::change::{ModChange, ModRemoval};
 use mc_launcher_core::content::choose::{ModVersion, VersionDoubts};
 use mc_launcher_core::content::faults::ModFinding;
 use mc_launcher_core::content::icons::{Icon, IconOf};
+use mc_launcher_core::content::iris::{self, IrisPlan};
 use mc_launcher_core::content::mods::{FoundMods, ModSearch};
 use mc_launcher_core::content::packs::add::AddedPacks;
 use mc_launcher_core::content::packs::find::{FoundPacks, PackSearch};
@@ -339,6 +340,20 @@ async fn plan_mod(core: State<'_, Core>, instance: String, project: String) -> R
         .await
 }
 
+/// Whether the mod Iris is loaded at the next start of an instance. It looks at its folder.
+#[tauri::command]
+async fn has_iris(core: State<'_, Core>, instance: String) -> Result<bool> {
+    core.answer_async("has_iris", core.has_iris(&instance))
+        .await
+}
+
+/// What an instance lacks for its shader packs. It asks Fabric and Modrinth and waits for the answers.
+#[tauri::command]
+async fn plan_iris(core: State<'_, Core>, instance: String) -> Result<IrisPlan> {
+    core.answer_async("plan_iris", core.plan_iris(&instance))
+        .await
+}
+
 /// The projects of the mods that are in an instance, on or off. It looks at its folder, and asks Modrinth about
 /// the files that the launcher has not put there.
 #[tauri::command]
@@ -633,6 +648,13 @@ async fn add_mod(
 ) -> Result<Begun> {
     let begun = core.add_mod(&instance, &project, despite);
     core.answer_async("add_mod", begun).await
+}
+
+/// Begins to add Iris to an instance with all that it needs, and Fabric when it has no mod loader.
+#[tauri::command]
+async fn add_iris(core: State<'_, Core>, instance: String, despite: bool) -> Result<Begun> {
+    let begun = core.add_iris(&instance, despite);
+    core.answer_async("add_iris", begun).await
 }
 
 /// One instance. It reads its file. That it is gone is an answer and nothing for the log, and the core logs a file
@@ -955,6 +977,9 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             let_mod_update,
             plan_mod,
             add_mod,
+            has_iris,
+            plan_iris,
+            add_iris,
             instance,
             instances,
             world_names,
@@ -986,6 +1011,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
         .events(collect_events![CoreEvent])
         // What both sides go by is written down in the core alone.
         .constant("FOUND_ON_A_PAGE", FOUND_ON_A_PAGE)
+        .constant("IRIS", iris::PROJECT)
         .constant("LONGEST_INSTANCE_NAME", LONGEST_NAME)
         .constant("MODRINTH_HOLDS", MODRINTH_HOLDS)
         .error_handling(ErrorHandlingMode::Result)

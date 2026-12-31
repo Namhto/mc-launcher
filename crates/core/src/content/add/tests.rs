@@ -182,6 +182,23 @@ pub(crate) fn root_of(trial: &Trial) -> PathBuf {
     trial.root.path().join("instances/modded")
 }
 
+/// Takes the mod loader out of the instance, which the trial has with one. Fabric supports these versions of the game.
+pub(crate) fn is_vanilla(trial: &Trial, supported: &[&str]) {
+    let none = crate::InstanceChange::Loader(None);
+    trial.core.change_instance("modded", none).unwrap();
+    let games = supported.iter();
+    let games = games.map(|game| json!({ "version": game, "stable": true }));
+    says(&trial.server, "/fabric/game", games.collect());
+    let loader = json!({ "separator": ".", "build": 1, "maven": "net.fabricmc:fabric-loader:0.20.1",
+        "version": "0.20.1", "stable": true });
+    says(&trial.server, "/fabric/loader", json!([loader]));
+}
+
+pub(crate) fn loader_of(trial: &Trial) -> Option<String> {
+    let instance = trial.core.instance("modded").unwrap();
+    instance.loader.map(|one| one.version)
+}
+
 pub(crate) fn error_of(task: Task) -> Error {
     match task.state {
         TaskState::Failed(error) => error,

@@ -8,6 +8,7 @@ pub mod choose;
 pub mod faults;
 pub(crate) mod folder;
 pub mod icons;
+pub mod iris;
 pub(crate) mod left;
 pub(crate) mod lock;
 pub mod modrinth;
@@ -111,6 +112,14 @@ pub struct Fits {
     pub game: Option<String>,
     /// The loader of the mods, or any. Packs run without one, and nothing is asked about it for them.
     pub loader: Option<LoaderKind>,
+}
+
+impl Fits {
+    /// Whether a build is for the version of the game.
+    pub(crate) fn has_game(&self, build: &Build) -> bool {
+        let mut game = self.game.iter();
+        game.all(|game| build.games.contains(game))
+    }
 }
 
 /// What comes first in a search. Relevance is how well something fits the words.

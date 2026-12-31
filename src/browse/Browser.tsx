@@ -85,7 +85,7 @@ interface Props<Chosen, One extends Offer> {
   /** What the player reads instead of a list when Modrinth has nothing at all. */
   none?: ReactNode;
   /** What the player reads below the list. */
-  note: string;
+  note: ReactNode;
 }
 
 /** What Modrinth has of one kind, for the player to look through and to choose from. */

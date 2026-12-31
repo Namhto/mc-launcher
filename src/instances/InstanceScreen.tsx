@@ -154,6 +154,8 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
               tasks={tasks}
               game={game}
               isOrdered={!instance.packInGame}
+              version={instance.game.version}
+              hasLoader={!!instance.loader}
               count={instance.resourcePacks}
               onRemoved={() => setRemovals((before) => before + 1)}
             />
@@ -165,6 +167,8 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
               tasks={tasks}
               game={game}
               isOrdered={false}
+              version={instance.game.version}
+              hasLoader={!!instance.loader}
               count={instance.shaderPacks}
               onRemoved={() => setRemovals((before) => before + 1)}
             />
