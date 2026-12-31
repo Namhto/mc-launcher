@@ -134,8 +134,8 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
   const place = placeOf(all.find(({ file }) => file === placed));
   const isOfThis = (task: Task) => task.instance?.id === id && ["launch", about.updating].includes(task.instance.work);
   const work = tasks.find((task) => isGoing(task) && isOfThis(task))?.instance?.work;
-  /** Another shader pack goes off with the press that turns this one on. */
-  const turnedOn = isShader ? Object.keys(switched).find((file) => switched[file]!.isOn) : undefined;
+  /** The other shader packs go off with the press that turns this one on. */
+  const turnedOn = isShader && placed && switched[placed]?.isOn ? placed : undefined;
   const waitsFor = work && say(work === "launch" ? "instance-mods.wait-start" : "instance-packs.wait");
   const knownOf = ({ file }: InstancePack): Known =>
     notChecked ? "notAsked" : updates?.known.includes(file) ? "yes" : updates?.unknown.includes(file) ? "no" : "asking";
@@ -366,7 +366,7 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
               row={keyOf(pack)}
               place={placeOf(pack)}
               of={on.length}
-              isOn={switched[pack.file]?.isOn ?? (!turnedOn && willBeOn(pack))}
+              isOn={turnedOn ? pack.file === turnedOn : (switched[pack.file]?.isOn ?? willBeOn(pack))}
               isOrdered={isOrdered}
               hasSwitch={hasSwitch}
               isRunning={game !== undefined}

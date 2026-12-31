@@ -332,6 +332,7 @@ pub(crate) fn of_instance(
     let mut packs = packs_in(&folder, kind, &lock, &on)?;
     // A shader pack does not say what it is made for.
     if kind == PackKind::Shader {
+        gives_way(&mut packs);
         return Ok(packs);
     }
     // Nobody knows its version then, and the packs are there all the same.
@@ -341,6 +342,18 @@ pub(crate) fn of_instance(
         made_for::compare(&mut packs, &game, client.as_deref(), all);
     }
     Ok(packs)
+}
+
+/// The shader pack that is on goes off when another one waits to be turned on, whoever has turned it on since.
+fn gives_way(packs: &mut [InstancePack]) {
+    let comes = |pack: &InstancePack| pack.waiting == Some(ModChange::TurnOn);
+    if packs.iter().any(comes) {
+        for pack in packs {
+            if pack.is_on && pack.waiting.is_none() {
+                pack.waiting = Some(ModChange::TurnOff);
+            }
+        }
+    }
 }
 
 fn not_read(folder: &Path, kind: PackKind, error: &io::Error) -> Error {

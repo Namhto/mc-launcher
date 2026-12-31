@@ -5,8 +5,9 @@ use std::fs;
 use std::path::Path;
 
 use super::options::content_of;
-use crate::error::Result;
+use crate::error::{Error, ErrorCode, Result};
 use crate::store::{make_room, patiently, replace};
+use crate::text::say;
 
 /// The file, in the folder of the game.
 const FILE: &str = "config/iris.properties";
@@ -17,34 +18,38 @@ const ARE_ON: &str = "enableShaders";
 
 /// The name of the pack that Iris uses, when shaders are on. A game that runs can change it. It blocks.
 pub(super) fn pack_on(game: &Path) -> Result<Option<String>> {
-    let content = content_of(&game.join(FILE))?;
+    Ok(pack_in(&content_of(&game.join(FILE))?))
+}
+
+fn pack_in(content: &[u8]) -> Option<String> {
     // Java takes the last line of each, and Iris takes every other word than this one for a yes.
-    let last = |key| lines(&content).filter_map(|line| value(line, key)).last();
+    let last = |key| lines(content).filter_map(|line| value(line, key)).last();
     let is_off = last(ARE_ON).is_some_and(|word| word == "false");
     let chosen = last(CHOSEN).filter(|name| !name.is_empty() && name != "(internal)");
-    Ok(chosen.filter(|_| !is_off))
+    chosen.filter(|_| !is_off)
 }
 
 /// Lets Iris use this pack from now on. The game must not run, as for the next one. It blocks.
 pub(super) fn turn_on(game: &Path, file: &str) -> Result<()> {
-    set(game, &[(CHOSEN, &written(file)), (ARE_ON, "true")])
+    let content = content_of(&game.join(FILE))?;
+    let values = [(CHOSEN, &*written(file)), (ARE_ON, "true")];
+    set(game, &content, &values)
 }
 
 /// Turns shaders off when Iris uses this pack. It stays the one that the key for shaders in the game brings back. It
 /// blocks.
 pub(super) fn turn_off(game: &Path, file: &str) -> Result<()> {
-    match pack_on(game)?.as_deref() == Some(file) {
-        true => set(game, &[(ARE_ON, "false")]),
+    let content = content_of(&game.join(FILE))?;
+    match pack_in(&content).as_deref() == Some(file) {
+        true => set(game, &content, &[(ARE_ON, "false")]),
         false => Ok(()),
     }
 }
 
-/// Writes these values, and leaves all else as it is.
-fn set(game: &Path, values: &[(&str, &str)]) -> Result<()> {
-    let path = game.join(FILE);
-    let content = content_of(&path)?;
+/// Writes these values into what the file says, and leaves all else as it is.
+fn set(game: &Path, content: &[u8], values: &[(&str, &str)]) -> Result<()> {
     let mut now = Vec::new();
-    for line in lines(&content) {
+    for line in lines(content) {
         match values.iter().find(|(key, _)| value(line, key).is_some()) {
             Some((key, to)) => now.extend(with_value(line, key, to)),
             None => now.extend(line),
@@ -59,21 +64,35 @@ fn set(game: &Path, values: &[(&str, &str)]) -> Result<()> {
         }
         now.extend(format!("{key}={to}\n").bytes());
     }
-    if now == content {
+    write(game, content, &now)
+}
+
+/// Writes the file, when it says something else now. A link in the place of its folder leads to the settings of another
+/// instance, or to somebody else's.
+fn write(game: &Path, before: &[u8], now: &[u8]) -> Result<()> {
+    if now == before {
         return Ok(());
     }
+    let path = game.join(FILE);
+    let folder = path.parent().unwrap_or(game);
+    if fs::symlink_metadata(folder).is_ok_and(|about| about.is_symlink()) {
+        let detail = format!("{} is a link", folder.display());
+        let message = say("shaders.settings-elsewhere");
+        return Err(Error::new(ErrorCode::Storage, message, detail));
+    }
     make_room(&path)?;
-    replace(&path, &now)
+    replace(&path, now)
 }
 
 fn lines(content: &[u8]) -> impl Iterator<Item = &[u8]> {
     content.split_inclusive(|byte| *byte == b'\n')
 }
 
-/// A line with another value, which ends as it did.
+/// A line with another value, which ends as it did. Blanks before its end belong to the old value.
 fn with_value(line: &[u8], key: &str, value: &str) -> Vec<u8> {
     let mut now = format!("{key}={value}").into_bytes();
-    now.extend(&line[line.trim_ascii_end().len()..]);
+    let last = line.iter().rposition(|byte| !matches!(byte, b'\r' | b'\n'));
+    now.extend(&line[last.map_or(0, |last| last + 1)..]);
     now
 }
 
@@ -95,8 +114,7 @@ pub(super) fn rename_packs(
             }
         }
     }
-    let path = game.join(FILE);
-    let content = content_of(&path)?;
+    let content = content_of(&game.join(FILE))?;
     let mut now = Vec::new();
     for line in lines(&content) {
         let old = value(line, CHOSEN);
@@ -105,10 +123,7 @@ pub(super) fn rename_packs(
             None => now.extend(line),
         }
     }
-    match now == content {
-        true => Ok(()),
-        false => replace(&path, &now),
-    }
+    write(game, &content, &now)
 }
 
 /// What a line says for a key, when it is about it.
@@ -161,6 +176,7 @@ fn written(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::link_to;
 
     /// What the file says after these new names, from a line of Iris.
     fn after(line: &str, names: &[(&str, &str)]) -> String {
@@ -218,6 +234,11 @@ mod tests {
             is(&other, Some("Ä 1.zip"))
         );
         assert_eq!(turned(Some(&on), "A.zip", false), is(file, None));
+        // Java takes blanks at the end of a line for a part of the value.
+        let blank = on
+            .replace("true\r", "true \r")
+            .replace("A.zip\r", "A.zip \t\r");
+        assert_eq!(turned(Some(&blank), "A.zip", true), is(&on, Some("A.zip")));
         // It is another one that is on.
         assert_eq!(turned(Some(&on), "B.zip", false), is(&on, Some("A.zip")));
         // Iris has written nothing yet, or only a part.
@@ -228,6 +249,45 @@ mod tests {
             turned(Some("shaderPack="), "A.zip", true),
             is(both, Some("A.zip"))
         );
+    }
+
+    #[test]
+    fn settings_that_cannot_be_read_are_not_written() {
+        let game = tempfile::tempdir().unwrap();
+        fs::create_dir(game.path().join("config")).unwrap();
+        let path = game.path().join(FILE);
+        // It is larger than any that Iris writes.
+        let content = "#".repeat(1024 * 1024) + "\nshaderPack=A.zip\n";
+        fs::write(&path, &content).unwrap();
+        let names = [("A.zip".to_owned(), "B.zip".to_owned())];
+        let done = [
+            turn_on(game.path(), "B.zip"),
+            turn_off(game.path(), "A.zip"),
+            rename_packs(game.path(), game.path(), &names, |_| ()),
+        ];
+        for one in done {
+            one.unwrap_err();
+        }
+        assert!(fs::read_to_string(&path).unwrap() == content);
+    }
+
+    #[test]
+    fn settings_that_are_elsewhere_stay_as_they_are() {
+        let [game, elsewhere] = [(); 2].map(|()| tempfile::tempdir().unwrap());
+        let path = elsewhere.path().join("iris.properties");
+        fs::write(&path, "shaderPack=A.zip\n").unwrap();
+        link_to(elsewhere.path(), &game.path().join("config"));
+        assert_eq!(pack_on(game.path()).unwrap().as_deref(), Some("A.zip"));
+        let names = [("A.zip".to_owned(), "B.zip".to_owned())];
+        let done = [
+            turn_on(game.path(), "B.zip"),
+            turn_off(game.path(), "A.zip"),
+            rename_packs(game.path(), game.path(), &names, |_| ()),
+        ];
+        for one in done {
+            assert_eq!(one.unwrap_err().code, ErrorCode::Storage);
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), "shaderPack=A.zip\n");
     }
 
     #[test]

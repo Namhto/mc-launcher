@@ -557,12 +557,60 @@ async fn a_shader_pack_chosen_while_the_game_runs_waits_for_its_end() {
     ends(&trial, running);
     assert_eq!(shaders(&trial).await, "a +c");
 
+    // The one that is on goes off as well when it was to be removed first, or was chosen in the game since.
+    let running = game(&trial);
+    shader(&trial, "c.zip", ModChange::Remove).await;
+    shader(&trial, "a.zip", ModChange::TurnOn).await;
+    shader(&trial, "c.zip", ModChange::Keep).await;
+    assert_eq!(shaders(&trial).await, "a:TurnOn +c:TurnOff");
+    fs::write(
+        trial.mods().join("../shaderpacks/d.zip"),
+        a_shader_pack("d.zip"),
+    )
+    .unwrap();
+    let settings = trial.mods().join("../config/iris.properties");
+    fs::write(&settings, "shaderPack=d.zip\n").unwrap();
+    assert_eq!(shaders(&trial).await, "a:TurnOn c +d:TurnOff");
+    ends(&trial, running);
+    assert_eq!(shaders(&trial).await, "+a c d");
+    fs::remove_file(trial.mods().join("../shaderpacks/d.zip")).unwrap();
+    shader(&trial, "c.zip", ModChange::TurnOn).await;
+
     // Neither is on when the player turns off what was to come.
     let running = game(&trial);
     shader(&trial, "a.zip", ModChange::TurnOn).await;
     shader(&trial, "a.zip", ModChange::TurnOff).await;
     ends(&trial, running);
     assert_eq!(shaders(&trial).await, "a c");
+}
+
+#[tokio::test]
+async fn a_choice_of_a_shader_pack_leaves_waiting_resource_packs_alone() {
+    let trial = with_shaders(&["a.zip"]);
+    put(&trial, "r.zip");
+    let running = game(&trial);
+    turned_on(&trial, &["r.zip"]).await;
+    let waits = [("r".to_owned(), ModChange::TurnOn)];
+    shader(&trial, "a.zip", ModChange::TurnOn).await;
+    assert_eq!(waiting(&trial).await, waits);
+    // One that has just come takes the place of the others in another way.
+    let own = tempfile::tempdir().unwrap();
+    let new = own.path().join("b.zip");
+    fs::write(&new, a_shader_pack("b.zip")).unwrap();
+    let begun = trial
+        .core
+        .add_packs("modded", PackKind::Shader, vec![new])
+        .await;
+    let Some(Begun::Task(task)) = begun.unwrap().begun else {
+        panic!("nothing began");
+    };
+    trial.end_of(task).await;
+    assert_eq!(waiting(&trial).await, waits);
+    ends(&trial, running);
+    assert_eq!(
+        (list(&trial).await, shaders(&trial).await),
+        ("+r".into(), "a +b".into())
+    );
 }
 
 #[tokio::test]

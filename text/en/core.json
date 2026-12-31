@@ -169,6 +169,7 @@
   "shaders.no-build": "Modrinth has no file of this shader pack that Iris can read.",
   "shaders.updated-but-off": "Updated: {names}. The settings of Iris could not be changed, so turn your shader pack on again.",
   "shaders.added-but-off": "{said}. The settings of Iris could not be changed, so what is new is still off.",
+  "shaders.settings-elsewhere": "The folder with the settings of Iris in this instance is a link to another place, and MC Launcher leaves that place alone. Choose the shader pack in the game, under Options, Video Settings.",
   "shaders.up-to-date": "Every shader pack is up to date",
   "shaders.adding": "{name}: adding shader packs",
   "shaders.file-gone": "The folder with the shader packs has no {file} any more.",

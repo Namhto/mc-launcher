@@ -888,6 +888,14 @@ test("one shader pack is on at a time, and all of them can be off", async () => 
   await press(screen.getByRole("switch", { name: "Mist" }));
   expect(on()).toEqual(["false", "false"]);
   expect(asked).toEqual(["Mist.zip turnOn", "Mist.zip turnOff"]);
+
+  // Of two that are turned on at once, the last one counts.
+  then = [pack("Fog", { isOn: false }), pack("Mist")];
+  fireEvent.click(screen.getByRole("switch", { name: "Fog" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Mist" }));
+  expect(on()).toEqual(["false", "true"]);
+  await settle();
+  expect(on()).toEqual(["false", "true"]);
 });
 
 test("what is said about Iris can be put away and comes back from the menu", async () => {
