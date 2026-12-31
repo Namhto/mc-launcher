@@ -75,6 +75,7 @@ export function coreInTests() {
     if (command === "memory") return { totalMb: 16384, spareMb: 12288, neededMb: 1024, leastMb: 512, mostMb: 16384, inherited: { value: 4096, origin: { type: "launcher" } } };
     // Without an instance there is no version of the game to be ready for.
     if (command === "preset_games") core.lookedAt.push(one()?.builds);
+    if (command === "preset_games" && core.instancesAreUnreadable) fail(wrong("The folder cannot be read."));
     if (command === "preset_games") return { games: [], mods: 0, entries: [], problem: null };
     if (command === "mod_names") {
       const answer = core.names(given.projects);

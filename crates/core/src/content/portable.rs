@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use super::add::{Adder, name_of, what_they_say};
@@ -34,6 +34,15 @@ pub struct Portable {
     pub packs: Vec<PortablePacks>,
 }
 
+/// What of an instance the player saves as a preset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PresetOf {
+    Mods,
+    Packs,
+    ModsAndPacks,
+}
+
 /// The packs of one kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct PortablePacks {
@@ -42,6 +51,8 @@ pub struct PortablePacks {
     pub known: Vec<String>,
     /// The files that the launcher does not know as a pack of the source.
     pub local: Vec<String>,
+    /// The resource packs that are turned off.
+    pub off: Vec<String>,
 }
 
 /// A mod or a pack that the player chose.
@@ -131,11 +142,13 @@ impl Packer {
             kind,
             known: Vec::new(),
             local: Vec::new(),
+            off: Vec::new(),
         };
         let mut seen = HashSet::new();
-        for (file, entry) in self.in_order(id).await? {
+        let (packs, off) = self.in_order(id).await?;
+        for (file, entry) in packs {
             let Some(entry) = entry else {
-                told.local.push(file);
+                told.local.push(on_one_line(&file));
                 continue;
             };
             if seen.insert(entry.project.clone()) {
@@ -146,6 +159,14 @@ impl Packer {
                     project: entry.project,
                     version: None,
                 });
+            }
+        }
+        for (file, entry) in off {
+            match entry {
+                // Another file of it is on.
+                Some(entry) if seen.contains(&entry.project) => {}
+                Some(entry) => told.off.push(on_one_line(&entry.name)),
+                None => told.off.push(on_one_line(&file)),
             }
         }
         Ok((chosen, told))

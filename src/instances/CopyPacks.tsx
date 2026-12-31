@@ -72,8 +72,10 @@ export function CopyPacks({ id, kind, version, isTurnedOn, onClose, onCopy }: Pr
     return fault && !(fault === "unclear" && about.hasFormats) ? about.faults[fault]() : "";
   };
   const hasNone = others?.length === 0;
+  /** The files whose box can be ticked. */
+  const free = (packs ?? []).filter((pack) => !whyNot(pack)).map(({ file }) => file);
   /** Its packs are known, and no box can be ticked. */
-  const isStuck = packs !== undefined && !problem && packs.every((pack) => whyNot(pack));
+  const isStuck = packs !== undefined && !problem && free.length === 0;
   const copy = () => {
     if (ticked.length === 0) return setMissed(true);
     // In the order of the list, because the first shader pack is the one in use.
@@ -113,6 +115,20 @@ export function CopyPacks({ id, kind, version, isTurnedOn, onClose, onCopy }: Pr
       {!hasNone && <p>{isStuck ? say("copy-packs.stuck") : isTurnedOn ? about.copyLine() : say("find-packs.about-install.in-game")}</p>}
       {/* It stays, so that a screen reader hears what appears in it. */}
       <p role="status">{!problem && (!others || (from && !packs)) ? say("copy-packs.looking") : ""}</p>
+      {/* One box is its own answer. */}
+      {free.length > 1 && (
+        <label className="dialog-check">
+          <input
+            type="checkbox"
+            ref={(box) => {
+              if (box) box.indeterminate = ticked.length > 0 && ticked.length < free.length;
+            }}
+            checked={ticked.length === free.length}
+            onChange={() => setTicked(ticked.length === free.length ? [] : free)}
+          />
+          <span>{say("copy-packs.all")}</span>
+        </label>
+      )}
       {from && packs && packs.length > 0 && (
         <ul className="copy-packs" aria-label={about.title()}>
           {packs.map((pack) => {

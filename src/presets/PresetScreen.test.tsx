@@ -112,6 +112,29 @@ test("a preset that no instance uses says so, and nothing is said while that is 
   expect(usedBy().textContent).toBe("\u00a0");
 });
 
+test("why the instances cannot be read is left to the table where there is one", async () => {
+  core.there.all = [preset("a", { entries: [entry("1")] })];
+  core.instancesAreUnreadable = true;
+  await open();
+  await screen.findByRole("rowheader", { name: "Mod 1" });
+  const said = () => screen.queryAllByText("The folder cannot be read.");
+  await waitFor(() => expect(said()).toHaveLength(1));
+  for (const tab of ["settings", "resource-packs", "mods"]) {
+    await goTo(`#/preset/a/${tab}`);
+    expect(said()).toHaveLength(1);
+  }
+  // One press asks for both, or the line of the instances would stay empty without a word.
+  core.instancesAreUnreadable = false;
+  core.instances = [user("Survival", "a")];
+  await settled(() => fireEvent.click(screen.getByRole("button", { name: "Try again" })));
+  await waitFor(() => expect(within(usedBy()).getByRole("link").textContent).toBe("Survival"));
+  expect(said()).toHaveLength(0);
+  // The table has its answer now, and does not say it when it happens later.
+  core.instancesAreUnreadable = true;
+  await settled(() => window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(said()).toHaveLength(1));
+});
+
 test("one whose file is damaged still names the instances that use it", async () => {
   core.there.unusable = [{ id: "broken", problem: wrong("The file is damaged.") }];
   core.instances = [user("Survival", "broken")];

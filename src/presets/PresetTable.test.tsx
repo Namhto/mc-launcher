@@ -76,7 +76,7 @@ const settled = (action: () => unknown = () => undefined) =>
   });
 const nobody = () => undefined;
 const part = (preset: PresetSeen, shelf: PresetPart = "mods", onChange: (change: PresetChange) => void = nobody) => (
-  <PresetParts preset={preset} users={[]} part={shelf} asked={undefined} onClose={nobody} problem="" onChange={onChange} onAsk={() => Promise.resolve("")} />
+  <PresetParts preset={preset} users={[]} part={shelf} asked={undefined} onClose={nobody} problem="" noInstances="" hasTable onAgain={nobody} onChange={onChange} onAsk={() => Promise.resolve("")} />
 );
 const open = async (preset = mine()) => {
   const { rerender } = render(part(preset));

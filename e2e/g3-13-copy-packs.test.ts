@@ -76,8 +76,9 @@ test.skipIf(!inject("testBuild"))("G3-13 Packs are copied from another instance"
   // It stays where it is, whatever it brings.
   expect(await from.boundingBox()).toEqual(place);
   await choose(from, /^Survival/);
-  await dialog.getByRole("checkbox", { name: /^Fits/ }).check();
-  await dialog.getByRole("checkbox", { name: /^Newer/ }).check();
+  // One box ticks what can be copied.
+  await dialog.getByRole("checkbox", { name: "All packs that can be copied" }).check();
+  expect(await dialog.getByRole("listitem").getByRole("checkbox", { checked: true }).count()).toBe(2);
   await copy.click();
   await news("Added: Fits, Newer");
   await row("Newer").getByText("May miss textures").waitFor();

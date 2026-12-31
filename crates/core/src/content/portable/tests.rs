@@ -46,7 +46,7 @@ async fn a_preset_gets_the_mods_that_the_player_chose() {
 
     let made = trial
         .core
-        .save_as_preset("modded", " Shaders ", false)
+        .save_as_preset("modded", " Shaders ", PresetOf::Mods)
         .await
         .unwrap();
     assert_eq!((&*made.id, &*made.name), ("shaders", "Shaders"));
@@ -99,7 +99,7 @@ async fn a_chosen_version_goes_along_and_a_mod_that_is_off_does_not() {
 
     let refused = trial
         .core
-        .save_as_preset("modded", "Mine", false)
+        .save_as_preset("modded", "Mine", PresetOf::Mods)
         .await
         .unwrap_err();
     assert_eq!(refused.code, ErrorCode::InvalidInput);
@@ -122,7 +122,7 @@ async fn without_an_answer_from_modrinth_the_preset_is_made_all_the_same() {
 
     let made = trial
         .core
-        .save_as_preset("modded", "Mine", false)
+        .save_as_preset("modded", "Mine", PresetOf::Mods)
         .await
         .unwrap();
 
@@ -201,7 +201,7 @@ async fn a_name_that_cannot_be_is_refused_before_modrinth_is_asked() {
 
     let refused = trial
         .core
-        .save_as_preset("modded", " ", false)
+        .save_as_preset("modded", " ", PresetOf::Mods)
         .await
         .unwrap_err();
 
@@ -226,7 +226,7 @@ async fn a_slow_modrinth_does_not_hold_the_preset_up() {
     let begun = Instant::now();
     let made = trial
         .core
-        .save_as_preset("modded", "Mine", false)
+        .save_as_preset("modded", "Mine", PresetOf::Mods)
         .await
         .unwrap();
 

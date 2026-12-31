@@ -61,6 +61,9 @@ impl Hashes {
     }
 }
 
+/// The name of a file with what the lockfile knows about it.
+pub(crate) type Known = (String, Option<Entry>);
+
 /// What the work with packs of a source needs. It is a copy of its own, because the work goes on in the background.
 #[derive(Clone)]
 pub(crate) struct Packer {
@@ -169,9 +172,9 @@ impl Packer {
         Ok(files)
     }
 
-    /// The files that are there with what the lockfile knows about them, beginning with the one that wins. A resource pack
-    /// that is off is not among them, unless the player chooses the one in use in the game.
-    pub async fn in_order(&self, id: &str) -> Result<Vec<(String, Option<Entry>)>> {
+    /// The files that are there with what the lockfile knows about them, beginning with the one that wins, and then the
+    /// resource packs that are off. Where the player chooses the one in use in the game, none of them counts as off.
+    pub async fn in_order(&self, id: &str) -> Result<(Vec<Known>, Vec<Known>)> {
         let seen = self.see(id).await?;
         let (this_id, kind) = (id.to_owned(), self.kind);
         let look = move |root: &Path| {
@@ -183,14 +186,14 @@ impl Packer {
         let (on, is_in_game) = on_the_disk(&self.root, look).await?;
         let place = |file: &PackFile| on.iter().position(|one| *one == file.name);
         let mut files: Vec<&PackFile> = seen.files.iter().collect();
-        if kind.is_resource() && !is_in_game {
-            files.retain(|file| place(file).is_some());
-        }
         files.sort_by_key(|file| (place(file).unwrap_or(usize::MAX), file.name.to_lowercase()));
-        let files = files.into_iter();
-        Ok(files
-            .map(|file| (file.name.clone(), seen.entry_of(file).cloned()))
-            .collect())
+        let counts = |file: &&PackFile| !kind.is_resource() || is_in_game || place(file).is_some();
+        let (on, off): (Vec<&PackFile>, Vec<&PackFile>) = files.into_iter().partition(counts);
+        let known = |file: &PackFile| (file.name.clone(), seen.entry_of(file).cloned());
+        Ok((
+            on.into_iter().map(known).collect(),
+            off.into_iter().map(known).collect(),
+        ))
     }
 
     /// Adds the best build of a pack for the version of the game, or its newest one, as the work of a task.

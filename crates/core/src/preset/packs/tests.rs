@@ -16,6 +16,7 @@ use crate::content::iris::PROJECT as IRIS;
 use crate::content::iris::tests::{iris, old_iris};
 use crate::content::lock::Reason;
 use crate::content::packs::tests::{a_pack, a_shader_pack};
+use crate::content::portable::PresetOf;
 use crate::content::{Kind, Stage};
 use crate::preset::PresetChange;
 use crate::preset::apply::{ForShaders, PackResult, PlannedResult, PresetPlanSeen};
@@ -560,23 +561,76 @@ async fn the_packs_of_an_instance_go_into_its_preset_when_the_player_wants_them(
     let told = trial.core.mods_for_preset("modded").await.unwrap().packs;
     let told: Vec<_> = told
         .iter()
-        .map(|one| (one.kind, one.known.join(" "), one.local.len()))
+        .map(|one| (one.kind, one.known.join(" "), one.off.join(" ")))
         .collect();
     let expected = [
-        (PackKind::Resource, "OLD FANCY".to_owned(), 0),
+        (
+            PackKind::Resource,
+            "OLD FANCY".to_owned(),
+            "Own.zip".to_owned(),
+        ),
         // The one in use stands first.
-        (PackKind::Shader, "MIST SUN".to_owned(), 0),
+        (PackKind::Shader, "MIST SUN".to_owned(), String::new()),
     ];
     assert_eq!(told, expected);
 
-    let save = |name: &'static str, with| trial.core.save_as_preset("modded", name, with);
-    save("Without", false).await.unwrap();
-    save("With", true).await.unwrap();
+    let save = |name: &'static str, of| trial.core.save_as_preset("modded", name, of);
+    save("Without", PresetOf::Mods).await.unwrap();
+    save("With", PresetOf::ModsAndPacks).await.unwrap();
+    save("Alone", PresetOf::Packs).await.unwrap();
+    assert_eq!(entries(&trial, "alone"), ["old", "fancy", "mist", "sun"]);
     assert_eq!(entries(&trial, "without"), ["one"]);
     assert_eq!(
         entries(&trial, "with"),
         ["one", "old", "fancy", "mist", "sun"]
     );
+
+    let off = ModChange::TurnOff;
+    let turned = trial
+        .core
+        .change_pack("modded", PackKind::Resource, "old.zip", off);
+    turned.await.unwrap();
+    let told = trial.core.mods_for_preset("modded").await.unwrap().packs;
+    assert_eq!(told[0].known, ["FANCY"]);
+    assert_eq!(told[0].off, ["OLD", "Own.zip"]);
+    assert!(told.iter().all(|one| one.local.is_empty()));
+
+    // A second file of a pack that is on is not said to stay out.
+    put(&trial, "fancy again.zip", FANCY);
+    let told = trial.core.mods_for_preset("modded").await.unwrap().packs;
+    assert_eq!(told[0].off, ["OLD", "Own.zip"]);
+}
+
+#[tokio::test]
+async fn packs_that_are_all_off_are_named_as_well() {
+    let trial = trial(&[], &[]);
+    put(&trial, "Own\u{202e} pack.zip", PLAIN);
+
+    let told = trial.core.mods_for_preset("modded").await.unwrap();
+
+    let [packs] = &told.packs[..] else {
+        panic!("{told:?}")
+    };
+    // The signs that nobody can see are left out.
+    assert_eq!(packs.off, ["Own pack.zip"]);
+    assert!(packs.known.is_empty() && packs.local.is_empty());
+}
+
+#[tokio::test]
+async fn where_the_pack_is_chosen_in_the_game_none_is_off_and_all_go_into_a_preset() {
+    let trial = trial(&[], &[FANCY, PLAIN]);
+    is_for(&trial, "1.6.4");
+    preset(&trial, &[], &[FANCY, PLAIN]);
+    apply(&trial).await;
+
+    let told = trial.core.mods_for_preset("modded").await.unwrap().packs;
+    assert_eq!(told[0].known, ["FANCY", "PLAIN"]);
+    assert!(told[0].off.is_empty());
+    let saved = trial
+        .core
+        .save_as_preset("modded", "All", PresetOf::ModsAndPacks);
+    saved.await.unwrap();
+    assert_eq!(entries(&trial, "all"), ["fancy", "plain"]);
 }
 
 #[tokio::test]
@@ -796,6 +850,31 @@ async fn iris_and_sodium_for_another_version_give_way() {
         assert_eq!(fs::read(trial.mods().join(&iris)).unwrap(), b"shaders");
         assert_eq!(why(&trial, IRIS), Some(Reason::User));
     }
+}
+
+/// The build that the preset names needs other mods than the newest one, so an old library is left as it is.
+#[tokio::test]
+async fn an_old_library_that_nothing_takes_the_place_of_stays() {
+    let files = [("iris.jar", old_iris()), ("sodium.jar", old_sodium())];
+    let trial = with_old(false, &files);
+    let newest = build(&trial.server, &iris());
+    let mut alone = newest.clone();
+    alone["id"] = json!("alone");
+    alone["dependencies"] = json!([]);
+    alone["date_published"] = json!("2026-01-01T00:00:00Z");
+    let all = format!("/v2/project/{IRIS}/version");
+    says(&trial.server, &all, json!([newest, alone]));
+    let iris = json!({ "source": "modrinth", "project": IRIS, "version": "alone" });
+    let sun = json!({ "source": "modrinth", "project": "sun", "kind": "shaderpack" });
+    let all = json!({ "schema": 1, "name": "Mine", "loader": "fabric", "entries": [iris, sun] });
+    fs::write(trial.root.path().join("presets/mine.json"), all.to_string()).unwrap();
+
+    let seen = plan(&trial).await;
+    assert_eq!(seen.turned_off, ["Iris"]);
+    apply(&trial).await;
+    let new = format!("{IRIS}.jar");
+    let expected = [new.as_str(), "iris.jar.disabled", "sodium.jar"];
+    assert_eq!(trial.names(), expected);
 }
 
 /// An instance with these files, which are for another version of the game, and a preset with a shader pack.
@@ -1087,13 +1166,19 @@ async fn a_preset_is_saved_with_the_packs_as_they_will_be() {
     change(PackKind::Resource, "fancy.zip", ModChange::TurnOff).await;
     change(PackKind::Resource, "old.zip", ModChange::Remove).await;
     change(PackKind::Shader, "sun.zip", ModChange::TurnOn).await;
-    let saved = trial.core.save_as_preset("modded", "First", true).await;
+    let saved = trial
+        .core
+        .save_as_preset("modded", "First", PresetOf::ModsAndPacks)
+        .await;
     saved.unwrap();
     assert_eq!(entries(&trial, "first"), ["plain", "sun", "mist"]);
 
     // The one that is turned on last wins.
     change(PackKind::Resource, "fancy.zip", ModChange::TurnOn).await;
-    let saved = trial.core.save_as_preset("modded", "Second", true).await;
+    let saved = trial
+        .core
+        .save_as_preset("modded", "Second", PresetOf::ModsAndPacks)
+        .await;
     saved.unwrap();
     assert_eq!(entries(&trial, "second"), ["fancy", "plain", "sun", "mist"]);
     drop(game);
