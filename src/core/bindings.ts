@@ -854,7 +854,7 @@ export type InstancePack = {
 	fault?: PackFault | null,
 	/**  Changes when the file does. */
 	stamp: string,
-	/**  Whether the game uses it. It says so itself, in its own file. Which shader pack Iris uses is not known here. */
+	/**  Whether the game uses it. It says so itself, in its own file, as Iris does for a shader pack. */
 	isOn: boolean,
 	/**  What happens to it once the game has ended. */
 	waiting?: ModChange | null,

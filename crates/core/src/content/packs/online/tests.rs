@@ -733,7 +733,7 @@ async fn a_shader_pack_is_installed_updated_and_removed_beside_a_resource_pack()
     let options = fs::read_to_string(game.join("options.txt")).unwrap();
     fs::create_dir_all(game.join("config")).unwrap();
     let iris = game.join("config/iris.properties");
-    fs::write(&iris, "shaderPack=mist-1.zip\n").unwrap();
+    fs::write(&iris, "shaderPack=other.zip\n").unwrap();
     let core = &trial.core;
     let kind = PackKind::Shader;
     let shaders = || {
@@ -766,7 +766,7 @@ async fn a_shader_pack_is_installed_updated_and_removed_beside_a_resource_pack()
     let list = core.instance_packs("modded", kind).await.unwrap();
     assert_eq!(
         (list[0].name.as_str(), &*list[0].version, list[0].is_on),
-        ("MIST", "v1", false)
+        ("MIST", "v1", true)
     );
     let one = core.instance("modded").unwrap();
     assert_eq!((one.shader_packs, one.resource_packs), (1, 1));
@@ -783,7 +783,7 @@ async fn a_shader_pack_is_installed_updated_and_removed_beside_a_resource_pack()
     assert_eq!(entries(), locked("mist-2.zip"));
     assert_eq!(
         fs::read_to_string(&iris).unwrap(),
-        "shaderPack=mist-2.zip\n"
+        "shaderPack=mist-2.zip\nenableShaders=true\n"
     );
 
     // While the game runs it is only written down.
@@ -825,7 +825,9 @@ async fn an_update_says_when_iris_does_not_learn_the_new_name() {
     let game = root_of(&trial).join(".minecraft");
     fs::write(game.join("shaderpacks/mist-1.zip.txt"), "FOG=1").unwrap();
     // Nobody can read this one.
-    fs::create_dir_all(game.join("config/iris.properties")).unwrap();
+    let iris = game.join("config/iris.properties");
+    fs::remove_file(&iris).unwrap();
+    fs::create_dir(&iris).unwrap();
     knows(&trial, &[first.clone(), second.clone()]);
     has_newer(&trial, &[(&first, &second)]);
 
@@ -836,4 +838,10 @@ async fn an_update_says_when_iris_does_not_learn_the_new_name() {
     assert!(task.stage.starts_with(said), "{}", task.stage);
     // What the player has set for the pack goes along all the same.
     assert!(game.join("shaderpacks/mist-2.zip.txt").is_file());
+
+    // One that comes new is there all the same as well.
+    fs::remove_file(game.join("shaderpacks/mist-2.zip")).unwrap();
+    let task = end(&trial, core.install_pack("modded", kind, "mist").await).await;
+    assert_eq!(task.state, TaskState::Finished);
+    assert!(task.stage.ends_with("is still off."), "{}", task.stage);
 }

@@ -195,10 +195,7 @@ impl Packer {
                 }
             })?;
             let said = fill("packs.added", &[("names", &called)]);
-            Ok(match kind {
-                PackKind::Resource => changer.turn_on_new(&this_id, &[file], said),
-                PackKind::Shader => said,
-            })
+            Ok(changer.turn_on_new(&this_id, kind, &[file], said))
         })
         .await?;
         self.out.log(LogLevel::Info, line);
@@ -312,14 +309,17 @@ impl Packer {
         names.sort_by_cached_key(|name| name.to_lowercase());
         let names = names.join(", ");
         let (hashes, root, this_id) = (Arc::clone(&self.hashes), self.root.clone(), id.to_owned());
-        let kind = self.kind;
+        let (kind, out) = (self.kind, Arc::clone(&self.out));
         let left = on_the_disk(&seen.folder, move |folder| {
             let game = instance::game_of(&root, &this_id)?;
             let renamed = exchange(kind, folder, &seen.instance, aside.path(), &coming, &hashes)?;
             // The packs are there, and what may be wrong now is only that one of them is off.
             Ok(match kind {
                 PackKind::Resource => options::rename_packs(&game, &renamed).err(),
-                PackKind::Shader => iris::rename_packs(&game, folder, &renamed).err(),
+                PackKind::Shader => {
+                    let log = |line| out.log(LogLevel::Warning, line);
+                    iris::rename_packs(&game, folder, &renamed, log).err()
+                }
             })
         })
         .await?;

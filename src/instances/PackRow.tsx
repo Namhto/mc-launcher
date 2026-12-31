@@ -42,8 +42,9 @@ interface Props {
   of: number;
   /** What its switch says. */
   isOn: boolean;
-  /** Whether it has a place and a switch. Else the player chooses the pack in the game. */
+  /** Whether it has a place, and whether it has a switch. Without one the player chooses the pack in the game. */
   isOrdered: boolean;
+  hasSwitch: boolean;
   isRunning: boolean;
   /** Whether it is a shader pack that the game ignores, because Iris is not there. */
   waitsForIris: boolean;
@@ -78,12 +79,12 @@ function statusOf({ project }: InstancePack, known: Known): string {
 
 /** One pack in the table of the Resource packs tab or the Shader packs tab. */
 export function PackRow(props: Props) {
-  const { instance, kind, pack, row, place, of, isOn, isOrdered, isRunning, waitsForIris, waitsFor, isSwitching, onTurn, onMove, onRemove, onKeep } = props;
+  const { instance, kind, pack, row, place, of, isOn, isOrdered, hasSwitch, isRunning, waitsForIris, waitsFor, isSwitching, onTurn, onMove, onRemove, onKeep } = props;
   const { hasDetails, isNew, isNewer, known, task, isWaiting, onUpdate, onPage } = props;
   const { file, name, description, fault, stamp, project, version, shownFile, stage, waiting, otherVersion } = pack;
   const isLeaving = waiting === "remove";
   const isOffered = isNewer && !isLeaving;
-  const off = whatWaits(waiting, isRunning) || (pack.isOn || !isOrdered ? "" : say("instance-mods.off"));
+  const off = whatWaits(waiting, isRunning) || (pack.isOn || !hasSwitch ? "" : say("instance-mods.off"));
   const actions: MenuAction[] = isOffered && !isWaiting ? [{ name: say("instance-packs.update-this"), onChoose: onUpdate }] : [];
   if (project && known !== "no") actions.push({ name: say("instance-mods.open-page"), onChoose: onPage });
   const format = <Format of={pack} />;
@@ -174,7 +175,7 @@ export function PackRow(props: Props) {
       )}
       <td className="mods-quiet">
         {off && <span className="mods-state">{off}</span>}
-        {waitsForIris && !isLeaving && !fault && <span className="mods-state mods-newer">{say("needs-iris.waits")}</span>}
+        {waitsForIris && isOn && !isLeaving && !fault && <span className="mods-state mods-newer">{say("needs-iris.waits")}</span>}
         {task && !isLeaving ? (
           <span className="mods-state">{inShort(task)}</span>
         ) : isOffered ? (
@@ -188,14 +189,14 @@ export function PackRow(props: Props) {
         )}
       </td>
       {isLeaving ? (
-        <td colSpan={isOrdered ? 2 : 1} className="mods-keep">
+        <td colSpan={hasSwitch ? 2 : 1} className="mods-keep">
           <Button aria-label={say("instance-mods.keep-which", { name })} onClick={onKeep}>
             {say("instance-mods.keep")}
           </Button>
         </td>
       ) : (
         <>
-          {isOrdered && (
+          {hasSwitch && (
             <td>
               <Switch label={name} isOn={isOn} isWaiting={!!waitsFor || isSwitching} why={waitsFor} onChange={onTurn} />
             </td>

@@ -33,6 +33,9 @@ test.skipIf(!inject("testBuild"))("G3-11 A Vanilla instance gets Fabric, Iris an
     await mkdir(path.join(game, "shaderpacks"), { recursive: true });
     await mkdir(path.join(game, "mods"));
     await writeFile(path.join(game, "shaderpacks", "Mist.zip"), PACK);
+    // It is the one in use, as soon as there is an Iris to use it.
+    await mkdir(path.join(game, "config"));
+    await writeFile(path.join(game, "config", "iris.properties"), "shaderPack=Mist.zip\n");
     await writeFile(path.join(game, "options.txt"), "fov:0.5\n");
     await writeFile(path.join(folder(name.toLowerCase()), "instance.json"), JSON.stringify({ schema: 1, name, game: { version, type: "release" }, loader }));
     return game;
@@ -131,7 +134,7 @@ test.skipIf(!inject("testBuild"))("G3-11 A Vanilla instance gets Fabric, Iris an
   await main.getByText("Added. Shader packs work from the next start of the game on.").waitFor();
   await needs.waitFor({ state: "detached" });
   await waits.waitFor({ state: "detached" });
-  await main.getByText("Choose a pack in the game, under Options, Video Settings.").waitFor();
+  await main.getByRole("switch", { name: "Mist", checked: true }).waitFor();
   expect(await kept("pvp")).toEqual({ kind: "fabric", version: LOADER });
   expect((await readdir(path.join(game, "mods"))).sort()).toEqual(["iris-shaders.jar", "lamps.jar", "sodium.jar"]);
   expect(await readFile(path.join(game, "options.txt"), "utf8")).toBe("fov:0.5\n");

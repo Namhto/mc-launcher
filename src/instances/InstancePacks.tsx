@@ -31,7 +31,7 @@ interface Props {
   tasks: Task[];
   /** The game of the instance, while it runs. */
   game: RunningGame | undefined;
-  /** Whether the packs are turned on and put in their order here. Else the player chooses one of them in the game. */
+  /** Whether the packs have an order here. Resource packs without one are chosen in the game, and a shader pack is the only one that is on. */
   isOrdered: boolean;
   /** The version of the game, and whether the instance has Fabric. */
   version: string;
@@ -56,7 +56,7 @@ function whyRefused(refused: RefusedPack[], kind: PackKind): string {
 /** Whether the game uses a pack at its next start. */
 const willBeOn = ({ isOn, waiting }: InstancePack) => (waiting ? waiting === "turnOn" : isOn);
 
-const columns = (kind: PackKind, hasDetails: boolean, isOrdered: boolean): Column[] => [
+const columns = (kind: PackKind, hasDetails: boolean, isOrdered: boolean, hasSwitch: boolean): Column[] => [
   ...(!isOrdered ? [] : [{ name: say("instance-packs.order"), width: "packs-of-place" }]),
   { name: say("instance-packs.pack") },
   ...(hasDetails
@@ -66,7 +66,7 @@ const columns = (kind: PackKind, hasDetails: boolean, isOrdered: boolean): Colum
       ]
     : []),
   { name: say("instance-mods.status"), width: "mods-of-status" },
-  ...(!isOrdered ? [] : [{ name: say("instance-mods.on"), width: "mods-of-switch" }]),
+  ...(!hasSwitch ? [] : [{ name: say("instance-mods.on"), width: "mods-of-switch" }]),
   { name: say("more-menu.title"), width: "mods-of-menu", isQuiet: true },
 ];
 
@@ -79,6 +79,7 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
   const { packs, of, updates, isChecked, problem, notChecked, switched, lookAgain, checkNow, lookAtThePacks, turn, move } = looked;
   /** Shader packs do nothing without Iris. The player can put away what is said about it. */
   const isShader = kind === "shader";
+  const hasSwitch = isOrdered || isShader;
   const [isHidden, setHidden] = useState(() => isIrisHidden(id));
   const iris = useIris(isShader ? id : undefined, !isHidden, `${ending} ${hasLoader}`);
   const waitsForIris = isShader && iris.isThere === false;
@@ -133,6 +134,8 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
   const place = placeOf(all.find(({ file }) => file === placed));
   const isOfThis = (task: Task) => task.instance?.id === id && ["launch", about.updating].includes(task.instance.work);
   const work = tasks.find((task) => isGoing(task) && isOfThis(task))?.instance?.work;
+  /** Another shader pack goes off with the press that turns this one on. */
+  const turnedOn = isShader ? Object.keys(switched).find((file) => switched[file]!.isOn) : undefined;
   const waitsFor = work && say(work === "launch" ? "instance-mods.wait-start" : "instance-packs.wait");
   const knownOf = ({ file }: InstancePack): Known =>
     notChecked ? "notAsked" : updates?.known.includes(file) ? "yes" : updates?.unknown.includes(file) ? "no" : "asking";
@@ -353,7 +356,7 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
         </div>
       )}
       {listed.length > 0 && (
-        <Table label={about.title()} columns={columns(kind, hasDetails, isOrdered)}>
+        <Table label={about.title()} columns={columns(kind, hasDetails, isOrdered, hasSwitch)}>
           {listed.map((pack) => (
             <PackRow
               key={keyOf(pack)}
@@ -363,8 +366,9 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
               row={keyOf(pack)}
               place={placeOf(pack)}
               of={on.length}
-              isOn={switched[pack.file]?.isOn ?? willBeOn(pack)}
+              isOn={switched[pack.file]?.isOn ?? (!turnedOn && willBeOn(pack))}
               isOrdered={isOrdered}
+              hasSwitch={hasSwitch}
               isRunning={game !== undefined}
               waitsForIris={waitsForIris}
               waitsFor={waitsFor}
@@ -402,7 +406,8 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
           ))}
         </Table>
       )}
-      {!isOrdered && listed.length > 0 && !waitsForIris && <p className="packs-order">{about.inGame()}</p>}
+      {!hasSwitch && listed.length > 0 && <p className="packs-order">{say("instance-packs.in-game")}</p>}
+      {isShader && listed.length > 1 && !waitsForIris && <p className="packs-order">{say("instance-shaders.one-at-a-time")}</p>}
       {waitsForIris && isHidden && <p className="packs-order">{say("needs-iris.needed")}</p>}
       {on.length > 1 && <p className="packs-order">{game ? say("instance-packs.order-later") : say("instance-packs.which-wins")}</p>}
       <p role="status" className="only-heard">

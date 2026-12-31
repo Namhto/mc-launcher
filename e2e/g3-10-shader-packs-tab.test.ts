@@ -35,6 +35,13 @@ test.skipIf(!inject("testBuild"))("G3-10 Shader packs are added, found on Modrin
   await mkdir(path.join(game, "config"), { recursive: true });
   await mkdir(own);
   await writeFile(path.join(instance, "instance.json"), JSON.stringify({ schema: 1, name: "PvP", game: { version: "1.1", type: "release" } }));
+  // Another instance has a pack of its own in use.
+  const other = path.join(dataFolder, "instances", "other", ".minecraft");
+  await mkdir(path.join(other, "config"), { recursive: true });
+  await mkdir(path.join(other, "shaderpacks"));
+  await writeFile(path.join(other, "..", "instance.json"), JSON.stringify({ schema: 1, name: "Other", game: { version: "1.1", type: "release" } }));
+  await writeFile(path.join(other, "shaderpacks", "Mine.zip"), file("My own"));
+  await writeFile(path.join(other, "config", "iris.properties"), "shaderPack=Mine.zip\n");
   await writeFile(path.join(game, "stand-in-java.txt"), "wait\n");
   const ownFile = async (name: string, content: Buffer) => {
     await writeFile(path.join(own, name), content);
@@ -116,10 +123,32 @@ test.skipIf(!inject("testBuild"))("G3-10 Shader packs are added, found on Modrin
   };
   expect(await locked()).toEqual(["old-sun", "soft-light"].map((name) => `shaderpack shaderpacks/${name}.zip`));
 
-  // The tab has them, with the icon of the project. Iris goes on with the pack that the player has chosen there.
+  // The tab has them, with the icon of the project. The one that came last is on, and one at a time.
   await main.getByRole("link", { name: "PvP" }).click();
   await row("Soft Light").locator("img").waitFor();
-  await writeFile(path.join(game, "config", "iris.properties"), "enableShaders=true\nshaderPack=soft-light.zip\n");
+  const iris = () => readFile(path.join(game, "config", "iris.properties"), "utf8");
+  const on = async () => {
+    const all = await main.getByRole("switch", { checked: true }).all();
+    return Promise.all(all.map((one) => one.getAttribute("aria-label")));
+  };
+  const turn = (name: string) => main.getByRole("switch", { name, exact: true }).click();
+  await expect.poll(on).toEqual(["Soft Light"]);
+  expect(await iris()).toBe("shaderPack=soft-light.zip\nenableShaders=true\n");
+  await turn("Mine");
+  await expect.poll(iris).toBe("shaderPack=Mine.zip\nenableShaders=true\n");
+  await expect.poll(on).toEqual(["Mine"]);
+  await fits();
+  await turn("Mine");
+  await expect.poll(iris).toBe("shaderPack=Mine.zip\nenableShaders=false\n");
+  await expect.poll(on).toEqual([]);
+  // Iris writes more into its file, and the game can have changed it.
+  await writeFile(path.join(game, "config", "iris.properties"), "#Iris\nenableShaders=true\nshaderPack=Mine.zip\ncolorSpace=SRGB\n");
+  await back();
+  await expect.poll(on).toEqual(["Mine"]);
+  await turn("Soft Light");
+  const chosen = "#Iris\nenableShaders=true\nshaderPack=soft-light.zip\ncolorSpace=SRGB\n";
+  await expect.poll(iris).toBe(chosen);
+  expect(await readFile(path.join(other, "config", "iris.properties"), "utf8")).toBe("shaderPack=Mine.zip\n");
   await writeFile(path.join(packs, "soft-light.zip.txt"), "GLOW=2\n");
   PACKS[0]!.hasNewer = true;
   await menu("Shader packs", "Check for updates now");
@@ -129,7 +158,7 @@ test.skipIf(!inject("testBuild"))("G3-10 Shader packs are added, found on Modrin
   await main.getByText("Updated: Soft Light", { exact: true }).waitFor();
   expect(await files()).toEqual(["Dropped.zip", "Mine.zip", "old-sun.zip", "soft-light-2.zip", "soft-light-2.zip.txt"]);
   expect(await readFile(path.join(packs, "soft-light-2.zip"))).toEqual(PACKS[0]!.newerJar);
-  expect(await readFile(path.join(game, "config", "iris.properties"), "utf8")).toBe("enableShaders=true\nshaderPack=soft-light-2.zip\n");
+  expect(await iris()).toBe(chosen.replace("soft-light", "soft-light-2"));
   await button("More for Shader packs").click();
   await page.getByRole("menuitemcheckbox", { name: "Show versions" }).click();
   await fits();
@@ -148,14 +177,22 @@ test.skipIf(!inject("testBuild"))("G3-10 Shader packs are added, found on Modrin
   await row("Old Sun").getByText("Removed once the game has ended").waitFor();
   await remove("Dropped");
   await button("Keep Dropped").click();
-  await row("Dropped").getByText("Waits for Iris").waitFor();
+  await row("Dropped").getByText("Turned off", { exact: true }).waitFor();
   expect(await files()).toContain("old-sun.zip");
+  // Iris has read its choice, so another one waits.
+  await turn("Dropped");
+  await row("Dropped").getByText("Turned on once the game has ended").waitFor();
+  await row("Soft Light").getByText("Turned off once the game has ended").waitFor();
+  expect(await on()).toEqual(["Dropped"]);
+  expect(await iris()).toContain("shaderPack=soft-light-2.zip");
   await fits();
   await button("Stop game").click();
   await page.getByRole("dialog").getByRole("button", { name: "Stop game" }).click();
   await row("Old Sun").waitFor({ state: "detached", timeout: 20_000 });
   expect(await files()).toEqual(["Dropped.zip", "soft-light-2.zip", "soft-light-2.zip.txt"]);
   expect(await locked()).toEqual(["shaderpack shaderpacks/soft-light-2.zip"]);
+  await expect.poll(iris).toBe(chosen.replace("soft-light", "Dropped"));
+  await expect.poll(on).toEqual(["Dropped"]);
 
   await button("More for Shader packs").click();
   await app.opensOutside(page.getByRole("menuitem", { name: "Open the shader packs folder" }), packs);

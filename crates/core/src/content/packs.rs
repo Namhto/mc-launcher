@@ -114,7 +114,7 @@ pub struct InstancePack {
     pub fault: Option<PackFault>,
     /// Changes when the file does.
     pub stamp: String,
-    /// Whether the game uses it. It says so itself, in its own file. Which shader pack Iris uses is not known here.
+    /// Whether the game uses it. It says so itself, in its own file, as Iris does for a shader pack.
     pub is_on: bool,
     /// What happens to it once the game has ended.
     pub waiting: Option<ModChange>,
@@ -309,8 +309,9 @@ pub(crate) fn packs_in(
         .map(|(file, path)| look(file, &path, kind, lock, on))
         .collect();
     packs.sort_by_cached_key(|pack| {
-        let place = on.iter().position(|file| *file == pack.file);
-        let place = place.unwrap_or(on.len());
+        // One shader pack alone is on, and has no place among the others.
+        let mut on = on.iter().filter(|_| kind.is_resource());
+        let place = on.position(|file| *file == pack.file).unwrap_or(usize::MAX);
         (place, pack.name.to_lowercase(), pack.file.clone())
     });
     Ok(packs)
@@ -326,11 +327,13 @@ pub(crate) fn of_instance(
     // Without it the packs are there all the same. Whoever looks for updates says what is wrong with it.
     let lock = Lock::read(&instance::folder_of(root, id)?).unwrap_or_default();
     let folder = instance::packs_of(root, id, kind)?;
-    if kind == PackKind::Shader {
-        return packs_in(&folder, kind, &lock, &[]);
-    }
-    let on = folder.parent().map_or(Ok(Vec::new()), options::packs_on)?;
+    let on = folder.parent();
+    let on = on.map_or(Ok(Vec::new()), |game| change::packs_on(game, kind))?;
     let mut packs = packs_in(&folder, kind, &lock, &on)?;
+    // A shader pack does not say what it is made for.
+    if kind == PackKind::Shader {
+        return Ok(packs);
+    }
     // Nobody knows its version then, and the packs are there all the same.
     if let Ok(instance) = instance::one(root, id) {
         let game = instance.played().game;
