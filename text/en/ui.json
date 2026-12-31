@@ -577,7 +577,7 @@
   "needs-iris.ignored": "Until Iris is there, the game ignores shader packs.",
   "needs-iris.stays": "Your worlds, settings and resource packs stay as they are.",
   "needs-iris.wakes": { "one": "{count} other mod in this instance will load as well.", "other": "{count} other mods in this instance will load as well." },
-  "needs-iris.replaced": { "one": "The {names} that is here is for another game version and is turned off.", "other": "The {names} that are here are for another game version and are turned off." },
+  "needs-iris.replaced": { "one": "The {names} that is here is for another game version and will be turned off.", "other": "The {names} that are here are for another game version and will be turned off." },
   "needs-iris.beta": "{name} has only a beta for this game version.",
   "needs-iris.alpha": "{name} has only an alpha for this game version.",
   "needs-iris.size": "{size} to download.",

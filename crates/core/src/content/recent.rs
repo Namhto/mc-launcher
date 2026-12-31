@@ -2,8 +2,10 @@
 //! not wait again, and the source is not asked again.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
+
+use tokio::sync::Mutex as Turn;
 
 /// The answer to a question: the body, or that there is no such thing.
 pub(super) type Body = Option<Arc<Vec<u8>>>;
@@ -16,6 +18,8 @@ pub(super) struct Recent {
     /// How many bytes all answers may have together.
     most: usize,
     answers: Mutex<HashMap<String, (Instant, Body)>>,
+    /// The questions that somebody asks at this moment.
+    asked: Mutex<HashMap<String, Weak<Turn<()>>>>,
 }
 
 /// The question is kept as well, so an answer without a body counts too.
@@ -29,7 +33,21 @@ impl Recent {
             fresh,
             most,
             answers: Mutex::default(),
+            asked: Mutex::default(),
         }
+    }
+
+    /// Whoever asks the source has the turn of the question meanwhile. Another one with the same question waits for it,
+    /// and then finds the answer here.
+    pub fn turn(&self, question: &str) -> Arc<Turn<()>> {
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.retain(|_, turn| turn.strong_count() > 0);
+        if let Some(turn) = asked.get(question).and_then(Weak::upgrade) {
+            return turn;
+        }
+        let turn = Arc::new(Turn::new(()));
+        asked.insert(question.to_owned(), Arc::downgrade(&turn));
+        turn
     }
 
     pub fn forget(&self) {

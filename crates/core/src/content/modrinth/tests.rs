@@ -283,6 +283,27 @@ async fn many_projects_come_in_few_questions() {
 }
 
 #[tokio::test]
+async fn the_same_question_at_the_same_time_is_asked_once() {
+    let trial = Trial::new();
+    let slow = |status| Reply::status(status).after(Duration::from_millis(50));
+    let found = json!([hit()]).to_string();
+    trial.server.serve("/v2/projects", [slow(200).body(found)]);
+    let ids = [SODIUM.to_owned()];
+    let ask = || trial.modrinth.projects_of(&ids);
+    let (one, other) = tokio::join!(ask(), ask());
+    assert_eq!(one.unwrap().len(), 1);
+    assert_eq!(other.unwrap().len(), 1);
+    assert_eq!(trial.asked().len(), 1);
+
+    // One who no longer waits holds nobody up.
+    trial.modrinth.forget();
+    let short = tokio::time::timeout(Duration::from_millis(5), ask());
+    let (gone, other) = tokio::join!(short, ask());
+    assert!(gone.is_err());
+    assert_eq!(other.unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn a_project_that_a_search_has_found_is_not_asked_for_again() {
     let trial = Trial::new();
     trial.says("/v2/search", &json!({ "hits": [hit()], "total_hits": 1 }));

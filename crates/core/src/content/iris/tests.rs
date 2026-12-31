@@ -440,3 +440,41 @@ async fn a_sodium_for_another_version_does_not_hide_that_there_is_no_build() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_file_that_gives_way_waits_for_the_end_of_the_game() {
+    let there = [("old.jar", old_iris())];
+    let trial = Trial::new(&[iris(), sodium()], &there);
+    are_known_for(&trial, "26.3", &[old_iris()]);
+    let game = trial.core.busy.begin("modded", InstanceWork::Game).ok();
+    let error = error_of(add(&trial, false).await);
+    assert_eq!(error.code, ErrorCode::GameRunning);
+    // It is said before anything is fetched.
+    assert!(trial.server.requests_for("/sodium.jar").is_empty());
+    assert_eq!(trial.names(), ["old.jar"]);
+    drop(game);
+    assert_eq!(add(&trial, false).await.state, TaskState::Finished);
+
+    // The game of a Vanilla instance has no mod open.
+    let trial = Trial::new(&[iris(), sodium()], &there);
+    is_vanilla(&trial, &["26.4.1"]);
+    are_known_for(&trial, "26.3", &[old_iris()]);
+    let _game = trial.core.busy.begin("modded", InstanceWork::Game).ok();
+    assert_eq!(add(&trial, false).await.state, TaskState::Finished);
+}
+
+#[tokio::test]
+async fn a_mod_that_waits_to_be_turned_off_hides_no_other_one() {
+    let trial = Trial::new(&[iris(), sodium()], &[("old.jar", old_sodium())]);
+    are_known_for(&trial, "26.3", &[old_sodium()]);
+    fs::write(trial.mods().join("mine.jar"), "my own").unwrap();
+    let game = trial.core.busy.begin("modded", InstanceWork::Game).ok();
+    let old = vec!["old.jar".to_owned()];
+    let turned = trial
+        .core
+        .change_mods("modded", old, crate::ModChange::TurnOff);
+    turned.await.unwrap();
+    is_vanilla(&trial, &["26.4.1"]);
+    assert_eq!(comes(&trial).await.wakes, 1);
+    drop(game);
+}

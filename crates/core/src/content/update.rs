@@ -418,7 +418,7 @@ impl Adder {
             folder::put(&moves, &mods, || lock.write(instance))?;
             if let Some((presets, added)) = before {
                 // The mods are back, and what is left is only that the preset still names this instance.
-                let _ = instance::set_presets(&root, &this_id, presets, None);
+                let _ = instance::set_presets(&root, &this_id, presets);
                 // One that the player has chosen since stays.
                 let now = instance::one(&root, &this_id)
                     .ok()
@@ -779,20 +779,19 @@ impl Adder {
         let place = kept.clone();
         let done = self.fetch(aside, changes, downloads, places, step, move |instance| {
             let id = instance.file_name().unwrap_or_default().to_string_lossy();
-            if let Some((one, loader)) = &applied {
+            let (about, gets) = applied.unzip();
+            instance::with_loader(&root, &id, gets.flatten(), || {
+                let Some(one) = about else {
+                    return lock.write(instance);
+                };
                 // The one that was applied last comes last.
                 let mut presets = one.before.clone();
                 presets.retain(|preset| *preset != one.id);
-                presets.push(one.id.clone());
-                instance::set_presets(&root, &id, presets, loader.clone())?;
-            }
-            lock.write(instance).inspect_err(|_| {
-                if let Some((one, loader)) = &applied {
-                    let _ = instance::set_presets(&root, &id, one.before.clone(), None);
-                    if loader.is_some() {
-                        let _ = instance::change(&root, &id, InstanceChange::Loader(None));
-                    }
-                }
+                presets.push(one.id);
+                instance::set_presets(&root, &id, presets)?;
+                lock.write(instance).inspect_err(|_| {
+                    let _ = instance::set_presets(&root, &id, one.before);
+                })
             })?;
             if let Some(older) = older {
                 let _ = patiently(|| fs::remove_dir_all(older.place(instance)));

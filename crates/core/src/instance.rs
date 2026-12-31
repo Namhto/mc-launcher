@@ -368,19 +368,10 @@ pub(crate) fn change(root: &Path, id: &str, change: InstanceChange) -> Result<In
     })
 }
 
-/// Notes which presets were applied to an instance, in this order. The last one can bring a mod loader along. It
-/// blocks.
-pub(crate) fn set_presets(
-    root: &Path,
-    id: &str,
-    presets: Vec<String>,
-    loader: Option<Loader>,
-) -> Result<()> {
+/// Notes which presets were applied to an instance, in this order. It blocks.
+pub(crate) fn set_presets(root: &Path, id: &str, presets: Vec<String>) -> Result<()> {
     edit(root, id, |kept| {
         kept.presets = presets;
-        if loader.is_some() {
-            kept.loader = loader;
-        }
         Ok(())
     })
     .map(drop)

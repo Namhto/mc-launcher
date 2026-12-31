@@ -119,6 +119,9 @@ impl Modrinth {
             None => address.to_owned(),
             Some(question) => format!("{address} {question}"),
         };
+        // Two screens can ask the same at once.
+        let turn = self.recent.turn(&name);
+        let _turn = turn.lock().await;
         if let Some((when, body)) = self.recent.get(&name) {
             return Ok((read(body.as_ref().map(|body| &body[..]))?, when));
         }

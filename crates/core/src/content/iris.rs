@@ -1,6 +1,7 @@
 //! What shader packs need: the mod Iris with the mods that it needs itself, and Fabric, which loads them. All of it
 //! comes in one step.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -84,9 +85,9 @@ pub(crate) async fn is_there(adder: &Adder, id: &str) -> Result<bool> {
 struct Known {
     /// Whether Iris is there, on or off, in a build for the version of the game.
     has_iris: bool,
-    /// How many other mods a loader would read at the next start of the game. The lockfile and the files are not asked
-    /// what they are: an instance can come from anybody, and the player is to know of each that loads.
-    others_on: usize,
+    /// The files of the other mods that a loader would read at the next start of the game. The lockfile and the files are
+    /// not asked what they are: an instance can come from anybody, and the player is to know of each that loads.
+    others_on: Vec<PathBuf>,
 }
 
 async fn known(adder: &Adder, id: &str, fits: &Fits) -> Result<Known> {
@@ -102,7 +103,10 @@ async fn known(adder: &Adder, id: &str, fits: &Fits) -> Result<Known> {
             .iter()
             .filter_map(iris_in)
             .any(|build| fits.has_game(build)),
-        others_on: on.filter(|file| iris_in(file).is_none()).count(),
+        others_on: on
+            .filter(|file| iris_in(file).is_none())
+            .map(|file| file.path.clone())
+            .collect(),
     })
 }
 
@@ -170,9 +174,9 @@ pub(crate) async fn plan(adder: &Adder, id: &str, loader: ForIris) -> Result<Iri
     });
     let mut replaced: Vec<String> = replaced.collect();
     replaced.sort_by_key(|name| name != NAME);
-    let others_off = look.give_way.iter().filter(|(one, _)| one != PROJECT);
+    let stays = |path: &&PathBuf| !look.give_way.iter().any(|(_, file)| file.path == **path);
     let wakes = match adds_fabric {
-        true => known.others_on.saturating_sub(others_off.count()),
+        true => known.others_on.iter().filter(stays).count(),
         false => 0,
     };
     Ok(IrisPlan::Ready(IrisComes {

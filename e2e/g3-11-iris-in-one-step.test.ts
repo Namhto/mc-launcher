@@ -90,7 +90,7 @@ test.skipIf(!inject("testBuild"))("G3-11 A Vanilla instance gets Fabric, Iris an
 
   // An Iris for another version, as in a folder that was copied, gives way to the one that fits.
   await open("Copied");
-  await needs.getByText(/ The Iris that is here is for another game version and is turned off\. /).waitFor();
+  await needs.getByText(/ The Iris that is here is for another game version and will be turned off\. /).waitFor();
   await fits();
   await button("Add Fabric, Iris and Sodium").click();
   await needs.waitFor({ state: "detached" });

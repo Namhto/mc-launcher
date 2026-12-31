@@ -16,6 +16,7 @@ use super::mods::fits_of;
 use super::plan::{self, ModPlan, Plan, Present, What, plan};
 use super::{BuildFile, Fits, Kind, Source};
 use crate::Outlet;
+use crate::busy::InstanceWork;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::instance;
@@ -155,6 +156,16 @@ impl Adder {
             return Err(Error::new(
                 ErrorCode::InvalidInput,
                 say("mods.changed"),
+                detail,
+            ));
+        }
+        // Without a loader the game has none of them open.
+        let runs = self.changer.busy.goes_on(id, InstanceWork::Game);
+        if runs && gets.is_none() && !look.give_way.is_empty() {
+            let detail = format!("the game of {id:?} runs");
+            return Err(Error::new(
+                ErrorCode::GameRunning,
+                say("mods.gives-way"),
                 detail,
             ));
         }

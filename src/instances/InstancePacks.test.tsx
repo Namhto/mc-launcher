@@ -836,8 +836,8 @@ test("what is said before Iris comes depends on what is there", async () => {
   const another = "A new instance can have another version.";
   const against = { type: "incompatible", data: { one: { project: "lamps", name: "Lamps" }, other: { project: "AANobbMI", name: "Sodium" } } } as const;
   expect((await says({ type: "ready", data: { ...comes, problems: [against] } }))[0]).toContain("Lamps and Sodium do not work together.");
-  expect(await says({ type: "ready", data: { ...comes, replaced: ["Iris"] } })).toEqual([`${ignored} The Iris that is here is for another game version and is turned off. 1.0 MB to download.`, "Not now", "Add Iris and Sodium"]);
-  expect((await says({ type: "ready", data: { ...comes, replaced: ["Iris", "Sodium"] } }))[0]).toContain("The Iris and Sodium that are here are for another game version and are turned off.");
+  expect(await says({ type: "ready", data: { ...comes, replaced: ["Iris"] } })).toEqual([`${ignored} The Iris that is here is for another game version and will be turned off. 1.0 MB to download.`, "Not now", "Add Iris and Sodium"]);
+  expect((await says({ type: "ready", data: { ...comes, replaced: ["Iris", "Sodium"] } }))[0]).toContain("The Iris and Sodium that are here are for another game version and will be turned off.");
   const beta = { type: "unfinished", data: { needed: { project: "YL57xq9U", name: "Iris" }, stage: "beta" } } as const;
   expect((await says({ type: "ready", data: { ...comes, problems: [beta] } }))[0]).toBe(`${ignored} Iris has only a beta for this game version. 1.0 MB to download.`);
   await press(button("Add Iris and Sodium"));
