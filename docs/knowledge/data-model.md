@@ -197,7 +197,6 @@ In `java`, a missing or null value means "follow the preset, then the launcher d
 {
   "schema": 1,
   "name": "Vanilla+ essentials",
-  "description": "Performance and small comforts",
   "loader": "fabric",
   "builds": "release",
   "java": { "memoryMb": 4096,
@@ -224,7 +223,7 @@ A preset names projects and holds no files (`crates/core/src/preset.rs`). The na
 - `optional` is `true` when the player decides about the entry each time the preset is applied. Otherwise it is missing.
 - `version` is the ID of one build at the source, to which the entry is pinned. Without it the newest build that fits is taken.
 - An entry is a mod unless it says `"kind": "datapack"`, `"resourcepack"` or `"shaderpack"`. A preset has no modpacks. The order of the entries counts for packs: of the resource packs the first one wins, as in the list of an instance, and of the shader packs the first one is in use. Files name the kinds `mod`, `modpack`, `resourcepack`, `shaderpack` and `datapack`.
-- `name` has 60 characters at most and `description` 300, each on one line; the rest is cut off. `description` is optional.
+- `name` has 60 characters at most, on one line; the rest is cut off. A preset from before 31 Dec 2026 can have a `description`. The launcher shows it nowhere and keeps it in the file, like every field that it does not know.
 - `java` is optional, and so is each field in it: `memoryMb`, `gc` and `extraArgs`, with the same meaning as in `instance.json`. Without one, an instance follows its next preset or the launcher default. A preset has 100 options at most. One with more, or with a `gc` that the launcher does not know, is damaged for it. What else is in the block stays as it is. An instance reads the block at every start and keeps no copy of it. So when the preset is deleted or damaged, the next one or the launcher default holds, and the log of the launcher names a damaged one. A new preset does not get the ID of a deleted one that an instance still names.
 - A field that the launcher does not know stays when it writes the file. A source, a loader or a kind that it does not know, or an ID that could not be one, makes the file damaged for it. A project that is there twice as the same kind counts once, as it stands there first. A file with more than 1000 entries is damaged as well, because a screen and Modrinth would be busy with it for minutes.
 

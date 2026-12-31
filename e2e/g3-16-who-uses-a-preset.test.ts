@@ -21,12 +21,12 @@ test.skipIf(!inject("testBuild"))("G3-16 A preset shows what is in it and which 
     const kept = { schema: 1, name, colour, game: { version: "1.1", type: "release" }, loader: { kind: "fabric", version: LOADER }, presets };
     await writeFile(path.join(dataFolder, "instances", id, "instance.json"), JSON.stringify(kept));
   };
-  const preset = async (id: string, name: string, mods: number[], more: object = {}) => {
-    const entries = mods.map((at) => ({ source: "modrinth", project: `mod0000${at}` }));
+  const preset = async (id: string, name: string, mods: number[], more: object = {}, packs: string[] = []) => {
+    const entries = [...mods.map((at) => ({ source: "modrinth", project: `mod0000${at}` })), ...packs.map((kind, at) => ({ source: "modrinth", project: `pack000${at}`, kind }))];
     await mkdir(path.join(dataFolder, "presets"), { recursive: true });
     await writeFile(path.join(dataFolder, "presets", `${id}.json`), JSON.stringify({ schema: 1, name, loader: "fabric", entries, ...more }));
   };
-  await preset("a", "All of them", [0, 1, 2, 3, 4]);
+  await preset("a", "All of them", [0, 1, 2, 3, 4], { java: { memoryMb: 4096 } }, ["resourcepack", "resourcepack", "shaderpack", "datapack"]);
   await preset("b", "Everything for the long winter on our server with my friends", [4, 1], { java: { memoryMb: 4096 }, description: "For the winter" });
   await preset("c", "Just lamps", [0]);
   await preset("d", "More memory", [], { java: { memoryMb: 8192 } });
@@ -52,7 +52,7 @@ test.skipIf(!inject("testBuild"))("G3-16 A preset shows what is in it and which 
       all.map((picture) => [[...picture.querySelectorAll("img")].filter(({ naturalWidth }) => naturalWidth > 0).length, picture.querySelectorAll(".mod-picture > svg").length]),
     );
   await expect.poll(pictures).toEqual([[4, 0], [1, 1], [1, 0], [0, 0], [0, 0]]);
-  expect(await main.locator(".entry-row-words p").allInnerTexts()).toEqual(["5 mods", "2 mods · 4 GB for the game", "1 mod", "Java settings only · 8 GB for the game", "Nothing in it yet"]);
+  expect(await main.locator(".entry-row-words p").allInnerTexts()).toEqual(["5 mods · 2 resource packs · 1 shader pack · 1 data pack · 4 GB for the game", "2 mods · 4 GB for the game", "1 mod", "Java settings only · 8 GB for the game", "Nothing in it yet"]);
   await row("Just lamps").getByText("No instance uses it").waitFor();
   expect(await filledActions(page)).toEqual([]);
   await looks("the list");
@@ -126,6 +126,10 @@ test.skipIf(!inject("testBuild"))("G3-16 A preset shows what is in it and which 
   await main.getByRole("link", { name: "Presets" }).click();
   await main.getByRole("link", { name: /^Everything for/ }).click();
   await users.getByRole("link").nth(1).waitFor();
+  // The words of the links are in line with those before them.
+  const middles = await users.locator("span:not(:has(*))").evaluateAll((words) => words.map((word) => word.getBoundingClientRect()).map(({ top, bottom }) => Math.round((top + bottom) / 2)));
+  const middle = await users.evaluate((line) => line.getBoundingClientRect()).then(({ top, bottom }) => Math.round((top + bottom) / 2));
+  expect(new Set(middles)).toEqual(new Set([middle]));
   // The long one leaves the short one its room.
   await page.setViewportSize(WINDOWS[0]!);
   expect(await users.getByRole("link").evaluateAll((all) => all.map((link) => link.lastElementChild!).map((name) => name.scrollWidth > name.clientWidth))).toEqual([false, true]);

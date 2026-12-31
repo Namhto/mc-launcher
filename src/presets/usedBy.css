@@ -56,6 +56,7 @@
    because there a short name stays whole and only the long ones share what is left. */
 .used-by {
   display: grid;
+  grid-template-rows: 100%;
   grid-auto-flow: column;
   grid-auto-columns: minmax(var(--target), max-content);
   justify-content: start;
@@ -69,7 +70,7 @@
   white-space: nowrap;
 }
 
-/* It can be pressed over the height of a button and takes only that of its line. */
+/* They can be pressed over the height of a button, above and below the line, which stays as high as its words. */
 .used-by > a {
   display: flex;
   align-items: center;
