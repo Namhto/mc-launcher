@@ -50,7 +50,7 @@ test.skipIf(!inject("testBuild"))("G3-14 A preset brings resource packs and shad
 
   // Packs of any version go into the preset, the newest to the top.
   await page.getByRole("link", { name: "Presets" }).click();
-  await main.getByRole("link", { name: "Looks" }).click();
+  await main.getByRole("link", { name: "Looks", exact: true }).click();
   await main.getByRole("link", { name: "Resource packs" }).click();
   await main.getByText("No resource packs in this preset yet.").waitFor();
   expect(await filledActions(page)).toEqual(["Browse packs"]);
@@ -59,7 +59,7 @@ test.skipIf(!inject("testBuild"))("G3-14 A preset brings resource packs and shad
   for (const name of [LONG, "Fancy", "Old Library"]) await button(`Add ${name}`).click();
   await expect.poll(() => main.getByText("Added", { exact: true }).count()).toBe(3);
   await looks("browse");
-  await main.getByRole("link", { name: "Looks" }).click();
+  await main.getByRole("link", { name: "Looks", exact: true }).click();
   // The table says which version the newest build of a pack is for.
   await expect.poll(cells).toEqual([["1", "Old Library", "For 1.0"], ["2", "Fancy", "Ready"], ["3", LONG, "Ready"]]);
   await looks("resource packs");
@@ -79,7 +79,7 @@ test.skipIf(!inject("testBuild"))("G3-14 A preset brings resource packs and shad
   await main.getByRole("link", { name: "Browse packs" }).click();
   for (const name of ["Haze", "Mist"]) await button(`Add ${name}`).click();
   await expect.poll(() => main.getByText("Added", { exact: true }).count()).toBe(2);
-  await main.getByRole("link", { name: "Looks" }).click();
+  await main.getByRole("link", { name: "Looks", exact: true }).click();
   await expect.poll(cells).toEqual([["1", "HazeWill be in use", "Ready"], ["2", "Mist", "Ready"]]);
   await looks("shader packs");
   const kept = JSON.parse(await readFile(path.join(presets, "looks.json"), "utf8")) as { entries: { kind: string; slug: string }[] };
@@ -139,14 +139,14 @@ test.skipIf(!inject("testBuild"))("G3-14 A preset brings resource packs and shad
   const gone = { source: "modrinth", project: "AAAAgone", slug: "gone", kind: "resourcepack" };
   await writeFile(path.join(presets, "wide.json"), JSON.stringify({ schema: 1, name: "Wide", loader: "fabric", entries: [kept.entries[0], gone] }));
   await page.getByRole("link", { name: "Presets" }).click();
-  await main.getByRole("link", { name: "Wide" }).click();
+  await main.getByRole("link", { name: "Wide", exact: true }).click();
   await expect.poll(cells).toEqual([["1", "Fancy", "Ready", "For 1.1", "For 1.1"], ["2", "gone", ...Array.from({ length: 3 }, () => "Not on Modrinth")]]);
   await looks("three versions");
 
   // Resource packs alone need nothing, so a new Vanilla instance has them at once.
   await writeFile(path.join(presets, "plain.json"), JSON.stringify({ schema: 1, name: "Plain", loader: "fabric", entries: [kept.entries[0]] }));
   await main.getByRole("link", { name: "Presets" }).click();
-  await main.getByRole("link", { name: "Plain" }).click();
+  await main.getByRole("link", { name: "Plain", exact: true }).click();
   // It opens where there is something to see.
   await expect.poll(cells).toEqual([["1", "Fancy", "Ready", "For 1.1", "For 1.1"]]);
   await main.getByRole("link", { name: "New instance" }).click();

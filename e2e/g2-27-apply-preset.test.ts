@@ -66,7 +66,7 @@ test.skipIf(!inject("testBuild"))("G2-27 A preset is applied to an instance, all
   const before = await onDisk();
 
   await page.getByRole("link", { name: "Presets" }).click();
-  await main.getByRole("link", { name: "Lights" }).click();
+  await main.getByRole("link", { name: "Lights", exact: true }).click();
   await main.getByRole("link", { name: "Apply to an instance" }).click();
   await main.getByRole("heading", { level: 1, name: "Apply Lights" }).waitFor();
   await expect.poll(lines).toEqual([
@@ -154,6 +154,6 @@ test.skipIf(!inject("testBuild"))("G2-27 A preset is applied to an instance, all
   expect(await itsLoader()).toBeNull();
 
   await page.getByRole("link", { name: "Presets" }).click();
-  await main.getByRole("listitem").filter({ hasText: "Lights" }).getByText("Used by Modded").filter({ visible: true }).waitFor();
+  await main.getByRole("listitem").filter({ hasText: "Lights" }).getByText("Modded", { exact: true }).filter({ visible: true }).waitFor();
   await app.finish();
 });

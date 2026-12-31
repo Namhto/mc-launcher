@@ -69,7 +69,7 @@ test.skipIf(!inject("testBuild"))("G2-33 An instance follows the Java settings o
 
   // A preset with Java settings alone opens on them.
   await main.getByRole("link", { name: "Presets" }).click();
-  await main.getByRole("link", { name: "Heavy" }).click();
+  await main.getByRole("link", { name: "Heavy", exact: true }).click();
   await memory.waitFor();
   await main.getByRole("link", { name: "Apply to an instance" }).click();
   // Without mods it needs no Fabric, so the Vanilla instance of the first start is there to be chosen as well.

@@ -33,7 +33,7 @@ test.skipIf(!inject("testBuild"))("G2-28 A preset says for which game versions o
     const sidebar = page.getByRole("navigation", { name: "Main" });
     await sidebar.getByRole("link", { name: "Instances" }).click();
     await sidebar.getByRole("link", { name: "Presets" }).click();
-    await main.getByRole("link", { name: "Mine" }).click();
+    await main.getByRole("link", { name: "Mine", exact: true }).click();
     await main.getByRole("heading", { level: 1, name: "Mine" }).waitFor();
   };
   /** What is in the cells: the words, and what a sign stands for. */

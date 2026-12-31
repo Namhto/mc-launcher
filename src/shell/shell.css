@@ -444,14 +444,6 @@ main p {
   font-size: var(--size-secondary);
 }
 
-/* What the player wrote ends in dots where it has no room. */
-.screen-head .screen-own-line {
-  overflow: hidden;
-  max-width: 100%;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* The way back to the screen that this one opened from. It belongs to the title below it, which stands 30px
    lower than without it. It can be pressed over the height of a button and takes only the height of its line,
    so it lies above the title that follows. */

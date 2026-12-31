@@ -7,7 +7,10 @@ import { forgetModNames } from "./useModNames";
 export const wrong = (message: string): CoreError => ({ code: "storage", message });
 
 export const entry = (project: string, more: Partial<EntrySeen> = {}): EntrySeen => ({ project, kind: "mod", short: `short-${project}`, ...more });
-export const preset = (id: string, more: Partial<PresetSeen> = {}): PresetSeen => ({ id, name: `Name of ${id}`, description: "", builds: "release", java: NO_JAVA, entries: [], ...more });
+export const preset = (id: string, more: Partial<PresetSeen> = {}): PresetSeen => ({ id, name: `Name of ${id}`, builds: "release", java: NO_JAVA, entries: [], ...more });
+
+/** An instance with these presets, as far as a preset shows it. */
+export const user = (name: string, ...presets: string[]) => ({ id: name.toLowerCase(), name, colour: "green" as const, presets });
 
 const nothing = () => ({
   /** What is in the folder. */
@@ -23,14 +26,16 @@ const nothing = () => ({
   /** Until when a change is on its way into its file. */
   saving: undefined as Promise<void> | undefined,
   /** The instances, with the presets that were applied to each. */
-  instances: [] as Pick<Instance, "name" | "presets">[],
+  instancesAreUnreadable: false,
+  instances: [] as Pick<Instance, "id" | "name" | "colour" | "presets">[],
+  /** What was found of the icons. */
+  icons: undefined as unknown as ReturnType<typeof iconsInTests>,
   names: (projects: string[]): (string | null)[] | CoreError => projects.map((project) => `Mod ${project}`),
 });
 
 /** Does what the core does with one preset. */
 function changed(one: PresetSeen, change: PresetChange): PresetSeen {
   if (change.type === "name") return { ...one, name: change.data };
-  if (change.type === "description") return { ...one, description: change.data };
   if (change.type === "builds") return { ...one, builds: change.data };
   if (change.type === "memory") return { ...one, java: { ...one.java, memoryMb: change.data } };
   if (change.type === "collector") return { ...one, java: { ...one.java, gc: change.data } };
@@ -56,11 +61,12 @@ function fail(answer: CoreError): never {
 export function coreInTests() {
   forgetModNames();
   const core = nothing();
-  const icons = iconsInTests();
+  core.icons = iconsInTests();
   mockIPC((command, args) => {
     const given = args as { preset: string; name: string; change: PresetChange; projects: string[] };
     const one = () => core.there.all.find(({ id }) => id === given.preset);
-    if (command === "icons") return icons.answer(args);
+    if (command === "icons") return core.icons.answer(args);
+    if (command === "instances" && core.instancesAreUnreadable) fail(wrong("The folder cannot be read."));
     if (command === "instances") return { all: core.instances, unusable: [] };
     if (command === "presets") {
       if (core.unreadable) fail(core.unreadable);

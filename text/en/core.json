@@ -9,7 +9,6 @@
   "presets.unreadable": "MC Launcher cannot read the folder of the presets.",
   "preset.gone": "This preset is not there any more.",
   "preset.no-name": "Give the preset a name.",
-  "preset.long-description": "This description is too long. It has {most} characters at most.",
   "preset.many-options": "A preset has room for {most} Java options.",
   "preset.full": "This preset is full. It has {most} mods and packs at most.",
   "preset.applying": "{name}: applying {preset}",

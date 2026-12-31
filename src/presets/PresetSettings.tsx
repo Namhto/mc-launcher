@@ -15,13 +15,12 @@ interface Props {
 }
 
 /** The settings of a preset, in the order of those of an instance. */
-export function PresetSettings({ preset: { name, description, builds, java }, onChange }: Props) {
+export function PresetSettings({ preset: { name, builds, java }, onChange }: Props) {
   return (
     <div className="tab-settings as-form">
       <PresetMemory value={java.memoryMb ?? null} onChange={(data) => onChange({ type: "memory", data })} />
       <Rows>
         <TextRow name={say("presets.name")} value={name} onChange={(data) => onChange({ type: "name", data })} />
-        <TextRow name={say("presets.description")} value={description} onChange={(data) => onChange({ type: "description", data })} />
         <Builds value={builds} onChange={(data) => onChange({ type: "builds", data })} />
       </Rows>
       <MoreOptions rows hint={say("presets.more")} changed={java.gc != null || java.count > 0}>

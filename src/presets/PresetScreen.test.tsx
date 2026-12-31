@@ -3,7 +3,7 @@ import { createRef } from "react";
 import { beforeEach, expect, test } from "vitest";
 import { choose, entriesOf } from "../parts/dropdown-in-tests";
 import { useShownId } from "../shell/route";
-import { coreInTests, entry, preset, wrong } from "./core-in-tests";
+import { coreInTests, entry, preset, user, wrong } from "./core-in-tests";
 import { NO_JAVA } from "./java-in-tests";
 import { PresetScreen } from "./PresetScreen";
 
@@ -52,11 +52,10 @@ const apply = () => screen.queryByRole("link", { name: "Apply to an instance" })
 const newInstance = () => screen.queryByRole("link", { name: "New instance" });
 
 test("a preset has a screen like the one of an instance", async () => {
-  core.there.all = [preset("a", { description: "For houses", entries: [entry("1"), entry("2")] }), preset("b")];
+  core.there.all = [preset("a", { entries: [entry("1"), entry("2")] }), preset("b")];
   await open();
 
   expect(title()).toBe("Name of a");
-  expect(screen.getByText("For houses").title).toBe("For houses");
   expect(screen.getByRole("link", { name: "Presets" }).getAttribute("href")).toBe("#/presets");
   expect(apply()!.getAttribute("href")).toBe("#/apply-preset/a");
   expect(apply()!.className).toContain("button-primary");
@@ -75,6 +74,63 @@ test("a preset has a screen like the one of an instance", async () => {
   expect(tabs().map((tab) => tab.getAttribute("aria-current"))).toEqual([null, null, null, "page"]);
   expect(screen.queryByRole("table")).toBeNull();
   screen.getByRole("region", { name: "Memory for the game" });
+});
+
+/** What stands below the title about the instances. */
+const usedBy = () => document.querySelector<HTMLElement>(".used-by")!;
+
+test("the instances that use a preset stand below its title, and each leads to its screen", async () => {
+  core.there.all = [preset("a", { entries: [entry("1")] }), preset("b")];
+  core.instances = [user("Survival", "a"), user("Other"), user("Building", "b", "a")];
+  await open();
+  await within(usedBy()).findByText("Used by");
+  const links = within(usedBy()).getAllByRole("link");
+  expect(links.map((link) => [link.textContent, link.title, link.getAttribute("href")])).toEqual([
+    ["Survival", "Survival", "#/instance/survival"],
+    ["Building", "Building", "#/instance/building"],
+  ]);
+  expect(links.every((link) => link.querySelector(".block-green"))).toBe(true);
+  expect(within(usedBy()).queryByRole("button")).toBeNull();
+
+  await goTo("#/preset/b/settings");
+  await waitFor(() => expect(within(usedBy()).getAllByRole("link").map((link) => link.textContent)).toEqual(["Building"]));
+});
+
+test("a preset that no instance uses says so, and nothing is said while that is not known or the preset is gone", async () => {
+  core.there.all = [preset("a")];
+  core.instancesAreUnreadable = true;
+  await open();
+  // Its place is there all the same.
+  expect(usedBy().textContent).toBe("\u00a0");
+  core.instancesAreUnreadable = false;
+  await settled(() => window.dispatchEvent(new Event("focus")));
+  await screen.findByText("No instance uses it");
+  await goTo("#/preset/gone");
+  await screen.findByText("This preset is not there any more.");
+  expect(usedBy().textContent).toBe("\u00a0");
+});
+
+test("four instances stand in the line, and of more the rest is in a menu that leads there too", async () => {
+  core.there.all = [preset("a")];
+  const names = ["One", "Two", "Three", "Four"];
+  core.instances = names.map((name) => user(name, "a"));
+  await open();
+  const inLine = () => within(usedBy()).queryAllByRole("link").map((link) => link.textContent);
+  await waitFor(() => expect(inLine()).toEqual(names));
+  expect(within(usedBy()).queryByRole("button")).toBeNull();
+
+  // Two of them have the same name.
+  core.instances = [...core.instances, { ...user("Four", "a"), id: "four-2" }];
+  await settled(() => window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(inLine()).toEqual(["One", "Two", "Three"]));
+  const more = within(usedBy()).getByRole("button", { name: "2 more instances that use this preset" });
+  expect(more.textContent).toBe("2 more");
+  await settled(() => fireEvent.click(more));
+  const entries = screen.getAllByRole("menuitem");
+  expect(entries.map((one) => one.textContent)).toEqual(["Four", "Four"]);
+  expect(entries.every((one) => one.querySelector(".block-green"))).toBe(true);
+  await settled(() => fireEvent.click(entries[1]!));
+  expect(window.location.hash).toBe("#/instance/four-2");
 });
 
 test("a new preset has one thing to do: to add mods", async () => {
@@ -159,7 +215,7 @@ test("the last mod gone, the keyboard stays in the tab", async () => {
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Mods" }));
 });
 
-test("name, description and builds are saved when the player is done with them", async () => {
+test("name and builds are saved when the player is done with them", async () => {
   core.there.all = [preset("a", { entries: [entry("1")] })];
   await openSettings();
   const change = (data: unknown) => ["change_preset", { preset: "a", change: data }];
@@ -168,16 +224,13 @@ test("name, description and builds are saved when the player is done with them",
   expect(core.asked).toEqual([]);
   await settled(() => fireEvent.keyDown(field("Name"), { key: "Enter" }));
   expect(title()).toBe("Building");
-  fireEvent.change(field("Description"), { target: { value: "For houses" } });
-  await settled(() => fireEvent.blur(field("Description")));
-  screen.getByText("For houses");
+  expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull();
 
   const builds = screen.getByRole("combobox", { name: /^Builds/ });
   expect(entriesOf(builds)).toEqual(["Releases only", "Betas too"]);
   await settled(() => choose(builds, "Betas too"));
   expect(core.asked).toEqual([
     change({ type: "name", data: "Building" }),
-    change({ type: "description", data: "For houses" }),
     change({ type: "builds", data: "beta" }),
   ]);
   // It stands on the screen, so nothing under More options has changed.
@@ -301,7 +354,7 @@ test("after a question a preset is gone, and the list is there in its place", as
 
 test("who deletes a preset with Java settings is told that they hold no longer, and which instances follow them", async () => {
   core.there.all = [preset("a", { java: { ...NO_JAVA, memoryMb: 6144 } })];
-  core.instances = [...["One", "Two", "Three", "Four", "Five"].map((name) => ({ name, presets: ["a"] })), { name: "Other", presets: [] }];
+  core.instances = [...["One", "Two", "Three", "Four", "Five"].map((name) => user(name, "a")), user("Other")];
   await open();
   await pick("More", "Delete");
   screen.getByText("The preset goes to the recycle bin. Your instances keep their mods and packs, but no longer follow its Java settings.");
@@ -311,25 +364,25 @@ test("who deletes a preset with Java settings is told that they hold no longer, 
 test("a text that is refused after the player went to another preset says so there", async () => {
   core.there.all = [preset("a"), preset("b")];
   await openSettings();
-  core.refusal = wrong("This description is too long.");
-  fireEvent.change(field("Description"), { target: { value: "a".repeat(301) } });
+  core.refusal = wrong("This name is too long.");
+  fireEvent.change(field("Name"), { target: { value: "a".repeat(61) } });
   // The way back through the history takes the field away without leaving it first.
   await goTo("#/preset/b");
 
-  await screen.findByText("Name of a was not changed. This description is too long.");
+  await screen.findByText("Name of a was not changed. This name is too long.");
   expect(title()).toBe("Name of b");
 });
 
 test("a reason that stood there for a moment is said again on the next screen, below the tabs where it moves none of them", async () => {
   core.there.all = [preset("a"), preset("b")];
   await openSettings();
-  core.refusal = wrong("This description is too long.");
-  fireEvent.change(field("Description"), { target: { value: "a".repeat(301) } });
-  await settled(() => fireEvent.blur(field("Description")));
+  core.refusal = wrong("This name is too long.");
+  fireEvent.change(field("Name"), { target: { value: "a".repeat(61) } });
+  await settled(() => fireEvent.blur(field("Name")));
   const reason = await screen.findByText(/^Name of a was not changed/);
   expect(screen.getByRole("navigation").compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   await goTo("#/preset/b");
-  await screen.findByText("Name of a was not changed. This description is too long.");
+  await screen.findByText("Name of a was not changed. This name is too long.");
   expect(title()).toBe("Name of b");
 });
 

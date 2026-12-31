@@ -7,8 +7,6 @@ interface Props {
   name: string;
   /** What the screen is for, in one line. */
   line?: string;
-  /** What the player wrote themselves, in place of that line. Its place stays while there is nothing, so that nothing below it moves. */
-  ownLine?: string;
   /** The screen that this one opened from, and its address. */
   from?: { name: string; address: string };
   /** Stands before the title. */
@@ -22,7 +20,7 @@ interface Props {
 }
 
 /** The top of every screen beside the sidebar. */
-export function ScreenHead({ name, line, ownLine, from, picture, tags, heading, children }: Props) {
+export function ScreenHead({ name, line, from, picture, tags, heading, children }: Props) {
   return (
     <>
       {from && (
@@ -39,14 +37,9 @@ export function ScreenHead({ name, line, ownLine, from, picture, tags, heading, 
           <h1 ref={heading} tabIndex={-1}>
             {name}
           </h1>
-          {(line || ownLine !== undefined || tags) && (
+          {(line || tags) && (
             <div className="screen-about">
               {line && <p>{line}</p>}
-              {ownLine !== undefined && (
-                <p className="screen-own-line" title={ownLine}>
-                  {ownLine || "\u00a0"}
-                </p>
-              )}
               {tags}
             </div>
           )}

@@ -45,7 +45,7 @@ test.skipIf(!inject("testBuild"))("G2-29 A new instance begins with a preset", a
 
   // Without an instance for its mods the way leads to a new one, and the preset goes along.
   await page.getByRole("link", { name: "Presets" }).click();
-  await main.getByRole("link", { name: "Lights" }).click();
+  await main.getByRole("link", { name: "Lights", exact: true }).click();
   await main.getByRole("link", { name: "Apply to an instance" }).click();
   await main.getByRole("link", { name: "New instance" }).click();
   const preset = main.getByRole("combobox", { name: "Preset to start from" });
@@ -91,7 +91,7 @@ test.skipIf(!inject("testBuild"))("G2-29 A new instance begins with a preset", a
 
   // From a preset with nothing to decide it is one press, and Cancel leads back to the preset.
   await page.getByRole("link", { name: "Presets" }).click();
-  await main.getByRole("link", { name: "Ready" }).click();
+  await main.getByRole("link", { name: "Ready", exact: true }).click();
   await main.getByRole("link", { name: "New instance" }).click();
   await main.getByRole("link", { name: "Cancel" }).click();
   await main.getByRole("heading", { level: 1, name: "Ready" }).waitFor();
@@ -105,7 +105,7 @@ test.skipIf(!inject("testBuild"))("G2-29 A new instance begins with a preset", a
 
   // Mods that do not work together are not installed without a word.
   await page.getByRole("link", { name: "Presets" }).click();
-  await main.getByRole("link", { name: "Quarrel" }).click();
+  await main.getByRole("link", { name: "Quarrel", exact: true }).click();
   await main.getByRole("link", { name: "New instance" }).click();
   await main.getByText(/^For 1\.1: 2 are ready\./).waitFor();
   await main.getByRole("textbox", { name: "Name", exact: true }).fill("Quarrel");

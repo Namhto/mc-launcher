@@ -1942,7 +1942,7 @@ mod tests {
         let none = json!({ "all": [], "unusable": [] });
         assert_eq!(ask("presets", json!({})), Ok(none.clone()));
         let java = json!({ "memoryMb": null, "gc": null, "options": "", "count": 0, "off": 0 });
-        let made = json!({ "id": "mine", "name": "Mine", "description": "", "builds": "release", "java": java, "entries": [] });
+        let made = json!({ "id": "mine", "name": "Mine", "builds": "release", "java": java, "entries": [] });
         assert_eq!(
             ask("create_preset", json!({ "name": "Mine" })),
             Ok(made.clone())

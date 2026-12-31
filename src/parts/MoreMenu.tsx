@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { say } from "../text/say";
 import "./button.css";
 import { Icon } from "./Icon";
@@ -7,6 +7,8 @@ import "./moreMenu.css";
 /** An entry that does something. */
 export interface MenuAction {
   name: string;
+  /** Stands before the name, such as that of an instance. */
+  picture?: ReactNode;
   onChoose: () => void;
 }
 
@@ -27,6 +29,9 @@ interface Props {
   of?: string;
   /** The name of the list that the menu is for, when the screen has another menu. A screen reader reads it. */
   list?: string;
+  /** For the end of a line that has no room for all of its links: what the button says in place of "More", and what a
+      screen reader reads. The button looks like the line. */
+  words?: { shown: string; read: string };
 }
 
 /** Where the keyboard goes from entry `at` of `count`, or from the button, for which `at` is -1. */
@@ -38,7 +43,7 @@ const MOVES: Record<string, (at: number, count: number) => number> = {
 };
 
 /** The menu for the less common actions of a screen, a tab or a row of a list. */
-export function MoreMenu({ groups, danger = [], of, list }: Props) {
+export function MoreMenu({ groups, danger = [], of, list, words }: Props) {
   // Which entry gets the keyboard as the menu opens. Without one the menu is closed.
   const [open, setOpen] = useState<"first" | "last">();
   const button = useRef<HTMLButtonElement>(null);
@@ -114,8 +119,8 @@ export function MoreMenu({ groups, danger = [], of, list }: Props) {
         ref={button}
         id={id}
         type="button"
-        className={of !== undefined ? "more-menu-dots" : "button"}
-        aria-label={(of ?? list) === undefined ? undefined : say("more-menu.of", { name: (of ?? list)! })}
+        className={words ? "more-menu-words" : of !== undefined ? "more-menu-dots" : "button"}
+        aria-label={words ? words.read : (of ?? list) === undefined ? undefined : say("more-menu.of", { name: (of ?? list)! })}
         aria-haspopup="menu"
         aria-expanded={open !== undefined}
         aria-controls={open && `${id}-menu`}
@@ -123,7 +128,7 @@ export function MoreMenu({ groups, danger = [], of, list }: Props) {
       >
         {of === undefined ? (
           <>
-            {say("more-menu.title")}
+            {words?.shown ?? say("more-menu.title")}
             <Icon size={14} strokeWidth={2.5}>
               <path d="m6 9 6 6 6-6" />
             </Icon>
@@ -138,11 +143,12 @@ export function MoreMenu({ groups, danger = [], of, list }: Props) {
         <div ref={menu} id={`${id}-menu`} role="menu" aria-labelledby={id} popover="manual" className="more-menu-list">
           {filled.map((group, at) => (
             <div key={at} role="group" className={group === danger ? "more-menu-danger" : undefined}>
-              {group.map((entry) => {
+              {group.map((entry, place) => {
                 const isSwitch = "on" in entry;
                 return (
                   <button
-                    key={entry.name}
+                    // Two instances can have the same name.
+                    key={`${place} ${entry.name}`}
                     type="button"
                     role={isSwitch ? "menuitemcheckbox" : "menuitem"}
                     aria-checked={isSwitch ? entry.on : undefined}
@@ -154,7 +160,8 @@ export function MoreMenu({ groups, danger = [], of, list }: Props) {
                       else entry.onChoose();
                     }}
                   >
-                    {entry.name}
+                    {!isSwitch && entry.picture}
+                    <span>{entry.name}</span>
                     {isSwitch && entry.on && (
                       <Icon size={16} strokeWidth={3}>
                         <path d="m5 12 5 5 9-10" />
