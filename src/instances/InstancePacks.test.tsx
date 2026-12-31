@@ -5,7 +5,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { AddedPacks, Begun, CoreError, Drag, InstancePack, IrisPlan, PackKind, PackUpdates, RefusedPack, RunningGame, Task } from "../core/bindings";
 import { iconsInTests } from "../parts/icons-in-tests";
 import { useTasks } from "../tasks/useTasks";
-import { showIris } from "./hiddenIris";
+import { isIrisHidden, showIris } from "./hiddenIris";
 import { InstancePacks } from "./InstancePacks";
 
 /** What the core has, and what comes of the files that the player chooses or drops. */
@@ -445,7 +445,7 @@ test("each pack says whether it is up to date", async () => {
   expect(asked).toEqual(["open_mod_page stones"]);
 
   // Without an answer they are there all the same.
-  updates = { code: "unavailable", message: "You are offline." };
+  updates = { code: "network", message: "You are offline." };
   await comeBack();
   expect(problems()).toBe("You are offline.");
   expect(states()).toEqual(["Installed", "Installed", "Installed", "Installed", "Added by hand"]);
@@ -514,7 +514,7 @@ test("why an update did not begin or failed is said", async () => {
   fireEvent.click(all());
   await settle();
   expect(problems()).toBe("");
-  await send({ ...ofUpdate(), state: { type: "failed", error: { code: "unavailable", message: "Modrinth is busy." } } });
+  await send({ ...ofUpdate(), state: { type: "failed", error: { code: "network", message: "Modrinth is busy." } } });
   expect(problems()).toBe("Modrinth is busy.");
   expect(all()).toBeTruthy();
 });
@@ -833,27 +833,38 @@ test("what is said before Iris comes depends on what is there", async () => {
   expect(needs()!.querySelector("strong")!.textContent).toBe("Shader packs need the mod Iris");
   expect(await says({ type: "ready", data: { ...comes, mods: ["Iris"], bytes: 0 } })).toEqual([ignored, "Not now", "Turn on Iris"]);
   expect(await says({ type: "ready", data: { ...comes, addsFabric: true, mods: [], bytes: 0, wakes: 2 } })).toEqual([`${ignored} 2 other mods in this instance will load as well.`, "Not now", "Add Fabric"]);
+  const another = "A new instance can have another version.";
+  const against = { type: "incompatible", data: { one: { project: "lamps", name: "Lamps" }, other: { project: "AANobbMI", name: "Sodium" } } } as const;
+  expect((await says({ type: "ready", data: { ...comes, problems: [against] } }))[0]).toContain("Lamps and Sodium do not work together.");
   const beta = { type: "unfinished", data: { needed: { project: "YL57xq9U", name: "Iris" }, stage: "beta" } } as const;
   expect((await says({ type: "ready", data: { ...comes, problems: [beta] } }))[0]).toBe(`${ignored} Iris has only a beta for this game version. 1.0 MB to download.`);
   await press(button("Add Iris and Sodium"));
   // The player has read it.
   expect(asked).toEqual(["add_iris true"]);
 
-  expect(await says({ type: "noBuild", data: ["Sodium"] })).toEqual(["Sodium has no build for 26.4.1, so the game ignores shader packs here."]);
-  expect(await says({ type: "noBuild", data: ["Iris", "Sodium"] })).toEqual(["Iris and Sodium have no build for 26.4.1, so the game ignores shader packs here."]);
-  expect(await says({ type: "noFabric" })).toEqual(["Fabric does not support 26.4.1, so the game ignores shader packs here. A new instance can have another version.", "New instance with mods"]);
+  expect(await says({ type: "noBuild", data: ["Sodium"] })).toEqual([`Sodium has no build for 26.4.1, so the game ignores shader packs here. ${another}`, "New instance with mods"]);
+  expect(await says({ type: "noBuild", data: ["Iris", "Sodium"] })).toEqual([`Iris and Sodium have no build for 26.4.1, so the game ignores shader packs here. ${another}`, "New instance with mods"]);
+  expect(await says({ type: "noFabric" })).toEqual([`Fabric does not support 26.4.1, so the game ignores shader packs here. ${another}`, "New instance with mods"]);
 });
 
 test("without an answer from Modrinth the player can ask again", async () => {
   isShaderTab([]);
   hasIris = false;
-  irisPlan = { code: "unavailable", message: "No answer." };
+  irisPlan = { code: "network", message: "No answer." };
+  updates = { code: "network", message: "No answer." };
   await open();
-  expect(needs()!.textContent).toContain("No answer.");
+  // It is said once for both questions.
+  expect(problems()).toBe("No answer.");
+  expect([...needs()!.querySelectorAll("button")].map((one) => one.textContent)).toEqual(["Not now"]);
+  updates = { code: "network", message: "Too many questions." };
+  await press(button("Try again"));
+  expect(problems()).toBe("Too many questions.\nNo answer.");
+  updates = { newer: [], known: [], unknown: [], joined: false };
   irisPlan = { type: "noBuild", data: ["Iris"] };
   await press(button("Try again"));
   expect(needs()!.textContent).toContain("Iris has no build for 26.4.1");
-  expect(needs()!.textContent).not.toContain("No answer.");
+  expect(problems()).toBe("");
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Shader packs" }));
 });
 
 test("what is said about Iris can be put away and comes back from the menu", async () => {
@@ -866,6 +877,8 @@ test("what is said about Iris can be put away and comes back from the menu", asy
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Shader packs" }));
   expect(screen.getByText("Shader packs need the mod Iris.")).toBeTruthy();
   expect(screen.getByText("Waits for Iris")).toBeTruthy();
+  // Of another instance nobody has said that.
+  expect(isIrisHidden("other")).toBe(false);
 
   await press(button("More for Shader packs"));
   await press(screen.getByRole("menuitem", { name: "Set up Iris" }));

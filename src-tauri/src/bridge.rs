@@ -14,7 +14,7 @@ use mc_launcher_core::content::change::{ModChange, ModRemoval};
 use mc_launcher_core::content::choose::{ModVersion, VersionDoubts};
 use mc_launcher_core::content::faults::ModFinding;
 use mc_launcher_core::content::icons::{Icon, IconOf};
-use mc_launcher_core::content::iris::IrisPlan;
+use mc_launcher_core::content::iris::{self, IrisPlan};
 use mc_launcher_core::content::mods::{FoundMods, ModSearch};
 use mc_launcher_core::content::packs::add::AddedPacks;
 use mc_launcher_core::content::packs::find::{FoundPacks, PackSearch};
@@ -1011,6 +1011,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
         .events(collect_events![CoreEvent])
         // What both sides go by is written down in the core alone.
         .constant("FOUND_ON_A_PAGE", FOUND_ON_A_PAGE)
+        .constant("IRIS", iris::PROJECT)
         .constant("LONGEST_INSTANCE_NAME", LONGEST_NAME)
         .constant("MODRINTH_HOLDS", MODRINTH_HOLDS)
         .error_handling(ErrorHandlingMode::Result)

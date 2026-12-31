@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { type AddedPacks, commands, type CoreError, type InstancePack, type PackKind, type RefusedPack, type RunningGame, type Task } from "../core/bindings";
+import { type AddedPacks, commands, type CoreError, IRIS, type InstancePack, type PackKind, type RefusedPack, type RunningGame, type Task } from "../core/bindings";
 import { Button, ButtonLink } from "../parts/Button";
 import { DropFiles } from "../parts/DropFiles";
 import { Icon } from "../parts/Icon";
@@ -42,9 +42,6 @@ interface Props {
   onRemoved: () => void;
 }
 
-/** The project of Iris at Modrinth, which the core gives to the task that adds it. */
-const IRIS = "YL57xq9U";
-
 /** How many files are named that are no packs. */
 const NAMED = 3;
 
@@ -85,6 +82,9 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
   const [isHidden, setHidden] = useState(() => isIrisHidden(id));
   const iris = useIris(isShader ? id : undefined, !isHidden, `${ending} ${hasLoader}`);
   const waitsForIris = isShader && iris.isThere === false;
+  const isIrisShown = waitsForIris && !isHidden;
+  /** Often the same thing keeps both answers away, and it is said once. */
+  const unanswered = [...new Set([problem || notChecked, isIrisShown ? iris.problem : ""])].filter(Boolean).join("\n");
   const [typed, setTyped] = useState("");
   const [hasDetails, setHasDetails] = useState(false);
   const [refused, setRefused] = useState("");
@@ -280,25 +280,26 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
       </Problem>
       {/* Without an answer about updates the packs are there all the same. */}
       <div className="problem-and-button">
-        <Problem>{problem || notChecked}</Problem>
-        {(problem || notChecked) && (
+        <Problem>{unanswered}</Problem>
+        {unanswered && (
           <Button
             onClick={() => {
               // The button goes away.
               part.current?.focus({ preventScroll: true });
               lookAgain();
+              iris.lookAgain();
             }}
           >
             {say("browse.try-again")}
           </Button>
         )}
       </div>
-      {waitsForIris && !isHidden && (
+      {isIrisShown && (
         <NeedsIris
           version={version}
           hasLoader={hasLoader}
           plan={iris.plan}
-          problem={iris.problem}
+          isUnknown={iris.problem !== ""}
           task={adding && isGoing(adding) ? adding : undefined}
           isDone={adding?.state.type === "finished" && iris.of !== `${ending} ${hasLoader}`}
           onAdd={(despite) => void addIris(despite)}
@@ -308,7 +309,6 @@ export function InstancePacks({ id, kind, tasks, game, isOrdered, version, hasLo
             hideIris(id);
             setHidden(true);
           }}
-          onAskAgain={iris.lookAgain}
         />
       )}
       {newer.length > 0 && (

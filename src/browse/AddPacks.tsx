@@ -8,6 +8,7 @@ import { Button } from "../parts/Button";
 import { Ticks } from "../parts/FilterCard";
 import { InstallButton } from "../parts/InstallButton";
 import { useInstalls } from "../parts/useInstalls";
+import { openHere } from "../shell/openHere";
 import { addressOfInstance } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { size } from "../tasks/format";
@@ -210,7 +211,16 @@ export function AddPacks({ id, kind, heading }: Props) {
     ? say("find-packs.about-install.in-game")
     : hasIris === undefined
       ? ""
-      : say(hasIris ? "find-shaders.about-install" : "find-shaders.about-install.without");
+      : hasIris
+        ? say("find-shaders.about-install")
+        : (
+            <>
+              {say("find-shaders.about-install.without")}{" "}
+              <a href={tab} onClick={openHere}>
+                {say("find-shaders.what-is-needed")}
+              </a>
+            </>
+          );
   const isInGame = isShader || instance?.packInGame;
   const shared = {
     instance: id,

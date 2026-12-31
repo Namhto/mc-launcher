@@ -114,9 +114,11 @@ The Shader packs tab and Browse shader packs work as described above, with these
 An instance has Iris when it has a loader and Iris is among the mods that are on at the next start of the game: by its project in the lockfile, or by the ID `iris` that the file itself names, so that one put there by hand counts. That asks nobody. Without it the Shader packs tab asks what is missing (E11-6):
 
 1. A Vanilla instance would get Fabric with the loader that Fabric recommends. When Fabric does not support the version of the game, the notice says so and leads to New instance.
-2. Iris and what it needs are looked for as in "Add a mod". When Iris or one of the mods it needs has no build for the version, the notice names it. Nothing is offered then, because Iris without Sodium does not start.
-3. Otherwise the notice says what comes and how much there is to download, and whether other mods are in the folder that would load as well once Fabric is there. What has only a beta or an alpha, or does not go with a mod that is there, is said before the press as well, so nothing is asked after it.
-4. One press adds all of it as one task, or nothing: the loader goes into `instance.json` together with the lockfile once every file is there, and is taken out again when the lockfile cannot be written. Mods that are there and turned off are turned on.
+2. Iris and what it needs are looked for as in "Add a mod". When Iris or one of the mods it needs has no build for the version, the notice names it and leads to New instance as well. Nothing is offered to add then, because Iris without Sodium does not start.
+3. Otherwise the notice says what comes and how much there is to download, and whether other mods are in the folder that would load as well once Fabric is there. Those are all but the Iris that Modrinth knows by its hash, whatever a file or the lockfile says of itself, because an instance can come from anybody. What has only a beta or an alpha, or does not go with a mod that is there, is said before the press as well, so nothing is asked after it.
+4. One press adds all of it as one task, or nothing: the loader goes into `instance.json` together with the lockfile once every file is there, and is taken out again when the lockfile cannot be written. A loader that the player has chosen meanwhile stays. Mods that are there and turned off are turned on.
+
+When Fabric or Modrinth gives no answer, the tab says so once, for this and for the updates of the packs, and one Try again asks for both.
 
 Taking it away is what the player does with any mod, and Fabric goes in the settings.
 

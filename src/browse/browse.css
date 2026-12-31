@@ -68,6 +68,19 @@
   font-size: var(--size-secondary);
 }
 
+/* It has room for a finger, and the line stays as high as it is. */
+.browse-note a {
+  position: relative;
+  display: inline-block;
+  padding: var(--space-7) 0;
+  margin: calc(0px - var(--space-7)) 0;
+  color: var(--accent);
+}
+
+.browse-note a:hover {
+  color: var(--accent-hover);
+}
+
 .browse-left-out {
   display: flex;
   flex-wrap: wrap;

@@ -10,13 +10,13 @@ use super::add::{Adder, what_they_say};
 use super::folder::ModFile;
 use super::plan::{ModProblem, NamedMod, What};
 use super::{Source, Stage};
-use crate::error::Result;
+use crate::error::{Error, ErrorCode, Result};
 use crate::loader::Loader;
 use crate::task::Step;
 use crate::text::{Text, say};
 
 /// Its project at Modrinth, and what the player reads for it. The name of the project is "Iris Shaders".
-pub(crate) const PROJECT: &str = "YL57xq9U";
+pub const PROJECT: &str = "YL57xq9U";
 pub(crate) const NAME: &str = "Iris";
 
 /// By this the loader knows it.
@@ -64,22 +64,41 @@ pub(crate) enum ForIris {
 
 /// Whether Iris is loaded at the next start of the game. It asks nobody.
 pub(crate) async fn is_there(adder: &Adder, id: &str) -> Result<bool> {
-    Ok(adder.has_loader(id).await? && is_on(adder, id).await?.0)
-}
-
-/// Whether a loader would read Iris at the next start of the game, and how many other mods.
-async fn is_on(adder: &Adder, id: &str) -> Result<(bool, usize)> {
+    if !adder.has_loader(id).await? {
+        return Ok(false);
+    }
     let (lock, places, mut files) = adder.see(id).await?;
     files.retain(|file| lock.will_be_on(file));
     let says = what_they_say(&places, &files).await?;
     // Modrinth is one way to it, and the player's own hand another.
-    let is_iris = |file: &ModFile| {
+    Ok(files.iter().any(|file| {
         let from_modrinth = lock.mod_of(file).is_some_and(|one| one.project == PROJECT);
         let about = says.get(&file.path);
         from_modrinth || about.is_some_and(|about| about.ids().iter().any(|id| id == ID))
+    }))
+}
+
+/// What Modrinth says of the mods in an instance.
+struct Known {
+    /// Whether Iris is there, on or off.
+    has_iris: bool,
+    /// How many other mods a loader would read at the next start of the game. The lockfile and the files are not asked
+    /// what they are: an instance can come from anybody, and the player is to know of each that loads.
+    others_on: usize,
+}
+
+async fn known(adder: &Adder, id: &str) -> Result<Known> {
+    let (lock, _, files) = adder.see(id).await?;
+    let builds = adder.known(&files).await?;
+    let is_iris = |file: &&ModFile| {
+        let build = builds.get(&file.sha512);
+        build.is_some_and(|build| build.project == PROJECT)
     };
-    let others = files.iter().filter(|file| !is_iris(file)).count();
-    Ok((others < files.len(), others))
+    let on = files.iter().filter(|file| lock.will_be_on(file));
+    Ok(Known {
+        has_iris: files.iter().any(|file| is_iris(&file)),
+        others_on: on.filter(|file| !is_iris(file)).count(),
+    })
 }
 
 /// What has to come, before anything is done.
@@ -95,22 +114,27 @@ pub(crate) async fn plan(adder: &Adder, id: &str, loader: ForIris) -> Result<Iri
     let fits = adder.fits(id, gets.as_ref()).await?;
     let source: &Arc<dyn Source> = &adder.source;
     let builds = source.builds(PROJECT, &fits).await?.unwrap_or_default();
-    if builds.is_empty() {
+    let known = known(adder, id).await?;
+    if builds.is_empty() && !known.has_iris {
         return Ok(IrisPlan::NoBuild(vec![NAME.to_owned()]));
     }
     let look = adder.look(id, PROJECT, gets.as_ref()).await?;
     let mut lacks: Vec<String> = Vec::new();
+    let mut lack = |name: String| {
+        if !lacks.contains(&name) {
+            lacks.push(name);
+        }
+    };
     let mut problems = Vec::new();
     for problem in look.plan.problems.clone() {
         match problem {
-            ModProblem::Missing { needed, .. } => lacks.push(needed.name),
+            ModProblem::Missing { needed, .. } => lack(needed.name),
             // Nobody knows what it was called, so Iris itself has no build that works.
-            ModProblem::Gone { .. } => lacks.push(NAME.to_owned()),
+            ModProblem::Gone { .. } => lack(NAME.to_owned()),
             other => problems.push(other),
         }
     }
     if !lacks.is_empty() {
-        lacks.dedup();
         return Ok(IrisPlan::NoBuild(lacks));
     }
     let steps = &look.plan.steps;
@@ -133,7 +157,7 @@ pub(crate) async fn plan(adder: &Adder, id: &str, loader: ForIris) -> Result<Iri
     let mut mods: Vec<String> = is_coming.then(|| NAME.to_owned()).into_iter().collect();
     mods.extend(look.plan.others(|_| true));
     let wakes = match &gets {
-        Some(_) => u32::try_from(is_on(adder, id).await?.1).unwrap_or(u32::MAX),
+        Some(_) => u32::try_from(known.others_on).unwrap_or(u32::MAX),
         None => 0,
     };
     Ok(IrisPlan::Ready(IrisComes {
@@ -149,10 +173,27 @@ pub(crate) async fn plan(adder: &Adder, id: &str, loader: ForIris) -> Result<Iri
 pub(crate) async fn add(
     adder: &Adder,
     id: &str,
-    gets: Option<Loader>,
+    loader: ForIris,
     despite: bool,
     step: &Step,
 ) -> Result<Text> {
+    let gets = match &loader {
+        ForIris::Gets(loader) => Some(loader.clone()),
+        // Without a loader the work says what is wrong.
+        ForIris::Has | ForIris::None => None,
+    };
+    // Whoever adds one mod is not told that this very mod is unfinished. Here the player reads it before.
+    let now = step.unless_stopped(plan(adder, id, loader)).await?;
+    if let IrisPlan::Ready(comes) = now
+        && !comes.problems.is_empty()
+        && !despite
+    {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            say("iris.changed"),
+            format!("{:?}", comes.problems),
+        ));
+    }
     adder.add(id, PROJECT, gets, despite, step).await?;
     Ok(say("iris.added"))
 }

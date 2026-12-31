@@ -304,6 +304,8 @@ export const tauriEvents = {
 /* Constants */
 export const FOUND_ON_A_PAGE = 10 as const;
 
+export const IRIS = "YL57xq9U" as const;
+
 export const LONGEST_INSTANCE_NAME = 60 as const;
 
 export const MODRINTH_HOLDS = 300 as const;

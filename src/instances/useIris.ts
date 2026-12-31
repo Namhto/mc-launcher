@@ -39,6 +39,7 @@ export function useIris(id: string | undefined, isPlanned: boolean, ending: stri
       if (!isPlanned) return;
       const answer = await commands.planIris(id);
       if (!active) return;
+      // What was known before is no reason to offer it now.
       if (answer.status === "error") return setState({ isThere: false, problem: answer.error.message, of: ending });
       setState({ isThere: answer.data.type === "there", plan: answer.data, problem: "", of: ending });
     };

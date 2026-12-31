@@ -12,6 +12,8 @@ const PACK = archive([["shaders/final.fsh", Buffer.from("light")]]);
 const MODS: Mod[] = [
   { name: "Iris Shaders", id: IRIS, needs: ["Sodium"], jar: aMod("Iris", ">=0.15.0", { id: "iris" }) },
   { name: "Sodium", jar: aMod("Sodium", ">=0.15.0", { id: "sodium" }) },
+  { name: "Haze", kind: "shader" },
+  { name: "Old Lights", against: ["Sodium"], jar: aMod("Old Lights", ">=0.15.0", { id: "old-lights" }) },
 ];
 
 test.skipIf(!inject("testBuild"))("G3-11 A Vanilla instance gets Fabric, Iris and Sodium in one step, and a missing build is named", async () => {
@@ -31,6 +33,8 @@ test.skipIf(!inject("testBuild"))("G3-11 A Vanilla instance gets Fabric, Iris an
   };
   const game = await make("PvP", "1.1");
   await writeFile(path.join(game, "mods", "lamps.jar"), aMod("Lamps", ">=0.15.0"));
+  const lit = await make("Lit", "1.1", { kind: "fabric", version: LOADER });
+  await writeFile(path.join(lit, "mods", "old-lights.jar"), MODS[3]!.jar!);
   await make("Older", "1.0");
   await make("Modded", "1.0", { kind: "fabric", version: LOADER });
   const kept = async (id: string) => (JSON.parse(await readFile(path.join(folder(id), "instance.json"), "utf8")) as { loader?: unknown }).loader ?? null;
@@ -59,8 +63,20 @@ test.skipIf(!inject("testBuild"))("G3-11 A Vanilla instance gets Fabric, Iris an
   await needs.getByRole("link", { name: "New instance with mods" }).waitFor();
   await fits();
   await open("Modded");
-  await needs.getByText("Iris has no build for 1.0, so the game ignores shader packs here.").waitFor();
+  await needs.getByText("Iris has no build for 1.0, so the game ignores shader packs here. A new instance can have another version.").waitFor();
   expect(await needs.getByRole("button").count()).toBe(0);
+
+  // A mod that does not go with Sodium is named before the press, and not after it.
+  await open("Lit");
+  await needs.getByText(/Sodium and Old Lights do not work together\./).waitFor();
+  // Browse packs says what is missing, and leads back here.
+  await main.getByRole("link", { name: "Browse packs" }).click();
+  await main.getByText("For this instance. Shader packs need the mod Iris.").waitFor();
+  await main.getByRole("button", { name: "Install Haze" }).waitFor();
+  await main.getByRole("link", { name: "See what this instance needs" }).click();
+  await button("Add Iris and Sodium").click();
+  await needs.waitFor({ state: "detached" });
+  expect((await readdir(path.join(lit, "mods"))).sort()).toEqual(["iris-shaders.jar", "old-lights.jar", "sodium.jar"]);
 
   // Why the pack is ignored, and what one press brings.
   await open("PvP");

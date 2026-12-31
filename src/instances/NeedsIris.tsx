@@ -12,16 +12,16 @@ interface Props {
   version: string;
   /** Whether the instance has Fabric already. */
   hasLoader: boolean;
-  /** What it lacks, once that is known, or why nobody knows. */
+  /** What it lacks, once that is known. */
   plan: IrisPlan | undefined;
-  problem: string;
+  /** Nobody can say it now. The tab says why. */
+  isUnknown: boolean;
   /** The task that adds it, while it goes on. */
   task: Task | undefined;
   /** It was added, and the instance is being looked at. */
   isDone: boolean;
   onAdd: (despite: boolean) => void;
   onHide: () => void;
-  onAskAgain: () => void;
 }
 
 /** "Fabric, Iris and Sodium" */
@@ -34,15 +34,14 @@ const inWords = (problem: ModProblem) =>
     : problemInWords(problem);
 
 /** Why the shader packs of an instance do nothing yet, and one press that changes it, as on the mockup "ShaderPacks". */
-export function NeedsIris({ version, hasLoader, plan, problem, task, isDone, onAdd, onHide, onAskAgain }: Props) {
+export function NeedsIris({ version, hasLoader, plan, isUnknown, task, isDone, onAdd, onHide }: Props) {
   const comes = plan?.type === "ready" ? plan.data : undefined;
   const names = comes ? [...(comes.addsFabric ? [say("needs-iris.fabric")] : []), ...comes.mods] : [];
   // What is in the instance already is only turned off.
   const isOff = comes !== undefined && !comes.addsFabric && comes.bytes === 0;
   const lines = (): string[] => {
-    if (problem) return [say("needs-iris.ignored"), problem];
-    if (plan?.type === "noFabric") return [say("needs-iris.no-fabric", { version })];
-    if (plan?.type === "noBuild") return [say("needs-iris.no-build", { names: all(plan.data), version, count: plan.data.length })];
+    if (plan?.type === "noFabric") return [say("needs-iris.no-fabric", { version }), say("needs-iris.other-version")];
+    if (plan?.type === "noBuild") return [say("needs-iris.no-build", { names: all(plan.data), version, count: plan.data.length }), say("needs-iris.other-version")];
     return [
       say("needs-iris.ignored"),
       ...(hasLoader ? [] : [say("needs-iris.stays")]),
@@ -52,7 +51,7 @@ export function NeedsIris({ version, hasLoader, plan, problem, task, isDone, onA
     ];
   };
   // Nothing that the player does here helps.
-  const isHopeless = !problem && (plan?.type === "noFabric" || plan?.type === "noBuild");
+  const isHopeless = plan?.type === "noFabric" || plan?.type === "noBuild";
   const words = !comes ? say("needs-iris.asking") : say(isOff ? "needs-iris.turn-on" : "needs-iris.add", { names: all(names) });
   return (
     <section aria-label={say("needs-iris.name")} className="instance-mods-notice needs-iris">
@@ -64,14 +63,12 @@ export function NeedsIris({ version, hasLoader, plan, problem, task, isDone, onA
         {!task && !isDone && !isHopeless && (
           <Button onClick={onHide}>{say(hasLoader ? "needs-iris.hide" : "needs-iris.hide.vanilla")}</Button>
         )}
-        {problem && !task ? (
-          <Button onClick={onAskAgain}>{say("browse.try-again")}</Button>
-        ) : plan?.type === "noFabric" ? (
+        {isHopeless ? (
           <ButtonLink href={MODDED} onClick={openHere}>
             {say("no-fabric.new-instance")}
           </ButtonLink>
         ) : (
-          !isHopeless && (
+          (task || !isUnknown) && (
             <UpdateButton
               words={words}
               label={words}

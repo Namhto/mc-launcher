@@ -1,4 +1,5 @@
 use std::fs;
+use std::time::{Duration, Instant};
 
 use mc_launcher_test_server::Answer;
 use serde_json::{Value, json};
@@ -7,10 +8,11 @@ use super::*;
 use crate::busy::InstanceWork;
 use crate::content::about::tests::a_mod;
 use crate::content::add::tests::{
-    Mod, Trial, build, error_of, is_vanilla, loader_of, needs, root_of, says, sodium,
+    Mod, Trial, build, error_of, is_vanilla, loader_of, named, needs, root_of, says, sodium,
 };
 use crate::content::lock::{Lock, Reason};
 use crate::error::ErrorCode;
+use crate::loader::LoaderKind;
 use crate::task::{Task, TaskState};
 
 fn iris() -> Mod {
@@ -206,6 +208,100 @@ async fn an_unfinished_iris_waits_for_the_word_of_the_player() {
         stage: Stage::Beta,
     };
     assert_eq!(comes(&trial).await.problems, [problem]);
+
+    let error = error_of(add(&trial, false).await);
+    assert_eq!(error.message, say("iris.changed"));
+    assert_eq!((loader_of(&trial), trial.names().len()), (None, 0));
+    assert_eq!(add(&trial, true).await.state, TaskState::Finished);
+    assert!(has_iris(&trial).await);
+}
+
+#[tokio::test]
+async fn a_mod_that_does_not_go_with_it_is_told_before() {
+    let against = json!([{ "project_id": "sodium", "dependency_type": "incompatible" }]);
+    let lamps: Mod = ("lamps", "lamps", against);
+    let mods = [iris(), sodium(), lamps.clone()];
+    let trial = Trial::new(&mods, &[("lamps.jar", lamps)]);
+    is_vanilla(&trial, &["26.4.1"]);
+
+    let problem = ModProblem::Incompatible {
+        one: named("lamps"),
+        other: named("sodium"),
+    };
+    assert_eq!(comes(&trial).await.problems, [problem]);
+    error_of(add(&trial, false).await);
+    assert_eq!(
+        (loader_of(&trial), trial.names()),
+        (None, vec!["lamps.jar".into()])
+    );
+    assert_eq!(add(&trial, true).await.state, TaskState::Finished);
+    assert_eq!(trial.names().len(), 3);
+}
+
+/// Begins to add Iris, chooses another version of the loader while Sodium is on its way, and waits for the end.
+async fn choose_a_loader_meanwhile(trial: &Trial) -> Task {
+    let sodium = Answer::status(200).body("a mod");
+    let sodium = sodium.after(Duration::from_millis(700));
+    trial.server.serve("/sodium.jar", [sodium]);
+    let begun = trial.core.add_iris("modded", false).await;
+    let limit = Instant::now() + Duration::from_secs(20);
+    while trial.server.requests_for("/sodium.jar").is_empty() {
+        assert!(Instant::now() < limit, "nobody asks for Sodium");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(loader_of(trial), None);
+    let chosen = Loader {
+        kind: LoaderKind::Fabric,
+        version: "0.19.3".into(),
+    };
+    let change = crate::InstanceChange::Loader(Some(chosen));
+    trial.core.change_instance("modded", change).unwrap();
+    trial.end_of(begun.unwrap().task().unwrap()).await
+}
+
+#[tokio::test]
+async fn a_loader_that_the_player_has_chosen_since_stays() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let trial = vanilla();
+    let task = choose_a_loader_meanwhile(&trial).await;
+    assert_eq!(task.state, TaskState::Finished);
+    assert_eq!(loader_of(&trial).as_deref(), Some("0.19.3"));
+
+    // It stays as well when nothing is added in the end.
+    let trial = vanilla();
+    let lock = root_of(&trial).join("content.lock.json");
+    fs::write(&lock, json!({ "schema": 1, "content": [] }).to_string()).unwrap();
+    let open = fs::File::options().read(true).share_mode(1).open(&lock);
+    error_of(choose_a_loader_meanwhile(&trial).await);
+    drop(open.unwrap());
+    assert_eq!(loader_of(&trial).as_deref(), Some("0.19.3"));
+    assert_eq!(trial.names().len(), 0);
+}
+
+#[tokio::test]
+async fn what_says_that_it_is_iris_is_counted_unless_modrinth_says_so_too() {
+    let trial = vanilla();
+    let about = r#"{ "schemaVersion": 1, "id": "iris", "version": "1.9" }"#;
+    fs::write(trial.mods().join("strange.jar"), a_mod(about)).unwrap();
+    let comes = comes(&trial).await;
+    assert_eq!((comes.mods.len(), comes.wakes), (2, 1));
+}
+
+#[tokio::test]
+async fn iris_that_is_turned_off_is_turned_on_also_when_no_build_is_listed() {
+    let trial = Trial::new(&[iris(), sodium()], &[("iris.jar.disabled", iris())]);
+    has_builds(&trial, &iris(), json!([]));
+    assert_eq!(comes(&trial).await.mods, ["Iris", "SODIUM"]);
+    assert_eq!(add(&trial, false).await.state, TaskState::Finished);
+    assert_eq!(trial.names(), ["iris.jar", "sodium.jar"]);
+}
+
+#[tokio::test]
+async fn iris_does_not_come_when_what_it_needs_is_gone() {
+    // Modrinth does not know Sodium at all.
+    let trial = Trial::new(&[iris()], &[]);
+    assert_eq!(plan(&trial).await, IrisPlan::NoBuild(vec!["Iris".into()]));
 }
 
 #[tokio::test]

@@ -386,20 +386,30 @@ pub(crate) fn set_presets(
     .map(drop)
 }
 
-/// Gives a mod loader to an instance and does something with it, both or none. Without one it does only that. It
-/// blocks.
+/// Gives a mod loader to an instance and does something with it, both or none. One that has a loader by now keeps
+/// it, because the player has chosen it. It blocks.
 pub(crate) fn with_loader(
     root: &Path,
     id: &str,
     gets: Option<Loader>,
     work: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
-    if gets.is_none() {
+    let Some(gets) = gets else {
         return work();
-    }
-    change(root, id, InstanceChange::Loader(gets))?;
+    };
+    let mut is_given = false;
+    edit(root, id, |kept| {
+        is_given = kept.loader.is_none();
+        kept.loader.get_or_insert_with(|| gets.clone());
+        Ok(())
+    })?;
     work().inspect_err(|_| {
-        let _ = change(root, id, InstanceChange::Loader(None));
+        let _ = edit(root, id, |kept| {
+            if is_given && kept.loader.as_ref() == Some(&gets) {
+                kept.loader = None;
+            }
+            Ok(())
+        });
     })
 }
 

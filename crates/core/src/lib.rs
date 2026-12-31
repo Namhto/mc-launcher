@@ -1332,11 +1332,7 @@ impl Core {
     /// says that the player has read the problems of the plan. It runs inside a tokio runtime.
     pub async fn add_iris(&self, id: &str, despite: bool) -> Result<Begun> {
         let instance = instance::one(self.data.root(), id)?;
-        let gets = match self.for_iris(id).await? {
-            ForIris::Gets(loader) => Some(loader),
-            // Without a loader the work says what is wrong.
-            ForIris::Has | ForIris::None => None,
-        };
+        let loader = self.for_iris(id).await?;
         let adder = self.adder()?;
         let title = fill(
             "mods.title",
@@ -1349,8 +1345,8 @@ impl Core {
         };
         let id = id.to_owned();
         self.tasks.start_for(of, title, move |step| {
-            let (adder, id, gets) = (adder.clone(), id.clone(), gets.clone());
-            async move { iris::add(&adder, &id, gets, despite, &step).await }
+            let (adder, id, loader) = (adder.clone(), id.clone(), loader.clone());
+            async move { iris::add(&adder, &id, loader, despite, &step).await }
         })
     }
 

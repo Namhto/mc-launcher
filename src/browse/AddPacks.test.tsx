@@ -251,7 +251,8 @@ test("shader packs are looked for by their style and the graphics card", async (
   // Each is said once, and of the graphics cards the weakest one alone.
   expect(screen.getByText("Realistic · Any graphics card · 4.0 MB")).toBeTruthy();
   expect(screen.getByText(/26\.3/).parentElement!.textContent).toContain("Fantasy · Strong graphics card · 4.0 MB");
-  expect(screen.getByText("The Shader packs tab adds Iris in one step.")).toBeTruthy();
+  expect(screen.getByText("Without Iris the game ignores a new pack.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "See what this instance needs" }).getAttribute("href")).toBe("#/instance/pvp/shader-packs");
   expect(screen.getByText("For this instance. Shader packs need the mod Iris.")).toBeTruthy();
   hasIris = true;
   fireEvent(window, new Event("focus"));
