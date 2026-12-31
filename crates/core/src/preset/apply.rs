@@ -395,7 +395,7 @@ fn others_on(plan: &PresetPlan, (lock, _, files): &Seen, known: &HashMap<String,
         let build = known.get(&file.sha512);
         let is_of_it =
             |build: &Build| of_it.contains(&build.project) || removed.contains(&build.project);
-        lock.will_be_on(file) && !build.is_some_and(is_of_it)
+        lock.may_load(file) && !build.is_some_and(is_of_it)
     });
     u32::try_from(others.count()).unwrap_or(u32::MAX)
 }

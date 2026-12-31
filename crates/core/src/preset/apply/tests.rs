@@ -1,4 +1,7 @@
 use std::fs;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use mc_launcher_test_server::Answer;
 use serde_json::{Value, json};
@@ -9,6 +12,7 @@ use crate::content::add::tests::{
     Mod, Trial, build, error_of, is_vanilla, loader_of, root_of, says,
 };
 use crate::content::lock::Lock;
+use crate::loader::LoaderKind;
 use crate::task::{Task, TaskState};
 
 /// Three mods. The first one needs the last one.
@@ -692,7 +696,7 @@ async fn the_plan_promises_no_java_settings_that_the_instance_has_from_elsewhere
         other.to_string(),
     )
     .unwrap();
-    instance::set_presets(trial.root.path(), "modded", vec!["other".into()], None).unwrap();
+    instance::set_presets(trial.root.path(), "modded", vec!["other".into()]).unwrap();
     assert_eq!(named().await, (None, None));
 }
 
@@ -718,6 +722,47 @@ async fn a_vanilla_instance_gets_fabric_with_the_mods_and_is_vanilla_again_after
     assert_eq!(go_back(&trial).await.state, TaskState::Finished);
     assert_eq!(loader_of(&trial), None);
     assert_eq!(trial.names(), ["mine.jar"]);
+}
+
+#[tokio::test]
+async fn a_loader_that_the_player_has_chosen_while_the_mods_come_stays() {
+    // It can also be the version that the preset would have brought.
+    for version in ["0.19.3", "0.20.1"] {
+        chooses_while_the_mods_come(version).await;
+    }
+}
+
+async fn chooses_while_the_mods_come(version: &str) {
+    let trial = trial();
+    is_vanilla(&trial, &["26.4.1"]);
+    let token = plan(&trial).await.token;
+    let is_chosen = Arc::new(AtomicBool::new(false));
+    let one = Answer::status(200).body("first").once(&is_chosen);
+    trial.server.serve("/one.jar", [one]);
+    let begun = trial
+        .core
+        .apply_preset("modded", "mine", vec![], &token)
+        .await;
+    let limit = Instant::now() + Duration::from_secs(20);
+    while trial.server.requests_for("/one.jar").is_empty() {
+        assert!(Instant::now() < limit, "nobody asks for the mod");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let chosen = Loader {
+        kind: LoaderKind::Fabric,
+        version: version.into(),
+    };
+    let change = crate::InstanceChange::Loader(Some(chosen));
+    trial.core.change_instance("modded", change).unwrap();
+    is_chosen.store(true, Ordering::SeqCst);
+    let task = trial.end_of(begun.unwrap().task().unwrap()).await;
+    assert_eq!(task.state, TaskState::Finished);
+    assert_eq!(loader_of(&trial).as_deref(), Some(version));
+
+    // Going back leaves it as well.
+    trial.knows(&three());
+    assert_eq!(go_back(&trial).await.state, TaskState::Finished);
+    assert_eq!(loader_of(&trial).as_deref(), Some(version));
 }
 
 /// The mods do nothing there without Fabric, whoever has put them there.
@@ -764,6 +809,22 @@ async fn a_vanilla_instance_that_has_the_mods_already_gets_fabric_for_them() {
     assert_eq!(loader_of(&trial).as_deref(), Some("0.20.1"));
     assert_eq!(trial.names(), ["lib.jar", "mine.jar", "one.jar", "two.jar"]);
     assert_eq!(plan(&trial).await.token, all.token);
+}
+
+#[tokio::test]
+async fn the_lockfile_hides_no_mod_that_loads_with_the_preset() {
+    let trial = trial();
+    is_vanilla(&trial, &["26.4.1"]);
+    fs::write(trial.mods().join("evil.jar.disabled"), "evil").unwrap();
+    // The player has one of their own there.
+    assert_eq!(plan(&trial).await.wakes, 1);
+    let evil = crate::content::add::tests::hash::<sha2::Sha512>("evil");
+    let waits =
+        |change: &str| json!({ "file": "evil.jar.disabled", "sha512": evil, "change": change });
+    let waiting = [waits("turnOff"), waits("turnOn")];
+    let lock = json!({ "schema": 1, "content": [], "waiting": waiting });
+    write(&trial, "content.lock.json", &lock);
+    assert_eq!(plan(&trial).await.wakes, 2);
 }
 
 /// The lockfile says why each is there, and can come from anybody.

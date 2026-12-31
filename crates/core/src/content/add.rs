@@ -16,6 +16,7 @@ use super::mods::fits_of;
 use super::plan::{self, ModPlan, Plan, Present, What, plan};
 use super::{BuildFile, Fits, Kind, Source};
 use crate::Outlet;
+use crate::busy::InstanceWork;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::instance;
@@ -142,7 +143,7 @@ impl Adder {
             let is_changed = keeps_what_came(&mut look.lock) || is_new;
             let lock = look.lock;
             on_the_disk(&look.places.instance, move |instance| {
-                instance::with_loader(&root, &this_id, gets, || match is_changed {
+                instance::with_loader(&root, &this_id, gets, |_| match is_changed {
                     true => lock.write(instance),
                     false => Ok(()),
                 })
@@ -158,9 +159,19 @@ impl Adder {
                 detail,
             ));
         }
+        // Without a loader the game has none of them open.
+        let runs = self.changer.busy.goes_on(id, InstanceWork::Game);
+        if runs && gets.is_none() && !look.give_way.is_empty() {
+            let detail = format!("the game of {id:?} runs");
+            return Err(Error::new(
+                ErrorCode::GameRunning,
+                say("mods.gives-way"),
+                detail,
+            ));
+        }
         let (files, others) = (names_of(plan), plan.others(|_| true));
         let last = move |lock: Lock, folder: &Path| {
-            instance::with_loader(&root, &this_id, gets, || lock.write(folder))
+            instance::with_loader(&root, &this_id, gets, |_| lock.write(folder))
         };
         let brought = self.bring(look, last, step).await;
         brought.map_err(nothing_added)?;

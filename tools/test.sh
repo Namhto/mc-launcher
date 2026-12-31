@@ -72,6 +72,8 @@ yes "a newer package.json" packages_outdated
 mkdir left; yes "an empty folder" nothing_left_in left
 mkdir left/.tmpA; no "a hidden folder that a test left" nothing_left_in left
 has_left=$(nothing_left_in left); [ "$has_left" = "left/.tmpA" ]; ok $? "and it is named: $has_left"
+echo 'began the task of the test' > left/.tmpA/launcher.log; no "a log that a test left" nothing_left_in left
+case "$(nothing_left_in left)" in *'began the task of the test'*) ok 0 "and what is in it is said";; *) ok 1 "what is in the log is not said";; esac
 
 # ---------------------------------------------------------------- the milestone build, with stand-ins
 mkdir -p "$tmp/bin" "$tmp/m/tools" "$tmp/m/src-tauri"

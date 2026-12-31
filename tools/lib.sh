@@ -31,7 +31,10 @@ packages_outdated() {
   [ ! -f "$installed" ] || [ package-lock.json -nt "$installed" ] || [ package.json -nt "$installed" ]
 }
 
-# Whether a folder is empty. If not, it says what is in it.
+# Whether a folder is empty. If not, it says what is in it, and how the text of each log ends, which says whose it was.
 nothing_left_in() {
-  local left; left=$(find "$1" -mindepth 1 | head -10); [ -z "$left" ] || { printf '%s\n' "$left"; return 1; }
+  local left log; left=$(find "$1" -mindepth 1 | head -10); [ -n "$left" ] || return 0
+  printf '%s\n' "$left"
+  while IFS= read -r log; do printf -- '--- %s\n' "$log"; tail -n 20 "$log"; done < <(find "$1" -type f -name '*.log' | head -3)
+  return 1
 }

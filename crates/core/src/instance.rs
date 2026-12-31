@@ -368,34 +368,25 @@ pub(crate) fn change(root: &Path, id: &str, change: InstanceChange) -> Result<In
     })
 }
 
-/// Notes which presets were applied to an instance, in this order. The last one can bring a mod loader along. It
-/// blocks.
-pub(crate) fn set_presets(
-    root: &Path,
-    id: &str,
-    presets: Vec<String>,
-    loader: Option<Loader>,
-) -> Result<()> {
+/// Notes which presets were applied to an instance, in this order. It blocks.
+pub(crate) fn set_presets(root: &Path, id: &str, presets: Vec<String>) -> Result<()> {
     edit(root, id, |kept| {
         kept.presets = presets;
-        if loader.is_some() {
-            kept.loader = loader;
-        }
         Ok(())
     })
     .map(drop)
 }
 
 /// Gives a mod loader to an instance and does something with it, both or none. One that has a loader by now keeps
-/// it, because the player has chosen it. It blocks.
+/// it, because the player has chosen it. The work hears whether this one was given. It blocks.
 pub(crate) fn with_loader(
     root: &Path,
     id: &str,
     gets: Option<Loader>,
-    work: impl FnOnce() -> Result<()>,
+    work: impl FnOnce(bool) -> Result<()>,
 ) -> Result<()> {
     let Some(gets) = gets else {
-        return work();
+        return work(false);
     };
     let mut is_given = false;
     edit(root, id, |kept| {
@@ -403,7 +394,7 @@ pub(crate) fn with_loader(
         kept.loader.get_or_insert_with(|| gets.clone());
         Ok(())
     })?;
-    work().inspect_err(|_| {
+    work(is_given).inspect_err(|_| {
         let _ = edit(root, id, |kept| {
             if is_given && kept.loader.as_ref() == Some(&gets) {
                 kept.loader = None;

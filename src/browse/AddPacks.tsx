@@ -8,6 +8,7 @@ import { Button } from "../parts/Button";
 import { Ticks } from "../parts/FilterCard";
 import { InstallButton } from "../parts/InstallButton";
 import { useInstalls } from "../parts/useInstalls";
+import { showIris } from "../instances/hiddenIris";
 import { openHere } from "../shell/openHere";
 import { addressOfInstance } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
@@ -216,7 +217,14 @@ export function AddPacks({ id, kind, heading }: Props) {
         : (
             <>
               {say("find-shaders.about-install.without")}{" "}
-              <a href={tab} onClick={openHere}>
+              {/* Whoever has put the notice away wants to see it now. */}
+              <a
+                href={tab}
+                onClick={(event) => {
+                  showIris(id);
+                  openHere(event);
+                }}
+              >
                 {say("find-shaders.what-is-needed")}
               </a>
             </>

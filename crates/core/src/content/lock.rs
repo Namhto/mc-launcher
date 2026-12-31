@@ -313,6 +313,14 @@ impl Lock {
         }
     }
 
+    /// Whether a loader would read a file now or later, as far as anybody can say. The lockfile can come from somebody
+    /// else and say two things of a file. It makes this true, and never false for one that is on.
+    pub fn may_load(&self, file: &ModFile) -> bool {
+        let is_to_be_on =
+            |one: &Waiting| one.sha512 == file.sha512 && one.change == ModChange::TurnOn;
+        file.is_on || self.waiting.iter().any(is_to_be_on)
+    }
+
     /// Takes over the name of a file and whether it is on. A player can rename it by hand. A name that would
     /// make the lockfile a damaged one is not taken over.
     pub fn is_as(&mut self, file: &ModFile) {

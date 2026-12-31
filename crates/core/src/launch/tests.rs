@@ -1858,7 +1858,7 @@ fn a_game_gets_what_its_presets_say_about_java() {
         json!({ "memoryMb": 1024, "extraArgs": ["-XX:+AlwaysPreTouch"] }),
     );
     let applied = ["heavy", "light", "gone"].map(str::to_owned).to_vec();
-    crate::instance::set_presets(root, "first", applied, None).unwrap();
+    crate::instance::set_presets(root, "first", applied).unwrap();
     let begins = || {
         assert_eq!(bench.play().0.state, TaskState::Finished);
         bench.until_the_game_has_ended();

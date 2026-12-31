@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { createRef } from "react";
 import { beforeEach, expect, test } from "vitest";
 import type { Begun, CoreError, FoundPack, FoundPacks, Instance, PackKind, PackSearch, Task } from "../core/bindings";
+import { hideIris, isIrisHidden } from "../instances/hiddenIris";
 import { iconsInTests } from "../parts/icons-in-tests";
 import { AddPacks } from "./AddPacks";
 
@@ -254,6 +255,10 @@ test("shader packs are looked for by their style and the graphics card", async (
   expect(screen.getByText("Without Iris the game ignores a new pack.")).toBeTruthy();
   expect(screen.getByRole("link", { name: "See what this instance needs" }).getAttribute("href")).toBe("#/instance/pvp/shader-packs");
   expect(screen.getByText("For this instance. Shader packs need the mod Iris.")).toBeTruthy();
+  // Somebody who has put the notice away gets it back.
+  hideIris("pvp");
+  fireEvent.click(screen.getByRole("link", { name: "See what this instance needs" }));
+  expect(isIrisHidden("pvp")).toBe(false);
   hasIris = true;
   fireEvent(window, new Event("focus"));
   expect(await screen.findByText("For this instance, with Iris")).toBeTruthy();

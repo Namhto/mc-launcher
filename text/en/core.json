@@ -110,6 +110,7 @@
   "mods.file-twice": "Two of these mods have the same file name, {file}. When one of them is in the mods folder already, give its file another name, then try again.",
   "mods.file-gone": "The mods folder has no {file} any more.",
   "mods.not-removed": "MC Launcher could not put {file} into the recycle bin. Close every program that uses it, and check that the recycle bin has room for it. Then try again.",
+  "mods.gives-way": "The game that runs uses a mod that has to be turned off first. Close the game, then try again.",
   "mods.cannot-wait": "MC Launcher cannot write down the name of this file. Try again when the game has ended.",
   "mods.not-put": "MC Launcher could not write into the mods folder of the instance. Check that the disk is not full and that no other program uses its files.",
   "mods.no-loader": "This instance is Vanilla, and mods need Fabric. Add it on the Mods tab of the instance.",
