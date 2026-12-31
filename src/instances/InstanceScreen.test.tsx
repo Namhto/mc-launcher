@@ -25,6 +25,8 @@ let noCheck: CoreError | undefined;
 let begun: Begun;
 /** How many milliseconds the core needs to read the instances. */
 let readingTakes = 0;
+/** How often the worlds were looked at. */
+let worldsAsked: number;
 /** What Fabric says, or why it does not. */
 let fabric: FabricVersions | CoreError;
 /** The mods that ask for a newer loader, and which they need. */
@@ -81,6 +83,7 @@ beforeEach(() => {
   noCheck = undefined;
   begun = { type: "task", data: 7 };
   readingTakes = 0;
+  worldsAsked = 0;
   isReadOnly = false;
   const all = ["0.21.0-beta.1", "0.20.1", "0.19.3"].map((version) => ({ version, stable: version === "0.20.1" }));
   fabric = { support: { type: "supported", data: { usual: "0.20.1", all } }, problem: null };
@@ -90,6 +93,7 @@ beforeEach(() => {
     if (command === "presets") return { all: [{ id: "mine" }], unusable: [] };
     if (command === "instance_mods") return { mods: [], lastUpdate: null };
     if (command === "instance_packs") return [];
+    if (command === "worlds") worldsAsked += 1;
     if (command === "worlds") return [{ folder: "Oakridge", name: "Oakridge", mode: "survival", lastPlayed: null, size: 1024, savedIn: null, fault: null, picture: null }];
     if (command === "has_iris") return true;
     if (command === "pack_updates") return { newer: [], known: [], unknown: [], joined: false };
@@ -974,6 +978,17 @@ test("the Worlds tab says how many there are and has a table of them", async () 
   const tab = screen.getByRole("link", { name: /Worlds/ });
   expect([tab.textContent, tab.getAttribute("aria-current")]).toEqual(["Worlds 3", "page"]);
   within(await screen.findByRole("region", { name: "Worlds" })).getByRole("rowheader", { name: /Oakridge/ });
+});
+
+test("the Worlds tab looks again when a game ends", async () => {
+  window.location.hash = addressOfInstance("survival", "worlds");
+  await open();
+  await screen.findByRole("region", { name: "Worlds" });
+  const games = (data: unknown[]) => act(() => emit("core-event", { type: "games", data }));
+  await games([{ instance: "survival", name: "Survival", colour: "violet", since: 5, stopping: false }]);
+  const before = worldsAsked;
+  await games([]);
+  await waitFor(() => expect(worldsAsked).toBe(before + 1));
 });
 
 test("an instance with Fabric opens with its mods, and a Vanilla one with its settings", async () => {

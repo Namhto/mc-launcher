@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commands, type SavedIn, type World, type WorldMode } from "../core/bindings";
 import { Button } from "../parts/Button";
 import { ModPicture } from "../parts/ModLooks";
@@ -33,22 +33,63 @@ const columns = () => [
   { name: say("instance-worlds.mode"), width: "worlds-of-mode" },
   { name: say("instance-worlds.last-played"), width: "worlds-of-day" },
   { name: say("instance-worlds.size"), width: "worlds-of-size" },
-  { name: say("more-menu.title"), width: "mods-of-menu", isQuiet: true },
+  { name: say("more-menu.title"), width: "worlds-of-menu", isQuiet: true },
 ];
 
 /** The worlds of an instance, with the version each was saved in when that is another one. */
 export function InstanceWorlds({ id, ending, count }: Props) {
   const { worlds, problem, lookAgain } = useWorlds(id, ending);
+  const part = useRef<HTMLElement>(null);
   const [notShown, setNotShown] = useState("");
+  /** Counts the answers, because the same one can come twice and is news each time. */
+  const [answers, setAnswers] = useState(0);
+  /** The keyboard was on a world whose folder could not be shown, and its row may go away. */
+  const wasRefused = useRef(false);
+
+  // What was said about a world is old news when the player comes back, because the list is new then.
+  useEffect(() => {
+    const forget = () => setNotShown("");
+    window.addEventListener("focus", forget);
+    return () => window.removeEventListener("focus", forget);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!wasRefused.current || document.activeElement !== document.body) return;
+    part.current?.focus({ preventScroll: true });
+    wasRefused.current = false;
+  }, [worlds]);
+
+  const show = async (folder: string) => {
+    const answer = await commands.showWorldFolder(id, folder);
+    setNotShown(answer.status === "ok" ? "" : answer.error.message);
+    setAnswers((before) => before + 1);
+    wasRefused.current = answer.status !== "ok";
+    if (wasRefused.current) lookAgain();
+  };
+
   const isEmpty = !problem && (worlds ? worlds.length === 0 : count === 0);
   const isShared = ({ name }: World) => worlds!.filter((world) => world.name === name).length > 1;
   return (
-    <section aria-label={say("instance-worlds.title")} className="instance-mods">
-      <Problem toView>{notShown}</Problem>
+    <section ref={part} tabIndex={-1} aria-label={say("instance-worlds.title")} className="instance-mods">
+      <Problem key={answers} toView>
+        {notShown}
+      </Problem>
       <div className="problem-and-button">
         <Problem>{problem}</Problem>
-        {problem && <Button onClick={lookAgain}>{say("browse.try-again")}</Button>}
+        {problem && (
+          <Button
+            onClick={() => {
+              // The button goes away.
+              part.current?.focus({ preventScroll: true });
+              lookAgain();
+            }}
+          >
+            {say("browse.try-again")}
+          </Button>
+        )}
       </div>
+      {/* It stays, so that a screen reader hears what appears in it. The size of large worlds takes a moment. */}
+      <p role="status" className="worlds-looking">{!worlds && !problem && count > 0 ? say("instance-worlds.looking") : ""}</p>
       {isEmpty && (
         <div className="not-here-yet">
           <p>{say("instance-worlds.none")}</p>
@@ -63,7 +104,7 @@ export function InstanceWorlds({ id, ending, count }: Props) {
                 instance={id}
                 world={world}
                 isShared={isShared(world)}
-                onShow={() => void commands.showWorldFolder(id, world.folder).then((answer) => setNotShown(answer.status === "ok" ? "" : answer.error.message))}
+                onShow={() => void show(world.folder)}
               />
             ))}
           </Table>
@@ -84,8 +125,9 @@ interface OfARow {
 
 function WorldRow({ instance, world, isShared, onShow }: OfARow) {
   const { folder, name, mode, lastPlayed, savedIn, fault, picture } = world;
+  const called = isShared ? say("instance-worlds.of-two", { name, file: folder }) : name;
   return (
-    <tr aria-label={name}>
+    <tr aria-label={called}>
       <th scope="row">
         <div className="mods-name">
           <ModPicture of={picture != null ? { instance, world: folder, stamp: picture } : undefined} />
@@ -103,7 +145,7 @@ function WorldRow({ instance, world, isShared, onShow }: OfARow) {
       <td className="mods-quiet">{lastPlayed != null && day(lastPlayed)}</td>
       <td className="mods-quiet">{size(world.size)}</td>
       <td>
-        <MoreMenu of={name} groups={[[{ name: say("instance-worlds.show"), onChoose: onShow }]]} />
+        <MoreMenu of={called} groups={[[{ name: say("instance-worlds.show"), onChoose: onShow }]]} />
       </td>
     </tr>
   );

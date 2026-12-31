@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
@@ -38,7 +38,7 @@ test.skipIf(!inject("testBuild"))("G3-15 The Worlds tab says what each world is 
   await main.getByRole("link", { name: "Instances" }).click();
   await main.getByRole("link", { name: "Manage Survival" }).click();
   await tab.click();
-  await main.getByText("No worlds yet. A world that you create in the game appears here.").waitFor();
+  await main.getByText("No worlds yet. Press Play and create one in the game.").waitFor();
   await looks("no worlds");
 
   const day = (at: number) => new Date(2026, 10, at, 12);
@@ -59,13 +59,13 @@ test.skipIf(!inject("testBuild"))("G3-15 The Worlds tab says what each world is 
     `${LONG} Saved in 26.9. This instance is older, so the world may not open or may lose blocks.`,
     "Flat test Folder: Old Saved in 26.2. Minecraft converts it for good when you open it.",
     "Flat test Folder: Old (1)",
-    "Broken Its file level.dat is damaged or missing. Minecraft may offer to repair it.",
+    "Broken This world is damaged. Minecraft may offer to repair it.",
   ]);
   expect((await rows()).map((row) => row.slice(1))).toEqual([
-    ["Survival", expect.stringMatching(/20/), "3.0 MB"],
-    ["Hardcore", expect.stringMatching(/19/), "2.0 MB"],
-    ["Creative", expect.stringMatching(/18/), expect.stringMatching(/B$/)],
-    ["Adventure", expect.stringMatching(/17/), expect.stringMatching(/B$/)],
+    ["Survival", expect.stringMatching(/^20 /), "3.0 MB"],
+    ["Hardcore", expect.stringMatching(/^19 /), "2.0 MB"],
+    ["Creative", expect.stringMatching(/^18 /), expect.stringMatching(/B$/)],
+    ["Adventure", expect.stringMatching(/^17 /), expect.stringMatching(/B$/)],
     ["", "", "1.0 MB"],
   ]);
   await expect.poll(() => tab.innerText()).toMatch(/^Worlds\s*5$/);
@@ -73,7 +73,7 @@ test.skipIf(!inject("testBuild"))("G3-15 The Worlds tab says what each world is 
   expect(await main.getByRole("table").locator("img").count()).toBe(1);
   await looks("worlds");
   expect(await filledActions(page)).toEqual(["Sign in"]);
-  expect((await main.innerText()).replaceAll("level.dat", "")).not.toMatch(TECHNICAL);
+  expect(await main.innerText()).not.toMatch(TECHNICAL);
 
   // The menu is there for the keyboard as well. Its entry would open a window of the system.
   await main.getByRole("button", { name: `More for ${LONG}` }).focus();
@@ -82,9 +82,18 @@ test.skipIf(!inject("testBuild"))("G3-15 The Worlds tab says what each world is 
   await page.keyboard.press("Escape");
   await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe(`More for ${LONG}`);
 
+  // One that is gone says so and leaves the list, and no window opens.
+  await rm(path.join(dataFolder, "instances", "survival", ".minecraft", "saves", "Broken"), { recursive: true });
+  await main.getByRole("button", { name: "More for Broken" }).click();
+  await page.getByRole("menuitem", { name: "Show in folder" }).click();
+  const gone = main.getByText("The folder with the worlds has no Broken any more.");
+  await gone.waitFor();
+  await expect.poll(async () => (await rows()).length).toBe(4);
+
   // Another world is there when the player comes back from the game.
   await putWorld(dataFolder, "survival", "Fresh", { "level.dat": world("Fresh", 21, 3, "1.1") });
   await comeBack();
   await expect.poll(async () => (await rows())[0]?.slice(0, 2)).toEqual(["Fresh", "Spectator"]);
+  expect(await gone.count()).toBe(0);
   await app.finish();
 });

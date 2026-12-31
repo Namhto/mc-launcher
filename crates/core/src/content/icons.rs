@@ -1,5 +1,5 @@
-//! The icons of mods and packs, and the pictures of worlds. That of a project comes from its source and is kept on the disk, so a list looks the
-//! same without a network. That of a file which no source knows is inside the file.
+//! The icons of mods and packs, and the pictures of worlds. That of a project comes from its source and is kept on the
+//! disk, so a list looks the same without a network. That of a file which no source knows is inside the file.
 
 use std::fs;
 use std::io;

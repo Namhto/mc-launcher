@@ -164,9 +164,12 @@ fn a_world_that_cannot_be_read_is_there_with_the_reason() {
     let saves = Saves::new();
     let whole = level_dat(&[named("Half"), int("GameType", 1), version("1.8")]);
     saves
-        .put("Damaged/level.dat", b"damaged")
+        .put(
+            "Damaged/level.dat",
+            b"damaged, and longer than the head of a packed file",
+        )
         .put("Damaged/region/r.0.0.mca", &[0; 10])
-        .put("Half/level.dat", &whole[..whole.len() - 12])
+        .put("New World/level.dat", &whole[..whole.len() - 12])
         .put("Only the old one/level.dat_old", &whole);
 
     let seen = saves.list().into_iter().map(|world| {
@@ -291,6 +294,41 @@ fn without_the_numbers_the_dates_decide() {
         compared(&numbered, None, Some("1.9")),
         saved(Some("1.9"), older)
     );
+}
+
+#[test]
+fn a_client_with_a_number_is_newer_than_every_world_without_one() {
+    // The launcher has no list of the versions yet.
+    let none = Releases::default();
+    let of = |number| compared(&opener("1.21.4", number, &none), None, None);
+    assert_eq!(of(Some(4189)), saved(None, Some(WorldAge::Older)));
+    assert_eq!(of(None), None);
+}
+
+#[test]
+fn a_folder_from_a_stranger_does_not_turn_its_name_around() {
+    let saves = Saves::new();
+    saves.put("Mine\u{202e}\u{200b}/level.dat", b"damaged");
+    let world = &saves.list()[0];
+    assert_eq!(
+        (&*world.name, &*world.folder),
+        ("Mine", "Mine\u{202e}\u{200b}")
+    );
+    assert_eq!(names(saves.0.path()), ["Mine"]);
+}
+
+#[test]
+fn the_size_leaves_out_what_a_link_leads_to() {
+    let saves = Saves::new();
+    let elsewhere = tempfile::tempdir().unwrap();
+    fs::write(elsewhere.path().join("large"), [0; 4096]).unwrap();
+    saves.put("a/level.dat", &whole("A", 10));
+    let size = saves.list()[0].size;
+    let world = saves.0.path().join("a");
+    crate::store::link_to(elsewhere.path(), &world.join("elsewhere"));
+    // This one would never end.
+    crate::store::link_to(&world, &world.join("itself"));
+    assert_eq!(saves.list()[0].size, size);
 }
 
 #[test]

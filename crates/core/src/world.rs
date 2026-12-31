@@ -14,7 +14,8 @@ use specta::Type;
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::meta::versions::Releases;
-use crate::text::say;
+use crate::signs::on_one_line;
+use crate::text::{fill, say};
 use level::Level;
 
 const LEVEL: &str = "level.dat";
@@ -101,7 +102,10 @@ pub(crate) fn count(saves: &Path) -> u32 {
 /// What the worlds of a folder are called, in the order of the alphabet. It blocks.
 pub(crate) fn names(saves: &Path) -> Vec<String> {
     let mut names: Vec<String> = folders(saves)
-        .map(|(path, folder)| level::read(&path.join(LEVEL)).0.name.unwrap_or(folder))
+        .map(|(path, folder)| {
+            let name = level::read(&path.join(LEVEL)).0.name;
+            name.unwrap_or_else(|| shown(&folder))
+        })
         .collect();
     names.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
     names
@@ -143,7 +147,11 @@ pub(crate) fn place_of(saves: &Path, folder: &str) -> Option<PathBuf> {
 pub(crate) fn one(saves: &Path, folder: &str) -> Result<PathBuf> {
     place_of(saves, folder).ok_or_else(|| {
         let detail = format!("no world {folder:?} in {}", saves.display());
-        Error::new(ErrorCode::InvalidInput, say("worlds.gone"), detail)
+        Error::new(
+            ErrorCode::InvalidInput,
+            fill("worlds.gone", &[("name", folder)]),
+            detail,
+        )
     })
 }
 
@@ -194,7 +202,7 @@ fn look(path: &Path, folder: String, opener: &Opener) -> World {
         saved_in: opener.compare(&level).filter(|_| fault.is_none()),
         fault,
         picture: stamp_of(&path.join(PICTURE)),
-        name: level.name.unwrap_or_else(|| folder.clone()),
+        name: level.name.unwrap_or_else(|| shown(&folder)),
         folder,
     }
 }
@@ -233,13 +241,25 @@ impl Opener<'_> {
     }
 
     fn by_date(&self, saved: Option<&str>) -> Option<WorldAge> {
-        let now = self.releases.came_out(self.game)?;
+        let came_out = |version| self.releases.came_out(version);
         match saved {
-            Some(saved) if self.releases.came_out(saved)? > now => Some(WorldAge::Newer),
+            Some(saved) if came_out(saved)? > came_out(self.game)? => Some(WorldAge::Newer),
             Some(_) => Some(WorldAge::Older),
-            // It is from before the first that says it, and so may the game be.
-            None => (now >= self.releases.came_out(FIRST_TO_SAY)?).then_some(WorldAge::Older),
+            // It is from before the first that says it, and so may the game be. One whose client has a number is not.
+            None => (self.data_version.is_some()
+                || came_out(self.game)? >= came_out(FIRST_TO_SAY)?)
+            .then_some(WorldAge::Older),
         }
+    }
+}
+
+/// The name of a folder in the place of that of the world. It can come from a stranger as well.
+fn shown(folder: &str) -> String {
+    let shown = on_one_line(folder);
+    if shown.is_empty() {
+        folder.to_owned()
+    } else {
+        shown
     }
 }
 

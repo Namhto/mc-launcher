@@ -100,8 +100,8 @@ test("a world that cannot be read is there with the reason", async () => {
   worlds = [world("Broken", { ...unknown, fault: "damaged" }), world("Held", { ...unknown, fault: "closed" })];
   await open();
   expect(rows()).toEqual([
-    ["BrokenIts file level.dat is damaged or missing. Minecraft may offer to repair it.", "", "", "2.0 KB"],
-    ["HeldIts file level.dat cannot be read. Another program may be using it.", "", "", "2.0 KB"],
+    ["BrokenThis world is damaged. Minecraft may offer to repair it.", "", "", "2.0 KB"],
+    ["HeldThis world cannot be read. Another program may be using it.", "", "", "2.0 KB"],
   ]);
 });
 
@@ -124,31 +124,84 @@ test("a world has the picture that the game took, and another one when that is n
   expect(icons.asked).toEqual([of, of]);
 });
 
+const show = async (name: string) => {
+  fireEvent.click(screen.getByRole("button", { name: `More for ${name}` }));
+  await settled(() => void fireEvent.click(screen.getByRole("menuitem", { name: "Show in folder" })));
+};
+
 test("the menu of a world shows its folder, or why not", async () => {
   worlds = [world("New World"), world("New World", { folder: "New World (1)" })];
   await open();
-  const show = async () => {
-    fireEvent.click(screen.getAllByRole("button", { name: "More for New World" })[1]!);
-    await settled(() => void fireEvent.click(screen.getByRole("menuitem", { name: "Show in folder" })));
-  };
-  refusal = { ...error, message: "This world is not there any more." };
-  await show();
-  screen.getByText("This world is not there any more.");
+  const second = "New World in the folder New World (1)";
+  refusal = error;
+  await show(second);
+  const said = screen.getByText(error.message);
+  // The same answer is news again.
+  await show(second);
+  expect(screen.getByText(error.message)).not.toBe(said);
   refusal = undefined;
-  await show();
+  await show(second);
   expect(shown).toEqual(["pvp/New World (1)"]);
-  expect(screen.queryByText("This world is not there any more.")).toBeNull();
+  expect(screen.queryByText(error.message)).toBeNull();
+});
+
+test("a world that is gone leaves the list, and the keyboard stays on the tab", async () => {
+  worlds = [world("Oakridge"), world("Mine")];
+  await open(2);
+  worlds = [world("Oakridge")];
+  refusal = { code: "invalidInput", message: "The folder with the worlds has no Mine any more." };
+  await show("Mine");
+  screen.getByText(refusal.message);
+  expect(rows()).toHaveLength(1);
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Worlds" }));
+  // It is old news when the player comes back.
+  await comeBack();
+  expect(screen.queryByText(refusal.message)).toBeNull();
+});
+
+test("a world whose folder does not open keeps the keyboard", async () => {
+  await open();
+  // The list is a new one, as it comes over the bridge.
+  worlds = [world("Oakridge")];
+  refusal = error;
+  await show("Oakridge");
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "More for Oakridge" }));
+});
+
+test("the tab says that it looks as long as nobody knows the worlds", async () => {
+  render(<InstanceWorlds id="pvp" ending="" count={2} />);
+  expect(screen.getByRole("status").textContent).toBe("Looking at the worlds");
+  await settled();
+  expect(screen.getByRole("status").textContent).toBe("");
 });
 
 test("an instance without worlds says how one gets here", async () => {
   worlds = [];
   await open(0);
-  screen.getByText("No worlds yet. A world that you create in the game appears here.");
+  screen.getByText("No worlds yet. Press Play and create one in the game.");
   expect(screen.queryByRole("table")).toBeNull();
   // The player has made one in the game.
   worlds = [world("Mine")];
   await comeBack();
   expect(rows()).toHaveLength(1);
+});
+
+test("one look ends before the next begins, and the last one counts", async () => {
+  await open();
+  const answers: ((worlds: World[]) => void)[] = [];
+  mockIPC((command) => {
+    if (command === "worlds") return new Promise<World[]>((resolve) => void answers.push(resolve));
+    throw new Error(command);
+  });
+  await comeBack();
+  await comeBack();
+  await comeBack();
+  expect(answers).toHaveLength(1);
+  await settled(() => answers[0]!([world("Old")]));
+  expect(answers).toHaveLength(2);
+  await settled(() => answers[1]!([world("New")]));
+  expect(rows().map(([name]) => name)).toEqual(["New"]);
+  expect(answers).toHaveLength(2);
 });
 
 test("the worlds are looked at again when a game has ended", async () => {
@@ -165,6 +218,8 @@ test("a folder that cannot be read is said, and can be looked at again", async (
   expect(screen.queryByText(/No worlds yet/)).toBeNull();
   worlds = [world("Oakridge")];
   await settled(() => void fireEvent.click(screen.getByRole("button", { name: "Try again" })));
+  // The button is gone, and the keyboard is not.
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Worlds" }));
   expect(rows()).toHaveLength(1);
   expect(screen.queryByText("MC Launcher cannot read the folder.")).toBeNull();
 });
