@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Begun, commands, type CoreError, type InstanceWork, type Task, type World, type WorldBackup, type WorldMode } from "../core/bindings";
 import { Button } from "../parts/Button";
+import { Icon } from "../parts/Icon";
 import { ModPicture } from "../parts/ModLooks";
 import { MoreMenu } from "../parts/MoreMenu";
 import { Problem } from "../parts/Problem";
 import { Table } from "../parts/Table";
 import { UpdateButton } from "../parts/UpdateButton";
 import { openHere } from "../shell/openHere";
-import { addressOfWorld, goBackToInstance, goToWorld } from "../shell/route";
+import { addressOfInstance, addressOfWorld, goBackToInstance, goToWorld } from "../shell/route";
 import { size } from "../tasks/format";
 import { isGoing, whyNotBegun } from "../tasks/going";
 import { lineOf } from "../tasks/lineOf";
@@ -42,9 +43,8 @@ interface Told {
   number: number;
   refused?: string;
   news?: string;
-  /** The number of the task that it began, and the file of the backup when a world comes out of one. */
+  /** The number of the task that it began. */
   task?: number;
-  file?: string;
 }
 
 type Asked = { type: "deleteWorld"; world: World } | { type: "restore" | "deleteBackup"; backup: WorldBackup };
@@ -59,6 +59,7 @@ const MODES: Record<WorldMode, () => string> = {
 
 /** What the button of a world shows. That a world comes back stands beside its backup. */
 const OF_A_WORLD: InstanceWork[] = ["backUpWorld", "deleteWorld"];
+const ALL_WORK: InstanceWork[] = [...OF_A_WORLD, "restoreWorld"];
 
 const columns = () => [
   { name: say("instance-worlds.world") },
@@ -76,15 +77,24 @@ export function InstanceWorlds({ id, tasks, since, count, folder }: Props) {
   const [asked, setAsked] = useState<Asked>();
   const tell = (more: Omit<Told, "number" | "at"> & { at?: string | undefined }) => setTold((before) => ({ at: folder, number: (before?.number ?? 0) + 1, ...more }));
 
-  // What was said is old news when the player comes back, because the list is new then.
+  const last = told?.at === folder ? told : undefined;
+  const task = tasks.find((one) => one.id === last?.task);
+  const going = tasks.find((one) => isGoing(one) && one.instance?.id === id && ALL_WORK.includes(one.instance.work));
+  // The player left the tab and is back, and wants to know how it ends as well.
+  if (going && !told) tell({ task: going.id });
+
+  // What was said is old news when the player comes back, because the list is new then. What goes on is none yet.
+  const isStillGoing = going !== undefined && going.id === told?.task;
   useEffect(() => {
-    const forget = () => setTold((before) => before && { ...before, refused: "", news: "" });
+    const forget = () => setTold((before) => before && { at: before.at, number: before.number, ...(isStillGoing && { task: before.task! }) });
     window.addEventListener("focus", forget);
     return () => window.removeEventListener("focus", forget);
-  }, []);
+  }, [isStillGoing]);
 
   /** The row that is about to go, and those that get the keyboard then: the ones after it, then the ones before. */
   const leaving = useRef<{ row: string; next: string[] }>(undefined);
+  /** What has the keyboard only because its row went. */
+  const heir = useRef<HTMLElement | null>(null);
   const rows = () => [...(part.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])];
   const holdTheKeyboard = (row: string) => {
     const keys = rows().map((one) => one.dataset.row!);
@@ -97,8 +107,28 @@ export function InstanceWorlds({ id, tasks, since, count, folder }: Props) {
     leaving.current = undefined;
     if (document.activeElement !== document.body) return;
     const next = left.next.map((key) => rows().find((row) => row.dataset.row === key)).find(Boolean);
-    (next ?? part.current)?.focus({ preventScroll: !next });
+    heir.current = next ?? part.current;
+    heir.current?.focus({ preventScroll: !next });
   }, [worlds, backups, folder]);
+
+  // The world that has come back is what the player wants to see next, wherever it stands in the list.
+  const [brought, setBrought] = useState<{ task: number; folder: string }>();
+  const worldsBefore = useRef(worlds);
+  useLayoutEffect(() => {
+    const were = worldsBefore.current;
+    worldsBefore.current = worlds;
+    if (!were || !worlds || task?.instance?.work !== "restoreWorld" || task.state.type !== "finished") return;
+    const [one, ...others] = worlds.filter((now) => !were.some((was) => was.folder === now.folder));
+    if (!one || others.length > 0) return;
+    setBrought({ task: task.id, folder: one.folder });
+    const at = document.activeElement;
+    // Whoever does something else meanwhile stays there.
+    if (folder !== undefined || !(at === document.body || at === heir.current || at?.closest(".world-backup"))) return;
+    leaving.current = undefined;
+    const row = rows().find((row) => row.dataset.row === one.folder);
+    row?.scrollIntoView({ block: "nearest" });
+    row?.querySelector("a")?.focus({ preventScroll: true });
+  }, [worlds, task, folder]);
 
   const world = worlds?.find((one) => one.folder === folder);
   const isGone = folder !== undefined && worlds !== undefined && !world;
@@ -116,10 +146,10 @@ export function InstanceWorlds({ id, tasks, since, count, folder }: Props) {
     (row?.querySelector("a") ?? part.current)?.focus();
   }, [folder]);
 
-  const begin = (ask: Promise<{ status: "ok"; data: Begun } | { status: "error"; error: CoreError }>, file?: string) =>
+  const begin = (ask: Promise<{ status: "ok"; data: Begun } | { status: "error"; error: CoreError }>) =>
     void ask.then((answer) => {
       const task = answer.status === "ok" && answer.data.type === "task" ? answer.data.data : undefined;
-      tell({ refused: whyNotBegun(answer), ...(task !== undefined && { task }), ...(file !== undefined && { file }) });
+      tell({ refused: whyNotBegun(answer), ...(task !== undefined && { task }) });
     });
   const show = async (which: string, ask: Promise<{ status: "ok" } | { status: "error"; error: CoreError }>) => {
     const answer = await ask;
@@ -132,19 +162,17 @@ export function InstanceWorlds({ id, tasks, since, count, folder }: Props) {
   const workOn = (one: World) =>
     tasks.find((task) => isGoing(task) && task.instance?.id === id && task.instance.project === one.folder && OF_A_WORLD.includes(task.instance.work));
 
-  const last = told?.at === folder ? told : undefined;
-  const task = tasks.find((one) => one.id === last?.task);
   const failed = task?.state.type === "failed" ? lineOf(task) : "";
   const news = last?.news || (task && !isGoing(task) && !failed ? lineOf(task) : "");
   const isEmpty = !areUnknown && (worlds ? worlds.length === 0 : count === 0);
   const isShared = ({ name }: World) => worlds!.filter((one) => one.name === name).length > 1;
   const ofDeleted = backups?.filter((backup) => backup.world == null) ?? [];
   const actions = {
-    restoring: last?.file !== undefined && task && isGoing(task) ? { file: last.file, task } : undefined,
+    restoring: going?.instance?.work === "restoreWorld" ? going : undefined,
     onRestore: (backup: WorldBackup) => {
       if (backup.world != null) return setAsked({ type: "restore", backup });
       holdTheKeyboard(backup.file);
-      begin(commands.restoreWorld(id, backup.file, "new"), backup.file);
+      begin(commands.restoreWorld(id, backup.file, "new"));
     },
     onShow: () => void show("", commands.showBackupsFolder(id)),
     onDelete: (backup: WorldBackup) => setAsked({ type: "deleteBackup", backup }),
@@ -170,13 +198,29 @@ export function InstanceWorlds({ id, tasks, since, count, folder }: Props) {
           </Button>
         )}
       </div>
-      {/* Both stay, so that a screen reader hears what appears in them. The size of large worlds takes a moment. */}
-      <p role="status" className="worlds-looking">
-        {!worlds && !areUnknown && count > 0 && <span>{say("instance-worlds.looking")}</span>}
-      </p>
-      <p role="status" className="instance-mods-news worlds-news">
-        {news}
-      </p>
+      {/* It has its place from the beginning, so that no button moves with the news. */}
+      <div className={news ? "worlds-bar worlds-bar-told" : "worlds-bar"}>
+        {world && (
+          <a className="screen-back" href={addressOfInstance(id, "worlds")} onClick={openHere}>
+            <Icon size={14}>
+              <path d="M19 12H5M11 18l-6-6 6-6" />
+            </Icon>
+            <span>{say("instance-worlds.title")}</span>
+          </a>
+        )}
+        {/* Both stay, so that a screen reader hears what appears in them. The size of large worlds takes a moment. */}
+        <p role="status" className="worlds-looking">
+          {!worlds && !areUnknown && count > 0 && <span>{say("instance-worlds.looking")}</span>}
+        </p>
+        <p role="status" className="instance-mods-news worlds-news">
+          {news && <span>{news}</span>}
+        </p>
+        {news && world && brought && brought.task === task?.id && (
+          <a className="worlds-brought" href={addressOfWorld(id, brought.folder)} onClick={openHere}>
+            {say("instance-worlds.brought")}
+          </a>
+        )}
+      </div>
       {world && (
         <WorldDetails
           key={world.folder}
@@ -237,7 +281,7 @@ export function InstanceWorlds({ id, tasks, since, count, folder }: Props) {
           onClose={close}
           onBegun={(begun) => {
             close();
-            tell({ task: begun, file: asked.backup.file });
+            tell({ task: begun });
           }}
         />
       )}

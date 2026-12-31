@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { Locator } from "playwright-core";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
 import { modrinth } from "./modrinth";
@@ -62,8 +63,12 @@ test.skipIf(!inject("testBuild"))("G3-17 A world is backed up, restored and dele
   expect(await main.getByText("Backups of deleted worlds").count()).toBe(0);
 
   // One press makes the backup, and its file says of which world and from when it is.
+  const place = async (name: string) => (await button(name).boundingBox())!.y;
+  const before = await place("Back up Oakridge");
   await button("Back up Oakridge").click();
   await news("The backup is ready");
+  // A second press finds the same button.
+  await expect.poll(() => place("Back up Oakridge")).toBe(before);
   expect(await zips()).toEqual([expect.stringMatching(/^Oakridge, \d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d\.zip$/)]);
 
   // The details list it, and the list of the worlds does not.
@@ -81,6 +86,11 @@ test.skipIf(!inject("testBuild"))("G3-17 A world is backed up, restored and dele
   await inDialog("Restore").click();
   await news("The world is back, beside the one that is there now");
   expect([await house("Oakridge"), await house("Oakridge (1)")]).toEqual(["a castle", "the first house"]);
+  await main.getByRole("link", { name: "Show the restored world" }).waitFor();
+  await looks("the way to the restored world");
+  await main.getByRole("link", { name: "Show the restored world" }).click();
+  await main.getByText("There is no backup of this world yet.").waitFor();
+  await page.goBack();
 
   // In its place, the one that was there gets a backup.
   await main.getByRole("button", { name: /^Restore: / }).click();
@@ -161,5 +171,32 @@ test.skipIf(!inject("testBuild"))("G3-17 A world is backed up, restored and dele
   await main.getByRole("button", { name: /^Restore: Oakridge, / }).last().click();
   await main.getByRole("row", { name: "Oakridge" }).waitFor();
   expect(await house("Oakridge")).toBe("a tower");
+
+  // In a list that is longer than the smallest window, what was done is in view.
+  await rm(path.join(instance, "backups"), { recursive: true });
+  for (let number = 1; number <= 12; number++) {
+    await putWorld(dataFolder, "survival", `World ${number}`, { "level.dat": world(`World ${number}`, number), "region/r.0.0.mca": "a hut" });
+  }
+  await page.setViewportSize({ width: 960, height: 600 });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const inView = async (what: Locator) => {
+    const box = (await what.boundingBox())!;
+    return box.y >= 0 && box.y + box.height <= 600 - 36;
+  };
+  const said = (words: string) => main.getByRole("status").getByText(words, { exact: true });
+  await button("Back up World 1").click();
+  await news("The backup is ready");
+  expect(await inView(said("The backup is ready"))).toBe(true);
+  await looks("news in a long list");
+  await choose("More for World 12", "Delete");
+  await inDialog("Delete").click();
+  await main.getByRole("region", { name: "Backups of deleted worlds" }).waitFor();
+  await page.setViewportSize({ width: 960, height: 600 });
+  await main.getByRole("button", { name: /^Restore: World 12, / }).click();
+  await news("The world is back");
+  const row = main.getByRole("row", { name: "World 12", exact: true });
+  await expect.poll(async () => (await row.count()) === 1 && (await inView(row))).toBe(true);
+  expect(await inView(said("The world is back"))).toBe(true);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe("World 12");
   await app.finish();
 });

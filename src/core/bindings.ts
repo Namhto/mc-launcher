@@ -610,7 +610,10 @@ export type ForInstance = {
 	/**  The ID of the instance. */
 	id: string,
 	work: InstanceWork,
-	/**  The project of the mod or the pack that is added or updated, or the folder of the world that something is done to. */
+	/**
+	 *  The project of the mod or the pack that is added or updated, the folder of the world that something is done to, or the
+	 *  file of the backup that a world comes out of.
+	 */
 	project?: string | null,
 };
 

@@ -1,11 +1,8 @@
 import { useLayoutEffect, useRef } from "react";
 import type { Task, World, WorldBackup } from "../core/bindings";
-import { Icon } from "../parts/Icon";
 import { ModPicture } from "../parts/ModLooks";
 import { MoreMenu } from "../parts/MoreMenu";
 import { UpdateButton } from "../parts/UpdateButton";
-import { openHere } from "../shell/openHere";
-import { addressOfInstance } from "../shell/route";
 import { say } from "../text/say";
 import { type BackupActions, WorldBackups } from "./WorldBackups";
 import { WorldLines } from "./WorldLines";
@@ -36,12 +33,6 @@ export function WorldDetails({ instance, world, isShared, backups, task, onBackU
   return (
     <>
       <div className="world-head">
-        <a className="screen-back" href={addressOfInstance(instance, "worlds")} onClick={openHere}>
-          <Icon size={14}>
-            <path d="M19 12H5M11 18l-6-6 6-6" />
-          </Icon>
-          <span>{say("instance-worlds.title")}</span>
-        </a>
         <div className="mods-name">
           <ModPicture of={picture != null ? { instance, world: folder, stamp: picture } : undefined} />
           <div>

@@ -17,7 +17,8 @@ pub struct ForInstance {
     /// The ID of the instance.
     pub id: String,
     pub work: InstanceWork,
-    /// The project of the mod or the pack that is added or updated, or the folder of the world that something is done to.
+    /// The project of the mod or the pack that is added or updated, the folder of the world that something is done to, or the
+    /// file of the backup that a world comes out of.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
 }

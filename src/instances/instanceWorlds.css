@@ -11,6 +11,42 @@
   width: 96px;
 }
 
+/* The way back from a world, and what came of the last thing that the player did. Its place is there without a word in
+   it, so that no button moves away from the pointer when one comes. */
+.worlds-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--target);
+  margin-block: calc(0px - var(--space-6));
+}
+
+/* The button can be far down in a long list, and the words are in view all the same. */
+.worlds-bar-told {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--window);
+}
+
+.worlds-bar > .screen-back {
+  flex: none;
+  align-self: center;
+  margin-block: 0;
+}
+
+.worlds-brought {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: var(--target);
+}
+
+/* What the keyboard reaches scrolls clear of it. */
+html:has(.worlds-bar-told) {
+  scroll-padding-top: calc(var(--target) + var(--space-4));
+}
+
 /* They take no room, and a screen reader still knows them. */
 .worlds-looking:empty,
 .worlds-news:empty {
@@ -67,12 +103,6 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4) var(--space-6);
-}
-
-/* It stands below the tabs and not at the top of a screen. */
-.world-head > .screen-back {
-  flex-basis: 100%;
-  margin: calc(0px - var(--space-7)) 0 0;
 }
 
 .world-head > .mods-name {

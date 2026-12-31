@@ -636,8 +636,8 @@ impl Core {
     pub fn back_up_world(&self, id: &str, folder: &str) -> Result<Begun> {
         let world = self.world_of(id, folder)?;
         let folder = folder.to_owned();
-        let work = InstanceWork::BackUpWorld;
-        self.with_the_world(id, work, world, move |places, most, progress| {
+        let of = (InstanceWork::BackUpWorld, folder.clone());
+        self.with_the_world(id, of, world, move |places, most, progress| {
             places.back_up(&folder, most, progress)
         })
     }
@@ -646,8 +646,8 @@ impl Core {
     pub fn delete_world(&self, id: &str, folder: &str) -> Result<Begun> {
         let world = self.world_of(id, folder)?;
         let folder = folder.to_owned();
-        let work = InstanceWork::DeleteWorld;
-        self.with_the_world(id, work, world, move |places, most, progress| {
+        let of = (InstanceWork::DeleteWorld, folder.clone());
+        self.with_the_world(id, of, world, move |places, most, progress| {
             places.delete(&folder, most, progress)
         })
     }
@@ -656,24 +656,25 @@ impl Core {
     pub fn restore_world(&self, id: &str, file: &str, to: RestoreTo) -> Result<Begun> {
         let world = Places::of(self.data.root(), id)?.world_in(file)?;
         let file = file.to_owned();
-        let work = InstanceWork::RestoreWorld;
-        self.with_the_world(id, work, world, move |places, most, progress| {
+        let of = (InstanceWork::RestoreWorld, file.clone());
+        self.with_the_world(id, of, world, move |places, most, progress| {
             places.restore(&file, to, most, progress)
         })
     }
 
-    /// The folder and the name of a world that is there.
-    fn world_of(&self, id: &str, folder: &str) -> Result<(String, String)> {
+    /// The name of a world that is there.
+    fn world_of(&self, id: &str, folder: &str) -> Result<String> {
         let world = world::one(&instance::worlds_of(self.data.root(), id)?, folder)?;
-        Ok((folder.to_owned(), world::name_of(&world, folder)))
+        Ok(world::name_of(&world, folder))
     }
 
-    /// Something that is done to a world, as a task. `does` gets how many backups of it the player wants to keep.
+    /// Something that is done to a world, as a task. The work is about its folder or about the file of a backup. `does`
+    /// gets how many backups of the world the player wants to keep.
     fn with_the_world(
         &self,
         id: &str,
-        work: InstanceWork,
-        (folder, world): (String, String),
+        (work, what): (InstanceWork, String),
+        world: String,
         does: impl Fn(&Places, Option<u8>, &Progress) -> Result<Text> + Send + Sync + 'static,
     ) -> Result<Begun> {
         let instance = instance::one(self.data.root(), id)?;
@@ -690,7 +691,7 @@ impl Core {
         let of = ForInstance {
             id: id.to_owned(),
             work,
-            project: Some(folder),
+            project: Some(what),
         };
         let (root, id, does) = (self.data.root().to_owned(), id.to_owned(), Arc::new(does));
         let settings = Arc::clone(&self.settings);
@@ -2858,7 +2859,10 @@ mod tests {
         let all = backups();
         assert_eq!(all.len(), 2);
 
-        done(core.restore_world("survival", &all[0].file, RestoreTo::New));
+        let task = done(core.restore_world("survival", &all[0].file, RestoreTo::New));
+        assert_eq!(task.title, "Survival: restoring Oakridge");
+        // Several backups can be of one world, so the screen has to know which one it is.
+        assert_eq!(task.instance.unwrap().project.as_ref(), Some(&all[0].file));
 
         assert!(world.join("level.dat").exists());
         let held = core.busy.begin("survival", InstanceWork::RestoreWorld);

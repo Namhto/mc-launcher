@@ -8,8 +8,8 @@ import { momentOf, reasonOf } from "./worldsInWords";
 
 /** What the player can do with a backup. */
 export interface BackupActions {
-  /** The backup that a world comes out of now, and the task that does it. */
-  restoring: { file: string; task: Task } | undefined;
+  /** The task that a world comes out of a backup with now, which names the file of that. */
+  restoring: Task | undefined;
   onRestore: (backup: WorldBackup) => void;
   onShow: () => void;
   onDelete: (backup: WorldBackup) => void;
@@ -46,7 +46,7 @@ export function WorldBackups({ backups, areOfDeleted = false, restoring, onResto
                 words={say("backups.restore")}
                 label={say("backups.restore-which", { name: called })}
                 name={name}
-                task={restoring?.file === file ? restoring.task : undefined}
+                task={restoring?.instance?.project === file ? restoring : undefined}
                 isWaiting={false}
                 onUpdate={() => onRestore(backup)}
               />

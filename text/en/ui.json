@@ -599,6 +599,7 @@
   "instance-worlds.back-up": "Back up",
   "instance-worlds.back-up-which": "Back up {name}",
   "instance-worlds.delete-line": "It gets a backup first. You find that on the Worlds tab, below the worlds, and can restore it from there.",
+  "instance-worlds.brought": "Show the restored world",
   "instance-worlds.none": "No worlds yet. Press Play and create one in the game.",
   "instance-worlds.stay": "Worlds belong to this instance. No other instance uses them.",
 

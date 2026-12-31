@@ -208,11 +208,9 @@ impl Places {
         })
     }
 
-    /// The folder and the name of the world in a backup, for whoever says what is done with it.
-    pub fn world_in(&self, file: &str) -> Result<(String, String)> {
-        let about = self.backup(file)?.1;
-        let name = about.shown_name();
-        Ok((about.folder, name))
+    /// The name of the world in a backup, for whoever says what is done with it.
+    pub fn world_in(&self, file: &str) -> Result<String> {
+        Ok(self.backup(file)?.1.shown_name())
     }
 
     /// Where the file of a backup is.

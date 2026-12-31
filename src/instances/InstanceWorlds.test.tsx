@@ -1,6 +1,6 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import type { Begun, CoreError, Task, World, WorldBackup } from "../core/bindings";
 import { iconsInTests } from "../parts/icons-in-tests";
 import { clock } from "../tasks/format";
@@ -27,7 +27,7 @@ const task = (work: "backUpWorld" | "restoreWorld" | "deleteWorld", state: Task[
   stage: "",
   state,
   percent: 40,
-  instance: { id: "pvp", work, project: "Oakridge" },
+  instance: { id: "pvp", work, project: work === "restoreWorld" ? "a.zip" : "Oakridge" },
   ...more,
 });
 const error: CoreError = { code: "storage", message: "MC Launcher cannot read the folder." };
@@ -346,6 +346,56 @@ test("the tab has the backups of deleted worlds alone, each with Restore", async
   await view.now({ tasks: [task("restoreWorld", { type: "finished" }, { stage: "The world is back", ending: 1 })] });
   screen.getByText("The world is back");
   expect(screen.queryByText("Backups of deleted worlds")).toBeNull();
+});
+
+test("a world that comes back is brought into view, and has the keyboard", async () => {
+  const into = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+  backups = [backup("a.zip", { world: null, name: "Old island" }), backup("b.zip", { world: null, name: "Mine" })];
+  const view = await open();
+  const restore = screen.getByRole("button", { name: `Restore: Old island, ${WHEN}` });
+  restore.focus();
+  await press(`Restore: Old island, ${WHEN}`);
+  await view.now({ tasks: [task("restoreWorld")] });
+  worlds = [world("Oakridge"), world("Old island")];
+  backups = [backups[1] as WorldBackup];
+  await view.now({ tasks: [task("restoreWorld", { type: "finished" }, { ending: 1 })] });
+  expect(document.activeElement).toBe(screen.getByRole("link", { name: "Old island" }));
+  expect(into.mock.contexts.at(-1)).toBe(screen.getByRole("row", { name: "Old island" }));
+  into.mockRestore();
+});
+
+test("whoever does something else stays there when a world comes back", async () => {
+  backups = [backup("a.zip", { world: null, name: "Old island" })];
+  const view = await open();
+  await press(`Restore: Old island, ${WHEN}`);
+  await view.now({ tasks: [task("restoreWorld")] });
+  screen.getByRole("link", { name: "Oakridge" }).focus();
+  worlds = [world("Old island"), world("Oakridge")];
+  await view.now({ tasks: [task("restoreWorld", { type: "finished" }, { ending: 1 })] });
+  expect(document.activeElement).toBe(screen.getByRole("link", { name: "Oakridge" }));
+});
+
+test("work that goes on is shown to whoever comes to the tab, with how it ends", async () => {
+  backups = [backup("a.zip", { world: null, name: "Old island" })];
+  const view = await open(1, { tasks: [task("restoreWorld")] });
+  screen.getByText("Restoring 40%");
+  // What goes on is no old news.
+  await comeBack();
+  await view.now({ tasks: [task("restoreWorld", { type: "finished" }, { stage: "The world is back", ending: 1 })] });
+  screen.getByText("The world is back");
+  await comeBack();
+  expect(screen.queryByText("The world is back")).toBeNull();
+});
+
+test("the details lead to the world that came back beside this one", async () => {
+  backups = [backup("a.zip")];
+  const view = await open(1, { folder: "Oakridge" });
+  await press(`Restore: Made by you, ${WHEN}`);
+  await press("Restore");
+  await view.now({ tasks: [task("restoreWorld")] });
+  worlds = [world("Oakridge"), world("Oakridge", { folder: "Oakridge (1)" })];
+  await view.now({ tasks: [task("restoreWorld", { type: "finished" }, { stage: "The world is back", ending: 1 })] });
+  expect(screen.getByRole("link", { name: "Show the restored world" }).getAttribute("href")).toBe("#/instance/pvp/worlds/Oakridge%20(1)");
 });
 
 test("without worlds the backups of the deleted ones are still there", async () => {
