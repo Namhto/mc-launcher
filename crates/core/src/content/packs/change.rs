@@ -2,6 +2,7 @@
 //! which are on in its own file, and writes that when it ends. So what the player changes while it runs waits in the
 //! lockfile, as with mods.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use super::options::{move_pack, packs_on, turn_off, turn_on};
@@ -13,7 +14,7 @@ use crate::content::lock::{Lock, WaitingPack};
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::instance;
-use crate::text::{Text, fill};
+use crate::text::{Text, fill, say};
 
 impl Changer {
     /// Turns a pack on or off or removes it, by the name of its file, or writes that down while the game runs. One that
@@ -30,8 +31,10 @@ impl Changer {
             true => packs_on(&instance::game_of(&self.root, id)?)?.contains(&file.to_owned()),
             false => false,
         };
-        let one = WaitingPack::of(file, stamp_of(&path), change);
-        let one = one.filter(|_| waits && is_another(change, is_on));
+        let one = match waits && is_another(change, is_on) {
+            true => Some(waiting(&path, file, change)?),
+            false => None,
+        };
         Lock::change_packs(&instance, |lock| {
             lock.waiting_packs.retain(|one| one.file != file);
             lock.waiting_packs.extend(one);
@@ -51,7 +54,10 @@ impl Changer {
         }
         let folder = instance::packs_of(&self.root, id)?;
         let game = instance::game_of(&self.root, id)?;
-        move_pack(&game, file, is_up, |name| is_pack(&folder.join(name), name))
+        // A name in the file of the game can be anything, also the address of another computer. So nobody looks for it.
+        let packs = in_folder(&folder).map_err(|error| not_read(&folder, &error))?;
+        let packs: HashSet<String> = packs.into_iter().map(|(name, _)| name).collect();
+        move_pack(&game, file, is_up, |name| packs.contains(name))
     }
 
     /// Turns on packs that have just come, and gives back what the player reads about them. While the game starts or
@@ -83,10 +89,8 @@ impl Changer {
         let folder = instance::packs_of(&self.root, id)?;
         // The one that is done last wins.
         let new = files.iter().rev();
-        let new = new.filter_map(|file| {
-            WaitingPack::of(file, stamp_of(&folder.join(file)), ModChange::TurnOn)
-        });
-        let new: Vec<WaitingPack> = new.collect();
+        let new = new.map(|file| waiting(&folder.join(file), file, ModChange::TurnOn));
+        let new = new.collect::<Result<Vec<WaitingPack>>>()?;
         Lock::change_packs(&instance::folder_of(&self.root, id)?, |lock| {
             lock.waiting_packs.retain(|one| !files.contains(&one.file));
             lock.waiting_packs.extend(new);
@@ -184,6 +188,14 @@ impl Changer {
         let held = self.busy.begin(id, InstanceWork::ChangePacks);
         held.map_err(|in_the_way| in_the_way.is_in_the_way(id))
     }
+}
+
+/// What stands in the lockfile until the game has ended.
+fn waiting(path: &Path, file: &str, change: ModChange) -> Result<WaitingPack> {
+    WaitingPack::of(file, stamp_of(path), change).ok_or_else(|| {
+        let detail = path.display().to_string();
+        Error::new(ErrorCode::GameRunning, say("mods.cannot-wait"), detail)
+    })
 }
 
 /// Whether a change makes a pack another one than it is.

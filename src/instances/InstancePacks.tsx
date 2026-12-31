@@ -199,12 +199,10 @@ export function InstancePacks({ id, tasks, game, count, onRemoved }: Props) {
     checkNow();
   };
   const sayHow = (answer: { status: "ok" } | { status: "error"; error: CoreError }) => {
-    // What was said before stays in its place.
+    // What was said before stays in its place, so that no button moves away from the pointer.
     if (answer.status === "error") setAnswers((before) => before + 1);
     setNotShown(answer.status === "ok" ? "" : answer.error.message);
   };
-  /** After a change to a row. What stands above stays, so that its buttons do not move away from the pointer. */
-  const sayWhyNot = (why: string) => sayHow(why ? { status: "error", error: { code: "storage", message: why } } : { status: "ok" });
   const choose = () => void add(() => commands.choosePacks(id));
 
   const browse = (
@@ -323,12 +321,12 @@ export function InstancePacks({ id, tasks, game, count, onRemoved }: Props) {
                 if (isOn) setPlaced(pack.file);
                 // It wins now, so it goes to the top. A pointer stays where the next switch is.
                 isToBeSeen.current = document.activeElement?.matches(":focus-visible") ?? false;
-                void turn(pack, isOn).then(sayWhyNot);
+                void turn(pack, isOn).then(sayHow);
               }}
               onMove={(isUp) => {
                 setPlaced(pack.file);
                 isToBeSeen.current = true;
-                void move(pack, isUp).then(sayWhyNot);
+                void move(pack, isUp).then(sayHow);
               }}
               onRemove={() => setAsked(pack)}
               onKeep={() => {

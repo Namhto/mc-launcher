@@ -868,10 +868,10 @@ export type InstanceWork =
 "packs" | 
 /**  Newer builds take the place of its resource packs. */
 "updatePacks" | 
-/**  The same is done with its resource packs, or their order changes. */
-"changePacks" | 
 /**  Mods that are there are turned on or off, or removed. That is no task and takes a moment. */
 "change" | 
+/**  Resource packs that are there are turned on or off, removed, or get another place. That is no task either. */
+"changePacks" | 
 /**  Its Java is tried with its options, without the game. That is no task, and the player waits for it. */
 "testJava" | 
 /**  It goes into the recycle bin. */

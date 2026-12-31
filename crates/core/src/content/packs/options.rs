@@ -1,5 +1,6 @@
 //! The list of the resource packs that the game uses, which it keeps in its own `options.txt`.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -23,10 +24,6 @@ const LISTS: [&str; 2] = ["resourcePacks:", "incompatibleResourcePacks:"];
 /// What stands before the name of a file since 1.13.
 const OWN: &str = "file/";
 
-/// The version of the data that the first game with this has, which is 1.13. A game writes its own into the file.
-const SINCE: u32 = 1519;
-const VERSION: &[u8] = b"version:";
-
 /// One pack in a list.
 #[derive(Clone, PartialEq)]
 struct Listed {
@@ -45,38 +42,18 @@ struct Lists {
 
 /// The names of the files that are on, beginning with the pack that wins. A game that runs changes this. It blocks.
 pub(crate) fn packs_on(game: &Path) -> Result<Vec<String>> {
-    let lists = Lists::of(&read(game)?);
-    let mut names = Vec::new();
-    for name in lists.on.into_iter().filter_map(|one| one.name) {
-        // The game goes by the first one.
-        if !names.contains(&name) {
-            names.push(name);
-        }
-    }
-    names.reverse();
-    Ok(names)
+    let packs = by_pack(Lists::of(&read(game)?).on).into_iter().rev();
+    Ok(packs.filter_map(|mut pack| pack.remove(0).name).collect())
 }
 
 /// Turns these packs on. They win over all others, the first one over the rest of them. The game must not run, as
 /// for each of these. It blocks.
 pub(crate) fn turn_on(game: &Path, files: &[String]) -> Result<()> {
-    let content = read(game)?;
-    let has_mark = Lists::of(&content).has_mark() || version_of(&content) >= Some(SINCE);
     change(game, |lists| {
         lists.forget(files);
         for file in files.iter().rev() {
-            let name = match has_mark {
-                true => format!("{OWN}{file}"),
-                // Every later game finds it by this as well, and writes it down with the mark.
-                false => file.clone(),
-            };
-            let one = Listed {
-                text: written(&name),
-                name: Some(file.clone()),
-            };
-            // Else the game would turn off one that is made for another version. Of the rest it forgets this.
-            lists.agreed.push(one.clone());
-            lists.on.push(one);
+            lists.on.extend(wanted(file));
+            lists.agreed.push(Listed::of(file, ""));
         }
     })
 }
@@ -94,28 +71,61 @@ pub(crate) fn move_pack(
     is_there: impl Fn(&str) -> bool,
 ) -> Result<()> {
     change(game, |lists| {
-        let on = &mut lists.on;
-        let Some(at) = on.iter().position(|one| one.is(file)) else {
+        let mut packs = by_pack(lists.on.clone());
+        let Some(at) = packs.iter().position(|pack| pack[0].is(file)) else {
             return;
         };
-        let is_next = |one: &Listed| {
-            one.name
-                .as_deref()
-                .is_some_and(|name| name != file && is_there(name))
-        };
+        let is_next = |pack: &[Listed]| pack[0].name.as_deref().is_some_and(&is_there);
         // The one that wins stands last.
         let next = match is_up {
-            true => (at + 1..on.len()).find(|&at| is_next(&on[at])),
-            false => (0..at).rev().find(|&at| is_next(&on[at])),
+            true => (at + 1..packs.len()).find(|&at| is_next(&packs[at])),
+            false => (0..at).rev().find(|&at| is_next(&packs[at])),
         };
         if let Some(next) = next {
-            let one = on.remove(at);
-            on.insert(next, one);
+            let pack = packs.remove(at);
+            packs.insert(next, pack);
+            lists.on = packs.concat();
         }
     })
 }
 
+/// What stands in the list for a pack that the player wants, whatever version it is made for. `Lists::agreed` has the
+/// first of the two.
+///
+/// Since 1.13 the game goes through the list and looks for each name among those that the player has agreed to. It
+/// leaves out a pack for another version whose name is not there. When the name of a pack for its own version is
+/// there, it takes the name away and leaves the pack out as well, so the second one is what turns that on. The two are
+/// the same pack for it. A game before 1.13 knows no pack by the second name, and passes over it.
+fn wanted(file: &str) -> [Listed; 2] {
+    [Listed::of(file, ""), Listed::of(file, OWN)]
+}
+
+/// The packs in their order, each with all that stands there for it. The game goes by the first.
+fn by_pack(on: Vec<Listed>) -> Vec<Vec<Listed>> {
+    let mut places = HashMap::new();
+    let mut packs: Vec<Vec<Listed>> = Vec::new();
+    for one in on {
+        let next = packs.len();
+        let at = match &one.name {
+            Some(name) => *places.entry(name.clone()).or_insert(next),
+            None => next,
+        };
+        match packs.get_mut(at) {
+            Some(pack) => pack.push(one),
+            None => packs.push(vec![one]),
+        }
+    }
+    packs
+}
+
 impl Listed {
+    fn of(file: &str, mark: &str) -> Self {
+        Self {
+            text: written(&format!("{mark}{file}")),
+            name: Some(file.to_owned()),
+        }
+    }
+
     fn is(&self, file: &str) -> bool {
         self.name.as_deref() == Some(file)
     }
@@ -134,13 +144,6 @@ impl Lists {
             }
         }
         lists
-    }
-
-    /// Whether the game that has written this puts something before the names of files.
-    fn has_mark(&self) -> bool {
-        let marks = [OWN.as_bytes(), b"vanilla\""];
-        let has_one = |one: &Listed| marks.iter().any(|mark| one.text[1..].starts_with(mark));
-        self.on.iter().chain(&self.agreed).any(has_one)
     }
 
     fn forget(&mut self, files: &[String]) {
@@ -203,12 +206,6 @@ fn listed(mut rest: &[u8]) -> Vec<Listed> {
     packs
 }
 
-fn version_of(content: &[u8]) -> Option<u32> {
-    let mut lines = content.split(|byte| *byte == b'\n');
-    let number = lines.find_map(|line| line.strip_prefix(VERSION))?;
-    std::str::from_utf8(number).ok()?.trim().parse().ok()
-}
-
 /// Two that change the file at the same time would lose what one of them has done.
 fn alone() -> MutexGuard<'static, ()> {
     static ONE_WRITER: Mutex<()> = Mutex::new(());
@@ -242,38 +239,33 @@ fn read(game: &Path) -> Result<Vec<u8>> {
 }
 
 /// Tells the game the new names of packs, so that they stay on and in their order. Each has its old name and its new
-/// one. The game must not run, because it writes the file when it ends. It blocks.
+/// one, which can be the same: the new file can be for another version. The game must not run, because it writes the
+/// file when it ends. It blocks.
 pub(crate) fn rename_packs(game: &Path, names: &[(String, String)]) -> Result<()> {
-    let _alone = alone();
-    let content = read(game)?;
-    let lines = content.split_inclusive(|byte| *byte == b'\n');
-    let now: Vec<u8> = lines.flat_map(|line| renamed(line, names)).collect();
-    if now == content {
-        return Ok(());
-    }
-    replace(&game.join(FILE), &now)
-}
-
-/// The line with the new names. All else in it stays to the letter.
-fn renamed(line: &[u8], names: &[(String, String)]) -> Vec<u8> {
-    let list = LISTS.iter().find(|list| line.starts_with(list.as_bytes()));
-    let Some(list) = list else {
-        return line.to_vec();
+    let new_name = |one: &Listed| {
+        let name = names.iter().find(|(old, _)| one.is(old));
+        name.map(|(_, new)| new)
     };
-    let (start, mut rest) = line.split_at(list.len());
-    let mut now = start.to_vec();
-    while let Some(begin) = rest.iter().position(|byte| *byte == b'"') {
-        let (before, text) = rest.split_at(begin);
-        let Some(length) = length_of(text) else {
-            break;
-        };
-        let (text, after) = text.split_at(length);
-        now.extend(before);
-        now.extend(new_name(text, names).unwrap_or_else(|| text.to_vec()));
-        rest = after;
-    }
-    now.extend(rest);
-    now
+    change(game, |lists| {
+        let is_free =
+            |one: &Listed| new_name(one).is_some() || !names.iter().any(|(_, new)| one.is(new));
+        // A name that comes now belongs to no pack that is gone.
+        lists.on.retain(is_free);
+        lists
+            .agreed
+            .retain(|one| is_free(one) && new_name(one).is_none());
+        let mut on = Vec::new();
+        for pack in by_pack(std::mem::take(&mut lists.on)) {
+            match new_name(&pack[0]) {
+                Some(new) => {
+                    on.extend(wanted(new));
+                    lists.agreed.push(Listed::of(new, ""));
+                }
+                None => on.extend(pack),
+            }
+        }
+        lists.on = on;
+    })
 }
 
 /// How long a text is that begins here, with both of its marks.
@@ -286,17 +278,6 @@ fn length_of(text: &[u8]) -> Option<usize> {
             _ => at += 1,
         }
     }
-}
-
-/// The text for a pack that has another name now.
-fn new_name(text: &[u8], names: &[(String, String)]) -> Option<Vec<u8>> {
-    let pack = read_text(text)?;
-    let (before, name) = match pack.strip_prefix(OWN) {
-        Some(name) => (OWN, name),
-        None => ("", pack.as_str()),
-    };
-    let (_, new) = names.iter().find(|(old, _)| old == name)?;
-    Some(written(&format!("{before}{new}")))
 }
 
 /// What a text says that stands there with its marks.
@@ -343,13 +324,16 @@ mod tests {
     fn a_pack_stays_where_it_was_under_its_new_name() {
         // As the game writes it on Windows, with the signs that mean something on a page as numbers.
         let before = "lang:de_de\r\nresourcePacks:[\"vanilla\",\"file/Old\\u0027s.zip\",\"file/a.zip\"]\r\n\
-            incompatibleResourcePacks:[\"file/Old\\u0027s.zip\"]\r\nfov:0.5\r\n";
-        let expected = "lang:de_de\r\nresourcePacks:[\"vanilla\",\"file/New's.zip\",\"file/a.zip\"]\r\n\
-            incompatibleResourcePacks:[\"file/New's.zip\"]\r\nfov:0.5\r\n";
+            incompatibleResourcePacks:[\"file/Old\\u0027s.zip\",\"file/a.zip\"]\r\nfov:0.5\r\n";
+        // The new file can be made for another version than the one before.
+        let expected = "lang:de_de\r\nresourcePacks:[\"vanilla\",\"New's.zip\",\"file/New's.zip\",\"file/a.zip\"]\r\n\
+            incompatibleResourcePacks:[\"file/a.zip\",\"New's.zip\"]\r\nfov:0.5\r\n";
         assert_eq!(after(before), expected);
-        // Before 1.13 the names stand alone. A name that is free now can be that of another pack.
-        let old = "resourcePacks:[\"New's.zip\",\"Old's.zip\"]";
-        assert_eq!(after(old), "resourcePacks:[\"Newest.zip\",\"New's.zip\"]");
+        // A name that is free now can be that of another pack, and a pack that is gone has none.
+        let old = "resourcePacks:[\"New's.zip\",\"Old's.zip\",\"Newest.zip\"]";
+        assert_eq!(on(&after(old)), ["New's.zip", "Newest.zip"]);
+        // One that is off stays off.
+        assert_eq!(on(&after("resourcePacks:[\"a.zip\"]\n")), ["a.zip"]);
     }
 
     /// What the file is after a change, which the game reads again.
@@ -401,24 +385,21 @@ mod tests {
         let before = "version:4600\r\nresourcePacks:[\"vanilla\",\"file/a.zip\", \"fabric\"]\r\n\
             incompatibleResourcePacks:[]\r\nlastServer:\r\nfov:0.5";
         let two = files(&["§6New.zip", "a.zip"]);
-        let expected = "version:4600\r\nresourcePacks:[\"vanilla\",\"fabric\",\"file/a.zip\",\"file/\\u00a76New.zip\"]\r\n\
-            incompatibleResourcePacks:[\"file/a.zip\",\"file/\\u00a76New.zip\"]\r\nlastServer:\r\nfov:0.5";
+        let expected = "version:4600\r\nresourcePacks:[\"vanilla\",\"fabric\",\"a.zip\",\"file/a.zip\",\"\\u00a76New.zip\",\"file/\\u00a76New.zip\"]\r\n\
+            incompatibleResourcePacks:[\"a.zip\",\"\\u00a76New.zip\"]\r\nlastServer:\r\nfov:0.5";
         let after = changed(before, |game| turn_on(game, &two).unwrap());
         assert_eq!(after, expected);
         assert_eq!(on(&after)[..2], two);
-        // The mark is there since 1.13, also when no pack is on yet.
         let one = files(&["a.zip"]);
-        let line = |content: &str| changed(content, |game| turn_on(game, &one).unwrap());
-        let with = "\nresourcePacks:[\"file/a.zip\"]\nincompatibleResourcePacks:[\"file/a.zip\"]\n";
-        let without = with.replace("file/", "");
-        assert_eq!(line("version:1519"), format!("version:1519{with}"));
-        assert_eq!(line("version:1343"), format!("version:1343{without}"));
-        assert_eq!(line("lang:en_US\n"), format!("lang:en_US{without}"));
+        let line =
+            "resourcePacks:[\"a.zip\",\"file/a.zip\"]\nincompatibleResourcePacks:[\"a.zip\"]\n";
+        let old = changed("lang:en_US", |game| turn_on(game, &one).unwrap());
+        assert_eq!(old, format!("lang:en_US\n{line}"));
         // Before the first game there is no file.
         let nobody = tempfile::tempdir().unwrap();
         turn_on(nobody.path(), &one).unwrap();
         let written = fs::read_to_string(nobody.path().join(FILE)).unwrap();
-        assert_eq!(written, without[1..]);
+        assert_eq!(written, line);
     }
 
     #[test]
@@ -453,10 +434,80 @@ mod tests {
         assert_eq!(moved("a.zip", true), ("c.zip a.zip b.zip".into(), false));
         assert_eq!(moved("b.zip", false), ("c.zip a.zip b.zip".into(), false));
         assert_eq!(moved("b.zip", true), ("b.zip c.zip a.zip".into(), false));
+        // Both names of a pack go along, and a pack passes over both of another.
+        let two = files(&["b.zip", "a.zip"]);
+        let both = changed("", |game| turn_on(game, &two).unwrap());
+        let up = changed(&both, |game| {
+            move_pack(game, "a.zip", true, |_| true).unwrap()
+        });
+        assert!(
+            up.starts_with("resourcePacks:[\"b.zip\",\"file/b.zip\",\"a.zip\",\"file/a.zip\"]"),
+            "{up}"
+        );
         // Nothing is above the first one or below the last one, and one that is off has no place.
         for (file, is_up) in [("c.zip", true), ("a.zip", false), ("off.zip", true)] {
             assert!(moved(file, is_up).1, "{file}");
         }
+    }
+
+    /// What a game since 1.13 does with its file as it starts, in which only these packs are for its own version: the
+    /// packs that it uses, the one that wins last, and the file as it writes it then.
+    fn started(content: &str, own: &[&str]) -> (String, String) {
+        let mut lists = Lists::of(content.as_bytes());
+        let mut used: Vec<String> = Vec::new();
+        lists.on.retain(|one| {
+            let name = one.name.clone().unwrap();
+            let agreed = lists.agreed.iter().position(|other| other.text == one.text);
+            match (own.contains(&name.as_str()), agreed) {
+                (false, None) => return false,
+                (true, Some(at)) => drop(lists.agreed.remove(at)),
+                _ if !used.contains(&name) => used.push(name),
+                _ => {}
+            }
+            true
+        });
+        let now = lists.put_into(content.as_bytes());
+        (used.join(" "), String::from_utf8(now).unwrap())
+    }
+
+    #[test]
+    fn the_game_uses_what_is_on_whatever_version_it_is_made_for() {
+        let own = ["own.zip", "new.zip"];
+        let on = |content: &str| {
+            changed(content, |game| {
+                turn_on(game, &files(&["own.zip", "other.zip"])).unwrap()
+            })
+        };
+        let mut content = on("");
+        for _ in 0..3 {
+            let (used, after) = started(&content, &own);
+            assert_eq!(used, "other.zip own.zip", "{content}");
+            content = after;
+        }
+        // Whatever the version of the newer file, also when it has the same name.
+        let renamed = |old: &str, new: &str| {
+            let names = [(old.to_owned(), new.to_owned())];
+            let after = changed(&on(""), |game| rename_packs(game, &names).unwrap());
+            started(&after, &own).0
+        };
+        assert_eq!(renamed("other.zip", "new.zip"), "new.zip own.zip");
+        assert_eq!(renamed("own.zip", "late.zip"), "other.zip late.zip");
+        let written =
+            "resourcePacks:[\"file/own.zip\"]\nincompatibleResourcePacks:[\"file/own.zip\"]\n";
+        let names = [("own.zip".to_owned(), "own.zip".to_owned())];
+        let after = changed(written, |game| rename_packs(game, &names).unwrap());
+        assert_eq!(started(&after, &own).0, "own.zip");
+    }
+
+    #[test]
+    fn a_file_with_very_many_names_is_read_at_once() {
+        let names: Vec<String> = (0..90_000).map(|at| format!("\"{at}\"")).collect();
+        let before = std::time::Instant::now();
+        assert_eq!(
+            on(&format!("resourcePacks:[{}]", names.join(","))).len(),
+            90_000
+        );
+        assert!(before.elapsed().as_secs() < 5);
     }
 
     #[test]
@@ -481,19 +532,21 @@ mod tests {
         let names = [("§6Old.zip".to_owned(), "§6New ☃😀.zip".to_owned())];
         // As 1.8.9 writes it on Windows, and as a later version does.
         for sign in [&b"\xa7"[..], "§".as_bytes()] {
-            let line = |pack: &[u8]| {
+            let line = |packs: &[u8]| {
                 let parts = [
                     b"resourcePacks:[\"",
                     sign,
-                    b"a.zip\",\"",
-                    pack,
-                    b"\"]\nlastServer:\xff\n",
+                    b"a.zip\",",
+                    packs,
+                    b"]\nlastServer:\xff\n",
                 ];
                 parts.concat()
             };
-            fs::write(&path, line(&[sign, b"6Old.zip"].concat())).unwrap();
+            fs::write(&path, line(&[b"\"", sign, b"6Old.zip\""].concat())).unwrap();
             rename_packs(game.path(), &names).unwrap();
-            let expected = line(br"\u00a76New \u2603\ud83d\ude00.zip");
+            let new = r"\u00a76New \u2603\ud83d\ude00.zip";
+            let mut expected = line(format!("\"{new}\",\"file/{new}\"").as_bytes());
+            expected.extend(format!("incompatibleResourcePacks:[\"{new}\"]\n").bytes());
             assert_eq!(fs::read(&path).unwrap(), expected);
         }
     }

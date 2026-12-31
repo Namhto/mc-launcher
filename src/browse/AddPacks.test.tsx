@@ -99,7 +99,7 @@ test("the packs for the instance are there with what helps to choose", async () 
   expect(screen.getByRole("searchbox").getAttribute("aria-label")).toBe("Search 2,306 resource packs on Modrinth");
   const back = await screen.findByRole("link", { name: "PvP" });
   expect(back.getAttribute("href")).toBe("#/instance/pvp/resource-packs");
-  expect(screen.getByText("Turn on a new pack in the game: Options, then Resource Packs.")).toBeTruthy();
+  expect(screen.getByText("A new pack goes to the top of the list and is turned on.")).toBeTruthy();
 });
 
 test("the styles and the resolutions narrow the list together", async () => {

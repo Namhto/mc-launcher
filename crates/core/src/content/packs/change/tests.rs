@@ -55,6 +55,10 @@ async fn waiting(trial: &Trial) -> Vec<(String, ModChange)> {
         .collect()
 }
 
+fn files(names: &[&str]) -> Vec<String> {
+    names.iter().map(|name| (*name).to_owned()).collect()
+}
+
 fn options(trial: &Trial) -> PathBuf {
     root_of(trial).join(".minecraft/options.txt")
 }
@@ -102,6 +106,23 @@ async fn packs_are_turned_on_ordered_and_turned_off() {
     change(&trial, "c.zip", ModChange::TurnOff).await.unwrap();
     assert_eq!(list(&trial).await, "+a b c");
     assert!(waiting(&trial).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_name_that_leads_out_of_the_folder_is_no_pack_in_the_order() {
+    let trial = with(&["a.zip", "b.zip"]);
+    let root = trial.root.path();
+    fs::write(root.join("outside.zip"), "").unwrap();
+    let outside = root.join("outside.zip").display().to_string();
+    // The share of this computer would lead there as well. Nobody may ask for it.
+    let share = format!(r"\\127.0.0.1\{}", outside.replace(':', "$"));
+    for name in [&outside, &share, "../../../../outside.zip", "gone.zip"] {
+        let line = serde_json::json!(["file/a.zip", format!("file/{name}"), "file/b.zip"]);
+        fs::write(options(&trial), format!("resourcePacks:{line}\n")).unwrap();
+        assert_eq!(list(&trial).await, "+b +a");
+        trial.core.move_pack("modded", "a.zip", true).await.unwrap();
+        assert_eq!(list(&trial).await, "+a +b", "{name}");
+    }
 }
 
 #[tokio::test]
@@ -190,6 +211,57 @@ async fn what_is_done_while_the_game_runs_waits_for_its_end() {
         serde_json::from_slice(&fs::read(root_of(&trial).join("content.lock.json")).unwrap())
             .unwrap();
     assert_eq!(file.get("waitingPacks"), None);
+}
+
+#[tokio::test]
+async fn a_name_from_a_strange_lockfile_leads_to_no_other_file() {
+    let trial = with(&["a.zip"]);
+    let outside = root_of(&trial).join("out.zip");
+    fs::write(&outside, a_pack("out", 88)).unwrap();
+    for name in ["../../out.zip", r"..\..\out.zip", "", ".."] {
+        let one =
+            serde_json::json!({ "file": name, "stamp": stamp_of(&outside), "change": "remove" });
+        let lock = serde_json::json!({ "schema": 1, "content": [], "waitingPacks": [one] });
+        fs::write(root_of(&trial).join("content.lock.json"), lock.to_string()).unwrap();
+        assert!(Lock::read(&root_of(&trial)).is_err(), "{name:?}");
+        trial.core.changer.settle_packs("modded");
+        assert!(outside.exists() && trial.recycled().is_empty(), "{name:?}");
+    }
+}
+
+#[tokio::test]
+async fn whoever_changes_a_pack_that_cannot_wait_reads_so() {
+    // The lockfile takes no name with a sign in it that nobody sees.
+    let name = "a\u{200b}.zip";
+    let trial = with(&[name]);
+    let running = game(&trial);
+    for one in [ModChange::TurnOn, ModChange::Remove] {
+        let error = change(&trial, name, one).await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::GameRunning);
+    }
+    let said = trial
+        .core
+        .changer
+        .turn_on_new("modded", &files(&[name]), say("packs.up-to-date"));
+    let off = fill("packs.added-but-off", &[("said", &say("packs.up-to-date"))]);
+    assert_eq!(said, off);
+    ends(&trial, running);
+    change(&trial, name, ModChange::TurnOn).await.unwrap();
+    assert!(seen(&trial).await[0].is_on);
+}
+
+#[tokio::test]
+async fn what_waits_is_not_done_while_the_folder_is_copied() {
+    let trial = with(&["a.zip"]);
+    let running = game(&trial);
+    turned_on(&trial, &["a.zip"]).await;
+    let copy = trial.core.busy.begin("modded", InstanceWork::Copy);
+    let copy = copy.ok().unwrap();
+    ends(&trial, running);
+    assert_eq!(list(&trial).await, "a");
+    drop(copy);
+    trial.core.changer.settle_packs("modded");
+    assert_eq!(list(&trial).await, "+a");
 }
 
 #[tokio::test]

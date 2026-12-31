@@ -213,6 +213,16 @@
   border-color: transparent;
 }
 
+.packs-place .button[aria-disabled="true"] {
+  opacity: 0.5;
+}
+
+/* A pack that is turned on goes to the top. Else the page would go along with the element that has the keyboard, and
+   the player would lose their place in a long list. */
+.instance-mods .table tr:has(.packs-place):has(.switch:focus) {
+  overflow-anchor: none;
+}
+
 /* The buttons of all rows stand below each other, also when there are ten packs and more. */
 .packs-place > span > span {
   min-width: 2.5ch;

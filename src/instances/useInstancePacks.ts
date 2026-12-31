@@ -81,21 +81,21 @@ export function useInstancePacks(id: string, ending: string) {
     };
   }, [id, ending, looks]);
 
-  /** Turns a pack on or off. The switch shows it at once. The answer is why it could not be done. */
+  /** Turns a pack on or off. The switch shows it at once. */
   const turn = async ({ file }: InstancePack, isOn: boolean) => {
     const say = (isDone: boolean) => setState((now) => ({ ...now, switched: { ...now.switched, [file]: { isOn, isDone } } }));
     say(false);
     const answer = await commands.changePack(id, file, isOn ? "turnOn" : "turnOff");
     say(true);
     await lookAtThePacks();
-    return answer.status === "ok" ? "" : answer.error.message;
+    return answer;
   };
 
-  /** Lets a pack that is on change places with the one above it or below it. The answer is as above. */
+  /** Lets a pack that is on change places with the one above it or below it. */
   const move = async ({ file }: InstancePack, isUp: boolean) => {
     const answer = await commands.movePack(id, file, isUp);
     await lookAtThePacks();
-    return answer.status === "ok" ? "" : answer.error.message;
+    return answer;
   };
 
   return { ...state, lookAgain, checkNow, lookAtThePacks, turn, move };

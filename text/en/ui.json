@@ -357,7 +357,7 @@
   "find-packs.only-older": { "one": "No resource pack for this game version fits. {count} that is made for another one does.", "other": "No resource pack for this game version fits. {count} that are made for other ones do." },
   "find-packs.show-older": "Show packs for other versions",
   "find-packs.newest-for": "Newest is for {version}",
-  "find-packs.about-install": "Turn on a new pack in the game: Options, then Resource Packs.",
+  "find-packs.about-install": "A new pack goes to the top of the list and is turned on.",
   "pack-category.vanilla-like": "Vanilla-like",
   "pack-category.realistic": "Realistic",
   "pack-category.simplistic": "Simple",

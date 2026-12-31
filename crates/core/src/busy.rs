@@ -47,10 +47,10 @@ pub enum InstanceWork {
     Packs,
     /// Newer builds take the place of its resource packs.
     UpdatePacks,
-    /// The same is done with its resource packs, or their order changes.
-    ChangePacks,
     /// Mods that are there are turned on or off, or removed. That is no task and takes a moment.
     Change,
+    /// Resource packs that are there are turned on or off, removed, or get another place. That is no task either.
+    ChangePacks,
     /// Its Java is tried with its options, without the game. That is no task, and the player waits for it.
     TestJava,
     /// It goes into the recycle bin.

@@ -25,7 +25,7 @@ test.skipIf(!inject("testBuild"))("G3-9 Resource packs are turned on, ordered an
   const names = ["Bricks", "Clouds", "Doors"];
   for (const name of names) await writeFile(path.join(packs, `${name}.zip`), pack(`New ${name.toLowerCase()}`));
   const options = path.join(game, "options.txt");
-  /** What the game has in its file: the pack that wins stands last there. */
+  /** What the game has in its file: the pack that wins stands last there. One that the launcher has turned on has two names. */
   const written = async () => /^resourcePacks:(.*)$/m.exec(await readFile(options, "utf8"))![1];
   await writeFile(options, 'version:4600\r\nresourcePacks:["vanilla","file/Bricks.zip","file/Clouds.zip"]\r\nfov:0.5\r\n');
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -54,7 +54,7 @@ test.skipIf(!inject("testBuild"))("G3-9 Resource packs are turned on, ordered an
   await toggle("Doors").focus();
   await page.keyboard.press("Space");
   await expect.poll(list).toBe("1 Doors, 2 Clouds, 3 Bricks");
-  expect(await written()).toBe('["vanilla","file/Bricks.zip","file/Clouds.zip","file/Doors.zip"]');
+  expect(await written()).toBe('["vanilla","file/Bricks.zip","file/Clouds.zip","Doors.zip","file/Doors.zip"]');
   expect(await hasKeyboard(toggle("Doors"))).toBe(true);
   await move("Doors", "down").focus();
   await page.keyboard.press("Enter");
@@ -68,7 +68,7 @@ test.skipIf(!inject("testBuild"))("G3-9 Resource packs are turned on, ordered an
   // And with the pointer.
   await move("Bricks", "up").click();
   await expect.poll(list).toBe("1 Clouds, 2 Bricks, 3 Doors");
-  expect(await written()).toBe('["vanilla","file/Doors.zip","file/Bricks.zip","file/Clouds.zip"]');
+  expect(await written()).toBe('["vanilla","Doors.zip","file/Doors.zip","file/Bricks.zip","file/Clouds.zip"]');
   await toggle("Bricks").click();
   await expect.poll(list).toBe("1 Clouds, 2 Doors,  Bricks");
   expect(await readFile(options, "utf8")).toMatch(/^version:4600\r\n.*\r\nfov:0\.5\r\n/s);
@@ -82,7 +82,7 @@ test.skipIf(!inject("testBuild"))("G3-9 Resource packs are turned on, ordered an
   await writeFile(path.join(own, "Apples.zip"), pack("New apples"));
   await app.drags("dropped", path.join(own, "Apples.zip"));
   await expect.poll(list).toBe("1 Apples, 2 Bricks, 3 Clouds,  Doors");
-  expect(await written()).toBe('["vanilla","file/Clouds.zip","file/Bricks.zip","file/Apples.zip"]');
+  expect(await written()).toBe('["vanilla","file/Clouds.zip","file/Bricks.zip","Apples.zip","file/Apples.zip"]');
   for (const size of [{ width: 1280, height: 800 }, { width: 960, height: 600 }]) {
     await page.setViewportSize(size);
     expect(await frameProblems(page, { width: WIDTHS.list }), `${size.width}`).toEqual([]);
@@ -95,7 +95,7 @@ test.skipIf(!inject("testBuild"))("G3-9 Resource packs are turned on, ordered an
   await main.getByText("Removed: Bricks").waitFor();
   await expect.poll(list).toBe("1 Apples, 2 Clouds,  Doors");
   expect(await readdir(recycleBin)).toEqual(["Bricks.zip"]);
-  expect(await written()).toBe('["vanilla","file/Clouds.zip","file/Apples.zip"]');
+  expect(await written()).toBe('["vanilla","file/Clouds.zip","Apples.zip","file/Apples.zip"]');
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect.poll(() => main.getByRole("navigation").getByRole("link", { name: /^Resource packs/ }).innerText()).toMatch(/3$/);
 
@@ -121,7 +121,21 @@ test.skipIf(!inject("testBuild"))("G3-9 Resource packs are turned on, ordered an
   await main.getByRole("button", { name: "Stop game" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Stop game" }).click();
   await expect.poll(list, { timeout: 20_000 }).toBe("1 Eggs, 2 Doors, 3 Apples");
-  expect(await written()).toBe('["vanilla","file/Apples.zip","file/Doors.zip","file/Eggs.zip"]');
+  expect(await written()).toBe('["vanilla","Apples.zip","file/Apples.zip","Doors.zip","file/Doors.zip","Eggs.zip","file/Eggs.zip"]');
   expect((await readdir(recycleBin)).sort()).toEqual(["Bricks.zip", "Clouds.zip"]);
+
+  // In a long list the player stays where they are while they turn on one after the other with the pointer.
+  for (let at = 10; at < 30; at++) await writeFile(path.join(packs, `Part ${at}.zip`), pack(`Part ${at}`));
+  await page.setViewportSize({ width: 960, height: 600 });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  for (const name of ["Part 27", "Part 20"]) {
+    await toggle(name).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const place = () => page.evaluate(() => document.scrollingElement!.scrollTop);
+    const from = await place();
+    const box = (await toggle(name).boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect.poll(list).toMatch(new RegExp(`^1 ${name}, `));
+    expect(Math.abs((await place()) - from), name).toBeLessThan(150);
+  }
   await app.finish();
 });
