@@ -17,7 +17,6 @@ use tokio::time::MissedTickBehavior;
 
 use crate::Outlet;
 use crate::busy::{Begun, Busy, ForInstance, Held, InstanceWork};
-use crate::content::packs::PackKind;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
 use crate::net::{CancellationToken, Transfer};
@@ -81,14 +80,10 @@ impl Task {
     /// kind that of the same kind, and everything else that of everything else.
     fn is_before(&self, next: &ForInstance) -> bool {
         let this = self.instance.as_ref();
-        let packs_of = |one: &ForInstance| match one.work {
-            InstanceWork::Packs | InstanceWork::UpdatePacks => Some(PackKind::Resource),
-            InstanceWork::Shaders | InstanceWork::UpdateShaders => Some(PackKind::Shader),
-            _ => None,
-        };
         this.is_some_and(|this| {
-            let is_alike = packs_of(this) == packs_of(next);
-            this.id == next.id && this.project == next.project && is_alike
+            this.id == next.id
+                && this.project == next.project
+                && this.work.is_about_the_same(next.work)
         })
     }
 

@@ -84,6 +84,13 @@ impl Begun {
 }
 
 impl InstanceWork {
+    /// Whether both are about the same kind of packs, or neither is about packs.
+    pub(crate) fn is_about_the_same(self, other: Self) -> bool {
+        let is_for_packs = |one| matches!(one, Self::Packs | Self::UpdatePacks);
+        let is_for_shaders = |one| matches!(one, Self::Shaders | Self::UpdateShaders);
+        is_for_packs(self) == is_for_packs(other) && is_for_shaders(self) == is_for_shaders(other)
+    }
+
     /// Every rule about two things at the same instance is here: whether this one, which goes on, keeps
     /// `next` from beginning. One that `is_ending` was cancelled and only tidies up.
     fn keeps_out(self, next: Self, is_ending: bool) -> bool {
