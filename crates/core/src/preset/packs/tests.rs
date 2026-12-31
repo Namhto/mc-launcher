@@ -591,6 +591,41 @@ async fn the_packs_of_an_instance_go_into_its_preset_when_the_player_wants_them(
     assert_eq!(told[0].known, ["FANCY"]);
     assert_eq!(told[0].off, ["OLD", "Own.zip"]);
     assert!(told.iter().all(|one| one.local.is_empty()));
+
+    // A second file of a pack that is on is not said to stay out.
+    put(&trial, "fancy again.zip", FANCY);
+    let told = trial.core.mods_for_preset("modded").await.unwrap().packs;
+    assert_eq!(told[0].off, ["OLD", "Own.zip"]);
+}
+
+#[tokio::test]
+async fn packs_that_are_all_off_are_named_as_well() {
+    let trial = trial(&[], &[]);
+    put(&trial, "Own\u{202e} pack.zip", PLAIN);
+
+    let told = trial.core.mods_for_preset("modded").await.unwrap();
+
+    let [packs] = &told.packs[..] else {
+        panic!("{told:?}")
+    };
+    // The signs that nobody can see are left out.
+    assert_eq!(packs.off, ["Own pack.zip"]);
+    assert!(packs.known.is_empty() && packs.local.is_empty());
+}
+
+#[tokio::test]
+async fn where_the_pack_is_chosen_in_the_game_none_is_off_and_all_go_into_a_preset() {
+    let trial = trial(&[], &[FANCY, PLAIN]);
+    is_for(&trial, "1.6.4");
+    preset(&trial, &[], &[FANCY, PLAIN]);
+    apply(&trial).await;
+
+    let told = trial.core.mods_for_preset("modded").await.unwrap().packs;
+    assert_eq!(told[0].known, ["FANCY", "PLAIN"]);
+    assert!(told[0].off.is_empty());
+    let saved = trial.core.save_as_preset("modded", "All", true);
+    saved.await.unwrap();
+    assert_eq!(entries(&trial, "all"), ["fancy", "plain"]);
 }
 
 #[tokio::test]

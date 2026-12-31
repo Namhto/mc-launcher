@@ -139,7 +139,7 @@ impl Packer {
         let (packs, off) = self.in_order(id).await?;
         for (file, entry) in packs {
             let Some(entry) = entry else {
-                told.local.push(file);
+                told.local.push(on_one_line(&file));
                 continue;
             };
             if seen.insert(entry.project.clone()) {
@@ -157,7 +157,7 @@ impl Packer {
                 // Another file of it is on.
                 Some(entry) if seen.contains(&entry.project) => {}
                 Some(entry) => told.off.push(on_one_line(&entry.name)),
-                None => told.off.push(file),
+                None => told.off.push(on_one_line(&file)),
             }
         }
         Ok((chosen, told))

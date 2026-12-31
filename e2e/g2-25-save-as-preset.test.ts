@@ -88,5 +88,20 @@ test.skipIf(!inject("testBuild"))("G2-25 The mods of an instance become a preset
   // Back leads to the mods, which are as they were.
   await page.goBack();
   await main.getByRole("row", { name: "Lamps" }).waitFor();
+
+  // Without mods the Resource packs tab has it, and says why there is nothing for a preset.
+  const plain = path.join(dataFolder, "instances", "plain");
+  await mkdir(path.join(plain, ".minecraft", "resourcepacks"), { recursive: true });
+  await writeFile(path.join(plain, "instance.json"), JSON.stringify({ ...kept, name: "Plain", loader: undefined }));
+  await writeFile(path.join(plain, ".minecraft", "resourcepacks", "Mine.zip"), "my own pack");
+  await main.getByRole("link", { name: "Instances" }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await main.getByRole("link", { name: "Manage Plain" }).click();
+  await main.getByRole("link", { name: /^Resource packs/ }).click();
+  await main.getByRole("button", { name: "More for Resource packs" }).click();
+  await page.getByRole("menuitem", { name: "Save these packs as a preset" }).click();
+  const packs = page.getByRole("dialog", { name: "Save these packs as a preset" });
+  await packs.getByText("None of these packs can go into a preset.").waitFor();
+  await packs.getByText("Turned off, so they stay out: Mine.zip").waitFor();
   await app.finish();
 });

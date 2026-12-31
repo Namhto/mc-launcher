@@ -1298,7 +1298,10 @@ impl Core {
         let mut told = self.adder()?.portable(id).await?.1;
         for kind in [PackKind::Resource, PackKind::Shader] {
             let (_, packs) = self.packer(kind)?.portable(id).await?;
-            if !packs.known.is_empty() || !packs.local.is_empty() {
+            if [&packs.known, &packs.local, &packs.off]
+                .iter()
+                .any(|names| !names.is_empty())
+            {
                 told.packs.push(packs);
             }
         }
