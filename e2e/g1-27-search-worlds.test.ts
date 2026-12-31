@@ -1,17 +1,11 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { gzipSync } from "node:zlib";
 import { expect, inject, test } from "vitest";
 import { startApp } from "./app";
+import { levelDat as levelOf, text } from "./worlds";
 
 /** A `level.dat` as the game writes it, with nothing in it but the name of the world. */
-function levelDat(name: string) {
-  const text = (value: string) => Buffer.concat([Buffer.from([0, Buffer.byteLength(value)]), Buffer.from(value)]);
-  const [end, string, compound] = [0, 8, 10].map((tag) => Buffer.from([tag])) as [Buffer, Buffer, Buffer];
-  return gzipSync(
-    Buffer.concat([compound, text(""), compound, text("Data"), string, text("LevelName"), text(name), end, end]),
-  );
-}
+const levelDat = (name: string) => levelOf({ LevelName: text(name) });
 
 test("G1-27 The search finds an instance by its worlds, until that is switched off", async () => {
   const app = await startApp(inject("executable"));

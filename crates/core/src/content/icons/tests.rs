@@ -265,6 +265,39 @@ async fn a_pack_shows_its_picture() {
 }
 
 #[tokio::test]
+async fn a_world_shows_the_picture_that_the_game_took() {
+    let folder = tempfile::tempdir().unwrap();
+    let saves = folder.path().join("instances/pvp/.minecraft/saves");
+    let picture = png(64, 64);
+    let put = |world: &str, picture: &[u8]| {
+        fs::create_dir_all(saves.join(world)).unwrap();
+        fs::write(saves.join(world).join("level.dat"), "").unwrap();
+        fs::write(saves.join(world).join("icon.png"), picture).unwrap();
+    };
+    put("Mine", &picture);
+    put("Huge", &[&picture[..], &vec![0; picture::LARGEST]].concat());
+    put("Text", b"no picture");
+    put("../Outside", &picture);
+
+    for (instance, name, expected) in [
+        ("pvp", "Mine", address_of(&picture)),
+        ("pvp", "Huge", None),
+        ("pvp", "Text", None),
+        ("pvp", "Gone", None),
+        ("pvp", "../Outside", None),
+        ("../pvp", "Mine", None),
+    ] {
+        let of = IconOf::World {
+            instance: instance.into(),
+            folder: name.into(),
+        };
+        let found = kept(folder.path(), vec![of]).await;
+        assert_eq!(found[0].picture, expected, "{instance} {name}");
+        assert!(found[0].is_fresh);
+    }
+}
+
+#[tokio::test]
 async fn a_file_shows_the_icon_inside_it() {
     let folder = tempfile::tempdir().unwrap();
     let mods = folder.path().join("instances/modded/.minecraft/mods");

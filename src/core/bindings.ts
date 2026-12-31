@@ -211,6 +211,10 @@ export const commands = {
 	instances: (options?: InvokeOptions) => typedError<Instances, CoreError>(__TAURI_INVOKE("instances", undefined, options)),
 	/** The names of the worlds of every instance. It reads a file of each world. */
 	worldNames: (options?: InvokeOptions) => typedError<WorldNames[], CoreError>(__TAURI_INVOKE("world_names", undefined, options)),
+	/** The worlds of an instance. It reads the size of each of their files. */
+	worlds: (instance: string, options?: InvokeOptions) => typedError<World[], CoreError>(__TAURI_INVOKE("worlds", { instance }, options)),
+	/** Shows the player the folder of a world. */
+	showWorldFolder: (instance: string, folder: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("show_world_folder", { instance, folder }, options)),
 	/**
 	 * Makes a new instance and begins to fetch the game for it, which is a task. The first request of the
 	 * launcher makes the network ready, so this does not run in the thread of the window.
@@ -762,6 +766,11 @@ export type IconOf =
 { type: "pack"; data: {
 	instance: string,
 	file: string,
+} } | 
+/**  A world of an instance, by the name of its folder. */
+{ type: "world"; data: {
+	instance: string,
+	folder: string,
 } };
 
 export type Instance = {
@@ -1650,6 +1659,14 @@ export type RunningGame = {
 	stopping: boolean,
 };
 
+/**  Another version than that of the instance. */
+export type SavedIn = {
+	/**  Its name, which worlds from before 1.9 do not have. */
+	version?: string | null,
+	/**  Nothing while the launcher does not know which of the two came first. */
+	age?: WorldAge | null,
+};
+
 /**  One pack of a preset. */
 export type SeenPack = {
 	project: string,
@@ -1815,6 +1832,35 @@ export type WhyThere =
 export type WindowForAGame = "stays" | "goesDown" | "closes" | 
 /**  The game that it went down for broke, and the launcher says why. */
 "comesBack";
+
+/**  One world of an instance. */
+export type World = {
+	/**  The name of its folder, which no other world of the instance has. */
+	folder: string,
+	/**  The name that the game shows, or that of the folder when nobody can read the other. */
+	name: string,
+	mode?: WorldMode | null,
+	/**  In seconds since 1970. */
+	lastPlayed?: number | null,
+	/**  How many bytes its files have. */
+	size: number,
+	/**  The version that it was saved in, when that is another one than the instance has. */
+	savedIn?: SavedIn | null,
+	fault?: WorldFault | null,
+	/**  Another text for another picture. Without a picture there is none. */
+	picture?: string | null,
+};
+
+export type WorldAge = "newer" | "older";
+
+/**  Why nobody knows more about a world than its folder says. */
+export type WorldFault = 
+/**  Its `level.dat` is not there or makes no sense. */
+"damaged" | 
+/**  The system does not let the launcher read it. */
+"closed";
+
+export type WorldMode = "survival" | "creative" | "adventure" | "spectator" | "hardcore";
 
 /**  The worlds of one instance. */
 export type WorldNames = {

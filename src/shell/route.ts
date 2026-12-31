@@ -82,7 +82,7 @@ export const addressOfNewWith = (preset: string, from?: string) =>
   from === undefined ? `${addressOf(NEW_WITH_PRESET)}/${encodeURIComponent(preset)}` : `${addressOf(NEW_IN_PLACE)}/${encodeURIComponent(from)}/${encodeURIComponent(preset)}`;
 
 /** What the screen of an instance shows below its head. The Java options open from the settings. */
-const INSTANCE_PARTS = ["mods", "resource-packs", "shader-packs", "settings", "java", "logs"] as const;
+const INSTANCE_PARTS = ["mods", "resource-packs", "shader-packs", "worlds", "settings", "java", "logs"] as const;
 
 export type InstancePart = (typeof INSTANCE_PARTS)[number];
 

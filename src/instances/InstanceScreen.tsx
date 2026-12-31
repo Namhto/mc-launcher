@@ -20,6 +20,7 @@ import { useGames } from "../launch/useGames";
 import { InstanceMods } from "./InstanceMods";
 import { InstancePacks } from "./InstancePacks";
 import { InstanceSettings } from "./InstanceSettings";
+import { InstanceWorlds } from "./InstanceWorlds";
 import { JavaOptions } from "./JavaOptions";
 import "./instances.css";
 import { NoFabric } from "./NoFabric";
@@ -32,7 +33,7 @@ interface Props {
   heading: RefObject<HTMLHeadingElement | null>;
 }
 
-/** One instance. Its tabs come with their stories. So far there are Mods, Resource packs, Settings with the Java options behind them, and the logs in the More menu. */
+/** One instance. Its tabs come with their stories. So far there are Mods, Resource packs, Shader packs, Worlds, Settings with the Java options behind them, and the logs in the More menu. */
 export function InstanceScreen({ id, signIn, heading }: Props) {
   const tasks = useTasks();
   const named = useInstancePart();
@@ -123,6 +124,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
             <Tab {...linkTo("mods")} name={say("instance-mods.title")} count={instance.mods} />
             <Tab {...linkTo("resource-packs")} name={say("instance-packs.title")} count={instance.resourcePacks} />
             <Tab {...linkTo("shader-packs")} name={say("instance-shaders.title")} count={instance.shaderPacks} />
+            <Tab {...linkTo("worlds")} name={say("instance-worlds.title")} count={instance.worlds} />
             <Tab {...linkTo("settings")} isOpen={part === "settings" || part === "java"} name={say("instance.settings")} />
             {/* They open from the menu, and have a tab as long as they are open. */}
             {part === "logs" && <Tab {...linkTo("logs")} name={say("instance.logs")} />}
@@ -172,6 +174,8 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
               count={instance.shaderPacks}
               onRemoved={() => setRemovals((before) => before + 1)}
             />
+          ) : part === "worlds" ? (
+            <InstanceWorlds id={id} ending={`${lastEnding(tasks)} ${game?.since}`} count={instance.worlds} />
           ) : part === "java" ? (
             <JavaOptions instance={instance} ask={ask} startWithout={isAllowed && !game && !task ? startWithout : undefined} />
           ) : (

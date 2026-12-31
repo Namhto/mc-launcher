@@ -45,17 +45,19 @@ async function ask() {
 }
 
 /** What an icon belongs to. A mod is known by its content, so it stays the same while its name changes. A resource pack can
-    be too large for that, so it has a stamp in place of it. */
-export type IconFor = { project: string } | { instance: string; file: string; sha512: string } | { instance: string; pack: string; stamp: string };
+    be too large for that, so it has a stamp in place of it, and so has a world. */
+export type IconFor = { project: string } | { instance: string; file: string; sha512: string } | { instance: string; pack: string; stamp: string } | { instance: string; world: string; stamp: string };
 
 function keyOf(one: IconFor): string {
   if ("project" in one) return `project:${one.project}`;
+  if ("world" in one) return `world:${one.instance}/${one.world}/${one.stamp}`;
   return "pack" in one ? `pack:${one.instance}/${one.pack}/${one.stamp}` : `file:${one.sha512}`;
 }
 
 function questionOf(one: IconFor): IconOf {
   if ("project" in one) return { type: "project", data: one.project };
   const { instance } = one;
+  if ("world" in one) return { type: "world", data: { instance, folder: one.world } };
   return "pack" in one ? { type: "pack", data: { instance, file: one.pack } } : { type: "file", data: { instance, file: one.file } };
 }
 
@@ -64,7 +66,7 @@ const listen = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 
-/** The icon of a mod or a pack, as an address to draw, or nothing while there is none. Without `one` there never is. */
+/** The icon of a mod or a pack, or the picture of a world, as an address to draw, or nothing while there is none. Without `one` there never is. */
 export function useIcon(one: IconFor | undefined): string | undefined {
   const key = one && keyOf(one);
   const picture = useSyncExternalStore(listen, () => (key === undefined ? undefined : pictures.get(key)));

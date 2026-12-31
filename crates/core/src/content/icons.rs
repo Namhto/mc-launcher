@@ -1,4 +1,4 @@
-//! The icons of mods and packs. That of a project comes from its source and is kept on the disk, so a list looks the
+//! The icons of mods and packs, and the pictures of worlds. That of a project comes from its source and is kept on the disk, so a list looks the
 //! same without a network. That of a file which no source knows is inside the file.
 
 use std::fs;
@@ -21,6 +21,7 @@ use crate::event::LogLevel;
 use crate::instance;
 use crate::net::{Net, sha1_of};
 use crate::store::{not_saved, on_the_disk, replace};
+use crate::world;
 
 /// How long an icon is used before its source is asked whether there is another one.
 const FRESH: Duration = Duration::from_secs(7 * 24 * 60 * 60);
@@ -35,6 +36,8 @@ pub enum IconOf {
     File { instance: String, file: String },
     /// A resource pack in the folder of an instance, by the name of its file or folder.
     Pack { instance: String, file: String },
+    /// A world of an instance, by the name of its folder.
+    World { instance: String, folder: String },
 }
 
 /// What is known of an icon without asking anybody.
@@ -173,6 +176,17 @@ impl IconOf {
             Self::Pack { instance, file } => {
                 let folder = instance::packs_of(root, instance, PackKind::Resource).ok();
                 let picture = folder.and_then(|packs| packs::picture_of(&packs, file));
+                Icon {
+                    picture: picture.and_then(|picture| address_of(&picture)),
+                    is_fresh: true,
+                }
+            }
+            Self::World { instance, folder } => {
+                let saves = instance::worlds_of(root, instance).ok();
+                let world = saves.and_then(|saves| world::place_of(&saves, folder));
+                // One byte more shows that it is too large.
+                let most = picture::LARGEST as u64 + 1;
+                let picture = world.and_then(|world| world::picture_of(&world, most));
                 Icon {
                     picture: picture.and_then(|picture| address_of(&picture)),
                     is_fresh: true,

@@ -7,8 +7,7 @@ use serde::Serialize;
 use serde_json::Value;
 use specta::Type;
 
-use super::{Format, Formats, InstancePack, format, read};
-use crate::content::about::{LARGEST, from_json};
+use super::{Format, Formats, InstancePack, format};
 use crate::content::version::Version;
 use crate::install;
 use crate::instance;
@@ -147,7 +146,7 @@ fn other(formats: &Formats, wanted: Format, game: &str, all: &Releases) -> Optio
 
 /// The format that the client of the game says it takes, which it does since 1.14.
 fn stated(client: &Path) -> Option<Format> {
-    let about: Value = from_json(read(client, "version.json", LARGEST).ok()?).ok()?;
+    let about = install::client::about(client)?;
     let version = about.get("pack_version")?;
     let Some(major) = version.get("resource_major") else {
         return format(version.get("resource").unwrap_or(version), 0);
