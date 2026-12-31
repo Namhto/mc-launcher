@@ -82,11 +82,13 @@ export function GameLog({ id, log: { lines, problem }, ref }: Props) {
   useLayoutEffect(goToEnd, [found]);
   // A lower window takes some of its room, and so does the line below the log.
   useEffect(() => {
+    // It can be told of a size when the screen is already gone, and the ref is empty then.
+    const part = pane.current!;
     const watch = new ResizeObserver(() => {
-      height.current = pane.current!.clientHeight;
-      goToEnd();
+      height.current = part.clientHeight;
+      if (isAtEnd.current) part.scrollTop = part.scrollHeight;
     });
-    watch.observe(pane.current!);
+    watch.observe(part);
     return () => watch.disconnect();
   }, []);
 

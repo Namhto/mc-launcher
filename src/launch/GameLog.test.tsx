@@ -1,6 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { GameLogLine, LogLevel } from "../core/bindings";
 import { GameLog, headOf } from "./GameLog";
@@ -207,4 +207,8 @@ test("the end stays in view until the player scrolls away from it", async () => 
   fireEvent.scroll(pane);
   await more();
   expect(pane.scrollTop).toBe(1300);
+
+  // The browser can tell of a size once more when the player has just left the screen.
+  cleanup();
+  expect(resize).not.toThrow();
 });
