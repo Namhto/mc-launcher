@@ -14,7 +14,7 @@ import { PresetScreen } from "./presets/PresetScreen";
 import { PresetsScreen } from "./presets/PresetsScreen";
 import { EasterEgg } from "./settings/egg/EasterEgg";
 import { Settings } from "./settings/Settings";
-import { ADD_MODS, ADD_PACKS, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE, goBackToInstance, goTo, INSTANCE, NEW_IN_PLACE, NEW_INSTANCE, NEW_WITH_PRESET, PRESET, sidebarOf, SIGN_IN, useGivenPreset, useInstancePart, useIsChoice, useShownId, useScreen } from "./shell/route";
+import { ADD_MODS, ADD_PACKS, ADD_SHADERS, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE, goBackToInstance, goTo, INSTANCE, NEW_IN_PLACE, NEW_INSTANCE, NEW_WITH_PRESET, PRESET, sidebarOf, SIGN_IN, useGivenPreset, useInstancePart, useIsChoice, useShownId, useScreen } from "./shell/route";
 import { ScreenHead } from "./shell/ScreenHead";
 import { ABOUT } from "./shell/screens";
 import "./shell/shell.css";
@@ -80,7 +80,7 @@ function Screens() {
   return (
     <>
       <Sidebar open={screen} signIn={signIn} isCollapsed={isCollapsed} onCollapse={change} refused={refused} current={current} onTrayGone={() => current.current?.focus()} />
-      <main aria-label={say("app.name")} className={[NEW_INSTANCE, NEW_WITH_PRESET, NEW_IN_PLACE, APPLY_PRESET, APPLY_TO_INSTANCE].includes(open) ? "as-form" : [INSTANCE, ADD_MODS, ADD_PACKS].includes(open) ? undefined : width}>
+      <main aria-label={say("app.name")} className={[NEW_INSTANCE, NEW_WITH_PRESET, NEW_IN_PLACE, APPLY_PRESET, APPLY_TO_INSTANCE].includes(open) ? "as-form" : [INSTANCE, ADD_MODS, ADD_PACKS, ADD_SHADERS].includes(open) ? undefined : width}>
         {open === NEW_INSTANCE ? (
           <NewInstance heading={heading} />
         ) : open === NEW_WITH_PRESET ? (
@@ -92,7 +92,9 @@ function Screens() {
         ) : open === ADD_MODS ? (
           <AddMods key={shownId} id={shownId} heading={heading} />
         ) : open === ADD_PACKS ? (
-          <AddPacks key={shownId} id={shownId} heading={heading} />
+          <AddPacks key={place} id={shownId} kind="resource" heading={heading} />
+        ) : open === ADD_SHADERS ? (
+          <AddPacks key={place} id={shownId} kind="shader" heading={heading} />
         ) : open === PRESET ? (
           <PresetScreen key={shownId} id={shownId} heading={heading} />
         ) : open === ADD_TO_PRESET ? (

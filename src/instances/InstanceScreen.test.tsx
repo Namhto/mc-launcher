@@ -66,7 +66,7 @@ beforeEach(() => {
       loader: null,
       worlds: 0,
       mods: 0,
-      resourcePacks: 0, packInGame: false,
+      resourcePacks: 0, shaderPacks: 0, packInGame: false,
       lastPlayed: null,
       window: null,
       java: {},
@@ -953,6 +953,18 @@ test("a Vanilla instance has resource packs too, and its tab says how many", asy
   expect(tab.getAttribute("aria-current")).toBe("page");
 });
 
+test("the shader packs have a tab of their own", async () => {
+  saved = [{ ...saved[0]!, resourcePacks: 2, shaderPacks: 3 }];
+  window.location.hash = addressOfInstance("survival", "resource-packs");
+  await open();
+  await screen.findByRole("region", { name: "Resource packs" });
+
+  fireEvent.click(screen.getByRole("link", { name: "Shader packs 3" }));
+
+  await screen.findByRole("region", { name: "Shader packs" });
+  expect(screen.queryByRole("region", { name: "Resource packs" })).toBeNull();
+});
+
 test("an instance with Fabric opens with its mods, and a Vanilla one with its settings", async () => {
   window.location.hash = addressOfInstance("survival");
   await open();
@@ -971,7 +983,7 @@ test("an instance with Fabric opens with its mods, and a Vanilla one with its se
   saved = [{ ...saved[0]!, loader: { kind: "fabric", version: "0.20.1" } }];
   await open();
   const tabs = within(screen.getByRole("navigation", { name: "Parts of this instance" }));
-  expect(tabs.getAllByRole("link").map((tab) => tab.textContent)).toEqual(["Mods", "Resource packs", "Settings"]);
+  expect(tabs.getAllByRole("link").map((tab) => tab.textContent)).toEqual(["Mods", "Resource packs", "Shader packs", "Settings"]);
   await screen.findByRole("link", { name: "Add mods" });
   fireEvent.click(tabs.getByRole("link", { name: "Settings" }));
   await waitFor(() => expect(name().value).toBe("Survival"));

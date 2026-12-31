@@ -78,6 +78,8 @@ It does not begin while the game of the instance starts or runs.
 
 What a pack needs is not fetched: a few packs name a mod, which a Vanilla instance could not use.
 
+The Shader packs tab does the same, with `shaderpacks` ("What is different for a shader pack").
+
 ## Update resource packs
 
 1. The Resource packs tab says which packs have a newer build for the version of the game, as the Mods tab does. The player updates one of them, or all.
@@ -95,6 +97,17 @@ A zip file that the player has put there is known as with mods: when Modrinth kn
 4. No file is replaced. The same content under the same name is there already, and the launcher says so. Another content gets the next free name, such as "Fancy (1)". The game looks for `.zip` in small letters only, so the copy has it so.
 
 The tab lists what the game takes for a pack: every `.zip`, and every folder with a `pack.mcmeta`. The name is that of the project for a pack in the lockfile, else that of the file, as in the game. The description and the pack format come from `pack.mcmeta`, in every form that the versions of the game have had: `pack_format`, `supported_formats` (1.20.2 to 1.21.8), and `min_format` with `max_format` (since 1.21.9, which can be numbers like 88.1). The list is read anew when a task ends and when the player comes back to the window. Versions before 1.6 have texture packs in another folder and another form. The launcher does not know them. The versions 1.6.1 to 1.6.4 use one pack at a time, which they name in another line of their options, so there the player chooses it in the game, and the tab says so in the place of the switches. How a pack for another version is marked stands in `rules.md` ("Packs for another version").
+
+## What is different for a shader pack
+
+The Shader packs tab and Browse shader packs work as described above, with these differences (E11-5). They were read in the source of Iris.
+
+- Iris takes a zip file with a folder `shaders` in it, at whatever depth, and a folder with `shaders` at its top. A zip file without one is refused, or marked when it is in the folder already. The folder `assets/minecraft/shaders` of a resource pack does not count.
+- Browse shader packs lists only what Modrinth has for the loader `iris`. The instance need not have Iris: a pack is a file that waits for it, and the tab says that shader packs need the mod.
+- A shader pack says nothing about itself and has no picture. The row has its name, with the icon of the project when Modrinth knows it.
+- Iris uses one pack at a time and keeps its name in `config/iris.properties`, as `shaderPack`. What the player has set for a pack is in a file beside it, `<name>.zip.txt`. An update gives the pack another name, so both change with it (`packs/iris.rs`), and the pack in use stays the one in use. When they cannot be changed, the answer says that the pack has to be chosen again.
+- The player chooses the pack in the game, so the tab has no switch and no order. E11-7 brings the choice.
+- Remove leaves the settings of the pack where they are, so that they are there again when the pack comes back. While the game runs it waits, as with the other kinds.
 
 ## Turn a resource pack on or off, order it, or remove it
 

@@ -133,37 +133,37 @@ export const commands = {
 	openModPage: (project: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("open_mod_page", { project }, options)),
 	/** Shows the player the folder with the mods of an instance. */
 	showModsFolder: (instance: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("show_mods_folder", { instance }, options)),
-	/** The resource packs in the folder of an instance. */
-	instancePacks: (instance: string, options?: InvokeOptions) => typedError<InstancePack[], CoreError>(__TAURI_INVOKE("instance_packs", { instance }, options)),
-	/** A page of the resource packs that an instance can have. It asks Modrinth and waits for the answer. */
-	findPacks: (instance: string, wanted: PackSearch, options?: InvokeOptions) => typedError<FoundPacks, CoreError>(__TAURI_INVOKE("find_packs", { instance, wanted }, options)),
+	/** The packs of a kind in the folder of an instance. */
+	instancePacks: (instance: string, kind: PackKind, options?: InvokeOptions) => typedError<InstancePack[], CoreError>(__TAURI_INVOKE("instance_packs", { instance, kind }, options)),
+	/** A page of the packs of a kind that an instance can have. It asks Modrinth and waits for the answer. */
+	findPacks: (instance: string, kind: PackKind, wanted: PackSearch, options?: InvokeOptions) => typedError<FoundPacks, CoreError>(__TAURI_INVOKE("find_packs", { instance, kind, wanted }, options)),
 	/**
-	 * The projects of the resource packs that are in an instance. It reads its files the first time, and asks Modrinth
+	 * The projects of the packs of a kind that are in an instance. It reads its files the first time, and asks Modrinth
 	 * about those that the launcher has not put there.
 	 */
-	packsThere: (instance: string, options?: InvokeOptions) => typedError<string[], CoreError>(__TAURI_INVOKE("packs_there", { instance }, options)),
+	packsThere: (instance: string, kind: PackKind, options?: InvokeOptions) => typedError<string[], CoreError>(__TAURI_INVOKE("packs_there", { instance, kind }, options)),
 	/**
-	 * Which resource packs of an instance have a newer build. It asks Modrinth and waits for the answer. `anew` asks also
+	 * Which packs of a kind have a newer build for an instance. It asks Modrinth and waits for the answer. `anew` asks also
 	 * when the last answer is only minutes old.
 	 */
-	packUpdates: (instance: string, anew: boolean, options?: InvokeOptions) => typedError<PackUpdates, CoreError>(__TAURI_INVOKE("pack_updates", { instance, anew }, options)),
-	/** Begins to add a resource pack from Modrinth to an instance. */
-	installPack: (instance: string, project: string, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("install_pack", { instance, project }, options)),
-	/** Begins to update a resource pack of an instance, or all of them when none is named. */
-	updatePacks: (instance: string, project: string | null, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("update_packs", { instance, project }, options)),
+	packUpdates: (instance: string, kind: PackKind, anew: boolean, options?: InvokeOptions) => typedError<PackUpdates, CoreError>(__TAURI_INVOKE("pack_updates", { instance, kind, anew }, options)),
+	/** Begins to add a pack from Modrinth to an instance. */
+	installPack: (instance: string, kind: PackKind, project: string, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("install_pack", { instance, kind, project }, options)),
+	/** Begins to update a pack of an instance, or all of a kind when none is named. */
+	updatePacks: (instance: string, kind: PackKind, project: string | null, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("update_packs", { instance, kind, project }, options)),
 	/**
-	 * Lets the player choose files and adds them to the resource packs of an instance. It waits for the player. When
+	 * Lets the player choose files and adds them to the packs of an instance. It waits for the player. When
 	 * they choose nothing, nothing happens.
 	 */
-	choosePacks: (instance: string, options?: InvokeOptions) => typedError<AddedPacks, CoreError>(__TAURI_INVOKE("choose_packs", { instance }, options)),
-	/** Adds the files that the player has dropped on the window to the resource packs of an instance. */
-	addDroppedPacks: (instance: string, options?: InvokeOptions) => typedError<AddedPacks, CoreError>(__TAURI_INVOKE("add_dropped_packs", { instance }, options)),
-	/** Turns a resource pack of an instance on or off, or removes it. While its game runs, that waits for the end. */
-	changePack: (instance: string, file: string, change: ModChange, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("change_pack", { instance, file, change }, options)),
+	choosePacks: (instance: string, kind: PackKind, options?: InvokeOptions) => typedError<AddedPacks, CoreError>(__TAURI_INVOKE("choose_packs", { instance, kind }, options)),
+	/** Adds the files that the player has dropped on the window to the packs of an instance. */
+	addDroppedPacks: (instance: string, kind: PackKind, options?: InvokeOptions) => typedError<AddedPacks, CoreError>(__TAURI_INVOKE("add_dropped_packs", { instance, kind }, options)),
+	/** Turns a resource pack of an instance on or off, or removes a pack of any kind. While its game runs, that waits for the end. */
+	changePack: (instance: string, kind: PackKind, file: string, change: ModChange, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("change_pack", { instance, kind, file, change }, options)),
 	/** Lets a resource pack of an instance change places with the next one that is on, above it or below it. */
 	movePack: (instance: string, file: string, isUp: boolean, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("move_pack", { instance, file, isUp }, options)),
-	/** Shows the player the folder with the resource packs of an instance. */
-	showPacksFolder: (instance: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("show_packs_folder", { instance }, options)),
+	/** Shows the player the folder with the packs of a kind of an instance. */
+	showPacksFolder: (instance: string, kind: PackKind, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("show_packs_folder", { instance, kind }, options)),
 	/** Turns mods of an instance on or off, or removes them. While its game runs, that waits for the end. */
 	changeMods: (instance: string, files: string[], change: ModChange, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("change_mods", { instance, files, change }, options)),
 	/** The libraries that nothing needs without a mod. It asks Modrinth and waits for the answer. */
@@ -560,7 +560,7 @@ export type ForInstance = {
 	/**  The ID of the instance. */
 	id: string,
 	work: InstanceWork,
-	/**  The project of the mod or the resource pack that is added or updated. */
+	/**  The project of the mod or the pack that is added or updated. */
 	project?: string | null,
 };
 
@@ -615,7 +615,7 @@ export type FoundPack = {
 	isTooOld: boolean,
 };
 
-/**  One page of resource packs. */
+/**  One page of packs. */
 export type FoundPacks = {
 	packs: FoundPack[],
 	/**  How many Modrinth has on all pages. A few of them may turn out to have no file that the game reads. */
@@ -732,10 +732,11 @@ export type Instance = {
 	game: Game,
 	/**  Without one it is Vanilla. */
 	loader?: Loader | null,
-	/**  How many worlds, mods and resource packs are in its folder. */
+	/**  How many worlds, mods, resource packs and shader packs are in its folder. */
 	worlds: number,
 	mods: number,
 	resourcePacks: number,
+	shaderPacks: number,
 	/**  Its resource pack is chosen in the game alone, because this version keeps that in a way of its own. */
 	packInGame: boolean,
 	/**  When it was played last, in seconds since 1970. */
@@ -821,7 +822,7 @@ export type InstanceMods = {
 	lastUpdate?: LastUpdate | null,
 };
 
-/**  A resource pack in the folder of an instance. */
+/**  A pack in the folder of an instance. A shader pack says nothing about itself and nothing about formats. */
 export type InstancePack = {
 	/**  The name of its file or of its folder. */
 	file: string,
@@ -845,7 +846,7 @@ export type InstancePack = {
 	fault?: PackFault | null,
 	/**  Changes when the file does. */
 	stamp: string,
-	/**  Whether the game uses it. It says so itself, in its own file. */
+	/**  Whether the game uses it. It says so itself, in its own file. Which shader pack Iris uses is not known here. */
 	isOn: boolean,
 	/**  What happens to it once the game has ended. */
 	waiting?: ModChange | null,
@@ -874,10 +875,16 @@ export type InstanceWork =
 "packs" | 
 /**  Newer builds take the place of its resource packs. */
 "updatePacks" | 
+/**  Shader packs are added to it. */
+"shaders" | 
+/**  Newer builds take the place of its shader packs. */
+"updateShaders" | 
 /**  Mods that are there are turned on or off, or removed. That is no task and takes a moment. */
 "change" | 
 /**  Resource packs that are there are turned on or off, removed, or get another place. That is no task either. */
 "changePacks" | 
+/**  The same for shader packs. */
+"changeShaders" | 
 /**  Its Java is tried with its options, without the game. That is no task, and the player waits for it. */
 "testJava" | 
 /**  It goes into the recycle bin. */
@@ -1276,12 +1283,14 @@ export type PackAge = "newer" | "older" |
 "tooOld";
 
 /**
- *  What a resource pack looks like, and how many pixels a side of its blocks has. The names are those of Modrinth,
- *  which has more.
+ *  What a pack looks like, how many pixels a side of its blocks has, and for a shader pack how much the graphics card has
+ *  to do. The names are those of Modrinth, which has more.
  */
-export type PackCategory = "vanilla-like" | "realistic" | "simplistic" | "themed" | "8x-" | "16x" | "32x" | "48x" | "64x" | "128x" | "256x" | "512x+";
+export type PackCategory = "vanilla-like" | "realistic" | "simplistic" | "themed" | "8x-" | "16x" | "32x" | "48x" | "64x" | "128x" | "256x" | "512x+" | "semi-realistic" | "fantasy" | "cartoon" | "potato" | "low" | "medium" | "high" | 
+/**  It is made for pictures and not for playing. */
+"screenshot";
 
-/**  What is wrong with a file that should be a resource pack. */
+/**  What is wrong with a file that should be a pack. */
 export type PackFault = 
 /**  It is a folder or a file of another kind. */
 "noZip" | 
@@ -1289,17 +1298,19 @@ export type PackFault =
 "damaged" | 
 /**  A path in the archive leads out of the folder that it would be unpacked in. */
 "unsafe" | 
-/**  It has no `pack.mcmeta` at its top. */
+/**  It has no `pack.mcmeta` at its top, or as a shader pack no folder `shaders`. */
 "noPack" | 
 /**  Its `pack.mcmeta` makes no sense to the launcher. The game reads some that the launcher does not. */
 "unclear";
 
+/**  The kinds of packs that an instance has a folder for. The game reads resource packs, and Iris reads shader packs. */
+export type PackKind = "resource" | "shader";
+
 /**  What the player wants to see. */
 export type PackSearch = {
 	words: string,
-	/**  A pack has to be in one of each of the two, when there are any. */
-	styles: PackCategory[],
-	resolutions: PackCategory[],
+	/**  A pack has to be in one of each group that has any. */
+	categories: PackCategory[][],
 	order: Order,
 	/**  The first one is 0. */
 	page: number,
@@ -1309,7 +1320,7 @@ export type PackSearch = {
 	without: string[],
 };
 
-/**  What the source says about the resource packs of an instance. */
+/**  What the source says about the packs of an instance. */
 export type PackUpdates = {
 	/**  The projects with a newer build for the version of the game. */
 	newer: string[],

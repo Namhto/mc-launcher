@@ -1,9 +1,10 @@
-//! The resource packs of an instance: what is in its folder, and how a file of the player gets there. The game reads
-//! a pack as it is, so nothing is ever unpacked.
+//! The resource packs and the shader packs of an instance: what is in their folders, and how a file of the player gets
+//! there. The game and Iris read a pack as it is, so nothing is ever unpacked.
 
 pub mod add;
 mod change;
 pub mod find;
+mod iris;
 pub(crate) mod made_for;
 pub mod online;
 mod options;
@@ -25,7 +26,8 @@ use self::made_for::OtherVersion;
 use super::about::{LARGEST, from_json, line_of, seen, shown};
 use super::change::ModChange;
 use super::lock::Lock;
-use super::{Stage, picture};
+use super::{Kind, Stage, picture};
+use crate::busy::InstanceWork;
 use crate::error::{Error, ErrorCode, Result};
 use crate::install;
 use crate::instance;
@@ -41,7 +43,52 @@ const ENDING: &str = ".zip";
 const ABOUT: &str = "pack.mcmeta";
 const PICTURE: &str = "pack.png";
 
-/// A resource pack in the folder of an instance.
+/// The folder that makes a shader pack one, and the one that everything of a resource pack is in, also shaders.
+const SHADERS: &str = "shaders";
+const ASSETS: &str = "assets";
+
+/// The kinds of packs that an instance has a folder for. The game reads resource packs, and Iris reads shader packs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PackKind {
+    #[default]
+    Resource,
+    Shader,
+}
+
+impl PackKind {
+    /// What the lockfile and a source call it.
+    pub(crate) fn content(self) -> Kind {
+        self.pick(Kind::ResourcePack, Kind::ShaderPack)
+    }
+
+    /// One thing for each kind.
+    pub(crate) fn pick<T>(self, resource: T, shader: T) -> T {
+        match self {
+            Self::Resource => resource,
+            Self::Shader => shader,
+        }
+    }
+
+    pub(crate) fn is_resource(&self) -> bool {
+        *self == Self::Resource
+    }
+
+    /// Packs come, get a newer build, and are changed by the player.
+    pub(crate) fn adding(self) -> InstanceWork {
+        self.pick(InstanceWork::Packs, InstanceWork::Shaders)
+    }
+
+    pub(crate) fn updating(self) -> InstanceWork {
+        self.pick(InstanceWork::UpdatePacks, InstanceWork::UpdateShaders)
+    }
+
+    pub(crate) fn changing(self) -> InstanceWork {
+        self.pick(InstanceWork::ChangePacks, InstanceWork::ChangeShaders)
+    }
+}
+
+/// A pack in the folder of an instance. A shader pack says nothing about itself and nothing about formats.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct InstancePack {
@@ -67,13 +114,13 @@ pub struct InstancePack {
     pub fault: Option<PackFault>,
     /// Changes when the file does.
     pub stamp: String,
-    /// Whether the game uses it. It says so itself, in its own file.
+    /// Whether the game uses it. It says so itself, in its own file. Which shader pack Iris uses is not known here.
     pub is_on: bool,
     /// What happens to it once the game has ended.
     pub waiting: Option<ModChange>,
 }
 
-/// What is wrong with a file that should be a resource pack.
+/// What is wrong with a file that should be a pack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum PackFault {
@@ -83,7 +130,7 @@ pub enum PackFault {
     Damaged,
     /// A path in the archive leads out of the folder that it would be unpacked in.
     Unsafe,
-    /// It has no `pack.mcmeta` at its top.
+    /// It has no `pack.mcmeta` at its top, or as a shader pack no folder `shaders`.
     NoPack,
     /// Its `pack.mcmeta` makes no sense to the launcher. The game reads some that the launcher does not.
     Unclear,
@@ -213,7 +260,7 @@ fn name_of(file: &str) -> String {
 }
 
 /// The packs in a folder with the names of their files. A folder that is not there has none. It blocks.
-fn in_folder(folder: &Path) -> io::Result<Vec<(String, PathBuf)>> {
+fn in_folder(folder: &Path, kind: PackKind) -> io::Result<Vec<(String, PathBuf)>> {
     let entries = match fs::read_dir(folder) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         entries => entries?,
@@ -223,7 +270,7 @@ fn in_folder(folder: &Path) -> io::Result<Vec<(String, PathBuf)>> {
         let entry = entry?;
         // The name goes to the UI and comes back, so it has to be a text.
         if let Ok(name) = entry.file_name().into_string()
-            && is_pack(&entry.path(), &name)
+            && is_pack(&entry.path(), &name, kind)
         {
             packs.push((name, entry.path()));
         }
@@ -236,24 +283,30 @@ pub(crate) fn is_pack_name(name: &str) -> bool {
     is_file_name(name) && name.len() > ENDING.len() && name.ends_with(ENDING)
 }
 
-/// Whether the game takes this for a pack, as far as that can be seen from outside.
-fn is_pack(path: &Path, name: &str) -> bool {
-    name.ends_with(ENDING) && path.is_file() || path.join(ABOUT).is_file()
+/// Whether the game or Iris takes this for a pack, as far as that can be seen from outside.
+fn is_pack(path: &Path, name: &str, kind: PackKind) -> bool {
+    let is_folder = || kind.pick(path.join(ABOUT).is_file(), path.join(SHADERS).is_dir());
+    name.ends_with(ENDING) && path.is_file() || is_folder()
 }
 
 /// How many packs are in a folder. One that cannot be read has none. It blocks.
-pub(crate) fn count(folder: &Path) -> u32 {
-    let packs = in_folder(folder).unwrap_or_default();
+pub(crate) fn count(folder: &Path, kind: PackKind) -> u32 {
+    let packs = in_folder(folder, kind).unwrap_or_default();
     u32::try_from(packs.len()).unwrap_or(u32::MAX)
 }
 
-/// The packs in a folder with what the lockfile knows about them: those that are `on`, whose names stand there from
+/// The packs of a kind in a folder with what the lockfile knows about them: those that are `on`, whose names stand there from
 /// the one that wins to the last, and then the others in the order of their names. It opens each of them, and blocks.
-pub(crate) fn packs_in(folder: &Path, lock: &Lock, on: &[String]) -> Result<Vec<InstancePack>> {
-    let packs = in_folder(folder).map_err(|error| not_read(folder, &error))?;
+pub(crate) fn packs_in(
+    folder: &Path,
+    kind: PackKind,
+    lock: &Lock,
+    on: &[String],
+) -> Result<Vec<InstancePack>> {
+    let packs = in_folder(folder, kind).map_err(|error| not_read(folder, kind, &error))?;
     let mut packs: Vec<InstancePack> = packs
         .into_iter()
-        .map(|(file, path)| look(file, &path, lock, on))
+        .map(|(file, path)| look(file, &path, kind, lock, on))
         .collect();
     packs.sort_by_cached_key(|pack| {
         let place = on.iter().position(|file| *file == pack.file);
@@ -263,13 +316,21 @@ pub(crate) fn packs_in(folder: &Path, lock: &Lock, on: &[String]) -> Result<Vec<
     Ok(packs)
 }
 
-/// The packs of an instance, compared with its version of the game. It blocks.
-pub(crate) fn of_instance(root: &Path, id: &str, all: &Releases) -> Result<Vec<InstancePack>> {
+/// The packs of an instance. Resource packs are compared with its version of the game. It blocks.
+pub(crate) fn of_instance(
+    root: &Path,
+    id: &str,
+    kind: PackKind,
+    all: &Releases,
+) -> Result<Vec<InstancePack>> {
     // Without it the packs are there all the same. Whoever looks for updates says what is wrong with it.
     let lock = Lock::read(&instance::folder_of(root, id)?).unwrap_or_default();
-    let folder = instance::packs_of(root, id)?;
+    let folder = instance::packs_of(root, id, kind)?;
+    if kind == PackKind::Shader {
+        return packs_in(&folder, kind, &lock, &[]);
+    }
     let on = folder.parent().map_or(Ok(Vec::new()), options::packs_on)?;
-    let mut packs = packs_in(&folder, &lock, &on)?;
+    let mut packs = packs_in(&folder, kind, &lock, &on)?;
     // Nobody knows its version then, and the packs are there all the same.
     if let Ok(instance) = instance::one(root, id) {
         let game = instance.played().game;
@@ -279,14 +340,19 @@ pub(crate) fn of_instance(root: &Path, id: &str, all: &Releases) -> Result<Vec<I
     Ok(packs)
 }
 
-fn not_read(folder: &Path, error: &io::Error) -> Error {
+fn not_read(folder: &Path, kind: PackKind, error: &io::Error) -> Error {
     let detail = format!("{}: {error}", folder.display());
-    Error::new(ErrorCode::Storage, say("packs.not-read"), detail)
+    let message = kind.pick(say("packs.not-read"), say("shaders.not-read"));
+    Error::new(ErrorCode::Storage, message, detail)
 }
 
-fn look(file: String, path: &Path, lock: &Lock, on: &[String]) -> InstancePack {
-    let (about, fault) = match about(path) {
-        Ok(section) => (Some(section), None),
+fn look(file: String, path: &Path, kind: PackKind, lock: &Lock, on: &[String]) -> InstancePack {
+    let looked = match kind {
+        PackKind::Resource => about(path).map(Some),
+        PackKind::Shader => has_shaders(path).map(|()| None),
+    };
+    let (about, fault) = match looked {
+        Ok(section) => (section, None),
         Err(fault) => (None, Some(fault)),
     };
     let mut words = String::new();
@@ -296,13 +362,13 @@ fn look(file: String, path: &Path, lock: &Lock, on: &[String]) -> InstancePack {
     // To read all of it would take too long here. Whoever looks for updates does that.
     let size = path.is_file().then(|| fs::metadata(path).ok()).flatten();
     let size = size.map(|about| about.len());
-    let mut packs = lock.packs();
+    let mut packs = lock.packs(kind);
     let entry = packs.find(|one| one.file_name() == file && Some(one.size) == size);
     let stamp = stamp_of(path);
     InstancePack {
         is_on: on.contains(&file),
         other_version: None,
-        waiting: lock.waits_for_pack(&file, &stamp),
+        waiting: lock.waits_for_pack(kind, &file, &stamp),
         name: entry.map_or_else(|| name_of(&file), |entry| entry.name.clone()),
         shown_file: seen(&without_colours(&file)),
         project: entry.map(|entry| entry.project.clone()),
@@ -325,11 +391,30 @@ fn about(path: &Path) -> std::result::Result<Section, PackFault> {
     Ok(about.pack)
 }
 
-/// The picture of a pack, which can be anything that has the size of one.
+/// Whether Iris finds shaders in a pack. In an archive their folder can be inside of others, as Iris has it. Those of a
+/// resource pack are for the game itself, and Iris cannot draw with them.
+fn has_shaders(path: &Path) -> std::result::Result<(), PackFault> {
+    // Only a folder with them is taken for a pack.
+    if path.is_dir() {
+        return Ok(());
+    }
+    let archive = open(path)?;
+    let has_some = archive.file_names_raw().any(|name| {
+        let mut folders: Vec<&[u8]> = name.split(|sign| *sign == b'/').collect();
+        folders.pop();
+        folders.contains(&SHADERS.as_bytes()) && !folders.contains(&ASSETS.as_bytes())
+    });
+    match has_some {
+        true => Ok(()),
+        false => Err(PackFault::NoPack),
+    }
+}
+
+/// The picture of a resource pack, which can be anything that has the size of one.
 pub(crate) fn picture_of(folder: &Path, file: &str) -> Option<Vec<u8>> {
     let path = folder.join(file);
     let is_name = Path::new(file).file_name().is_some_and(|name| name == file);
-    let is_one = is_name && is_pack(&path, file);
+    let is_one = is_name && is_pack(&path, file, PackKind::Resource);
     // One byte more shows that it is too large.
     let most = picture::LARGEST as u64 + 1;
     is_one.then(|| read(&path, PICTURE, most).ok()).flatten()

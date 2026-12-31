@@ -16,7 +16,7 @@ const instance = (id: string, name: string, version: string, more: Partial<Insta
   loader: null,
   worlds: 0,
   mods: 0,
-  resourcePacks: 0, packInGame: false,
+  resourcePacks: 0, shaderPacks: 0, packInGame: false,
   lastPlayed: null,
   java: {},
   installed: true,
@@ -30,7 +30,7 @@ const pvp = instance("pvp-1-8-9", "PvP 1.8.9", "1.8.9");
 const performance = instance("performance", "Fabric Performance", "26.4.1", {
   loader: { kind: "fabric", version: "0.20.1" },
   mods: 14,
-  resourcePacks: 0, packInGame: false,
+  resourcePacks: 0, shaderPacks: 0, packInGame: false,
   worlds: 3,
 });
 const signedIn: SignIn = { type: "signedIn", player: { name: "PixelMarten", face: null }, problem: null };

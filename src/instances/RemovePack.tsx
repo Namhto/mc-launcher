@@ -1,4 +1,4 @@
-import { commands, type InstancePack } from "../core/bindings";
+import { commands, type InstancePack, type PackKind } from "../core/bindings";
 import { Dialog } from "../parts/Dialog";
 import { useOnce } from "../parts/useOnce";
 import { say } from "../text/say";
@@ -6,6 +6,7 @@ import { say } from "../text/say";
 interface Props {
   /** The instance. */
   id: string;
+  kind: PackKind;
   pack: Pick<InstancePack, "file" | "name">;
   /** Whether its game runs. The pack goes when that has ended. */
   isRunning: boolean;
@@ -13,9 +14,9 @@ interface Props {
   onDone: () => void;
 }
 
-/** Asks before a resource pack goes. Unlike a mod, nothing else needs it. */
-export function RemovePack({ id, pack: { file, name }, isRunning, onClose, onDone }: Props) {
-  const { problem, isBusy, run } = useOnce(() => commands.changePack(id, file, "remove"), onDone);
+/** Asks before a pack goes. Unlike a mod, nothing else needs it. */
+export function RemovePack({ id, kind, pack: { file, name }, isRunning, onClose, onDone }: Props) {
+  const { problem, isBusy, run } = useOnce(() => commands.changePack(id, kind, file, "remove"), onDone);
   return (
     <Dialog
       title={say("remove-mod.title", { name })}

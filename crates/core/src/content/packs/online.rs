@@ -1,4 +1,4 @@
-//! Resource packs from a source: one comes into an instance, and newer builds take the place of those that are there.
+//! Packs from a source: one comes into an instance, and newer builds take the place of those that are there.
 //! The files wait aside until all of them have come and are the right ones.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -13,7 +13,7 @@ use tokio::sync::MutexGuard;
 
 use super::add::{not_added, settle};
 use super::find::{best, fits};
-use super::{in_folder, is_pack_name, options, stamp_of};
+use super::{PackKind, in_folder, iris, is_pack_name, options, stamp_of};
 use crate::Outlet;
 use crate::content::change::Changer;
 use crate::content::lock::{Entry, Lock};
@@ -29,7 +29,7 @@ use crate::store::{on_the_disk, patiently};
 use crate::task::Step;
 use crate::text::{Text, fill, say};
 
-/// What the source says about the resource packs of an instance.
+/// What the source says about the packs of an instance.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct PackUpdates {
     /// The projects with a newer build for the version of the game.
@@ -64,6 +64,7 @@ impl Hashes {
 /// What the work with packs of a source needs. It is a copy of its own, because the work goes on in the background.
 #[derive(Clone)]
 pub(crate) struct Packer {
+    pub kind: PackKind,
     pub source: Arc<dyn Source>,
     pub net: Net,
     /// The data folder.
@@ -85,6 +86,7 @@ struct PackFile {
 
 /// The packs of an instance as they are now.
 struct Seen {
+    kind: PackKind,
     /// The folder of the instance, which has the lockfile.
     instance: PathBuf,
     folder: PathBuf,
@@ -94,7 +96,8 @@ struct Seen {
 
 impl Seen {
     fn entry_of(&self, file: &PackFile) -> Option<&Entry> {
-        self.lock.packs().find(|one| one.sha512 == file.sha512)
+        let mut packs = self.lock.packs(self.kind);
+        packs.find(|one| one.sha512 == file.sha512)
     }
 
     /// The file of a project that the lockfile has. The player can have a copy of it, which is not the one that the
@@ -125,8 +128,8 @@ impl Packer {
     /// The name of a pack, for the title of the task.
     pub async fn name_of(&self, project: &str) -> Result<String> {
         let details = self.source.project(project).await?;
-        let details = details
-            .ok_or_else(|| Error::new(ErrorCode::Unavailable, say("packs.gone"), project))?;
+        let gone = self.kind.pick(say("packs.gone"), say("shaders.gone"));
+        let details = details.ok_or_else(|| Error::new(ErrorCode::Unavailable, gone, project))?;
         Ok(on_one_line(&details.project.name))
     }
 
@@ -148,7 +151,7 @@ impl Packer {
             }
             // Those of the lockfile are right all the same.
             Err(error) => {
-                let line = format!("nobody says which resource packs {id:?} has: {error}");
+                let line = format!("nobody says which packs {id:?} has: {error}");
                 self.out.log(LogLevel::Warning, line);
             }
         }
@@ -176,23 +179,26 @@ impl Packer {
         let aside = Aside::new(&self.root, PACKS);
         self.fetch(vec![build.file.into_folder(aside.path())?], step)
             .await?;
-        let line = format!("{id:?} has the resource pack {} now", build.file.name);
+        let line = format!("{id:?} has the pack {} now", build.file.name);
         let (root, this_id, called) = (self.root.clone(), id.to_owned(), name.to_owned());
-        let changer = Arc::clone(&self.changer);
+        let (changer, kind) = (Arc::clone(&self.changer), self.kind);
         let said = on_the_disk(&seen.folder, move |folder| {
             // An instance that is gone does not come back.
             instance::game_of(&root, &this_id)?;
             fs::create_dir_all(folder).map_err(|error| not_added(folder, &error))?;
             let copy = aside.path().join(&build.file.name);
             let (file, is_new) = settle(&copy, folder, &build.file.name)?;
-            let entry = Entry::of_pack(&build, &called, &file);
+            let entry = Entry::of_pack(kind, &build, &called, &file);
             Lock::change_packs(&seen.instance, |lock| lock.put(entry)).inspect_err(|_| {
                 if is_new {
                     let _ = patiently(|| fs::rename(folder.join(&file), &copy));
                 }
             })?;
             let said = fill("packs.added", &[("names", &called)]);
-            Ok(changer.turn_on_new(&this_id, &[file], said))
+            Ok(match kind {
+                PackKind::Resource => changer.turn_on_new(&this_id, &[file], said),
+                PackKind::Shader => said,
+            })
         })
         .await?;
         self.out.log(LogLevel::Info, line);
@@ -202,16 +208,18 @@ impl Packer {
     /// The build that is installed for a version of the game.
     async fn build_for(&self, project: &str, game: &str) -> Result<Build> {
         for game_asked in [Some(game), None] {
-            let builds = self.source.builds(project, &fits(game_asked)).await?;
+            let builds = self
+                .source
+                .builds(project, &fits(self.kind, game_asked))
+                .await?;
             if let Some(build) = best(&builds.unwrap_or_default(), game) {
                 return Ok(build.clone());
             }
         }
-        Err(Error::new(
-            ErrorCode::Unavailable,
-            say("packs.no-build"),
-            project,
-        ))
+        let message = self
+            .kind
+            .pick(say("packs.no-build"), say("shaders.no-build"));
+        Err(Error::new(ErrorCode::Unavailable, message, project))
     }
 
     /// Which packs have a newer build for the version of the game. A file that the player has put there, and that the
@@ -278,7 +286,9 @@ impl Packer {
         let (seen, mut newer) = step.unless_stopped(look).await?;
         newer.retain(|one, _| project.is_none_or(|project| project == one));
         if newer.is_empty() {
-            return Ok(say("packs.up-to-date"));
+            return Ok(self
+                .kind
+                .pick(say("packs.up-to-date"), say("shaders.up-to-date")));
         }
         let aside = Aside::new(&self.root, PACKS);
         let (mut coming, mut files) = (Vec::new(), Vec::new());
@@ -302,21 +312,28 @@ impl Packer {
         names.sort_by_cached_key(|name| name.to_lowercase());
         let names = names.join(", ");
         let (hashes, root, this_id) = (Arc::clone(&self.hashes), self.root.clone(), id.to_owned());
+        let kind = self.kind;
         let left = on_the_disk(&seen.folder, move |folder| {
             let game = instance::game_of(&root, &this_id)?;
-            let renamed = exchange(folder, &seen.instance, aside.path(), &coming, &hashes)?;
+            let renamed = exchange(kind, folder, &seen.instance, aside.path(), &coming, &hashes)?;
             // The packs are there, and what may be wrong now is only that one of them is off.
-            Ok(options::rename_packs(&game, &renamed).err())
+            Ok(match kind {
+                PackKind::Resource => options::rename_packs(&game, &renamed).err(),
+                PackKind::Shader => iris::rename_packs(&game, folder, &renamed).err(),
+            })
         })
         .await?;
-        let line = format!("{id:?} has newer resource packs now: {names}");
+        let line = format!("{id:?} has newer packs now: {names}");
         self.out.log(LogLevel::Info, line);
         Ok(match left {
             None => fill("mods.updated", &[("names", &names)]),
             Some(error) => {
-                let line = format!("the game of {id:?} may not find its resource packs: {error}");
+                let line = format!("the game of {id:?} may not find its packs: {error}");
                 self.out.log(LogLevel::Warning, line);
-                fill("packs.updated-but-off", &[("names", &names)])
+                kind.pick(
+                    fill("packs.updated-but-off", &[("names", &names)]),
+                    fill("shaders.updated-but-off", &[("names", &names)]),
+                )
             }
         })
     }
@@ -347,10 +364,10 @@ impl Packer {
     }
 
     async fn see(&self, id: &str) -> Result<Seen> {
-        let (id, hashes) = (id.to_owned(), Arc::clone(&self.hashes));
+        let (id, kind, hashes) = (id.to_owned(), self.kind, Arc::clone(&self.hashes));
         let look = move |root: &Path| {
             let instance = instance::folder_of(root, &id)?;
-            let folder = instance::packs_of(root, &id)?;
+            let folder = instance::packs_of(root, &id, kind)?;
             let mut lines = Vec::new();
             let lock = Lock::read(&instance).or_else(|error| match error.code {
                 // The files are there all the same, and are known by their hashes.
@@ -360,7 +377,8 @@ impl Packer {
                 }
                 _ => Err(error),
             })?;
-            let packs = in_folder(&folder).map_err(|error| super::not_read(&folder, &error))?;
+            let packs = in_folder(&folder, kind);
+            let packs = packs.map_err(|error| super::not_read(&folder, kind, &error))?;
             let mut files = Vec::new();
             for (name, path) in packs.into_iter().filter(|(_, path)| path.is_file()) {
                 match hashes.of(&path) {
@@ -369,6 +387,7 @@ impl Packer {
                 }
             }
             let seen = Seen {
+                kind,
                 instance,
                 folder,
                 lock,
@@ -410,9 +429,9 @@ impl Packer {
                 true => HashMap::new(),
                 false => self.source.projects_of(&projects).await?,
             };
-            let mut lock = seen.lock.clone();
+            let (kind, mut lock) = (self.kind, seen.lock.clone());
             for file in &seen.files {
-                let entry = lock.packs_mut().find(|one| one.sha512 == file.sha512);
+                let entry = lock.packs_mut(kind).find(|one| one.sha512 == file.sha512);
                 if let Some(entry) = entry {
                     let is_there = |name: &str| seen.files.iter().any(|one| one.name == name);
                     if !is_there(entry.file_name()) {
@@ -422,13 +441,14 @@ impl Packer {
                 }
                 let build = known.get(&file.sha512).filter(|one| one.is_main);
                 let Some(build) = build else { continue };
-                let entry = lock.packs().find(|one| one.project == build.project);
+                let entry = lock.packs(kind).find(|one| one.project == build.project);
                 let is_there =
                     |one: &Entry| seen.files.iter().any(|file| file.sha512 == one.sha512);
                 if let Some(project) = names.get(&build.project)
                     && !entry.is_some_and(is_there)
                 {
                     lock.put(Entry::of_pack(
+                        kind,
                         build,
                         &on_one_line(&project.name),
                         &file.name,
@@ -439,15 +459,15 @@ impl Packer {
                 return Ok(false);
             }
             let change = move |instance: &Path| {
-                let packs = lock.packs().cloned().collect();
-                Lock::change_packs(instance, |lock| lock.has_packs(packs))
+                let packs = lock.packs(kind).cloned().collect();
+                Lock::change_packs(instance, |lock| lock.has_packs(kind, packs))
             };
             on_the_disk(&seen.instance, change).await?;
             Ok(true)
         };
         joined.await.unwrap_or_else(|error: Error| {
             // The packs are there all the same, and the next look tries again.
-            let line = format!("the resource packs of {id:?} stay unknown: {error}");
+            let line = format!("the packs of {id:?} stay unknown: {error}");
             self.out.log(LogLevel::Warning, line);
             false
         })
@@ -471,7 +491,7 @@ impl Packer {
                 alike.push(file.sha512.clone());
             }
         }
-        let (fits, mut builds) = (fits(Some(game)), BTreeMap::new());
+        let (fits, mut builds) = (fits(self.kind, Some(game)), BTreeMap::new());
         for (stage, hashes) in asked {
             let newest = self.source.newest_of(&hashes, &fits, stage);
             for (sha512, build) in newest.await? {
@@ -492,6 +512,7 @@ impl Packer {
 /// Puts each file in the place of the one before it, and writes that down. The answer has the old name and the new
 /// one of each. When one step fails, those before it are taken back. It blocks.
 fn exchange(
+    kind: PackKind,
     folder: &Path,
     instance: &Path,
     aside: &Path,
@@ -517,7 +538,7 @@ fn exchange(
             if is_new {
                 moved.push((folder.join(&name), one.aside.clone()));
             }
-            entries.push(Entry::of_pack(&one.build, &one.name, &name));
+            entries.push(Entry::of_pack(kind, &one.build, &one.name, &name));
             names.push((before.name.clone(), name));
         }
         Lock::change_packs(instance, |lock| {

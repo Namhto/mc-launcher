@@ -12,8 +12,9 @@ use specta::Type;
 use tokio::time::timeout;
 
 use super::about::icon_in;
+use super::packs::{self, PackKind};
 use super::picture::{self, address_of};
-use super::{Source, folder, packs, side_by_side};
+use super::{Source, folder, side_by_side};
 use crate::Outlet;
 use crate::error::Result;
 use crate::event::LogLevel;
@@ -170,7 +171,7 @@ impl IconOf {
                 }
             }
             Self::Pack { instance, file } => {
-                let folder = instance::packs_of(root, instance).ok();
+                let folder = instance::packs_of(root, instance, PackKind::Resource).ok();
                 let picture = folder.and_then(|packs| packs::picture_of(&packs, file));
                 Icon {
                     picture: picture.and_then(|picture| address_of(&picture)),

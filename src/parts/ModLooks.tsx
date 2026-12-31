@@ -6,7 +6,7 @@ import { type IconFor, useIcon } from "./icons";
 import "./modLooks.css";
 
 /** The icon before the name of a mod or a pack, or a plain cube when it has none. It is decoration: the name says it. */
-export function ModPicture({ of }: { of: IconFor }) {
+export function ModPicture({ of }: { of: IconFor | undefined }) {
   const picture = useIcon(of);
   /** One that the window cannot draw. */
   const [broken, setBroken] = useState<string>();

@@ -3,7 +3,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 import { beforeEach, expect, test } from "vitest";
-import type { Begun, CoreError, FoundPack, FoundPacks, Instance, PackSearch, Task } from "../core/bindings";
+import type { Begun, CoreError, FoundPack, FoundPacks, Instance, PackKind, PackSearch, Task } from "../core/bindings";
 import { iconsInTests } from "../parts/icons-in-tests";
 import { AddPacks } from "./AddPacks";
 
@@ -14,7 +14,7 @@ const instance: Instance = {
   loader: null,
   worlds: 0,
   mods: 0,
-  resourcePacks: 0, packInGame: false,
+  resourcePacks: 0, shaderPacks: 0, packInGame: false,
   lastPlayed: null,
   window: null,
   java: {},
@@ -41,6 +41,8 @@ let asked: PackSearch[];
 let there: string[];
 let begun: string[];
 let begins: Begun | CoreError;
+/** The kind of packs that each command was about. */
+let kinds: PackKind[];
 
 function fail(answer: unknown): never {
   throw answer;
@@ -48,6 +50,7 @@ function fail(answer: unknown): never {
 
 beforeEach(() => {
   asked = [];
+  kinds = [];
   there = [];
   begun = [];
   begins = { type: "task", data: 7 };
@@ -56,8 +59,9 @@ beforeEach(() => {
   mockIPC((command, args) => {
     if (command === "tasks") return [];
     if (command === "icons") return icons.answer(args);
-    if (command === "packs_there") return there;
     if (command === "instance") return instance;
+    if (["packs_there", "install_pack", "find_packs"].includes(command)) kinds.push((args as { kind: PackKind }).kind);
+    if (command === "packs_there") return there;
     if (command === "install_pack") {
       begun.push((args as { project: string }).project);
       return "code" in begins ? fail(begins) : begins;
@@ -70,11 +74,11 @@ beforeEach(() => {
   }, { shouldMockEvents: true });
 });
 
-const open = () => render(<AddPacks id="pvp" heading={createRef()} />);
+const open = (kind: PackKind = "resource") => render(<AddPacks id="pvp" kind={kind} heading={createRef()} />);
 const button = (name: string) => screen.getByRole("button", { name });
 const box = (name: string) => screen.getByRole<HTMLInputElement>("checkbox", { name });
 const last = () => asked[asked.length - 1];
-const usual: PackSearch = { words: "", styles: [], resolutions: [], order: "downloads", page: 0, older: false, without: [] };
+const usual: PackSearch = { words: "", categories: [[], []], order: "downloads", page: 0, older: false, without: [] };
 const send = (more: Partial<Task>, work: "packs" | "updatePacks" = "packs") => {
   const data: Task = { id: 7, title: "", instance: { id: "pvp", work, project: "Pack 1" }, state: { type: "running" }, stage: "", percent: null, doneBytes: null, totalBytes: null, ended: null, ending: null, ...more };
   return act(() => emit("core-event", { type: "task", data }));
@@ -121,19 +125,19 @@ test("the styles and the resolutions narrow the list together", async () => {
   fireEvent.click(button("Next"));
   await screen.findByText("Pack 2");
   fireEvent.click(box("Realistic"));
-  await waitFor(() => expect(last()).toEqual({ ...usual, styles: ["realistic"] }));
+  await waitFor(() => expect(last()).toEqual({ ...usual, categories: [["realistic"], []] }));
   const all = { "16x or less": ["8x-", "16x"], "32x": ["32x", "48x"], "64x": ["64x"], "128x or more": ["128x", "256x", "512x+"] };
   for (const [name, resolutions] of Object.entries(all)) {
     fireEvent.click(box(name));
-    await waitFor(() => expect(last()).toEqual({ ...usual, styles: ["realistic"], resolutions }));
+    await waitFor(() => expect(last()).toEqual({ ...usual, categories: [["realistic"], resolutions] }));
     fireEvent.click(box(name));
   }
   fireEvent.click(box("32x"));
   fireEvent.click(box("64x"));
-  await waitFor(() => expect(last()!.resolutions).toEqual(["32x", "48x", "64x"]));
+  await waitFor(() => expect(last()!.categories).toEqual([["realistic"], ["32x", "48x", "64x"]]));
 
   // Nothing fits, and one button clears both.
-  answer = ({ styles }) => ({ packs: styles.length > 0 ? [] : [pack("Pack 1")], total: styles.length > 0 ? 0 : 2306, there: 0, older: 0 });
+  answer = ({ categories }) => ({ packs: categories[0]!.length > 0 ? [] : [pack("Pack 1")], total: categories[0]!.length > 0 ? 0 : 2306, there: 0, older: 0 });
   fireEvent.click(box("Themed"));
   await screen.findByText("No resource pack fits what you are looking for.");
   fireEvent.click(button("Show all resource packs"));
@@ -227,4 +231,45 @@ test("a game version without packs says so, and leads back to the instance", asy
   await screen.findByText("Modrinth has no resource packs for this game version yet.");
   fireEvent.click(button("Back to the instance"));
   expect(window.location.hash).toBe("#/instance/pvp/resource-packs");
+});
+
+test("shader packs are looked for by their style and the graphics card", async () => {
+  answer = () => ({
+    packs: [
+      pack("Mist", { categories: ["realistic", "semi-realistic", "low", "medium", "high"] }),
+      pack("Dream", { categories: ["fantasy", "screenshot"], newestFor: "26.3" }),
+    ],
+    total: 2,
+    there: 0,
+    older: 0,
+  });
+  open("shader");
+  await screen.findByText("What Mist looks like.");
+  // Each is said once, and of the graphics cards the weakest one alone.
+  expect(screen.getByText("Realistic · Any graphics card · 4.0 MB")).toBeTruthy();
+  expect(screen.getByText(/26\.3/).parentElement!.textContent).toContain("Fantasy · Strong graphics card · 4.0 MB");
+  expect(screen.getByText("Choose a new pack in the game, under Options, Video Settings.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: /PvP/ }).getAttribute("href")).toBe("#/instance/pvp/shader-packs");
+
+  const filters = within(screen.getByRole("complementary", { name: "Filters" }));
+  const boxes = filters.getAllByRole("checkbox").map((one) => one.closest("label")!.textContent);
+  expect(boxes).toEqual(["Vanilla-like", "Realistic", "Fantasy", "Cartoon", "Any", "Medium", "Strong", "Not already installed", "Packs for other versions too"]);
+  const all = {
+    "Vanilla-like": [["vanilla-like"], []],
+    Realistic: [["realistic", "semi-realistic"], []],
+    Fantasy: [["fantasy"], []],
+    Cartoon: [["cartoon"], []],
+    Any: [[], ["potato", "low"]],
+    Medium: [[], ["medium"]],
+    Strong: [[], ["high", "screenshot"]],
+  };
+  for (const [name, categories] of Object.entries(all)) {
+    fireEvent.click(box(name));
+    await waitFor(() => expect(last()).toEqual({ ...usual, categories }));
+    fireEvent.click(box(name));
+  }
+
+  fireEvent.click(button("Install Mist"));
+  await waitFor(() => expect(begun).toEqual(["Mist"]));
+  expect(new Set(kinds)).toEqual(new Set(["shader"]));
 });

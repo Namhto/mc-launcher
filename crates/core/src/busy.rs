@@ -17,7 +17,7 @@ pub struct ForInstance {
     /// The ID of the instance.
     pub id: String,
     pub work: InstanceWork,
-    /// The project of the mod or the resource pack that is added or updated.
+    /// The project of the mod or the pack that is added or updated.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
 }
@@ -47,10 +47,16 @@ pub enum InstanceWork {
     Packs,
     /// Newer builds take the place of its resource packs.
     UpdatePacks,
+    /// Shader packs are added to it.
+    Shaders,
+    /// Newer builds take the place of its shader packs.
+    UpdateShaders,
     /// Mods that are there are turned on or off, or removed. That is no task and takes a moment.
     Change,
     /// Resource packs that are there are turned on or off, removed, or get another place. That is no task either.
     ChangePacks,
+    /// The same for shader packs.
+    ChangeShaders,
     /// Its Java is tried with its options, without the game. That is no task, and the player waits for it.
     TestJava,
     /// It goes into the recycle bin.
@@ -87,15 +93,18 @@ impl InstanceWork {
             // Java only says its version. A delete ends it, and the trial of a launch is one of its own.
             (TestJava, _) | (_, TestJava) => false,
             // Each pack comes whole and is no part of anything else. A delete ends this itself.
-            (Packs, _) | (_, Packs) => false,
+            (Packs | Shaders, _) | (_, Packs | Shaders) => false,
             // The game has its packs open, and one that starts reads which are on.
-            (Copy | Game, UpdatePacks) | (UpdatePacks, Copy) => true,
-            (Launch, UpdatePacks) | (UpdatePacks, Launch) => !is_ending,
+            (Copy | Game, UpdatePacks | UpdateShaders) => true,
+            (UpdatePacks | UpdateShaders, Copy) => true,
+            (Launch, UpdatePacks | UpdateShaders) => !is_ending,
+            (UpdatePacks | UpdateShaders, Launch) => !is_ending,
             // The game reads which are on as it starts. An update gives them other names.
-            (Copy | UpdatePacks, ChangePacks) | (ChangePacks, Copy) => true,
-            (Launch, ChangePacks) => !is_ending,
-            (ChangePacks, _) | (_, ChangePacks) => false,
-            (UpdatePacks, _) | (_, UpdatePacks) => false,
+            (Copy | UpdatePacks, ChangePacks) | (Copy | UpdateShaders, ChangeShaders) => true,
+            (ChangePacks | ChangeShaders, Copy) => true,
+            (Launch, ChangePacks | ChangeShaders) => !is_ending,
+            (ChangePacks | ChangeShaders, _) | (_, ChangePacks | ChangeShaders) => false,
+            (UpdatePacks | UpdateShaders, _) | (_, UpdatePacks | UpdateShaders) => false,
             // They have the folder of the instance open.
             (Copy | Game, Delete) => true,
             // A copy would get half of what belongs together.
@@ -339,6 +348,38 @@ mod tests {
             }
         };
         ALL.into_iter().filter(begins).collect()
+    }
+
+    /// Shader packs have works of their own, so that work with one kind of packs is not in the way of the other.
+    #[test]
+    fn shader_packs_have_the_rules_of_resource_packs() {
+        let pairs = [
+            (Packs, Shaders),
+            (UpdatePacks, UpdateShaders),
+            (ChangePacks, ChangeShaders),
+        ];
+        let others = ALL
+            .into_iter()
+            .filter(|work| pairs.iter().all(|(pack, _)| pack != work));
+        for (work, is_ending) in others.flat_map(|work| [(work, false), (work, true)]) {
+            for (pack, shader) in pairs {
+                let both = [pack, shader].map(|one| {
+                    (
+                        one.keeps_out(work, is_ending),
+                        work.keeps_out(one, is_ending),
+                    )
+                });
+                assert_eq!(both[0], both[1], "{pack:?} and {work:?}");
+            }
+        }
+        for ((pack, shader), (next, next_shader)) in pairs
+            .into_iter()
+            .flat_map(|one| pairs.map(|next| (one, next)))
+        {
+            let alike = pack.keeps_out(next, false);
+            assert_eq!(shader.keeps_out(next_shader, false), alike);
+            assert!(!pack.keeps_out(next_shader, false) && !shader.keeps_out(next, false));
+        }
     }
 
     #[test]

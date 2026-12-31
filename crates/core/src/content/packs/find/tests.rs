@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use serde_json::json;
 
 use super::*;
-use crate::content::{Answer, BuildFile, Details, SourceId};
+use crate::content::{Answer, BuildFile, Details, Kind, SourceId};
 use crate::loader::LoaderKind;
 
 /// A source with these projects, each with its builds: how finished one is, when it came, and for which versions.
@@ -124,7 +124,7 @@ fn all() -> Releases {
 
 fn wanted() -> PackSearch {
     serde_json::from_value(json!({
-        "words": "", "styles": [], "resolutions": [], "order": "downloads", "page": 0, "older": false,
+        "words": "", "categories": [], "order": "downloads", "page": 0, "older": false,
         "without": [],
     }))
     .unwrap()
@@ -153,7 +153,9 @@ async fn a_pack_says_what_would_be_installed_of_it() {
         ..Shelf::default()
     });
 
-    let found = find(shelf.clone(), GAME, wanted(), &all()).await.unwrap();
+    let found = find(shelf.clone(), GAME, PackKind::Resource, wanted(), &all())
+        .await
+        .unwrap();
 
     let seen: Vec<_> = found
         .packs
@@ -181,7 +183,11 @@ async fn a_pack_says_what_would_be_installed_of_it() {
     assert_eq!(shelf.searched.lock().unwrap().len(), 1);
     let looked_at = shelf.looked_at.lock().unwrap();
     assert_eq!(looked_at.len(), 5);
-    assert!(looked_at.iter().all(|one| *one == fits(Some(GAME))));
+    assert!(
+        looked_at
+            .iter()
+            .all(|one| *one == fits(PackKind::Resource, Some(GAME)))
+    );
 }
 
 #[tokio::test]
@@ -210,7 +216,9 @@ async fn an_older_pack_says_which_version_its_newest_build_is_for() {
     wanted.older = true;
     wanted.words = "stone".into();
 
-    let found = find(shelf.clone(), GAME, wanted, &all()).await.unwrap();
+    let found = find(shelf.clone(), GAME, PackKind::Resource, wanted, &all())
+        .await
+        .unwrap();
 
     let versions = found.packs.iter().map(|one| one.newest_for.as_deref());
     let expected = [
@@ -226,9 +234,16 @@ async fn an_older_pack_says_which_version_its_newest_build_is_for() {
     assert_eq!(too_old.map(|one| &one.id).collect::<Vec<_>>(), ["ancient"]);
     // They are in the list, so nobody has to know how many they are.
     assert_eq!((found.total, found.older), (99, 0));
-    assert_eq!(shelf.searched.lock().unwrap()[0].fits, fits(None));
+    assert_eq!(
+        shelf.searched.lock().unwrap()[0].fits,
+        fits(PackKind::Resource, None)
+    );
     let looked_at = shelf.looked_at.lock().unwrap();
-    assert!(looked_at.iter().all(|one| *one == fits(None)));
+    assert!(
+        looked_at
+            .iter()
+            .all(|one| *one == fits(PackKind::Resource, None))
+    );
 }
 
 #[tokio::test]
@@ -240,7 +255,9 @@ async fn a_search_says_how_many_others_fit_it() {
         });
         let mut wanted = wanted();
         change(&mut wanted);
-        let found = find(shelf, GAME, wanted, &all()).await.unwrap();
+        let found = find(shelf, GAME, PackKind::Resource, wanted, &all())
+            .await
+            .unwrap();
         (found.total, found.there, found.older)
     };
     let of_a_word = |one: &mut PackSearch| {
@@ -263,19 +280,23 @@ async fn the_search_is_the_one_of_the_player() {
     });
     let wanted = PackSearch {
         words: format!("  é{}", "x".repeat(200)),
-        styles: vec![PackCategory::Themed, PackCategory::VanillaLike],
-        resolutions: vec![PackCategory::UpTo8, PackCategory::Of16],
+        categories: vec![
+            vec![PackCategory::Themed, PackCategory::VanillaLike],
+            vec![PackCategory::UpTo8, PackCategory::Of16],
+        ],
         order: Order::Updated,
         page: 3,
         older: false,
         without: vec!["mine".into()],
     };
 
-    find(shelf.clone(), GAME, wanted, &all()).await.unwrap();
+    find(shelf.clone(), GAME, PackKind::Resource, wanted, &all())
+        .await
+        .unwrap();
 
     let first = Search {
         words: format!("é{}", "x".repeat(99)),
-        fits: fits(Some(GAME)),
+        fits: fits(PackKind::Resource, Some(GAME)),
         categories: vec![
             vec!["themed".into(), "vanilla-like".into()],
             vec!["8x-".into(), "16x".into()],
@@ -301,9 +322,42 @@ async fn the_search_is_the_one_of_the_player() {
     };
     assert!(searched.contains(&there));
     let anywhere = Search {
-        fits: fits(None),
+        fits: fits(PackKind::Resource, None),
         ..counts
     };
     assert!(searched.contains(&anywhere));
     assert_eq!(searched.len(), 3);
+}
+
+#[tokio::test]
+async fn shader_packs_are_those_for_iris_by_their_style_and_the_graphics_card() {
+    let shelf = Arc::new(Shelf {
+        projects: vec![(
+            "mist",
+            vec![build("mist.zip", Stage::Release, 1, &["26.4"])],
+        )],
+        ..Shelf::default()
+    });
+    let wanted: PackSearch = serde_json::from_value(json!({
+        "words": "", "order": "downloads", "page": 0, "older": true, "without": [],
+        "categories": [["realistic", "semi-realistic", "fantasy", "cartoon"], ["potato", "low", "medium", "high", "screenshot"]],
+    }))
+    .unwrap();
+
+    let found = find(shelf.clone(), GAME, PackKind::Shader, wanted, &all()).await;
+
+    assert_eq!(found.unwrap().packs[0].newest_for.as_deref(), Some("26.4"));
+    let any = Fits {
+        kind: Kind::ShaderPack,
+        game: None,
+        loader: None,
+    };
+    let searched = shelf.searched.lock().unwrap();
+    assert_eq!(searched[0].fits, any);
+    let categories = [
+        &["realistic", "semi-realistic", "fantasy", "cartoon"][..],
+        &["potato", "low", "medium", "high", "screenshot"],
+    ];
+    assert_eq!(searched[0].categories, categories);
+    assert_eq!(*shelf.looked_at.lock().unwrap(), [any]);
 }

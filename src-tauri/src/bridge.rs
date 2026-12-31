@@ -15,10 +15,10 @@ use mc_launcher_core::content::choose::{ModVersion, VersionDoubts};
 use mc_launcher_core::content::faults::ModFinding;
 use mc_launcher_core::content::icons::{Icon, IconOf};
 use mc_launcher_core::content::mods::{FoundMods, ModSearch};
-use mc_launcher_core::content::packs::InstancePack;
 use mc_launcher_core::content::packs::add::AddedPacks;
 use mc_launcher_core::content::packs::find::{FoundPacks, PackSearch};
 use mc_launcher_core::content::packs::online::PackUpdates;
+use mc_launcher_core::content::packs::{InstancePack, PackKind};
 use mc_launcher_core::content::plan::ModPlan;
 use mc_launcher_core::content::portable::Portable;
 use mc_launcher_core::content::update::{InstanceMods, ModUpdates};
@@ -388,99 +388,129 @@ fn show_mods_folder(core: State<'_, Core>, instance: String) -> Result<()> {
     core.answer("show_mods_folder", || core.show_mods_folder(&instance))
 }
 
-/// The resource packs in the folder of an instance.
+/// The packs of a kind in the folder of an instance.
 #[tauri::command]
-async fn instance_packs(core: State<'_, Core>, instance: String) -> Result<Vec<InstancePack>> {
-    core.answer_async("instance_packs", core.instance_packs(&instance))
+async fn instance_packs(
+    core: State<'_, Core>,
+    instance: String,
+    kind: PackKind,
+) -> Result<Vec<InstancePack>> {
+    core.answer_async("instance_packs", core.instance_packs(&instance, kind))
         .await
 }
 
-/// A page of the resource packs that an instance can have. It asks Modrinth and waits for the answer.
+/// A page of the packs of a kind that an instance can have. It asks Modrinth and waits for the answer.
 #[tauri::command]
 async fn find_packs(
     core: State<'_, Core>,
     instance: String,
+    kind: PackKind,
     wanted: PackSearch,
 ) -> Result<FoundPacks> {
-    core.answer_async("find_packs", core.find_packs(&instance, wanted))
+    core.answer_async("find_packs", core.find_packs(&instance, kind, wanted))
         .await
 }
 
-/// The projects of the resource packs that are in an instance. It reads its files the first time, and asks Modrinth
+/// The projects of the packs of a kind that are in an instance. It reads its files the first time, and asks Modrinth
 /// about those that the launcher has not put there.
 #[tauri::command]
-async fn packs_there(core: State<'_, Core>, instance: String) -> Result<Vec<String>> {
-    core.answer_async("packs_there", core.packs_there(&instance))
+async fn packs_there(
+    core: State<'_, Core>,
+    instance: String,
+    kind: PackKind,
+) -> Result<Vec<String>> {
+    core.answer_async("packs_there", core.packs_there(&instance, kind))
         .await
 }
 
-/// Which resource packs of an instance have a newer build. It asks Modrinth and waits for the answer. `anew` asks also
+/// Which packs of a kind have a newer build for an instance. It asks Modrinth and waits for the answer. `anew` asks also
 /// when the last answer is only minutes old.
 #[tauri::command]
-async fn pack_updates(core: State<'_, Core>, instance: String, anew: bool) -> Result<PackUpdates> {
-    core.answer_async("pack_updates", core.pack_updates(&instance, anew))
+async fn pack_updates(
+    core: State<'_, Core>,
+    instance: String,
+    kind: PackKind,
+    anew: bool,
+) -> Result<PackUpdates> {
+    core.answer_async("pack_updates", core.pack_updates(&instance, kind, anew))
         .await
 }
 
-/// Begins to add a resource pack from Modrinth to an instance.
+/// Begins to add a pack from Modrinth to an instance.
 #[tauri::command]
-async fn install_pack(core: State<'_, Core>, instance: String, project: String) -> Result<Begun> {
-    core.answer_async("install_pack", core.install_pack(&instance, &project))
+async fn install_pack(
+    core: State<'_, Core>,
+    instance: String,
+    kind: PackKind,
+    project: String,
+) -> Result<Begun> {
+    core.answer_async("install_pack", core.install_pack(&instance, kind, &project))
         .await
 }
 
-/// Begins to update a resource pack of an instance, or all of them when none is named.
+/// Begins to update a pack of an instance, or all of a kind when none is named.
 #[tauri::command]
 async fn update_packs(
     core: State<'_, Core>,
     instance: String,
+    kind: PackKind,
     project: Option<String>,
 ) -> Result<Begun> {
     core.answer("update_packs", || {
-        core.update_packs(&instance, project.as_deref())
+        core.update_packs(&instance, kind, project.as_deref())
     })
 }
 
-/// Lets the player choose files and adds them to the resource packs of an instance. It waits for the player. When
+/// Lets the player choose files and adds them to the packs of an instance. It waits for the player. When
 /// they choose nothing, nothing happens.
 #[tauri::command]
 async fn choose_packs(
     core: State<'_, Core>,
     files: State<'_, Files>,
     instance: String,
+    kind: PackKind,
 ) -> Result<AddedPacks> {
+    let (title, files_of_it) = match kind {
+        PackKind::Resource => (say("packs.choose"), say("packs.files")),
+        PackKind::Shader => (say("shaders.choose"), say("shaders.files")),
+    };
     let work = async {
         let chosen = (files.choose)(Question {
-            title: say("packs.choose"),
-            kind: say("packs.files"),
+            title,
+            kind: files_of_it,
             ending: "zip",
         });
-        core.add_packs(&instance, chosen.await).await
+        core.add_packs(&instance, kind, chosen.await).await
     };
     core.answer_async("choose_packs", work).await
 }
 
-/// Adds the files that the player has dropped on the window to the resource packs of an instance.
+/// Adds the files that the player has dropped on the window to the packs of an instance.
 #[tauri::command]
 async fn add_dropped_packs(
     core: State<'_, Core>,
     files: State<'_, Files>,
     instance: String,
+    kind: PackKind,
 ) -> Result<AddedPacks> {
-    let work = core.add_packs(&instance, files.take_dropped());
+    let work = core.add_packs(&instance, kind, files.take_dropped());
     core.answer_async("add_dropped_packs", work).await
 }
 
-/// Turns a resource pack of an instance on or off, or removes it. While its game runs, that waits for the end.
+/// Turns a resource pack of an instance on or off, or removes a pack of any kind. While its game runs, that waits for the end.
 #[tauri::command]
 async fn change_pack(
     core: State<'_, Core>,
     instance: String,
+    kind: PackKind,
     file: String,
     change: ModChange,
 ) -> Result<()> {
-    core.answer_async("change_pack", core.change_pack(&instance, &file, change))
-        .await
+    core.answer_async(
+        "change_pack",
+        core.change_pack(&instance, kind, &file, change),
+    )
+    .await
 }
 
 /// Lets a resource pack of an instance change places with the next one that is on, above it or below it.
@@ -495,10 +525,12 @@ async fn move_pack(
         .await
 }
 
-/// Shows the player the folder with the resource packs of an instance.
+/// Shows the player the folder with the packs of a kind of an instance.
 #[tauri::command(async)]
-fn show_packs_folder(core: State<'_, Core>, instance: String) -> Result<()> {
-    core.answer("show_packs_folder", || core.show_packs_folder(&instance))
+fn show_packs_folder(core: State<'_, Core>, instance: String, kind: PackKind) -> Result<()> {
+    core.answer("show_packs_folder", || {
+        core.show_packs_folder(&instance, kind)
+    })
 }
 
 /// Turns mods of an instance on or off, or removes them. While its game runs, that waits for the end.
@@ -1546,14 +1578,14 @@ mod tests {
         let kept = json!({ "schema": 1, "name": "PvP", "game": { "version": "1.8.9", "type": "release" } });
         fs::write(instance.join("instance.json"), kept.to_string()).unwrap();
         let ask = |command: &str, more: Value| {
-            let mut args = json!({ "instance": "pvp" });
+            let mut args = json!({ "instance": "pvp", "kind": "resource" });
             args.as_object_mut()
                 .unwrap()
                 .extend(more.as_object().unwrap().clone());
             call(&window, command, args).unwrap()
         };
 
-        let wanted = json!({ "words": "", "styles": ["realistic"], "resolutions": ["16x", "512x+"],
+        let wanted = json!({ "words": "", "categories": [["realistic"], ["16x", "512x+"]],
             "order": "relevance", "page": 0, "older": true, "without": [] });
         let one = json!({ "id": "50dA9Sha", "name": "Fancy", "summary": "Shiny blocks.",
             "categories": ["16x"], "stage": "release", "size": pack.len(), "newestFor": null,
@@ -1577,6 +1609,14 @@ mod tests {
         let task = end_of(&window, &begun);
         assert_eq!(task["instance"]["work"], "updatePacks");
         assert_eq!(task["stage"], "Every resource pack is up to date");
+
+        // The same for the other kind, which has a folder of its own.
+        let shaders = json!({ "kind": "shader" });
+        assert_eq!(ask("packs_there", shaders.clone()), json!([]));
+        let begun = ask("update_packs", json!({ "kind": "shader", "project": null }));
+        let task = end_of(&window, &begun);
+        assert_eq!(task["instance"]["work"], "updateShaders");
+        assert_eq!(task["stage"], "Every shader pack is up to date");
     }
 
     #[test]
@@ -1593,7 +1633,11 @@ mod tests {
         fs::write(&pack, include_bytes!("../tests/pack.zip")).unwrap();
         let other = folder.path().join("other.zip");
         fs::write(&other, "no archive").unwrap();
-        let ask = |command: &str| call(&window, command, json!({ "instance": "pvp" })).unwrap();
+        let of_kind = |command: &str, kind: &str| {
+            let args = json!({ "instance": "pvp", "kind": kind });
+            call(&window, command, args).unwrap()
+        };
+        let ask = |command: &str| of_kind(command, "resource");
 
         // The player closes the dialog without a file.
         let nothing = json!({ "begun": null, "refused": [] });
@@ -1608,6 +1652,11 @@ mod tests {
             json!([{ "name": "other.zip", "why": "damaged" }])
         );
         assert_eq!(end_of(&window, &answer["begun"])["stage"], "Added: Fancy");
+        assert_eq!(of_kind("instance_packs", "shader"), json!([]));
+        assert_eq!(
+            of_kind("choose_packs", "shader")["refused"][0],
+            json!({ "name": "Fancy.zip", "why": "noPack" })
+        );
         let packs = ask("instance_packs");
         assert_eq!(packs[0]["name"], "Fancy");
         assert_eq!(packs[0]["description"], "A pack for tests");
@@ -1706,7 +1755,7 @@ mod tests {
             instances,
             json!({ "all": [{ "id": "survival", "name": "Survival",
                 "game": { "version": "26.4.1", "type": "release" }, "loader": null, "worlds": 0,
-                "mods": 0, "resourcePacks": 0, "packInGame": false, "lastPlayed": null, "window": null, "java": {}, "installed": false, "colour": "green", "presets": [], "modpack": false }], "unusable": [] })
+                "mods": 0, "resourcePacks": 0, "shaderPacks": 0, "packInGame": false, "lastPlayed": null, "window": null, "java": {}, "installed": false, "colour": "green", "presets": [], "modpack": false }], "unusable": [] })
         );
         let world = one.join(".minecraft/saves/Oakridge");
         std::fs::create_dir_all(&world).unwrap();

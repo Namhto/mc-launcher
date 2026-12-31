@@ -54,7 +54,7 @@ This is how the launcher works with Microsoft's and Mojang's services. All of it
 - **The game has to be owned.** The launcher checks the licence of the account, and a released launcher has no way to play without one. Development builds can start the demo mode of the game for automated tests; released builds do not contain that switch.
 - **No game files are redistributed.** Everything is downloaded from Mojang's servers to the player's computer and checked against Mojang's hashes.
 - **The Minecraft API is used for** the game session, the licence check, the player's profile, and changing the player's own skin and cape. Requests are throttled, and skin changes are never retried automatically.
-- **Modrinth is asked about mods and packs.** To find updates the launcher sends the hashes of the files of mods and resource packs, with the version of the game and the name of the mod loader, when the player opens Instances or one of these lists. It sends no names of files, nothing about the account and nothing about the computer.
+- **Modrinth is asked about mods and packs.** To find updates the launcher sends the hashes of the files of mods, resource packs and shader packs, with the version of the game and the name of the mod loader, when the player opens Instances or one of these lists. It sends no names of files, nothing about the account and nothing about the computer.
 - **No telemetry by default.** Logs and crash reports stay on the player's computer.
 
 The full rules are in [Security and compliance](docs/knowledge/architecture.md#security-and-compliance).
@@ -97,7 +97,7 @@ The sign-in works with a real account, and the game has been played with one, wi
 
 The whole project was audited on 29 Dec 2026, by AI like the reviews: architecture, code, security and interface. The audit found nothing that has to be fixed at once, and 15 small things to improve. Most of them are corrected since, and the rest are planned. [The report](docs/audits/audit-2026-12-29.md) shows the state of the app on that day and is not changed afterwards. From M3 on, every milestone is audited like this before its build.
 
-Next come resource packs and shader packs.
+Next comes one press that brings all that shader packs need.
 
 | Milestone | What it brings |
 |---|---|

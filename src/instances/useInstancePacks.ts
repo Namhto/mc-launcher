@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { commands, type CoreError, type InstancePack, type PackUpdates } from "../core/bindings";
+import { commands, type CoreError, type InstancePack, type PackKind, type PackUpdates } from "../core/bindings";
 
 interface State {
   packs?: InstancePack[];
@@ -30,11 +30,11 @@ function seen(now: State, answer: { status: "ok"; data: InstancePack[] } | { sta
 }
 
 /**
- * The resource packs of an instance and which have a newer build, and why nobody can say so. Both are looked at again
+ * The packs of one kind of an instance and which have a newer build, and why nobody can say so. Both are looked at again
  * when the player comes back to the window, when `ending` changes, and when the player asks for it. The game can have
  * changed which are on each time.
  */
-export function useInstancePacks(id: string, ending: string) {
+export function useInstancePacks(id: string, kind: PackKind, ending: string) {
   const [state, setState] = useState<State>({ problem: "", notChecked: "", switched: {}, isChecked: false });
   const [looks, setLooks] = useState(0);
   /** The next look asks Modrinth also when its last answer is only minutes old. */
@@ -50,7 +50,7 @@ export function useInstancePacks(id: string, ending: string) {
   };
   const lookAtThePacks = async () => {
     const mine = ++last.current;
-    const answer = await commands.instancePacks(id);
+    const answer = await commands.instancePacks(id, kind);
     if (mine === last.current) setState((now) => seen(now, answer, ending));
   };
   useEffect(() => {
@@ -64,11 +64,11 @@ export function useInstancePacks(id: string, ending: string) {
     isAnew.current = false;
     const look = async () => {
       const mine = ++last.current;
-      const answer = await commands.instancePacks(id);
+      const answer = await commands.instancePacks(id, kind);
       if (active && mine === last.current) setState((now) => seen(now, answer, ending));
     };
     void look();
-    void commands.packUpdates(id, anew).then((answer) => {
+    void commands.packUpdates(id, kind, anew).then((answer) => {
       if (!active) return;
       if (answer.status === "error") return setState((now) => ({ ...now, updates: undefined, notChecked: answer.error.message }));
       const { joined, ...updates } = answer.data;
@@ -79,13 +79,13 @@ export function useInstancePacks(id: string, ending: string) {
     return () => {
       active = false;
     };
-  }, [id, ending, looks]);
+  }, [id, kind, ending, looks]);
 
   /** Turns a pack on or off. The switch shows it at once. */
   const turn = async ({ file }: InstancePack, isOn: boolean) => {
     const say = (isDone: boolean) => setState((now) => ({ ...now, switched: { ...now.switched, [file]: { isOn, isDone } } }));
     say(false);
-    const answer = await commands.changePack(id, file, isOn ? "turnOn" : "turnOff");
+    const answer = await commands.changePack(id, kind, file, isOn ? "turnOn" : "turnOff");
     say(true);
     await lookAtThePacks();
     return answer;

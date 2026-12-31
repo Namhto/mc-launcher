@@ -64,15 +64,14 @@ const listen = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 
-/** The icon of a mod or a pack, as an address to draw, or nothing while there is none. */
-export function useIcon(one: IconFor): string | undefined {
-  const key = keyOf(one);
-  const picture = useSyncExternalStore(listen, () => pictures.get(key));
-  const of = questionOf(one);
-  const question = JSON.stringify(of);
+/** The icon of a mod or a pack, as an address to draw, or nothing while there is none. Without `one` there never is. */
+export function useIcon(one: IconFor | undefined): string | undefined {
+  const key = one && keyOf(one);
+  const picture = useSyncExternalStore(listen, () => (key === undefined ? undefined : pictures.get(key)));
+  const question = one && JSON.stringify(questionOf(one));
   useEffect(() => {
     // One that could not be found is looked for again when a list is opened again. The core knows which have none.
-    if (pictures.get(key) || asked.has(key)) return;
+    if (key === undefined || question === undefined || pictures.get(key) || asked.has(key)) return;
     asked.add(key);
     if (wanted.size === 0) queueMicrotask(() => void ask());
     wanted.set(key, JSON.parse(question) as IconOf);

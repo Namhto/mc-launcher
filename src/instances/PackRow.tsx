@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useLayoutEffect, useRef } from "react";
-import type { InstancePack, OtherVersion, PackAge, PackFault, Task } from "../core/bindings";
+import type { InstancePack, OtherVersion, PackAge, PackKind, Task } from "../core/bindings";
 import { Button } from "../parts/Button";
 import { Icon } from "../parts/Icon";
 import { ModName, ModPicture } from "../parts/ModLooks";
@@ -8,15 +8,7 @@ import { Switch } from "../parts/Switch";
 import { inShort } from "../tasks/going";
 import { say } from "../text/say";
 import { type Known, whatWaits } from "./ModRow";
-
-/** Why a pack that is there may not be in the game. The core looks for the first two only while a file comes in. */
-const FAULTS: Record<PackFault, () => string> = {
-  noZip: () => say("instance-packs.no-pack"),
-  unsafe: () => say("instance-packs.no-pack"),
-  noPack: () => say("instance-packs.no-pack"),
-  damaged: () => say("instance-packs.damaged"),
-  unclear: () => say("instance-packs.unclear"),
-};
+import { PACKS } from "./packKinds";
 
 const HINTS: Record<PackAge, () => string> = {
   older: () => say("instance-packs.may-miss"),
@@ -41,6 +33,7 @@ function Format({ of: { formats } }: { of: InstancePack }) {
 
 interface Props {
   instance: string;
+  kind: PackKind;
   pack: InstancePack;
   /** What tells its row from the others. */
   row: string;
@@ -49,8 +42,8 @@ interface Props {
   of: number;
   /** What its switch says. */
   isOn: boolean;
-  /** The player chooses the pack in the game alone, so it has no place and no switch here. */
-  isChosenInGame: boolean;
+  /** Whether it has a place and a switch. Else the player chooses the pack in the game. */
+  isOrdered: boolean;
   isRunning: boolean;
   /** What the switch and the order have to wait for, while something goes on. */
   waitsFor: string | undefined;
@@ -81,14 +74,14 @@ function statusOf({ project }: InstancePack, known: Known): string {
   return known === "asking" ? say("instance-mods.looking") : say("mods.installed");
 }
 
-/** One pack in the table of the Resource packs tab. */
+/** One pack in the table of the Resource packs tab or the Shader packs tab. */
 export function PackRow(props: Props) {
-  const { instance, pack, row, place, of, isOn, isChosenInGame, isRunning, waitsFor, isSwitching, onTurn, onMove, onRemove, onKeep } = props;
+  const { instance, kind, pack, row, place, of, isOn, isOrdered, isRunning, waitsFor, isSwitching, onTurn, onMove, onRemove, onKeep } = props;
   const { hasDetails, isNew, isNewer, known, task, isWaiting, onUpdate, onPage } = props;
   const { file, name, description, fault, stamp, project, version, shownFile, stage, waiting, otherVersion } = pack;
   const isLeaving = waiting === "remove";
   const isOffered = isNewer && !isLeaving;
-  const off = whatWaits(waiting, isRunning) || (pack.isOn || isChosenInGame ? "" : say("instance-mods.off"));
+  const off = whatWaits(waiting, isRunning) || (pack.isOn || !isOrdered ? "" : say("instance-mods.off"));
   const actions: MenuAction[] = isOffered && !isWaiting ? [{ name: say("instance-packs.update-this"), onChoose: onUpdate }] : [];
   if (project && known !== "no") actions.push({ name: say("instance-mods.open-page"), onChoose: onPage });
   const format = <Format of={pack} />;
@@ -123,7 +116,7 @@ export function PackRow(props: Props) {
   );
   return (
     <tr ref={own} aria-label={name} data-row={row} tabIndex={-1}>
-      {!isChosenInGame && (
+      {isOrdered && (
         <td className="packs-place">
           {place && (
             <span>
@@ -136,11 +129,12 @@ export function PackRow(props: Props) {
       )}
       <th scope="row">
         <div className="mods-name">
-          <ModPicture of={{ instance, pack: file, stamp }} />
+          {/* A shader pack has no picture of its own. */}
+          <ModPicture of={kind === "resource" ? { instance, pack: file, stamp } : project ? { project } : undefined} />
           <div>
             <ModName name={name} stage={stage} />
             {fault ? (
-              <span className="mods-line packs-fault">{FAULTS[fault]()}</span>
+              <span className="mods-line packs-fault">{PACKS[kind].faults[fault]()}</span>
             ) : otherVersion ? (
               <span className="mods-line">{lineFor(otherVersion, isOn, isLeaving)}</span>
             ) : (
@@ -155,9 +149,11 @@ export function PackRow(props: Props) {
               <span className="mods-line mods-narrow">
                 {version && <code>{version}</code>}
                 <code>{shownFile}</code>
-                <span>
-                  {say("instance-packs.format")}: {format}
-                </span>
+                {PACKS[kind].hasFormats && (
+                  <span>
+                    {say("instance-packs.format")}: {format}
+                  </span>
+                )}
               </span>
             )}
           </div>
@@ -171,7 +167,7 @@ export function PackRow(props: Props) {
               <code>{shownFile}</code>
             </span>
           </td>
-          <td className="mods-wide mods-quiet">{format}</td>
+          {PACKS[kind].hasFormats && <td className="mods-wide mods-quiet">{format}</td>}
         </>
       )}
       <td className="mods-quiet">
@@ -189,14 +185,14 @@ export function PackRow(props: Props) {
         )}
       </td>
       {isLeaving ? (
-        <td colSpan={isChosenInGame ? 1 : 2} className="mods-keep">
+        <td colSpan={isOrdered ? 2 : 1} className="mods-keep">
           <Button aria-label={say("instance-mods.keep-which", { name })} onClick={onKeep}>
             {say("instance-mods.keep")}
           </Button>
         </td>
       ) : (
         <>
-          {!isChosenInGame && (
+          {isOrdered && (
             <td>
               <Switch label={name} isOn={isOn} isWaiting={!!waitsFor || isSwitching} why={waitsFor} onChange={onTurn} />
             </td>

@@ -23,8 +23,8 @@ pub use worlds::WorldNames;
 pub(crate) use worlds::world_names;
 
 use crate::content::folder::mod_name;
-use crate::content::packs;
 use crate::content::packs::made_for::is_chosen_in_game;
+use crate::content::packs::{self, PackKind};
 use crate::error::{Error, ErrorCode, Result};
 use crate::ids::{self, LONGEST_ID};
 use crate::install;
@@ -47,11 +47,12 @@ pub type Recycler = Box<dyn Fn(&Path) -> io::Result<()> + Send + Sync>;
 /// Where the instances are, inside the data folder.
 pub(crate) const FOLDER: &str = "instances";
 
-/// Where the game keeps the worlds and looks for resource packs, and where a mod loader looks for mods, below the
-/// folder of the game.
+/// Where the game keeps the worlds and looks for resource packs, where a mod loader looks for mods, and Iris for shader
+/// packs, below the folder of the game.
 const WORLDS: &str = "saves";
 const MODS: &str = "mods";
 const PACKS: &str = "resourcepacks";
+const SHADERS: &str = "shaderpacks";
 
 /// What makes a folder an instance.
 const FILE: &str = "instance.json";
@@ -122,10 +123,11 @@ pub struct Instance {
     pub game: Game,
     /// Without one it is Vanilla.
     pub loader: Option<Loader>,
-    /// How many worlds, mods and resource packs are in its folder.
+    /// How many worlds, mods, resource packs and shader packs are in its folder.
     pub worlds: u32,
     pub mods: u32,
     pub resource_packs: u32,
+    pub shader_packs: u32,
     /// Its resource pack is chosen in the game alone, because this version keeps that in a way of its own.
     pub pack_in_game: bool,
     /// When it was played last, in seconds since 1970.
@@ -275,7 +277,8 @@ fn seen(root: &Path, id: String, kept: Kept) -> Instance {
         id,
         worlds: worlds_in(&folder),
         mods: count(&folder.join(GAME).join(MODS), is_mod),
-        resource_packs: packs::count(&folder.join(GAME).join(PACKS)),
+        resource_packs: packs::count(&folder.join(GAME).join(PACKS), PackKind::Resource),
+        shader_packs: packs::count(&folder.join(GAME).join(SHADERS), PackKind::Shader),
         pack_in_game: is_chosen_in_game(&kept.game.version),
         installed: install::is_whole(root, &played(&kept.game, kept.loader.as_ref()).id()),
         game: kept.game,
@@ -393,9 +396,10 @@ pub(crate) fn mods_of(root: &Path, id: &str) -> Result<PathBuf> {
     Ok(folder_of(root, id)?.join(GAME).join(MODS))
 }
 
-/// The folder with the resource packs of an instance. It may not be there.
-pub(crate) fn packs_of(root: &Path, id: &str) -> Result<PathBuf> {
-    Ok(folder_of(root, id)?.join(GAME).join(PACKS))
+/// The folder with the packs of a kind of an instance. It may not be there.
+pub(crate) fn packs_of(root: &Path, id: &str, kind: PackKind) -> Result<PathBuf> {
+    let folder = kind.pick(PACKS, SHADERS);
+    Ok(folder_of(root, id)?.join(GAME).join(folder))
 }
 
 /// Notes that the game of an instance has started now.

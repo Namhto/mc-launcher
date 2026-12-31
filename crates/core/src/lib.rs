@@ -60,7 +60,7 @@ use content::mods::{self, FoundMods, ModSearch};
 use content::packs::add::{self as add_packs, AddedPacks};
 use content::packs::find::{self as find_packs, FoundPacks, PackSearch};
 use content::packs::online::{Hashes, PackUpdates, Packer};
-use content::packs::{self, InstancePack};
+use content::packs::{self, InstancePack, PackKind};
 use content::plan::ModPlan;
 use content::portable::Portable;
 use content::update::{InstanceMods, ModUpdates};
@@ -1367,7 +1367,11 @@ impl Core {
     }
 
     /// Shows a folder of an instance that the game or a loader reads.
-    fn show_content(&self, id: &str, of: fn(&Path, &str) -> Result<PathBuf>) -> Result<()> {
+    fn show_content(
+        &self,
+        id: &str,
+        of: impl FnOnce(&Path, &str) -> Result<PathBuf>,
+    ) -> Result<()> {
         // An instance that is gone does not come back.
         instance::game_of(self.data.root(), id)?;
         let folder = &of(self.data.root(), id)?;
@@ -1379,33 +1383,47 @@ impl Core {
         })
     }
 
-    /// The resource packs in the folder of an instance, those that are on first and in their order. It runs inside a tokio runtime.
-    pub async fn instance_packs(&self, id: &str) -> Result<Vec<InstancePack>> {
+    /// The packs of a kind in the folder of an instance, those that are on first and in their order. It runs inside a
+    /// tokio runtime.
+    pub async fn instance_packs(&self, id: &str, kind: PackKind) -> Result<Vec<InstancePack>> {
         let id = id.to_owned();
         let all = self.releases().await;
-        let look = move |root: &Path| packs::of_instance(root, &id, &all);
+        let look = move |root: &Path| packs::of_instance(root, &id, kind, &all);
         store::on_the_disk(self.data.root(), look).await
     }
 
-    /// Adds files of the player to the resource packs of an instance, as a task. Those that are no packs are left
+    /// Adds files of the player to the packs of an instance, as a task. Those that are no packs of this kind are left
     /// out, and the answer says why. It runs inside a tokio runtime.
-    pub async fn add_packs(&self, id: &str, files: Vec<PathBuf>) -> Result<AddedPacks> {
+    pub async fn add_packs(
+        &self,
+        id: &str,
+        kind: PackKind,
+        files: Vec<PathBuf>,
+    ) -> Result<AddedPacks> {
         let instance = instance::one(self.data.root(), id)?;
-        let sort_out = move |_: &Path| Ok(add_packs::sort_out(files));
+        let sort_out = move |_: &Path| Ok(add_packs::sort_out(files, kind));
         let (packs, refused) = store::on_the_disk(self.data.root(), sort_out).await?;
         let begun = match packs.is_empty() {
             true => None,
-            false => Some(self.copy_packs(&instance, packs)?),
+            false => Some(self.copy_packs(&instance, kind, packs)?),
         };
         Ok(AddedPacks { begun, refused })
     }
 
-    fn copy_packs(&self, instance: &Instance, packs: Vec<PathBuf>) -> Result<Begun> {
-        let title = fill("packs.adding", &[("name", &instance.name)]);
+    fn copy_packs(
+        &self,
+        instance: &Instance,
+        kind: PackKind,
+        packs: Vec<PathBuf>,
+    ) -> Result<Begun> {
+        let title = kind.pick(
+            fill("packs.adding", &[("name", &instance.name)]),
+            fill("shaders.adding", &[("name", &instance.name)]),
+        );
         let (root, id) = (self.data.root().to_owned(), instance.id.clone());
         let of = ForInstance {
             id: id.clone(),
-            work: InstanceWork::Packs,
+            work: kind.adding(),
             project: None,
         };
         let changer = Arc::clone(&self.changer);
@@ -1416,42 +1434,51 @@ impl Core {
                 step.stage(say("packs.copying"));
                 store::on_the_disk(&root, move |root| {
                     let percent = |percent| step.percent(percent);
-                    let copied = add_packs::add(root, &id, &packs, percent, step.stop())?;
-                    Ok(changer.turn_on_new(&id, &copied.files, copied.said))
+                    let copied = add_packs::add(root, &id, kind, &packs, percent, step.stop())?;
+                    Ok(match kind {
+                        PackKind::Resource => changer.turn_on_new(&id, &copied.files, copied.said),
+                        PackKind::Shader => copied.said,
+                    })
                 })
                 .await
             }
         })
     }
 
-    /// A page of the resource packs that an instance can have. It runs inside a tokio runtime.
-    pub async fn find_packs(&self, id: &str, wanted: PackSearch) -> Result<FoundPacks> {
+    /// A page of the packs of a kind that an instance can have. It runs inside a tokio runtime.
+    pub async fn find_packs(
+        &self,
+        id: &str,
+        kind: PackKind,
+        wanted: PackSearch,
+    ) -> Result<FoundPacks> {
         let game = instance::one(self.data.root(), id)?.played().game;
         let all = self.releases().await;
-        find_packs::find(self.content(SourceId::Modrinth)?, &game, wanted, &all).await
+        let source = self.content(SourceId::Modrinth)?;
+        find_packs::find(source, &game, kind, wanted, &all).await
     }
 
-    /// The projects of the resource packs that are in an instance. It runs inside a tokio runtime.
-    pub async fn packs_there(&self, id: &str) -> Result<Vec<String>> {
-        self.packer()?.there(id).await
+    /// The projects of the packs that are in an instance. It runs inside a tokio runtime.
+    pub async fn packs_there(&self, id: &str, kind: PackKind) -> Result<Vec<String>> {
+        self.packer(kind)?.there(id).await
     }
 
-    /// Which resource packs of an instance have a newer build for its version of the game. `anew` asks also when the
+    /// Which packs of an instance have a newer build for its version of the game. `anew` asks also when the
     /// last answer is only minutes old. It runs inside a tokio runtime.
-    pub async fn pack_updates(&self, id: &str, anew: bool) -> Result<PackUpdates> {
-        self.packer()?.updates(id, anew).await
+    pub async fn pack_updates(&self, id: &str, kind: PackKind, anew: bool) -> Result<PackUpdates> {
+        self.packer(kind)?.updates(id, anew).await
     }
 
-    /// Adds a resource pack of a project to an instance, as a task. It runs inside a tokio runtime.
-    pub async fn install_pack(&self, id: &str, project: &str) -> Result<Begun> {
+    /// Adds a pack of a project to an instance, as a task. It runs inside a tokio runtime.
+    pub async fn install_pack(&self, id: &str, kind: PackKind, project: &str) -> Result<Begun> {
         let instance = instance::one(self.data.root(), id)?;
-        let packer = self.packer()?;
+        let packer = self.packer(kind)?;
         let name = packer.name_of(project).await?;
         let title = fill("mods.title", &[("name", &instance.name), ("mod", &name)]);
         let (id, project) = (id.to_owned(), project.to_owned());
         let of = ForInstance {
             id: id.clone(),
-            work: InstanceWork::Packs,
+            work: kind.adding(),
             project: Some(project.clone()),
         };
         self.tasks.start_for(of, title, move |step| {
@@ -1461,15 +1488,18 @@ impl Core {
         })
     }
 
-    /// Updates a resource pack of an instance, or all of them, as a task.
-    pub fn update_packs(&self, id: &str, project: Option<&str>) -> Result<Begun> {
+    /// Updates a pack of an instance, or all of a kind, as a task.
+    pub fn update_packs(&self, id: &str, kind: PackKind, project: Option<&str>) -> Result<Begun> {
         let instance = instance::one(self.data.root(), id)?;
-        let packer = self.packer()?;
-        let title = fill("packs.updating", &[("name", &instance.name)]);
+        let packer = self.packer(kind)?;
+        let title = kind.pick(
+            fill("packs.updating", &[("name", &instance.name)]),
+            fill("shaders.updating", &[("name", &instance.name)]),
+        );
         let (id, project) = (id.to_owned(), project.map(String::from));
         let of = ForInstance {
             id: id.clone(),
-            work: InstanceWork::UpdatePacks,
+            work: kind.updating(),
             project: project.clone(),
         };
         self.tasks.start_for(of, title, move |step| {
@@ -1478,8 +1508,9 @@ impl Core {
         })
     }
 
-    fn packer(&self) -> Result<Packer> {
+    fn packer(&self, kind: PackKind) -> Result<Packer> {
         Ok(Packer {
+            kind,
             source: self.content(SourceId::Modrinth)?,
             net: self.net()?.clone(),
             root: self.data.root().to_owned(),
@@ -1490,11 +1521,17 @@ impl Core {
         })
     }
 
-    /// Turns a resource pack of an instance on or off, or removes it, by the name of its file. While the game of the
-    /// instance runs, that waits until it has ended. It runs inside a tokio runtime.
-    pub async fn change_pack(&self, id: &str, file: &str, change: ModChange) -> Result<()> {
+    /// Turns a resource pack of an instance on or off, or removes a pack of any kind, by the name of its file. While the
+    /// game of the instance runs, that waits until it has ended. It runs inside a tokio runtime.
+    pub async fn change_pack(
+        &self,
+        id: &str,
+        kind: PackKind,
+        file: &str,
+        change: ModChange,
+    ) -> Result<()> {
         let (changer, id, file) = (Arc::clone(&self.changer), id.to_owned(), file.to_owned());
-        let work = move |_: &Path| changer.change_pack(&id, &file, change);
+        let work = move |_: &Path| changer.change_pack(&id, kind, &file, change);
         store::on_the_disk(self.data.root(), work).await
     }
 
@@ -1506,9 +1543,9 @@ impl Core {
         store::on_the_disk(self.data.root(), work).await
     }
 
-    /// Shows the player the folder with the resource packs of an instance.
-    pub fn show_packs_folder(&self, id: &str) -> Result<()> {
-        self.show_content(id, instance::packs_of)
+    /// Shows the player the folder with the packs of a kind of an instance.
+    pub fn show_packs_folder(&self, id: &str, kind: PackKind) -> Result<()> {
+        self.show_content(id, |root, id| instance::packs_of(root, id, kind))
     }
 
     /// Turns mods of an instance on or off, or removes them, by the names of their files. While the game of the
@@ -2416,7 +2453,9 @@ mod tests {
         // The copy waits for the file until it was cancelled.
         let in_use = kept_from_others(&file);
 
-        let begun = core.copy_packs(&survival, vec![file.clone()]).unwrap();
+        let begun = core
+            .copy_packs(&survival, PackKind::Resource, vec![file.clone()])
+            .unwrap();
         let id = begun.task().unwrap();
         core.tasks().cancel(id);
         drop(in_use);
@@ -2424,7 +2463,7 @@ mod tests {
         let state = || core.tasks().list()[0].state.clone();
         wait_until("the packs did not end", || !state().is_going());
         assert_eq!(state(), task::TaskState::Cancelled);
-        let packs = instance::packs_of(folder.path(), "survival").unwrap();
+        let packs = instance::packs_of(folder.path(), "survival", PackKind::Resource).unwrap();
         assert!(!packs.join("Good.zip").exists());
         let aside = std::fs::read_dir(folder.path().join(store::aside::PACKS));
         assert!(aside.map_or(true, |mut left| left.next().is_none()));

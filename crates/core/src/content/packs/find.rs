@@ -1,4 +1,4 @@
-//! The resource packs that the player can choose from for an instance: a page of a search. A pack made for another
+//! The packs that the player can choose from for an instance: a page of a search. A pack made for another
 //! version of the game often works all the same, so those can be asked for as well.
 
 use std::cmp::Reverse;
@@ -7,20 +7,20 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use super::is_pack_name;
 use super::made_for::is_far_behind;
+use super::{PackKind, is_pack_name};
 use crate::content::about::shown;
 use crate::content::version::Version;
 use crate::content::{
-    Build, FOUND_ON_A_PAGE, Fits, Found, Kind, LONGEST_WORDS, Order, Project, Search, Source,
-    Stage, side_by_side,
+    Build, FOUND_ON_A_PAGE, Fits, Found, LONGEST_WORDS, Order, Project, Search, Source, Stage,
+    side_by_side,
 };
 use crate::error::Result;
 use crate::meta::versions::Releases;
 use crate::signs::on_one_line;
 
-/// What a resource pack looks like, and how many pixels a side of its blocks has. The names are those of Modrinth,
-/// which has more.
+/// What a pack looks like, how many pixels a side of its blocks has, and for a shader pack how much the graphics card has
+/// to do. The names are those of Modrinth, which has more.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "kebab-case")]
 pub enum PackCategory {
@@ -44,6 +44,15 @@ pub enum PackCategory {
     Of256,
     #[serde(rename = "512x+")]
     From512,
+    SemiRealistic,
+    Fantasy,
+    Cartoon,
+    Potato,
+    Low,
+    Medium,
+    High,
+    /// It is made for pictures and not for playing.
+    Screenshot,
 }
 
 /// What the player wants to see.
@@ -51,9 +60,8 @@ pub enum PackCategory {
 #[serde(rename_all = "camelCase")]
 pub struct PackSearch {
     pub words: String,
-    /// A pack has to be in one of each of the two, when there are any.
-    pub styles: Vec<PackCategory>,
-    pub resolutions: Vec<PackCategory>,
+    /// A pack has to be in one of each group that has any.
+    pub categories: Vec<Vec<PackCategory>>,
     pub order: Order,
     /// The first one is 0.
     pub page: u32,
@@ -63,7 +71,7 @@ pub struct PackSearch {
     pub without: Vec<String>,
 }
 
-/// One page of resource packs.
+/// One page of packs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct FoundPacks {
     pub packs: Vec<FoundPack>,
@@ -101,10 +109,11 @@ pub struct FoundPack {
 pub(crate) async fn find(
     source: Arc<dyn Source>,
     game: &str,
+    kind: PackKind,
     wanted: PackSearch,
     all: &Releases,
 ) -> Result<FoundPacks> {
-    let search = search_of(&wanted, game);
+    let search = search_of(&wanted, kind, game);
     let Found { projects, total } = source.search(&search).await?;
     // Nobody misses anything in a list that has something and that nobody searches.
     let explains = !search.words.is_empty() || total == 0;
@@ -132,12 +141,12 @@ pub(crate) async fn find(
     })
 }
 
-fn search_of(wanted: &PackSearch, game: &str) -> Search {
-    let names = |categories: &[PackCategory]| categories.iter().map(name_of).collect();
+fn search_of(wanted: &PackSearch, kind: PackKind, game: &str) -> Search {
+    let names = |categories: &Vec<PackCategory>| categories.iter().map(name_of).collect();
     Search {
         words: wanted.words.trim().chars().take(LONGEST_WORDS).collect(),
-        fits: fits((!wanted.older).then_some(game)),
-        categories: vec![names(&wanted.styles), names(&wanted.resolutions)],
+        fits: fits(kind, (!wanted.older).then_some(game)),
+        categories: wanted.categories.iter().map(names).collect(),
         without: wanted.without.clone(),
         among: vec![],
         order: wanted.order,
@@ -146,10 +155,10 @@ fn search_of(wanted: &PackSearch, game: &str) -> Search {
     }
 }
 
-/// What a resource pack has to be for. It runs without a loader.
-pub(crate) fn fits(game: Option<&str>) -> Fits {
+/// What a pack has to be for. It names no loader: the kind alone says that a shader pack has to run with Iris.
+pub(crate) fn fits(kind: PackKind, game: Option<&str>) -> Fits {
     Fits {
-        kind: Kind::ResourcePack,
+        kind: kind.content(),
         game: game.map(String::from),
         loader: None,
     }
@@ -164,8 +173,12 @@ fn only_those_there(search: &Search) -> Search {
 }
 
 fn for_any_game(search: &Search) -> Search {
+    let fits = Fits {
+        game: None,
+        ..search.fits.clone()
+    };
     Search {
-        fits: fits(None),
+        fits,
         ..search.clone()
     }
 }

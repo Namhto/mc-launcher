@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 
 use super::change::ModChange;
 use super::folder::{self, ENDING, ModFile};
-use super::packs::is_pack_name;
+use super::packs::{PackKind, is_pack_name};
 use super::{Build, BuildFile, Kind, SourceId, Stage};
 use crate::error::{ErrorCode, Result};
 use crate::meta::description::is_file_name;
@@ -24,9 +24,10 @@ pub(crate) const FILE: &str = "content.lock.json";
 /// Where the files from before an update are, in the folder of the instance.
 pub(crate) const KEPT: &str = "history";
 
-/// The folders of the mods and of the resource packs, as the file names them: seen from the folder of the game.
+/// The folders of the mods and of the packs, as the file names them: seen from the folder of the game.
 const MODS: &str = "mods/";
 const PACKS: &str = "resourcepacks/";
+const SHADERS: &str = "shaderpacks/";
 
 /// Whoever has it writes the file. Work with mods and work with packs go on side by side, and each keeps what the other
 /// has written.
@@ -42,7 +43,7 @@ pub(crate) struct Lock {
     /// What the player has done with mods while the game ran. It is done once the game has ended.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waiting: Vec<Waiting>,
-    /// The same for resource packs, in the order in which it is done.
+    /// The same for resource packs and shader packs, in the order in which it is done.
     #[serde(
         default,
         rename = "waitingPacks",
@@ -64,9 +65,12 @@ pub(crate) struct Waiting {
     pub change: ModChange,
 }
 
-/// A change to a resource pack that waits for the end of the game.
+/// A change to a pack that waits for the end of the game.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct WaitingPack {
+    /// It says so when it is no resource pack.
+    #[serde(default, skip_serializing_if = "PackKind::is_resource")]
+    pub kind: PackKind,
     /// The name of its file or of its folder.
     pub file: String,
     /// What the file was like then. Another one with the same name is left alone. A pack can have hundreds of
@@ -199,7 +203,7 @@ impl Lock {
             return Err(store::damaged(&path, reason));
         }
         if let Some(wrong) = lock.waiting_packs.iter().find(|one| !one.is_safe()) {
-            let reason = format!("{:?} is no name of a resource pack", wrong.file);
+            let reason = format!("{:?} is no name of a pack", wrong.file);
             return Err(store::damaged(&path, reason));
         }
         let mut before = Vec::new();
@@ -241,7 +245,7 @@ impl Lock {
         store::write(&path, &now)
     }
 
-    /// Changes what is known about the resource packs of an instance, and leaves the rest. A damaged file is put aside
+    /// Changes what is known about the packs of an instance, and leaves the rest. A damaged file is put aside
     /// as above. It blocks.
     pub fn change_packs(instance: &Path, change: impl FnOnce(&mut Self)) -> Result<()> {
         let _alone = ONE_WRITER.lock().unwrap_or_else(PoisonError::into_inner);
@@ -261,23 +265,23 @@ impl Lock {
         store::write(&path, &lock)
     }
 
-    pub fn packs(&self) -> impl Iterator<Item = &Entry> {
+    pub fn packs(&self, kind: PackKind) -> impl Iterator<Item = &Entry> {
         let content = self.content.iter();
-        content.filter(|one| one.kind == Kind::ResourcePack)
+        content.filter(move |one| one.kind == kind.content())
     }
 
     pub fn mods(&self) -> impl Iterator<Item = &Entry> {
         self.content.iter().filter(|one| one.kind == Kind::Mod)
     }
 
-    pub fn packs_mut(&mut self) -> impl Iterator<Item = &mut Entry> {
+    pub fn packs_mut(&mut self, kind: PackKind) -> impl Iterator<Item = &mut Entry> {
         let content = self.content.iter_mut();
-        content.filter(|one| one.kind == Kind::ResourcePack)
+        content.filter(move |one| one.kind == kind.content())
     }
 
-    /// These are all the resource packs.
-    pub fn has_packs(&mut self, packs: Vec<Entry>) {
-        self.content.retain(|one| one.kind != Kind::ResourcePack);
+    /// These are all the packs of a kind.
+    pub fn has_packs(&mut self, kind: PackKind, packs: Vec<Entry>) {
+        self.content.retain(|one| one.kind != kind.content());
         self.content.extend(packs);
     }
 
@@ -294,10 +298,10 @@ impl Lock {
         one.map(|one| one.change)
     }
 
-    /// The same for a resource pack.
-    pub fn waits_for_pack(&self, file: &str, stamp: &str) -> Option<ModChange> {
+    /// The same for a pack.
+    pub fn waits_for_pack(&self, kind: PackKind, file: &str, stamp: &str) -> Option<ModChange> {
         let mut waiting = self.waiting_packs.iter();
-        let one = waiting.find(|one| one.file == file && one.stamp == stamp);
+        let one = waiting.find(|one| one.is(kind, file) && one.stamp == stamp);
         one.map(|one| one.change)
     }
 
@@ -367,13 +371,18 @@ impl Waiting {
 
 impl WaitingPack {
     /// Nothing for a name that would make the lockfile a damaged one.
-    pub fn of(file: &str, stamp: String, change: ModChange) -> Option<Self> {
+    pub fn of(kind: PackKind, file: &str, stamp: String, change: ModChange) -> Option<Self> {
         let one = Self {
+            kind,
             file: file.to_owned(),
             stamp,
             change,
         };
         one.is_safe().then_some(one)
+    }
+
+    pub fn is(&self, kind: PackKind, file: &str) -> bool {
+        self.kind == kind && self.file == file
     }
 
     /// It can be a folder as well.
@@ -404,10 +413,10 @@ impl Entry {
         Self::of(Kind::Mod, build, name, format!("{MODS}{file}"), reason)
     }
 
-    /// A resource pack from a build, with the name that its file has in the instance.
-    pub fn of_pack(build: &Build, name: &str, file: &str) -> Self {
-        let place = format!("{PACKS}{file}");
-        Self::of(Kind::ResourcePack, build, name, place, Reason::User)
+    /// A pack from a build, with the name that its file has in the instance.
+    pub fn of_pack(kind: PackKind, build: &Build, name: &str, file: &str) -> Self {
+        let place = format!("{}{file}", folder_of(kind.content()));
+        Self::of(kind.content(), build, name, place, Reason::User)
     }
 
     fn of(kind: Kind, build: &Build, name: &str, file: String, reason: Reason) -> Self {
@@ -436,17 +445,14 @@ impl Entry {
 
     /// The name of the file, for a mod the one that it has while it is on.
     pub fn file_name(&self) -> &str {
-        let folder = match self.kind {
-            Kind::ResourcePack => PACKS,
-            _ => MODS,
-        };
+        let folder = folder_of(self.kind);
         self.file.strip_prefix(folder).unwrap_or(&self.file)
     }
 
     /// Notes another name of the file of a pack, unless it would make the lockfile a damaged one.
     pub fn is_called(&mut self, name: &str) {
         if is_pack_name(name) {
-            self.file = format!("{PACKS}{name}");
+            self.file = format!("{}{name}", folder_of(self.kind));
         }
     }
 
@@ -477,13 +483,23 @@ impl Entry {
                 .sha512
                 .bytes()
                 .all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'));
+        let name = self.file.strip_prefix(folder_of(self.kind));
         let is_place = match self.kind {
-            Kind::Mod => self.file.strip_prefix(MODS).is_some_and(is_mod_name),
-            Kind::ResourcePack => self.file.strip_prefix(PACKS).is_some_and(is_pack_name),
+            Kind::Mod => name.is_some_and(is_mod_name),
+            Kind::ResourcePack | Kind::ShaderPack => name.is_some_and(is_pack_name),
             // Nothing does anything with those yet.
             _ => true,
         };
         is_hash && is_place
+    }
+}
+
+/// Where the files of a kind are.
+fn folder_of(kind: Kind) -> &'static str {
+    match kind {
+        Kind::ResourcePack => PACKS,
+        Kind::ShaderPack => SHADERS,
+        _ => MODS,
     }
 }
 
@@ -610,6 +626,7 @@ mod tests {
         let read_one = |place: &str| read(&json!({ "schema": 1, "content": [a_pack(place)] }));
         for place in [
             "resourcepacks/../evil.zip",
+            "shaderpacks/a.zip",
             "resourcepacks/..\\evil.zip",
             "resourcepacks/a/b.zip",
             "resourcepacks/C:evil.zip",
@@ -625,7 +642,7 @@ mod tests {
         }
         let lock = read_one("resourcepacks/§6[Border]§r (1).zip").unwrap();
         assert_eq!(
-            lock.packs().next().unwrap().file_name(),
+            lock.packs(PackKind::Resource).next().unwrap().file_name(),
             "§6[Border]§r (1).zip"
         );
         assert_eq!(lock.mods().count(), 0);
@@ -644,7 +661,8 @@ mod tests {
         // Somebody looks at the mods, and then the packs change.
         let mut mods = Lock::read(path).unwrap();
         Lock::change_packs(path, |lock| {
-            lock.packs_mut().for_each(|one| one.is_called("b.zip"));
+            lock.packs_mut(PackKind::Resource)
+                .for_each(|one| one.is_called("b.zip"));
         })
         .unwrap();
         mods.content[0].pinned = true;
@@ -652,7 +670,10 @@ mod tests {
 
         let now = Lock::read(path).unwrap();
         assert!(now.mods().all(|one| one.pinned) && now.mods().count() == 1);
-        assert_eq!(now.packs().next().unwrap().file, "resourcepacks/b.zip");
+        assert_eq!(
+            now.packs(PackKind::Resource).next().unwrap().file,
+            "resourcepacks/b.zip"
+        );
 
         // Without a change nothing is written.
         fs::write(path.join(FILE), content.to_string()).unwrap();
@@ -666,7 +687,10 @@ mod tests {
         Lock::change_packs(path, |lock| lock.put(entry)).unwrap();
         let aside = path.join("content.lock.json.damaged");
         assert_eq!(fs::read_to_string(aside).unwrap(), "{ half");
-        assert_eq!(Lock::read(path).unwrap().packs().count(), 1);
+        assert_eq!(
+            Lock::read(path).unwrap().packs(PackKind::Resource).count(),
+            1
+        );
     }
 
     #[test]
