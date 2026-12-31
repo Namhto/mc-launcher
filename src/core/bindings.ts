@@ -158,6 +158,13 @@ export const commands = {
 	choosePacks: (instance: string, kind: PackKind, options?: InvokeOptions) => typedError<AddedPacks, CoreError>(__TAURI_INVOKE("choose_packs", { instance, kind }, options)),
 	/** Adds the files that the player has dropped on the window to the packs of an instance. */
 	addDroppedPacks: (instance: string, kind: PackKind, options?: InvokeOptions) => typedError<AddedPacks, CoreError>(__TAURI_INVOKE("add_dropped_packs", { instance, kind }, options)),
+	/**
+	 * The packs of another instance, with what the player hears about the version of the game of this one, and which of them
+	 * it has already.
+	 */
+	packsOfAnother: (instance: string, kind: PackKind, from: string, options?: InvokeOptions) => typedError<PacksElsewhere, CoreError>(__TAURI_INVOKE("packs_of_another", { instance, kind, from }, options)),
+	/** Begins to copy packs of another instance into this one, by the names of their files. */
+	copyPacks: (instance: string, kind: PackKind, from: string, files: string[], options?: InvokeOptions) => typedError<AddedPacks, CoreError>(__TAURI_INVOKE("copy_packs", { instance, kind, from, files }, options)),
 	/** Turns a resource pack of an instance on or off, or removes a pack of any kind. While its game runs, that waits for the end. */
 	changePack: (instance: string, kind: PackKind, file: string, change: ModChange, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("change_pack", { instance, kind, file, change }, options)),
 	/** Lets a resource pack of an instance change places with the next one that is on, above it or below it. */
@@ -1367,6 +1374,13 @@ export type PackUpdates = {
 	unknown: string[],
 	/**  The lockfile says something else about the files now, so the packs are worth another look. */
 	joined: boolean,
+};
+
+/**  The packs of another instance. */
+export type PacksElsewhere = {
+	packs: InstancePack[],
+	/**  The names of the files of those that this instance has already. */
+	there: string[],
 };
 
 /**  A page about the launcher. The window names it, and the address is known here only. */

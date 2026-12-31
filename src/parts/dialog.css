@@ -21,6 +21,19 @@
   flex-direction: column;
 }
 
+.dialog-steady {
+  height: 600px;
+}
+
+.dialog-steady form {
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.dialog-steady .dialog-content {
+  flex-grow: 1;
+}
+
 .dialog form {
   display: flex;
   flex: 0 1 auto;

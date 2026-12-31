@@ -15,6 +15,8 @@ interface Props {
   danger?: boolean;
   /** Why it could not be done. */
   problem: string;
+  /** It keeps its height whatever is in it, so that a field stays where it is when it changes what stands below it. */
+  isSteady?: boolean;
   /** What is being done, from the press of the button until the answer. The question cannot be left then,
       because Cancel would not stop it. */
   busy?: string;
@@ -31,6 +33,7 @@ export function Dialog({
   cancel = say("dialog.cancel"),
   danger = false,
   problem,
+  isSteady = false,
   busy = "",
   onAction,
   onClose,
@@ -60,7 +63,7 @@ export function Dialog({
   return createPortal(
     <dialog
       ref={dialog}
-      className="dialog"
+      className={isSteady ? "dialog dialog-steady" : "dialog"}
       aria-labelledby={id}
       onCancel={(event) => {
         event.preventDefault();

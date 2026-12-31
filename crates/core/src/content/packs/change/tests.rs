@@ -597,6 +597,18 @@ async fn settings_that_are_elsewhere_are_told_before_the_game_has_ended() {
         .change_pack("modded", PackKind::Shader, "a.zip", ModChange::TurnOn);
     assert_eq!(turned.await.unwrap_err().code, ErrorCode::Storage);
     assert_eq!(shaders(&trial).await, "a");
+    // Nor does a new one wait for nothing.
+    let new = elsewhere.path().join("b.zip");
+    fs::write(&new, a_shader_pack("b")).unwrap();
+    let begun = trial
+        .core
+        .add_packs("modded", PackKind::Shader, vec![new])
+        .await;
+    let task = begun.unwrap().begun.unwrap().task().unwrap();
+    let said = trial.end_of(task).await.stage;
+    assert!(said.contains("is still off"), "{said}");
+    assert_eq!(shaders(&trial).await, "a b");
+    shader(&trial, "b.zip", ModChange::Remove).await;
     // It can be removed all the same.
     shader(&trial, "a.zip", ModChange::Remove).await;
     ends(&trial, running);

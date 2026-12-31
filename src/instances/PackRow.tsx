@@ -8,7 +8,7 @@ import { Switch } from "../parts/Switch";
 import { inShort } from "../tasks/going";
 import { say } from "../text/say";
 import { type Known, whatWaits } from "./ModRow";
-import { PACKS } from "./packKinds";
+import { madeFor, PACKS } from "./packKinds";
 
 const HINTS: Record<PackAge, () => string> = {
   older: () => say("instance-packs.may-miss"),
@@ -17,11 +17,9 @@ const HINTS: Record<PackAge, () => string> = {
 };
 
 /** What it means for the player that a pack is made for other versions of the game. */
-function lineFor({ age, game: version }: OtherVersion, isOn: boolean, isLeaving: boolean): string {
-  if (age === "older") return version ? say("instance-packs.older.for", { version }) : say("instance-packs.older.unnamed");
-  if (age === "newer") return version ? say("instance-packs.newer.for", { version }) : say("instance-packs.newer.unnamed");
-  const madeFor = version ? say("instance-packs.too-old.for", { version }) : say("instance-packs.too-old.unnamed");
-  return isLeaving ? madeFor : `${madeFor} ${say(isOn ? "instance-packs.too-old.on" : "instance-packs.too-old.off")}`;
+function lineFor(other: OtherVersion, isOn: boolean, isLeaving: boolean): string {
+  const line = madeFor(other);
+  return isLeaving || other.age !== "tooOld" ? line : `${line} ${say(isOn ? "instance-packs.too-old.on" : "instance-packs.too-old.off")}`;
 }
 
 /** The one format that a pack is made for, or the first and the last. */

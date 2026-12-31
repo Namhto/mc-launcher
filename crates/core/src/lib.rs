@@ -59,6 +59,7 @@ use content::left::LeftOut;
 use content::modrinth::{Modrinth, page_of};
 use content::mods::{self, FoundMods, ModSearch};
 use content::packs::add::{self as add_packs, AddedPacks};
+use content::packs::copy::{self, PacksElsewhere};
 use content::packs::find::{self as find_packs, FoundPacks, PackSearch};
 use content::packs::online::{Hashes, PackUpdates, Packer};
 use content::packs::{self, InstancePack, PackKind};
@@ -1449,6 +1450,56 @@ impl Core {
     ) -> Result<AddedPacks> {
         let instance = instance::one(self.data.root(), id)?;
         let sort_out = move |_: &Path| Ok(add_packs::sort_out(files, kind));
+        let (packs, refused) = store::on_the_disk(self.data.root(), sort_out).await?;
+        let begun = match packs.is_empty() {
+            true => None,
+            false => Some(self.copy_packs(&instance, kind, packs)?),
+        };
+        Ok(AddedPacks { begun, refused })
+    }
+
+    /// The packs of another instance, `from`, that this one can get, compared with its version of the game and with the
+    /// packs that it has. It runs inside a tokio runtime.
+    pub async fn packs_of_another(
+        &self,
+        id: &str,
+        kind: PackKind,
+        from: &str,
+    ) -> Result<PacksElsewhere> {
+        let (this, other) = (id.to_owned(), from.to_owned());
+        let all = self.releases().await;
+        let look = move |root: &Path| {
+            let packs = copy::of_another(root, &this, kind, &other, &all)?;
+            Ok((packs, all))
+        };
+        let (mut packs, all) = store::on_the_disk(self.data.root(), look).await?;
+        if !packs.is_empty() {
+            self.packer(kind)?.compare(id, from, &mut packs, &all).await;
+        }
+        let (this, other) = (id.to_owned(), from.to_owned());
+        let hashes = Arc::clone(&self.pack_hashes);
+        let look = move |root: &Path| {
+            let there = copy::there_already(root, &this, kind, &other, &packs, &hashes)?;
+            Ok(PacksElsewhere { packs, there })
+        };
+        store::on_the_disk(self.data.root(), look).await
+    }
+
+    /// Copies packs of the instance `from` into this one, by the names of their files, as a task. Those that cannot be
+    /// added are left out, and the answer says why. It runs inside a tokio runtime.
+    pub async fn copy_packs_of(
+        &self,
+        id: &str,
+        kind: PackKind,
+        from: &str,
+        files: Vec<String>,
+    ) -> Result<AddedPacks> {
+        let instance = instance::one(self.data.root(), id)?;
+        let other = from.to_owned();
+        let sort_out = move |root: &Path| {
+            let paths = copy::paths_of(root, &other, kind, &files)?;
+            Ok(add_packs::sort_out(paths, kind))
+        };
         let (packs, refused) = store::on_the_disk(self.data.root(), sort_out).await?;
         let begun = match packs.is_empty() {
             true => None,

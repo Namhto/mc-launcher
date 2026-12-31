@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { AddedPacks, Begun, CoreError, Drag, InstancePack, IrisPlan, PackKind, PackUpdates, RefusedPack, RunningGame, Task } from "../core/bindings";
+import type { AddedPacks, Begun, CoreError, Drag, Instance, InstancePack, IrisPlan, PackKind, PackUpdates, RefusedPack, RunningGame, Task } from "../core/bindings";
 import { iconsInTests } from "../parts/icons-in-tests";
 import { useTasks } from "../tasks/useTasks";
 import { isIrisHidden, showIris } from "./hiddenIris";
@@ -30,6 +30,11 @@ let hasLoader: boolean;
 let irisPlan: IrisPlan | CoreError;
 /** The commands with the kind of packs that they were for. */
 let kinds: string[];
+/** All instances, and what is in those that packs can be copied from. */
+let instances: Instance[];
+let theirs: Record<string, InstancePack[] | CoreError>;
+/** The files of those that this instance has already. */
+let thereAlready: string[];
 
 const pack = (name: string, more: Partial<InstancePack> = {}): InstancePack => ({ file: `${name}.zip`, name, shownFile: `${name}.zip`, project: null, version: "", stage: null, description: `What ${name} draws`, formats: { from: "15", to: "15" }, otherVersion: null, fault: null, stamp: "1", isOn: true, ...more });
 const refuses = (...refused: RefusedPack[]): AddedPacks => ({ begun: null, refused });
@@ -47,6 +52,9 @@ beforeEach(() => {
   isOrdered = true;
   kind = "resource";
   kinds = [];
+  instances = [];
+  theirs = {};
+  thereAlready = [];
   hasIris = true;
   hasLoader = true;
   irisPlan = { type: "ready", data: { addsFabric: true, mods: ["Iris", "Sodium"], bytes: 5_600_000, wakes: 0, replaced: [], problems: [] } };
@@ -62,6 +70,17 @@ beforeEach(() => {
     if (args && "kind" in args) kinds.push(`${command} ${String(args.kind)}`);
     if (command === "icons") return icons.answer(args);
     if (command === "has_iris") return hasIris;
+    if (command === "instances") return { all: instances, unusable: [] };
+    if (command === "packs_of_another") {
+      const found = theirs[(args as { from: string }).from]!;
+      if ("code" in found) return fail(found);
+      return found instanceof Promise ? found : { packs: found, there: thereAlready };
+    }
+    if (command === "copy_packs") {
+      const { from, files } = args as { from: string; files: string[] };
+      asked.push(`${from} ${files.join(" ")}`);
+      return added;
+    }
     if (command === "plan_iris") return "code" in irisPlan ? fail(irisPlan) : irisPlan;
     if (command === "add_iris") {
       asked.push(`add_iris ${(args as { despite: boolean }).despite}`);
@@ -96,8 +115,9 @@ beforeEach(() => {
 const Tab = ({ game }: { game?: RunningGame }) => <InstancePacks id="pvp" kind={kind} tasks={useTasks()} game={game} isOrdered={isOrdered} version="26.4.1" hasLoader={hasLoader} count={count} onRemoved={() => asked.push("another number")} />;
 const settle = () => act(() => new Promise((done) => setTimeout(done, 5)));
 const open = async () => {
-  render(<Tab />);
+  const { unmount } = render(<Tab />);
   await settle();
+  return unmount;
 };
 const drag = (data: Drag) => act(() => emit("core-event", { type: "drag", data }));
 const send = (more: Partial<Task>) => {
@@ -248,7 +268,7 @@ test("an instance without packs says what they are and offers to add one", async
   expect(screen.getByText(/^No resource packs yet\./)).toBeTruthy();
   expect(screen.queryByRole("searchbox")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "More for Resource packs" }));
-  expect(screen.getAllByRole("menuitem").map((entry) => entry.textContent)).toEqual(["Add a file from this computer", "Open the resource packs folder"]);
+  expect(screen.getAllByRole("menuitem").map((entry) => entry.textContent)).toEqual(["Add a file from this computer", "Copy packs from another instance", "Open the resource packs folder"]);
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
 
   expect(screen.getAllByRole("link", { name: "Browse packs" }).map((link) => link.getAttribute("href"))).toEqual(["#/add-resource-packs/pvp"]);
@@ -982,4 +1002,176 @@ test("all that is done with shader packs is done with shader packs", async () =>
   expect(asked).toEqual(expect.arrayContaining(["update_packs null", "Gone.zip keep", "Mine.zip remove", "choose_packs pvp", "show_packs_folder pvp", "add_dropped_packs pvp"]));
   const commands = ["add_dropped_packs", "change_pack", "choose_packs", "instance_packs", "pack_updates", "show_packs_folder", "update_packs"];
   expect([...new Set(kinds)].sort()).toEqual(commands.map((command) => `${command} shader`));
+});
+
+/** What the dialog finds: the instances, and the packs of each. */
+const others = (all: [string, number][], of: Record<string, InstancePack[] | CoreError>) => {
+  instances = all.map(([name, packs]) => ({ id: name.toLowerCase(), name, game: { version: "1.20.1", type: "release" }, resourcePacks: packs, shaderPacks: packs }) as Instance);
+  theirs = of;
+};
+const boxes = () => screen.getAllByRole<HTMLInputElement>("checkbox").map((box) => `${box.closest("li")!.textContent}${box.disabled ? " (off)" : ""}${box.checked ? " (ticked)" : ""}`);
+const box = (name: RegExp) => screen.getByRole("checkbox", { name });
+const status = () => [...screen.getByRole("dialog").querySelectorAll("[role=status]")].map((one) => one.textContent).join("");
+const openCopy = async (list = "Resource packs") => {
+  fireEvent.click(button(`More for ${list}`));
+  await press(screen.getByRole("menuitem", { name: "Copy packs from another instance" }));
+};
+
+test("packs are picked from another instance, and each says how it goes with this game", async () => {
+  packs = [pack("Fancy")];
+  thereAlready = ["Fancy, as there.zip"];
+  others([["PvP", 1], ["Empty", 0], ["Survival", 6], ["Skyblock", 1]], {
+    survival: [
+      pack("Fancy, as there"),
+      pack("Old", { otherVersion: { age: "tooOld", game: "1.8.9" } }),
+      pack("Folder", { fault: "noZip" }),
+      pack("Broken", { fault: "damaged" }),
+      pack("Odd", { fault: "unclear", description: "" }),
+      pack("Plain", { description: "" }),
+    ],
+    skyblock: [pack("Clouds")],
+  });
+  await open();
+  await openCopy();
+
+  const from = screen.getByRole("combobox", { name: "Copy from" });
+  expect(from.textContent).toBe("Survival");
+  // The question is there before its first field is.
+  expect(document.activeElement).toBe(from);
+  expect(screen.getByRole("dialog").textContent).toContain("What you copy is turned on and goes to the top of the list.");
+  // What the player should know is not grey like the words of the pack.
+  const hints = [...screen.getByRole("dialog").querySelectorAll(".copy-packs-hint")].map((one) => one.closest("li")!.textContent.split(" ")[0]);
+  expect(hints).toEqual(["Old", "Odd"]);
+  expect(boxes()).toEqual([
+    "Fancy, as there In this instance already (off)",
+    "Old Too old · Made for 1.8.9, a much older game version.",
+    "Folder It is a folder, and only zip files can be copied (off)",
+    "Broken The file is damaged, or another program uses it (off)",
+    "Odd Its description cannot be read, so the game may not use it",
+    "Plain ",
+  ]);
+  await press(button("Copy packs"));
+  expect(problems()).toContain("Tick the packs that you want to copy.");
+  fireEvent.click(box(/^Plain/));
+  expect(problems()).not.toContain("Tick");
+  fireEvent.click(box(/^Old/));
+  fireEvent.click(box(/^Odd/));
+  fireEvent.click(box(/^Odd/));
+  await press(button("Copy packs"));
+  // In the order of the list, and the task says how it goes.
+  expect(asked).toEqual(["survival Old.zip Plain.zip"]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await send({ state: { type: "finished" }, stage: "Added: Old, Plain" });
+  expect(news()).toBe("Added: Old, Plain");
+});
+
+test("another instance is chosen by its name, version and number of packs, and nothing stays ticked", async () => {
+  others([["Survival", 2], ["Skyblock", 1]], { survival: [pack("Fancy"), pack("Plain")], skyblock: [pack("Clouds")] });
+  await open();
+  await openCopy();
+  fireEvent.click(box(/^Fancy/));
+  await press(screen.getByRole("combobox", { name: "Copy from" }));
+  expect(screen.getAllByRole("option").map((one) => one.textContent)).toEqual(["Survival 1.20.1, 2 packs", "Skyblock 1.20.1, 1 pack"]);
+  theirs.skyblock = new Promise(() => {}) as never;
+  await press(screen.getByRole("option", { name: /^Skyblock/ }));
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(status()).toBe("Looking at the packs");
+  await press(screen.getByRole("combobox", { name: "Copy from" }));
+  await press(screen.getByRole("option", { name: /^Survival/ }));
+  expect(boxes()).toEqual(["Fancy What Fancy draws", "Plain What Plain draws"]);
+  expect(status()).toBe("");
+  // Without a list the button says what is missing.
+  await press(screen.getByRole("combobox", { name: "Copy from" }));
+  await press(screen.getByRole("option", { name: /^Skyblock/ }));
+  await press(button("Copy packs"));
+  expect(problems()).toContain("Tick the packs that you want to copy.");
+  // What was there before is not shown while the player waits.
+  theirs.survival = new Promise(() => {}) as never;
+  await press(screen.getByRole("combobox", { name: "Copy from" }));
+  await press(screen.getByRole("option", { name: /^Survival/ }));
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  // Why nobody can say what is there stands in the question.
+  theirs.skyblock = { code: "storage", message: "The folder cannot be read." };
+  await press(screen.getByRole("combobox", { name: "Copy from" }));
+  await press(screen.getByRole("option", { name: /^Skyblock/ }));
+  expect(problems()).toContain("The folder cannot be read.");
+  // It is nothing about the next one.
+  await press(screen.getByRole("combobox", { name: "Copy from" }));
+  await press(screen.getByRole("option", { name: /^Survival/ }));
+  expect(problems()).not.toContain("The folder");
+  expect(status()).toBe("Looking at the packs");
+  await press(button("Cancel"));
+  expect(asked).toEqual([]);
+});
+
+test("a shader pack of another instance says what it may not work with", async () => {
+  isShaderTab([]);
+  const old = pack("Moon", { stage: "beta", otherVersion: { age: "tooOld", game: "1.7.10" } });
+  others([["Survival", 3]], { survival: [pack("Mist", { description: "", otherVersion: { age: "older", game: "1.16.5" } }), old, pack("Odd", { fault: "unclear" })] });
+  await open();
+  await openCopy("Shader packs");
+  expect(screen.getByRole("dialog", { name: "Copy shader packs from another instance" })).toBeTruthy();
+  expect(screen.getByRole("dialog").textContent).toContain("the first in this list that you copy. All others go off.");
+  expect(boxes()).toEqual(["Mist Made for 1.16.5. It may not work with 26.4.1.", "Moon Beta Too old · Made for 1.7.10. It may not work with 26.4.1.", "Odd The file is damaged, or another program uses it (off)"]);
+  expect(kinds).toContain("packs_of_another shader");
+});
+
+test("an instance of which no pack can be copied says so, and offers no copy", async () => {
+  others([["Survival", 1], ["Skyblock", 1]], { survival: [pack("Folder", { fault: "noZip" })], skyblock: [pack("Clouds")] });
+  await open();
+  await openCopy();
+  expect(screen.getByRole("dialog").textContent).toContain("No pack of this instance can be copied.");
+  expect(screen.queryByRole("button", { name: "Copy packs" })).toBeNull();
+  await press(screen.getByRole("combobox", { name: "Copy from" }));
+  await press(screen.getByRole("option", { name: /^Skyblock/ }));
+  expect(button("Copy packs")).toBeTruthy();
+});
+
+test("where the game chooses the pack, nobody promises that a copy is turned on", async () => {
+  others([["Survival", 1]], { survival: [pack("Plain")] });
+  isOrdered = false;
+  await open();
+  await openCopy();
+  expect(screen.getByRole("dialog").textContent).toContain("Choose a new one in the game, under Options.");
+});
+
+test("without packs in any other instance there is nothing to choose", async () => {
+  others([["PvP", 3], ["Empty", 0]], {});
+  await open();
+  await openCopy();
+  expect(screen.getByRole("dialog").textContent).toContain("No other instance has resource packs.");
+  expect(screen.queryByRole("button", { name: "Copy packs" })).toBeNull();
+  await press(button("Close"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("while the game still draws with a shader pack, nobody says that it draws without", async () => {
+  const none = () => screen.queryByText(/^No shader pack is on/);
+  isShaderTab([pack("Mist", { waiting: "turnOff" }), pack("Fog", { isOn: false })]);
+  await open();
+  expect(none()).toBeNull();
+  expect(screen.getByText(/^Iris uses one shader pack/)).toBeTruthy();
+});
+
+test("the question before a pack goes speaks of shaders only for the one in use", async () => {
+  const inUse = async (list: () => void) => {
+    list();
+    const unmount = await open();
+    await press(button("More for Mist"));
+    await press(screen.getByRole("menuitem", { name: "Remove" }));
+    const says = screen.getByRole("dialog").textContent.includes("It is the one in use.");
+    unmount();
+    return says;
+  };
+  expect(await inUse(() => isShaderTab([pack("Mist")]))).toBe(true);
+  expect(await inUse(() => isShaderTab([pack("Mist", { isOn: false, waiting: "turnOn" })]))).toBe(false);
+  expect(await inUse(() => ((packs = [pack("Mist")]), (kind = "resource"), (isOrdered = true)))).toBe(false);
+});
+
+test("the line about shaders counts the packs that the filter hides", async () => {
+  isShaderTab([pack("Mist"), pack("Fog", { isOn: false })]);
+  await open();
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "fog" } });
+  expect(names()).toEqual(["Fog"]);
+  expect(screen.queryByText(/^No shader pack is on/)).toBeNull();
 });

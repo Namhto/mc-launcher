@@ -158,6 +158,7 @@
   "packs.and-more": "{names} and {count} more",
   "packs.added-but-off": "{said}. The list of the game could not be changed, so what is new is still off.",
   "packs.file-gone": "The folder with the resource packs has no {file} any more.",
+  "packs.gone-elsewhere": "{name} has no {file} any more.",
   "packs.not-removed": "MC Launcher could not put {file} into the recycle bin. Close every program that uses it, and check that the recycle bin has room for it. Then try again.",
   "packs.not-read": "MC Launcher cannot read the folder with the resource packs. Close the program that uses it, then try again.",
   "packs.changed": "Nothing was added. {name} has changed since you chose it, and it is no resource pack that can be added.",

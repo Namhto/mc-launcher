@@ -3,6 +3,7 @@
 
 pub mod add;
 mod change;
+pub mod copy;
 pub mod find;
 mod iris;
 pub(crate) mod made_for;
@@ -29,7 +30,6 @@ use super::lock::Lock;
 use super::{Kind, Stage, picture};
 use crate::busy::InstanceWork;
 use crate::error::{Error, ErrorCode, Result};
-use crate::install;
 use crate::instance;
 use crate::meta::description::is_file_name;
 use crate::meta::versions::Releases;
@@ -324,24 +324,23 @@ pub(crate) fn of_instance(
     kind: PackKind,
     all: &Releases,
 ) -> Result<Vec<InstancePack>> {
+    let mut packs = seen_in(root, id, kind)?;
+    match kind {
+        PackKind::Resource => made_for::compare_for(root, id, &mut packs, all),
+        // It does not say what it is made for.
+        PackKind::Shader => gives_way(&mut packs),
+    }
+    Ok(packs)
+}
+
+/// The packs of an instance without what comes from its version of the game. It blocks.
+fn seen_in(root: &Path, id: &str, kind: PackKind) -> Result<Vec<InstancePack>> {
     // Without it the packs are there all the same. Whoever looks for updates says what is wrong with it.
     let lock = Lock::read(&instance::folder_of(root, id)?).unwrap_or_default();
     let folder = instance::packs_of(root, id, kind)?;
     let on = folder.parent();
     let on = on.map_or(Ok(Vec::new()), |game| change::packs_on(game, kind))?;
-    let mut packs = packs_in(&folder, kind, &lock, &on)?;
-    // A shader pack does not say what it is made for.
-    if kind == PackKind::Shader {
-        gives_way(&mut packs);
-        return Ok(packs);
-    }
-    // Nobody knows its version then, and the packs are there all the same.
-    if let Ok(instance) = instance::one(root, id) {
-        let game = instance.played().game;
-        let client = install::place_of_the_client(root, &game);
-        made_for::compare(&mut packs, &game, client.as_deref(), all);
-    }
-    Ok(packs)
+    packs_in(&folder, kind, &lock, &on)
 }
 
 /// The shader pack that is on goes off when another one waits to be turned on, whoever has turned it on since.

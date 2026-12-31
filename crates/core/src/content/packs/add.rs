@@ -297,7 +297,7 @@ pub(super) fn settle(copy: &Path, folder: &Path, name: &str) -> Result<(String, 
 }
 
 /// Whether two files have the same content.
-fn is_same(one: &Path, other: &Path) -> io::Result<bool> {
+pub(super) fn is_same(one: &Path, other: &Path) -> io::Result<bool> {
     let is_as_long = fs::metadata(one)?.len() == fs::metadata(other)?.len();
     Ok(is_as_long && sha512_of(one)? == sha512_of(other)?)
 }

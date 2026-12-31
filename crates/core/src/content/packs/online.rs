@@ -47,7 +47,7 @@ pub struct PackUpdates {
 pub(crate) struct Hashes(Mutex<HashMap<PathBuf, (String, String)>>);
 
 impl Hashes {
-    fn of(&self, path: &Path) -> io::Result<String> {
+    pub(super) fn of(&self, path: &Path) -> io::Result<String> {
         let kept = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let stamp = stamp_of(path);
         if let Some((known, sha512)) = kept().get(path)
@@ -357,7 +357,16 @@ impl Packer {
         }
     }
 
-    async fn game(&self, id: &str) -> Result<String> {
+    /// What the source knows about the files of an instance, by their names.
+    pub(super) async fn builds_by_file(&self, id: &str) -> Result<HashMap<String, Build>> {
+        let seen = self.see(id).await?;
+        let known = self.known(&seen).await?;
+        let files = seen.files.into_iter();
+        let builds = files.filter_map(|file| Some((file.name, known.get(&file.sha512)?.clone())));
+        Ok(builds.collect())
+    }
+
+    pub(super) async fn game(&self, id: &str) -> Result<String> {
         let id = id.to_owned();
         let one = on_the_disk(&self.root, move |root| instance::one(root, &id));
         Ok(one.await?.played().game)
@@ -459,10 +468,12 @@ impl Packer {
                 return Ok(false);
             }
             let change = move |instance: &Path| {
+                let before: Vec<Entry> = seen.lock.packs(kind).cloned().collect();
                 let packs = lock.packs(kind).cloned().collect();
-                Lock::change_packs(instance, |lock| lock.has_packs(kind, packs))
+                Lock::change_packs(instance, |lock| lock.has_packs(kind, &before, packs))
             };
-            on_the_disk(&seen.instance, change).await?;
+            let instance = seen.instance.clone();
+            on_the_disk(&instance, change).await?;
             Ok(true)
         };
         joined.await.unwrap_or_else(|error: Error| {
