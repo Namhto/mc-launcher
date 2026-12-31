@@ -84,6 +84,7 @@ use loader::fabric::{self, FabricVersions};
 use loader::{LoaderKind, Played};
 use log::LogFile;
 use meta::description::kept::Sources;
+use meta::versions::Releases;
 use meta::{Computer, Described, Description, GameVersions, Resolved, versions};
 use net::Net;
 use preset::apply::{PresetPlanSeen, Wish};
@@ -1176,6 +1177,11 @@ impl Core {
         versions::known(self.data.root().join(versions::FILE), &self.out).await
     }
 
+    /// When the versions of the game came out that the launcher knows. Mojang is not asked.
+    async fn releases(&self) -> Releases {
+        versions::releases(self.data.root().join(versions::FILE), &self.out).await
+    }
+
     /// What a preset gives in an instance, before anything is done. The player does without the `skipped` entries,
     /// which are projects. It runs inside a tokio runtime.
     pub async fn plan_preset(
@@ -1376,7 +1382,8 @@ impl Core {
     /// The resource packs in the folder of an instance, those that are on first and in their order. It runs inside a tokio runtime.
     pub async fn instance_packs(&self, id: &str) -> Result<Vec<InstancePack>> {
         let id = id.to_owned();
-        let look = move |root: &Path| packs::of_instance(root, &id);
+        let all = self.releases().await;
+        let look = move |root: &Path| packs::of_instance(root, &id, &all);
         store::on_the_disk(self.data.root(), look).await
     }
 
@@ -1420,7 +1427,8 @@ impl Core {
     /// A page of the resource packs that an instance can have. It runs inside a tokio runtime.
     pub async fn find_packs(&self, id: &str, wanted: PackSearch) -> Result<FoundPacks> {
         let game = instance::one(self.data.root(), id)?.played().game;
-        find_packs::find(self.content(SourceId::Modrinth)?, &game, wanted).await
+        let all = self.releases().await;
+        find_packs::find(self.content(SourceId::Modrinth)?, &game, wanted, &all).await
     }
 
     /// The projects of the resource packs that are in an instance. It runs inside a tokio runtime.

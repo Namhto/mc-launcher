@@ -29,11 +29,11 @@ test.skipIf(!inject("testBuild"))("G3-1 Each game uses the packs that are on in 
   };
   /** The packs that are turned on in each, one after the other. The last one wins. Bricks is made for the version. */
   const all = [
-    { name: "Newest", version: latest, chosen: ["Bricks", "Apples"], own: NEW },
-    { name: "First", version: FIRST, chosen: ["Clouds", "Bricks"], own: { pack_format: 4 } },
-    { name: "Old", version: OLD, chosen: ["Bricks", "Clouds"], own: { pack_format: 1 } },
+    { name: "Newest", version: latest, chosen: ["Bricks", "Apples"], own: NEW, hint: "Too old" },
+    { name: "First", version: FIRST, chosen: ["Clouds", "Bricks"], own: { pack_format: 4 }, hint: "Too old" },
+    { name: "Old", version: OLD, chosen: ["Bricks", "Clouds"], own: { pack_format: 1 }, hint: "May miss textures" },
   ];
-  for (const { name, version, chosen, own } of all) {
+  for (const { name, version, chosen, own, hint } of all) {
     const game = path.join(app.dataFolder, "instances", name.toLowerCase(), ".minecraft");
     await mkdir(path.join(game, "resourcepacks"), { recursive: true });
     for (const one of ["Apples", "Bricks", "Clouds"]) await writeFile(path.join(game, "resourcepacks", `${one}.zip`), pack(one, one === "Bricks" ? own : GONE));
@@ -49,10 +49,13 @@ test.skipIf(!inject("testBuild"))("G3-1 Each game uses the packs that are on in 
       return !problem;
     };
 
+    /** What the tab says of a pack that is on. The others are made for another version, and are used all the same. */
+    const says = (one: string) => main.getByRole("row", { name: one }).getByText(one === "Bricks" ? "Added by hand" : hint, { exact: true });
+
     await toThePacks(name);
     for (const one of chosen) {
       await main.getByRole("switch", { name: one }).click();
-      await main.getByRole("row", { name: one }).getByText("Added by hand").waitFor();
+      await says(one).waitFor();
     }
     if (!(await start())) return;
     // The game has seen for itself that Bricks is made for it.
@@ -65,6 +68,8 @@ test.skipIf(!inject("testBuild"))("G3-1 Each game uses the packs that are on in 
     await toThePacks(name);
     const rows = main.getByRole("row");
     await expect.poll(() => rows.evaluateAll((all) => all.slice(1).map((one) => `${one.querySelector(".packs-place")!.textContent}${one.getAttribute("aria-label")}`))).toEqual([`1${chosen[1]}`, `2${chosen[0]}`, expect.stringMatching(/^\D/)]);
+    // The game is installed now, and says itself which format it takes.
+    for (const one of chosen) await says(one).waitFor();
     console.log(`G3-1: ${version} uses both. The file says: ${/^resourcePacks:.*$/m.exec(await options())?.[0]}`);
     if (!(await start())) return;
     await stop(app);

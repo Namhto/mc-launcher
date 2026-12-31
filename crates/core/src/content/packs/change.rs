@@ -63,7 +63,10 @@ impl Changer {
     /// Turns on packs that have just come, and gives back what the player reads about them. While the game starts or
     /// runs they wait for its end. It blocks.
     pub fn turn_on_new(&self, id: &str, files: &[String], said: Text) -> Text {
-        if files.is_empty() {
+        // Where the player chooses the pack in the game, there is no list to put them in.
+        let one = instance::one(&self.root, id);
+        let is_in_game = one.is_ok_and(|instance| instance.pack_in_game);
+        if files.is_empty() || is_in_game {
             return said;
         }
         let _turn = self.turn_after_the_look();

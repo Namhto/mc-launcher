@@ -26,6 +26,8 @@ interface Props {
   tasks: Task[];
   /** The game of the instance, while it runs. */
   game: RunningGame | undefined;
+  /** The player chooses the pack in the game alone. */
+  isChosenInGame: boolean;
   /** How many packs it has, as far as the screen knows. */
   count: number;
   /** A pack has gone, and the instance has another number of them. */
@@ -55,8 +57,8 @@ function whyRefused(refused: RefusedPack[]): string {
 /** Whether the game uses a pack at its next start. */
 const willBeOn = ({ isOn, waiting }: InstancePack) => (waiting ? waiting === "turnOn" : isOn);
 
-const columns = (hasDetails: boolean): Column[] => [
-  { name: say("instance-packs.order"), width: "packs-of-place" },
+const columns = (hasDetails: boolean, isChosenInGame: boolean): Column[] => [
+  ...(isChosenInGame ? [] : [{ name: say("instance-packs.order"), width: "packs-of-place" }]),
   { name: say("instance-packs.pack") },
   ...(hasDetails
     ? [
@@ -65,12 +67,12 @@ const columns = (hasDetails: boolean): Column[] => [
       ]
     : []),
   { name: say("instance-mods.status"), width: "mods-of-status" },
-  { name: say("instance-mods.on"), width: "mods-of-switch" },
+  ...(isChosenInGame ? [] : [{ name: say("instance-mods.on"), width: "mods-of-switch" }]),
   { name: say("more-menu.title"), width: "mods-of-menu", isQuiet: true },
 ];
 
 /** The resource packs of one instance: which are on and which wins, the ways to add one, and which have a newer version. */
-export function InstancePacks({ id, tasks, game, count, onRemoved }: Props) {
+export function InstancePacks({ id, tasks, game, isChosenInGame, count, onRemoved }: Props) {
   // The game has changed which are on, and what the player has done meanwhile is done when it has ended.
   const ending = `${lastEnding(tasks)} ${game?.since}`;
   const looked = useInstancePacks(id, ending);
@@ -118,8 +120,8 @@ export function InstancePacks({ id, tasks, game, count, onRemoved }: Props) {
   const words = typed.trim().toLowerCase();
   const listed = all.filter(({ name }) => name.toLowerCase().includes(words));
   // They come first, and the filter changes nothing about their places.
-  const on = all.filter(({ isOn }) => isOn);
-  const placeOf = (pack: InstancePack | undefined) => (pack?.isOn ? on.indexOf(pack) + 1 : undefined);
+  const on = isChosenInGame ? [] : all.filter(({ isOn }) => isOn);
+  const placeOf = (pack: InstancePack | undefined) => (pack && on.includes(pack) ? on.indexOf(pack) + 1 : undefined);
   const place = placeOf(all.find(({ file }) => file === placed));
   const isOfThis = (task: Task) => task.instance?.id === id && ["launch", "updatePacks"].includes(task.instance.work);
   const work = tasks.find((task) => isGoing(task) && isOfThis(task))?.instance?.work;
@@ -303,7 +305,7 @@ export function InstancePacks({ id, tasks, game, count, onRemoved }: Props) {
       {listed.length > 0 && (
         <Table
           label={say("instance-packs.title")}
-          columns={columns(hasDetails)}
+          columns={columns(hasDetails, isChosenInGame)}
         >
           {listed.map((pack) => (
             <PackRow
@@ -314,6 +316,7 @@ export function InstancePacks({ id, tasks, game, count, onRemoved }: Props) {
               place={placeOf(pack)}
               of={on.length}
               isOn={switched[pack.file]?.isOn ?? willBeOn(pack)}
+              isChosenInGame={isChosenInGame}
               isRunning={game !== undefined}
               waitsFor={waitsFor}
               isSwitching={pack.file in switched}
@@ -350,6 +353,7 @@ export function InstancePacks({ id, tasks, game, count, onRemoved }: Props) {
           ))}
         </Table>
       )}
+      {isChosenInGame && listed.length > 0 && <p className="packs-order">{say("instance-packs.in-game")}</p>}
       {on.length > 1 && <p className="packs-order">{game ? say("instance-packs.order-later") : say("instance-packs.which-wins")}</p>}
       <p role="status" className="only-heard">
         {place && say("instance-packs.place", { name: all.find(({ file }) => file === placed)!.name, place, count: on.length })}

@@ -1,12 +1,13 @@
 use std::fs;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::*;
 use crate::busy::Begun;
 use crate::content::add::tests::{Trial, root_of};
 use crate::content::packs::InstancePack;
-use crate::content::packs::tests::a_pack;
+use crate::content::packs::made_for::PackAge;
+use crate::content::packs::tests::{a_pack, zip};
 use crate::instance::InstanceCopy;
 
 /// An instance with these packs in its folder, none of which is on.
@@ -26,6 +27,14 @@ fn put(trial: &Trial, name: &str) {
 
 async fn seen(trial: &Trial) -> Vec<InstancePack> {
     trial.core.instance_packs("modded").await.unwrap()
+}
+
+/// Gives the instance this version of the game.
+fn plays(trial: &Trial, game: &str) {
+    let file = root_of(trial).join("instance.json");
+    let mut about: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    about["game"]["version"] = game.into();
+    fs::write(file, about.to_string()).unwrap();
 }
 
 /// The names of all packs as the player sees them, with a sign before each that is on.
@@ -360,4 +369,71 @@ async fn a_pack_that_the_recycle_bin_does_not_take_stays_as_it_is() {
     fs::remove_file(&bin).unwrap();
     trial.core.changer.settle_packs("modded");
     assert_eq!(list(&trial).await, "");
+}
+
+#[tokio::test]
+async fn a_pack_that_is_much_too_old_is_turned_on_and_off_like_any_other() {
+    let trial = with(&["old.zip"]);
+    let folder = root_of(&trial).join(".minecraft/resourcepacks");
+    fs::write(folder.join("old.zip"), a_pack("old", 1)).unwrap();
+    let versions = [("1.8.9", 2015), ("26.4.1", 2026)].map(|(id, year)| {
+        json!({ "id": id, "kind": "release", "released": year * 365 * 24 * 60 * 60_i64,
+            "url": "", "sha1": "" })
+    });
+    let list = json!({ "schema": 1, "etag": null, "updated": 0, "latest": "26.4.1", "versions": versions });
+    let cache = trial.root.path().join("cache");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("versions.json"), list.to_string()).unwrap();
+    plays(&trial, "26.4.1");
+
+    for (turn, is_on) in [(ModChange::TurnOn, true), (ModChange::TurnOff, false)] {
+        change(&trial, "old.zip", turn).await.unwrap();
+        let pack = seen(&trial).await.remove(0);
+        assert_eq!(pack.is_on, is_on);
+        let hint = pack.other_version.unwrap();
+        assert_eq!(
+            (hint.age, hint.game.as_deref()),
+            (PackAge::TooOld, Some("1.8.9"))
+        );
+    }
+}
+
+#[tokio::test]
+async fn in_1_6_the_player_chooses_the_pack_in_the_game() {
+    let trial = with(&["a.zip"]);
+    let is_in_game = || trial.core.instance("modded").unwrap().pack_in_game;
+    assert!(!is_in_game());
+    plays(&trial, "1.6.4");
+    assert!(is_in_game());
+    let hint = seen(&trial).await.remove(0).other_version.unwrap();
+    assert_eq!(hint.age, PackAge::Newer);
+
+    // A new one stays as it is, also while the game runs.
+    add(&trial, &["b.zip"]).await;
+    let running = game(&trial);
+    add(&trial, &["c.zip"]).await;
+    assert_eq!(list(&trial).await, "a b c");
+    assert_eq!(waiting(&trial).await, []);
+    ends(&trial, running);
+    assert!(!root_of(&trial).join(".minecraft/options.txt").exists());
+}
+
+#[tokio::test]
+async fn a_version_that_is_a_path_leads_to_no_file() {
+    let trial = with(&["old.zip"]);
+    let elsewhere = tempfile::tempdir().unwrap();
+    let version = r#"{ "pack_version": { "resource": 900 } }"#;
+    let client = zip(&[("version.json", version.as_bytes())]);
+    fs::write(elsewhere.path().join("game.jar"), &client).unwrap();
+    let store = trial.root.path().join("shared/versions/real");
+    fs::create_dir_all(&store).unwrap();
+    fs::write(store.join("real.jar"), client).unwrap();
+
+    plays(&trial, "real");
+    assert!(seen(&trial).await[0].other_version.is_some());
+    let outside = elsewhere.path().join("game");
+    for version in [outside.to_str().unwrap(), "real/../real"] {
+        plays(&trial, version);
+        assert_eq!(seen(&trial).await[0].other_version, None, "{version}");
+    }
 }

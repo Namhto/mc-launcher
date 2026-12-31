@@ -102,6 +102,22 @@ Everything is copied and the other launcher's folder is never changed. Default l
 
 Minecraft reads data packs from `saves/<world>/datapacks` and has no folder shared by all worlds. A broken pack makes the game offer Safe Mode, which turns every data pack off. Read on 24 Dec 2026: Modrinth lists 1,162 data pack projects for 26.4.1, and Terralith 3.0.0 ships there both as a data pack and as a Fabric file.
 
+## Packs for another version
+
+A resource pack is made for one or more pack formats, and each version of the game takes one (E11-4, `packs/made_for.rs`). The launcher compares the two and says what it means. It never turns a pack off for that, and its switch works like any other.
+
+| The pack | Status | What the row says |
+|---|---|---|
+| Has the format of the game, or does not say its formats | As usual | What the pack says about itself |
+| Is for older versions | May miss textures | The newest release that it is made for |
+| Is for versions that are far behind | Too old | The same, and that it can be turned on all the same |
+| Is for newer versions | May miss textures | The oldest release that it is made for |
+
+- **The format of the game** stands in the `version.json` of its client since 1.14. For a version that is not installed yet, and for those before, the launcher has a table of all releases, which also says for which release a pack is. A snapshot that is not installed has no format, and nothing is said then.
+- **Far behind** is more than two years between the release of the pack and the version of the instance, by the days in Mojang's list of versions, or 1.13 between them, because that version gave the textures of blocks and items other names. Browse packs marks a pack for another version by the same rule, by the version that its newest build is for.
+- An update comes before the hint: the newer build may be for this version.
+- The versions 1.6.1 to 1.6.4 use one pack at a time and write that down in another way. The tab has no switch and no order there, and says that the pack is chosen in the game, as Browse packs does. A new pack is only put into the folder.
+
 ## Mods that do not fit
 
 Checked before each launch of an instance with Fabric (E8-9), for the mods that are on. The Logs screen names each finding in a sentence with buttons, the best help first. Of all mods with the same ID the loader takes one that fits, whether it is a file in the folder or packed into another mod, so something is wrong only when none of them will do. Each ID of a file in the folder, its own or one that it stands for (`provides`), has to come from exactly one mod that is taken, and one that is packed is there only with its host. So a file with an ID that nothing else has is always taken, the others with one of its IDs go, and what is wrong with it stops the game. The check tries the choices until nothing is wrong with one, 500 steps and three seconds at most. When it ends before it has tried them all, only what is wrong in every choice is a finding. When no choice will do and nothing is wrong with the mods of the one it took, the two mods that are in each other's way are named. There are 100 findings at most, and those that stop the game come first.

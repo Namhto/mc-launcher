@@ -611,6 +611,8 @@ export type FoundPack = {
 	size: number,
 	/**  The version of the game that its newest build is for, when none is for that of the instance. */
 	newestFor?: string | null,
+	/**  That version is so much older that little of the pack may fit. */
+	isTooOld: boolean,
 };
 
 /**  One page of resource packs. */
@@ -734,6 +736,8 @@ export type Instance = {
 	worlds: number,
 	mods: number,
 	resourcePacks: number,
+	/**  Its resource pack is chosen in the game alone, because this version keeps that in a way of its own. */
+	packInGame: boolean,
 	/**  When it was played last, in seconds since 1970. */
 	lastPlayed?: number | null,
 	/**  The window of the game. Without one it is the usual one of the launcher. */
@@ -835,6 +839,8 @@ export type InstancePack = {
 	description: string,
 	/**  The formats that it is made for, when it says so. */
 	formats?: Formats | null,
+	/**  What the player hears when it is made for other versions of the game than that of the instance. */
+	otherVersion?: OtherVersion | null,
 	/**  Why the game may not use it. */
 	fault?: PackFault | null,
 	/**  Changes when the file does. */
@@ -1249,6 +1255,13 @@ export type Origin = { type: "instance" } |
 /**  Nobody has set it, so it is as the version of the game suggests. */
 { type: "game" };
 
+/**  A pack that is made for other versions of the game than that of its instance. */
+export type OtherVersion = {
+	age: PackAge,
+	/**  The release that it is made for, the one nearest to that of the instance, when the launcher knows it. */
+	game?: string | null,
+};
+
 /**  What the game and the launcher add to the options that can be set. */
 export type Others = 
 /**  So many options. */
@@ -1257,6 +1270,10 @@ export type Others =
 { type: "notInstalled" } | 
 /**  The same, because the description of the version cannot be read. */
 { type: "unreadable" };
+
+export type PackAge = "newer" | "older" | 
+/**  So much older that little of it may fit. */
+"tooOld";
 
 /**
  *  What a resource pack looks like, and how many pixels a side of its blocks has. The names are those of Modrinth,

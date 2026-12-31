@@ -19,9 +19,9 @@ export const OLDER_LOADER = "0.19.3";
 /**
  * Stands in for Mojang with one version of the game, "1.1", and everything it needs, and for Fabric, which has two
  * loaders for it. `client` answers whoever asks for the game itself, the only large file, and `others` whatever
- * else is asked for.
+ * else is asked for. `releases` are more versions for its list, each with the day on which it came out.
  */
-export async function mojang(others: RequestListener = (_, response) => void response.writeHead(404).end()) {
+export async function mojang(others: RequestListener = (_, response) => void response.writeHead(404).end(), releases: Record<string, string> = {}) {
   const files = new Map<string, Buffer>();
   const send = (response: ServerResponse) => void response.writeHead(200, { "Content-Length": CLIENT.length }).end(CLIENT);
   /** From now on nothing below these paths is there. */
@@ -71,10 +71,10 @@ export async function mojang(others: RequestListener = (_, response) => void res
   });
   put("/versions", {
     latest: { release: "1.1" },
-    versions: ["1.1", "1.0"].map((id) => ({
+    versions: Object.entries({ "1.1": "2026-12-17", "1.0": "2026-12-17", ...releases }).map(([id, day]) => ({
       id,
       type: "release",
-      releaseTime: "2026-12-17T12:00:00+00:00",
+      releaseTime: `${day}T12:00:00+00:00`,
       url: description.url,
       sha1: description.sha1,
     })),

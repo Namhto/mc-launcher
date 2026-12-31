@@ -24,6 +24,7 @@ pub(crate) use worlds::world_names;
 
 use crate::content::folder::mod_name;
 use crate::content::packs;
+use crate::content::packs::made_for::is_chosen_in_game;
 use crate::error::{Error, ErrorCode, Result};
 use crate::ids::{self, LONGEST_ID};
 use crate::install;
@@ -125,6 +126,8 @@ pub struct Instance {
     pub worlds: u32,
     pub mods: u32,
     pub resource_packs: u32,
+    /// Its resource pack is chosen in the game alone, because this version keeps that in a way of its own.
+    pub pack_in_game: bool,
     /// When it was played last, in seconds since 1970.
     pub last_played: Option<i64>,
     /// The window of the game. Without one it is the usual one of the launcher.
@@ -273,6 +276,7 @@ fn seen(root: &Path, id: String, kept: Kept) -> Instance {
         worlds: worlds_in(&folder),
         mods: count(&folder.join(GAME).join(MODS), is_mod),
         resource_packs: packs::count(&folder.join(GAME).join(PACKS)),
+        pack_in_game: is_chosen_in_game(&kept.game.version),
         installed: install::is_whole(root, &played(&kept.game, kept.loader.as_ref()).id()),
         game: kept.game,
         loader: kept.loader,

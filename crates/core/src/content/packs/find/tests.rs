@@ -109,6 +109,19 @@ impl Source for Shelf {
 
 const GAME: &str = "26.4.1";
 
+/// When some versions came out, in years after the first one.
+fn all() -> Releases {
+    let years = [
+        ("1.8", 0),
+        ("1.13", 4),
+        ("1.21.11", 11),
+        ("26.4", 12),
+        (GAME, 12),
+    ];
+    let releases = years.map(|(id, year)| (id.to_owned(), year * 365 * 24 * 60 * 60));
+    releases.into_iter().collect()
+}
+
 fn wanted() -> PackSearch {
     serde_json::from_value(json!({
         "words": "", "styles": [], "resolutions": [], "order": "downloads", "page": 0, "older": false,
@@ -140,7 +153,7 @@ async fn a_pack_says_what_would_be_installed_of_it() {
         ..Shelf::default()
     });
 
-    let found = find(shelf.clone(), GAME, wanted()).await.unwrap();
+    let found = find(shelf.clone(), GAME, wanted(), &all()).await.unwrap();
 
     let seen: Vec<_> = found
         .packs
@@ -187,6 +200,7 @@ async fn an_older_pack_says_which_version_its_newest_build_is_for() {
             ("snapshot", old(&["26.4-snapshot-5", "26.4", "23w31a"])),
             ("odd", old(&["23w31a\u{200b}"])),
             ("nameless", old(&[])),
+            ("ancient", old(&["1.8"])),
             ("mine", old(&["1.8", GAME])),
         ],
         counts: (42, 99, 3),
@@ -196,11 +210,20 @@ async fn an_older_pack_says_which_version_its_newest_build_is_for() {
     wanted.older = true;
     wanted.words = "stone".into();
 
-    let found = find(shelf.clone(), GAME, wanted).await.unwrap();
+    let found = find(shelf.clone(), GAME, wanted, &all()).await.unwrap();
 
     let versions = found.packs.iter().map(|one| one.newest_for.as_deref());
-    let expected = [Some("1.21.11"), Some("26.4"), Some("23w31a"), None, None];
+    let expected = [
+        Some("1.21.11"),
+        Some("26.4"),
+        Some("23w31a"),
+        None,
+        Some("1.8"),
+        None,
+    ];
     assert_eq!(versions.collect::<Vec<_>>(), expected);
+    let too_old = found.packs.iter().filter(|one| one.is_too_old);
+    assert_eq!(too_old.map(|one| &one.id).collect::<Vec<_>>(), ["ancient"]);
     // They are in the list, so nobody has to know how many they are.
     assert_eq!((found.total, found.older), (99, 0));
     assert_eq!(shelf.searched.lock().unwrap()[0].fits, fits(None));
@@ -217,7 +240,7 @@ async fn a_search_says_how_many_others_fit_it() {
         });
         let mut wanted = wanted();
         change(&mut wanted);
-        let found = find(shelf, GAME, wanted).await.unwrap();
+        let found = find(shelf, GAME, wanted, &all()).await.unwrap();
         (found.total, found.there, found.older)
     };
     let of_a_word = |one: &mut PackSearch| {
@@ -248,7 +271,7 @@ async fn the_search_is_the_one_of_the_player() {
         without: vec!["mine".into()],
     };
 
-    find(shelf.clone(), GAME, wanted).await.unwrap();
+    find(shelf.clone(), GAME, wanted, &all()).await.unwrap();
 
     let first = Search {
         words: format!("é{}", "x".repeat(99)),

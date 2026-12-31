@@ -61,7 +61,8 @@ test.skipIf(!inject("testBuild"))("G3-7 Resource packs are listed, chosen and dr
   await app.drags("dropped", newer);
   await news("Added: Newer");
   await area.waitFor({ state: "detached" });
-  await row("Newer").getByText("For new versions", { exact: true }).waitFor();
+  // This game is an old one, and the row says so in the place of the words of the pack.
+  await row("Newer").getByText("Made for 26.3. Some of its textures may not show.").waitFor();
 
   // The same file does not come twice, and another one with its name replaces nothing.
   await app.drags("dropped", newer);

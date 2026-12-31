@@ -66,7 +66,7 @@ beforeEach(() => {
       loader: null,
       worlds: 0,
       mods: 0,
-      resourcePacks: 0,
+      resourcePacks: 0, packInGame: false,
       lastPlayed: null,
       window: null,
       java: {},
