@@ -61,20 +61,20 @@ test.skipIf(!inject("testBuild"))("G3-10 Shader packs are added, found on Modrin
   // Nothing is there yet. A file of the player comes in, and a resource pack does not.
   await main.getByRole("link", { name: "Manage PvP" }).click();
   await main.getByRole("link", { name: "Shader packs" }).click();
-  await main.getByText(/^No shader packs yet\. .* need the mod Iris\./).waitFor();
+  await main.getByText(/^No shader packs yet\. They change light/).waitFor();
+  await main.getByText("Shader packs need Iris, and Iris runs on Fabric").waitFor();
   await fits();
   const resources = archive([["pack.mcmeta", Buffer.from("{}")], ["assets/minecraft/shaders/core/a.fsh", Buffer.from("a")]]);
   await app.chooses(await ownFile("Mine.zip", file("My own")), await ownFile("Resources.zip", resources));
   await menu("Shader packs", "Add a file from this computer");
   await main.getByRole("status").filter({ hasText: "Added: Mine" }).waitFor();
   await main.getByRole("alert").filter({ hasText: /^Resources\.zip was not added, because Iris would find no shader pack in it\./ }).waitFor();
-  await row("Mine").getByText("Added by hand").waitFor();
+  await row("Mine").getByText("Waits for Iris").waitFor();
   expect(await files()).toEqual(["Mine.zip"]);
   await expect.poll(() => main.getByRole("link", { name: /^Shader packs/ }).innerText()).toMatch(/1$/);
   await app.drags("dropped", await ownFile("Dropped.zip", file("Dropped")));
   await main.getByRole("status").filter({ hasText: "Added: Dropped" }).waitFor();
   expect(await files()).toEqual(["Dropped.zip", "Mine.zip"]);
-  await main.getByText("Shader packs need the mod Iris. Choose a pack in the game, under Options, Video Settings.").waitFor();
 
   // On Modrinth there are those that Iris reads, for the version of this instance.
   await main.getByRole("link", { name: "Browse packs" }).click();
@@ -148,7 +148,7 @@ test.skipIf(!inject("testBuild"))("G3-10 Shader packs are added, found on Modrin
   await row("Old Sun").getByText("Removed once the game has ended").waitFor();
   await remove("Dropped");
   await button("Keep Dropped").click();
-  await row("Dropped").getByText("Added by hand").waitFor();
+  await row("Dropped").getByText("Waits for Iris").waitFor();
   expect(await files()).toContain("old-sun.zip");
   await fits();
   await button("Stop game").click();

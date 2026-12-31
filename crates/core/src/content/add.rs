@@ -19,6 +19,7 @@ use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::instance;
+use crate::loader::{Loader, Played};
 use crate::net::{Download, Net};
 use crate::signs::on_one_line;
 use crate::store::aside::{Aside, MODS};
@@ -41,8 +42,8 @@ pub(crate) struct Adder {
 }
 
 /// What was found out about an instance and a mod for it.
-struct Look {
-    plan: Plan,
+pub(super) struct Look {
+    pub plan: Plan,
     /// What the launcher has put there, with every file on or off as it is now.
     lock: Lock,
     places: Places,
@@ -66,7 +67,8 @@ impl Adder {
 
     /// What comes with a mod, for the player to see before it begins.
     pub async fn plan(&self, id: &str, project: &str) -> Result<ModPlan> {
-        Ok(self.look(id, project).await?.plan.for_the_player())
+        let look = self.look(id, project, None).await?;
+        Ok(look.plan.for_the_player())
     }
 
     /// Does what has waited for the end of the game, unless it still runs.
@@ -91,24 +93,51 @@ impl Adder {
     }
 
     /// Adds the mod, as the work of a task. What it needs is looked up once more, because the instance may
-    /// have changed since the player saw the plan. `despite` says that they know what may not work.
-    pub async fn add(&self, id: &str, project: &str, despite: bool, step: &Step) -> Result<Text> {
+    /// have changed since the player saw the plan. `despite` says that they know what may not work. An instance
+    /// without a mod loader `gets` this one along with the mod.
+    pub async fn add(
+        &self,
+        id: &str,
+        project: &str,
+        gets: Option<Loader>,
+        despite: bool,
+        step: &Step,
+    ) -> Result<Text> {
         let _turn = self.turn(id, step).await?;
-        let done = self.add_now(id, project, despite, step).await;
+        let done = self.add_now(id, project, gets, despite, step).await;
         // The game may have ended meanwhile.
         self.do_what_waits(id).await;
         done
     }
 
-    async fn add_now(&self, id: &str, project: &str, despite: bool, step: &Step) -> Result<Text> {
-        let mut look = step.unless_stopped(self.look(id, project)).await?;
+    async fn add_now(
+        &self,
+        id: &str,
+        project: &str,
+        gets: Option<Loader>,
+        despite: bool,
+        step: &Step,
+    ) -> Result<Text> {
+        // The player can have added one since.
+        let gets = match self.has_loader(id).await? {
+            true => None,
+            false => gets,
+        };
+        let look = self.look(id, project, gets.as_ref());
+        let mut look = step.unless_stopped(look).await?;
+        let (root, this_id) = (self.root.clone(), id.to_owned());
         let plan = &look.plan;
         if plan.is_nothing() {
             let is_new = is_wanted(&plan.wanted, &mut look.lock);
-            if keeps_what_came(&mut look.lock) || is_new {
-                let lock = look.lock;
-                on_the_disk(&look.places.instance, move |instance| lock.write(instance)).await?;
-            }
+            let is_changed = keeps_what_came(&mut look.lock) || is_new;
+            let lock = look.lock;
+            on_the_disk(&look.places.instance, move |instance| {
+                instance::with_loader(&root, &this_id, gets, || match is_changed {
+                    true => lock.write(instance),
+                    false => Ok(()),
+                })
+            })
+            .await?;
             return Ok(say("mods.there"));
         }
         if !plan.problems.is_empty() && !despite {
@@ -120,7 +149,11 @@ impl Adder {
             ));
         }
         let (files, others) = (names_of(plan), plan.others(|_| true));
-        self.bring(look, step).await.map_err(nothing_added)?;
+        let last = move |lock: Lock, folder: &Path| {
+            instance::with_loader(&root, &this_id, gets, || lock.write(folder))
+        };
+        let brought = self.bring(look, last, step).await;
+        brought.map_err(nothing_added)?;
         let line = format!("{id:?} has these mods now: {files}");
         self.out.log(LogLevel::Info, line);
         Ok(match others.is_empty() {
@@ -129,7 +162,13 @@ impl Adder {
         })
     }
 
-    async fn bring(&self, look: Look, step: &Step) -> Result<()> {
+    /// Brings the files, and then does `last` with the lockfile and the folder of the instance.
+    async fn bring(
+        &self,
+        look: Look,
+        last: impl FnOnce(Lock, &Path) -> Result<()> + Send + 'static,
+        step: &Step,
+    ) -> Result<()> {
         let Look {
             plan,
             mut lock,
@@ -141,7 +180,7 @@ impl Adder {
         is_wanted(&plan.wanted, &mut lock);
         keeps_what_came(&mut lock);
         self.fetch(aside, changes, files, places, step, move |instance| {
-            lock.write(instance)
+            last(lock, instance)
         })
         .await
     }
@@ -181,9 +220,14 @@ impl Adder {
         .await
     }
 
-    /// Works out what to do.
-    async fn look(&self, id: &str, project: &str) -> Result<Look> {
-        let fits = self.fits(id).await?;
+    /// Works out what to do. An instance without a mod loader `gets` this one.
+    pub(super) async fn look(
+        &self,
+        id: &str,
+        project: &str,
+        gets: Option<&Loader>,
+    ) -> Result<Look> {
+        let fits = self.fits(id, gets).await?;
         let (lock, places, mods) = self.see(id).await?;
         let hashes: Vec<String> = mods.iter().map(|file| file.sha512.clone()).collect();
         let builds = self.source.builds_of(&hashes).await?;
@@ -206,11 +250,21 @@ impl Adder {
         Ok(Look { plan, lock, places })
     }
 
-    /// What a mod for an instance has to fit.
-    pub(crate) async fn fits(&self, id: &str) -> Result<Fits> {
+    /// What a mod for an instance has to fit. One without a mod loader `gets` this one.
+    pub(crate) async fn fits(&self, id: &str, gets: Option<&Loader>) -> Result<Fits> {
+        let played = self.played(id).await?;
+        let loader = played.loader.or_else(|| gets.cloned());
+        fits_of(&Played { loader, ..played })
+    }
+
+    async fn played(&self, id: &str) -> Result<Played> {
         let id = id.to_owned();
         let one = on_the_disk(&self.root, move |root| instance::one(root, &id));
-        fits_of(&one.await?.played())
+        Ok(one.await?.played())
+    }
+
+    pub(super) async fn has_loader(&self, id: &str) -> Result<bool> {
+        Ok(self.played(id).await?.loader.is_some())
     }
 
     /// The projects of the mods that are there, on or off.

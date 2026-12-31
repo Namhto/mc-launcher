@@ -386,6 +386,23 @@ pub(crate) fn set_presets(
     .map(drop)
 }
 
+/// Gives a mod loader to an instance and does something with it, both or none. Without one it does only that. It
+/// blocks.
+pub(crate) fn with_loader(
+    root: &Path,
+    id: &str,
+    gets: Option<Loader>,
+    work: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    if gets.is_none() {
+        return work();
+    }
+    change(root, id, InstanceChange::Loader(gets))?;
+    work().inspect_err(|_| {
+        let _ = change(root, id, InstanceChange::Loader(None));
+    })
+}
+
 /// The mods of an instance that ask for a newer loader than this version. It opens each of them.
 pub(crate) fn loader_too_old(root: &Path, id: &str, loader: &str) -> Result<Option<LoaderTooOld>> {
     Ok(demand::too_old(&mods_of(root, id)?, loader))

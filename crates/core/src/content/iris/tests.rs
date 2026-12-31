@@ -1,0 +1,230 @@
+use std::fs;
+
+use mc_launcher_test_server::Answer;
+use serde_json::{Value, json};
+
+use super::*;
+use crate::busy::InstanceWork;
+use crate::content::about::tests::a_mod;
+use crate::content::add::tests::{
+    Mod, Trial, build, error_of, is_vanilla, loader_of, needs, root_of, says, sodium,
+};
+use crate::content::lock::{Lock, Reason};
+use crate::error::ErrorCode;
+use crate::task::{Task, TaskState};
+
+fn iris() -> Mod {
+    (PROJECT, "shaders", needs("sodium"))
+}
+
+/// An instance without a mod loader, whose version of the game Fabric supports. Modrinth has Iris and Sodium.
+fn vanilla() -> Trial {
+    let trial = Trial::new(&[iris(), sodium()], &[]);
+    is_vanilla(&trial, &["26.4.1"]);
+    trial
+}
+
+async fn plan(trial: &Trial) -> IrisPlan {
+    trial.core.plan_iris("modded").await.unwrap()
+}
+
+async fn comes(trial: &Trial) -> IrisComes {
+    match plan(trial).await {
+        IrisPlan::Ready(comes) => comes,
+        other => panic!("{other:?}"),
+    }
+}
+
+async fn add(trial: &Trial, despite: bool) -> Task {
+    let begun = trial.core.add_iris("modded", despite).await;
+    trial.end_of(begun.unwrap().task().unwrap()).await
+}
+
+async fn has_iris(trial: &Trial) -> bool {
+    trial.core.has_iris("modded").await.unwrap()
+}
+
+/// From now on this is what Modrinth has of a mod for the instance.
+fn has_builds(trial: &Trial, (project, ..): &Mod, builds: Value) {
+    says(
+        &trial.server,
+        &format!("/v2/project/{project}/version"),
+        builds,
+    );
+}
+
+#[tokio::test]
+async fn a_vanilla_instance_gets_fabric_iris_and_sodium_in_one_step() {
+    let trial = vanilla();
+    fs::write(trial.mods().join("mine.jar"), "my own").unwrap();
+    assert!(!has_iris(&trial).await);
+
+    let expected = IrisComes {
+        adds_fabric: true,
+        mods: vec!["Iris".into(), "SODIUM".into()],
+        bytes: ("shaders".len() + "a mod".len()) as u64,
+        wakes: 1,
+        problems: vec![],
+    };
+    assert_eq!(comes(&trial).await, expected);
+    assert_eq!(
+        (loader_of(&trial), trial.names()),
+        (None, vec!["mine.jar".into()])
+    );
+
+    let task = add(&trial, false).await;
+
+    assert_eq!(task.state, TaskState::Finished);
+    assert_eq!(&*task.title, "Modded: adding Iris");
+    assert_eq!(
+        &*task.stage,
+        "Added. Shader packs work from the next start of the game on."
+    );
+    let of = task.instance.unwrap();
+    assert_eq!(
+        (of.work, of.project.as_deref()),
+        (InstanceWork::Mods, Some(PROJECT))
+    );
+    assert_eq!(loader_of(&trial).as_deref(), Some("0.20.1"));
+    assert_eq!(
+        trial.names(),
+        [&format!("{PROJECT}.jar"), "mine.jar", "sodium.jar"]
+    );
+    assert!(has_iris(&trial).await);
+    assert_eq!(plan(&trial).await, IrisPlan::There);
+    // Iris is what the player wanted, and Sodium goes when nothing needs it.
+    let lock = Lock::read(&root_of(&trial)).unwrap();
+    let why: Vec<_> = lock
+        .mods()
+        .map(|one| (&*one.project, one.reason.clone()))
+        .collect();
+    let id = PROJECT.to_owned();
+    assert_eq!(
+        why,
+        [
+            ("sodium", Reason::Dependency { id }),
+            (PROJECT, Reason::User)
+        ]
+    );
+}
+
+#[tokio::test]
+async fn an_instance_with_fabric_keeps_its_loader() {
+    let trial = Trial::new(&[iris(), sodium()], &[]);
+    fs::write(trial.mods().join("mine.jar"), "my own").unwrap();
+
+    let comes = comes(&trial).await;
+    assert_eq!((comes.adds_fabric, comes.wakes), (false, 0));
+    add(&trial, false).await;
+
+    assert!(has_iris(&trial).await);
+    // Nobody asked Fabric for one.
+    let asked = trial.server.requests();
+    assert!(asked.iter().all(|one| !one.path.starts_with("/fabric")));
+}
+
+#[tokio::test]
+async fn what_has_no_build_for_the_version_is_named() {
+    let trial = vanilla();
+    // It has builds for other versions, and the second question is for which.
+    let mut other = build(&trial.server, &sodium());
+    other["game_versions"] = json!(["26.3"]);
+    let answers = [json!([]), json!([other])].map(|all| Answer::status(200).body(all.to_string()));
+    trial.server.serve("/v2/project/sodium/version", answers);
+    assert_eq!(plan(&trial).await, IrisPlan::NoBuild(vec!["SODIUM".into()]));
+
+    let trial = vanilla();
+    has_builds(&trial, &iris(), json!([]));
+    assert_eq!(plan(&trial).await, IrisPlan::NoBuild(vec!["Iris".into()]));
+
+    // Whoever asks for it all the same gets nothing of it.
+    let error = error_of(add(&trial, true).await);
+    assert!(error.message.contains("has no build"), "{error}");
+    assert_eq!((loader_of(&trial), trial.names().len()), (None, 0));
+}
+
+#[tokio::test]
+async fn a_version_that_fabric_does_not_run_with_is_told() {
+    let trial = Trial::new(&[iris(), sodium()], &[]);
+    is_vanilla(&trial, &["26.3"]);
+    assert_eq!(plan(&trial).await, IrisPlan::NoFabric);
+    assert!(matches!(
+        add(&trial, true).await.state,
+        TaskState::Failed(_)
+    ));
+    assert_eq!((loader_of(&trial), trial.names().len()), (None, 0));
+}
+
+#[tokio::test]
+async fn iris_that_the_player_put_there_counts_when_it_is_loaded() {
+    let trial = Trial::new(&[], &[]);
+    let file = trial.mods().join("my-shaders.jar");
+    fs::write(
+        &file,
+        a_mod(r#"{ "schemaVersion": 1, "id": "iris", "version": "1.9" }"#),
+    )
+    .unwrap();
+    assert!(has_iris(&trial).await);
+    assert_eq!(plan(&trial).await, IrisPlan::There);
+
+    let off = trial.mods().join("my-shaders.jar.disabled");
+    fs::rename(&file, &off).unwrap();
+    assert!(!has_iris(&trial).await);
+    fs::rename(&off, &file).unwrap();
+    is_vanilla(&trial, &["26.4.1"]);
+    assert!(!has_iris(&trial).await);
+}
+
+#[tokio::test]
+async fn mods_that_are_in_a_vanilla_instance_already_get_fabric_alone() {
+    let there = [("iris.jar", iris()), ("sodium.jar", sodium())];
+    let trial = Trial::new(&[iris(), sodium()], &there);
+    is_vanilla(&trial, &["26.4.1"]);
+    let comes = comes(&trial).await;
+    assert_eq!((comes.adds_fabric, comes.bytes), (true, 0));
+    assert_eq!(comes.mods, Vec::<String>::new());
+
+    assert_eq!(add(&trial, false).await.state, TaskState::Finished);
+
+    assert_eq!(loader_of(&trial).as_deref(), Some("0.20.1"));
+    assert_eq!(trial.names(), ["iris.jar", "sodium.jar"]);
+}
+
+#[tokio::test]
+async fn an_unfinished_iris_waits_for_the_word_of_the_player() {
+    let trial = vanilla();
+    let mut beta = build(&trial.server, &iris());
+    beta["version_type"] = json!("beta");
+    has_builds(&trial, &iris(), json!([beta]));
+
+    let needed = NamedMod {
+        project: PROJECT.into(),
+        name: "Iris".into(),
+    };
+    let problem = ModProblem::Unfinished {
+        needed,
+        stage: Stage::Beta,
+    };
+    assert_eq!(comes(&trial).await.problems, [problem]);
+}
+
+#[tokio::test]
+async fn an_instance_stays_vanilla_when_not_all_of_it_comes() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let trial = vanilla();
+    trial.server.serve("/sodium.jar", [Answer::status(404)]);
+    let error = error_of(add(&trial, false).await);
+    assert!(error.message.ends_with("Nothing was added."), "{error}");
+    assert_eq!((loader_of(&trial), trial.names().len()), (None, 0));
+
+    // The files are there, and nobody can write them down.
+    let trial = vanilla();
+    let lock = root_of(&trial).join("content.lock.json");
+    fs::write(&lock, json!({ "schema": 1, "content": [] }).to_string()).unwrap();
+    let open = fs::File::options().read(true).share_mode(1).open(&lock);
+    let error = error_of(add(&trial, false).await);
+    drop(open.unwrap());
+    assert_ne!(error.code, ErrorCode::Internal);
+    assert_eq!((loader_of(&trial), trial.names().len()), (None, 0));
+}

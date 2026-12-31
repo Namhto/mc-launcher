@@ -54,6 +54,7 @@ use content::change::{Changer, ModChange, ModRemoval};
 use content::choose::{ModVersion, VersionDoubts};
 use content::faults::ModFinding;
 use content::icons::{self, Icon, IconOf, Icons};
+use content::iris::{self, ForIris, IrisPlan};
 use content::left::LeftOut;
 use content::modrinth::{Modrinth, page_of};
 use content::mods::{self, FoundMods, ModSearch};
@@ -1312,8 +1313,54 @@ impl Core {
         };
         self.tasks.start_for(of, title, move |step| {
             let (adder, id, project) = (adder.clone(), id.clone(), project.clone());
-            async move { adder.add(&id, &project, despite, &step).await }
+            async move { adder.add(&id, &project, None, despite, &step).await }
         })
+    }
+
+    /// Whether the mod Iris is loaded at the next start of an instance, which its shader packs need. It asks nobody.
+    /// It runs inside a tokio runtime.
+    pub async fn has_iris(&self, id: &str) -> Result<bool> {
+        iris::is_there(&self.adder()?, id).await
+    }
+
+    /// What an instance lacks for its shader packs, before anything is done. It runs inside a tokio runtime.
+    pub async fn plan_iris(&self, id: &str) -> Result<IrisPlan> {
+        iris::plan(&self.adder()?, id, self.for_iris(id).await?).await
+    }
+
+    /// Adds Iris with all that it needs to an instance, and Fabric when it has no mod loader, as a task. `despite`
+    /// says that the player has read the problems of the plan. It runs inside a tokio runtime.
+    pub async fn add_iris(&self, id: &str, despite: bool) -> Result<Begun> {
+        let instance = instance::one(self.data.root(), id)?;
+        let gets = match self.for_iris(id).await? {
+            ForIris::Gets(loader) => Some(loader),
+            // Without a loader the work says what is wrong.
+            ForIris::Has | ForIris::None => None,
+        };
+        let adder = self.adder()?;
+        let title = fill(
+            "mods.title",
+            &[("name", &instance.name), ("mod", iris::NAME)],
+        );
+        let of = ForInstance {
+            id: id.to_owned(),
+            work: InstanceWork::Mods,
+            project: Some(iris::PROJECT.to_owned()),
+        };
+        let id = id.to_owned();
+        self.tasks.start_for(of, title, move |step| {
+            let (adder, id, gets) = (adder.clone(), id.clone(), gets.clone());
+            async move { iris::add(&adder, &id, gets, despite, &step).await }
+        })
+    }
+
+    async fn for_iris(&self, id: &str) -> Result<ForIris> {
+        let instance = instance::one(self.data.root(), id)?;
+        if instance.loader.is_some() {
+            return Ok(ForIris::Has);
+        }
+        let usual = fabric::usual_if_any(&instance.game.version, &self.sources()?).await?;
+        Ok(usual.map_or(ForIris::None, ForIris::Gets))
     }
 
     /// The projects of the mods that are in an instance, on or off. It runs inside a tokio runtime.

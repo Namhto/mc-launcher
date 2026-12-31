@@ -3,6 +3,7 @@ import { commands, type FoundPack, type PackCategory, type PackKind } from "../c
 import { PACKS } from "../instances/packKinds";
 import { Tags } from "../instances/play";
 import { useInstance } from "../instances/useInstance";
+import { useIris } from "../instances/useIris";
 import { Button } from "../parts/Button";
 import { Ticks } from "../parts/FilterCard";
 import { InstallButton } from "../parts/InstallButton";
@@ -204,7 +205,12 @@ export function AddPacks({ id, kind, heading }: Props) {
   const installs = useInstalls(id, PACKS[kind].adding);
   const tab = addressOfInstance(id, PACKS[kind].part);
   const isShader = kind === "shader";
-  const inGame = isShader ? say("find-shaders.about-install") : say("find-packs.about-install.in-game");
+  const { isThere: hasIris } = useIris(isShader ? id : undefined, false, "");
+  const inGame = !isShader
+    ? say("find-packs.about-install.in-game")
+    : hasIris === undefined
+      ? ""
+      : say(hasIris ? "find-shaders.about-install" : "find-shaders.about-install.without");
   const isInGame = isShader || instance?.packInGame;
   const shared = {
     instance: id,
@@ -225,7 +231,7 @@ export function AddPacks({ id, kind, heading }: Props) {
     <>
       <ScreenHead
         name={say(isShader ? "find-shaders.title" : "find-packs.title")}
-        line={say(isShader ? "find-shaders.line" : "find-packs.line")}
+        line={say(hasIris === undefined ? "find-packs.line" : hasIris ? "find-shaders.line" : "find-shaders.line.without")}
         from={{ name: instance?.name ?? id, address: tab }}
         tags={instance && <Tags {...instance} />}
         heading={heading}

@@ -186,6 +186,12 @@ export const commands = {
 	planMod: (instance: string, project: string, options?: InvokeOptions) => typedError<ModPlan, CoreError>(__TAURI_INVOKE("plan_mod", { instance, project }, options)),
 	/** Begins to add a mod to an instance with all that it needs. */
 	addMod: (instance: string, project: string, despite: boolean, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("add_mod", { instance, project, despite }, options)),
+	/** Whether the mod Iris is loaded at the next start of an instance. It looks at its folder. */
+	hasIris: (instance: string, options?: InvokeOptions) => typedError<boolean, CoreError>(__TAURI_INVOKE("has_iris", { instance }, options)),
+	/** What an instance lacks for its shader packs. It asks Fabric and Modrinth and waits for the answers. */
+	planIris: (instance: string, options?: InvokeOptions) => typedError<IrisPlan, CoreError>(__TAURI_INVOKE("plan_iris", { instance }, options)),
+	/** Begins to add Iris to an instance with all that it needs, and Fabric when it has no mod loader. */
+	addIris: (instance: string, despite: boolean, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("add_iris", { instance, despite }, options)),
 	/**
 	 * One instance. It reads its file. That it is gone is an answer and nothing for the log, and the core logs a file
 	 * that is of no use.
@@ -900,6 +906,31 @@ export type Instances = {
 	/**  The ID of the one that was made for the first start, also when it is gone. */
 	first?: string | null,
 };
+
+/**  What comes in one step. */
+export type IrisComes = {
+	/**  Whether the instance gets Fabric, because it has no mod loader yet. */
+	addsFabric: boolean,
+	/**  The names of the mods that come or are turned on, Iris first. Those that are there already are not among them. */
+	mods: string[],
+	/**  How large the files are together that are fetched. */
+	bytes: number,
+	/**  How many mods are in the folder already that did nothing without Fabric, and load from then on. */
+	wakes: number,
+	/**  What the player has to know before. */
+	problems: ModProblem[],
+};
+
+/**  What an instance lacks for its shader packs. */
+export type IrisPlan = 
+/**  Iris is there and is loaded. */
+{ type: "there" } | 
+/**  Fabric does not run with this version of the game, so no mod does. */
+{ type: "noFabric" } | 
+/**  These have no build for this version of the game: Iris itself, or mods that it needs. */
+{ type: "noBuild"; data: string[] } | 
+/**  All of it can come. */
+{ type: "ready"; data: IrisComes };
 
 /**  The further options of an instance and what Java gets in the end, for the screen about them. */
 export type JavaOptions = {

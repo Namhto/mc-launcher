@@ -49,6 +49,25 @@
   flex-wrap: wrap;
 }
 
+/* The mockup "ShaderPacks". The buttons go below where the window has no room for them. */
+.needs-iris {
+  flex-wrap: wrap;
+}
+
+.needs-iris > p {
+  flex: 1 1 320px;
+}
+
+.needs-iris > p > * {
+  display: block;
+}
+
+.needs-iris > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
 .instance-mods-last > p {
   flex: 1 1 0;
 }

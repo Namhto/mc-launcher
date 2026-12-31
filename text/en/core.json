@@ -76,6 +76,7 @@
   "mods.added": "Added",
   "mods.added-with": "Added, with {names}",
   "mods.there": "It is in this instance already",
+  "iris.added": "Added. Shader packs work from the next start of the game on.",
   "mods.restoring": "{name}: bringing its mods back",
   "mods.restored": "Every mod is back",
   "mods.all-there": "No mod was missing",

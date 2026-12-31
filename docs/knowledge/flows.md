@@ -103,11 +103,22 @@ The tab lists what the game takes for a pack: every `.zip`, and every folder wit
 The Shader packs tab and Browse shader packs work as described above, with these differences (E11-5). They were read in the source of Iris.
 
 - Iris takes a zip file with a folder `shaders` in it, at whatever depth, and a folder with `shaders` at its top. A zip file without one is refused, or marked when it is in the folder already. The folder `assets/minecraft/shaders` of a resource pack does not count.
-- Browse shader packs lists only what Modrinth has for the loader `iris`. The instance need not have Iris: a pack is a file that waits for it, and the tab says that shader packs need the mod.
+- Browse shader packs lists only what Modrinth has for the loader `iris`. The instance need not have Iris: a pack is a file that waits for it, and both screens say that shader packs need the mod.
 - A shader pack says nothing about itself and has no picture. The row has its name, with the icon of the project when Modrinth knows it.
 - Iris uses one pack at a time and keeps its name in `config/iris.properties`, as `shaderPack`. What the player has set for a pack is in a file beside it, `<name>.zip.txt`. An update gives the pack another name, so both change with it (`packs/iris.rs`), and the pack in use stays the one in use. When they cannot be changed, the answer says that the pack has to be chosen again.
 - The player chooses the pack in the game, so the tab has no switch and no order. E11-7 brings the choice.
 - Remove leaves the settings of the pack where they are, so that they are there again when the pack comes back. While the game runs it waits, as with the other kinds.
+
+## Add what shader packs need
+
+An instance has Iris when it has a loader and Iris is among the mods that are on at the next start of the game: by its project in the lockfile, or by the ID `iris` that the file itself names, so that one put there by hand counts. That asks nobody. Without it the Shader packs tab asks what is missing (E11-6):
+
+1. A Vanilla instance would get Fabric with the loader that Fabric recommends. When Fabric does not support the version of the game, the notice says so and leads to New instance.
+2. Iris and what it needs are looked for as in "Add a mod". When Iris or one of the mods it needs has no build for the version, the notice names it. Nothing is offered then, because Iris without Sodium does not start.
+3. Otherwise the notice says what comes and how much there is to download, and whether other mods are in the folder that would load as well once Fabric is there. What has only a beta or an alpha, or does not go with a mod that is there, is said before the press as well, so nothing is asked after it.
+4. One press adds all of it as one task, or nothing: the loader goes into `instance.json` together with the lockfile once every file is there, and is taken out again when the lockfile cannot be written. Mods that are there and turned off are turned on.
+
+Taking it away is what the player does with any mod, and Fabric goes in the settings.
 
 ## Turn a resource pack on or off, order it, or remove it
 

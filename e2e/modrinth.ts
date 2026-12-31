@@ -7,6 +7,8 @@ const LOADERS = { mod: "fabric", resourcepack: "minecraft", shader: "iris" };
 /** A mod or a pack as this Modrinth has it. */
 export interface Mod {
   name: string;
+  /** The ID of its project, for one that the launcher knows by it. */
+  id?: string;
   /** A mod, unless it says something else. The files of the others are zip files. */
   kind?: keyof typeof LOADERS;
   category?: string;
@@ -48,7 +50,7 @@ export function modrinth(mods: Mod[]) {
   const asked: URL[] = [];
   let quiet = 0;
   let until = 0;
-  const id = (at: number) => `mod${String(at).padStart(5, "0")}`;
+  const id = (at: number) => mods[at]?.id ?? `mod${String(at).padStart(5, "0")}`;
   const builds = ({ builds = [{}], kind = "mod" }: Mod) =>
     builds.map(({ stage = "release", game = "1.1", loader = LOADERS[kind] }) => ({ stage, game, loader }));
 

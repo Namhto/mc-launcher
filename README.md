@@ -97,7 +97,7 @@ The sign-in works with a real account, and the game has been played with one, wi
 
 The whole project was audited on 29 Dec 2026, by AI like the reviews: architecture, code, security and interface. The audit found nothing that has to be fixed at once, and 15 small things to improve. Most of them are corrected since, and the rest are planned. [The report](docs/audits/audit-2026-12-29.md) shows the state of the app on that day and is not changed afterwards. From M3 on, every milestone is audited like this before its build.
 
-Next comes one press that brings all that shader packs need.
+One press brings all that shader packs need: Fabric, Iris and Sodium. Next comes the choice of the shader pack.
 
 | Milestone | What it brings |
 |---|---|

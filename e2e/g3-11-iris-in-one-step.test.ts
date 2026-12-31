@@ -1,0 +1,110 @@
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { expect, inject, test } from "vitest";
+import { startApp } from "./app";
+import { type Mod, modrinth } from "./modrinth";
+import { LOADER, mojang } from "./mojang";
+import { aMod, archive } from "./mods";
+import { filledActions, frameProblems, TECHNICAL, WIDTHS, WINDOWS } from "./screen-rules";
+
+const IRIS = "YL57xq9U";
+const PACK = archive([["shaders/final.fsh", Buffer.from("light")]]);
+const MODS: Mod[] = [
+  { name: "Iris Shaders", id: IRIS, needs: ["Sodium"], jar: aMod("Iris", ">=0.15.0", { id: "iris" }) },
+  { name: "Sodium", jar: aMod("Sodium", ">=0.15.0", { id: "sodium" }) },
+];
+
+test.skipIf(!inject("testBuild"))("G3-11 A Vanilla instance gets Fabric, Iris and Sodium in one step, and a missing build is named", async () => {
+  const server = await mojang(modrinth(MODS).answers);
+  const app = await startApp(inject("executable"), undefined, { MC_LAUNCHER_TEST_SERVICES: server.address, MC_LAUNCHER_TEST_DEMO: "1" });
+  const { page, dataFolder } = app;
+  const main = page.getByRole("main");
+  const folder = (id: string) => path.join(dataFolder, "instances", id);
+  const make = async (name: string, version: string, loader?: { kind: string; version: string }) => {
+    const game = path.join(folder(name.toLowerCase()), ".minecraft");
+    await mkdir(path.join(game, "shaderpacks"), { recursive: true });
+    await mkdir(path.join(game, "mods"));
+    await writeFile(path.join(game, "shaderpacks", "Mist.zip"), PACK);
+    await writeFile(path.join(game, "options.txt"), "fov:0.5\n");
+    await writeFile(path.join(folder(name.toLowerCase()), "instance.json"), JSON.stringify({ schema: 1, name, game: { version, type: "release" }, loader }));
+    return game;
+  };
+  const game = await make("PvP", "1.1");
+  await writeFile(path.join(game, "mods", "lamps.jar"), aMod("Lamps", ">=0.15.0"));
+  await make("Older", "1.0");
+  await make("Modded", "1.0", { kind: "fabric", version: LOADER });
+  const kept = async (id: string) => (JSON.parse(await readFile(path.join(folder(id), "instance.json"), "utf8")) as { loader?: unknown }).loader ?? null;
+  const needs = main.getByRole("region", { name: "What shader packs need" });
+  const button = (name: string) => main.getByRole("button", { name, exact: true });
+  const waits = main.getByRole("row", { name: "Mist", exact: true }).getByText("Waits for Iris");
+  const open = async (name: string) => {
+    await page.getByRole("link", { name: "Instances" }).first().click();
+    await main.getByRole("link", { name: `Manage ${name}` }).click();
+    await main.getByRole("link", { name: /^Shader packs/ }).click();
+    await waits.waitFor();
+  };
+  const fits = async () => {
+    for (const size of WINDOWS) {
+      await page.setViewportSize(size);
+      expect(await frameProblems(page, { width: WIDTHS.list }), `${size.width}`).toEqual([]);
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+  };
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+  // Where a build is missing the tab says which.
+  await open("Older");
+  await needs.getByText("Fabric does not support 1.0, so the game ignores shader packs here. A new instance can have another version.").waitFor();
+  await needs.getByRole("link", { name: "New instance with mods" }).waitFor();
+  await fits();
+  await open("Modded");
+  await needs.getByText("Iris has no build for 1.0, so the game ignores shader packs here.").waitFor();
+  expect(await needs.getByRole("button").count()).toBe(0);
+
+  // Why the pack is ignored, and what one press brings.
+  await open("PvP");
+  await needs.getByText("Shader packs need Iris, and Iris runs on Fabric").waitFor();
+  await needs.getByText(/^Until Iris is there, the game ignores shader packs\. .* 1 other mod in this instance will load as well\. .* to download\.$/).waitFor();
+  const add = button("Add Fabric, Iris and Sodium");
+  await add.waitFor();
+  await fits();
+  expect(await filledActions(page)).toEqual(["Play"]);
+  expect(await main.innerText()).not.toMatch(TECHNICAL);
+
+  // It can be put away, and the menu brings it back.
+  await button("Keep it vanilla").click();
+  await main.getByText("Shader packs need the mod Iris.", { exact: true }).waitFor();
+  expect(await needs.count()).toBe(0);
+  await button("More for Shader packs").click();
+  await page.getByRole("menuitem", { name: "Set up Iris" }).click();
+
+  // All of it or nothing: while a file is damaged, the instance stays as it is.
+  MODS[1]!.isDamaged = true;
+  await add.click();
+  await main.getByRole("alert").filter({ hasText: "Nothing was added." }).waitFor();
+  expect(await kept("pvp")).toBeNull();
+  expect(await readdir(path.join(game, "mods"))).toEqual(["lamps.jar"]);
+  MODS[1]!.isDamaged = false;
+
+  await add.click();
+  await main.getByText("Added. Shader packs work from the next start of the game on.").waitFor();
+  await needs.waitFor({ state: "detached" });
+  await waits.waitFor({ state: "detached" });
+  await main.getByText("Choose a pack in the game, under Options, Video Settings.").waitFor();
+  expect(await kept("pvp")).toEqual({ kind: "fabric", version: LOADER });
+  expect((await readdir(path.join(game, "mods"))).sort()).toEqual(["iris-shaders.jar", "lamps.jar", "sodium.jar"]);
+  expect(await readFile(path.join(game, "options.txt"), "utf8")).toBe("fov:0.5\n");
+  expect(await readdir(path.join(game, "shaderpacks"))).toEqual(["Mist.zip"]);
+  await expect.poll(() => main.locator(".instance-tags").innerText()).toMatch(/Fabric/);
+  await expect.poll(() => main.getByRole("link", { name: /^Mods/ }).innerText()).toMatch(/3$/);
+
+  // Turned off it is missing again, and one press turns it on.
+  await main.getByRole("link", { name: /^Mods/ }).click();
+  await main.getByRole("switch", { name: "Iris Shaders" }).click();
+  await main.getByRole("link", { name: /^Shader packs/ }).click();
+  await button("Turn on Iris").click();
+  await needs.waitFor({ state: "detached" });
+  expect(await readdir(path.join(game, "mods"))).toContain("iris-shaders.jar");
+  await app.finish();
+});

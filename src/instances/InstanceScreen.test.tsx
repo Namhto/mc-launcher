@@ -90,6 +90,7 @@ beforeEach(() => {
     if (command === "presets") return { all: [{ id: "mine" }], unusable: [] };
     if (command === "instance_mods") return { mods: [], lastUpdate: null };
     if (command === "instance_packs") return [];
+    if (command === "has_iris") return true;
     if (command === "pack_updates") return { newer: [], known: [], unknown: [], joined: false };
     if (command === "mod_updates") return { newer: [], left: [], known: [], unknown: [], joined: false };
     if (command === "game_log") return { lines: [], first: 0, next: 0 };

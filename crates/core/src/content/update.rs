@@ -220,7 +220,7 @@ impl Adder {
         if anew {
             self.source.forget();
         }
-        let fits = self.fits(id).await?;
+        let fits = self.fits(id, None).await?;
         let (mut lock, places, files) = self.see(id).await?;
         let known = self.known(&files).await?;
         let mut joined = false;
@@ -440,7 +440,7 @@ impl Adder {
 
     /// Asks which mods of the lockfile have a newer build. An unfinished mod may get an unfinished one.
     async fn newer(&self, id: &str) -> Result<Newer> {
-        let fits = self.fits(id).await?;
+        let fits = self.fits(id, None).await?;
         let seen = self.see(id).await?;
         let known = self.known(&seen.2).await?;
         self.newer_of(fits, seen, known).await

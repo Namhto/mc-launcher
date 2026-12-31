@@ -45,6 +45,8 @@ interface Props {
   /** Whether it has a place and a switch. Else the player chooses the pack in the game. */
   isOrdered: boolean;
   isRunning: boolean;
+  /** Whether it is a shader pack that the game ignores, because Iris is not there. */
+  waitsForIris: boolean;
   /** What the switch and the order have to wait for, while something goes on. */
   waitsFor: string | undefined;
   isSwitching: boolean;
@@ -76,7 +78,7 @@ function statusOf({ project }: InstancePack, known: Known): string {
 
 /** One pack in the table of the Resource packs tab or the Shader packs tab. */
 export function PackRow(props: Props) {
-  const { instance, kind, pack, row, place, of, isOn, isOrdered, isRunning, waitsFor, isSwitching, onTurn, onMove, onRemove, onKeep } = props;
+  const { instance, kind, pack, row, place, of, isOn, isOrdered, isRunning, waitsForIris, waitsFor, isSwitching, onTurn, onMove, onRemove, onKeep } = props;
   const { hasDetails, isNew, isNewer, known, task, isWaiting, onUpdate, onPage } = props;
   const { file, name, description, fault, stamp, project, version, shownFile, stage, waiting, otherVersion } = pack;
   const isLeaving = waiting === "remove";
@@ -172,6 +174,7 @@ export function PackRow(props: Props) {
       )}
       <td className="mods-quiet">
         {off && <span className="mods-state">{off}</span>}
+        {waitsForIris && !isLeaving && !fault && <span className="mods-state mods-newer">{say("needs-iris.waits")}</span>}
         {task && !isLeaving ? (
           <span className="mods-state">{inShort(task)}</span>
         ) : isOffered ? (
@@ -180,7 +183,7 @@ export function PackRow(props: Props) {
           <>
             {otherVersion && !isLeaving && <span className="mods-state mods-newer">{HINTS[otherVersion.age]()}</span>}
             {/* That nobody knows the file is said also while it is off. */}
-            {((!off && !otherVersion) || (project && known === "no")) && <span className="mods-state">{statusOf(pack, known)}</span>}
+            {((!off && !otherVersion && !waitsForIris) || (project && known === "no")) && <span className="mods-state">{statusOf(pack, known)}</span>}
           </>
         )}
       </td>

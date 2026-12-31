@@ -228,20 +228,26 @@ pub(crate) async fn versions(game: &str, from: &Sources<'_>) -> Result<FabricVer
 
 /// The loader for a player who does not choose one, for this version of the game.
 pub(crate) async fn usual(game: &str, from: &Sources<'_>) -> Result<Loader> {
+    usual_if_any(game, from).await?.ok_or_else(|| {
+        Error::new(
+            ErrorCode::InvalidInput,
+            fill("fabric.not-for", &[("version", game)]),
+            format!("Fabric does not support {game:?}"),
+        )
+    })
+}
+
+/// The same, or nothing when Fabric does not run with this version of the game.
+pub(crate) async fn usual_if_any(game: &str, from: &Sources<'_>) -> Result<Option<Loader>> {
     let FabricVersions { support, problem } = versions(game, from).await?;
-    match support {
-        Support::Supported(LoaderVersions { usual, .. }) => Ok(Loader {
+    match (support, problem) {
+        (Support::Supported(LoaderVersions { usual, .. }), _) => Ok(Some(Loader {
             kind: LoaderKind::Fabric,
             version: usual,
-        }),
-        // What Fabric said some time ago is no reason to give up.
-        Support::NotSupported => Err(problem.unwrap_or_else(|| {
-            Error::new(
-                ErrorCode::InvalidInput,
-                fill("fabric.not-for", &[("version", game)]),
-                format!("Fabric does not support {game:?}"),
-            )
         })),
+        // What Fabric said some time ago is no reason to give up.
+        (Support::NotSupported, Some(problem)) => Err(problem),
+        (Support::NotSupported, None) => Ok(None),
     }
 }
 

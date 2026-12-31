@@ -8,6 +8,7 @@ pub mod choose;
 pub mod faults;
 pub(crate) mod folder;
 pub mod icons;
+pub mod iris;
 pub(crate) mod left;
 pub(crate) mod lock;
 pub mod modrinth;
