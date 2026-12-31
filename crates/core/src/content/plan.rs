@@ -141,6 +141,12 @@ impl Plan {
         self.steps.is_empty()
     }
 
+    /// Whether a project comes with it, or would have to.
+    pub fn is_about(&self, project: &str) -> bool {
+        let lacks = |one: &ModProblem| matches!(one, ModProblem::Missing { needed, .. } if needed.project == project);
+        self.steps.iter().any(|one| one.project == project) || self.problems.iter().any(lacks)
+    }
+
     pub fn for_the_player(self) -> ModPlan {
         ModPlan {
             name: self.name.clone(),

@@ -46,6 +46,7 @@ export function NeedsIris({ version, hasLoader, plan, isUnknown, task, isDone, o
       say("needs-iris.ignored"),
       ...(hasLoader ? [] : [say("needs-iris.stays")]),
       ...(comes && comes.wakes > 0 ? [say("needs-iris.wakes", { count: comes.wakes })] : []),
+      ...(comes && comes.replaced.length > 0 ? [say("needs-iris.replaced", { names: all(comes.replaced), count: comes.replaced.length })] : []),
       ...(comes?.problems.map(inWords) ?? []),
       ...(comes && comes.bytes > 0 ? [say("needs-iris.size", { size: size(comes.bytes) })] : []),
     ];

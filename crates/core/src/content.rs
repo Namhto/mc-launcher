@@ -114,6 +114,14 @@ pub struct Fits {
     pub loader: Option<LoaderKind>,
 }
 
+impl Fits {
+    /// Whether a build is for the version of the game.
+    pub(crate) fn has_game(&self, build: &Build) -> bool {
+        let mut game = self.game.iter();
+        game.all(|game| build.games.contains(game))
+    }
+}
+
 /// What comes first in a search. Relevance is how well something fits the words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]

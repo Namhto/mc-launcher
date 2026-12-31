@@ -10,7 +10,13 @@ import { filledActions, frameProblems, TECHNICAL, WIDTHS, WINDOWS } from "./scre
 const IRIS = "YL57xq9U";
 const PACK = archive([["shaders/final.fsh", Buffer.from("light")]]);
 const MODS: Mod[] = [
-  { name: "Iris Shaders", id: IRIS, needs: ["Sodium"], jar: aMod("Iris", ">=0.15.0", { id: "iris" }) },
+  {
+    name: "Iris Shaders",
+    id: IRIS,
+    needs: ["Sodium"],
+    jar: aMod("Iris", ">=0.15.0", { id: "iris" }),
+    older: { game: "1.0", jar: aMod("Iris", ">=0.15.0", { id: "iris", version: "0.9", depends: { minecraft: "1.0" } }) },
+  },
   { name: "Sodium", jar: aMod("Sodium", ">=0.15.0", { id: "sodium" }) },
   { name: "Haze", kind: "shader" },
   { name: "Old Lights", against: ["Sodium"], jar: aMod("Old Lights", ">=0.15.0", { id: "old-lights" }) },
@@ -35,6 +41,8 @@ test.skipIf(!inject("testBuild"))("G3-11 A Vanilla instance gets Fabric, Iris an
   await writeFile(path.join(game, "mods", "lamps.jar"), aMod("Lamps", ">=0.15.0"));
   const lit = await make("Lit", "1.1", { kind: "fabric", version: LOADER });
   await writeFile(path.join(lit, "mods", "old-lights.jar"), MODS[3]!.jar!);
+  const copied = await make("Copied", "1.1");
+  await writeFile(path.join(copied, "mods", "iris-old.jar"), MODS[0]!.older!.jar);
   await make("Older", "1.0");
   // Its Iris is for 1.1 and turned off, as in a copied folder.
   const modded = await make("Modded", "1.0", { kind: "fabric", version: LOADER });
@@ -79,6 +87,14 @@ test.skipIf(!inject("testBuild"))("G3-11 A Vanilla instance gets Fabric, Iris an
   await button("Add Iris and Sodium").click();
   await needs.waitFor({ state: "detached" });
   expect((await readdir(path.join(lit, "mods"))).sort()).toEqual(["iris-shaders.jar", "old-lights.jar", "sodium.jar"]);
+
+  // An Iris for another version, as in a folder that was copied, gives way to the one that fits.
+  await open("Copied");
+  await needs.getByText(/ The Iris that is here is for another game version and is turned off\. /).waitFor();
+  await fits();
+  await button("Add Fabric, Iris and Sodium").click();
+  await needs.waitFor({ state: "detached" });
+  expect((await readdir(path.join(copied, "mods"))).sort()).toEqual(["iris-old.jar.disabled", "iris-shaders.jar", "sodium.jar"]);
 
   // Why the pack is ignored, and what one press brings.
   await open("PvP");

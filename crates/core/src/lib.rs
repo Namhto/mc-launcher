@@ -49,7 +49,7 @@ pub use about::{AppInfo, Page, app_info};
 use auth::{Auth, Kept, SignIn, Way};
 use browser::{Browser, Opener};
 use busy::{Begun, Busy, ForInstance, InstanceWork, LookForGames};
-use content::add::Adder;
+use content::add::{Adder, Terms};
 use content::change::{Changer, ModChange, ModRemoval};
 use content::choose::{ModVersion, VersionDoubts};
 use content::faults::ModFinding;
@@ -1313,7 +1313,11 @@ impl Core {
         };
         self.tasks.start_for(of, title, move |step| {
             let (adder, id, project) = (adder.clone(), id.clone(), project.clone());
-            async move { adder.add(&id, &project, None, despite, &step).await }
+            async move {
+                adder
+                    .add(&id, &project, Terms::default(), despite, &step)
+                    .await
+            }
         })
     }
 

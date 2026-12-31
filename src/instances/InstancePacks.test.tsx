@@ -49,7 +49,7 @@ beforeEach(() => {
   kinds = [];
   hasIris = true;
   hasLoader = true;
-  irisPlan = { type: "ready", data: { addsFabric: true, mods: ["Iris", "Sodium"], bytes: 5_600_000, wakes: 0, problems: [] } };
+  irisPlan = { type: "ready", data: { addsFabric: true, mods: ["Iris", "Sodium"], bytes: 5_600_000, wakes: 0, replaced: [], problems: [] } };
   showIris("pvp");
   updates = { newer: [], known: [], unknown: [], joined: false };
   isAnew = [];
@@ -820,7 +820,7 @@ test("a vanilla instance says why it ignores shader packs, and one press adds al
 test("what is said before Iris comes depends on what is there", async () => {
   isShaderTab([]);
   hasIris = false;
-  const comes = { addsFabric: false, mods: ["Iris", "Sodium"], bytes: 1024 * 1024, wakes: 0, problems: [] };
+  const comes = { addsFabric: false, mods: ["Iris", "Sodium"], bytes: 1024 * 1024, wakes: 0, replaced: [], problems: [] };
   const says = async (plan: IrisPlan) => {
     irisPlan = plan;
     fireEvent(window, new Event("focus"));
@@ -836,6 +836,8 @@ test("what is said before Iris comes depends on what is there", async () => {
   const another = "A new instance can have another version.";
   const against = { type: "incompatible", data: { one: { project: "lamps", name: "Lamps" }, other: { project: "AANobbMI", name: "Sodium" } } } as const;
   expect((await says({ type: "ready", data: { ...comes, problems: [against] } }))[0]).toContain("Lamps and Sodium do not work together.");
+  expect(await says({ type: "ready", data: { ...comes, replaced: ["Iris"] } })).toEqual([`${ignored} The Iris that is here is for another game version and is turned off. 1.0 MB to download.`, "Not now", "Add Iris and Sodium"]);
+  expect((await says({ type: "ready", data: { ...comes, replaced: ["Iris", "Sodium"] } }))[0]).toContain("The Iris and Sodium that are here are for another game version and are turned off.");
   const beta = { type: "unfinished", data: { needed: { project: "YL57xq9U", name: "Iris" }, stage: "beta" } } as const;
   expect((await says({ type: "ready", data: { ...comes, problems: [beta] } }))[0]).toBe(`${ignored} Iris has only a beta for this game version. 1.0 MB to download.`);
   await press(button("Add Iris and Sodium"));

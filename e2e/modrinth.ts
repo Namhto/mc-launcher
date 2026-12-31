@@ -32,6 +32,8 @@ export interface Mod {
   hasNewer?: boolean;
   /** What the file of that build is, when it is a real mod. */
   newerJar?: Buffer;
+  /** A file from before, for another version of the game. Only who has it can ask about it. */
+  older?: { jar: Buffer; game: string };
 }
 
 /** What is in the file of a mod. The files are on the stand-in as well. */
@@ -133,7 +135,14 @@ export function modrinth(mods: Mod[]) {
           .flatMap((mod, at) => [false, true].map((isNewer) => ({ sha512: hash("sha512", fileOf(mod, isNewer)), at, isNewer })))
           .filter(({ sha512 }) => hashes.includes(sha512));
         const answer = ({ at, isNewer }: (typeof known)[number]) => buildsOf(at, () => true, isForUpdate ? mods[at]!.hasNewer : isNewer)[0];
-        send(Object.fromEntries(known.map((one) => [one.sha512, answer(one)])));
+        const older = mods.flatMap(({ older }, at) => {
+          const sha512 = older && hash("sha512", older.jar);
+          if (!older || !sha512 || !hashes.includes(sha512)) return [];
+          const now = buildsOf(at, () => true)[0]!;
+          const file = { ...now.files[0], size: older.jar.length, hashes: { sha1: hash("sha1", older.jar), sha512 } };
+          return [[sha512, isForUpdate ? now : { ...now, id: `${now.id}older`, game_versions: [older.game], files: [file] }] as const];
+        });
+        send(Object.fromEntries([...known.map((one) => [one.sha512, answer(one)] as const), ...older]));
       });
       return;
     }

@@ -6,10 +6,10 @@ use std::sync::Arc;
 use serde::Serialize;
 use specta::Type;
 
-use super::add::{Adder, what_they_say};
+use super::add::{Adder, Terms, what_they_say};
 use super::folder::ModFile;
 use super::plan::{ModProblem, NamedMod, What};
-use super::{Build, Fits, Source, Stage};
+use super::{Fits, Source, Stage};
 use crate::error::{Error, ErrorCode, Result};
 use crate::loader::Loader;
 use crate::task::Step;
@@ -48,6 +48,8 @@ pub struct IrisComes {
     pub bytes: u64,
     /// How many mods are in the folder already that did nothing without Fabric, and load from then on.
     pub wakes: u32,
+    /// The names of the mods that are there and on in a build for another version of the game. They are turned off.
+    pub replaced: Vec<String>,
     /// What the player has to know before.
     pub problems: Vec<ModProblem>,
 }
@@ -94,14 +96,12 @@ async fn known(adder: &Adder, id: &str, fits: &Fits) -> Result<Known> {
         let build = builds.get(&file.sha512);
         build.filter(|build| build.project == PROJECT)
     };
-    let is_for = |build: &Build| {
-        fits.game
-            .as_ref()
-            .is_some_and(|one| build.games.contains(one))
-    };
     let on = files.iter().filter(|file| lock.will_be_on(file));
     Ok(Known {
-        has_iris: files.iter().filter_map(iris_in).any(is_for),
+        has_iris: files
+            .iter()
+            .filter_map(iris_in)
+            .any(|build| fits.has_game(build)),
         others_on: on.filter(|file| iris_in(file).is_none()).count(),
     })
 }
@@ -123,7 +123,8 @@ pub(crate) async fn plan(adder: &Adder, id: &str, loader: ForIris) -> Result<Iri
     if builds.is_empty() && !known.has_iris {
         return Ok(IrisPlan::NoBuild(vec![NAME.to_owned()]));
     }
-    let look = adder.look(id, PROJECT, gets.as_ref()).await?;
+    let adds_fabric = gets.is_some();
+    let look = adder.look(id, PROJECT, &terms_with(gets)).await?;
     let mut lacks: Vec<String> = Vec::new();
     let mut lack = |name: String| {
         if !lacks.contains(&name) {
@@ -161,17 +162,35 @@ pub(crate) async fn plan(adder: &Adder, id: &str, loader: ForIris) -> Result<Iri
     let is_coming = steps.iter().any(|one| one.project == PROJECT);
     let mut mods: Vec<String> = is_coming.then(|| NAME.to_owned()).into_iter().collect();
     mods.extend(look.plan.others(|_| true));
-    let wakes = match &gets {
-        Some(_) => u32::try_from(known.others_on).unwrap_or(u32::MAX),
-        None => 0,
+    let goes = |project: &str| look.give_way.iter().any(|(one, _)| one == project);
+    let replaced = steps.iter().filter(|one| goes(&one.project));
+    let replaced = replaced.map(|one| match one.project == PROJECT {
+        true => NAME.to_owned(),
+        false => one.name.clone(),
+    });
+    let mut replaced: Vec<String> = replaced.collect();
+    replaced.sort_by_key(|name| name != NAME);
+    let others_off = look.give_way.iter().filter(|(one, _)| one != PROJECT);
+    let wakes = match adds_fabric {
+        true => known.others_on.saturating_sub(others_off.count()),
+        false => 0,
     };
     Ok(IrisPlan::Ready(IrisComes {
-        adds_fabric: gets.is_some(),
+        adds_fabric,
         mods,
         bytes,
-        wakes,
+        wakes: u32::try_from(wakes).unwrap_or(u32::MAX),
+        replaced,
         problems,
     }))
+}
+
+/// A file of Iris or Sodium for another version of the game would stop the game at its start, so it does not count.
+fn terms_with(gets: Option<Loader>) -> Terms {
+    Terms {
+        gets,
+        only_fitting: true,
+    }
 }
 
 /// Brings all of it, as the work of a task. `despite` says that the player has read the problems of the plan.
@@ -205,7 +224,9 @@ pub(crate) async fn add(
         }
         IrisPlan::Ready(_) | IrisPlan::There | IrisPlan::NoFabric => {}
     }
-    adder.add(id, PROJECT, gets, despite, step).await?;
+    adder
+        .add(id, PROJECT, terms_with(gets), despite, step)
+        .await?;
     Ok(say("iris.added"))
 }
 

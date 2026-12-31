@@ -41,12 +41,24 @@ pub(crate) struct Adder {
     pub left: Arc<LeftOut>,
 }
 
+/// How a mod comes into an instance.
+#[derive(Clone, Default)]
+pub(crate) struct Terms {
+    /// The loader that an instance without one gets along with the mod.
+    pub gets: Option<Loader>,
+    /// Whether a file of a mod counts only when Modrinth has it as a build for the version of the game. Another one
+    /// gives way to a build that fits.
+    pub only_fitting: bool,
+}
+
 /// What was found out about an instance and a mod for it.
 pub(super) struct Look {
     pub plan: Plan,
     /// What the launcher has put there, with every file on or off as it is now.
     lock: Lock,
     places: Places,
+    /// The files that are on and are turned off, because a build that fits takes their place, with their projects.
+    pub give_way: Vec<(String, ModFile)>,
 }
 
 #[derive(Clone)]
@@ -67,7 +79,7 @@ impl Adder {
 
     /// What comes with a mod, for the player to see before it begins.
     pub async fn plan(&self, id: &str, project: &str) -> Result<ModPlan> {
-        let look = self.look(id, project, None).await?;
+        let look = self.look(id, project, &Terms::default()).await?;
         Ok(look.plan.for_the_player())
     }
 
@@ -93,18 +105,17 @@ impl Adder {
     }
 
     /// Adds the mod, as the work of a task. What it needs is looked up once more, because the instance may
-    /// have changed since the player saw the plan. `despite` says that they know what may not work. An instance
-    /// without a mod loader `gets` this one along with the mod.
+    /// have changed since the player saw the plan. `despite` says that they know what may not work.
     pub async fn add(
         &self,
         id: &str,
         project: &str,
-        gets: Option<Loader>,
+        terms: Terms,
         despite: bool,
         step: &Step,
     ) -> Result<Text> {
         let _turn = self.turn(id, step).await?;
-        let done = self.add_now(id, project, gets, despite, step).await;
+        let done = self.add_now(id, project, terms, despite, step).await;
         // The game may have ended meanwhile.
         self.do_what_waits(id).await;
         done
@@ -114,18 +125,17 @@ impl Adder {
         &self,
         id: &str,
         project: &str,
-        gets: Option<Loader>,
+        mut terms: Terms,
         despite: bool,
         step: &Step,
     ) -> Result<Text> {
         // The player can have added one since.
-        let gets = match self.has_loader(id).await? {
-            true => None,
-            false => gets,
-        };
-        let look = self.look(id, project, gets.as_ref());
+        if self.has_loader(id).await? {
+            terms.gets = None;
+        }
+        let look = self.look(id, project, &terms);
         let mut look = step.unless_stopped(look).await?;
-        let (root, this_id) = (self.root.clone(), id.to_owned());
+        let (root, this_id, gets) = (self.root.clone(), id.to_owned(), terms.gets);
         let plan = &look.plan;
         if plan.is_nothing() {
             let is_new = is_wanted(&plan.wanted, &mut look.lock);
@@ -173,9 +183,16 @@ impl Adder {
             plan,
             mut lock,
             places,
+            give_way,
         } = look;
         let aside = Aside::new(&self.root, MODS);
-        let (changes, files) = changes_of(&plan.steps, aside.path())?;
+        let (new, files) = changes_of(&plan.steps, aside.path())?;
+        // Their names are free then.
+        let off = give_way.iter().map(|(_, file)| {
+            let name = folder::file_name(&file.name, false);
+            Change::Move(file.path.clone(), places.mods.join(name))
+        });
+        let changes = off.chain(new).collect();
         record(plan.steps, &mut lock, &Reason::User);
         is_wanted(&plan.wanted, &mut lock);
         keeps_what_came(&mut lock);
@@ -220,34 +237,54 @@ impl Adder {
         .await
     }
 
-    /// Works out what to do. An instance without a mod loader `gets` this one.
-    pub(super) async fn look(
-        &self,
-        id: &str,
-        project: &str,
-        gets: Option<&Loader>,
-    ) -> Result<Look> {
-        let fits = self.fits(id, gets).await?;
+    /// Works out what to do.
+    pub(super) async fn look(&self, id: &str, project: &str, terms: &Terms) -> Result<Look> {
+        let fits = self.fits(id, terms.gets.as_ref()).await?;
         let (lock, places, mods) = self.see(id).await?;
         let hashes: Vec<String> = mods.iter().map(|file| file.sha512.clone()).collect();
         let builds = self.source.builds_of(&hashes).await?;
         // One that the source does not know is a file of the player's own.
-        let present = mods.into_iter().filter_map(|file| {
+        let known = mods.into_iter().filter_map(|file| {
             let entry = lock.mod_of(&file);
             let build = builds.get(&file.sha512).cloned();
+            let is_fitting = build.as_ref().is_some_and(|build| fits.has_game(build));
             // The lockfile alone is not enough to turn a file on: the instance can come from somebody else.
             let locked = entry.filter(|_| file.is_on).map(Entry::as_build);
-            Some(Present {
+            let present = Present {
                 build: build.or(locked)?,
                 name: entry.map(|entry| entry.name.clone()),
                 is_on: lock.will_be_on(&file),
-                file: file.path,
+                file: file.path.clone(),
                 is_new: false,
-            })
+            };
+            Some((file, present, is_fitting))
         });
-        let present = present.collect();
-        let plan = plan(Arc::clone(&self.source), &fits, project, present).await?;
-        Ok(Look { plan, lock, places })
+        let (mut present, mut give_way) = (Vec::new(), Vec::new());
+        for (file, one, is_fitting) in known {
+            match is_fitting || !terms.only_fitting {
+                true => present.push(one),
+                false => give_way.push((file, one)),
+            }
+        }
+        let work = |present| plan(Arc::clone(&self.source), &fits, project, present);
+        let mut plan = work(present.clone()).await?;
+        if !give_way.is_empty() {
+            // Those that the mod has nothing to do with stay, and may not go with it.
+            let (own, others): (Vec<_>, Vec<_>) = give_way
+                .into_iter()
+                .partition(|(_, one)| plan.is_about(&one.build.project));
+            present.extend(others.into_iter().map(|(_, one)| one));
+            plan = work(present).await?;
+            give_way = own;
+        }
+        let give_way = give_way.into_iter().filter(|(file, _)| file.is_on);
+        let give_way = give_way.map(|(file, one)| (one.build.project, file));
+        Ok(Look {
+            plan,
+            lock,
+            places,
+            give_way: give_way.collect(),
+        })
     }
 
     /// What a mod for an instance has to fit. One without a mod loader `gets` this one.

@@ -48,6 +48,18 @@ async fn has_iris(trial: &Trial) -> bool {
     trial.core.has_iris("modded").await.unwrap()
 }
 
+/// From now on Modrinth knows the files of these mods, as builds for this version of the game.
+fn are_known_for(trial: &Trial, game: &str, mods: &[Mod]) {
+    let known = mods.iter().map(|one| {
+        let mut there = build(&trial.server, one);
+        there["game_versions"] = json!([game]);
+        let hash = there["files"][0]["hashes"]["sha512"].as_str().unwrap();
+        (hash.to_owned(), there)
+    });
+    let known = Value::Object(known.collect());
+    says(&trial.server, "/v2/version_files", known);
+}
+
 /// From now on this is what Modrinth has of a mod for the instance.
 fn has_builds(trial: &Trial, (project, ..): &Mod, builds: Value) {
     says(
@@ -68,6 +80,7 @@ async fn a_vanilla_instance_gets_fabric_iris_and_sodium_in_one_step() {
         mods: vec!["Iris".into(), "SODIUM".into()],
         bytes: ("shaders".len() + "a mod".len()) as u64,
         wakes: 1,
+        replaced: vec![],
         problems: vec![],
     };
     assert_eq!(comes(&trial).await, expected);
@@ -187,6 +200,7 @@ async fn mods_that_are_in_a_vanilla_instance_already_get_fabric_alone() {
     let there = [("iris.jar", iris()), ("sodium.jar", sodium())];
     let trial = Trial::new(&[iris(), sodium()], &there);
     is_vanilla(&trial, &["26.4.1"]);
+    are_known_for(&trial, "26.4.1", &[iris(), sodium()]);
     let comes = comes(&trial).await;
     // Sodium is the other one that loads from then on.
     assert_eq!((comes.adds_fabric, comes.bytes, comes.wakes), (true, 0, 1));
@@ -299,19 +313,10 @@ async fn what_says_that_it_is_iris_is_counted_unless_modrinth_says_so_too() {
 async fn iris_that_is_turned_off_is_turned_on_also_when_no_build_is_listed() {
     let trial = Trial::new(&[iris(), sodium()], &[("iris.jar.disabled", iris())]);
     has_builds(&trial, &iris(), json!([]));
-    is_known_for(&trial, "26.4.1");
+    are_known_for(&trial, "26.4.1", &[iris()]);
     assert_eq!(comes(&trial).await.mods, ["Iris", "SODIUM"]);
     assert_eq!(add(&trial, false).await.state, TaskState::Finished);
     assert_eq!(trial.names(), ["iris.jar", "sodium.jar"]);
-}
-
-/// From now on Modrinth knows the file of Iris as a build for this version of the game.
-fn is_known_for(trial: &Trial, game: &str) {
-    let mut there = build(&trial.server, &iris());
-    there["game_versions"] = json!([game]);
-    let hash = there["files"][0]["hashes"]["sha512"].as_str().unwrap();
-    let known = json!({ hash: there });
-    says(&trial.server, "/v2/version_files", known);
 }
 
 #[tokio::test]
@@ -319,7 +324,7 @@ async fn an_iris_for_another_version_does_not_hide_that_there_is_no_build() {
     let no_build = IrisPlan::NoBuild(vec!["Iris".into()]);
     let trial = Trial::new(&[iris(), sodium()], &[("iris.jar.disabled", iris())]);
     has_builds(&trial, &iris(), json!([]));
-    is_known_for(&trial, "26.3");
+    are_known_for(&trial, "26.3", &[iris()]);
     assert_eq!(plan(&trial).await, no_build);
     error_of(add(&trial, true).await);
     assert_eq!(trial.names(), ["iris.jar.disabled"]);
@@ -327,7 +332,7 @@ async fn an_iris_for_another_version_does_not_hide_that_there_is_no_build() {
     let trial = Trial::new(&[iris(), sodium()], &[("iris.jar", iris())]);
     is_vanilla(&trial, &["26.4.1"]);
     has_builds(&trial, &iris(), json!([]));
-    is_known_for(&trial, "26.3");
+    are_known_for(&trial, "26.3", &[iris()]);
     assert_eq!(plan(&trial).await, no_build);
     error_of(add(&trial, true).await);
     assert_eq!(loader_of(&trial), None);
@@ -359,4 +364,79 @@ async fn an_instance_stays_vanilla_when_not_all_of_it_comes() {
     drop(open.unwrap());
     assert_ne!(error.code, ErrorCode::Internal);
     assert_eq!((loader_of(&trial), trial.names().len()), (None, 0));
+}
+
+fn old_iris() -> Mod {
+    (PROJECT, "shaders of before", json!([]))
+}
+
+fn old_sodium() -> Mod {
+    ("sodium", "a mod of before", json!([]))
+}
+
+#[tokio::test]
+async fn an_iris_for_another_version_gives_way_to_one_that_fits() {
+    // In a Vanilla instance it would load from now on. It has the name that the new one brings.
+    let name = format!("{PROJECT}.jar");
+    let there = [(name.as_str(), old_iris()), ("old.jar", old_sodium())];
+    let trial = Trial::new(&[iris(), sodium()], &there);
+    is_vanilla(&trial, &["26.4.1"]);
+    are_known_for(&trial, "26.3", &[old_iris(), old_sodium()]);
+    fs::write(trial.mods().join("mine.jar"), "my own").unwrap();
+    let seen = comes(&trial).await;
+    assert_eq!(seen.mods, ["Iris", "SODIUM"]);
+    assert_eq!(seen.replaced, ["Iris", "SODIUM"]);
+    assert_eq!(seen.bytes, ("shaders".len() + "a mod".len()) as u64);
+    // Those that are turned off do not load.
+    assert_eq!(seen.wakes, 1);
+
+    assert_eq!(add(&trial, false).await.state, TaskState::Finished);
+    let off = format!("{name}.disabled");
+    assert_eq!(
+        trial.names(),
+        [&name, &off, "mine.jar", "old.jar.disabled", "sodium.jar"]
+    );
+    assert_eq!(fs::read(trial.mods().join(&name)).unwrap(), b"shaders");
+    assert!(has_iris(&trial).await);
+
+    // One that is off stays where it is.
+    let trial = Trial::new(&[iris(), sodium()], &[("old.jar.disabled", old_iris())]);
+    are_known_for(&trial, "26.3", &[old_iris()]);
+    let seen = comes(&trial).await;
+    assert_eq!((seen.mods.len(), seen.replaced.len()), (2, 0));
+    assert_eq!(add(&trial, false).await.state, TaskState::Finished);
+    assert_eq!(trial.names(), [&name, "old.jar.disabled", "sodium.jar"]);
+}
+
+#[tokio::test]
+async fn what_gives_way_is_back_when_not_all_of_it_comes() {
+    let trial = Trial::new(&[iris(), sodium()], &[("old.jar", old_iris())]);
+    is_vanilla(&trial, &["26.4.1"]);
+    are_known_for(&trial, "26.3", &[old_iris()]);
+    fs::write(trial.mods().join("sodium.jar"), "of the player").unwrap();
+    error_of(add(&trial, false).await);
+    assert_eq!(trial.names(), ["old.jar", "sodium.jar"]);
+    assert_eq!(loader_of(&trial), None);
+}
+
+#[tokio::test]
+async fn a_sodium_for_another_version_does_not_hide_that_there_is_no_build() {
+    for file in ["sodium.jar", "sodium.jar.disabled"] {
+        let trial = Trial::new(&[iris(), sodium()], &[(file, old_sodium())]);
+        is_vanilla(&trial, &["26.4.1"]);
+        are_known_for(&trial, "26.3", &[old_sodium()]);
+        let mut other = build(&trial.server, &old_sodium());
+        other["game_versions"] = json!(["26.3"]);
+        let answers = [json!([]), json!([other])];
+        let answers = answers.map(|all| Answer::status(200).body(all.to_string()));
+        trial.server.serve("/v2/project/sodium/version", answers);
+
+        let no_build = IrisPlan::NoBuild(vec!["SODIUM".into()]);
+        assert_eq!(plan(&trial).await, no_build, "{file}");
+        error_of(add(&trial, true).await);
+        assert_eq!(
+            (loader_of(&trial), trial.names()),
+            (None, vec![file.into()])
+        );
+    }
 }

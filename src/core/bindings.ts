@@ -919,6 +919,8 @@ export type IrisComes = {
 	bytes: number,
 	/**  How many mods are in the folder already that did nothing without Fabric, and load from then on. */
 	wakes: number,
+	/**  The names of the mods that are there and on in a build for another version of the game. They are turned off. */
+	replaced: string[],
 	/**  What the player has to know before. */
 	problems: ModProblem[],
 };
