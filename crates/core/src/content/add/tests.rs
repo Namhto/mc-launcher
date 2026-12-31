@@ -1,4 +1,5 @@
 use std::fs;
+use std::iter;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -307,14 +308,24 @@ async fn what_takes_the_place_of_a_library_is_there_for_the_same_reason() {
         for file in ["old.jar", "old.jar.disabled"] {
             let trial = Trial::new(&[iris(), sodium(), fog.clone()], &[(file, old_sodium())]);
             are_known_for(&trial, "26.3", &[old_sodium()]);
-            if let Some(reason) = known.clone() {
-                let (_, content, _) = old_sodium();
-                let entry = json!({ "kind": "mod", "source": "modrinth", "project": "sodium", "version": "sodium0",
-                    "name": "Sodium", "versionName": "0", "file": "mods/old.jar", "size": content.len(),
-                    "sha512": hash::<Sha512>(content), "reason": reason, "enabled": file == "old.jar" });
-                let lock = json!({ "schema": 1, "content": [entry] });
-                fs::write(root_of(&trial).join("content.lock.json"), lock.to_string()).unwrap();
-            }
+            let entry = |project: &str, name: &str, content: &str, reason: Reason| {
+                json!({ "kind": "mod", "source": "modrinth", "project": project, "version": format!("{project}0"),
+                    "name": project, "versionName": "0", "file": format!("mods/{name}.jar"), "size": content.len(),
+                    "sha512": hash::<Sha512>(content), "reason": reason, "enabled": file == "old.jar" })
+            };
+            // The first of the list says nothing about another mod.
+            let zoom = entry(
+                "zoom",
+                "zoom",
+                "a mod that zooms",
+                Reason::Dependency { id: "lamps".into() },
+            );
+            let known = known
+                .clone()
+                .map(|reason| entry("sodium", "old", old_sodium().1, reason));
+            let content: Vec<Value> = iter::once(zoom).chain(known).collect();
+            let lock = json!({ "schema": 1, "content": content });
+            fs::write(root_of(&trial).join("content.lock.json"), lock.to_string()).unwrap();
             assert_eq!(trial.add("iris").await.state, TaskState::Finished);
             assert_eq!(
                 trial.names(),
