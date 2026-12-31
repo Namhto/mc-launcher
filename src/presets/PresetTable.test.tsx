@@ -17,7 +17,6 @@ const entry = (project: string, kind: EntrySeen["kind"] = "mod") => ({ project, 
 const mine = (more: Partial<PresetSeen> = {}): PresetSeen => ({
   id: "mine",
   name: "Mine",
- 
   builds: "release",
   java: NO_JAVA,
   entries: [entry("sodium"), entry("zoomify")],

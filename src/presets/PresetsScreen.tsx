@@ -21,7 +21,7 @@ import { namesOf, type User, whoUses } from "./whoUses";
 /** The presets of the player. Each opens on a screen of its own. */
 export function PresetsScreen({ heading }: { heading: RefObject<HTMLHeadingElement | null> }) {
   const { presets, problem, look } = usePresets();
-  const { instances } = useInstances();
+  const { instances, problem: noInstances } = useInstances();
   const [isAsked, setAsked] = useState(false);
   const { name, line, drawing } = ABOUT.presets;
   const { all, unusable } = presets ?? { all: [], unusable: [] };
@@ -43,7 +43,7 @@ export function PresetsScreen({ heading }: { heading: RefObject<HTMLHeadingEleme
       <ScreenHead name={say(name)} line={line && say(line)} heading={heading}>
         {!isEmpty && newPreset}
       </ScreenHead>
-      <Problem>{problem}</Problem>
+      <Problem>{problem || noInstances}</Problem>
       {isEmpty ? (
         <div className="not-here-yet">
           <Icon size={26}>{drawing}</Icon>
@@ -88,7 +88,7 @@ function One({ preset, users }: { preset: PresetSeen; users: User[] | undefined 
       </div>
       <UsedByCell users={users} />
       {isFilled(preset) ? (
-        <ButtonLink href={addressOfApplyPreset(id)} aria-label={say("presets.apply-which", { name })} onClick={openHere}>
+        <ButtonLink href={addressOfApplyPreset(id, "list")} aria-label={say("presets.apply-which", { name })} onClick={openHere}>
           {say("presets.apply")}
         </ButtonLink>
       ) : (

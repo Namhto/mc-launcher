@@ -83,7 +83,7 @@ const settled = (action: () => unknown = () => {}) =>
     action();
     await new Promise((done) => setTimeout(done, 5));
   });
-const open = async (from: { preset?: string; instance?: string; chosen?: string } = { preset: "mine" }) => {
+const open = async (from: { preset?: string; isFromList?: boolean; instance?: string; chosen?: string } = { preset: "mine" }) => {
   render(<ApplyPreset {...from} heading={createRef()} />);
   await settled();
 };
@@ -331,6 +331,13 @@ test("every instance can be chosen, and the way back leads to where the player w
   expect(screen.queryByRole("combobox", { name: "Preset" })).toBeNull();
   expect(screen.getByRole("link", { name: "Name of mine" }).getAttribute("href")).toBe("#/preset/mine");
   expect(screen.getByRole("link", { name: "Cancel" }).getAttribute("href")).toBe("#/preset/mine");
+});
+
+test("from the list of the presets the way back leads there again", async () => {
+  await open({ preset: "mine", isFromList: true });
+  expect(screen.getByRole("link", { name: "Presets" }).getAttribute("href")).toBe("#/presets");
+  expect(screen.getByRole("link", { name: "Cancel" }).getAttribute("href")).toBe("#/presets");
+  expect(screen.queryByRole("combobox", { name: "Preset" })).toBeNull();
 });
 
 test("the first choice is an instance that lacks the preset, and with Fabric if there is one", async () => {

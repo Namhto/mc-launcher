@@ -31,7 +31,7 @@ interface Props {
 /** One preset, on a screen like the one of an instance. The tab for data packs comes with E23-1. */
 export function PresetScreen({ id, heading }: Props) {
   const { presets, problem, change, ask } = usePresets();
-  const { instances } = useInstances();
+  const { instances, problem: noInstances } = useInstances();
   const users = instances && whoUses(id, instances.all);
   const preset = presets?.all.find((one) => one.id === id);
   const broken = presets?.unusable.find((one) => one.id === id);
@@ -54,10 +54,10 @@ export function PresetScreen({ id, heading }: Props) {
     <>
       <ScreenHead
         name={preset?.name ?? id}
-        // Its place is there from the start, and nobody uses one that is gone.
-        tags={<UsedByLine users={gone ? undefined : users} />}
         from={{ name: say(ABOUT.presets.name), address: addressOf("presets") }}
         heading={heading}
+        // Its place is there from the start. An instance can use one whose file is damaged, and none that is gone.
+        below={<UsedByLine users={gone && !broken ? undefined : users} />}
       >
         {preset && isFilled(preset) && (
           <>
@@ -84,7 +84,7 @@ export function PresetScreen({ id, heading }: Props) {
           />
         )}
       </ScreenHead>
-      {!preset && <Problem>{problem || gone}</Problem>}
+      {!preset && <Problem>{problem || gone || noInstances}</Problem>}
       {preset && asked === "rename" && (
         <RenameDialog name={preset.name} rename={(data) => ask(edit({ type: "name", data }), () => true)} onClose={() => setAsked(undefined)} />
       )}
@@ -95,7 +95,7 @@ export function PresetScreen({ id, heading }: Props) {
           part={part}
           asked={asked}
           onClose={() => setAsked(undefined)}
-          problem={problem}
+          problem={problem || noInstances}
           onChange={(wanted) => change(edit(wanted))}
           // The screen says why it was refused, because the tab may be gone by then.
           onAsk={(wanted) => ask(edit(wanted), () => false)}

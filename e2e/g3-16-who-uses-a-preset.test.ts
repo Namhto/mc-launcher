@@ -31,8 +31,11 @@ test.skipIf(!inject("testBuild"))("G3-16 A preset shows what is in it and which 
   await preset("c", "Just lamps", [0]);
   await preset("d", "More memory", [], { java: { memoryMb: 8192 } });
   await preset("e", "New one", []);
+  await preset("f", "Zoo", [0]);
   // Seven have the first one, two of those the second one, and one the settings.
   for (const [at, colour] of COLOURS.entries()) await instance(`one-${at}`, at === 1 ? "W".repeat(60) : `Survival ${at}`, colour, ["a", ...(at < 2 ? ["b"] : []), ...(at === 2 ? ["d"] : [])]);
+
+  for (let at = 0; at < 20; at++) await instance(`zoo-${at}`, `Zoo ${at}`, COLOURS[at % 7]!, ["f"]);
 
   const looks = async (what: string, frame: Parameters<typeof frameProblems>[1] = { width: WIDTHS.list }) => {
     for (const size of WINDOWS) {
@@ -51,8 +54,8 @@ test.skipIf(!inject("testBuild"))("G3-16 A preset shows what is in it and which 
     main.locator(".preset-picture").evaluateAll((all) =>
       all.map((picture) => [[...picture.querySelectorAll("img")].filter(({ naturalWidth }) => naturalWidth > 0).length, picture.querySelectorAll(".mod-picture > svg").length]),
     );
-  await expect.poll(pictures).toEqual([[4, 0], [1, 1], [1, 0], [0, 0], [0, 0]]);
-  expect(await main.locator(".entry-row-words p").allInnerTexts()).toEqual(["5 mods · 2 resource packs · 1 shader pack · 1 data pack · 4 GB for the game", "2 mods · 4 GB for the game", "1 mod", "Java settings only · 8 GB for the game", "Nothing in it yet"]);
+  await expect.poll(pictures).toEqual([[4, 0], [1, 1], [1, 0], [0, 0], [0, 0], [1, 0]]);
+  expect(await main.locator(".entry-row-words p").allInnerTexts()).toEqual(["5 mods · 2 resource packs · 1 shader pack · 1 data pack · 4 GB for the game", "2 mods · 4 GB for the game", "1 mod", "Java settings only · 8 GB for the game", "Nothing in it yet", "1 mod"]);
   await row("Just lamps").getByText("No instance uses it").waitFor();
   expect(await filledActions(page)).toEqual([]);
   await looks("the list");
@@ -65,6 +68,9 @@ test.skipIf(!inject("testBuild"))("G3-16 A preset shows what is in it and which 
     expect(new Set(edges.map((each) => each.join())).size, `${size.width}`).toBe(1);
   }
   await page.setViewportSize(WINDOWS[0]!);
+  // Five pictures leave their number its room.
+  const many = row("Zoo").getByText("20 instances").filter({ visible: true });
+  expect(await many.evaluate((count) => count.scrollWidth <= count.clientWidth)).toBe(true);
 
   // The button of a row leads on at once.
   await main.getByRole("link", { name: "Add mods to New one" }).click();
@@ -72,23 +78,22 @@ test.skipIf(!inject("testBuild"))("G3-16 A preset shows what is in it and which 
   await page.goBack();
   await main.getByRole("link", { name: "Apply Just lamps to an instance" }).click();
   await main.getByRole("heading", { level: 1, name: "Apply Just lamps" }).waitFor();
-  await page.goBack();
+  // The way back leads to where the player was.
+  await main.getByRole("link", { name: "Presets", exact: true }).click();
+  await main.getByRole("heading", { level: 1, name: "Presets" }).waitFor();
 
-  // Seven instances are a line of the same height as none, and what is below stays where it is. It is as high as on the list, but for the way back above the title.
+  // Seven instances are a line of the same height as none, and the tabs stay where they are.
+  const tabs = () => main.locator(".tabs").evaluate((tabs) => tabs.getBoundingClientRect().top);
   const end = () => main.locator(".screen-head").evaluate((head) => head.getBoundingClientRect().bottom);
-  const ofTheList: number[] = [];
-  for (const size of WINDOWS) {
-    await page.setViewportSize(size);
-    ofTheList.push(await end());
-  }
   await main.getByRole("link", { name: "Just lamps", exact: true }).click();
   await main.getByText("No instance uses it").waitFor();
   const places: number[] = [];
+  const ends: number[] = [];
   for (const size of WINDOWS) {
     await page.setViewportSize(size);
-    places.push(await end());
+    places.push(await tabs());
+    ends.push(await end());
   }
-  expect(places).toEqual(ofTheList.map((height) => height + 30));
   await page.goBack();
   await main.getByRole("link", { name: "All of them", exact: true }).click();
   const users = main.locator(".used-by");
@@ -96,7 +101,7 @@ test.skipIf(!inject("testBuild"))("G3-16 A preset shows what is in it and which 
   expect(await users.getByRole("link").count()).toBe(3);
   for (const [at, size] of WINDOWS.entries()) {
     await page.setViewportSize(size);
-    expect(await end(), `${size.width}`).toBe(places[at]);
+    expect(await tabs(), `${size.width}`).toBe(places[at]);
   }
   await looks("a preset with many");
 
@@ -116,6 +121,11 @@ test.skipIf(!inject("testBuild"))("G3-16 A preset shows what is in it and which 
   const name = await first.innerText();
   await first.click();
   await expect.poll(() => main.getByRole("heading", { level: 1 }).innerText()).toBe(name);
+  // The head of an instance ends at the same height.
+  for (const [at, size] of WINDOWS.entries()) {
+    await page.setViewportSize(size);
+    expect(Math.abs((await end()) - ends[at]!), `an instance ${size.width}`).toBeLessThan(1);
+  }
   await page.goBack();
   await first.focus();
   await page.keyboard.press("Enter");
@@ -126,6 +136,13 @@ test.skipIf(!inject("testBuild"))("G3-16 A preset shows what is in it and which 
   await main.getByRole("link", { name: "Presets" }).click();
   await main.getByRole("link", { name: /^Everything for/ }).click();
   await users.getByRole("link").nth(1).waitFor();
+  await looks("a preset with a long name");
+  // The name takes two lines before a button leaves its place beside it.
+  for (const size of WINDOWS) {
+    await page.setViewportSize(size);
+    const tops = await main.locator(".screen-head > :is(.button, .more-menu)").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().top));
+    expect(tops, `${size.width}`).toEqual([50, 50, 50]);
+  }
   // The words of the links are in line with those before them.
   const middles = await users.locator("span:not(:has(*))").evaluateAll((words) => words.map((word) => word.getBoundingClientRect()).map(({ top, bottom }) => Math.round((top + bottom) / 2)));
   const middle = await users.evaluate((line) => line.getBoundingClientRect()).then(({ top, bottom }) => Math.round((top + bottom) / 2));
@@ -133,7 +150,6 @@ test.skipIf(!inject("testBuild"))("G3-16 A preset shows what is in it and which 
   // The long one leaves the short one its room.
   await page.setViewportSize(WINDOWS[0]!);
   expect(await users.getByRole("link").evaluateAll((all) => all.map((link) => link.lastElementChild!).map((name) => name.scrollWidth > name.clientWidth))).toEqual([false, true]);
-  await looks("a preset with a long name");
   await main.getByRole("link", { name: "Settings" }).click();
   await main.getByRole("slider").waitFor();
   expect(await main.getByText("For the winter").count()).toBe(0);

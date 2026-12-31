@@ -115,8 +115,11 @@ export const addressOfPreset = (id: string, part?: PresetPart) =>
 /** Where a link to the mods or the packs leads that a preset can have. */
 export const addressOfAddToPreset = (id: string, shelf: PresetShelf) => `${addressOf(ADD_TO_PRESET)}/${encodeURIComponent(id)}/${shelf}`;
 
-/** Where a link leads that applies a preset. */
-export const addressOfApplyPreset = (id: string) => `${addressOf(APPLY_PRESET)}/${encodeURIComponent(id)}`;
+/** Where a link leads that applies a preset. From the list of the presets the way back leads there again. */
+export const addressOfApplyPreset = (id: string, from?: "list") => `${addressOf(APPLY_PRESET)}/${encodeURIComponent(id)}${from ? `/${from}` : ""}`;
+
+/** Whether the list of the presets is where the open screen was opened from. */
+export const isFromListAt = (hash: string): boolean => hash.split("/")[3] === "list";
 
 /** Where a link leads that applies a preset to this instance: this one, or the one that the player chooses there. */
 export const addressOfApplyTo = (id: string, preset?: string) =>
@@ -227,6 +230,11 @@ export function useShownId(): string {
 /** The preset that the open screen begins with, or nothing. */
 export function useGivenPreset(): string | undefined {
   return useSyncExternalStore(onMove, () => presetAt(window.location.hash));
+}
+
+/** The same for the address of the window. */
+export function useIsFromList(): boolean {
+  return useSyncExternalStore(onMove, () => isFromListAt(window.location.hash));
 }
 
 /** Whether the player can still choose another preset than the one that the open screen begins with. */

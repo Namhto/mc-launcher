@@ -44,7 +44,7 @@
 
 @container (width < 860px) {
   .used-by-cell {
-    flex-basis: 194px;
+    flex-basis: 204px;
   }
 
   .used-by-names {
@@ -63,14 +63,12 @@
   align-items: center;
   gap: 0 var(--space-6);
   min-width: 0;
-  max-width: 100%;
-  height: 1lh;
+  height: 100%;
   color: var(--muted);
   font-size: var(--size-secondary);
   white-space: nowrap;
 }
 
-/* They can be pressed over the height of a button, above and below the line, which stays as high as its words. */
 .used-by > a {
   display: flex;
   align-items: center;
@@ -92,28 +90,4 @@
 
 .used-by > a:focus-visible > span {
   outline: var(--focus-ring);
-}
-
-/* Beside the buttons there is no room for it in a narrow window, so it has a line of its own below them. */
-@media (max-width: 1100px) {
-  .screen-head:has(.used-by) > div:has(> h1) {
-    display: contents;
-  }
-
-  .screen-head:has(.used-by) h1 {
-    flex: 1 1 220px;
-    align-self: flex-start;
-    min-width: 0;
-  }
-
-  /* They are higher than the title, and the line stays as high as on every other screen. */
-  .screen-head:has(.used-by) > :is(.button, .more-menu) {
-    margin-top: calc(var(--size-title) - var(--target));
-  }
-
-  .screen-head:has(.used-by) .screen-about {
-    order: 1;
-    flex: 0 0 100%;
-    margin-top: calc(var(--space-2) - var(--space-8));
-  }
 }

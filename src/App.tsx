@@ -14,7 +14,7 @@ import { PresetScreen } from "./presets/PresetScreen";
 import { PresetsScreen } from "./presets/PresetsScreen";
 import { EasterEgg } from "./settings/egg/EasterEgg";
 import { Settings } from "./settings/Settings";
-import { ADD_MODS, ADD_PACKS, ADD_SHADERS, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE, goBackToInstance, goTo, INSTANCE, NEW_IN_PLACE, NEW_INSTANCE, NEW_WITH_PRESET, PRESET, sidebarOf, SIGN_IN, useGivenPreset, useInstancePart, useIsChoice, useShownId, usePresetPart, useScreen } from "./shell/route";
+import { ADD_MODS, ADD_PACKS, ADD_SHADERS, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE, goBackToInstance, goTo, INSTANCE, NEW_IN_PLACE, NEW_INSTANCE, NEW_WITH_PRESET, PRESET, sidebarOf, SIGN_IN, useGivenPreset, useInstancePart, useIsChoice, useIsFromList, useShownId, usePresetPart, useScreen } from "./shell/route";
 import { ScreenHead } from "./shell/ScreenHead";
 import { ABOUT } from "./shell/screens";
 import "./shell/shell.css";
@@ -61,6 +61,7 @@ function Screens() {
 
   const givenPreset = useGivenPreset();
   const isChoice = useIsChoice();
+  const isFromList = useIsFromList();
   const presetPart = usePresetPart();
 
   // A new screen begins at its top, and the keyboard and a screen reader go on from its title. The
@@ -101,7 +102,7 @@ function Screens() {
         ) : open === ADD_TO_PRESET ? (
           <AddToPreset key={`${place}/${presetPart}`} id={shownId} shelf={presetPart === "resource-packs" || presetPart === "shader-packs" ? presetPart : "mods"} heading={heading} />
         ) : open === APPLY_PRESET ? (
-          <ApplyPreset key={place} preset={shownId} heading={heading} />
+          <ApplyPreset key={place} preset={shownId} isFromList={isFromList} heading={heading} />
         ) : open === APPLY_TO_INSTANCE ? (
           <ApplyPreset key={place} instance={shownId} preset={isChoice ? undefined : givenPreset} chosen={givenPreset} heading={heading} />
         ) : open === "presets" ? (

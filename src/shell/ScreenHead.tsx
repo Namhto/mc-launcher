@@ -13,6 +13,8 @@ interface Props {
   picture?: ReactNode;
   /** Stands below the title. */
   tags?: ReactNode;
+  /** Stands in a line of its own below all of that. */
+  below?: ReactNode;
   /** The title, which takes the keyboard when the screen opens. */
   heading: Ref<HTMLHeadingElement>;
   /** What the player can do on the screen as a whole, on the other side of the title. */
@@ -20,7 +22,7 @@ interface Props {
 }
 
 /** The top of every screen beside the sidebar. */
-export function ScreenHead({ name, line, from, picture, tags, heading, children }: Props) {
+export function ScreenHead({ name, line, from, picture, tags, below, heading, children }: Props) {
   return (
     <>
       {from && (
@@ -45,6 +47,7 @@ export function ScreenHead({ name, line, from, picture, tags, heading, children 
           )}
         </div>
         {children}
+        {below && <div className="screen-below">{below}</div>}
       </div>
     </>
   );

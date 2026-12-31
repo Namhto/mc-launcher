@@ -217,6 +217,7 @@ test.skipIf(!inject("testBuild"))("G0-13 Every screen has the same frame in ever
     "scrolls sideways": [".tabs", "min-width: 3000px"],
     "outside of the window": [".tabs", "margin-left: -300px"],
     "is too small": [".tabs a", "height: 30px"],
+    "lies over": [".tabs a", "position: relative; left: 60px"],
     "cut off at the side": [".tabs", "width: 40px"],
     "cut off below": [".game-log-tools", "height: 20px; overflow: hidden"],
     "its name is cut off": [".game-log-tools > .search", "flex: 0 0 110px"],

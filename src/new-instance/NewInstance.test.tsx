@@ -40,7 +40,6 @@ let refusal: CoreError | undefined;
 const preset = (id: string, mods: number, more: Partial<PresetSeen> = {}): PresetSeen => ({
   id,
   name: `Name of ${id}`,
- 
   builds: "release",
   java: NO_JAVA,
   entries: Array.from({ length: mods }, (_, at) => ({ project: `${id}${at}`, kind: "mod", short: null })),

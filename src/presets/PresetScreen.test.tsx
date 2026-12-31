@@ -102,12 +102,23 @@ test("a preset that no instance uses says so, and nothing is said while that is 
   await open();
   // Its place is there all the same.
   expect(usedBy().textContent).toBe("\u00a0");
+  expect(screen.getByText("The folder cannot be read.")).toBeTruthy();
   core.instancesAreUnreadable = false;
   await settled(() => window.dispatchEvent(new Event("focus")));
   await screen.findByText("No instance uses it");
+  expect(screen.queryByText("The folder cannot be read.")).toBeNull();
   await goTo("#/preset/gone");
   await screen.findByText("This preset is not there any more.");
   expect(usedBy().textContent).toBe("\u00a0");
+});
+
+test("one whose file is damaged still names the instances that use it", async () => {
+  core.there.unusable = [{ id: "broken", problem: wrong("The file is damaged.") }];
+  core.instances = [user("Survival", "broken")];
+  await goTo("#/preset/broken");
+  render(<Shown />);
+  await screen.findByText("The file is damaged.");
+  await waitFor(() => expect(within(usedBy()).getByRole("link").textContent).toBe("Survival"));
 });
 
 test("four instances stand in the line, and of more the rest is in a menu that leads there too", async () => {
