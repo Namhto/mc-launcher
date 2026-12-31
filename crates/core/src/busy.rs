@@ -57,7 +57,9 @@ pub enum InstanceWork {
     RestoreWorld,
     /// One of its worlds gets a backup and is deleted then.
     DeleteWorld,
-    /// Mods that are there are turned on or off, or removed. That is no task and takes a moment.
+    /// A backup of a world goes into the recycle bin. That is no task and takes a moment.
+    DeleteBackup,
+    /// Mods that are there are turned on or off, or removed. That is no task either.
     Change,
     /// Resource packs that are there are turned on or off, removed, or get another place. That is no task either.
     ChangePacks,
@@ -119,6 +121,7 @@ impl InstanceWork {
             | Self::BackUpWorld
             | Self::RestoreWorld
             | Self::DeleteWorld
+            | Self::DeleteBackup
             | Self::Change
             | Self::TestJava
             | Self::Delete => None,
@@ -135,6 +138,9 @@ impl InstanceWork {
             (TestJava, _) | (_, TestJava) => false,
             // Each pack comes whole and is no part of anything else. A delete ends this itself.
             (Packs | Shaders, _) | (_, Packs | Shaders) => false,
+            // The world may come out of it, and a copy has the list of all files.
+            (Copy | RestoreWorld, DeleteBackup) | (DeleteBackup, Copy | RestoreWorld) => true,
+            (DeleteBackup, _) | (_, DeleteBackup) => false,
             // The game has the world open, and a copy would get a part of it. A delete ends this itself.
             (
                 Copy | Game | BackUpWorld | RestoreWorld | DeleteWorld,
@@ -460,6 +466,19 @@ mod tests {
             for other in worlds {
                 assert!(!may_begin(world, other, true));
             }
+        }
+    }
+
+    #[test]
+    fn a_backup_goes_while_nothing_reads_it() {
+        let all = ALL
+            .into_iter()
+            .chain([BackUpWorld, RestoreWorld, DeleteWorld]);
+        for work in all {
+            let reads = matches!(work, Copy | RestoreWorld);
+            let begins = may_begin(work, DeleteBackup, false);
+            assert_eq!(begins, !reads && work != Delete, "beside {work:?}");
+            assert_eq!(may_begin(DeleteBackup, work, false), !reads, "{work:?}");
         }
     }
 

@@ -18,7 +18,7 @@ let begun: Begun;
 let icons: ReturnType<typeof iconsInTests>;
 
 const PLAYED = 1_797_518_200;
-const world = (name: string, more: Partial<World> = {}): World => ({ folder: name, name, mode: "survival", lastPlayed: PLAYED, size: 1536 * 1024 * 1024, savedIn: null, fault: null, picture: null, ...more });
+const world = (name: string, more: Partial<World> = {}): World => ({ folder: name, shownFolder: more.folder ?? name, name, mode: "survival", lastPlayed: PLAYED, size: 1536 * 1024 * 1024, savedIn: null, fault: null, picture: null, ...more });
 const backup = (file: string, more: Partial<WorldBackup> = {}): WorldBackup => ({ file, world: "Oakridge", name: "Oakridge", made: PLAYED, reason: "player", size: 212 * 1024 * 1024, ...more });
 /** What goes on for a world, or how it ended. */
 const task = (work: "backUpWorld" | "restoreWorld" | "deleteWorld", state: Task["state"] = { type: "running" }, more: Partial<Task> = {}): Task => ({
@@ -144,7 +144,7 @@ test("a world that cannot be read is there with the reason", async () => {
 });
 
 test("two worlds with one name are told apart by their folders", async () => {
-  worlds = [world("New World"), world("New World", { folder: "New World (1)" }), world("Other")];
+  worlds = [world("New World"), world("New World", { folder: "New World (1)\u200b", shownFolder: "New World (1)" }), world("Other")];
   await open();
   expect(rows().map(([name]) => name)).toEqual(["New WorldFolder: New World", "New WorldFolder: New World (1)", "Other"]);
 });

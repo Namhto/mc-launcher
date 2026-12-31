@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 
 use tempfile::TempDir;
+use zip::CompressionMethod;
 
 use super::*;
 use crate::world::level::tests::{compound, level_dat, packed, string, tag};
@@ -380,6 +381,88 @@ fn only_so_many_backups_of_a_world_are_kept() {
 }
 
 #[test]
+fn the_new_backup_stays_though_older_ones_have_a_later_date() {
+    let bench = Bench::new();
+    bench.world("World", "Oakridge", 7, "first");
+    // The clock was ahead when these were made.
+    let later = now() + 86_400_000;
+    for number in 0..3 {
+        let about = comment("World").replace(
+            "\"made\":",
+            &format!("\"made\":{},\"was\":", later + number),
+        );
+        let path = bench.places.backups.join(format!("later {number}.zip"));
+        archive(&path, &about, &[("World/level.dat", "")]);
+    }
+    assert_eq!(bench.backups().len(), 3);
+
+    let deleted = bench.places.delete("World", Some(3), &progress(&|_| {}));
+
+    deleted.unwrap();
+    let all = bench.backups();
+    let new = all
+        .iter()
+        .find(|one| one.reason == BackupReason::BeforeDelete);
+    assert_eq!(all.len(), 3);
+    bench.restore(&new.unwrap().file, RestoreTo::New).unwrap();
+    assert_eq!(bench.state("World"), "first");
+}
+
+#[test]
+fn all_that_goes_into_a_backup_comes_out_again() {
+    let bench = Bench::new();
+    // Windows of today takes these names, and once they were devices.
+    let folder = "aux.old";
+    bench.world(folder, "Oakridge", 7, "first");
+    let odd = bench
+        .places
+        .saves
+        .join(folder)
+        .join("datapacks/con.d/aux.mcfunction");
+    fs::create_dir_all(odd.parent().unwrap()).unwrap();
+    fs::write(&odd, "say hello").unwrap();
+
+    bench
+        .places
+        .delete(folder, None, &progress(&|_| {}))
+        .unwrap();
+
+    assert!(!odd.exists());
+    let file = bench.backups()[0].file.clone();
+    bench.restore(&file, RestoreTo::New).unwrap();
+    assert_eq!(fs::read_to_string(&odd).unwrap(), "say hello");
+}
+
+#[test]
+fn a_new_world_in_the_same_folder_leaves_the_backups_of_the_deleted_one() {
+    let bench = Bench::new();
+    bench.world("World", "Oakridge", 7, "first");
+    bench.delete("World").unwrap();
+    bench.world("World", "Oakridge", 9, "another");
+
+    for _ in 0..2 {
+        bench.keep("World", Some(1)).unwrap();
+    }
+
+    let reasons: Vec<BackupReason> = bench.backups().iter().map(|one| one.reason).collect();
+    assert_eq!(reasons, [BackupReason::Player, BackupReason::BeforeDelete]);
+}
+
+#[test]
+fn a_world_comes_back_when_the_new_one_does_not_go() {
+    let bench = Bench::new();
+    let world = bench.world("World", "Oakridge", 7, "first");
+    let aside = bench.places.root.join("aside");
+    fs::create_dir(&aside).unwrap();
+
+    let swapped = swap(&aside.join("new"), &world, &aside.join("old"));
+
+    swapped.unwrap_err();
+    assert_eq!(bench.state("World"), "first");
+    assert!(names_in(&aside).is_empty());
+}
+
+#[test]
 fn work_that_is_stopped_leaves_nothing_behind() {
     let bench = Bench::new();
     bench.world("World", "Oakridge", 7, "first");
@@ -511,6 +594,58 @@ fn a_backup_with_a_damaged_file_restores_nothing() {
     assert_eq!(error.code, ErrorCode::DamagedFile, "{error}");
     assert_eq!(bench.backups().len(), 1);
     assert!(bench.state("World").starts_with("a state"));
+}
+
+#[test]
+fn a_file_that_is_larger_than_it_says_restores_nothing() {
+    let bench = Bench::new();
+    let path = bench.places.backups.join("theirs.zip");
+    let content = "x".repeat(12_345);
+    archive(&path, &comment("World"), &[("World/level.dat", &content)]);
+    let mut bytes = fs::read(&path).unwrap();
+    let says = 12_345_u32.to_le_bytes();
+    let mut places = 0;
+    for at in 0..bytes.len() - says.len() {
+        if bytes[at..].starts_with(&says) {
+            bytes[at..][..says.len()].copy_from_slice(&100_u32.to_le_bytes());
+            places += 1;
+        }
+    }
+    // One before the file, and one in the list at the end.
+    assert_eq!(places, 2);
+    fs::write(&path, bytes).unwrap();
+
+    let error = bench.restore("theirs.zip", RestoreTo::New).unwrap_err();
+
+    assert_eq!(error.code, ErrorCode::DamagedFile, "{error}");
+    assert!(bench.worlds().is_empty() && bench.has_nothing_aside());
+}
+
+/// One that unpacks all the same has another checksum.
+#[test]
+fn a_backup_with_one_other_byte_restores_nothing() {
+    let bench = Bench::new();
+    let content = "World/level.dat";
+    let path = bench.places.backups.join("theirs.zip");
+    fs::create_dir_all(&bench.places.backups).unwrap();
+    let mut stored = ZipWriter::new(File::create(&path).unwrap());
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    stored.start_file(content, options).unwrap();
+    stored.write_all(b"as it was").unwrap();
+    stored.set_comment(comment("World")).unwrap();
+    stored.finish().unwrap();
+    let mut bytes = fs::read(&path).unwrap();
+    let at = bytes
+        .windows(9)
+        .position(|part| part == b"as it was")
+        .unwrap();
+    bytes[at] = b'i';
+    fs::write(&path, bytes).unwrap();
+
+    let error = bench.restore("theirs.zip", RestoreTo::New).unwrap_err();
+
+    assert_eq!(error.code, ErrorCode::DamagedFile, "{error}");
+    assert!(bench.worlds().is_empty() && bench.has_nothing_aside());
 }
 
 #[test]

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { commands } from "../core/bindings";
+import { commands, USUAL_BACKUPS } from "../core/bindings";
 import { Detail } from "../parts/Detail";
 import { Dropdown } from "../parts/Dropdown";
 import { MemoryRow } from "../parts/Memory";
@@ -20,7 +20,6 @@ const KEPT_BACKUPS = "kept-backups";
 /** How many backups of a world the player can choose to keep, beside all of them. */
 const NUMBERS = [3, 5, 10, 20];
 
-const USUAL = 5;
 const ALL = "all";
 
 /** The numbers to choose from. A file can name another one, which is there as well then. */
@@ -66,7 +65,7 @@ export function Settings() {
         <Diagnostics />
         <LauncherLog />
       </Group>
-      <MoreOptions rows hint={say("settings.more-options")} changed={settings !== undefined && (!settings.searchWorldNames || settings.keptBackups !== USUAL)}>
+      <MoreOptions rows hint={say("settings.more-options")} changed={settings !== undefined && (!settings.searchWorldNames || settings.keptBackups !== USUAL_BACKUPS)}>
         {settings && (
           <Row name={say("settings.search-worlds")} line={say("settings.search-worlds.line")}>
             <Switch

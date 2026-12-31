@@ -94,7 +94,7 @@ beforeEach(() => {
     if (command === "instance_mods") return { mods: [], lastUpdate: null };
     if (command === "instance_packs") return [];
     if (command === "worlds") worldsAsked += 1;
-    if (command === "worlds") return [{ folder: "Oakridge", name: "Oakridge", mode: "survival", lastPlayed: null, size: 1024, savedIn: null, fault: null, picture: null }];
+    if (command === "worlds") return [{ folder: "Oakridge", shownFolder: "Oakridge", name: "Oakridge", mode: "survival", lastPlayed: null, size: 1024, savedIn: null, fault: null, picture: null }];
     if (command === "has_iris") return true;
     if (command === "pack_updates") return { newer: [], known: [], unknown: [], joined: false };
     if (command === "mod_updates") return { newer: [], left: [], known: [], unknown: [], joined: false };

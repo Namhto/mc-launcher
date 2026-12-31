@@ -333,6 +333,8 @@ export const LONGEST_INSTANCE_NAME = 60 as const;
 
 export const MODRINTH_HOLDS = 300 as const;
 
+export const USUAL_BACKUPS = 5 as const;
+
 /* Types */
 /**  What came of the files that a player has chosen. */
 export type AddedPacks = {
@@ -959,7 +961,9 @@ export type InstanceWork =
 "restoreWorld" | 
 /**  One of its worlds gets a backup and is deleted then. */
 "deleteWorld" | 
-/**  Mods that are there are turned on or off, or removed. That is no task and takes a moment. */
+/**  A backup of a world goes into the recycle bin. That is no task and takes a moment. */
+"deleteBackup" | 
+/**  Mods that are there are turned on or off, or removed. That is no task either. */
 "change" | 
 /**  Resource packs that are there are turned on or off, removed, or get another place. That is no task either. */
 "changePacks" | 
@@ -1881,6 +1885,8 @@ export type WindowForAGame = "stays" | "goesDown" | "closes" |
 export type World = {
 	/**  The name of its folder, which no other world of the instance has. */
 	folder: string,
+	/**  That name for the player to read. */
+	shownFolder: string,
 	/**  The name that the game shows, or that of the folder when nobody can read the other. */
 	name: string,
 	mode?: WorldMode | null,

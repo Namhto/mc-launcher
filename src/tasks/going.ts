@@ -9,12 +9,15 @@ export const isForMods = ({ instance }: Task) => instance != null && ["mods", "u
 /** Whether packs of any kind are added or updated. */
 export const isForPacks = ({ instance }: Task) => instance != null && ["packs", "updatePacks", "shaders", "updateShaders"].includes(instance.work);
 
-/** Whether something is done to what the player has put into the instance, which says nothing about its game either. */
-export const isForContent = (task: Task) => isForMods(task) || isForPacks(task);
+/** Whether a world gets a backup, comes back from one or is deleted. */
+export const isForWorlds = ({ instance }: Task) => instance != null && ["backUpWorld", "restoreWorld", "deleteWorld"].includes(instance.work);
+
+/** Whether something is done to what the player has in the instance, which says nothing about its game either. */
+export const isForContent = (task: Task) => isForMods(task) || isForPacks(task) || isForWorlds(task);
 
 /**
  * The work that goes on for an instance now. New work may begin while the one before it is still being cancelled.
- * Work on mods and packs comes last, because the rest is what the player waits for.
+ * Work on mods, packs and worlds comes last, because the rest is what the player waits for.
  */
 export function goingFor(tasks: Task[], instance: string): Task | undefined {
   const going = tasks.filter((task) => task.instance?.id === instance && isGoing(task));

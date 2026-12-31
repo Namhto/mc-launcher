@@ -24,4 +24,4 @@ export function savedInWords({ version, age }: SavedIn): string {
 }
 
 /** What tells a world from the others for a screen reader. */
-export const calledOf = ({ name, folder }: World, isShared: boolean) => (isShared ? say("instance-worlds.of-two", { name, file: folder }) : name);
+export const calledOf = ({ name, shownFolder }: World, isShared: boolean) => (isShared ? say("instance-worlds.of-two", { name, file: shownFolder }) : name);

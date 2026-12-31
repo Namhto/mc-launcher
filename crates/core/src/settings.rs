@@ -16,6 +16,9 @@ use crate::text::say;
 /// The name of the file in the data folder.
 pub(crate) const FILE: &str = "launcher.json";
 
+/// How many backups of a world are kept when nobody has chosen a number.
+pub const USUAL_BACKUPS: u8 = 5;
+
 /// What the player can set for the whole launcher. A field that a file does not have yet has its
 /// usual value, so a new one needs no new schema.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -50,7 +53,7 @@ impl Default for Settings {
             java: JavaSettings::default(),
             layout: Layout::default(),
             search_world_names: true,
-            kept_backups: Some(5),
+            kept_backups: Some(USUAL_BACKUPS),
             collapsed_sidebar: false,
             first_sign_in: None,
         }
@@ -333,6 +336,19 @@ mod tests {
         file.change(SettingChange::SearchWorldNames(false)).unwrap();
 
         assert!(!file.current().settings.search_world_names);
+    }
+
+    #[test]
+    fn all_backups_are_kept_after_a_restart_too() {
+        let (_folder, file) = file(None);
+        assert_eq!(file.current().settings.kept_backups, Some(USUAL_BACKUPS));
+
+        for chosen in [None, Some(3)] {
+            file.change(SettingChange::KeptBackups(chosen)).unwrap();
+
+            let again = SettingsFile::at(file.path.clone());
+            assert_eq!(again.current().settings.kept_backups, chosen);
+        }
     }
 
     #[test]

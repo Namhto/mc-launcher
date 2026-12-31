@@ -713,10 +713,10 @@ impl Core {
 
     /// Puts a backup into the recycle bin of the system.
     pub fn delete_world_backup(&self, id: &str, file: &str) -> Result<()> {
-        // It may be the one that a world comes out of.
-        if self.busy.goes_on(id, InstanceWork::RestoreWorld) {
-            return Err(InstanceWork::RestoreWorld.is_in_the_way(id));
-        }
+        let _held = self
+            .busy
+            .begin(id, InstanceWork::DeleteBackup)
+            .map_err(|work| work.is_in_the_way(id))?;
         let file = Places::of(self.data.root(), id)?.place(file)?;
         (self.recycle)(&file).map_err(|error| {
             let detail = format!("{}: {error}", file.display());

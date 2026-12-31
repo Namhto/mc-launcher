@@ -187,6 +187,7 @@
   "backup.without-links": "The backup is ready. Shortcuts to other folders are not in it.",
   "backup.world-open": "The game has this world open. Close the game first, then try again.",
   "backup.not-made": "MC Launcher could not back up the world. Check that the disk is not full and that no other program uses the files of the world.",
+  "backup.odd-name": "This world has a file or folder with a name that a backup cannot hold. Give it another name, then try again.",
   "backup.restoring": "{name}: restoring {world}",
   "backup.restored": "The world is back",
   "backup.restored-beside": "The world is back, beside the one that is there now",

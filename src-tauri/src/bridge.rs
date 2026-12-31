@@ -39,7 +39,7 @@ use mc_launcher_core::meta::GameVersions;
 use mc_launcher_core::preset::apply::PresetPlanSeen;
 use mc_launcher_core::preset::matrix::PresetGames;
 use mc_launcher_core::preset::{PresetChange, PresetSeen, PresetsSeen};
-use mc_launcher_core::settings::{CurrentSettings, SettingChange};
+use mc_launcher_core::settings::{CurrentSettings, SettingChange, USUAL_BACKUPS};
 use mc_launcher_core::store::DataFolder;
 use mc_launcher_core::task::Task;
 use mc_launcher_core::text::say;
@@ -1116,6 +1116,7 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
         .constant("IRIS", iris::PROJECT)
         .constant("LONGEST_INSTANCE_NAME", LONGEST_NAME)
         .constant("MODRINTH_HOLDS", MODRINTH_HOLDS)
+        .constant("USUAL_BACKUPS", USUAL_BACKUPS)
         .error_handling(ErrorHandlingMode::Result)
         .typed_error_impl(TYPED_ERROR)
         // Every type of the core looks the same in both directions, so one TypeScript type each is enough.
@@ -1954,7 +1955,7 @@ mod tests {
         fs::write(one.join("instance.json"), content).unwrap();
 
         let worlds = call(&window, "worlds", json!({ "instance": "survival" }));
-        let expected = json!([{ "folder": "Oakridge", "name": "Oakridge", "mode": null, "lastPlayed": null,
+        let expected = json!([{ "folder": "Oakridge", "shownFolder": "Oakridge", "name": "Oakridge", "mode": null, "lastPlayed": null,
             "size": 7, "savedIn": null, "fault": "damaged", "picture": null }]);
         assert_eq!(worlds, Ok(expected));
 

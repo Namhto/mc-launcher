@@ -16,7 +16,7 @@ import { openHere } from "../shell/openHere";
 import { addressOf, addressOfInstance, addressOfLogs, MODDED, NEW_INSTANCE, useNewInstanceId } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
-import { goingFor, isFetching, isForContent, isForMods } from "../tasks/going";
+import { goingFor, isFetching, isForContent, isForMods, isForWorlds } from "../tasks/going";
 import { lastEnding, useTasks } from "../tasks/useTasks";
 import { say, sayAround } from "../text/say";
 import { Block } from "./Block";
@@ -269,6 +269,7 @@ function about(instance: Instance, { task, going }: Pick<CardProps, "task" | "go
   }
   if (installed && isBroken) return { facts, state: <WhyInLogs of={instance}>{say("instances.broke")}</WhyInLogs>, needsYou: true };
   if (installed && lastPlayed != null) return { facts, state: played(lastPlayed) };
+  if (going && isForWorlds(going)) return { facts, state: say("instances.changing-worlds") };
   if (going) return { facts, state: say(isForMods(going) ? "instances.changing-mods" : "instances.changing-packs") };
   return { facts, state: say(installed ? "instances.ready" : "instances.gets-it-first") };
 }

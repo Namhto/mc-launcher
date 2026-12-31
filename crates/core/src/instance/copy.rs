@@ -131,6 +131,7 @@ mod tests {
     use super::super::{Colour, Game, InstanceChange, NewInstance, change, create, find};
     use super::*;
     use crate::meta::Kind;
+    use crate::store::aside;
     use crate::store::aside::{MODS, PACKS, tidy_up};
     use crate::store::link_to;
 
@@ -347,14 +348,14 @@ mod tests {
     #[test]
     fn what_an_ended_launcher_left_is_removed() {
         let root = tempfile::tempdir().unwrap();
-        for place in [COPIES, MODS, PACKS] {
+        for place in [COPIES, MODS, PACKS, aside::WORLDS] {
             fs::create_dir_all(root.path().join(place).join("half/.minecraft")).unwrap();
         }
 
         tidy_up(root.path()).unwrap().join().unwrap();
 
         assert!(nothing_aside(&root));
-        for place in [MODS, PACKS] {
+        for place in [MODS, PACKS, aside::WORLDS] {
             let mut left = fs::read_dir(root.path().join(place)).unwrap();
             assert!(left.next().is_none(), "{place}");
         }

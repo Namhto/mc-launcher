@@ -27,8 +27,11 @@ use crate::text::{Text, say};
 /// From 1.16 on the game keeps this file of a world to itself as long as it has the world open.
 const LOCK: &str = "session.lock";
 
-/// As much of the name of a folder as goes into the name of a backup. Windows takes 255 signs in all.
+/// As much of the name of a world as is shown of a backup, and of its folder as goes into the name of the file. Windows takes 255 signs in all.
 const LONGEST: usize = 100;
+
+/// What is in a backup and how. A backup with another number is of a newer launcher, and is left alone.
+const FORMAT: u32 = 1;
 
 /// Above this a file in an archive needs the longer numbers.
 const LARGE: u64 = 4_000_000_000;
@@ -220,7 +223,7 @@ impl Places {
     /// Makes a backup of a world, and removes the oldest ones of it that are more than `most`. It blocks.
     pub fn back_up(&self, folder: &str, most: Option<u8>, progress: &Progress) -> Result<Text> {
         let made = self.pack(folder, BackupReason::Player, (0, 99), progress)?;
-        self.keep(&made.about, most, None);
+        self.keep(&made, most, None);
         Ok(match made.links {
             0 => say("backup.done"),
             _ => say("backup.without-links"),
@@ -239,7 +242,7 @@ impl Places {
             let _ = patiently(|| fs::remove_file(&made.path));
             return Err(failed(say("world.not-deleted"), &world, &error));
         }
-        self.keep(&made.about, most, None);
+        self.keep(&made, most, None);
         Ok(say("world.deleted"))
     }
 
@@ -256,6 +259,10 @@ impl Places {
         let replaces = to == RestoreTo::Replace && self.is_there(&about, &mut Vec::new());
         let aside = Aside::new(&self.root, WORLDS);
         let new = aside.path().join("new");
+        if replaces {
+            // Nobody waits for a large archive to hear that the world is open.
+            drop(lock(&self.saves.join(&about.folder))?);
+        }
         let part = if replaces { (0, 50) } else { (0, 99) };
         unpack(&path, &about.folder, &new, part, progress)?;
         if !super::is_world(&new) {
@@ -277,16 +284,11 @@ impl Places {
             progress,
         )?;
         let old = aside.path().join("old");
-        let swapped = patiently(|| fs::rename(&world, &old)).and_then(|()| {
-            patiently(|| fs::rename(&new, &world)).inspect_err(|_| {
-                let _ = patiently(|| fs::rename(&old, &world));
-            })
-        });
-        if let Err(error) = swapped {
+        if let Err(error) = swap(&new, &world, &old) {
             let _ = patiently(|| fs::remove_file(&made.path));
             return Err(failed(say("backup.not-restored"), &world, &error));
         }
-        self.keep(&made.about, most, Some(file));
+        self.keep(&made, most, Some(file));
         Ok(say("backup.restored-in-place"))
     }
 
@@ -313,16 +315,19 @@ impl Places {
         unreachable!("there is always another number")
     }
 
-    /// Removes the oldest backups of a world that are more than `most`, but not the one that was just `used`. One that
+    /// Removes the oldest backups of the world of a `new` one that are more than `most`, but neither that nor the one that
+    /// was just `used`. Which one is new is not left to its date, because the clock may have been ahead before. One that
     /// does not go stays for the next time.
-    fn keep(&self, of: &About, most: Option<u8>, used: Option<&str>) {
+    fn keep(&self, new: &Made, most: Option<u8>, used: Option<&str>) {
         let Some(most) = most else { return };
+        let (of, file_of_it) = (&new.about, new.path.file_name());
+        let is_new = |file: &str| file_of_it.is_some_and(|name| name == file);
         let all = self.all().unwrap_or_default().into_iter();
-        let of_it = all.filter(|(_, _, about)| {
+        let of_it = all.filter(|(file, _, about)| {
             let is_same_seed = about.seed.zip(of.seed).is_none_or(|(one, two)| one == two);
-            about.folder == of.folder && is_same_seed
+            about.folder == of.folder && is_same_seed && !is_new(file)
         });
-        for (file, ..) in of_it.skip(usize::from(most.max(1))) {
+        for (file, ..) in of_it.skip(usize::from(most.saturating_sub(1))) {
             if used != Some(file.as_str()) {
                 let _ = patiently(|| fs::remove_file(self.backups.join(&file)));
             }
@@ -342,7 +347,7 @@ impl Places {
         let _lock = lock(&world)?;
         let not_made = |path: &Path, error: &io::Error| failed(say("backup.not-made"), path, error);
         let about = About {
-            mc_launcher_backup: 1,
+            mc_launcher_backup: FORMAT,
             folder: folder.to_owned(),
             name: name_of(&world, folder),
             seed: level::seed(&world),
@@ -351,6 +356,17 @@ impl Places {
         };
         let parts = Parts::of(&world, &[LOCK.into()]);
         let parts = parts.map_err(|(path, error)| not_made(&path, &error))?;
+        // Else nobody could restore it, and the world may be deleted next.
+        let mut paths = parts.all.iter().map(|part| part.path.as_path());
+        let odd = paths.find(|path| !path.components().all(is_part));
+        if let Some(odd) = odd.or((!is_plain(folder)).then_some(Path::new(folder))) {
+            let detail = format!("{} in {}", odd.display(), world.display());
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                say("backup.odd-name"),
+                detail,
+            ));
+        }
 
         let aside = Aside::new(&self.root, WORLDS);
         fs::create_dir_all(aside.path()).map_err(|error| not_made(aside.path(), &error))?;
@@ -431,7 +447,7 @@ struct Made {
 impl About {
     /// The file can come from anybody.
     fn shown_name(&self) -> String {
-        let name = shown(&self.name);
+        let name: String = shown(&self.name).chars().take(LONGEST).collect();
         if name.is_empty() {
             shown(&self.folder)
         } else {
@@ -448,7 +464,9 @@ fn about(file: &Path) -> Option<About> {
     let file = is_zip.then(|| File::open(file).ok()).flatten()?;
     let archive = ZipArchive::new(BufReader::new(file)).ok()?;
     let about: About = serde_json::from_slice(archive.comment()).ok()?;
-    let is_one = is_plain(&about.folder) && (0..=LAST_MOMENT).contains(&(about.made / 1000));
+    let is_one = about.mc_launcher_backup == FORMAT
+        && is_plain(&about.folder)
+        && (0..=LAST_MOMENT).contains(&(about.made / 1000));
     is_one.then_some(about)
 }
 
@@ -474,10 +492,12 @@ fn unpack(
         let mut entry = entries
             .by_index(at)
             .map_err(|error| damaged(error.to_string()))?;
-        let below = entry
-            .enclosed_name()
-            .and_then(|path| Some(path.strip_prefix(folder).ok()?.to_owned()))
-            .filter(|path| path.components().all(is_part) && !entry.is_symlink());
+        // The reader has a rule of its own, which takes every name that began like a device once for one.
+        let name = entry.name().map_err(|error| damaged(error.to_string()))?;
+        let path = Path::new(&*name);
+        let is_safe = path.components().all(is_part) && !entry.is_symlink();
+        let below = path.strip_prefix(folder).ok().filter(|_| is_safe);
+        let below = below.map(Path::to_owned);
         let Some(below) = below else {
             return Err(damaged(format!(
                 "the entry {at} is no file of the world {folder:?}"
@@ -492,6 +512,10 @@ fn unpack(
         let parent = place.parent().expect("the file is below a folder");
         fs::create_dir_all(parent).map_err(not_put)?;
         let mut file = File::create_new(&place).map_err(not_put)?;
+        // An older Windows opens a device for some names.
+        if !file.metadata().map_err(not_put)?.is_file() {
+            return Err(damaged(format!("{} is a device", place.display())));
+        }
         // No more than it says it has, whatever comes out.
         let size = entry.size();
         let mut content = (&mut entry).take(size);
@@ -504,6 +528,12 @@ fn unpack(
             Ended::Reading(error) => damaged(error.to_string()),
             Ended::Writing(error) => not_put(error),
         })?;
+        // Only a read past the end compares the checksum. There is nothing more in a whole one.
+        match entry.read(&mut [0]) {
+            Ok(0) => {}
+            Ok(_) => return Err(damaged("a file is larger than it says".to_owned())),
+            Err(error) => return Err(damaged(error.to_string())),
+        }
     }
     Ok(())
 }
@@ -576,14 +606,25 @@ fn is_plain(name: &str) -> bool {
     path.file_name().is_some_and(|last| last == name) && path.components().all(is_part)
 }
 
+/// Puts a new world in the place of another one, which goes to `old`. That one comes back when the new one does not go.
+fn swap(new: &Path, world: &Path, old: &Path) -> io::Result<()> {
+    patiently(|| fs::rename(world, old))?;
+    patiently(|| fs::rename(new, world)).inspect_err(|_| {
+        let _ = patiently(|| fs::rename(old, world));
+    })
+}
+
 /// Whether a part of a path is a name that Windows takes as it stands. With a colon it would write into a hidden stream
-/// of another file, a device is no file, and what a name ends with can get lost.
+/// of another file, a device is no file, and what a name ends with can get lost. With an ending, the name of a device is
+/// one of a file. What is packed and what is unpacked goes by the same rule, so that every backup can be restored.
 fn is_part(part: Component) -> bool {
     let Component::Normal(name) = part else {
         return false;
     };
     let name = name.to_string_lossy();
-    !name.contains([':', '\\', '/']) && !name.ends_with(['.', ' ']) && !is_device(&name)
+    !name.contains([':', '\\', '/', '\0'])
+        && !name.ends_with(['.', ' '])
+        && (name.contains('.') || !is_device(&name))
 }
 
 fn now() -> i64 {

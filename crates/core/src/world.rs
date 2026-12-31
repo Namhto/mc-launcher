@@ -37,6 +37,8 @@ const LAST_MOMENT: i64 = 253_402_300_799;
 pub struct World {
     /// The name of its folder, which no other world of the instance has.
     pub folder: String,
+    /// That name for the player to read.
+    pub shown_folder: String,
     /// The name that the game shows, or that of the folder when nobody can read the other.
     pub name: String,
     pub mode: Option<WorldMode>,
@@ -207,6 +209,7 @@ fn look(path: &Path, folder: String, opener: &Opener) -> World {
         fault,
         picture: stamp_of(&path.join(PICTURE)),
         name: level.name.unwrap_or_else(|| shown(&folder)),
+        shown_folder: shown(&folder),
         folder,
     }
 }

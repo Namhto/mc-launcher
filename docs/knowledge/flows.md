@@ -30,10 +30,10 @@ Decided on 28 Dec 2026, built in E12-4 and E12-9 to E12-11. "Importing a world" 
 ## Back up, restore and delete a world
 
 1. **Whether it can be done now.** Not while the game of the instance starts or runs, while the instance is copied, or while the same is done to another of its worlds. From 1.16 on the game holds `session.lock` of a world that it has open, also when it was started elsewhere. The launcher then says that the world is open, and does nothing. It holds that file itself while it packs, so that no game opens the world meanwhile.
-2. **Back up.** The world is packed in `cache/worlds/`, and the archive is on the disk for good before it moves into `backups/`. When the task is cancelled or fails, nothing is left of it.
-3. **Keep the limit.** Then the oldest backups of this world that are more than the settings allow are removed for good. The one that the player has just restored stays, and so do those of other worlds.
+2. **Back up.** The world is packed in `cache/worlds/`, and the archive is on the disk for good before it moves into `backups/`. When the task is cancelled or fails, nothing is left of it. A world with a name in it that could not be restored, such as one with a dot at its end, is refused before anything happens.
+3. **Keep the limit.** Then the oldest backups of this world that are more than the settings allow are removed for good. The new one and the one that the player has just restored stay, whatever their dates, and so do those of other worlds.
 4. **Restore as a new world.** The archive is unpacked in `cache/worlds/`. When all of it is there and is a world, it moves into `saves/`, under its old folder or, when that is taken, with (1) after it, as the game does it.
-5. **Restore in place.** The archive is unpacked first, so that a damaged one changes nothing. Then the world that is there gets a backup with the reason `beforeRestore`, and the two change places. When that fails, the old one goes back.
+5. **Restore in place.** The archive is unpacked first, and the checksum of each file compared, so that a damaged one changes nothing. Then the world that is there gets a backup with the reason `beforeRestore`, and the two change places. When that fails, the old one goes back.
 6. **Delete a world.** It gets a backup with the reason `beforeDelete`, and goes when that is on the disk. The Worlds tab lists it then below the worlds, with Restore. Without a backup nothing is deleted.
 
 ## Install and launch

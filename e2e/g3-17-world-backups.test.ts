@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, inject, test } from "vitest";
@@ -7,6 +8,9 @@ import { mojang } from "./mojang";
 import { aPng } from "./mods";
 import { filledActions, frameProblems, TECHNICAL, WIDTHS, WINDOWS } from "./screen-rules";
 import { int, levelDat, moment, putWorld, text } from "./worlds";
+
+/** As in a real world, it cannot be packed any further, so a changed byte of it still unpacks. */
+const REGION = randomBytes(3 * 1024 * 1024);
 
 const LONG = "The world with a name that goes on for much longer than the column has room for in any window";
 
@@ -22,7 +26,7 @@ test.skipIf(!inject("testBuild"))("G3-17 A world is backed up, restored and dele
   await writeFile(path.join(instance, "instance.json"), JSON.stringify({ schema: 1, name: "Survival", game: { version: "1.1", type: "release" } }));
   const world = (name: string, day: number) => levelDat({ LevelName: text(name), GameType: int(0), LastPlayed: moment(new Date(2026, 10, day, 12)) });
   await putWorld(dataFolder, "survival", "Oakridge", { "level.dat": world("Oakridge", 20), "icon.png": aPng(64, [90, 160, 90]), "region/r.0.0.mca": "the first house" });
-  await putWorld(dataFolder, "survival", "Long", { "level.dat": world(LONG, 19), "region/r.0.0.mca": Buffer.alloc(3 * 1024 * 1024, 7) });
+  await putWorld(dataFolder, "survival", "Long", { "level.dat": world(LONG, 19), "region/r.0.0.mca": REGION });
 
   const looks = async (what: string) => {
     for (const size of WINDOWS) {
@@ -103,14 +107,14 @@ test.skipIf(!inject("testBuild"))("G3-17 A world is backed up, restored and dele
   // It comes back without a question, because nothing is in its place.
   await main.getByRole("button", { name: `Restore: ${(await backups("Backups of deleted worlds"))[0]}` }).click();
   await main.getByRole("row", { name: LONG }).waitFor();
-  expect((await readFile(path.join(saves, "Long", "region", "r.0.0.mca"))).equals(Buffer.alloc(3 * 1024 * 1024, 7))).toBe(true);
+  expect((await readFile(path.join(saves, "Long", "region", "r.0.0.mca"))).equals(REGION)).toBe(true);
   await expect.poll(() => main.getByText("Backups of deleted worlds").count()).toBe(0);
 
-  // A backup that somebody damaged changes nothing.
+  // A backup in which one byte is another one changes nothing.
   const made = (await zips()).find((file) => file.startsWith("Long, "))!;
   const whole = await readFile(path.join(instance, "backups", made));
   const broken = Buffer.from(whole);
-  broken.fill(1, 40, 400);
+  broken[broken.length >> 1]! ^= 1;
   await writeFile(path.join(instance, "backups", made), broken);
   await choose(`More for ${LONG}`, "Details");
   await main.getByRole("button", { name: /^Restore: / }).click();
@@ -139,5 +143,23 @@ test.skipIf(!inject("testBuild"))("G3-17 A world is backed up, restored and dele
   }
   expect((await zips()).filter((file) => file.startsWith("Oakridge, "))).toHaveLength(3);
   expect(await zips()).toContain(made);
+
+  // The clock was ahead when they were made. The backup of a world that is deleted now stays all the same.
+  const older = (await zips()).filter((file) => file.startsWith("Oakridge, "));
+  for (const file of older) {
+    const zip = await readFile(path.join(instance, "backups", file), "latin1");
+    expect(zip).toMatch(/"made":1\d{12}\D/);
+    await writeFile(path.join(instance, "backups", file), zip.replace(/"made":1(\d{12}\D)/, '"made":2$1'), "latin1");
+  }
+  await writeFile(path.join(saves, "Oakridge", "region", "r.0.0.mca"), "a tower");
+  await main.getByRole("link", { name: "Worlds", exact: true }).click();
+  await choose("More for Oakridge", "Delete");
+  await inDialog("Delete").click();
+  await main.getByRole("region", { name: "Backups of deleted worlds" }).waitFor();
+  const left = (await zips()).filter((file) => file.startsWith("Oakridge, "));
+  expect([left.length, left.filter((file) => !older.includes(file)).length]).toEqual([3, 1]);
+  await main.getByRole("button", { name: /^Restore: Oakridge, / }).last().click();
+  await main.getByRole("row", { name: "Oakridge" }).waitFor();
+  expect(await house("Oakridge")).toBe("a tower");
   await app.finish();
 });
