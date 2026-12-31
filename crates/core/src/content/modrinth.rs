@@ -122,8 +122,9 @@ impl Modrinth {
         };
         // Two screens can ask the same at once.
         let turn = self.recent.turn(&name);
-        // One that hangs holds nobody up for long.
-        let mut turn = timeout(self.services.patience / 10, turn.lock()).await.ok();
+        // One that hangs holds nobody up for long. Who no longer waits lets go of the turn, and hears nothing from it.
+        let turn = timeout(self.services.patience / 10, turn.lock_owned()).await;
+        let mut turn = turn.ok();
         if let Some((when, body)) = self.recent.get(&name) {
             return Ok((read(body.as_ref().map(|body| &body[..]))?, when));
         }

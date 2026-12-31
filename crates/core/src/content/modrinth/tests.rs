@@ -367,6 +367,33 @@ async fn a_question_that_hangs_holds_nobody_up() {
 }
 
 #[tokio::test]
+async fn an_old_failure_is_not_told_while_another_one_still_asks() {
+    let trial = Trial::with_patience(Duration::from_secs(5));
+    let [is_refused, is_over] = [(); 2].map(|()| Arc::new(AtomicBool::new(false)));
+    let good = Reply::status(200).body(json!([hit()]).to_string());
+    let refusal = Reply::status(404).once(&is_refused);
+    let answers = [refusal, good.clone().once(&is_over), good];
+    trial.server.serve("/v2/projects", answers);
+    let ids = [SODIUM.to_owned()];
+    let ask = || trial.modrinth.projects_of(&ids);
+    let has_failed = tokio::sync::Notify::new();
+    let first = async {
+        ask().await.unwrap_err();
+        has_failed.notify_one();
+    };
+    let later = async {
+        // The second one no longer waits for the first.
+        trial.is_asked(2).await;
+        is_refused.store(true, Ordering::SeqCst);
+        has_failed.notified().await;
+        assert_eq!(ask().await.unwrap().len(), 1);
+        is_over.store(true, Ordering::SeqCst);
+    };
+    let ((), second, ()) = tokio::join!(first, ask(), later);
+    assert_eq!(second.unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn who_asks_anew_or_something_else_waits_for_no_question_from_before() {
     let trial = Trial::with_patience(Duration::from_secs(300));
     let is_over = Arc::new(AtomicBool::new(false));

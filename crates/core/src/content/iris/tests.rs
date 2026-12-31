@@ -481,22 +481,28 @@ async fn a_mod_that_waits_to_be_turned_off_hides_no_other_one() {
 
 /// The lockfile can come from somebody else.
 #[tokio::test]
-async fn a_lockfile_hides_no_mod_that_is_on() {
-    for others in [
-        json!([]),
-        json!([{ "file": "evil.jar.disabled", "change": "turnOn" }]),
+async fn a_lockfile_hides_no_mod_that_loads_from_now_on() {
+    let evil = crate::content::add::tests::hash::<sha2::Sha512>("evil");
+    let off = json!({ "file": "evil.jar", "sha512": evil, "change": "turnOff" });
+    let stays_off = json!({ "file": "evil.jar.disabled", "sha512": evil, "change": "turnOff" });
+    let on = json!({ "file": "evil.jar.disabled", "sha512": evil, "change": "turnOn" });
+    let (jar, disabled) = ("evil.jar", "evil.jar.disabled");
+    for (files, waiting, wakes) in [
+        (&[jar][..], json!([]), 1),
+        // Its place is taken, so it cannot be turned off.
+        (&[jar, disabled], json!([off]), 1),
+        (&[jar], json!([off, on]), 1),
+        (&[disabled], json!([on]), 1),
+        (&[disabled], json!([stays_off, on]), 1),
+        (&[disabled], json!([stays_off]), 0),
+        (&[disabled], json!([]), 0),
     ] {
         let trial = vanilla();
-        fs::write(trial.mods().join("evil.jar"), "evil").unwrap();
-        // Its place is taken, so it cannot be turned off.
-        fs::write(trial.mods().join("evil.jar.disabled"), "evil").unwrap();
-        let mut waiting = vec![json!({ "file": "evil.jar", "change": "turnOff" })];
-        waiting.extend(others.as_array().unwrap().clone());
-        for one in &mut waiting {
-            one["sha512"] = json!(crate::content::add::tests::hash::<sha2::Sha512>("evil"));
+        for file in files {
+            fs::write(trial.mods().join(file), "evil").unwrap();
         }
         let lock = json!({ "schema": 1, "content": [], "waiting": waiting });
         fs::write(root_of(&trial).join("content.lock.json"), lock.to_string()).unwrap();
-        assert!(comes(&trial).await.wakes >= 1);
+        assert_eq!(comes(&trial).await.wakes, wakes, "{files:?} {waiting}");
     }
 }

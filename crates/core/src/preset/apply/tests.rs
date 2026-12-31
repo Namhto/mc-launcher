@@ -811,6 +811,22 @@ async fn a_vanilla_instance_that_has_the_mods_already_gets_fabric_for_them() {
     assert_eq!(plan(&trial).await.token, all.token);
 }
 
+#[tokio::test]
+async fn the_lockfile_hides_no_mod_that_loads_with_the_preset() {
+    let trial = trial();
+    is_vanilla(&trial, &["26.4.1"]);
+    fs::write(trial.mods().join("evil.jar.disabled"), "evil").unwrap();
+    // The player has one of their own there.
+    assert_eq!(plan(&trial).await.wakes, 1);
+    let evil = crate::content::add::tests::hash::<sha2::Sha512>("evil");
+    let waits =
+        |change: &str| json!({ "file": "evil.jar.disabled", "sha512": evil, "change": change });
+    let waiting = [waits("turnOff"), waits("turnOn")];
+    let lock = json!({ "schema": 1, "content": [], "waiting": waiting });
+    write(&trial, "content.lock.json", &lock);
+    assert_eq!(plan(&trial).await.wakes, 2);
+}
+
 /// The lockfile says why each is there, and can come from anybody.
 #[tokio::test]
 async fn what_the_mods_of_a_preset_need_is_no_other_mod_whatever_the_lockfile_says() {
