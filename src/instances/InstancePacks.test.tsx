@@ -156,9 +156,9 @@ test("a pack that is made for another version says so, and is turned on like any
   const row = await screen.findByRole("row", { name: "Old" });
   const text = (name: string) => screen.getByRole("row", { name }).textContent;
   expect(text("Fancy")).toBe("1FancyMade for 26.3. Some new textures may be missing.May miss textures");
-  expect(text("Early")).toBe("2EarlyMade for 26.4. Some of its textures may not show.For a newer version");
+  expect(text("Early")).toBe("2EarlyMade for 26.4. Some of its textures may not show.May miss textures");
   expect(text("Snap")).toBe("3SnapMade for an older game version. Some new textures may be missing.May miss textures");
-  expect(text("Next")).toBe("4NextMade for a newer game version. Some of its textures may not show.For a newer version");
+  expect(text("Next")).toBe("4NextMade for a newer game version. Some of its textures may not show.May miss textures");
   expect(text("Bad")).toBe("5BadIts description cannot be read, so the game may not use itMay miss textures");
   expect(row.textContent).toBe("OldMade for 1.8.9, a much older game version. You can turn it on all the same.Turned offToo old");
   expect(text("Ancient")).toBe("AncientMade for a much older game version. You can turn it on all the same.Turned offToo old");
@@ -200,6 +200,9 @@ test("in a version that uses one pack at a time, the player reads where to choos
   expect(screen.queryByRole("button", { name: /^Move/ })).toBeNull();
   expect(screen.getAllByRole("columnheader").map((one) => one.textContent)).toEqual(["Pack", "Status", ""]);
   expect(screen.getByRole("row", { name: "Plain" }).textContent).toBe("PlainWhat Plain drawsAdded by hand");
+  // Without a pack in the list there is none to choose.
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "none" } });
+  expect(screen.queryByText(/^This game version uses/)).toBeNull();
   expect(screen.queryByText(/^When two packs/)).toBeNull();
 });
 

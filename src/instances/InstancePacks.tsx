@@ -353,7 +353,7 @@ export function InstancePacks({ id, tasks, game, isChosenInGame, count, onRemove
           ))}
         </Table>
       )}
-      {isChosenInGame && <p className="packs-order">{say("instance-packs.in-game")}</p>}
+      {isChosenInGame && listed.length > 0 && <p className="packs-order">{say("instance-packs.in-game")}</p>}
       {on.length > 1 && <p className="packs-order">{game ? say("instance-packs.order-later") : say("instance-packs.which-wins")}</p>}
       <p role="status" className="only-heard">
         {place && say("instance-packs.place", { name: all.find(({ file }) => file === placed)!.name, place, count: on.length })}

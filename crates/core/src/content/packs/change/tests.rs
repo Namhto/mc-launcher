@@ -432,7 +432,7 @@ async fn a_version_that_is_a_path_leads_to_no_file() {
     plays(&trial, "real");
     assert!(seen(&trial).await[0].other_version.is_some());
     let outside = elsewhere.path().join("game");
-    for version in [outside.to_str().unwrap(), "../versions/real/real"] {
+    for version in [outside.to_str().unwrap(), "real/../real"] {
         plays(&trial, version);
         assert_eq!(seen(&trial).await[0].other_version, None, "{version}");
     }

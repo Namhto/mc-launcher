@@ -98,8 +98,17 @@
   width: 60px;
 }
 
+/* Without a switch beside it, this one has to hold Keep it as well. */
+.instance-mods .table:not(:has(.mods-of-switch)) .mods-of-menu {
+  width: 110px;
+}
+
 .instance-mods .table td:last-child {
   padding-inline: var(--space-4);
+}
+
+.instance-mods .table:not(:has(.mods-of-switch)) td:last-child {
+  text-align: right;
 }
 
 /* It begins below its heading. */

@@ -111,7 +111,7 @@ A resource pack is made for one or more pack formats, and each version of the ga
 | Has the format of the game, or does not say its formats | As usual | What the pack says about itself |
 | Is for older versions | May miss textures | The newest release that it is made for |
 | Is for versions that are far behind | Too old | The same, and that it can be turned on all the same |
-| Is for newer versions | For a newer version | The oldest release that it is made for |
+| Is for newer versions | May miss textures | The oldest release that it is made for |
 
 - **The format of the game** stands in the `version.json` of its client since 1.14. For a version that is not installed yet, and for those before, the launcher has a table of all releases, which also says for which release a pack is. A snapshot that is not installed has no format, and nothing is said then.
 - **Far behind** is more than two years between the release of the pack and the version of the instance, by the days in Mojang's list of versions, or 1.13 between them, because that version gave the textures of blocks and items other names. Browse packs marks a pack for another version by the same rule, by the version that its newest build is for.

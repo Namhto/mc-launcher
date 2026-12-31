@@ -31,7 +31,7 @@ test.skipIf(!inject("testBuild"))("G3-1 Each game uses the packs that are on in 
   const all = [
     { name: "Newest", version: latest, chosen: ["Bricks", "Apples"], own: NEW, hint: "Too old" },
     { name: "First", version: FIRST, chosen: ["Clouds", "Bricks"], own: { pack_format: 4 }, hint: "Too old" },
-    { name: "Old", version: OLD, chosen: ["Bricks", "Clouds"], own: { pack_format: 1 }, hint: "For a newer version" },
+    { name: "Old", version: OLD, chosen: ["Bricks", "Clouds"], own: { pack_format: 1 }, hint: "May miss textures" },
   ];
   for (const { name, version, chosen, own, hint } of all) {
     const game = path.join(app.dataFolder, "instances", name.toLowerCase(), ".minecraft");

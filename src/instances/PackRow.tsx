@@ -19,8 +19,8 @@ const FAULTS: Record<PackFault, () => string> = {
 };
 
 const HINTS: Record<PackAge, () => string> = {
-  older: () => say("instance-packs.older"),
-  newer: () => say("instance-packs.newer"),
+  older: () => say("instance-packs.may-miss"),
+  newer: () => say("instance-packs.may-miss"),
   tooOld: () => say("instance-packs.too-old"),
 };
 
