@@ -166,9 +166,13 @@ test.skipIf(!inject("testBuild"))("G2-14 A mod comes with the mods it needs", as
   await main.getByRole("link", { name: "Manage Modded" }).click();
   await main.getByRole("row", { name: "Mist", exact: true }).waitFor();
   await main.getByRole("link", { name: "Add mods" }).click();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const place = await row("Fog").boundingBox();
   await install("Fog").click();
   await row("Fog").getByText("Installed").waitFor();
-  await row("Fog").getByText("Comes with Mist · Turns off the Mist that is here, because it is for another game version").waitFor();
+  await row("Fog").getByText("Comes with Mist · Turns off the Mist for another game version").waitFor();
+  expect(await row("Fog").boundingBox()).toEqual(place);
+  await page.setViewportSize({ width: 960, height: 600 });
   expect(await frameProblems(page, { width: WIDTHS.list })).toEqual([]);
   expect(await files()).toEqual(expect.arrayContaining(["fog.jar", "mist.jar", "old mist.jar.disabled"]));
   expect(await readFile(path.join(mods, "mist.jar"), "utf8")).toBe(named("Mist"));

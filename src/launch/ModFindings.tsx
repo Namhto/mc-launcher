@@ -154,8 +154,9 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, onAsking, ch
               <li key={keyOf(finding)}>
                 <p>{findingInWords(finding)}</p>
                 {problem && <p className="launch-why">{problem}</p>}
-                {plan && plan.replaces.length > 0 && <p className="launch-why">{replacedInWords(plan)}.</p>}
                 <div className="launch-fixes">{fixes(finding)}</div>
+                {/* Below the button that was pressed, which stays where it is. */}
+                {plan && plan.replaces.length > 0 && <p>{replacedInWords(plan)}</p>}
               </li>
             );
           })}

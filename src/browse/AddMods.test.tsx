@@ -461,7 +461,7 @@ test("what is there for another game version and gives way is named", async () =
   planned = (name) => plan(name, { brings: ["Sodium"], replaces: ["Sodium"] });
   open();
   fireEvent.click(await screen.findByRole("button", { name: "Install Mod 1" }));
-  await screen.findByText("Comes with Sodium · Turns off the Sodium that is here, because it is for another game version");
+  await screen.findByText("Comes with Sodium · Turns off the Sodium for another game version");
 });
 
 test("one press installs a mod, and says before it begins what comes along", async () => {

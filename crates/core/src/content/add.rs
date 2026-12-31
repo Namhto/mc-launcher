@@ -328,9 +328,12 @@ impl Adder {
             present.extend(others.into_iter().map(|(_, one)| one));
             plan = work(present.clone()).await?;
         }
-        let reasons = give_way.iter().map(|(file, one)| {
-            // Whoever put it there by hand wanted it.
-            let reason = lock.mod_of(file).map(|entry| entry.reason.clone());
+        let reasons = give_way.iter().map(|(_, one)| {
+            // The entry can be that of another file, when this one has given way before. Without one, whoever put it
+            // there by hand wanted it.
+            let mut entries = lock.mods();
+            let entry = entries.find(|entry| entry.project == one.build.project);
+            let reason = entry.map(|entry| entry.reason.clone());
             (one.build.project.clone(), reason.unwrap_or(Reason::User))
         });
         let reasons = reasons.collect();

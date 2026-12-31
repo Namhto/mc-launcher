@@ -4,7 +4,8 @@ import { Tags } from "../instances/play";
 import { useInstance } from "../instances/useInstance";
 import { Button } from "../parts/Button";
 import { InstallButton } from "../parts/InstallButton";
-import { InstallQuestion, replacedInWords } from "../parts/InstallQuestion";
+import { InstallQuestion } from "../parts/InstallQuestion";
+import { someOf } from "../parts/someOf";
 import { useInstalls } from "../parts/useInstalls";
 import { addressOfInstance } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
@@ -56,6 +57,6 @@ function alongWith(plan: ModPlan): string[] {
   return [
     ...(brings.length > 0 ? [say("mods.brings", { names: brings.join(", ") })] : []),
     ...(turnsOn.length > 0 ? [say("mods.turns-on", { names: turnsOn.join(", ") })] : []),
-    ...(plan.replaces.length > 0 ? [replacedInWords(plan)] : []),
+    ...(plan.replaces.length > 0 ? [say("mods.replaces", { names: someOf(plan.replaces) })] : []),
   ];
 }

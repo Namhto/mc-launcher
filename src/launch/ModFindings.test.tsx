@@ -172,12 +172,13 @@ test("a library is installed, and the mods are looked at again when it has come"
 });
 
 test("what an installed library turns off stands beside it, and in the question before it", async () => {
-  const words = "Turns off the Mist that is here, because it is for another game version.";
+  const words = "The Mist that is here is for another game version and will be turned off.";
   planned.replaces = ["Mist"];
   await open([finding("missing", "Glass", [mod("Lights")], { project: "glass" })]);
   expect(screen.queryByText(words)).toBeNull();
   await press("Install Glass");
-  within(line()).getByText(words);
+  // The button that was pressed stays where it is.
+  expect(within(line()).getByText(words).previousElementSibling!.className).toBe("launch-fixes");
   expect(done).toHaveLength(1);
   cleanup();
 

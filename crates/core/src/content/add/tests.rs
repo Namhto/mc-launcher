@@ -331,6 +331,41 @@ async fn what_takes_the_place_of_a_library_is_there_for_the_same_reason() {
 }
 
 #[tokio::test]
+async fn a_file_that_has_given_way_says_nothing_about_the_library_in_use() {
+    let fog = ("fog", "a mod with fog", needs("sodium"));
+    let trial = Trial::new(&[iris(), sodium(), fog], &[]);
+    // It came with Iris, and the player has turned it off since. The old file was there before.
+    trial.add("iris").await;
+    trial
+        .core
+        .change_mods("modded", vec!["sodium.jar".to_owned()], ModChange::TurnOff)
+        .await
+        .unwrap();
+    let reason = || {
+        let lock = Lock::read(&root_of(&trial)).unwrap();
+        let sodium = lock.mods().find(|one| one.project == "sodium").unwrap();
+        sodium.reason.clone()
+    };
+    let before = reason();
+    assert_eq!(before, Reason::Dependency { id: "iris".into() });
+    fs::write(trial.mods().join("old.jar.disabled"), old_sodium().1).unwrap();
+    let known = [("26.3", old_sodium()), ("26.4.1", sodium())].map(|(game, one)| {
+        let mut there = build(&trial.server, &one);
+        there["game_versions"] = json!([game]);
+        let hash = there["files"][0]["hashes"]["sha512"].as_str().unwrap();
+        (hash.to_owned(), there)
+    });
+    let known = Value::Object(known.into_iter().collect());
+    says(&trial.server, "/v2/version_files", known);
+    assert_eq!(trial.add("fog").await.state, TaskState::Finished);
+    assert_eq!(reason(), before);
+    assert_eq!(
+        trial.names(),
+        ["fog.jar", "iris.jar", "old.jar.disabled", "sodium.jar"]
+    );
+}
+
+#[tokio::test]
 async fn nothing_is_turned_off_when_the_last_plan_brings_nothing_for_it() {
     // Only the newest build of "base" needs "extra". The old "lib" stays, because nothing fits, and names another one.
     let both = json!([needs("lib")[0], needs("base")[0]]);
