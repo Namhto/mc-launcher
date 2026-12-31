@@ -7,8 +7,13 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::Mutex as Turn;
 
+use crate::error::Error;
+
 /// The answer to a question: the body, or that there is no such thing.
 pub(super) type Body = Option<Arc<Vec<u8>>>;
+
+/// Why nobody has answered the question of this turn.
+pub(super) type Failed = Option<Error>;
 
 /// It is in memory only.
 #[derive(Debug)]
@@ -19,7 +24,7 @@ pub(super) struct Recent {
     most: usize,
     answers: Mutex<HashMap<String, (Instant, Body)>>,
     /// The questions that somebody asks at this moment.
-    asked: Mutex<HashMap<String, Weak<Turn<()>>>>,
+    asked: Mutex<HashMap<String, Weak<Turn<Failed>>>>,
 }
 
 /// The question is kept as well, so an answer without a body counts too.
@@ -38,14 +43,14 @@ impl Recent {
     }
 
     /// Whoever asks the source has the turn of the question meanwhile. Another one with the same question waits for it,
-    /// and then finds the answer here.
-    pub fn turn(&self, question: &str) -> Arc<Turn<()>> {
+    /// and then finds the answer here, or in the turn why there is none.
+    pub fn turn(&self, question: &str) -> Arc<Turn<Failed>> {
         let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         asked.retain(|_, turn| turn.strong_count() > 0);
         if let Some(turn) = asked.get(question).and_then(Weak::upgrade) {
             return turn;
         }
-        let turn = Arc::new(Turn::new(()));
+        let turn = Arc::new(Turn::new(None));
         asked.insert(question.to_owned(), Arc::downgrade(&turn));
         turn
     }
@@ -53,6 +58,9 @@ impl Recent {
     pub fn forget(&self) {
         let mut answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
         answers.clear();
+        // Whoever asks anew does not wait for an answer to a question from before.
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.clear();
     }
 
     /// The answer, and when it came.

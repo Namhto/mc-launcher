@@ -15,6 +15,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
+use tokio::time::timeout;
 
 use super::recent::Recent;
 use super::{
@@ -121,16 +122,25 @@ impl Modrinth {
         };
         // Two screens can ask the same at once.
         let turn = self.recent.turn(&name);
-        let _turn = turn.lock().await;
+        // One that hangs holds nobody up for long.
+        let mut turn = timeout(self.services.patience / 10, turn.lock()).await.ok();
         if let Some((when, body)) = self.recent.get(&name) {
             return Ok((read(body.as_ref().map(|body| &body[..]))?, when));
+        }
+        if let Some(error) = turn.as_deref().and_then(Option::as_ref) {
+            return Err(error.clone());
         }
         let patience = self.services.patience;
         let body = self
             .net
             .look_up(address, question, &self.budget, patience)
-            .await?;
-        let answer = read(body.as_deref())?;
+            .await;
+        let read = body.and_then(|body| Ok((read(body.as_deref())?, body)));
+        let (answer, body) = read.inspect_err(|error| {
+            if let Some(turn) = &mut turn {
+                **turn = Some(error.clone());
+            }
+        })?;
         let when = Instant::now();
         self.recent.keep(name, body.map(Arc::new), when);
         Ok((answer, when))

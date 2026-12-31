@@ -1,5 +1,6 @@
 use std::path::Path;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use mc_launcher_test_server::{Answer as Reply, Request, Server};
 
@@ -19,6 +20,10 @@ struct Trial {
 
 impl Trial {
     fn new() -> Self {
+        Self::with_patience(Services::default().patience)
+    }
+
+    fn with_patience(patience: Duration) -> Self {
         let server = Server::start();
         let settings = net::Settings {
             first_pause: Duration::from_millis(1),
@@ -34,6 +39,7 @@ impl Trial {
         });
         let services = Services {
             modrinth: server.url("/v2"),
+            patience,
             ..Services::default()
         };
         let net = Net::new("unused", settings, |_, _| {}).unwrap();
@@ -51,6 +57,13 @@ impl Trial {
 
     fn asked(&self) -> Vec<Request> {
         self.server.requests()
+    }
+
+    /// Waits until so many questions have come.
+    async fn is_asked(&self, times: usize) {
+        while self.asked().len() < times {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
     }
 
     fn logged(&self) -> Vec<String> {
@@ -297,10 +310,88 @@ async fn the_same_question_at_the_same_time_is_asked_once() {
 
     // One who no longer waits holds nobody up.
     trial.modrinth.forget();
-    let short = tokio::time::timeout(Duration::from_millis(5), ask());
-    let (gone, other) = tokio::join!(short, ask());
-    assert!(gone.is_err());
+    let is_gone = Arc::new(AtomicBool::new(false));
+    let found = json!([hit()]).to_string();
+    let held = Reply::status(200).body(found).once(&is_gone);
+    trial.server.serve("/v2/projects", [held]);
+    let gives_up = async {
+        tokio::select! {
+            biased;
+            _ = ask() => panic!("nobody has answered yet"),
+            () = trial.is_asked(2) => is_gone.store(true, Ordering::SeqCst),
+        }
+    };
+    let ((), other) = tokio::join!(gives_up, ask());
     assert_eq!(other.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn who_waits_for_the_same_question_hears_at_once_why_there_is_no_answer() {
+    let trial = Trial::new();
+    let is_heard = Arc::new(AtomicBool::new(false));
+    let refusal = Reply::status(404).once(&is_heard);
+    trial.server.serve("/v2/search", [refusal]);
+    let looked = search(Kind::Mod);
+    let ask = || trial.modrinth.search(&looked);
+    let answers = async {
+        trial.is_asked(1).await;
+        is_heard.store(true, Ordering::SeqCst);
+    };
+    let (one, other, ()) = tokio::join!(ask(), ask(), answers);
+    assert_eq!(one.unwrap_err(), other.unwrap_err());
+    assert_eq!(trial.asked().len(), 1);
+    // Whoever asks later asks anew.
+    ask().await.unwrap_err();
+    assert_eq!(trial.asked().len(), 2);
+}
+
+#[tokio::test]
+async fn a_question_that_hangs_holds_nobody_up() {
+    let trial = Trial::with_patience(Duration::from_secs(5));
+    let is_over = Arc::new(AtomicBool::new(false));
+    let found = json!([hit()]).to_string();
+    let hangs = || Reply::status(200).body(found.clone()).once(&is_over);
+    let good = || Reply::status(200).body(found.clone());
+    trial.server.serve("/v2/projects", [hangs(), good()]);
+    let ids = [SODIUM.to_owned()];
+    let ask = || trial.modrinth.projects_of(&ids);
+    let others = async {
+        trial.is_asked(1).await;
+        // The same question is soon asked again.
+        assert_eq!(ask().await.unwrap().len(), 1);
+        assert!(!is_over.load(Ordering::SeqCst));
+        is_over.store(true, Ordering::SeqCst);
+    };
+    let (first, ()) = tokio::join!(ask(), others);
+    first.unwrap();
+}
+
+#[tokio::test]
+async fn who_asks_anew_or_something_else_waits_for_no_question_from_before() {
+    let trial = Trial::with_patience(Duration::from_secs(300));
+    let is_over = Arc::new(AtomicBool::new(false));
+    let good = Reply::status(200).body(json!([hit()]).to_string());
+    let answers = [good.clone().once(&is_over), good];
+    trial.server.serve("/v2/projects", answers);
+    let ids = [SODIUM.to_owned()];
+    let ask = || trial.modrinth.projects_of(&ids);
+    let empty = json!({ "hits": [], "total_hits": 0 });
+    trial.says("/v2/search", &empty);
+    let looked = search(Kind::Mod);
+    // Far less than those with the same question wait for each other.
+    let soon = Duration::from_secs(10);
+    let anew = async {
+        trial.is_asked(1).await;
+        // Another question has nothing to do with it.
+        let other = timeout(soon, trial.modrinth.search(&looked)).await;
+        other.unwrap().unwrap();
+        trial.modrinth.forget();
+        let answer = timeout(soon, ask()).await;
+        assert_eq!(answer.unwrap().unwrap().len(), 1);
+        is_over.store(true, Ordering::SeqCst);
+    };
+    let (first, ()) = tokio::join!(ask(), anew);
+    first.unwrap();
 }
 
 #[tokio::test]

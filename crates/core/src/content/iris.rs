@@ -85,7 +85,7 @@ pub(crate) async fn is_there(adder: &Adder, id: &str) -> Result<bool> {
 struct Known {
     /// Whether Iris is there, on or off, in a build for the version of the game.
     has_iris: bool,
-    /// The files of the other mods that a loader would read at the next start of the game. The lockfile and the files are
+    /// The files of the other mods that a loader would read now or at the next start of the game. The lockfile and the files are
     /// not asked what they are: an instance can come from anybody, and the player is to know of each that loads.
     others_on: Vec<PathBuf>,
 }
@@ -97,7 +97,9 @@ async fn known(adder: &Adder, id: &str, fits: &Fits) -> Result<Known> {
         let build = builds.get(&file.sha512);
         build.filter(|build| build.project == PROJECT)
     };
-    let on = files.iter().filter(|file| lock.will_be_on(file));
+    // The lockfile alone does not make a file that is on go off.
+    let on = files.iter();
+    let on = on.filter(|file| file.is_on || lock.will_be_on(file));
     Ok(Known {
         has_iris: files
             .iter()

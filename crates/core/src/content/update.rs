@@ -780,7 +780,7 @@ impl Adder {
         let done = self.fetch(aside, changes, downloads, places, step, move |instance| {
             let id = instance.file_name().unwrap_or_default().to_string_lossy();
             let (about, gets) = applied.unzip();
-            instance::with_loader(&root, &id, gets.flatten(), || {
+            instance::with_loader(&root, &id, gets.flatten(), |is_given| {
                 let Some(one) = about else {
                     return lock.write(instance);
                 };
@@ -789,6 +789,14 @@ impl Adder {
                 presets.retain(|preset| *preset != one.id);
                 presets.push(one.id);
                 instance::set_presets(&root, &id, presets)?;
+                // Going back takes no loader away that the player has chosen meanwhile.
+                let last = lock.last_update.as_mut();
+                if let Some(last) = last
+                    .and_then(|last| last.preset.as_mut())
+                    .filter(|_| !is_given)
+                {
+                    last.added_loader = None;
+                }
                 lock.write(instance).inspect_err(|_| {
                     let _ = instance::set_presets(&root, &id, one.before);
                 })

@@ -143,7 +143,7 @@ impl Adder {
             let is_changed = keeps_what_came(&mut look.lock) || is_new;
             let lock = look.lock;
             on_the_disk(&look.places.instance, move |instance| {
-                instance::with_loader(&root, &this_id, gets, || match is_changed {
+                instance::with_loader(&root, &this_id, gets, |_| match is_changed {
                     true => lock.write(instance),
                     false => Ok(()),
                 })
@@ -171,7 +171,7 @@ impl Adder {
         }
         let (files, others) = (names_of(plan), plan.others(|_| true));
         let last = move |lock: Lock, folder: &Path| {
-            instance::with_loader(&root, &this_id, gets, || lock.write(folder))
+            instance::with_loader(&root, &this_id, gets, |_| lock.write(folder))
         };
         let brought = self.bring(look, last, step).await;
         brought.map_err(nothing_added)?;

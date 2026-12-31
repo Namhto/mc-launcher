@@ -478,3 +478,25 @@ async fn a_mod_that_waits_to_be_turned_off_hides_no_other_one() {
     assert_eq!(comes(&trial).await.wakes, 1);
     drop(game);
 }
+
+/// The lockfile can come from somebody else.
+#[tokio::test]
+async fn a_lockfile_hides_no_mod_that_is_on() {
+    for others in [
+        json!([]),
+        json!([{ "file": "evil.jar.disabled", "change": "turnOn" }]),
+    ] {
+        let trial = vanilla();
+        fs::write(trial.mods().join("evil.jar"), "evil").unwrap();
+        // Its place is taken, so it cannot be turned off.
+        fs::write(trial.mods().join("evil.jar.disabled"), "evil").unwrap();
+        let mut waiting = vec![json!({ "file": "evil.jar", "change": "turnOff" })];
+        waiting.extend(others.as_array().unwrap().clone());
+        for one in &mut waiting {
+            one["sha512"] = json!(crate::content::add::tests::hash::<sha2::Sha512>("evil"));
+        }
+        let lock = json!({ "schema": 1, "content": [], "waiting": waiting });
+        fs::write(root_of(&trial).join("content.lock.json"), lock.to_string()).unwrap();
+        assert!(comes(&trial).await.wakes >= 1);
+    }
+}

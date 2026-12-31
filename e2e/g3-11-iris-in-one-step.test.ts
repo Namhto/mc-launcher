@@ -112,6 +112,12 @@ test.skipIf(!inject("testBuild"))("G3-11 A Vanilla instance gets Fabric, Iris an
   expect(await needs.count()).toBe(0);
   await button("More for Shader packs").click();
   await page.getByRole("menuitem", { name: "Set up Iris" }).click();
+  // So does the link on Browse shader packs, which promises to say what is needed.
+  await button("Keep it vanilla").click();
+  await needs.waitFor({ state: "detached" });
+  await main.getByRole("link", { name: "Browse packs" }).click();
+  await main.getByRole("link", { name: "See what this instance needs" }).click();
+  await add.waitFor();
 
   // All of it or nothing: while a file is damaged, the instance stays as it is.
   MODS[1]!.isDamaged = true;

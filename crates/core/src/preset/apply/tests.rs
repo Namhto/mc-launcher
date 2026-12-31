@@ -726,6 +726,13 @@ async fn a_vanilla_instance_gets_fabric_with_the_mods_and_is_vanilla_again_after
 
 #[tokio::test]
 async fn a_loader_that_the_player_has_chosen_while_the_mods_come_stays() {
+    // It can also be the version that the preset would have brought.
+    for version in ["0.19.3", "0.20.1"] {
+        chooses_while_the_mods_come(version).await;
+    }
+}
+
+async fn chooses_while_the_mods_come(version: &str) {
     let trial = trial();
     is_vanilla(&trial, &["26.4.1"]);
     let token = plan(&trial).await.token;
@@ -743,19 +750,19 @@ async fn a_loader_that_the_player_has_chosen_while_the_mods_come_stays() {
     }
     let chosen = Loader {
         kind: LoaderKind::Fabric,
-        version: "0.19.3".into(),
+        version: version.into(),
     };
     let change = crate::InstanceChange::Loader(Some(chosen));
     trial.core.change_instance("modded", change).unwrap();
     is_chosen.store(true, Ordering::SeqCst);
     let task = trial.end_of(begun.unwrap().task().unwrap()).await;
     assert_eq!(task.state, TaskState::Finished);
-    assert_eq!(loader_of(&trial).as_deref(), Some("0.19.3"));
+    assert_eq!(loader_of(&trial).as_deref(), Some(version));
 
     // Going back leaves it as well.
     trial.knows(&three());
     assert_eq!(go_back(&trial).await.state, TaskState::Finished);
-    assert_eq!(loader_of(&trial).as_deref(), Some("0.19.3"));
+    assert_eq!(loader_of(&trial).as_deref(), Some(version));
 }
 
 /// The mods do nothing there without Fabric, whoever has put them there.
