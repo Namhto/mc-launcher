@@ -67,11 +67,14 @@ test.skipIf(!inject("testBuild"))("G3-10 Shader packs are added, found on Modrin
   await app.chooses(await ownFile("Mine.zip", file("My own")), await ownFile("Resources.zip", resources));
   await menu("Shader packs", "Add a file from this computer");
   await main.getByRole("status").filter({ hasText: "Added: Mine" }).waitFor();
-  await main.getByRole("alert").filter({ hasText: /^Resources\.zip was not added, because Iris would find no shader pack in it/ }).waitFor();
+  await main.getByRole("alert").filter({ hasText: /^Resources\.zip was not added, because Iris would find no shader pack in it\./ }).waitFor();
   await row("Mine").getByText("Added by hand").waitFor();
   expect(await files()).toEqual(["Mine.zip"]);
   await expect.poll(() => main.getByRole("link", { name: /^Shader packs/ }).innerText()).toMatch(/1$/);
-  await main.getByText("Shader packs need the mod Iris. Choose one in the game, under Options, Video Settings.").waitFor();
+  await app.drags("dropped", await ownFile("Dropped.zip", file("Dropped")));
+  await main.getByRole("status").filter({ hasText: "Added: Dropped" }).waitFor();
+  expect(await files()).toEqual(["Dropped.zip", "Mine.zip"]);
+  await main.getByText("Shader packs need the mod Iris. Choose a pack in the game, under Options, Video Settings.").waitFor();
 
   // On Modrinth there are those that Iris reads, for the version of this instance.
   await main.getByRole("link", { name: "Browse packs" }).click();
@@ -86,8 +89,13 @@ test.skipIf(!inject("testBuild"))("G3-10 Shader packs are added, found on Modrin
   await main.getByRole("checkbox", { name: "Realistic" }).check();
   await expect.poll(names).toEqual(["Deep Water"]);
   await main.getByRole("checkbox", { name: "Realistic" }).uncheck();
+  // Somebody with a medium card can use those for any card as well.
   await main.getByRole("checkbox", { name: "Medium" }).check();
-  await expect.poll(names).toEqual(["Soft Light", "Violet Fog"]);
+  await expect.poll(() => main.locator(".pages p").innerText()).toBe("1 to 10 of 14");
+  expect((await names()).slice(0, 3)).toEqual(["Soft Light", "Violet Fog", "Part 1"]);
+  await main.getByRole("checkbox", { name: "Fantasy" }).check();
+  await expect.poll(names).toEqual(["Violet Fog"]);
+  await main.getByRole("checkbox", { name: "Fantasy" }).uncheck();
   await main.getByRole("checkbox", { name: "Medium" }).uncheck();
 
   // One for another version says which, and comes all the same.
@@ -101,7 +109,7 @@ test.skipIf(!inject("testBuild"))("G3-10 Shader packs are added, found on Modrin
   await main.getByRole("searchbox").fill("soft");
   await button("Install Soft Light").click();
   await installed("Soft Light");
-  expect(await files()).toEqual(["Mine.zip", "old-sun.zip", "soft-light.zip"]);
+  expect(await files()).toEqual(["Dropped.zip", "Mine.zip", "old-sun.zip", "soft-light.zip"]);
   const locked = async () => {
     const lock = JSON.parse(await readFile(path.join(instance, "content.lock.json"), "utf8")) as { content: { kind: string; file: string }[] };
     return lock.content.map(({ kind, file }) => `${kind} ${file}`);
@@ -119,14 +127,14 @@ test.skipIf(!inject("testBuild"))("G3-10 Shader packs are added, found on Modrin
   await fits();
   await menu("Soft Light", "Update this pack");
   await main.getByText("Updated: Soft Light", { exact: true }).waitFor();
-  expect(await files()).toEqual(["Mine.zip", "old-sun.zip", "soft-light-2.zip", "soft-light-2.zip.txt"]);
+  expect(await files()).toEqual(["Dropped.zip", "Mine.zip", "old-sun.zip", "soft-light-2.zip", "soft-light-2.zip.txt"]);
   expect(await readFile(path.join(packs, "soft-light-2.zip"))).toEqual(PACKS[0]!.newerJar);
   expect(await readFile(path.join(game, "config", "iris.properties"), "utf8")).toBe("enableShaders=true\nshaderPack=soft-light-2.zip\n");
   await button("More for Shader packs").click();
   await page.getByRole("menuitemcheckbox", { name: "Show versions" }).click();
   await fits();
 
-  // One is removed from the menu of its row, and one while the game runs, which has it for so long.
+  // One is removed from the menu of its row, and one while the game runs, which has it for so long. Another one is kept.
   const remove = async (name: string) => {
     await menu(name, "Remove");
     await page.getByRole("dialog", { name: `Remove ${name}?` }).getByRole("button", { name: "Remove" }).click();
@@ -138,12 +146,15 @@ test.skipIf(!inject("testBuild"))("G3-10 Shader packs are added, found on Modrin
   await button("Stop game").waitFor({ timeout: 30_000 });
   await remove("Old Sun");
   await row("Old Sun").getByText("Removed once the game has ended").waitFor();
+  await remove("Dropped");
+  await button("Keep Dropped").click();
+  await row("Dropped").getByText("Added by hand").waitFor();
   expect(await files()).toContain("old-sun.zip");
   await fits();
   await button("Stop game").click();
   await page.getByRole("dialog").getByRole("button", { name: "Stop game" }).click();
   await row("Old Sun").waitFor({ state: "detached", timeout: 20_000 });
-  expect(await files()).toEqual(["soft-light-2.zip", "soft-light-2.zip.txt"]);
+  expect(await files()).toEqual(["Dropped.zip", "soft-light-2.zip", "soft-light-2.zip.txt"]);
   expect(await locked()).toEqual(["shaderpack shaderpacks/soft-light-2.zip"]);
 
   await button("More for Shader packs").click();

@@ -50,10 +50,11 @@ const RESOLUTIONS = {
   of64: ["64x"],
   from128: ["128x", "256x", "512x+"],
 } as const satisfies Record<string, PackCategory[]>;
+/** What runs on a weak card runs on a stronger one too. So each box has all that somebody with that card can use. */
 const CARDS = {
   any: ["potato", "low"],
-  medium: ["medium"],
-  strong: ["high", "screenshot"],
+  medium: ["potato", "low", "medium"],
+  strong: ["potato", "low", "medium", "high", "screenshot"],
 } as const satisfies Record<string, PackCategory[]>;
 /** A shader pack that is half realistic is what somebody looks for who wants a realistic one. */
 const STYLES_OF_SHADERS = {
@@ -73,7 +74,7 @@ interface Shader {
 }
 
 /** All that the ticked boxes of a group stand for. */
-const all = <Box extends string>(ticked: Box[], group: Record<Box, readonly PackCategory[]>): PackCategory[] => ticked.flatMap((box) => group[box]);
+const all = <Box extends string>(ticked: Box[], group: Record<Box, readonly PackCategory[]>): PackCategory[] => [...new Set(ticked.flatMap((box) => group[box]))];
 
 /** Asks for a page of packs. `categories` are the groups of the filters. */
 const asking =
@@ -163,7 +164,7 @@ const SHADERS: Shelf<Shader, FoundPack> = {
   warning,
   about: ({ categories, size: bytes }) => {
     // Many packs suit several cards. The weakest one says what the player needs.
-    const card = Object.values(CARDS).flat().find((one) => categories.includes(one));
+    const card = CARDS.strong.find((one) => categories.includes(one));
     const styles = Object.values(STYLES_OF_SHADERS).flat().filter((one) => categories.includes(one));
     const names = [...styles, ...(card ? [card] : [])].map((category) => say(NAMES[category]));
     return [...new Set(names), size(bytes)];
@@ -205,7 +206,7 @@ export function AddPacks({ id, kind, heading }: Props) {
   const isShader = kind === "shader";
   const inGame = isShader ? say("find-shaders.about-install") : say("find-packs.about-install.in-game");
   const isInGame = isShader || instance?.packInGame;
-  const all = {
+  const shared = {
     instance: id,
     gone,
     there: installs.there,
@@ -229,7 +230,7 @@ export function AddPacks({ id, kind, heading }: Props) {
         tags={instance && <Tags {...instance} />}
         heading={heading}
       />
-      {isShader ? <Browser shelf={SHADERS} {...all} /> : <Browser shelf={RESOURCES} {...all} />}
+      {isShader ? <Browser shelf={SHADERS} {...shared} /> : <Browser shelf={RESOURCES} {...shared} />}
     </>
   );
 }

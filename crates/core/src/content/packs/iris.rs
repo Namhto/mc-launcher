@@ -6,7 +6,7 @@ use std::path::Path;
 
 use super::options::content_of;
 use crate::error::Result;
-use crate::store::{patiently, replace, unreadable};
+use crate::store::{patiently, replace};
 
 /// The file, in the folder of the game.
 const FILE: &str = "config/iris.properties";
@@ -15,8 +15,15 @@ const FILE: &str = "config/iris.properties";
 const CHOSEN: &str = "shaderPack";
 
 /// Tells Iris the new names of packs, so that the one in use stays in use and each keeps its settings. Each has its old
-/// name and its new one. The game must not run. It blocks.
+/// name and its new one. An error says that Iris still has the old name. The game must not run. It blocks.
 pub(super) fn rename_packs(game: &Path, packs: &Path, names: &[(String, String)]) -> Result<()> {
+    for (old, new) in names {
+        let [from, to] = [old, new].map(|name| packs.join(format!("{name}.txt")));
+        if from.is_file() && !to.exists() {
+            // Without them the pack looks as its author has it, and the file is still there.
+            let _ = patiently(|| fs::rename(&from, &to));
+        }
+    }
     let path = game.join(FILE);
     let content = content_of(&path)?;
     let mut now = Vec::new();
@@ -30,16 +37,10 @@ pub(super) fn rename_packs(game: &Path, packs: &Path, names: &[(String, String)]
         now.extend(format!("{CHOSEN}={}", written(new)).bytes());
         now.extend(&line[line.trim_ascii_end().len()..]);
     }
-    if now != content {
-        replace(&path, &now)?;
+    match now == content {
+        true => Ok(()),
+        false => replace(&path, &now),
     }
-    for (old, new) in names {
-        let [from, to] = [old, new].map(|name| packs.join(format!("{name}.txt")));
-        if from.is_file() && !to.exists() {
-            patiently(|| fs::rename(&from, &to)).map_err(|error| unreadable(&from, error))?;
-        }
-    }
-    Ok(())
 }
 
 /// The name of the pack in a line that has one.

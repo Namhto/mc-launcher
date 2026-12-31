@@ -640,6 +640,17 @@ mod tests {
             let error = read_one(place).unwrap_err();
             assert_eq!(error.code, ErrorCode::DamagedFile, "{place}");
         }
+        // A shader pack has a folder of its own.
+        for (place, is_fine) in [
+            ("shaderpacks/a.zip", true),
+            ("shaderpacks/../a.zip", false),
+            ("resourcepacks/a.zip", false),
+        ] {
+            let mut entry = a_pack(place);
+            entry["kind"] = json!("shaderpack");
+            let lock = read(&json!({ "schema": 1, "content": [entry] }));
+            assert_eq!(lock.is_ok(), is_fine, "{place}");
+        }
         let lock = read_one("resourcepacks/§6[Border]§r (1).zip").unwrap();
         assert_eq!(
             lock.packs(PackKind::Resource).next().unwrap().file_name(),

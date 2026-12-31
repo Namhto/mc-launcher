@@ -248,7 +248,7 @@ test("shader packs are looked for by their style and the graphics card", async (
   // Each is said once, and of the graphics cards the weakest one alone.
   expect(screen.getByText("Realistic · Any graphics card · 4.0 MB")).toBeTruthy();
   expect(screen.getByText(/26\.3/).parentElement!.textContent).toContain("Fantasy · Strong graphics card · 4.0 MB");
-  expect(screen.getByText("Choose a new pack in the game, under Options, Video Settings.")).toBeTruthy();
+  expect(screen.getByText("With Iris, choose a new pack in the game, under Options, Video Settings.")).toBeTruthy();
   expect(screen.getByRole("link", { name: /PvP/ }).getAttribute("href")).toBe("#/instance/pvp/shader-packs");
 
   const filters = within(screen.getByRole("complementary", { name: "Filters" }));
@@ -260,14 +260,19 @@ test("shader packs are looked for by their style and the graphics card", async (
     Fantasy: [["fantasy"], []],
     Cartoon: [["cartoon"], []],
     Any: [[], ["potato", "low"]],
-    Medium: [[], ["medium"]],
-    Strong: [[], ["high", "screenshot"]],
+    Medium: [[], ["potato", "low", "medium"]],
+    Strong: [[], ["potato", "low", "medium", "high", "screenshot"]],
   };
   for (const [name, categories] of Object.entries(all)) {
     fireEvent.click(box(name));
     await waitFor(() => expect(last()).toEqual({ ...usual, categories }));
     fireEvent.click(box(name));
   }
+
+  // What two boxes share is asked for once.
+  fireEvent.click(box("Any"));
+  fireEvent.click(box("Medium"));
+  await waitFor(() => expect(last()!.categories).toEqual([[], ["potato", "low", "medium"]]));
 
   fireEvent.click(button("Install Mist"));
   await waitFor(() => expect(begun).toEqual(["Mist"]));

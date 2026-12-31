@@ -1,3 +1,5 @@
+use std::slice;
+
 use mc_launcher_test_server::Answer;
 use serde_json::{Value, json};
 use sha1::Sha1;
@@ -719,12 +721,16 @@ async fn a_shader_pack_is_installed_updated_and_removed_beside_a_resource_pack()
         ..pack("mist", number)
     };
     let (first, second) = (shader(1), shader(2));
-    let trial = trial(std::slice::from_ref(&first));
-    // Another one with the same name, and the settings of the game and of Iris.
-    put(&trial, &first.file, &a_pack("Mist", 88));
+    // A resource pack whose file is called like the shader pack is after its update.
+    let stones = Pack {
+        file: second.file.clone(),
+        ..pack("stones", 7)
+    };
+    let trial = trial(&[first.clone(), stones.clone()]);
+    add(&trial, "stones").await;
+    let of_stones = (Kind::ResourcePack, "resourcepacks/mist-2.zip".to_owned());
     let game = root_of(&trial).join(".minecraft");
-    let options = "resourcePacks:[\"file/mist-1.zip\"]\n";
-    fs::write(game.join("options.txt"), options).unwrap();
+    let options = fs::read_to_string(game.join("options.txt")).unwrap();
     fs::create_dir_all(game.join("config")).unwrap();
     let iris = game.join("config/iris.properties");
     fs::write(&iris, "shaderPack=mist-1.zip\n").unwrap();
@@ -742,7 +748,10 @@ async fn a_shader_pack_is_installed_updated_and_removed_beside_a_resource_pack()
         let packs = lock.content.into_iter();
         packs.map(|one| (one.kind, one.file)).collect::<Vec<_>>()
     };
-    let locked = |file: &str| vec![(Kind::ShaderPack, format!("shaderpacks/{file}"))];
+    let locked = |file: &str| {
+        let shader = (Kind::ShaderPack, format!("shaderpacks/{file}"));
+        vec![of_stones.clone(), shader]
+    };
 
     let task = end(&trial, core.install_pack("modded", kind, "mist").await).await;
 
@@ -752,7 +761,7 @@ async fn a_shader_pack_is_installed_updated_and_removed_beside_a_resource_pack()
     assert_eq!(entries(), locked("mist-1.zip"));
     assert_eq!(core.packs_there("modded", kind).await.unwrap(), ["mist"]);
     let asked = trial.server.requests();
-    let builds = asked.iter().find(|one| one.path.contains("/version?"));
+    let builds = asked.iter().find(|one| one.path.contains("mist/version?"));
     assert!(builds.unwrap().path.contains("iris"), "{asked:?}");
     let list = core.instance_packs("modded", kind).await.unwrap();
     assert_eq!(
@@ -764,7 +773,7 @@ async fn a_shader_pack_is_installed_updated_and_removed_beside_a_resource_pack()
 
     // Its settings go along with it, and Iris goes on with the new one.
     fs::write(game.join("shaderpacks/mist-1.zip.txt"), "FOG=1").unwrap();
-    knows(&trial, &[first.clone(), second.clone()]);
+    knows(&trial, &[first.clone(), second.clone(), stones]);
     has_newer(&trial, &[(&first, &second)]);
     let updates = core.pack_updates("modded", kind, true).await.unwrap();
     assert_eq!(updates.newer, ["mist"]);
@@ -791,10 +800,40 @@ async fn a_shader_pack_is_installed_updated_and_removed_beside_a_resource_pack()
     drop(running);
     core.changer.settle("modded");
     assert_eq!(shaders(), ["mist-2.zip.txt"]);
-    assert_eq!(entries(), []);
+    assert_eq!(entries(), slice::from_ref(&of_stones));
 
-    // The resource pack and the settings of the game are as they were.
-    assert_eq!(names(&trial), ["mist-1.zip"]);
+    // One that the player puts there joins, and the resource pack and the settings of the game are as they were.
+    fs::write(game.join("shaderpacks/by hand.zip"), &second.content).unwrap();
+    let updates = core.pack_updates("modded", kind, true).await.unwrap();
+    assert!(updates.joined);
+    assert_eq!(entries(), locked("by hand.zip"));
+    assert_eq!(names(&trial), ["mist-2.zip"]);
     let now = fs::read_to_string(game.join("options.txt"));
     assert_eq!(now.unwrap(), options);
+}
+
+#[tokio::test]
+async fn an_update_says_when_iris_does_not_learn_the_new_name() {
+    let shader = |number: u32| Pack {
+        content: a_shader_pack(&format!("mist {number}")),
+        ..pack("mist", number)
+    };
+    let (first, second) = (shader(1), shader(2));
+    let trial = trial(slice::from_ref(&first));
+    let (core, kind) = (&trial.core, PackKind::Shader);
+    end(&trial, core.install_pack("modded", kind, "mist").await).await;
+    let game = root_of(&trial).join(".minecraft");
+    fs::write(game.join("shaderpacks/mist-1.zip.txt"), "FOG=1").unwrap();
+    // Nobody can read this one.
+    fs::create_dir_all(game.join("config/iris.properties")).unwrap();
+    knows(&trial, &[first.clone(), second.clone()]);
+    has_newer(&trial, &[(&first, &second)]);
+
+    let task = end(&trial, core.update_packs("modded", kind, None)).await;
+
+    assert_eq!(task.state, TaskState::Finished);
+    let said = "Updated: MIST. The settings of Iris could not be changed";
+    assert!(task.stage.starts_with(said), "{}", task.stage);
+    // What the player has set for the pack goes along all the same.
+    assert!(game.join("shaderpacks/mist-2.zip.txt").is_file());
 }

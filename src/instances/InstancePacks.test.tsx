@@ -23,6 +23,8 @@ let icons: ReturnType<typeof iconsInTests>;
 let count: number;
 let isOrdered: boolean;
 let kind: PackKind;
+/** The commands with the kind of packs that they were for. */
+let kinds: string[];
 
 const pack = (name: string, more: Partial<InstancePack> = {}): InstancePack => ({ file: `${name}.zip`, name, shownFile: `${name}.zip`, project: null, version: "", stage: null, description: `What ${name} draws`, formats: { from: "15", to: "15" }, otherVersion: null, fault: null, stamp: "1", isOn: true, ...more });
 const refuses = (...refused: RefusedPack[]): AddedPacks => ({ begun: null, refused });
@@ -39,6 +41,7 @@ beforeEach(() => {
   count = 2;
   isOrdered = true;
   kind = "resource";
+  kinds = [];
   updates = { newer: [], known: [], unknown: [], joined: false };
   isAnew = [];
   updated = { type: "task", data: 7 };
@@ -47,6 +50,7 @@ beforeEach(() => {
   icons = iconsInTests({ "Fancy.zip": { picture: "data:image/png;base64,AA" } });
   mockIPC((command, args) => {
     if (command === "tasks") return [];
+    if (args && "kind" in args) kinds.push(`${command} ${String(args.kind)}`);
     if (command === "icons") return icons.answer(args);
     if (command === "instance_packs") return "code" in packs ? fail(packs) : packs;
     if (command === "pack_updates") {
@@ -724,7 +728,7 @@ test("shader packs have their own words, and are chosen in the game", async () =
   await open();
 
   expect(names()).toEqual(["Mist", "Mine", "Bricks"]);
-  expect(screen.getByText("Shader packs need the mod Iris. Choose one in the game, under Options, Video Settings.")).toBeTruthy();
+  expect(screen.getByText("Shader packs need the mod Iris. Choose a pack in the game, under Options, Video Settings.")).toBeTruthy();
   expect(screen.queryByRole("switch")).toBeNull();
   expect(screen.getByRole("row", { name: "Bricks" }).textContent).toContain("Iris finds no shader pack in this file");
   // A shader pack has no picture of its own, so it has the one of its project.
@@ -756,4 +760,29 @@ test("an instance without shader packs says what they are and what they need", a
   await open();
   expect(screen.getByText(/^No shader packs yet\. .* need the mod Iris\./)).toBeTruthy();
   expect(screen.queryByText(/^Shader packs need/)).toBeNull();
+});
+
+test("all that is done with shader packs is done with shader packs", async () => {
+  kind = "shader";
+  isOrdered = false;
+  packs = [pack("Mist", { project: "mist", isOn: false }), pack("Mine", { isOn: false }), pack("Gone", { isOn: false, waiting: "remove" })];
+  updates = { newer: ["mist"], known: ["Mist.zip"], unknown: [], joined: false };
+  await open();
+
+  await press(button("Update all"));
+  await press(button("Keep Gone"));
+  await press(button("More for Mine"));
+  await press(screen.getByRole("menuitem", { name: "Remove" }));
+  await press(button("Remove"));
+  await press(button("More for Shader packs"));
+  await press(screen.getByRole("menuitem", { name: "Add a file from this computer" }));
+  await press(button("More for Shader packs"));
+  await press(screen.getByRole("menuitem", { name: "Open the shader packs folder" }));
+  await drag("over");
+  await drag("dropped");
+  await settle();
+
+  expect(asked).toEqual(expect.arrayContaining(["update_packs null", "Gone.zip keep", "Mine.zip remove", "choose_packs pvp", "show_packs_folder pvp", "add_dropped_packs pvp"]));
+  const commands = ["add_dropped_packs", "change_pack", "choose_packs", "instance_packs", "pack_updates", "show_packs_folder", "update_packs"];
+  expect([...new Set(kinds)].sort()).toEqual(commands.map((command) => `${command} shader`));
 });
