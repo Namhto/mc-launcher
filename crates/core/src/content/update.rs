@@ -402,7 +402,8 @@ impl Adder {
             let is_it = |one: &Entry| one.kind == Kind::Mod && one.sha512 == *sha512;
             // The player may have asked for it since.
             let mut content = lock.content.iter();
-            if content.any(|one| is_it(one) && one.reason == Reason::User) {
+            let is_asked_for = |one: &Entry| is_it(one) && one.reason == Reason::User;
+            if !last.own.contains(sha512) && content.any(is_asked_for) {
                 continue;
             }
             changes.extend(copies_of(&files, sha512).into_iter().map(away));
@@ -666,6 +667,7 @@ impl Adder {
             folder,
             mods: Vec::new(),
             brought: Vec::new(),
+            own: Vec::new(),
             turned_on: Vec::new(),
             chosen: stays && preset.is_none(),
             removed: Vec::new(),
@@ -709,6 +711,11 @@ impl Adder {
                 entry.reason = reason;
             }
         }
+        let is_own = |sha512: &&String| {
+            let mut entries = lock.mods();
+            entries.any(|one| one.sha512 == **sha512 && one.reason == Reason::User)
+        };
+        last.own = last.brought.iter().filter(is_own).cloned().collect();
         // Their names are free then.
         away.extend(give_way.into_iter().map(|(_, file)| {
             let name = folder::file_name(&file.name, false);

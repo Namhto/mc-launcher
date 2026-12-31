@@ -1146,7 +1146,7 @@ impl Core {
         let preset = self.preset(id).await?;
         let plan = self.plan_new(id, &preset, game).await?;
         let links = Some(preset.followed(id, &JavaSettings::default(), Vec::new()));
-        Ok(PresetPlanSeen::of(plan, game.to_owned(), links, None))
+        Ok(PresetPlanSeen::of(plan, game.to_owned(), links, None, &[]))
     }
 
     /// For which versions of the player's instances a preset is ready. `asks` is whether Modrinth is asked about what is

@@ -11,7 +11,7 @@
   "preset.no-name": "Give the preset a name.",
   "preset.long-description": "This description is too long. It has {most} characters at most.",
   "preset.many-options": "A preset has room for {most} Java options.",
-  "preset.full": "This preset is full. It has {most} mods at most.",
+  "preset.full": "This preset is full. It has {most} mods and packs at most.",
   "preset.applying": "{name}: applying {preset}",
   "preset.applied": "{preset} is applied",
   "preset.changed": "Something about the mods or the preset has changed meanwhile. Look at what will happen once more.",

@@ -189,7 +189,7 @@ fn what_is_not_as_the_preset_says_is_seen_before_it_comes() {
             iris: None,
         };
         change(&mut whole);
-        PresetPlanSeen::of(whole, "26.4.1".into(), java, None).is_plain
+        PresetPlanSeen::of(whole, "26.4.1".into(), java, None, &[]).is_plain
     };
     let is_plain = |change: &dyn Fn(&mut Whole)| with_java(None, change);
     assert!(is_plain(&|_| {}));

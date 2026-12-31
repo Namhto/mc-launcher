@@ -18,7 +18,7 @@ use crate::content::lock::Reason;
 use crate::content::packs::tests::{a_pack, a_shader_pack};
 use crate::content::{Kind, Stage};
 use crate::preset::PresetChange;
-use crate::preset::apply::{ForShaders, PackResult, PresetPlanSeen};
+use crate::preset::apply::{ForShaders, PackResult, PlannedResult, PresetPlanSeen};
 use crate::preset::matrix::Cell;
 use crate::task::{Task, TaskState};
 
@@ -147,6 +147,13 @@ async fn on(trial: &Trial, kind: PackKind) -> Vec<String> {
 
 fn folder(trial: &Trial, kind: PackKind) -> PathBuf {
     instance::packs_of(trial.root.path(), "modded", kind).unwrap()
+}
+
+/// The names of the shader packs in the folder.
+fn packs_there(trial: &Trial) -> Vec<String> {
+    let files = fs::read_dir(folder(trial, PackKind::Shader)).unwrap();
+    let names = files.map(|one| one.unwrap().file_name().into_string().unwrap());
+    names.collect()
 }
 
 /// The player has put this file there.
@@ -788,6 +795,162 @@ async fn iris_and_sodium_for_another_version_give_way() {
         assert_eq!(trial.names(), expected);
         assert_eq!(fs::read(trial.mods().join(&iris)).unwrap(), b"shaders");
         assert_eq!(why(&trial, IRIS), Some(Reason::User));
+    }
+}
+
+/// An instance with these files, which are for another version of the game, and a preset with a shader pack.
+fn with_old(vanilla: bool, files: &[(&str, Mod)]) -> Trial {
+    let trial = trial(&[iris(), sodium()], &[SUN]);
+    if vanilla {
+        is_vanilla(&trial, &["26.4.1"]);
+    }
+    for (name, old) in files {
+        fs::write(trial.mods().join(name), old.1).unwrap();
+    }
+    let mut known = serde_json::Map::new();
+    for (game, mods) in [
+        ("26.3", [old_iris(), old_sodium()]),
+        ("26.4.1", [iris(), sodium()]),
+    ] {
+        for one in mods {
+            let mut build = build(&trial.server, &one);
+            build["game_versions"] = json!([game]);
+            known.insert(hash::<Sha512>(one.1), build);
+        }
+    }
+    known.insert(hash::<Sha512>(&content(SUN)), build_of(&trial.server, SUN));
+    says(&trial.server, "/v2/version_files", Value::Object(known));
+    preset(&trial, &[], &[SUN]);
+    trial
+}
+
+#[tokio::test]
+async fn an_old_iris_is_never_turned_on_where_no_build_fits() {
+    for (vanilla, name) in [
+        (false, "iris.jar.disabled"),
+        (true, "iris.jar.disabled"),
+        (true, "iris.jar"),
+    ] {
+        for lacking in [old_iris(), old_sodium()] {
+            let trial = with_old(vanilla, &[(name, old_iris()), ("sodium.jar", old_sodium())]);
+            // Asked for this version of the game it has none, and asked for any it has this one.
+            let mut other = build(&trial.server, &lacking);
+            other["game_versions"] = json!(["26.3"]);
+            let answers = [json!([]), json!([other])];
+            let answers = answers.map(|all| Answer::status(200).body(all.to_string()));
+            let path = format!("/v2/project/{}/version", lacking.0);
+            trial.server.serve(&path, answers);
+            let seen = plan(&trial).await;
+            assert_eq!(seen.iris, Some(ForShaders::NoBuild), "{name} {}", lacking.0);
+            assert_eq!((seen.files, seen.adds_fabric), (1, false));
+            assert!(seen.turned_off.is_empty());
+            apply(&trial).await;
+            assert_eq!(trial.names(), [name, "sodium.jar"]);
+            assert_eq!(packs_there(&trial), ["sun.zip"]);
+        }
+    }
+    // Nor is one that the preset names and the player leaves out.
+    let trial = with_old(false, &[("iris.jar.disabled", old_iris())]);
+    preset(&trial, &[IRIS], &[SUN]);
+    let left_out = plan_without(&trial, &[IRIS]).await;
+    assert!(matches!(left_out.iris, Some(ForShaders::Skipped { .. })));
+    assert_eq!(left_out.files, 1);
+}
+
+/// An old library counts for a mod of the preset as it does without shader packs.
+#[tokio::test]
+async fn without_iris_the_other_old_files_count_as_before() {
+    let trial = with_old(false, &[("sodium.jar", old_sodium())]);
+    preset(&trial, &["sodium"], &[SUN]);
+    let mut other = build(&trial.server, &old_sodium());
+    other["game_versions"] = json!(["26.3"]);
+    let answers = [json!([]), json!([other])];
+    let answers = answers.map(|all| Answer::status(200).body(all.to_string()));
+    trial.server.serve("/v2/project/sodium/version", answers);
+    let seen = plan(&trial).await;
+    assert_eq!(seen.iris, Some(ForShaders::NoBuild));
+    assert_eq!(seen.mods[0].result, PlannedResult::There);
+}
+
+#[tokio::test]
+async fn only_old_files_that_are_on_are_turned_off_and_all_of_them() {
+    let files = [
+        ("iris.jar.disabled", old_iris()),
+        ("sodium-a.jar", old_sodium()),
+        ("sodium-b.jar", old_sodium()),
+    ];
+    let trial = with_old(true, &files);
+    let seen = plan(&trial).await;
+    assert_eq!(seen.turned_off, ["SODIUM"]);
+    apply(&trial).await;
+    let iris = format!("{IRIS}.jar");
+    let expected = [
+        iris.as_str(),
+        "iris.jar.disabled",
+        "sodium-a.jar.disabled",
+        "sodium-b.jar.disabled",
+        "sodium.jar",
+    ];
+    assert_eq!(trial.names(), expected);
+}
+
+#[tokio::test]
+async fn an_iris_that_fits_and_is_off_is_better_than_an_old_one_that_is_on() {
+    let trial = with_old(true, &[("a.jar", old_iris()), ("b.jar.disabled", iris())]);
+    let seen = plan(&trial).await;
+    assert_eq!(seen.turned_off, ["Iris"]);
+    // The shader pack and Sodium.
+    assert_eq!(seen.files, 2);
+    apply(&trial).await;
+    assert_eq!(trial.names(), ["a.jar.disabled", "b.jar", "sodium.jar"]);
+}
+
+#[tokio::test]
+async fn an_iris_that_modrinth_does_not_know_gets_no_second_one() {
+    let trial = trial(&[iris(), sodium()], &[SUN]);
+    preset(&trial, &[], &[SUN]);
+    let about = r#"{ "schemaVersion": 1, "id": "iris", "version": "1.9" }"#;
+    let own = crate::content::about::tests::a_mod(about);
+    fs::write(trial.mods().join("my-shaders.jar"), own).unwrap();
+    assert_eq!(plan(&trial).await.iris, None);
+    apply(&trial).await;
+    assert_eq!(trial.names(), ["my-shaders.jar"]);
+}
+
+/// Nobody has chosen its version, so an update may take its place.
+#[tokio::test]
+async fn an_iris_that_takes_the_place_of_an_old_one_is_not_held() {
+    let trial = with_old(false, &[]);
+    preset(&trial, &[IRIS], &[SUN]);
+    apply(&trial).await;
+    // Another version of the game came since, and Fabric went.
+    let file = trial.mods().join(format!("{IRIS}.jar"));
+    fs::write(&file, old_iris().1).unwrap();
+    let mut lock = Lock::read(&root_of(&trial)).unwrap();
+    let entry = lock.of_mut(Kind::Mod, IRIS).unwrap();
+    entry.sha512 = hash::<Sha512>(old_iris().1);
+    lock.write(&root_of(&trial)).unwrap();
+    is_vanilla(&trial, &["26.4.1"]);
+    assert_eq!(plan(&trial).await.turned_off, ["Iris"]);
+    apply(&trial).await;
+    let lock = Lock::read(&root_of(&trial)).unwrap();
+    let entry = lock.mods().find(|one| one.project == IRIS).unwrap();
+    assert_eq!(entry.sha512, hash::<Sha512>(iris().1));
+    assert!(!entry.pinned);
+}
+
+#[tokio::test]
+async fn going_back_takes_out_what_came_for_the_shader_packs() {
+    let old = [("iris.jar", old_iris()), ("sodium.jar", old_sodium())];
+    for (vanilla, old) in [(false, &[][..]), (true, &[][..]), (true, &old[..])] {
+        let trial = with_old(vanilla, old);
+        apply(&trial).await;
+        assert_eq!(why(&trial, IRIS), Some(Reason::User));
+        let id = trial.core.undo_update("modded").unwrap().task().unwrap();
+        assert_eq!(trial.end_of(id).await.state, TaskState::Finished);
+        let left = old.iter().map(|(name, _)| format!("{name}.disabled"));
+        assert_eq!(trial.names(), left.collect::<Vec<_>>());
+        assert_eq!(packs_there(&trial), ["sun.zip"]);
     }
 }
 

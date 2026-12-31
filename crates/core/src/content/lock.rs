@@ -121,6 +121,9 @@ pub(crate) struct Update {
     pub mods: Vec<Updated>,
     /// The SHA-512 of the mods that came because an updated one needs them, as long as nothing else has come.
     pub brought: Vec<String>,
+    /// Those of them that count as the player's own from the start, because the player has agreed to them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub own: Vec<String>,
     /// The SHA-512 of the mods that were off and that an updated one needs, as they are now.
     #[serde(default)]
     pub turned_on: Vec<String>,

@@ -33,10 +33,12 @@ pub(crate) struct Here {
     pub is_unsure: bool,
     /// Its shader packs need Iris, and the preset does not have it. One that is there stays then.
     pub wants_iris: bool,
-    /// The files that are there in builds for another version of the game, on or off.
+    /// All files that are there in builds for another version of the game, on or off.
     pub old: Vec<Present>,
     /// Those of them that give way to a build that fits, because Iris is one of them or needs it.
     pub give_way: Vec<Present>,
+    /// The files that are there in builds for this version of the game, by their projects.
+    pub fitting: HashMap<String, Present>,
 }
 
 /// What a preset gives.

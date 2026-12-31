@@ -123,6 +123,14 @@ test.skipIf(!inject("testBuild"))("G3-14 A preset brings resource packs and shad
   await main.getByRole("link", { name: /^Resource packs/ }).click();
   await expect.poll(async () => (await cells()).map((row) => row[1])).toEqual(["Fancy", "Old Library", LONG]);
 
+  // Going back takes out the mods that came for the shader packs. The packs stay.
+  await page.getByRole("link", { name: "Instances" }).click();
+  await main.getByRole("link", { name: "Manage PvP" }).click();
+  await main.getByRole("link", { name: /^Mods/ }).click();
+  await button("Go back to the mods from before the preset").click();
+  await expect.poll(() => readdir(path.join(game, "mods"))).toEqual([]);
+  expect((await readdir(path.join(game, "shaderpacks"))).length).toBe(2);
+
   // With instances of more versions the columns are narrow, and still no word is broken.
   for (const version of ["1.0", "0.9", "0.8"]) {
     await mkdir(path.join(dataFolder, "instances", `on-${version}`), { recursive: true });
@@ -130,7 +138,7 @@ test.skipIf(!inject("testBuild"))("G3-14 A preset brings resource packs and shad
   }
   const gone = { source: "modrinth", project: "AAAAgone", slug: "gone", kind: "resourcepack" };
   await writeFile(path.join(presets, "wide.json"), JSON.stringify({ schema: 1, name: "Wide", loader: "fabric", entries: [kept.entries[0], gone] }));
-  await main.getByRole("link", { name: "Presets" }).click();
+  await page.getByRole("link", { name: "Presets" }).click();
   await main.getByRole("link", { name: "Wide" }).click();
   await expect.poll(cells).toEqual([["1", "Fancy", "Ready", "For 1.1", "For 1.1"], ["2", "gone", ...Array.from({ length: 3 }, () => "Not on Modrinth")]]);
   await looks("three versions");

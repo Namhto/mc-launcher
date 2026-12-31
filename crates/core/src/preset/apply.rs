@@ -258,13 +258,14 @@ pub(crate) async fn whole(
             here.wants_iris = !has_it && here.there.contains_key(iris::PROJECT);
             None
         }
-        IrisHere::Missing if !has_it && is_skipped => Some(skipped()),
         IrisHere::Missing => {
-            here.wants_iris = !has_it;
+            here.wants_iris = !has_it && !is_skipped;
+            // One for another version is never turned on, and nobody takes it away either.
+            here.set_aside(|project| project == iris::PROJECT);
             if !is_skipped {
                 here.give_way_to_iris(source, fits).await?;
             }
-            None
+            (!has_it && is_skipped).then(skipped)
         }
     };
     let mut mods = plan(Arc::clone(source), fits, (id, preset), &here, games).await?;
@@ -301,6 +302,7 @@ pub(crate) async fn whole(
         };
         if said == Some(ForShaders::NoBuild) {
             here.wants_iris = false;
+            here.nothing_gives_way();
             mods = plan(Arc::clone(source), fits, (id, preset), &here, games).await?;
         }
     }
@@ -315,18 +317,42 @@ pub(crate) async fn whole(
 }
 
 impl Here {
+    /// The files of these projects count only in a build for this version of the game.
+    fn set_aside(&mut self, is_it: impl Fn(&str) -> bool) {
+        let old = self.old.iter().map(|one| &one.build.project);
+        for project in old.filter(|project| is_it(project)) {
+            match self.fitting.get(project) {
+                Some(one) => self.there.insert(project.clone(), one.clone()),
+                None => self.there.remove(project),
+            };
+        }
+    }
+
+    /// Iris does not come, so all that it would have needed counts again. An old file of its own does not.
+    fn nothing_gives_way(&mut self) {
+        self.give_way.clear();
+        for one in self
+            .old
+            .iter()
+            .filter(|one| one.build.project != iris::PROJECT)
+        {
+            self.there
+                .entry(one.build.project.clone())
+                .or_insert_with(|| one.clone());
+        }
+    }
+
     /// A file of Iris, or of a mod that it needs, for another version of the game would stop the game at its start. Where
-    /// a build that fits can take its place, it does not count as there.
+    /// a build that fits can take its place, that one comes. Without such a build Iris lacks it.
     async fn give_way_to_iris(&mut self, source: &Arc<dyn Source>, fits: &Fits) -> Result<()> {
-        let is_old = |project: &str| self.old.iter().any(|one| one.build.project == project);
-        let has_fitting = !is_old(iris::PROJECT) && self.there.contains_key(iris::PROJECT);
+        let has_fitting = self.fitting.contains_key(iris::PROJECT);
         let builds = source.builds(iris::PROJECT, fits).await?;
         if !has_fitting && builds.is_none_or(|builds| builds.is_empty()) {
             return Ok(());
         }
-        let fitting = self.there.values();
-        let fitting = fitting.filter(|one| !is_old(&one.build.project)).cloned();
-        let alone = mod_plan(Arc::clone(source), fits, iris::PROJECT, fitting.collect()).await?;
+        let fitting = self.fitting.values().cloned().collect();
+        let alone = mod_plan(Arc::clone(source), fits, iris::PROJECT, fitting).await?;
+        self.set_aside(|project| alone.is_about(project));
         // Iris does not come then.
         let lacks =
             |one: &ModProblem| matches!(one, ModProblem::Missing { .. } | ModProblem::Gone { .. });
@@ -334,16 +360,15 @@ impl Here {
             return Ok(());
         }
         self.give_way = self.old.clone();
-        self.give_way
-            .retain(|one| alone.comes_with(&one.build.project));
+        self.give_way.retain(|one| {
+            let project = &one.build.project;
+            project == iris::PROJECT || alone.comes_with(project)
+        });
         // The player reads their names in this order, and the token stands for it.
         self.give_way.sort_by_key(|one| {
             let project = one.build.project.clone();
-            (project != iris::PROJECT, project)
+            (project != iris::PROJECT, project, one.file.clone())
         });
-        for one in &self.give_way {
-            self.there.remove(&one.build.project);
-        }
         Ok(())
     }
 }
@@ -367,7 +392,7 @@ struct Look {
 }
 
 /// A mod for another version of the game that is turned off, because a build that fits takes its place.
-struct GivesWay {
+pub(crate) struct GivesWay {
     project: String,
     name: String,
     file: ModFile,
@@ -390,11 +415,13 @@ pub(crate) async fn plan_for(applier: &Applier, wish: &Wish) -> Result<PresetPla
         give_way,
         ..
     } = look(applier, wish).await?;
-    let token = token_of(&plan, links.as_ref(), gets.as_ref(), &give_way);
-    let mut seen = PresetPlanSeen::of(plan, game, links, gets.as_ref());
-    seen.token = token;
-    seen.turned_off = give_way.into_iter().map(|one| one.name).collect();
-    Ok(seen)
+    Ok(PresetPlanSeen::of(
+        plan,
+        game,
+        links,
+        gets.as_ref(),
+        &give_way,
+    ))
 }
 
 /// Applies a preset, as the work of a task. `token` stands for the plan that the player has seen.
@@ -521,9 +548,9 @@ pub(crate) async fn apply(
 fn held(preset: &Preset, here: &Here) -> BTreeSet<String> {
     let mods = preset.entries.iter().filter(|one| one.kind == Kind::Mod);
     let held = mods.filter(|one| {
-        let there = here.there.get(&one.project);
+        let there = here.there.get(&one.project).map(|there| &there.build.id);
         let is_theirs = matches!(here.why.get(&one.project), None | Some(Reason::User));
-        !is_theirs && there.map(|there| &there.build.id) == one.version.as_ref()
+        !is_theirs && there.is_some() && there == one.version.as_ref()
     });
     held.map(|one| one.project.clone()).collect()
 }
@@ -675,11 +702,12 @@ async fn look(Applier { adder, packers }: &Applier, wish: &Wish) -> Result<Look>
         });
         !is_known
     };
-    let there = by_project(present.clone());
+    let (old, fitting): (Vec<Present>, Vec<Present>) =
+        present.iter().cloned().partition(|one| is_old(&one));
     let here = Here {
-        // Of two files of one mod, one that fits counts.
-        old: there.values().filter(is_old).cloned().collect(),
-        there,
+        old,
+        fitting: by_project(fitting),
+        there: by_project(present),
         why,
         others,
         skipped: wish.skipped.clone(),
@@ -704,15 +732,12 @@ async fn look(Applier { adder, packers }: &Applier, wish: &Wish) -> Result<Look>
         let project = one.build.project.clone();
         let mut files = seen.2.iter();
         let file = files.find(|file| file.is_on && file.path == one.file)?;
-        let step = plan
-            .mods
-            .steps
-            .iter()
-            .find(|step| step.project == project)?;
+        let mut steps = plan.mods.steps.iter();
+        let step = steps.find(|step| step.project == project);
         Some(GivesWay {
-            name: match project == iris::PROJECT {
-                true => iris::NAME.to_owned(),
-                false => step.name.clone(),
+            name: match step {
+                Some(step) if project != iris::PROJECT => step.name.clone(),
+                _ => iris::NAME.to_owned(),
             },
             file: file.clone(),
             project,
@@ -820,8 +845,12 @@ impl PresetPlanSeen {
         game: String,
         links: Option<Followed>,
         gets: Option<&NewLoader>,
+        give_way: &[GivesWay],
     ) -> Self {
-        let token = token_of(&whole, links.as_ref(), gets, &[]);
+        let token = token_of(&whole, links.as_ref(), gets, give_way);
+        // Two files of one mod have one name.
+        let mut turned_off: Vec<String> = give_way.iter().map(|one| one.name.clone()).collect();
+        turned_off.dedup();
         let is_plain = whole.is_plain() && links.as_ref().is_none_or(|links| links.off == 0);
         let Whole {
             mods: plan,
@@ -858,7 +887,7 @@ impl PresetPlanSeen {
                 || packs.changes(),
             is_plain,
             iris,
-            turned_off: Vec::new(),
+            turned_off,
             sorts_packs: packs.sorts,
             packs_go_above: packs.goes_above,
             shader: packs.shader_name(),
