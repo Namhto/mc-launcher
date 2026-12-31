@@ -502,10 +502,13 @@ mod tests {
     #[test]
     fn a_file_with_very_many_names_is_read_at_once() {
         let names: Vec<String> = (0..90_000).map(|at| format!("\"{at}\"")).collect();
+        // It takes a tenth of a second, and most of a minute when each name is compared with all others.
+        let before = std::time::Instant::now();
         assert_eq!(
             on(&format!("resourcePacks:[{}]", names.join(","))).len(),
             90_000
         );
+        assert!(before.elapsed().as_secs() < 20);
     }
 
     #[test]
