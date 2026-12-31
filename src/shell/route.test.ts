@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ADD_MODS, ADD_PACKS, ADD_TO_PRESET, addressOf, addressOfAddToPreset, addressOfApplyPreset, addressOfApplyTo, addressOfInstance, addressOfNewWith, addressOfPreset, APPLY_PRESET, APPLY_TO_INSTANCE, idAt, INSTANCE, MODDED, NEW_INSTANCE, NEW_IN_PLACE, NEW_WITH_PRESET, partAt, PRESET, presetAt, presetPartAt, screenAt, SCREENS, sidebarOf, SIGN_IN } from "./route";
+import { ADD_MODS, ADD_PACKS, ADD_TO_PRESET, addressOf, addressOfAddToPreset, addressOfApplyPreset, addressOfApplyTo, addressOfChoiceFor, addressOfInstance, addressOfNewWith, addressOfPreset, APPLY_PRESET, APPLY_TO_INSTANCE, idAt, INSTANCE, isChoiceAt, MODDED, NEW_INSTANCE, NEW_IN_PLACE, NEW_WITH_PRESET, partAt, PRESET, presetAt, presetPartAt, screenAt, SCREENS, sidebarOf, SIGN_IN } from "./route";
 
 test("an address leads to its screen, and any other to the instances", () => {
   for (const screen of [...SCREENS, SIGN_IN, NEW_INSTANCE, NEW_WITH_PRESET, INSTANCE, ADD_MODS, ADD_PACKS, PRESET, ADD_TO_PRESET, APPLY_PRESET, APPLY_TO_INSTANCE] as const) expect(screenAt(addressOf(screen))).toBe(screen);
@@ -56,6 +56,9 @@ test("the address of a preset has the name of its file, whatever it is", () => {
     expect(presetAt(addressOfApplyTo("an instance"))).toBeUndefined();
     expect(idAt(addressOfApplyTo("an instance", id))).toBe("an instance");
     expect(presetAt(addressOfApplyTo("an instance", id))).toBe(id);
+    const choice = addressOfChoiceFor("an instance", id);
+    expect([screenAt(choice), idAt(choice), presetAt(choice), isChoiceAt(choice)]).toEqual([APPLY_TO_INSTANCE, "an instance", id, true]);
+    expect(isChoiceAt(addressOfApplyTo("an instance", id))).toBe(false);
     expect(screenAt(addressOfNewWith(id))).toBe(NEW_WITH_PRESET);
     expect(idAt(addressOfNewWith(id))).toBe(id);
     expect([screenAt(addressOfNewWith(id, "of")), idAt(addressOfNewWith(id, "of")), presetAt(addressOfNewWith(id, "of"))]).toEqual([NEW_IN_PLACE, "of", id]);

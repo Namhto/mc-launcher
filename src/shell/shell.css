@@ -355,7 +355,8 @@ main > * {
 }
 
 .as-form > *,
-main > .as-form {
+main > .as-form,
+.as-form > .not-here-yet {
   max-width: var(--width-form);
 }
 

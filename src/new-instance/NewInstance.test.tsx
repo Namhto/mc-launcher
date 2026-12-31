@@ -813,7 +813,7 @@ test("who chose the preset for an instance goes back to that choice", async () =
   presets = [preset("mine", 1)];
   render(<NewInstance preset="mine" from="plain" heading={null} />);
   await latest();
-  for (const name of ["Apply a preset", "Cancel"]) expect(screen.getByRole("link", { name }).getAttribute("href")).toBe("#/apply-to-instance/plain");
+  for (const name of ["Apply a preset", "Cancel"]) expect(screen.getByRole("link", { name }).getAttribute("href")).toBe("#/apply-to-instance/plain/mine/chosen");
 });
 
 test("the mods come also when the player has left meanwhile, and nobody is taken away", async () => {

@@ -112,6 +112,12 @@ export const addressOfApplyPreset = (id: string) => `${addressOf(APPLY_PRESET)}/
 export const addressOfApplyTo = (id: string, preset?: string) =>
   `${addressOf(APPLY_TO_INSTANCE)}/${encodeURIComponent(id)}${preset === undefined ? "" : `/${encodeURIComponent(preset)}`}`;
 
+/** Where a link leads that comes back to that choice for an instance, with the preset that the player had chosen. */
+export const addressOfChoiceFor = (id: string, preset: string) => `${addressOfApplyTo(id, preset)}/chosen`;
+
+/** Whether the preset in the address is one that the player can still change. */
+export const isChoiceAt = (hash: string): boolean => hash.split("/")[4] === "chosen";
+
 /** Opens a preset, such as one that was just made. */
 export function goToPreset(id: string) {
   window.location.hash = addressOfPreset(id);
@@ -206,6 +212,11 @@ export function useShownId(): string {
 /** The preset that the open screen begins with, or nothing. */
 export function useGivenPreset(): string | undefined {
   return useSyncExternalStore(onMove, () => presetAt(window.location.hash));
+}
+
+/** Whether the player can still choose another preset than the one that the open screen begins with. */
+export function useIsChoice(): boolean {
+  return useSyncExternalStore(onMove, () => isChoiceAt(window.location.hash));
 }
 
 /** The ID of the instance that was just made, while the instances are open for it. */

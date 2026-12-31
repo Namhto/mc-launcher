@@ -746,11 +746,31 @@ async fn a_vanilla_instance_that_has_the_mods_already_gets_fabric_for_them() {
 
     is_vanilla(&trial, &["26.4.1"]);
     let seen = plan(&trial).await;
-    // The file of the player loads from then on as well.
+    // The file of the player loads from then on as well. The library belongs to the preset.
     assert_eq!(
         (seen.adds_fabric, seen.changes, seen.files, seen.wakes),
-        (true, true, 0, 2)
+        (true, true, 0, 1)
     );
+    // One that is off stays off.
+    let (on, off) = (
+        trial.mods().join("mine.jar"),
+        trial.mods().join("mine.jar.disabled"),
+    );
+    fs::rename(&on, &off).unwrap();
+    assert_eq!(plan(&trial).await.wakes, 0);
+    fs::rename(&off, &on).unwrap();
+    // One that came since the look is not agreed to.
+    let late = trial.mods().join("late.jar");
+    fs::write(&late, "came later").unwrap();
+    assert_eq!(plan(&trial).await.wakes, 2);
+    let task = apply_as(&trial, &seen.token).await;
+    assert!(
+        matches!(task.state, TaskState::Failed(_)),
+        "{:?}",
+        task.state
+    );
+    assert_eq!(loader_of(&trial), None);
+    fs::remove_file(&late).unwrap();
     assert_eq!(
         apply_as(&trial, &seen.token).await.state,
         TaskState::Finished

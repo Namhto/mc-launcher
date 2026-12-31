@@ -30,14 +30,16 @@ interface Props {
   preset?: string;
   /** The instance, when the player came from that one. With both, that is a new one, made to have this preset. */
   instance?: string;
+  /** The preset that is chosen at first, when the player comes back to the choice. */
+  chosen?: string;
   heading: RefObject<HTMLHeadingElement | null>;
 }
 
 /** What a preset will do to an instance, and the button that does it, as the mockup "ApplyPreset". */
-export function ApplyPreset({ preset: from, instance: to, heading }: Props) {
+export function ApplyPreset({ preset: from, instance: to, chosen, heading }: Props) {
   const { presets, problem: noPresets } = usePresets();
   const { instances, problem: noInstances } = useInstances();
-  const [chosenPreset, setChosenPreset] = useState(from);
+  const [chosenPreset, setChosenPreset] = useState(from ?? chosen);
   const [chosenInstance, setChosenInstance] = useState(to);
 
   const all = presets?.all ?? [];
@@ -107,7 +109,10 @@ export function ApplyPreset({ preset: from, instance: to, heading }: Props) {
             <Problem>{say("presets.gone")}</Problem>
           ) : there.length === 0 ? (
             <NotYet text={say("apply.no-instance")} button={say("new-instance.title")} address={addressOfNewWith(preset.id)} />
-          ) : chosenInstance === undefined ? null : !instance ? (
+          ) : chosenInstance === undefined ? (
+            // Which instances can have it is being asked.
+            <p role="status">{say("apply.looking")}</p>
+          ) : !instance ? (
             <Problem>{say("apply.instance-gone")}</Problem>
           ) : isOut(instance) ? (
             <div className="not-here-yet">

@@ -9,7 +9,7 @@ import { Problem } from "../parts/Problem";
 import { Tile, Tiles } from "../parts/Tile";
 import { Row } from "../parts/Rows";
 import { openHere } from "../shell/openHere";
-import { addressOf, addressOfApplyTo, addressOfPreset, asksForMods, goToAddMods, goToApplyTo, goToInstance, goToNew } from "../shell/route";
+import { addressOf, addressOfApplyTo, addressOfChoiceFor, addressOfPreset, asksForMods, goToAddMods, goToApplyTo, goToInstance, goToNew } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { day } from "../text/day";
@@ -61,7 +61,7 @@ export function NewInstance({ preset, from, heading }: Props) {
   // Whoever came from a preset goes back to it, and whoever chose it for an instance to that choice.
   const back =
     from !== undefined
-      ? { name: say("apply.title.any"), address: addressOfApplyTo(from) }
+      ? { name: say("apply.title.any"), address: preset === undefined ? addressOfApplyTo(from) : addressOfChoiceFor(from, preset) }
       : preset === undefined
         ? { name: say(ABOUT.instances.name), address: INSTANCES }
         : { name: known.presets?.all.find(({ id }) => id === preset)?.name ?? say(ABOUT.presets.name), address: addressOfPreset(preset) };

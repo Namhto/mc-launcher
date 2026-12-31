@@ -358,12 +358,24 @@ async fn look(adder: &Adder, wish: &Wish) -> Result<Look> {
     })
 }
 
-/// How many mods are on in the folder that the preset neither has nor takes away.
+/// How many mods are on in the folder that the preset neither has nor takes away, and that none of its mods needs.
 fn others_on(plan: &PresetPlan, (lock, _, files): &Seen, known: &HashMap<String, Build>) -> u32 {
     let entries = plan.entries.iter().map(|one| &one.project);
     let added = plan.added.iter().map(|one| &one.project);
     let removed = plan.removed.iter().map(|one| &one.project);
-    let of_it: HashSet<&String> = entries.chain(added).chain(removed).collect();
+    let mut of_it: HashSet<&String> = entries.chain(added).chain(removed).collect();
+    // A library that is there already can have one of its own.
+    loop {
+        let before = of_it.len();
+        let needed = lock
+            .mods()
+            .filter(|one| matches!(&one.reason, Reason::Dependency { id } if of_it.contains(id)));
+        let needed: Vec<_> = needed.map(|one| &one.project).collect();
+        of_it.extend(needed);
+        if of_it.len() == before {
+            break;
+        }
+    }
     let others = files.iter().filter(|file| {
         let build = known.get(&file.sha512);
         lock.will_be_on(file) && build.is_none_or(|build| !of_it.contains(&build.project))

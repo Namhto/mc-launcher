@@ -22,6 +22,9 @@ let presets: PresetSeen[];
 let instances: Instance[];
 /** The versions of the game that Fabric does not support. */
 let withoutFabric: string[];
+/** Why the core has only an old answer about Fabric, and when it has one. */
+let oldFabric: CoreError | null;
+let fabricComes: Promise<void> | undefined;
 let plan: (skipped: string[]) => PresetPlanSeen | CoreError | Promise<PresetPlanSeen>;
 let begins: Begun | CoreError;
 /** For which instance, preset and skipped mods the core was asked what will happen. */
@@ -41,6 +44,8 @@ beforeEach(() => {
   instances = [instance("modded"), instance("plain", { loader: null }), instance("second")];
   plan = () => planOf([mod("Sodium")]);
   withoutFabric = [];
+  oldFabric = null;
+  fabricComes = undefined;
   begins = { type: "task", data: 7 };
   looked = [];
   applied = [];
@@ -54,8 +59,9 @@ beforeEach(() => {
     if (command === "presets") return { all: presets, unusable: [] };
     if (command === "instances") return { all: instances, unusable: [] };
     if (command === "fabric_versions") {
+      await fabricComes;
       const isWithout = withoutFabric.includes((args as { game: string }).game);
-      return { support: isWithout ? { type: "notSupported" } : { type: "supported", data: { usual: "0.20.1", all: [] } }, problem: null };
+      return { support: isWithout ? { type: "notSupported" } : { type: "supported", data: { usual: "0.20.1", all: [] } }, problem: oldFabric };
     }
     if (command === "plan_preset") {
       looked.push([given.instance, given.preset, ...given.skipped]);
@@ -76,7 +82,7 @@ const settled = (action: () => unknown = () => {}) =>
     action();
     await new Promise((done) => setTimeout(done, 5));
   });
-const open = async (from: { preset?: string; instance?: string } = { preset: "mine" }) => {
+const open = async (from: { preset?: string; instance?: string; chosen?: string } = { preset: "mine" }) => {
   render(<ApplyPreset {...from} heading={createRef()} />);
   await settled();
 };
@@ -369,10 +375,38 @@ test("an instance whose version Fabric does not support cannot be chosen, and sa
   screen.getByRole("link", { name: "New instance" });
   cleanup();
 
+  // An answer of before can be too old for that.
+  oldFabric = { code: "network", message: "Fabric cannot be reached." };
+  await open();
+  expect(looked).toEqual([["old", "mine"]]);
+  cleanup();
+
   // Java settings alone need no Fabric.
+  looked = [];
+  oldFabric = null;
   presets = [preset("mine", { entries: [], java: { ...NO_JAVA, memoryMb: 6144 } })];
   await open();
   expect(looked).toEqual([["old", "mine"]]);
+});
+
+test("while Fabric is asked about Vanilla instances, the screen says that it is looking", async () => {
+  let come = () => {};
+  fabricComes = new Promise((done) => (come = done));
+  instances = [instance("plain", { loader: null })];
+  await open();
+  screen.getByText("Looking at what the preset gives");
+  expect(looked).toEqual([]);
+  await settled(come);
+  expect(looked).toEqual([["plain", "mine"]]);
+});
+
+test("who comes back to the choice finds the preset that they had chosen", async () => {
+  presets = [preset("mine"), preset("other")];
+  instances = [instance("second")];
+  await open({ instance: "second", chosen: "other" });
+  screen.getByRole("heading", { name: "Apply a preset" });
+  expect(looked).toEqual([["second", "other"]]);
+  expect(box("Preset").textContent).toContain("other");
 });
 
 test("the choice stays when the instance has the preset", async () => {
