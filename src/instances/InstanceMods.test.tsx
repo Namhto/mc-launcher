@@ -1,13 +1,14 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, test } from "vitest";
-import type { Begun, CoreError, InstanceMod, InstanceMods as Mods, ModRemoval, ModUpdates, ModVersion, Portable, RunningGame, Task, VersionDoubts } from "../core/bindings";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
+import type { Begun, CoreError, Instance, InstanceMod, InstanceMods as Mods, ModRemoval, ModUpdates, ModVersion, Portable, RunningGame, Task, VersionDoubts } from "../core/bindings";
 import { iconsInTests } from "../parts/icons-in-tests";
 import { setLastApplied } from "../presets/lastApplied";
 import { OPEN_TRAY } from "../tasks/going";
 import { useTasks } from "../tasks/useTasks";
 import { InstanceMods } from "./InstanceMods";
+import { forgetModUpdates, useModUpdates } from "./useModUpdates";
 
 const NONE = /^No mods yet\./;
 
@@ -212,6 +213,31 @@ test("an update that is known before the files is not lost with the file from be
     await new Promise((done) => setTimeout(done, 40));
   });
   expect(line("Sodium")).toBe("Update available");
+});
+
+test("the row that has the keyboard stays in view when a line comes above the mods", async () => {
+  const seen: (string | null)[] = [];
+  vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+    seen.push(this.getAttribute("aria-label"));
+  });
+  await open();
+  await press("Update all");
+  await send();
+  screen.getByRole("switch", { name: "Sodium" }).focus();
+  seen.length = 0;
+  await send({ state: { type: "finished" }, stage: "Updated: Jade", ended: 1, ending: 1 });
+  await waitFor(() => expect(seen).toContain("Sodium"));
+});
+
+test("the cards hear what the tab has been told", async () => {
+  forgetModUpdates();
+  const instance = { id: "modded", name: "", game: { version: "26.4.1", type: "release" }, loader: { kind: "fabric", version: "0.20.1" }, mods: 3 } as Instance;
+  const card = () => renderHook(() => useModUpdates([instance], [])).result;
+  const first = card();
+  await waitFor(() => expect(first.current.get("modded")).toBe(2));
+  updates = ["Jade"];
+  await open();
+  await waitFor(() => expect(card().current.get("modded")).toBe(1));
 });
 
 test("many names are cut short", async () => {
