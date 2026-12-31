@@ -13,6 +13,16 @@ interface Edit {
 
 const isIt = (project: string, kind: EntrySeen["kind"]) => (entry: EntrySeen) => entry.project === project && entry.kind === kind;
 
+/** The entries once this one has changed places with the one of its kind above it or below it. */
+export function moved(entries: EntrySeen[], { project, kind, isUp }: Extract<PresetChange, { type: "move" }>["data"]): EntrySeen[] {
+  const own = entries.filter((entry) => entry.kind === kind);
+  const at = own.findIndex(isIt(project, kind));
+  const one = own[at];
+  const other = own[at + (isUp ? -1 : 1)];
+  if (!one || !other) return entries;
+  return entries.map((entry) => (entry === one ? other : entry === other ? one : entry));
+}
+
 /** The preset as the core will give it. */
 function changed(preset: PresetSeen, { type, data }: PresetChange): PresetSeen {
   const { java } = preset;
@@ -20,6 +30,7 @@ function changed(preset: PresetSeen, { type, data }: PresetChange): PresetSeen {
   if (type === "collector") return { ...preset, java: { ...java, gc: data } };
   // How many there are is known once the core has read them.
   if (type === "javaOptions") return { ...preset, java: { ...java, options: data } };
+  if (type === "move") return { ...preset, entries: moved(preset.entries, data) };
   if (type !== "remove") return { ...preset, [type]: data };
   const isGone = isIt(data.project, data.kind);
   return { ...preset, entries: preset.entries.filter((entry) => !isGone(entry)) };

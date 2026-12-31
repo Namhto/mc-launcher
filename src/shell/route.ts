@@ -40,7 +40,7 @@ export const ADD_SHADERS = "add-shader-packs";
 /** One preset. Its address goes on with the ID. */
 export const PRESET = "preset";
 
-/** The mods that a preset can have. Its address goes on with the ID of the preset. */
+/** The mods or the packs that a preset can have. Its address goes on with the ID of the preset and with the part of it that they go into. */
 export const ADD_TO_PRESET = "add-to-preset";
 
 /** What a preset will do to an instance. Its address goes on with the ID of the preset. */
@@ -101,16 +101,19 @@ export const addressOfAddMods = (id: string) => `${addressOf(ADD_MODS)}/${encode
 export const addressOfBrowse = (packs: typeof ADD_PACKS | typeof ADD_SHADERS, id: string) => `${addressOf(packs)}/${encodeURIComponent(id)}`;
 
 /** What the screen of a preset shows below its head. */
-const PRESET_PARTS = ["mods", "settings"] as const;
+const PRESET_PARTS = ["mods", "resource-packs", "shader-packs", "settings"] as const;
 
 export type PresetPart = (typeof PRESET_PARTS)[number];
+
+/** The parts that hold what the preset brings. */
+export type PresetShelf = Exclude<PresetPart, "settings">;
 
 /** Where a link to a preset leads. Without a part the screen chooses one that suits the preset. */
 export const addressOfPreset = (id: string, part?: PresetPart) =>
   `${addressOf(PRESET)}/${encodeURIComponent(id)}${part ? `/${part}` : ""}`;
 
-/** Where a link to the mods leads that a preset can have. */
-export const addressOfAddToPreset = (id: string) => `${addressOf(ADD_TO_PRESET)}/${encodeURIComponent(id)}`;
+/** Where a link to the mods or the packs leads that a preset can have. */
+export const addressOfAddToPreset = (id: string, shelf: PresetShelf) => `${addressOf(ADD_TO_PRESET)}/${encodeURIComponent(id)}/${shelf}`;
 
 /** Where a link leads that applies a preset. */
 export const addressOfApplyPreset = (id: string) => `${addressOf(APPLY_PRESET)}/${encodeURIComponent(id)}`;

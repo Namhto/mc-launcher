@@ -12,7 +12,9 @@ use crate::content::add::tests::{
     Mod, Trial, build, error_of, is_vanilla, loader_of, root_of, says,
 };
 use crate::content::lock::Lock;
+use crate::content::packs::PackKind;
 use crate::loader::LoaderKind;
+use crate::preset::plan::tests::build as a_build;
 use crate::task::{Task, TaskState};
 
 /// Three mods. The first one needs the last one.
@@ -143,6 +145,95 @@ fn has_newer(trial: &Trial, one: &Mod, content: &'static str) {
     trial.server.serve(&format!("/{}2.jar", one.0), [file]);
 }
 
+/// What needs no word before it comes, and each thing that the player has to see first.
+#[test]
+fn what_is_not_as_the_preset_says_is_seen_before_it_comes() {
+    let named = |id: &str| NamedMod {
+        project: id.into(),
+        name: id.into(),
+    };
+    let entry = |gives: Gives, is_optional: bool| PlannedEntry {
+        project: "one".into(),
+        name: "One".into(),
+        gives,
+        is_optional,
+        is_pinned: false,
+    };
+    let ready = |is_another: bool| Gives::Ready {
+        build: Box::new(a_build("one1", "one", &[])),
+        is_another,
+    };
+    let pack = |gives: PackGives, is_optional: bool| PlannedPack {
+        project: "sun".into(),
+        name: "Sun".into(),
+        kind: PackKind::Resource,
+        gives,
+        is_optional,
+    };
+    let sun = || Box::new(a_build("sun1", "sun", &[]));
+    let with_java = |java: Option<Followed>, change: &dyn Fn(&mut Whole)| {
+        let mut whole = Whole {
+            mods: PresetPlan {
+                entries: vec![entry(ready(false), false)],
+                added: vec![],
+                steps: vec![],
+                removed: vec![],
+                problems: vec![],
+                torn: vec![],
+                iris: None,
+            },
+            packs: PackPlan {
+                packs: vec![pack(PackGives::Ready(sun()), false)],
+                ..PackPlan::default()
+            },
+            iris: None,
+        };
+        change(&mut whole);
+        PresetPlanSeen::of(whole, "26.4.1".into(), java, None, &[]).is_plain
+    };
+    let is_plain = |change: &dyn Fn(&mut Whole)| with_java(None, change);
+    assert!(is_plain(&|_| {}));
+    let java = |off: u32| {
+        Some(Followed {
+            off,
+            ..Followed::default()
+        })
+    };
+    assert!(with_java(java(0), &|_| {}));
+    assert!(!with_java(java(1), &|_| {}), "a Java option that stays off");
+
+    let is_mod = |one: PlannedEntry| is_plain(&|whole| whole.mods.entries.push(one.clone()));
+    assert!(!is_mod(entry(ready(true), false)), "another version");
+    assert!(!is_mod(entry(ready(false), true)), "one to choose");
+    let missing = Gives::Missing { newest_game: None };
+    assert!(!is_mod(entry(missing, false)), "no build");
+
+    let is_pack = |one: PlannedPack| is_plain(&|whole| whole.packs.packs.push(one.clone()));
+    let for_another = PackGives::ForAnother(sun());
+    assert!(!is_pack(pack(for_another, false)), "a pack for another one");
+    let to_choose = pack(PackGives::Ready(sun()), true);
+    assert!(!is_pack(to_choose), "a pack to choose");
+    assert!(
+        !is_pack(pack(PackGives::Gone, false)),
+        "a pack that is gone"
+    );
+
+    assert!(!is_plain(&|whole| whole.iris = Some(ForShaders::NoBuild)));
+    assert!(!is_plain(&|whole| {
+        whole.mods.problems = vec![ModProblem::Incompatible {
+            one: named("one"),
+            other: named("two"),
+        }];
+    }));
+    assert!(!is_plain(&|whole| {
+        whole.mods.torn = vec![Torn {
+            what: named("one"),
+            wanted_by: vec![],
+            is_named_by_the_preset: false,
+        }];
+    }));
+}
+
 #[tokio::test]
 async fn a_look_changes_nothing_and_says_what_comes() {
     let trial = trial();
@@ -187,7 +278,7 @@ async fn all_of_it_comes_beside_what_the_player_has_and_can_go_again() {
 
     assert_eq!(task.state, TaskState::Finished);
     assert_eq!(&*task.title, "Modded: applying Mine");
-    assert_eq!(&*task.stage, "Mine is applied.");
+    assert_eq!(&*task.stage, "Mine is applied");
     assert_eq!(task.instance.unwrap().work, InstanceWork::Apply);
     let names = ["lib.jar", "mine.jar", "one.jar", "two.jar"];
     assert_eq!(trial.names(), names);

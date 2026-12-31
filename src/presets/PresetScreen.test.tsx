@@ -64,13 +64,15 @@ test("a preset has a screen like the one of an instance", async () => {
   expect(newInstance()!.className).not.toContain("button-primary");
   expect(tabs().map((tab) => [tab.textContent, tab.getAttribute("href"), tab.getAttribute("aria-current")])).toEqual([
     ["Mods 2", "#/preset/a/mods", "page"],
+    ["Resource packs", "#/preset/a/resource-packs", null],
+    ["Shader packs", "#/preset/a/shader-packs", null],
     ["Settings", "#/preset/a/settings", null],
   ]);
   await waitFor(() => expect(rows()).toEqual(["Mod 1", "Mod 2"]));
-  expect(screen.getByRole("link", { name: "Add mods" }).getAttribute("href")).toBe("#/add-to-preset/a");
+  expect(screen.getByRole("link", { name: "Add mods" }).getAttribute("href")).toBe("#/add-to-preset/a/mods");
 
   await goTo("#/preset/a/settings");
-  expect(tabs().map((tab) => tab.getAttribute("aria-current"))).toEqual([null, "page"]);
+  expect(tabs().map((tab) => tab.getAttribute("aria-current"))).toEqual([null, null, null, "page"]);
   expect(screen.queryByRole("table")).toBeNull();
   screen.getByRole("region", { name: "Memory for the game" });
 });
@@ -88,7 +90,7 @@ test("a new preset has one thing to do: to add mods", async () => {
 test("one with Java settings alone opens on its settings, where Apply is the main action, and stays where it is when mods go", async () => {
   core.there.all = [preset("a", { java: { ...NO_JAVA, memoryMb: 6144 } }), preset("b", { java: { ...NO_JAVA, memoryMb: 6144 }, entries: [entry("1")] })];
   await open();
-  expect(tabs().map((tab) => tab.getAttribute("aria-current"))).toEqual([null, "page"]);
+  expect(tabs().map((tab) => tab.getAttribute("aria-current"))).toEqual([null, null, null, "page"]);
   expect(apply()!.className).toContain("button-primary");
   await goTo("#/preset/a/mods");
   expect(apply()!.className).not.toContain("button-primary");
@@ -289,7 +291,7 @@ test("after a question a preset is gone, and the list is there in its place", as
   const before = window.history.length;
   await pick("More", "Delete");
   const dialog = within(screen.getByRole("dialog", { name: "Delete Name of a?" }));
-  dialog.getByText("The preset goes to the recycle bin. Your instances keep their mods.");
+  dialog.getByText("The preset goes to the recycle bin. Your instances keep their mods and packs.");
   await press("Delete", dialog);
   expect(core.asked).toEqual([["delete_preset", { preset: "a" }]]);
   await waitFor(() => expect(window.location.hash).toBe("#/presets"));
@@ -302,7 +304,7 @@ test("who deletes a preset with Java settings is told that they hold no longer, 
   core.instances = [...["One", "Two", "Three", "Four", "Five"].map((name) => ({ name, presets: ["a"] })), { name: "Other", presets: [] }];
   await open();
   await pick("More", "Delete");
-  screen.getByText("The preset goes to the recycle bin. Your instances keep their mods, but no longer follow its Java settings.");
+  screen.getByText("The preset goes to the recycle bin. Your instances keep their mods and packs, but no longer follow its Java settings.");
   await screen.findByText("5 instances use it: One, Two, Three, Four, Five");
 });
 

@@ -10,6 +10,7 @@ use specta::Type;
 use super::add::{Adder, Terms, what_they_say};
 use super::folder::ModFile;
 use super::plan::{ModProblem, NamedMod, What};
+use super::update::Seen;
 use super::{Fits, Source, Stage};
 use crate::error::{Error, ErrorCode, Result};
 use crate::loader::Loader;
@@ -70,9 +71,14 @@ pub(crate) async fn is_there(adder: &Adder, id: &str) -> Result<bool> {
     if !adder.has_loader(id).await? {
         return Ok(false);
     }
-    let (lock, places, mut files) = adder.see(id).await?;
-    files.retain(|file| lock.will_be_on(file));
-    let says = what_they_say(&places, &files).await?;
+    is_in(&adder.see(id).await?).await
+}
+
+/// The same for the mods of an instance, whether anything loads them or not.
+pub(crate) async fn is_in((lock, places, files): &Seen) -> Result<bool> {
+    let files = files.iter().filter(|file| lock.will_be_on(file));
+    let files: Vec<ModFile> = files.cloned().collect();
+    let says = what_they_say(places, &files).await?;
     // Modrinth is one way to it, and the player's own hand another.
     Ok(files.iter().any(|file| {
         let from_modrinth = lock.mod_of(file).is_some_and(|one| one.project == PROJECT);
@@ -234,4 +240,4 @@ pub(crate) async fn add(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

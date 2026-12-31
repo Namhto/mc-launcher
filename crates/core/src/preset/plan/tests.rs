@@ -232,7 +232,7 @@ fn what_is_there_what_is_gone_and_what_is_no_mod_is_said() {
 }
 
 /// A build of a project that is for 26.4.1, and what it needs: a project and one build of it, or any.
-fn build(id: &str, project: &str, needs: &[(&str, Option<&str>)]) -> Build {
+pub(crate) fn build(id: &str, project: &str, needs: &[(&str, Option<&str>)]) -> Build {
     recorded(vec![sent(id, project, needs)]).remove(0)
 }
 

@@ -104,11 +104,12 @@ pub struct FoundPack {
     pub is_too_old: bool,
 }
 
-/// The packs for a version of the game. A search of Modrinth says neither how large the file of a pack is nor for which
+/// The packs for a version of the game, or for every one, as a preset wants them.
+/// A search of Modrinth says neither how large the file of a pack is nor for which
 /// version its newest build is, so the builds of each pack of the page are looked at.
 pub(crate) async fn find(
     source: Arc<dyn Source>,
-    game: &str,
+    game: Option<&str>,
     kind: PackKind,
     wanted: PackSearch,
     all: &Releases,
@@ -124,7 +125,7 @@ pub(crate) async fn find(
         }
     };
     let of_all = async {
-        match explains && !wanted.older {
+        match explains && search.fits.game.is_some() {
             true => count(source.as_ref(), for_any_game(&search)).await,
             false => Ok(total),
         }
@@ -141,11 +142,11 @@ pub(crate) async fn find(
     })
 }
 
-fn search_of(wanted: &PackSearch, kind: PackKind, game: &str) -> Search {
+fn search_of(wanted: &PackSearch, kind: PackKind, game: Option<&str>) -> Search {
     let names = |categories: &Vec<PackCategory>| categories.iter().map(name_of).collect();
     Search {
         words: wanted.words.trim().chars().take(LONGEST_WORDS).collect(),
-        fits: fits(kind, (!wanted.older).then_some(game)),
+        fits: fits(kind, game.filter(|_| !wanted.older)),
         categories: wanted.categories.iter().map(names).collect(),
         without: wanted.without.clone(),
         among: vec![],
@@ -219,22 +220,28 @@ pub(crate) fn best<'a>(builds: &'a [Build], game: &str) -> Option<&'a Build> {
     })
 }
 
-fn is_for(build: &Build, game: &str) -> bool {
+pub(crate) fn is_for(build: &Build, game: &str) -> bool {
     build.games.iter().any(|one| one == game)
 }
 
 /// The newest version of the game that a build is for. Modrinth has them in the order in which its authors ticked them.
-fn newest_game(build: &Build) -> Option<String> {
+pub(crate) fn newest_game(build: &Build) -> Option<String> {
     let games = build.games.iter();
     // Without a snapshot a version is only numbers. One that is written in another way is older than all.
     let newest = games.max_by_key(|game| Version::read(game))?;
     Some(shown(newest))
 }
 
-fn found(project: Project, builds: &[Build], game: &str, all: &Releases) -> Option<FoundPack> {
-    let build = best(builds, game)?;
-    let newest_for = (!is_for(build, game)).then(|| newest_game(build)).flatten();
-    let is_far = |old: &String| is_far_behind(old, game, all);
+fn found(
+    project: Project,
+    builds: &[Build],
+    game: Option<&str>,
+    all: &Releases,
+) -> Option<FoundPack> {
+    let build = best(builds, game.unwrap_or_default())?;
+    let is_for_another = game.is_some_and(|game| !is_for(build, game));
+    let newest_for = is_for_another.then(|| newest_game(build)).flatten();
+    let is_far = |old: &String| game.is_some_and(|game| is_far_behind(old, game, all));
     let known = |name: &String| serde_json::from_value(name.as_str().into()).ok();
     Some(FoundPack {
         categories: project.categories.iter().filter_map(known).collect(),

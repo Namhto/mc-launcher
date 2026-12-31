@@ -45,10 +45,10 @@ Java itself says whether it takes the options, not a list in the launcher (`crat
 
 |  | Preset | Modpack |
 |---|---|---|
-| What it holds | A list of mod and data pack projects, with no versions and no files. Optional Java settings. | Exact files with hashes, one game version, one loader version, and settings files (`overrides`). |
+| What it holds | A list of projects, with no versions and no files: mods, data packs, resource packs and shader packs. Optional Java settings. | Exact files with hashes, one game version, one loader version, and settings files (`overrides`). |
 | Game version | Any. Builds are looked up when it is applied. | The one it was built for. |
-| Where it lands | Applied to an existing or new instance, next to the player's own mods. | Always a new instance, linked to the pack. |
-| Updates | Each mod updates on its own, within the game version. | The pack author publishes a new version. The launcher shows the difference and keeps settings the player changed. |
+| Where it lands | Applied to an existing or new instance, next to the player's own mods and packs. | Always a new instance, linked to the pack. |
+| Updates | Each mod and pack updates on its own, within the game version. | The pack author publishes a new version. The launcher shows the difference and keeps settings the player changed. |
 | File format | One small JSON file of the launcher's own. | Modrinth's `.mrpack`, an open and documented format. |
 | Use it to | Carry favourite mods across game versions. | Play a finished, tuned set, or hand an exact setup to a friend. |
 

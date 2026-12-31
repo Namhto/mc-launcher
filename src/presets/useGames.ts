@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { commands, type PresetGames, type PresetSeen } from "../core/bindings";
+import { keyOf } from "./shelves";
 import { afterChanges } from "./usePresets";
 
 interface Answer {
@@ -13,13 +14,13 @@ interface Answer {
 
 /**
  * For which versions of the player's instances a preset is ready. What was known before is there at once, and what
- * Modrinth says about the rest takes its place. It is asked again when the mods of the preset or its builds are others.
+ * Modrinth says about the rest takes its place. It is asked again when the preset has other entries or its builds are others, and not when only their order is another one.
  * Until then what went wrong is still said, so that nothing on the screen moves away and back.
  */
 export function useGames({ id, builds, entries }: PresetSeen) {
   const [answer, setAnswer] = useState<Answer>();
   const [tries, setTries] = useState(0);
-  const question = JSON.stringify([id, builds, entries.map(({ project, kind }) => [project, kind]), tries]);
+  const question = JSON.stringify([id, builds, entries.map(keyOf).sort(), tries]);
   const [answered, setAnswered] = useState<string>();
   useEffect(() => {
     let isWanted = true;

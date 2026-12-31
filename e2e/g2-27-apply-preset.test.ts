@@ -92,7 +92,7 @@ test.skipIf(!inject("testBuild"))("G2-27 A preset is applied to an instance, all
   // One press brings it all, and what was there is as it was.
   await main.getByRole("button", { name: "Install 3 mods" }).click();
   // When that was is said later. Now Go back stands beside what was just done.
-  await main.getByText("Lights is applied.").waitFor();
+  await main.getByText("Lights is applied").waitFor();
   expect(await main.getByText(/^Lights was applied on /).count()).toBe(0);
   await expect.poll(rows).toEqual(["Candles", "Early Lamps", "Glass", "Lamps", "mine.jar"]);
   const after = await onDisk();
@@ -120,7 +120,7 @@ test.skipIf(!inject("testBuild"))("G2-27 A preset is applied to an instance, all
   await choose(main.getByRole("combobox", { name: "Preset" }), "Lights");
   await expect.poll(lines).toEqual(["2 mods are there already", "2 mods go away"]);
   await main.getByRole("button", { name: "Apply" }).click();
-  await main.getByText("Lights is applied.").waitFor();
+  await main.getByText("Lights is applied").waitFor();
   await expect.poll(rows).toEqual(["Candles", "Early Lamps"]);
   await main.getByRole("link", { name: /^Settings/ }).click();
   await main.getByRole("link", { name: /^Mods/ }).click();

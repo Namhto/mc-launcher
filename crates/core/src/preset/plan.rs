@@ -9,12 +9,13 @@ use serde::Serialize;
 use specta::Type;
 
 use super::Preset;
+use crate::content::iris;
 use crate::content::lock::Reason;
 use crate::content::plan::{ModProblem, NamedMod, Names, Present, Step, What, steps_of};
 use crate::content::resolve::{
     From, Outcome, Question, Told, Wanted, Worked, best, projects_needed, resolve, with_answers,
 };
-use crate::content::{Build, Fits, Kind, Source};
+use crate::content::{Build, Fits, Kind, Source, SourceId};
 use crate::error::Result;
 use crate::text::say;
 
@@ -30,6 +31,14 @@ pub(crate) struct Here {
     pub skipped: BTreeSet<String>,
     /// A file is there of which nobody can say what it needs. It may be any library.
     pub is_unsure: bool,
+    /// Its shader packs need Iris, and the preset does not have it. One that is there stays then.
+    pub wants_iris: bool,
+    /// All files that are there in builds for another version of the game, on or off.
+    pub old: Vec<Present>,
+    /// Those of them that give way to a build that fits, because Iris is one of them or needs it.
+    pub give_way: Vec<Present>,
+    /// The files that are there in builds for this version of the game, by their projects.
+    pub fitting: HashMap<String, Present>,
 }
 
 /// What a preset gives.
@@ -44,6 +53,8 @@ pub struct PresetPlan {
     pub removed: Vec<NamedMod>,
     pub problems: Vec<ModProblem>,
     pub torn: Vec<Torn>,
+    /// What Iris gives when it is wanted for the shader packs. It is none of the entries.
+    pub iris: Option<Gives>,
     /// What has to happen for it. A mod comes after those that it needs.
     pub(crate) steps: Vec<Step>,
 }
@@ -144,7 +155,13 @@ fn work_out(
         project: one.project.clone(),
         build: one.version.clone(),
     });
-    let wanted: Vec<Wanted> = wanted.collect();
+    let mut wanted: Vec<Wanted> = wanted.collect();
+    if here.wants_iris {
+        wanted.push(Wanted {
+            project: iris::PROJECT.to_owned(),
+            build: None,
+        });
+    }
     let mut asks: BTreeSet<Question> = here
         .skipped
         .iter()
@@ -180,7 +197,14 @@ fn work_out(
     }
 
     let mut names = Names::new(&here.there, told);
-    let entries = preset.entries.iter().map(|one| PlannedEntry {
+    let iris = here.wants_iris.then(|| {
+        let entry = super::Entry::new(SourceId::Modrinth, iris::PROJECT);
+        gives(&entry, preset, &outcome, games, &mut names, &changed)
+    });
+    // Those that are packs have a plan of their own.
+    let entries = preset.entries.iter();
+    let entries = entries.filter(|one| matches!(one.kind, Kind::Mod | Kind::DataPack));
+    let entries = entries.map(|one| PlannedEntry {
         name: called(one, &mut names),
         gives: match one.kind {
             Kind::Mod if is_skipped(&one.project) => {
@@ -243,6 +267,7 @@ fn work_out(
         removed,
         problems,
         torn,
+        iris,
         steps,
     }))
 }
@@ -387,4 +412,4 @@ fn gives(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

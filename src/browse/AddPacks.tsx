@@ -8,6 +8,7 @@ import { Button } from "../parts/Button";
 import { Ticks } from "../parts/FilterCard";
 import { InstallButton } from "../parts/InstallButton";
 import { useInstalls } from "../parts/useInstalls";
+import type { ComponentProps } from "react";
 import { showIris } from "../instances/hiddenIris";
 import { openHere } from "../shell/openHere";
 import { addressOfInstance } from "../shell/route";
@@ -83,7 +84,7 @@ const all = <Box extends string>(ticked: Box[], group: Record<Box, readonly Pack
 const asking =
   <Chosen,>(kind: PackKind, categories: (chosen: Chosen) => PackCategory[][]): Shelf<Chosen, FoundPack>["ask"] =>
   async (instance, { chosen, others: older, ...wanted }) => {
-    const answer = await commands.findPacks(instance!, kind, { ...wanted, categories: categories(chosen), older });
+    const answer = await commands.findPacks(instance, kind, { ...wanted, categories: categories(chosen), older });
     if (answer.status === "error") return answer;
     const { packs, total, there, older: others } = answer.data;
     return { status: "ok", data: { list: packs, total, there, others } };
@@ -200,6 +201,22 @@ const SHADERS: Shelf<Shader, FoundPack> = {
 function warning({ newestFor, isTooOld }: FoundPack) {
   return newestFor ? say(isTooOld ? "find-packs.too-old" : "find-packs.newest-for", { version: newestFor }) : null;
 }
+
+/** Without an instance no pack is made for another version. */
+const forAPreset = <Chosen,>(shelf: Shelf<Chosen, FoundPack>, there: (count: number) => string): Shelf<Chosen, FoundPack> => ({
+  ...shelf,
+  words: {
+    ...shelf.words,
+    there: { box: () => say("presets.show.new"), line: there, show: () => say("presets.show-there.packs") },
+    others: undefined,
+  },
+});
+const RESOURCES_FOR_A_PRESET = forAPreset(RESOURCES, (count) => say("presets.there.resource", { count }));
+const SHADERS_FOR_A_PRESET = forAPreset(SHADERS, (count) => say("presets.there.shader", { count }));
+
+/** The packs of Modrinth for every version of the game, for a preset. */
+export const PacksForAPreset = ({ kind, ...props }: { kind: PackKind } & Omit<ComponentProps<typeof Browser<Resource, FoundPack>>, "shelf" | "instance">) =>
+  kind === "shader" ? <Browser shelf={SHADERS_FOR_A_PRESET} instance={null} {...props} /> : <Browser shelf={RESOURCES_FOR_A_PRESET} instance={null} {...props} />;
 
 /** The packs of Modrinth that an instance can have: resource packs, or shader packs for Iris. */
 export function AddPacks({ id, kind, heading }: Props) {

@@ -1,16 +1,32 @@
-import type { PresetSeen } from "../core/bindings";
+import type { EntrySeen, PresetSeen } from "../core/bindings";
+import type { PresetPart } from "../shell/route";
 import { say } from "../text/say";
 import { hasJava } from "./PresetJava";
+import { entriesOn, SHELVES } from "./shelves";
 
 /** Whether an instance needs Fabric for a preset. */
 export const hasMods = ({ entries }: PresetSeen) => entries.some(({ kind }) => kind === "mod");
 
-/** How many mods and data packs a preset has, each kind for itself. */
+/** Whether it brings something into an instance that is a file there. */
+export const bringsFiles = ({ entries }: PresetSeen) => entries.some(({ kind }) => kind !== "datapack");
+
+/** The first part that shows something of it, on its own screen and in an instance that has it. */
+export const partFor = (preset: PresetSeen): PresetPart => SHELVES.find((shelf) => entriesOn(shelf, preset).length > 0) ?? "settings";
+
+/** How many mods and packs a preset has, each kind for itself. */
 export function kindsIn({ entries, java }: PresetSeen): string[] {
-  const packs = entries.filter(({ kind }) => kind === "datapack").length;
-  const mods = entries.length - packs;
-  if (mods + packs === 0) return [hasJava(java) ? say("presets.only-java") : say("presets.no-entries")];
-  return [...(mods ? [say("presets.mods", { count: mods })] : []), ...(packs ? [say("presets.packs", { count: packs })] : [])];
+  if (entries.length === 0) return [hasJava(java) ? say("presets.only-java") : say("presets.no-entries")];
+  /** These in words, when there are any. */
+  const some = (of: EntrySeen["kind"], words: (values: { count: number }) => string) => {
+    const count = entries.filter(({ kind }) => kind === of).length;
+    return count > 0 ? [words({ count })] : [];
+  };
+  return [
+    ...some("mod", (values) => say("presets.mods", values)),
+    ...some("resourcepack", (values) => say("presets.resource-packs", values)),
+    ...some("shaderpack", (values) => say("presets.shader-packs", values)),
+    ...some("datapack", (values) => say("presets.packs", values)),
+  ];
 }
 
 /** The same within a sentence, such as "12 mods, 1 data pack". */

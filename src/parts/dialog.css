@@ -108,6 +108,7 @@
   align-items: center;
   gap: var(--space-4);
   min-height: var(--target);
+  overflow-wrap: anywhere;
 }
 
 .dialog-check input {

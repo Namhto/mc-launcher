@@ -48,7 +48,7 @@ const SHADERS: &str = "shaders";
 const ASSETS: &str = "assets";
 
 /// The kinds of packs that an instance has a folder for. The game reads resource packs, and Iris reads shader packs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum PackKind {
     #[default]
@@ -86,6 +86,12 @@ impl PackKind {
     pub(crate) fn changing(self) -> InstanceWork {
         self.pick(InstanceWork::ChangePacks, InstanceWork::ChangeShaders)
     }
+}
+
+/// The kind of packs that this is, when an instance has a folder for it.
+pub(crate) fn pack_kind(kind: Kind) -> Option<PackKind> {
+    let mut kinds = [PackKind::Resource, PackKind::Shader].into_iter();
+    kinds.find(|one| one.content() == kind)
 }
 
 /// A pack in the folder of an instance. A shader pack says nothing about itself and nothing about formats.
@@ -341,6 +347,32 @@ fn seen_in(root: &Path, id: &str, kind: PackKind) -> Result<Vec<InstancePack>> {
     let on = folder.parent();
     let on = on.map_or(Ok(Vec::new()), |game| change::packs_on(game, kind))?;
     packs_in(&folder, kind, &lock, &on)
+}
+
+/// The files of the packs of an instance that are there and are on once the game has ended, beginning with the one that
+/// wins. When the file of the game cannot be read, none is. It blocks.
+pub(crate) fn on_later(root: &Path, id: &str, kind: PackKind) -> Result<Vec<String>> {
+    let lock = Lock::read(&instance::folder_of(root, id)?).unwrap_or_default();
+    let folder = instance::packs_of(root, id, kind)?;
+    let game = instance::game_of(root, id)?;
+    // A name in the file of the game can be anything, also the address of another computer. So nobody looks for it.
+    let there = in_folder(&folder, kind).map_err(|error| not_read(&folder, kind, &error))?;
+    let is_there = |file: &String| there.iter().any(|(name, _)| name == file);
+    let mut on = change::packs_on(&game, kind).unwrap_or_default();
+    on.retain(is_there);
+    let waits = |file: &str| lock.waits_for_pack(kind, file, &stamp_of(&folder.join(file)));
+    let comes = lock.waiting_packs.iter();
+    let comes = comes.filter(|one| one.kind == kind && is_there(&one.file));
+    let comes = comes.filter(|one| waits(&one.file) == Some(ModChange::TurnOn));
+    // The one that is done last wins.
+    let mut later: Vec<String> = comes.rev().map(|one| one.file.clone()).collect();
+    let is_new = !later.is_empty() && !kind.is_resource();
+    let stays = on
+        .into_iter()
+        .filter(|file| !is_new && waits(file).is_none());
+    let stays: Vec<String> = stays.filter(|file| !later.contains(file)).collect();
+    later.extend(stays);
+    Ok(later)
 }
 
 /// The shader pack that is on goes off when another one waits to be turned on, whoever has turned it on since.

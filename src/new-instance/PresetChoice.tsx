@@ -1,10 +1,9 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { commands, type PlannedMod, type PresetPlanSeen, type PresetSeen } from "../core/bindings";
+import { commands, type PackResult, type PlannedMod, type PresetPlanSeen, type PresetSeen } from "../core/bindings";
 import { Button } from "../parts/Button";
 import { Dropdown } from "../parts/Dropdown";
 import { Problem } from "../parts/Problem";
 import { PlanInFull } from "../presets/PlanInWords";
-import { isPlain } from "../presets/applyAtOnce";
 import { hasJava } from "../presets/PresetJava";
 import { usePlan } from "../presets/usePlan";
 import { hasMods, whatIsIn } from "../presets/whatIsIn";
@@ -110,10 +109,14 @@ export function PresetChoice({ presets, value, noFabric, onChange, found }: Prop
 
 /** "For 26.4.1: 10 are ready, 1 is a beta, 2 are not there yet." */
 function inOneLine(plan: PresetPlanSeen, isWithJava: boolean): string {
-  const { game: version, mods, files } = plan;
+  const { game: version, mods, packs, iris, files } = plan;
   /** These mods in words, when there are any. */
   const some = (is: (result: PlannedMod["result"]) => boolean, words: (values: { count: number }) => string) => {
     const count = mods.filter(({ result }) => is(result)).length;
+    return count > 0 ? [words({ count })] : [];
+  };
+  const somePacks = (kinds: PackResult["type"][], words: (values: { count: number }) => string) => {
+    const count = packs.filter(({ result }) => kinds.includes(result.type)).length;
     return count > 0 ? [words({ count })] : [];
   };
   const parts = [
@@ -123,10 +126,14 @@ function inOneLine(plan: PresetPlanSeen, isWithJava: boolean): string {
     ...some(({ type }) => type === "missing", (values) => say("new-instance.preset.missing", values)),
     ...some(({ type }) => type === "gone", (values) => say("new-instance.preset.gone", values)),
     ...some(({ type }) => type === "notAMod", (values) => say("new-instance.preset.packs", values)),
+    ...somePacks(["ready"], (values) => say("new-instance.preset.packs-ready", values)),
+    ...(iris?.type === "comes" ? [say("new-instance.preset.iris")] : []),
+    ...somePacks(["forAnother"], (values) => say("new-instance.preset.packs-another", values)),
+    ...somePacks(["missing", "gone"], (values) => say("new-instance.preset.packs-missing", values)),
   ];
   const given = say("new-instance.preset.plan", { version, parts: parts.join(", ") });
   const java = isWithJava ? [say("new-instance.preset.java")] : [];
   // Without anything to decide it all comes with Create.
-  const next = isPlain(plan) || (files === 0 && !isWithJava) ? [] : [say("new-instance.preset.next")];
+  const next = plan.isPlain || (files === 0 && !isWithJava) ? [] : [say("new-instance.preset.next")];
   return [given, ...java, ...next].join(" ");
 }

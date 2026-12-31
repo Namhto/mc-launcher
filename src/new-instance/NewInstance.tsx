@@ -13,12 +13,13 @@ import { addressOf, addressOfApplyTo, addressOfChoiceFor, addressOfPreset, asksF
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { day } from "../text/day";
-import { applyAtOnce, isPlain } from "../presets/applyAtOnce";
+import { applyAtOnce } from "../presets/applyAtOnce";
+import { packsToFetch } from "../presets/PlanInWords";
 import { hasJava } from "../presets/PresetJava";
 import { say } from "../text/say";
 import { useFabric } from "../parts/useFabric";
 import { usePresets } from "../presets/usePresets";
-import { hasMods } from "../presets/whatIsIn";
+import { bringsFiles, hasMods, partFor } from "../presets/whatIsIn";
 import "./newInstance.css";
 import { PresetChoice, useNewPlan } from "./PresetChoice";
 import { useVersions } from "./useVersions";
@@ -133,7 +134,8 @@ function Choices({ versions, known: { presets, problem: noPresets }, preset: giv
   const loader = loaders?.all.find(({ version }) => version === wantedLoader)?.version ?? loaders?.usual;
 
   const found = useNewPlan(version?.id, preset);
-  const mods = found.plan?.files ?? 0;
+  const packs = found.plan ? packsToFetch(found.plan) : 0;
+  const mods = (found.plan?.files ?? 0) - packs;
 
   /** Nothing until the player types: then the name goes with the version. */
   const [typedName, setTypedName] = useState<string>();
@@ -176,12 +178,12 @@ function Choices({ versions, known: { presets, problem: noPresets }, preset: giv
     const answer = await commands.createInstance({ name, game, loader: fabrics, folder: ownFolder, memoryMb });
     if (answer.status === "ok") {
       const { id } = answer.data;
-      const isApplied = preset !== undefined && (hasJava(preset.java) || bringsMods);
+      const isApplied = preset !== undefined && (hasJava(preset.java) || bringsFiles(preset));
       // The preset comes also when the player has left the screen meanwhile. The game is on its way beside it.
-      const isToDecide = found.plan && !isPlain(found.plan);
+      const isToDecide = found.plan && !found.plan.isPlain;
       const isBegun = isApplied && !isToDecide && (await applyAtOnce(id, preset.id));
       if (!isOpen.current) return;
-      if (isBegun) goToInstance(id, bringsMods ? "mods" : "settings");
+      if (isBegun) goToInstance(id, partFor(preset));
       else if (isApplied) goToApplyTo(id, preset.id);
       else if (isModded) goToAddMods(id);
       else goToNew(id);
@@ -315,7 +317,7 @@ function Choices({ versions, known: { presets, problem: noPresets }, preset: giv
           </MoreOptions>
         </form>
       </div>
-      <FormFoot line={version && whatComes(version.id, isModded, mods)}>
+      <FormFoot line={version && whatComes(version.id, isModded, mods, packs)}>
         <ButtonLink href={back} onClick={openHere}>
           {say("new-instance.cancel")}
         </ButtonLink>
@@ -328,9 +330,11 @@ function Choices({ versions, known: { presets, problem: noPresets }, preset: giv
 }
 
 /** What is downloaded for it. */
-function whatComes(version: string, isModded: boolean, mods: number): string {
-  if (!isModded) return say("new-instance.download", { version });
-  return mods > 0 ? say("new-instance.download.mods", { version, count: mods }) : say("new-instance.download.fabric", { version });
+function whatComes(version: string, isModded: boolean, mods: number, packs: number): string {
+  const game = !isModded ? say("new-instance.download", { version }) : mods > 0 ? say("new-instance.download.mods", { version, count: mods }) : say("new-instance.download.fabric", { version });
+  // Shader packs bring Iris along, and it needs Fabric.
+  if (!isModded && mods > 0) return `${game} ${say("new-instance.download.iris", { count: mods + packs })}`;
+  return packs > 0 ? `${game} ${say("new-instance.download.packs", { count: packs })}` : game;
 }
 
 /** The name of the folder that an instance of this name gets, as far as the player does not choose it. */

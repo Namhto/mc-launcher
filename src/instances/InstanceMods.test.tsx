@@ -92,7 +92,7 @@ beforeEach(() => {
   opening = () => null;
   icons = iconsInTests();
   presets = [];
-  portable = { mods: ["Jade", "Sodium"], pinned: [], local: [], off: [], libraries: false, strays: [] };
+  portable = { mods: ["Jade", "Sodium"], pinned: [], local: [], off: [], libraries: false, strays: [], packs: [] };
   window.location.hash = "#/instance/modded/mods";
   mockIPC(async (command, args) => {
     if (command === "tasks") return [];
@@ -261,12 +261,12 @@ test("an applied preset is named as what the player can go back from", async () 
 test("the tab says how the preset went that the player has just applied, once", async () => {
   setLastApplied({ task: 7, instance: "modded", preset: "mine" });
   await open();
-  await send({ instance: { id: "modded", work: "apply", project: null }, state: { type: "finished" }, stage: "My mods is applied.", ending: 1 });
-  screen.getByText("My mods is applied.");
+  await send({ instance: { id: "modded", work: "apply", project: null }, state: { type: "finished" }, stage: "My mods is applied", ending: 1 });
+  screen.getByText("My mods is applied");
   cleanup();
   await open();
-  await send({ instance: { id: "modded", work: "apply", project: null }, state: { type: "finished" }, stage: "My mods is applied.", ending: 1 });
-  expect(screen.queryByText("My mods is applied.")).toBeNull();
+  await send({ instance: { id: "modded", work: "apply", project: null }, state: { type: "finished" }, stage: "My mods is applied", ending: 1 });
+  expect(screen.queryByText("My mods is applied")).toBeNull();
 });
 
 test("the More menu leads to the choice of a preset", async () => {
@@ -664,7 +664,7 @@ test("an instance without mods can get a preset, and says when it is on its way"
   expect((await screen.findByRole("link", { name: "Apply a preset" })).getAttribute("href")).toBe("#/apply-to-instance/modded");
   await send({ instance: { id: "modded", work: "apply", project: null }, title: "Fabric Performance: applying Lights" });
   expect(screen.queryByText(NONE)).toBeNull();
-  screen.getByText("The mods of the preset are on their way.");
+  screen.getByText("The preset is on its way.");
 });
 
 test("the switches wait for work with the mods and for a start of the game", async () => {
@@ -1066,7 +1066,7 @@ const SAVE = "Save these mods as a preset";
 const lines = () => [...screen.getByRole("dialog", { name: SAVE }).querySelectorAll(".dialog-content > p:not([role])")].map((one) => one.textContent);
 
 test("the mods become a preset, which is shown then", async () => {
-  portable = { mods: ["Jade", "Sodium", "Iris", "Lamps", "Candles"], pinned: ["Iris"], local: ["mine.jar", "other.jar"], off: ["Torches"], libraries: true, strays: ["Glass"] };
+  portable = { mods: ["Jade", "Sodium", "Iris", "Lamps", "Candles"], pinned: ["Iris"], local: ["mine.jar", "other.jar"], off: ["Torches"], libraries: true, strays: ["Glass"], packs: [] };
   await open();
   await choose("Mods", SAVE);
   expect(lines()).toEqual([
@@ -1098,12 +1098,40 @@ test("the mods become a preset, which is shown then", async () => {
   fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
   screen.getByRole("dialog", { name: SAVE });
   answer();
-  expect(begun.at(-1)).toEqual(["save_as_preset", { instance: "modded", name: "Shaders" }]);
+  expect(begun.at(-1)).toEqual(["save_as_preset", { instance: "modded", name: "Shaders", withPacks: false }]);
   await waitFor(() => expect(window.location.hash).toBe("#/preset/shaders%20and%20more"));
 });
 
+test("the packs of an instance go into its preset when the player wants them", async () => {
+  const packs: Portable["packs"] = [
+    { kind: "resource", known: ["Fancy", "Plain"], local: ["own.zip"] },
+    { kind: "shader", known: ["Mist"], local: [] },
+  ];
+  portable = { mods: ["Jade"], pinned: [], local: ["mine.jar"], off: [], libraries: false, strays: [], packs };
+  await open();
+  await choose("Mods", SAVE);
+  const box = screen.getByRole<HTMLInputElement>("checkbox", { name: "Take its 3 packs along: Fancy, Plain, Mist" });
+  expect(box.checked).toBe(false);
+  expect(lines()).toEqual(["1 mod goes into the preset: Jade", "Added by hand, so a preset cannot hold them: mine.jar"]);
+  fireEvent.click(box);
+  // What cannot come along is said once somebody wants the packs.
+  expect(lines()[1]).toBe("Added by hand, so a preset cannot hold them: mine.jar, own.zip");
+  await press("Save");
+  expect(begun.at(-1)).toEqual(["save_as_preset", { instance: "modded", name: "Fabric Performance", withPacks: true }]);
+  cleanup();
+
+  // Without a mod for it they are what the preset is about.
+  portable = { mods: [], pinned: [], local: [], off: [], libraries: false, strays: [], packs };
+  await open();
+  await choose("Mods", SAVE);
+  expect(lines().slice(0, 2)).toEqual(["None of these mods can go into a preset.", "3 packs go into the preset: Fancy, Plain, Mist"]);
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  await press("Save");
+  expect(begun.at(-1)).toEqual(["save_as_preset", { instance: "modded", name: "Fabric Performance", withPacks: true }]);
+});
+
 test("without a mod for a preset the question only says why", async () => {
-  portable = { mods: [], pinned: [], local: ["mine.jar"], off: [], libraries: false, strays: [] };
+  portable = { mods: [], pinned: [], local: ["mine.jar"], off: [], libraries: false, strays: [], packs: [] };
   await open();
   await choose("Mods", SAVE);
   expect(lines()).toEqual(["None of these mods can go into a preset.", "Added by hand, so a preset cannot hold them: mine.jar"]);

@@ -46,7 +46,7 @@ async fn a_preset_gets_the_mods_that_the_player_chose() {
 
     let made = trial
         .core
-        .save_as_preset("modded", " Shaders ")
+        .save_as_preset("modded", " Shaders ", false)
         .await
         .unwrap();
     assert_eq!((&*made.id, &*made.name), ("shaders", "Shaders"));
@@ -99,7 +99,7 @@ async fn a_chosen_version_goes_along_and_a_mod_that_is_off_does_not() {
 
     let refused = trial
         .core
-        .save_as_preset("modded", "Mine")
+        .save_as_preset("modded", "Mine", false)
         .await
         .unwrap_err();
     assert_eq!(refused.code, ErrorCode::InvalidInput);
@@ -120,7 +120,11 @@ async fn without_an_answer_from_modrinth_the_preset_is_made_all_the_same() {
     .unwrap();
     trial.server.serve("/v2/projects", [Answer::status(500)]);
 
-    let made = trial.core.save_as_preset("modded", "Mine").await.unwrap();
+    let made = trial
+        .core
+        .save_as_preset("modded", "Mine", false)
+        .await
+        .unwrap();
 
     assert_eq!(made.entries.len(), 1);
     assert_eq!(made.entries[0].short, None);
@@ -195,7 +199,11 @@ async fn a_name_that_cannot_be_is_refused_before_modrinth_is_asked() {
     trial.add("iris").await;
     let before = trial.server.requests().len();
 
-    let refused = trial.core.save_as_preset("modded", " ").await.unwrap_err();
+    let refused = trial
+        .core
+        .save_as_preset("modded", " ", false)
+        .await
+        .unwrap_err();
 
     assert_eq!(refused.code, ErrorCode::InvalidInput);
     assert_eq!(trial.server.requests().len(), before);
@@ -216,7 +224,11 @@ async fn a_slow_modrinth_does_not_hold_the_preset_up() {
     trial.server.serve("/v2/projects", [late]);
 
     let begun = Instant::now();
-    let made = trial.core.save_as_preset("modded", "Mine").await.unwrap();
+    let made = trial
+        .core
+        .save_as_preset("modded", "Mine", false)
+        .await
+        .unwrap();
 
     assert_eq!(made.entries.len(), 1);
     assert!(begun.elapsed() < Duration::from_secs(10));

@@ -5,6 +5,7 @@
 
 pub mod apply;
 pub mod matrix;
+pub(crate) mod packs;
 pub mod plan;
 
 use std::collections::HashSet;
@@ -17,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use specta::Type;
 
+use crate::content::packs::PackKind;
 use crate::content::portable::Chosen;
 use crate::content::{Kind, SourceId, Stage};
 use crate::error::{Error, ErrorCode, Result};
@@ -108,6 +110,7 @@ pub struct UnusablePreset {
 impl From<Chosen> for Entry {
     fn from(one: Chosen) -> Self {
         Self {
+            kind: one.kind,
             version: one.version,
             ..Self::new(one.source, one.project)
         }
@@ -150,6 +153,29 @@ impl Preset {
     /// Whether an instance needs a mod loader for it.
     pub(crate) fn has_mods(&self) -> bool {
         self.entries.iter().any(|one| one.kind == Kind::Mod)
+    }
+
+    /// The entries of one kind of packs, beginning with the one that wins.
+    pub(crate) fn packs(&self, kind: PackKind) -> impl Iterator<Item = &Entry> {
+        let kind = kind.content();
+        self.entries.iter().filter(move |one| one.kind == kind)
+    }
+
+    /// The first and the last one of a kind have nowhere to go on one side, and stay.
+    fn move_entry(&mut self, project: &str, kind: Kind, is_up: bool) {
+        let of_kind = self.entries.iter().enumerate();
+        let of_kind = of_kind.filter(|(_, one)| one.kind == kind);
+        let of_kind: Vec<usize> = of_kind.map(|(at, _)| at).collect();
+        let place = of_kind
+            .iter()
+            .position(|&at| self.entries[at].project == project);
+        let other = place.and_then(|at| match is_up {
+            true => at.checked_sub(1),
+            false => Some(at + 1),
+        });
+        if let (Some(at), Some(&other)) = (place, other.and_then(|at| of_kind.get(at))) {
+            self.entries.swap(of_kind[at], other);
+        }
     }
 
     fn java_settings(&self) -> JavaSettings {
@@ -247,6 +273,13 @@ pub enum PresetChange {
         project: String,
         kind: Kind,
     },
+    /// Lets an entry change places with the one of its kind above it or below it.
+    #[serde(rename_all = "camelCase")]
+    Move {
+        project: String,
+        kind: Kind,
+        is_up: bool,
+    },
 }
 
 fn releases() -> Stage {
@@ -332,7 +365,7 @@ impl Entry {
 
     /// What is wrong with it. The IDs go into addresses.
     fn fault(&self) -> Option<String> {
-        if !matches!(self.kind, Kind::Mod | Kind::DataPack) {
+        if self.kind == Kind::Modpack {
             return Some(format!("a preset has no {:?}", self.kind));
         }
         if !self.source.has_id(&self.project) {
@@ -496,6 +529,11 @@ pub fn change_one(root: &Path, id: &str, wanted: PresetChange) -> Result<Saved> 
         PresetChange::Remove { project, kind } => preset
             .entries
             .retain(|one| one.kind != kind || one.project != project),
+        PresetChange::Move {
+            project,
+            kind,
+            is_up,
+        } => preset.move_entry(&project, kind, is_up),
     })?;
     Ok(Saved {
         id: id.to_owned(),
@@ -519,13 +557,25 @@ pub(crate) fn java_of(root: &Path, ids: &[String]) -> (Vec<(String, JavaSettings
     (said, faults)
 }
 
-/// Adds an entry at the end. One that is there already stays as it is. It blocks.
+/// Adds an entry at the end, or a resource pack before the others. One that is there already stays as it is. It blocks.
 pub fn add(root: &Path, id: &str, entry: Entry) -> Result<Saved> {
     let mut is_full = false;
     let preset = change(root, id, |preset| {
+        let is_it = |one: &Entry| {
+            (one.source, one.kind, &one.project) == (entry.source, entry.kind, &entry.project)
+        };
+        if preset.entries.iter().any(is_it) {
+            return;
+        }
         is_full = preset.entries.len() >= MOST_ENTRIES;
         if !is_full {
-            preset.entries.push(entry);
+            // A new resource pack wins over the others, as in an instance. A new shader pack is not the one in use.
+            let mut entries = preset.entries.iter();
+            let first = entries.position(|one| one.kind == entry.kind);
+            let place = first.filter(|_| entry.kind == Kind::ResourcePack);
+            preset
+                .entries
+                .insert(place.unwrap_or(preset.entries.len()), entry);
         }
     })?;
     if is_full {
@@ -859,7 +909,6 @@ mod tests {
             ("slug", "a b"),
             ("slug", "../a"),
             ("kind", "modpack"),
-            ("kind", "shaderpack"),
             ("kind", "else"),
         ] {
             let mut entry = sound.clone();

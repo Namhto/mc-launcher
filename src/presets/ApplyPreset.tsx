@@ -1,5 +1,5 @@
 import { type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { commands, type Instance, type PlannedMod, type PresetPlanSeen, type PresetSeen } from "../core/bindings";
+import { commands, type Instance, type PresetPlanSeen, type PresetSeen } from "../core/bindings";
 import { useInstances } from "../instances/useInstances";
 import { Button, ButtonLink } from "../parts/Button";
 import { Dropdown } from "../parts/Dropdown";
@@ -19,11 +19,11 @@ import { lastEnding, useTasks } from "../tasks/useTasks";
 import { say } from "../text/say";
 import "./applyPreset.css";
 import { lastApplied, setLastApplied } from "./lastApplied";
-import { PlanInFull, PlanInShort } from "./PlanInWords";
+import { packsToFetch, PlanInFull, PlanInShort } from "./PlanInWords";
 import { hasJava } from "./PresetJava";
 import { usePlan } from "./usePlan";
 import { usePresets } from "./usePresets";
-import { hasMods } from "./whatIsIn";
+import { hasMods, partFor } from "./whatIsIn";
 
 interface Props {
   /** The preset, when the player came from it. */
@@ -46,19 +46,22 @@ export function ApplyPreset({ preset: from, instance: to, chosen, heading }: Pro
   const there = instances?.all ?? [];
   // One that the player came from and that is gone is not replaced by another one.
   const preset = chosenPreset === undefined ? all[0] : all.find(({ id }) => id === chosenPreset);
-  // The first one is one that can get something from it, and that has Fabric already when it needs that.
+  // The first one is one that can get something from it, and that has Fabric already when it needs that. Shader packs come
+  // without Fabric too, but Iris cannot come with them then.
   const isWithout = ({ presets }: Instance) => preset !== undefined && !presets.includes(preset.id);
   const needsFabric = preset !== undefined && hasMods(preset);
-  const isReady = ({ loader }: Instance) => !!loader || !needsFabric;
+  const wantsFabric = needsFabric || preset?.entries.some(({ kind }) => kind === "shaderpack") === true;
+  const isReady = ({ loader }: Instance) => !!loader || !wantsFabric;
   const without = useWithoutFabric(there.filter((one) => !isReady(one)).map(({ game }) => game.version));
-  const isOut = (one: Instance) => !isReady(one) && without?.includes(one.game.version) === true;
-  const others = without && there.filter((one) => !isOut(one));
+  const hasNoFabric = (one: Instance) => !isReady(one) && without?.includes(one.game.version) === true;
+  const isOut = (one: Instance) => needsFabric && hasNoFabric(one);
+  const others = without && there.filter((one) => !hasNoFabric(one));
   const first = there.find((one) => isWithout(one) && isReady(one)) ?? (others && (others.find(isWithout) ?? others[0] ?? there[0]));
   if (chosenInstance === undefined && first && preset) setChosenInstance(first.id);
   const instance = there.find(({ id }) => id === chosenInstance);
   const notFor = ({ game }: Instance) => say("new-instance.modded.not-for", { version: game.version });
   /** What there is to know about an instance before it is chosen. */
-  const about = (one: Instance) => (isOut(one) ? notFor(one) : !isReady(one) ? say("apply.adds-fabric") : preset && !isWithout(one) ? say("apply.has-it") : undefined);
+  const about = (one: Instance) => (isOut(one) ? notFor(one) : hasNoFabric(one) ? say("apply.iris.no-fabric", { version: one.game.version }) : !isReady(one) ? say("apply.adds-fabric") : preset && !isWithout(one) ? say("apply.has-it") : undefined);
   const isKnown = presets !== undefined && instances !== undefined;
   const back =
     to === undefined
@@ -119,7 +122,7 @@ export function ApplyPreset({ preset: from, instance: to, chosen, heading }: Pro
               <p>{`${notFor(instance)} ${say("new-instance.preset.without")}`}</p>
             </div>
           ) : preset.entries.length === 0 && !hasJava(preset.java) ? (
-            <NotYet text={say("presets.empty")} button={say("mods.title")} address={addressOfAddToPreset(preset.id)} />
+            <NotYet text={say("presets.empty")} button={say("mods.title")} address={addressOfAddToPreset(preset.id, "mods")} />
           ) : (
             <Review key={JSON.stringify([preset.id, instance.id])} preset={preset} instance={instance} back={back.address} heading={heading} />
           )}
@@ -211,7 +214,7 @@ function Review({ preset, instance, back, heading }: OfAReview) {
   const isWorking = going !== undefined || (started !== undefined && !end) || end?.isDone === true;
 
   // What changed is seen there.
-  const part = preset.entries.length > 0 ? "mods" : "settings";
+  const part = partFor(preset);
   useEffect(() => {
     if (end?.isDone) {
       setLastApplied({ task: end.id, instance: instance.id, preset: preset.id });
@@ -235,7 +238,7 @@ function Review({ preset, instance, back, heading }: OfAReview) {
     setStarted(undefined);
     wasPressed.current = true;
   };
-  const decide = ({ project }: PlannedMod, isWanted: boolean) => {
+  const decide = (project: string, isWanted: boolean) => {
     if (isWorking) return;
     forget();
     setSkipped((before) => [...before.filter((one) => one !== project), ...(isWanted ? [] : [project])]);
@@ -290,7 +293,7 @@ function Review({ preset, instance, back, heading }: OfAReview) {
             ) : (
               plan.changes && (
                 <Button primary aria-disabled={isAsking || undefined} onClick={() => void apply()}>
-                  {plan.files > 0 ? say("apply.install", { count: plan.files }) : say("apply.do")}
+                  {install(plan)}
                 </Button>
               )
             )}
@@ -299,6 +302,15 @@ function Review({ preset, instance, back, heading }: OfAReview) {
       )}
     </>
   );
+}
+
+/** What the button does, for what is fetched. */
+function install(plan: PresetPlanSeen): string {
+  const { files: count } = plan;
+  const packs = packsToFetch(plan);
+  if (count === 0) return say("apply.do");
+  if (packs === 0) return say("apply.install", { count });
+  return packs === count ? say("apply.install-packs", { count }) : say("apply.install-files", { count });
 }
 
 /** What has to be fetched. */

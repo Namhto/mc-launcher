@@ -35,7 +35,7 @@ test.skipIf(!inject("testBuild"))("G2-2 One preset gives two game versions their
     await main.getByRole("button", { name: "More for Mods" }).click();
     await page.getByRole("menuitem", { name: "Apply a preset" }).click();
     await main.getByRole("button", { name: /^Install \d+ mods?$/ }).click({ timeout: 60_000 });
-    await main.getByText("Four is applied.").waitFor({ timeout: 180_000 });
+    await main.getByText("Four is applied").waitFor({ timeout: 180_000 });
     const mods = await modsIn(path.join(folderOf(id), ".minecraft", "mods"));
     console.log(`G2-2: ${id} has ${mods.map(({ file }) => file).join(", ")}`);
     return new Map(mods.map(({ id, version }) => [id, version]));
