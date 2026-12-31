@@ -5,7 +5,7 @@ import { Problem } from "../parts/Problem";
 import { RenameDialog } from "../parts/RenameDialog";
 import { Tab, Tabs } from "../parts/Tabs";
 import { openHere } from "../shell/openHere";
-import { addressOf, addressOfInstance, goTo, goToLogs, type InstancePart, nameThePart, useInstancePart } from "../shell/route";
+import { addressOf, addressOfInstance, goTo, goToLogs, type InstancePart, nameThePart, useInstancePart, useShownWorld } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
 import { goingFor } from "../tasks/going";
@@ -37,6 +37,7 @@ interface Props {
 export function InstanceScreen({ id, signIn, heading }: Props) {
   const tasks = useTasks();
   const named = useInstancePart();
+  const shownWorld = useShownWorld();
   const games = useGames();
   const game = games.find((one) => one.instance === id);
   /** How often mods were removed here. The tab says how many there are. */
@@ -175,7 +176,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
               onRemoved={() => setRemovals((before) => before + 1)}
             />
           ) : part === "worlds" ? (
-            <InstanceWorlds id={id} ending={`${lastEnding(tasks)} ${game?.since}`} count={instance.worlds} />
+            <InstanceWorlds id={id} tasks={tasks} since={game?.since} count={instance.worlds} folder={shownWorld} />
           ) : part === "java" ? (
             <JavaOptions instance={instance} ask={ask} startWithout={isAllowed && !game && !task ? startWithout : undefined} />
           ) : (

@@ -16,6 +16,9 @@ pub(crate) const MODS: &str = "cache/mods";
 /// Where resource packs are copied before they go into an instance.
 pub(crate) const PACKS: &str = "cache/packs";
 
+/// Where the worlds are put together that come out of a backup, and where the backups are packed.
+pub(crate) const WORLDS: &str = "cache/worlds";
+
 /// A folder that something is made in. What is still there at the end is only a part of it, and goes.
 pub(crate) struct Aside(PathBuf);
 
@@ -41,7 +44,7 @@ impl Drop for Aside {
 /// Removes what a launcher that was ended in the middle of its work left behind. That can be thousands of
 /// files, so nobody waits for it. What begins meanwhile is not among what is removed.
 pub(crate) fn tidy_up(root: &Path) -> Option<JoinHandle<()>> {
-    let left: Vec<PathBuf> = [COPIES, MODS, PACKS]
+    let left: Vec<PathBuf> = [COPIES, MODS, PACKS, WORLDS]
         .iter()
         .flat_map(|place| left_in(&root.join(place)))
         .collect();

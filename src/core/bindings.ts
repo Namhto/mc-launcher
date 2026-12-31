@@ -215,6 +215,18 @@ export const commands = {
 	worlds: (instance: string, options?: InvokeOptions) => typedError<World[], CoreError>(__TAURI_INVOKE("worlds", { instance }, options)),
 	/** Shows the player the folder of a world. */
 	showWorldFolder: (instance: string, folder: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("show_world_folder", { instance, folder }, options)),
+	/** The backups of the worlds of an instance. It opens each of them. */
+	worldBackups: (instance: string, options?: InvokeOptions) => typedError<WorldBackup[], CoreError>(__TAURI_INVOKE("world_backups", { instance }, options)),
+	/** Makes a backup of a world, which is a task. */
+	backUpWorld: (instance: string, folder: string, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("back_up_world", { instance, folder }, options)),
+	/** Makes a backup of a world and deletes the world then, which is a task. */
+	deleteWorld: (instance: string, folder: string, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("delete_world", { instance, folder }, options)),
+	/** Takes a world out of a backup, which is a task. */
+	restoreWorld: (instance: string, file: string, to: RestoreTo, options?: InvokeOptions) => typedError<Begun, CoreError>(__TAURI_INVOKE("restore_world", { instance, file, to }, options)),
+	/** Puts a backup of a world into the recycle bin. */
+	deleteWorldBackup: (instance: string, file: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("delete_world_backup", { instance, file }, options)),
+	/** Shows the player the folder with the backups of an instance. */
+	showBackupsFolder: (instance: string, options?: InvokeOptions) => typedError<null, CoreError>(__TAURI_INVOKE("show_backups_folder", { instance }, options)),
 	/**
 	 * Makes a new instance and begins to fetch the game for it, which is a task. The first request of the
 	 * launcher makes the network ready, so this does not run in the thread of the window.
@@ -337,6 +349,17 @@ export type AppInfo = {
 	/**  The day of the release, as "2026-12-20". Nothing for a build that is none. */
 	released?: string | null,
 };
+
+/**  Why a backup was made. */
+export type BackupReason = 
+/**  The player asked for it. */
+"player" | 
+/**  The world was deleted then. */
+"beforeDelete" | 
+/**  Another backup took the place of the world then. */
+"beforeRestore" | 
+/**  A newer launcher knows. */
+"other";
 
 /**  What came of asking for some work. */
 export type Begun = 
@@ -585,7 +608,7 @@ export type ForInstance = {
 	/**  The ID of the instance. */
 	id: string,
 	work: InstanceWork,
-	/**  The project of the mod or the pack that is added or updated. */
+	/**  The project of the mod or the pack that is added or updated, or the folder of the world that something is done to. */
 	project?: string | null,
 };
 
@@ -928,6 +951,12 @@ export type InstanceWork =
 "shaders" | 
 /**  Newer builds take the place of its shader packs. */
 "updateShaders" | 
+/**  One of its worlds gets a backup. */
+"backUpWorld" | 
+/**  One of its worlds comes back from a backup. */
+"restoreWorld" | 
+/**  One of its worlds gets a backup and is deleted then. */
+"deleteWorld" | 
 /**  Mods that are there are turned on or off, or removed. That is no task and takes a moment. */
 "change" | 
 /**  Resource packs that are there are turned on or off, removed, or get another place. That is no task either. */
@@ -1644,6 +1673,13 @@ export type RefusedPack = {
 	why: PackFault,
 };
 
+/**  Where a backup goes. */
+export type RestoreTo = 
+/**  Beside the worlds that are there. */
+"new" | 
+/**  In the place of the world that it is of, which gets a backup first. */
+"replace";
+
 /**  The game of an instance, while it runs. */
 export type RunningGame = {
 	/**  The ID of the instance. */
@@ -1686,7 +1722,7 @@ export type SeenPack = {
  */
 export type SettingChange = { type: "whenGameStarts"; data: WhenGameStarts } | 
 /**  The memory for the game, in megabytes, which is a part of [`Settings::java`]. */
-{ type: "memory"; data: number } | { type: "layout"; data: Layout } | { type: "searchWorldNames"; data: boolean } | { type: "collapsedSidebar"; data: boolean };
+{ type: "memory"; data: number } | { type: "layout"; data: Layout } | { type: "searchWorldNames"; data: boolean } | { type: "keptBackups"; data?: number | null } | { type: "collapsedSidebar"; data: boolean };
 
 /**
  *  What the player can set for the whole launcher. A field that a file does not have yet has its
@@ -1705,6 +1741,8 @@ export type Settings = {
 	layout?: Layout,
 	/**  Whether the search of the Instances screen finds an instance by its worlds too. */
 	searchWorldNames?: boolean,
+	/**  How many backups of one world are kept. Without a number it is all of them. */
+	keptBackups?: number | null,
 	/**  Whether the sidebar shows signs alone. Only the player changes it, with the arrow on its edge. */
 	collapsedSidebar?: boolean,
 	/**  What came of the first sign-in. No screen changes it. */
@@ -1851,6 +1889,21 @@ export type World = {
 };
 
 export type WorldAge = "newer" | "older";
+
+/**  A backup as the player sees it. */
+export type WorldBackup = {
+	/**  The name of its file, which no other backup of the instance has. */
+	file: string,
+	/**  The folder of the world that it is of. Nothing when that world is not there any more. */
+	world?: string | null,
+	/**  What the world was called then. */
+	name: string,
+	/**  In seconds since 1970. */
+	made: number,
+	reason: BackupReason,
+	/**  The bytes of the file. */
+	size: number,
+};
 
 /**  Why nobody knows more about a world than its folder says. */
 export type WorldFault = 

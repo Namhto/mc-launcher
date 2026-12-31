@@ -11,13 +11,90 @@
   width: 96px;
 }
 
-/* It takes no room, and a screen reader still knows it. */
-.worlds-looking:empty {
+/* They take no room, and a screen reader still knows them. */
+.worlds-looking:empty,
+.worlds-news:empty {
   position: absolute;
 }
 
-.worlds-of-menu {
-  width: 60px;
+.worlds-looking {
+  margin: 0;
+  color: var(--muted);
+}
+
+/* Most looks are over before anybody could read it. */
+.worlds-looking > span {
+  animation: worlds-looking-later 0.4s step-end;
+}
+
+@keyframes worlds-looking-later {
+  from {
+    visibility: hidden;
+  }
+}
+
+/* The button keeps its place when it says how far it is. */
+.worlds-of-actions {
+  width: 206px;
+}
+
+.instance-mods .table td.world-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.world-actions > * {
+  vertical-align: middle;
+}
+
+.world-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.world-link:hover {
+  text-decoration: underline;
+}
+
+/* The mockup "WorldDetails". */
+.world-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-6);
+}
+
+/* It stands below the tabs and not at the top of a screen. */
+.world-head > .screen-back {
+  flex-basis: 100%;
+  margin: calc(0px - var(--space-7)) 0 0;
+}
+
+.world-head > .mods-name {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.world-head h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--size-heading);
+  font-weight: var(--weight-strong);
+}
+
+.world-tools {
+  display: flex;
+  flex: none;
+  gap: var(--space-4);
+}
+
+.world-backup:focus-visible {
+  outline-offset: calc(0px - var(--space-1));
+}
+
+.world-backup + .world-backup {
+  border-top: 1px solid var(--line);
 }
 
 /* What is said below a name needs the room there. */

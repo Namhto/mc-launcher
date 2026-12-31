@@ -27,6 +27,15 @@ Decided on 28 Dec 2026, built in E12-4 and E12-9 to E12-11. "Importing a world" 
 4. **Copy.** After the last screen the core makes new instances where they are needed, unpacks each world to the side and gives it its place when it is complete. The game is downloaded meanwhile. A copy that fails or is cancelled leaves neither its world nor a new instance made for it behind, and the other worlds stay. When only the download of the game fails, world and instance stay, as in "Create an instance". The file is never changed.
 5. **Play.** For one world the Worlds tab of its instance opens at once and shows how far the copy is. For several, a list does. Play is there as soon as a world is ready.
 
+## Back up, restore and delete a world
+
+1. **Whether it can be done now.** Not while the game of the instance starts or runs, while the instance is copied, or while the same is done to another of its worlds. From 1.16 on the game holds `session.lock` of a world that it has open, also when it was started elsewhere. The launcher then says that the world is open, and does nothing. It holds that file itself while it packs, so that no game opens the world meanwhile.
+2. **Back up.** The world is packed in `cache/worlds/`, and the archive is on the disk for good before it moves into `backups/`. When the task is cancelled or fails, nothing is left of it.
+3. **Keep the limit.** Then the oldest backups of this world that are more than the settings allow are removed for good. The one that the player has just restored stays, and so do those of other worlds.
+4. **Restore as a new world.** The archive is unpacked in `cache/worlds/`. When all of it is there and is a world, it moves into `saves/`, under its old folder or, when that is taken, with (1) after it, as the game does it.
+5. **Restore in place.** The archive is unpacked first, so that a damaged one changes nothing. Then the world that is there gets a backup with the reason `beforeRestore`, and the two change places. When that fails, the old one goes back.
+6. **Delete a world.** It gets a backup with the reason `beforeDelete`, and goes when that is on the disk. The Worlds tab lists it then below the worlds, with Restore. Without a backup nothing is deleted.
+
 ## Install and launch
 
 1. **Resolve.** For an instance with Fabric, make its version in the shared store when it is missing or damaged. Read the version description, layer the one of Fabric over it when there is one, and evaluate its rules for this OS and architecture.

@@ -91,6 +91,12 @@ export type InstancePart = (typeof INSTANCE_PARTS)[number];
 export const addressOfInstance = (id: string, part?: InstancePart) =>
   `${addressOf(INSTANCE)}/${encodeURIComponent(id)}${part ? `/${part}` : ""}`;
 
+/** Where a link to one world of an instance leads. The Worlds tab shows it. */
+export const addressOfWorld = (id: string, folder: string) => `${addressOfInstance(id, "worlds")}/${encodeURIComponent(folder)}`;
+
+/** The folder of the world in the address of an instance, or nothing. */
+export const worldAt = (hash: string): string | undefined => (partAt(hash) === "worlds" ? decoded(hash.split("/")[4]) || undefined : undefined);
+
 /** Where a link to the sign-in leads for a player who comes back to this instance, and to this part of it. */
 export const addressOfSignIn = (id: string, part?: InstancePart) => `${addressOf(SIGN_IN)}/${encodeURIComponent(id)}${part ? `/${part}` : ""}`;
 
@@ -179,6 +185,11 @@ export function goBackToInstance(id: string, part?: InstancePart) {
   window.location.replace(addressOfInstance(id, part));
 }
 
+/** Opens one world of an instance. */
+export function goToWorld(id: string, folder: string) {
+  window.location.hash = addressOfWorld(id, folder);
+}
+
 /** Opens the mods that an instance can have. */
 export function goToAddMods(id: string) {
   window.location.hash = addressOfAddMods(id);
@@ -250,6 +261,11 @@ export function useNewInstanceId(): string {
 /** The part of an instance that is open now. */
 export function useInstancePart(): InstancePart | undefined {
   return useSyncExternalStore(onMove, () => partAt(window.location.hash));
+}
+
+/** The folder of the world that is open now, or nothing. */
+export function useShownWorld(): string | undefined {
+  return useSyncExternalStore(onMove, () => worldAt(window.location.hash));
 }
 
 /** The part of a preset that is open now. */

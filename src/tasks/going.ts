@@ -47,6 +47,9 @@ export function inShort(task: Task): string {
     updatePacks: say("task.updating"),
     shaders: say("task.adding-packs"),
     updateShaders: say("task.updating"),
+    backUpWorld: say("task.backing-up"),
+    restoreWorld: say("task.restoring"),
+    deleteWorld: say("task.deleting"),
     launch: isFetching(task) ? say("task.downloading") : say("task.starting"),
   };
   const word = (instance && words[instance.work]) ?? say("task.running");

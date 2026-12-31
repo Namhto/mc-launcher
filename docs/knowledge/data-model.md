@@ -33,6 +33,7 @@ On Windows it is `%LOCALAPPDATA%\io.github.namhto.mc-launcher-data`: on this com
 │  ├─ icons/              small pictures of mods, one for each project
 │  ├─ mods/               the files of a change to the mods until all of them are there
 │  ├─ packs/              packs that are being added, until all of them are there
+│  ├─ worlds/             a backup or a world until all of it is there
 │  └─ copies/             a copy of an instance while it is made
 ├─ logs/                  launcher.log, and the full ones launcher.1.log to launcher.3.log
 ├─ presets/vanilla-essentials.json
@@ -42,7 +43,7 @@ On Windows it is `%LOCALAPPDATA%\io.github.namhto.mc-launcher-data`: on this com
       ├─ content.lock.json
       ├─ history/         earlier mod sets; so far the files that the last update replaced
       ├─ datapacks/       data packs, before they go into worlds
-      ├─ backups/         world backups
+      ├─ backups/         world backups, "Oakridge, 2026-12-31 18.05.09.zip"
       ├─ natives/         native code of the launch
       ├─ running.json     the process of the game that runs
       ├─ java-crash.log   what Java wrote when it crashed last, without secrets
@@ -60,7 +61,7 @@ Deleting `shared/` or `cache/` loses nothing: both are downloaded again. `logs/`
 
 `cache/downloads/` appears with the first download. A file in it is a download that is not complete, named after the first 40 digits of the hash that is expected of it (of the SHA-512 when there is one). It becomes a file elsewhere in the data folder by a rename, once it is complete and has been checked, so nothing that is half there or unchecked is ever in `shared/` or in an instance. A file left there by a download that failed, or by a launcher that was ended, is taken up by the next try for the same content. A cancelled download removes its file, also the one an earlier try left when it is cancelled before it begins; only a file that another download is writing at that moment is left to that download. A failed task that the player dismisses leaves its file here, and so does a download that failed while it was being cancelled: nothing points at such a file until the same content is asked for again. Cleaning up the shared store (story E18-2) removes the ones that nobody took up.
 
-`cache/mods/` has a folder for each mod that is being added, with its file and those of the mods it needs (`crates/core/src/store/aside.rs`). They move into the instance when all of them are there and checked. The folder goes with the end of the task, and the next start removes what a launcher left that was ended meanwhile, here and in `cache/copies/`.
+`cache/mods/` has a folder for each mod that is being added, with its file and those of the mods it needs (`crates/core/src/store/aside.rs`). They move into the instance when all of them are there and checked. The folder goes with the end of the task, and the next start removes what a launcher left that was ended meanwhile, here, in `cache/worlds/` and in `cache/copies/`.
 
 `cache/icons/` has the icon of each project that was in a list, as its source sent it (`crates/core/src/content/icons.rs`). The name of the file is the SHA-1 of the ID of the project, because two IDs can differ in small and capital letters alone. An empty file says that the project has no icon that can be used. The time of the file is when the source was last asked; after a week it is asked again.
 
@@ -111,6 +112,7 @@ The settings of the launcher as a whole (`crates/core/src/settings.rs`).
   "java": { "memoryMb": 4096 },
   "layout": "cards",
   "searchWorldNames": true,
+  "keptBackups": 5,
   "collapsedSidebar": false,
   "firstSignIn": { "instance": "minecraft-26-4-1" }
 }
@@ -121,6 +123,7 @@ The settings of the launcher as a whole (`crates/core/src/settings.rs`).
 - `java` is what holds for every instance that sets nothing else, with the same values as `java` in `instance.json`. The Settings screen sets `memoryMb` (E6-7).
 - `layout` is `cards` or `list`: how the Instances screen shows the instances (E26-8).
 - `searchWorldNames` is whether the search of that screen looks at the names of the worlds too (E26-9). It is `true` without a value.
+- `keptBackups` is how many backups of each world are kept (E12-2). `null` keeps all of them. It is `5` without a value.
 - `collapsedSidebar` is whether the sidebar shows signs alone (E26-12). It is `false` without a value. The size of the window never changes it.
 - `firstSignIn` is there once somebody has signed in. `instance` is the ID of the instance that was made for them (E6-9), or `null` when there was one already. With it no other is made, also when that one is deleted.
 - A setting that the file does not have has its usual value, so a story that adds one does not change the schema. The price is accepted: when a player goes back to an older launcher and changes a setting there, the settings that launcher does not know are lost, and a value it does not know makes the file a damaged one for it.
@@ -167,6 +170,7 @@ A folder below `instances/` with this file in it is an instance (`crates/core/sr
 - **Without a loader no mod is on.** Removing Fabric takes `loader` out of the file and touches nothing else (E7-4). The mods keep their names, because the game itself does not look into `mods/`. So with Fabric again each mod is on or off as it was before.
 - **The worlds** (`crates/core/src/world.rs`) are read when somebody searches or opens the Worlds tab, because that opens the `level.dat` of each. It is the format NBT, packed with gzip, and all that matters is in the compound `Data`: `LevelName`, `GameType`, `LastPlayed` in milliseconds, `DataVersion`, `Version.Name`, and `hardcore`, which stands in `difficulty_settings` from 26.1 on. A reader of our own (`world/level.rs`) passes over everything else, unpacks 64 MB at most and goes 512 levels deep at most, and keeps nothing. Signs that colour a name are taken out. When the name cannot be read, as while the game saves the file, or there is none, the name of the folder stands in.
 - **Both layouts of a world** have `level.dat` and `icon.png`, the picture that the game takes, in the same place. Version 26.1 moved the areas and the players into other folders. The size counts every file, wherever it lies, and leaves out what a link leads to.
+- **A backup of a world** (`world/backup.rs`) is a zip with the folder of the world in it, so a player can also unpack it by hand. It has everything but `session.lock` and what a link leads to. The name of the file has the folder and the moment, and is for people only. What the launcher goes by is the comment of the archive, a line of JSON: `mcLauncherBackup` (1), `folder`, `name`, `seed`, `made` in milliseconds and `reason`, which is `player`, `beforeDelete` or `beforeRestore`. A zip without it is not listed. A reason that this launcher does not know shows as a backup without one. The backup belongs to the world with the same folder and the same seed; when there is none, its world was deleted. Where a seed is not known, the folder alone decides. The seed is `RandomSeed` or `WorldGenSettings.seed` in `level.dat`, and in worlds of newer versions it stands in `data/minecraft/world_gen_settings.dat`.
 
 ```
 {

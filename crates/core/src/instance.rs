@@ -52,6 +52,9 @@ const MODS: &str = "mods";
 const PACKS: &str = "resourcepacks";
 const SHADERS: &str = "shaderpacks";
 
+/// The backups of the worlds, inside the folder of an instance.
+const BACKUPS: &str = "backups";
+
 /// What makes a folder an instance.
 const FILE: &str = "instance.json";
 
@@ -431,6 +434,11 @@ pub(crate) fn mods_of(root: &Path, id: &str) -> Result<PathBuf> {
 pub(crate) fn packs_of(root: &Path, id: &str, kind: PackKind) -> Result<PathBuf> {
     let folder = kind.pick(PACKS, SHADERS);
     Ok(folder_of(root, id)?.join(GAME).join(folder))
+}
+
+/// The folder with the backups of the worlds of an instance. It may not be there.
+pub(crate) fn backups_of(root: &Path, id: &str) -> Result<PathBuf> {
+    Ok(folder_of(root, id)?.join(BACKUPS))
 }
 
 /// The folder with the worlds of an instance. It may not be there.

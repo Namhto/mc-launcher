@@ -1,6 +1,7 @@
 //! The worlds in the folder `saves` of an instance. Each is a folder of its own, and `level.dat` in it says what the
 //! player knows it by. Its place is the same before and from version 26.1 on, which moved most of the rest.
 
+pub mod backup;
 mod level;
 
 use std::cmp::Reverse;
@@ -102,13 +103,16 @@ pub(crate) fn count(saves: &Path) -> u32 {
 /// What the worlds of a folder are called, in the order of the alphabet. It blocks.
 pub(crate) fn names(saves: &Path) -> Vec<String> {
     let mut names: Vec<String> = folders(saves)
-        .map(|(path, folder)| {
-            let name = level::read(&path.join(LEVEL)).0.name;
-            name.unwrap_or_else(|| shown(&folder))
-        })
+        .map(|(path, folder)| name_of(&path, &folder))
         .collect();
     names.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
     names
+}
+
+/// What the player knows a world by.
+pub(crate) fn name_of(world: &Path, folder: &str) -> String {
+    let name = level::read(&world.join(LEVEL)).0.name;
+    name.unwrap_or_else(|| shown(folder))
 }
 
 /// The worlds of a folder, the one played last first. It reads the size of every file in them, and blocks.
@@ -149,7 +153,7 @@ pub(crate) fn one(saves: &Path, folder: &str) -> Result<PathBuf> {
         let detail = format!("no world {folder:?} in {}", saves.display());
         Error::new(
             ErrorCode::InvalidInput,
-            fill("worlds.gone", &[("name", folder)]),
+            fill("worlds.gone", &[("name", &shown(folder))]),
             detail,
         )
     })

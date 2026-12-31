@@ -3,24 +3,23 @@
 
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::Deserialize;
 use specta::Type;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    FILE, FOLDER, GAME, Kept, KeptColour, WORLDS, checked, folder_of, gone, ids, next_colour,
+    BACKUPS, FILE, FOLDER, GAME, Kept, KeptColour, WORLDS, checked, folder_of, gone, ids,
+    next_colour,
 };
 use crate::error::{Error, ErrorCode, Result};
 use crate::install::NATIVES;
 use crate::launch::{JAVA_CRASH, RAW_JAVA_CRASH, RUNNING};
 use crate::store::aside::{Aside, COPIES};
+use crate::store::tree::{Part, Parts};
 use crate::store::{self, patiently};
 use crate::text::{Text, say};
-
-/// The backups of the worlds, inside the folder of an instance.
-const BACKUPS: &str = "backups";
 
 /// What the player chose for a copy.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Type)]
@@ -38,23 +37,6 @@ pub(crate) struct Copied {
     pub said: Text,
 }
 
-/// Something to copy, with its place below the folder of the instance.
-struct Part {
-    path: PathBuf,
-    /// The bytes of a file. A folder has none.
-    file: Option<u64>,
-}
-
-/// What is in an instance.
-#[derive(Default)]
-struct Parts {
-    /// A folder comes before what is in it.
-    all: Vec<Part>,
-    /// How many links lead somewhere else. A copy with the same links would share what is behind them with
-    /// its original, and what one instance does there would happen to the other.
-    links: usize,
-}
-
 /// Copies an instance under a new name and says how that went. `percent` hears how far it is. It blocks.
 pub(crate) fn duplicate(
     root: &Path,
@@ -68,6 +50,8 @@ pub(crate) fn duplicate(
     let kept: Kept = store::read(&from.join(FILE))?.ok_or_else(|| gone(id))?;
     // The next launch makes them, and they belong to the game that runs now or to the one that crashed.
     let mut left_out = vec![
+        // The copy gets a file of its own.
+        FILE.into(),
         NATIVES.into(),
         RUNNING.into(),
         RAW_JAVA_CRASH.into(),
@@ -76,13 +60,12 @@ pub(crate) fn duplicate(
     if !wanted.worlds {
         left_out.extend([Path::new(GAME).join(WORLDS), BACKUPS.into()]);
     }
-    let mut parts = Parts::default();
-    look(&from, Path::new(""), &left_out, &mut parts)?;
+    let parts = Parts::of(&from, &left_out).map_err(|(path, error)| not_copied(&path, &error))?;
 
     let copy = Aside::new(root, COPIES);
     let copy = copy.path();
     fs::create_dir_all(copy).map_err(|error| not_copied(copy, &error))?;
-    let total: u64 = parts.all.iter().filter_map(|part| part.file).sum();
+    let total = parts.size();
     let mut done = 0;
     for Part { path, file } in &parts.all {
         if stop.is_cancelled() {
@@ -113,40 +96,6 @@ pub(crate) fn duplicate(
         _ => say("duplicate.without-links"),
     };
     Ok(Copied { id, said })
-}
-
-/// Finds what is in a folder of an instance, and in the folders below it. `below` is its place in `from`.
-fn look(from: &Path, below: &Path, left_out: &[PathBuf], parts: &mut Parts) -> Result<()> {
-    let folder = from.join(below);
-    let unreadable = |error| not_copied(&folder, &error);
-    for entry in fs::read_dir(&folder).map_err(unreadable)? {
-        let entry = entry.map_err(unreadable)?;
-        let path = below.join(entry.file_name());
-        // The copy gets a file of its own.
-        if is_same(&path, Path::new(FILE)) || left_out.iter().any(|out| is_same(&path, out)) {
-            continue;
-        }
-        // It speaks of the entry itself, so a link is a link here, and a junction of Windows is one too.
-        let about = entry.metadata().map_err(unreadable)?;
-        if about.is_symlink() {
-            parts.links += 1;
-            continue;
-        }
-        let file = about.is_file().then_some(about.len());
-        parts.all.push(Part {
-            path: path.clone(),
-            file,
-        });
-        if about.is_dir() {
-            look(from, &path, left_out, parts)?;
-        }
-    }
-    Ok(())
-}
-
-/// Whether two paths lead to the same place. To Windows, "Saves" and "saves" are one folder.
-fn is_same(one: &Path, other: &Path) -> bool {
-    one == other || cfg!(windows) && one.as_os_str().eq_ignore_ascii_case(other)
 }
 
 /// Gives a copy its place among the instances, below the first ID of its name that is free, which is the answer.

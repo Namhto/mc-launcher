@@ -1,8 +1,9 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
-import type { CoreError, World } from "../core/bindings";
+import type { Begun, CoreError, Task, World, WorldBackup } from "../core/bindings";
 import { iconsInTests } from "../parts/icons-in-tests";
+import { clock } from "../tasks/format";
 import { day } from "../text/day";
 import { InstanceWorlds } from "./InstanceWorlds";
 
@@ -10,16 +11,35 @@ import { InstanceWorlds } from "./InstanceWorlds";
 let worlds: World[] | CoreError;
 let refusal: CoreError | undefined;
 let shown: string[];
+let backups: WorldBackup[] | CoreError;
+/** What the core was asked to do, and what comes of it. */
+let did: unknown[];
+let begun: Begun;
 let icons: ReturnType<typeof iconsInTests>;
 
 const PLAYED = 1_797_518_200;
 const world = (name: string, more: Partial<World> = {}): World => ({ folder: name, name, mode: "survival", lastPlayed: PLAYED, size: 1536 * 1024 * 1024, savedIn: null, fault: null, picture: null, ...more });
+const backup = (file: string, more: Partial<WorldBackup> = {}): WorldBackup => ({ file, world: "Oakridge", name: "Oakridge", made: PLAYED, reason: "player", size: 212 * 1024 * 1024, ...more });
+/** What goes on for a world, or how it ended. */
+const task = (work: "backUpWorld" | "restoreWorld" | "deleteWorld", state: Task["state"] = { type: "running" }, more: Partial<Task> = {}): Task => ({
+  id: 1,
+  title: "",
+  stage: "",
+  state,
+  percent: 40,
+  instance: { id: "pvp", work, project: "Oakridge" },
+  ...more,
+});
 const error: CoreError = { code: "storage", message: "MC Launcher cannot read the folder." };
 
 beforeEach(() => {
   worlds = [world("Oakridge")];
   refusal = undefined;
   shown = [];
+  backups = [];
+  did = [];
+  begun = { type: "task", data: 1 };
+  window.location.hash = "";
   icons = iconsInTests({ Oakridge: { picture: "data:image/png;base64,AA" } });
   mockIPC((command, args) => {
     if (command === "icons") return icons.answer(args);
@@ -27,6 +47,17 @@ beforeEach(() => {
       // eslint-disable-next-line @typescript-eslint/only-throw-error -- as the bridge does
       if ("code" in worlds) throw worlds;
       return worlds;
+    }
+    if (command === "world_backups") {
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- as the bridge does
+      if ("code" in backups) throw backups;
+      return backups;
+    }
+    if (["back_up_world", "delete_world", "restore_world", "delete_world_backup", "show_backups_folder"].includes(command)) {
+      did.push([command, args]);
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- as the bridge does
+      if (refusal) throw refusal;
+      return ["back_up_world", "delete_world", "restore_world"].includes(command) ? begun : null;
     }
     if (command === "show_world_folder") {
       // eslint-disable-next-line @typescript-eslint/only-throw-error -- as the bridge does
@@ -44,10 +75,17 @@ const settled = (does = () => {}) =>
     does();
     await Promise.resolve();
   });
-const open = async (count = 1) => {
-  const view = render(<InstanceWorlds id="pvp" ending="" count={count} />);
+interface Shown {
+  count?: number;
+  tasks?: Task[];
+  since?: number;
+  folder?: string;
+}
+const tab = ({ count = 1, tasks = [], since, folder }: Shown = {}) => <InstanceWorlds id="pvp" tasks={tasks} since={since} count={count} folder={folder} />;
+const open = async (count = 1, more: Shown = {}) => {
+  const view = render(tab({ count, ...more }));
   await settled();
-  return view;
+  return { ...view, now: (next: Shown) => settled(() => view.rerender(tab({ count, ...more, ...next }))) };
 };
 /** What each row says, without the menu. */
 const rows = () => within(screen.getByRole("table")).getAllByRole("row").slice(1).map((row) => [...row.children].slice(0, 4).map((cell) => cell.textContent));
@@ -145,7 +183,7 @@ test("the menu of a world shows its folder, or why not", async () => {
   expect(screen.queryByText(error.message)).toBeNull();
 });
 
-test("a world that is gone leaves the list, and the keyboard stays on the tab", async () => {
+test("a world that is gone leaves the list, and the keyboard goes to the next one", async () => {
   worlds = [world("Oakridge"), world("Mine")];
   await open(2);
   worlds = [world("Oakridge")];
@@ -153,7 +191,7 @@ test("a world that is gone leaves the list, and the keyboard stays on the tab", 
   await show("Mine");
   screen.getByText(refusal.message);
   expect(rows()).toHaveLength(1);
-  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Worlds" }));
+  expect(document.activeElement).toBe(screen.getByRole("row", { name: "Oakridge" }));
   // It is old news when the player comes back.
   await comeBack();
   expect(screen.queryByText(refusal.message)).toBeNull();
@@ -169,10 +207,10 @@ test("a world whose folder does not open keeps the keyboard", async () => {
 });
 
 test("the tab says that it looks as long as nobody knows the worlds", async () => {
-  render(<InstanceWorlds id="pvp" ending="" count={2} />);
-  expect(screen.getByRole("status").textContent).toBe("Looking at the worlds");
+  render(tab({ count: 2 }));
+  expect(screen.getAllByRole("status")[0]!.textContent).toBe("Looking at the worlds");
   await settled();
-  expect(screen.getByRole("status").textContent).toBe("");
+  expect(screen.getAllByRole("status").map((one) => one.textContent).join("")).toBe("");
 });
 
 test("an instance without worlds says how one gets here", async () => {
@@ -190,6 +228,7 @@ test("one look ends before the next begins, and the last one counts", async () =
   await open();
   const answers: ((worlds: World[]) => void)[] = [];
   mockIPC((command) => {
+    if (command === "world_backups") return [];
     if (command === "worlds") return new Promise<World[]>((resolve) => void answers.push(resolve));
     throw new Error(command);
   });
@@ -207,7 +246,7 @@ test("one look ends before the next begins, and the last one counts", async () =
 test("the worlds are looked at again when a game has ended", async () => {
   const view = await open();
   worlds = [world("Oakridge"), world("Mine")];
-  await settled(() => view.rerender(<InstanceWorlds id="pvp" ending="1" count={1} />));
+  await view.now({ since: 1 });
   expect(rows()).toHaveLength(2);
 });
 
@@ -222,4 +261,189 @@ test("a folder that cannot be read is said, and can be looked at again", async (
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Worlds" }));
   expect(rows()).toHaveLength(1);
   expect(screen.queryByText("MC Launcher cannot read the folder.")).toBeNull();
+});
+
+/** The names of the backups, in their order. */
+const listed = () => screen.queryAllByRole("group").map((one) => one.getAttribute("aria-label"));
+const press = (name: string) => settled(() => void fireEvent.click(screen.getByRole("button", { name })));
+const choose = async (of: string, entry: string) => {
+  await press(of);
+  await settled(() => void fireEvent.click(screen.getByRole("menuitem", { name: entry })));
+};
+const WHEN = `${day(PLAYED)}, ${clock(PLAYED)}`;
+
+test("a world is backed up from its row, which says how far it is", async () => {
+  worlds = [world("Oakridge"), world("Mine")];
+  const view = await open(2);
+  await press("Back up Oakridge");
+  expect(did).toEqual([["back_up_world", { instance: "pvp", folder: "Oakridge" }]]);
+  await view.now({ tasks: [task("backUpWorld")] });
+  expect(screen.getByRole("button", { name: "Backing up 40%: Oakridge. Open tasks" }).textContent).toBe("Backing up 40%");
+  screen.getByRole("button", { name: "Back up Mine" });
+  await view.now({ tasks: [task("backUpWorld", { type: "finished" }, { stage: "The backup is ready", ending: 1 })] });
+  expect(screen.getAllByRole("status").map((one) => one.textContent)).toContain("The backup is ready");
+  screen.getByRole("button", { name: "Back up Oakridge" });
+  // It is old news when the player comes back.
+  await view.now({ tasks: [] });
+  expect(screen.queryByText("The backup is ready")).toBeNull();
+});
+
+test("why there is no backup is said on the tab", async () => {
+  const view = await open();
+  begun = { type: "inTheWay", data: "game" };
+  await press("Back up Oakridge");
+  screen.getByText("The game of this instance is running. Stop it first, then try again.");
+  begun = { type: "task", data: 1 };
+  await press("Back up Oakridge");
+  expect(screen.queryByText(/is running/)).toBeNull();
+  await view.now({ tasks: [task("backUpWorld", { type: "failed", error }, { ending: 1 })] });
+  screen.getByText(error.message);
+  refusal = { code: "invalidInput", message: "It is gone." };
+  await press("Back up Oakridge");
+  screen.getByText("It is gone.");
+});
+
+test("a world is deleted after a question, and the keyboard goes to the next one", async () => {
+  worlds = [world("Oakridge"), world("Mine"), world("Other")];
+  const view = await open(3);
+  await choose("More for Oakridge", "Delete");
+  screen.getByText(/^It gets a backup first\./);
+  await press("Cancel");
+  expect(did).toEqual([]);
+  await choose("More for Oakridge", "Delete");
+  begun = { type: "inTheWay", data: "copy" };
+  await press("Delete");
+  screen.getByText("Something else is going on for this instance. Try again when it is done.");
+  begun = { type: "task", data: 1 };
+  await press("Delete");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(did.at(-1)).toEqual(["delete_world", { instance: "pvp", folder: "Oakridge" }]);
+  await view.now({ tasks: [task("deleteWorld")] });
+  screen.getByRole("button", { name: "Deleting 40%: Oakridge. Open tasks" }).focus();
+  worlds = [world("Mine"), world("Other")];
+  backups = [backup("a.zip", { world: null, reason: "beforeDelete" })];
+  await view.now({ tasks: [task("deleteWorld", { type: "finished" }, { ending: 1 })] });
+  expect(document.activeElement).toBe(screen.getByRole("row", { name: "Mine" }));
+  expect(listed()).toEqual([`Oakridge, ${WHEN}`]);
+});
+
+test("the tab has the backups of deleted worlds alone, each with Restore", async () => {
+  backups = [
+    backup("a.zip", { world: null, name: "Old island", reason: "beforeDelete" }),
+    backup("b.zip"),
+    backup("c.zip", { world: null, name: "Old island", made: PLAYED - 86400, size: 1024 }),
+  ];
+  const view = await open();
+  const part = within(screen.getByRole("region", { name: "Backups of deleted worlds" }));
+  part.getByText(`Before you deleted the world, ${WHEN} · 212 MB`);
+  expect(listed()).toEqual([`Old island, ${WHEN}`, `Old island, ${day(PLAYED - 86400)}, ${clock(PLAYED)}`]);
+  // Nothing is in its way, so nothing is asked.
+  await press(`Restore: Old island, ${WHEN}`);
+  expect(did).toEqual([["restore_world", { instance: "pvp", file: "a.zip", to: "new" }]]);
+  await view.now({ tasks: [task("restoreWorld")] });
+  expect(screen.getAllByText("Restoring 40%")).toHaveLength(1);
+  backups = [];
+  await view.now({ tasks: [task("restoreWorld", { type: "finished" }, { stage: "The world is back", ending: 1 })] });
+  screen.getByText("The world is back");
+  expect(screen.queryByText("Backups of deleted worlds")).toBeNull();
+});
+
+test("without worlds the backups of the deleted ones are still there", async () => {
+  worlds = [];
+  backups = [backup("a.zip", { world: null })];
+  await open(0);
+  screen.getByText(/^No worlds yet\./);
+  expect(listed()).toHaveLength(1);
+});
+
+test("the details of a world have its backups", async () => {
+  worlds = [world("Oakridge", { savedIn: { version: "1.21.4", age: "older" } }), world("Mine")];
+  backups = [
+    backup("a.zip"),
+    backup("b.zip", { reason: "beforeRestore", size: 1024 * 1024 }),
+    backup("c.zip", { reason: "other" }),
+    backup("d.zip", { world: "Mine" }),
+    backup("e.zip", { world: null }),
+  ];
+  const view = await open(2);
+  expect(screen.getByRole("link", { name: "Oakridge" }).getAttribute("href")).toBe("#/instance/pvp/worlds/Oakridge");
+  await choose("More for Oakridge", "Details");
+  expect(window.location.hash).toBe("#/instance/pvp/worlds/Oakridge");
+  await view.now({ folder: "Oakridge" });
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Oakridge" }));
+  expect(screen.queryByRole("table")).toBeNull();
+  screen.getByText(/^Saved in 1\.21\.4\./);
+  expect(listed()).toEqual([`Made by you, ${WHEN}`, `Before you restored a backup, ${WHEN}`, `Made ${WHEN}`]);
+  screen.getByText("425 MB");
+  await press("Back up Oakridge");
+  expect(did).toEqual([["back_up_world", { instance: "pvp", folder: "Oakridge" }]]);
+  await view.now({ folder: undefined });
+  expect(document.activeElement).toBe(screen.getByRole("link", { name: "Oakridge" }));
+});
+
+test("a world without a backup says so", async () => {
+  await open(1, { folder: "Oakridge" });
+  screen.getByText("There is no backup of this world yet.");
+});
+
+test("a backup becomes a new world, or takes the place of the one that is there", async () => {
+  backups = [backup("a.zip")];
+  const view = await open(1, { folder: "Oakridge" });
+  await press(`Restore: Made by you, ${WHEN}`);
+  screen.getByText(`This is the world as it was on ${WHEN}.`);
+  expect(screen.getByRole<HTMLInputElement>("radio", { name: /^As a new world/ }).checked).toBe(true);
+  await press("Restore");
+  expect(did.at(-1)).toEqual(["restore_world", { instance: "pvp", file: "a.zip", to: "new" }]);
+  await view.now({ folder: "Oakridge", tasks: [task("restoreWorld")] });
+  screen.getByRole("button", { name: "Restoring 40%: Oakridge. Open tasks" });
+  await view.now({ folder: "Oakridge", tasks: [task("restoreWorld", { type: "finished" }, { ending: 1 })] });
+  await press(`Restore: Made by you, ${WHEN}`);
+  fireEvent.click(screen.getByRole("radio", { name: /^In place of the world/ }));
+  await press("Restore");
+  expect(did.at(-1)).toEqual(["restore_world", { instance: "pvp", file: "a.zip", to: "replace" }]);
+});
+
+test("a backup goes to the recycle bin after a question", async () => {
+  backups = [backup("a.zip"), backup("b.zip", { reason: "other" })];
+  await open(1, { folder: "Oakridge" });
+  await choose(`More for Made by you, ${WHEN}`, "Show in folder");
+  await choose(`More for Made by you, ${WHEN}`, "Delete");
+  screen.getByText(`The backup of Oakridge from ${WHEN} goes to the recycle bin. You can get it back from there.`);
+  refusal = error;
+  await press("Delete");
+  screen.getByText(error.message);
+  refusal = undefined;
+  backups = [backup("b.zip", { reason: "other" })];
+  await press("Delete");
+  const asked = ["delete_world_backup", { instance: "pvp", file: "a.zip" }];
+  expect(did).toEqual([["show_backups_folder", { instance: "pvp" }], asked, asked]);
+  screen.getByText("The backup is in the recycle bin");
+  expect(listed()).toEqual([`Made ${WHEN}`]);
+  expect(document.activeElement).toBe(screen.getByRole("group", { name: `Made ${WHEN}` }));
+});
+
+test("a world that is deleted from its details leads back to the list", async () => {
+  window.location.hash = "#/instance/pvp/worlds/Oakridge";
+  const view = await open(1, { folder: "Oakridge" });
+  await choose("More for Oakridge", "Delete");
+  await press("Delete");
+  expect(window.location.hash).toBe("#/instance/pvp/worlds");
+  await view.now({ folder: undefined, tasks: [task("deleteWorld", { type: "failed", error }, { ending: 1 })] });
+  screen.getByText(error.message);
+});
+
+test("the details of a world that is not there lead to the list", async () => {
+  window.location.hash = "#/instance/pvp/worlds/Gone";
+  await open(1, { folder: "Gone" });
+  expect(window.location.hash).toBe("#/instance/pvp/worlds");
+});
+
+test("backups that cannot be read hide no world", async () => {
+  backups = error;
+  await open();
+  screen.getByText(error.message);
+  expect(rows()).toHaveLength(1);
+  backups = [];
+  await press("Try again");
+  expect(screen.queryByText(error.message)).toBeNull();
 });

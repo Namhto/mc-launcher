@@ -27,7 +27,7 @@ sha1 = "0.11.0"
 sha2 = "0.11.3"
 specta = { version = "=2.0.0-rc.29", features = ["derive"] }
 sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
-time = { version = "0.3.55", default-features = false, features = ["parsing", "std"] }
+time = { version = "0.3.55", default-features = false, features = ["local-offset", "parsing", "std"] }
 tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "net", "process", "rt", "rt-multi-thread", "sync", "time"] }
 tokio-util = { version = "0.7.20", features = ["rt"] }
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }

@@ -33,6 +33,8 @@ pub struct Settings {
     pub layout: Layout,
     /// Whether the search of the Instances screen finds an instance by its worlds too.
     pub search_world_names: bool,
+    /// How many backups of one world are kept. Without a number it is all of them.
+    pub kept_backups: Option<u8>,
     /// Whether the sidebar shows signs alone. Only the player changes it, with the arrow on its edge.
     pub collapsed_sidebar: bool,
     /// What came of the first sign-in. No screen changes it.
@@ -48,6 +50,7 @@ impl Default for Settings {
             java: JavaSettings::default(),
             layout: Layout::default(),
             search_world_names: true,
+            kept_backups: Some(5),
             collapsed_sidebar: false,
             first_sign_in: None,
         }
@@ -130,6 +133,7 @@ pub enum SettingChange {
     Memory(u32),
     Layout(Layout),
     SearchWorldNames(bool),
+    KeptBackups(Option<u8>),
     CollapsedSidebar(bool),
 }
 
@@ -178,6 +182,7 @@ impl SettingsFile {
             SettingChange::Memory(value) => settings.java.memory_mb = Some(value),
             SettingChange::Layout(value) => settings.layout = value,
             SettingChange::SearchWorldNames(value) => settings.search_world_names = value,
+            SettingChange::KeptBackups(value) => settings.kept_backups = value,
             SettingChange::CollapsedSidebar(value) => settings.collapsed_sidebar = value,
         })
     }
@@ -241,7 +246,7 @@ mod tests {
         assert_eq!(
             fs::read_to_string(&file.path).unwrap(),
             "{\n  \"schema\": 2,\n  \"whenGameStarts\": \"close\",\n  \"gameWindow\": \"maximised\",\n  \"java\": {},\n  \
-             \"layout\": \"cards\",\n  \"searchWorldNames\": true,\n  \"collapsedSidebar\": false\n}\n"
+             \"layout\": \"cards\",\n  \"searchWorldNames\": true,\n  \"keptBackups\": 5,\n  \"collapsedSidebar\": false\n}\n"
         );
         let after = SettingsFile::at(file.path.clone()).current();
         assert_eq!(after.settings.when_game_starts, WhenGameStarts::Close);

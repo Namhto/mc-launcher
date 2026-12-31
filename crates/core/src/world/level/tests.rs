@@ -182,6 +182,7 @@ fn usual() -> Vec<Vec<u8>> {
     data.extend([
         tag(LONG, "LastPlayed", &1_797_518_200_123_i64.to_be_bytes()),
         int("GameType", 1),
+        tag(LONG, "RandomSeed", &(-77_i64).to_be_bytes()),
         int("DataVersion", 4189),
         version("1.21.4"),
         tag(STRING, "LevelName", &string("Old village")),
@@ -200,6 +201,7 @@ fn a_world_says_how_it_is_played_and_which_version_saved_it() {
         last_played: Some(1_797_518_200_123),
         data_version: Some(4189),
         version: Some("1.21.4".to_owned()),
+        seed: Some(-77),
     };
     assert_eq!(level, expected);
 }

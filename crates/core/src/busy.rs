@@ -17,7 +17,7 @@ pub struct ForInstance {
     /// The ID of the instance.
     pub id: String,
     pub work: InstanceWork,
-    /// The project of the mod or the pack that is added or updated.
+    /// The project of the mod or the pack that is added or updated, or the folder of the world that something is done to.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
 }
@@ -51,6 +51,12 @@ pub enum InstanceWork {
     Shaders,
     /// Newer builds take the place of its shader packs.
     UpdateShaders,
+    /// One of its worlds gets a backup.
+    BackUpWorld,
+    /// One of its worlds comes back from a backup.
+    RestoreWorld,
+    /// One of its worlds gets a backup and is deleted then.
+    DeleteWorld,
     /// Mods that are there are turned on or off, or removed. That is no task and takes a moment.
     Change,
     /// Resource packs that are there are turned on or off, removed, or get another place. That is no task either.
@@ -94,6 +100,16 @@ impl InstanceWork {
             (TestJava, _) | (_, TestJava) => false,
             // Each pack comes whole and is no part of anything else. A delete ends this itself.
             (Packs | Shaders, _) | (_, Packs | Shaders) => false,
+            // The game has the world open, and a copy would get a part of it. A delete ends this itself.
+            (
+                Copy | Game | BackUpWorld | RestoreWorld | DeleteWorld,
+                BackUpWorld | RestoreWorld | DeleteWorld,
+            ) => true,
+            (BackUpWorld | RestoreWorld | DeleteWorld, Copy) => true,
+            (Launch, BackUpWorld | RestoreWorld | DeleteWorld) => !is_ending,
+            (BackUpWorld | RestoreWorld | DeleteWorld, Launch) => !is_ending,
+            (BackUpWorld | RestoreWorld | DeleteWorld, _)
+            | (_, BackUpWorld | RestoreWorld | DeleteWorld) => false,
             // The game has its packs open, and one that starts reads which are on.
             (Copy | Game, UpdatePacks | UpdateShaders) => true,
             (UpdatePacks | UpdateShaders, Copy) => true,
@@ -380,6 +396,40 @@ mod tests {
             assert_eq!(shader.keeps_out(next_shader, false), alike);
             assert!(!pack.keeps_out(next_shader, false) && !shader.keeps_out(next, false));
         }
+    }
+
+    /// They are no part of the list above, because they are alike.
+    #[test]
+    fn what_is_done_to_a_world_waits_for_the_game_a_copy_and_each_other() {
+        let worlds = [BackUpWorld, RestoreWorld, DeleteWorld];
+        for world in worlds {
+            for (work, is_ending) in ALL
+                .into_iter()
+                .flat_map(|work| [(work, false), (work, true)])
+            {
+                let keeps_it_out = match work {
+                    Copy | Game | Delete => true,
+                    Launch => !is_ending,
+                    _ => false,
+                };
+                let begins = may_begin(work, world, is_ending);
+                assert_eq!(begins, !keeps_it_out, "{world:?} beside {work:?}");
+                let is_kept_out = match work {
+                    Copy => true,
+                    Launch => !is_ending,
+                    _ => false,
+                };
+                let begins = may_begin(world, work, is_ending);
+                assert_eq!(begins, !is_kept_out, "{work:?} beside {world:?}");
+            }
+            for other in worlds {
+                assert!(!may_begin(world, other, true));
+            }
+        }
+    }
+
+    fn may_begin(goes_on: InstanceWork, next: InstanceWork, is_ending: bool) -> bool {
+        !goes_on.keeps_out(next, is_ending)
     }
 
     #[test]
