@@ -169,6 +169,14 @@ fn leads_out(path: &[u8]) -> bool {
     is_absolute || is_on_a_drive || path.contains(&0) || parts.any(|part| part == b"..")
 }
 
+/// What came of packs that were copied into an instance.
+#[derive(Debug)]
+pub(crate) struct Copied {
+    /// The names of the files that are new there.
+    pub files: Vec<String>,
+    pub said: Text,
+}
+
 /// Copies these packs into an instance, and says what came of it. `percent` hears how far it is. It blocks.
 pub(crate) fn add(
     root: &Path,
@@ -176,7 +184,7 @@ pub(crate) fn add(
     packs: &[PathBuf],
     percent: impl Fn(u8),
     stop: &CancellationToken,
-) -> Result<Text> {
+) -> Result<Copied> {
     // An instance that is gone does not come back.
     instance::game_of(root, id)?;
     let folder = instance::packs_of(root, id)?;
@@ -201,7 +209,7 @@ pub(crate) fn add(
     }
     fs::create_dir_all(&folder).map_err(|error| not_added(&folder, &error))?;
     let (mut added, mut there) = (Vec::new(), Vec::new());
-    let mut placed = Vec::new();
+    let (mut placed, mut files) = (Vec::new(), Vec::new());
     for (copy, name) in copies {
         let settled = settle(&copy, &folder, &name).inspect_err(|_| {
             // All of them or none, as the message says.
@@ -212,15 +220,17 @@ pub(crate) fn add(
         let (name, is_new) = settled?;
         if is_new {
             placed.push((folder.join(&name), copy));
+            files.push(name.clone());
         }
         if is_new { &mut added } else { &mut there }.push(name_of(&name));
     }
     let (added, there) = (some_of(&added), some_of(&there));
-    Ok(match (added.as_str(), there.as_str()) {
+    let said = match (added.as_str(), there.as_str()) {
         (added, "") => fill("packs.added", &[("names", added)]),
         ("", there) => fill("packs.there", &[("names", there)]),
         (added, there) => fill("packs.added-but", &[("names", added), ("others", there)]),
-    })
+    };
+    Ok(Copied { files, said })
 }
 
 /// "Fancy, Plain, Shiny and 4 more", as `src/parts/someOf.ts` has it. The list of the packs has them all.
@@ -334,7 +344,7 @@ mod tests {
 
         fn add(&self, packs: &[PathBuf]) -> Result<Text> {
             let stop = CancellationToken::new();
-            add(self.root.path(), "pvp", packs, |_| {}, &stop)
+            add(self.root.path(), "pvp", packs, |_| {}, &stop).map(|copied| copied.said)
         }
 
         fn folder(&self) -> PathBuf {

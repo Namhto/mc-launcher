@@ -1,5 +1,6 @@
 //! Turns the mods of an instance off and on, and removes them. A game that runs has its mods open, so what the
-//! player changes meanwhile waits in the lockfile until the game has ended.
+//! player changes meanwhile waits in the lockfile until the game has ended. The same with resource packs is in
+//! `packs/change.rs`.
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -24,13 +25,13 @@ use crate::signs::on_one_line;
 use crate::store::on_the_disk;
 use crate::text::{fill, say};
 
-/// What the player does with a mod that is there.
+/// What the player does with a mod or a resource pack that is there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ModChange {
-    /// Its file gets the name back that the loader looks for.
+    /// The file of a mod gets the name back that the loader looks for.
     TurnOn,
-    /// Its file gets a name that the loader passes over.
+    /// The file of a mod gets a name that the loader passes over.
     TurnOff,
     /// Its file goes into the recycle bin.
     Remove,
@@ -57,7 +58,7 @@ pub struct Library {
     pub name: String,
 }
 
-/// Whoever changes the files of mods that are there.
+/// Whoever changes the mods and the resource packs that are there.
 pub(crate) struct Changer {
     /// The data folder.
     pub root: PathBuf,
@@ -205,6 +206,7 @@ impl Changer {
         };
         if !self.busy.goes_on(id, InstanceWork::Game) {
             self.make_what_waits(id);
+            self.make_what_waits_for_packs(id);
         }
     }
 
@@ -221,6 +223,7 @@ impl Changer {
         if !is_read.iter().any(|work| self.busy.goes_on(id, *work)) {
             self.make_what_waits(id);
         }
+        self.make_what_waits_for_packs(id);
         turn
     }
 
@@ -228,6 +231,10 @@ impl Changer {
         let _turn = self.turn();
         if !works.iter().any(|work| self.busy.goes_on(id, *work)) {
             self.make_what_waits(id);
+        }
+        // Work with the mods leaves the packs alone.
+        if !self.busy.goes_on(id, InstanceWork::Game) {
+            self.make_what_waits_for_packs(id);
         }
     }
 
@@ -296,7 +303,7 @@ impl Changer {
     }
 
     /// The lockfile. A damaged one is put aside when it is written.
-    fn lock_of(&self, instance: &Path) -> Result<Lock> {
+    pub(super) fn lock_of(&self, instance: &Path) -> Result<Lock> {
         match Lock::read(instance) {
             Err(error) if error.code == ErrorCode::DamagedFile => {
                 self.out.log(LogLevel::Warning, error.to_string());
@@ -308,7 +315,7 @@ impl Changer {
 
     /// For what a player begins. At the start of the launcher the look for games that still run takes turns as well, so
     /// it has to be done before: whoever had the turn and waited for the look would wait for ever.
-    fn turn_after_the_look(&self) -> MutexGuard<'_, ()> {
+    pub(super) fn turn_after_the_look(&self) -> MutexGuard<'_, ()> {
         self.busy.knows_the_games();
         self.turn()
     }

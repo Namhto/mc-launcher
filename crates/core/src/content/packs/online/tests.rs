@@ -166,8 +166,10 @@ async fn a_pack_comes_into_the_instance_and_joins_the_lockfile() {
     assert!(is_nothing_aside(&trial));
     let file = "resourcepacks/stones-7.zip".to_owned();
     assert_eq!(locked(&trial), [("stones".into(), file, "v7".into())]);
-    // The list has the name of the project, and what the file says.
-    let packs = packs(&trial).await;
+    // The list has the name of the project, and what the file says. The new one is on, and wins.
+    let mut packs = packs(&trial).await;
+    assert_eq!((packs[0].is_on, packs[1].is_on), (true, false));
+    packs.reverse();
     assert_eq!((packs[0].name.as_str(), &packs[0].project), ("mine", &None));
     assert_eq!(packs[1].name, "STONES");
     assert_eq!(packs[1].project.as_deref(), Some("stones"));
@@ -293,7 +295,8 @@ async fn a_newer_build_takes_the_place_of_the_pack_and_the_game_knows_its_name()
         next.content
     );
     assert_eq!(locked(&trial)[0].1, "resourcepacks/stones-9.zip");
-    let expected = "resourcePacks:[\"vanilla\",\"file/stones-9.zip\"]\nfov:1\n";
+    let expected = "resourcePacks:[\"vanilla\",\"stones-9.zip\",\"file/stones-9.zip\"]\nfov:1\n\
+        incompatibleResourcePacks:[\"stones-9.zip\"]\n";
     assert_eq!(fs::read_to_string(&options).unwrap(), expected);
     assert!(is_nothing_aside(&trial));
 
@@ -307,12 +310,53 @@ async fn a_newer_build_takes_the_place_of_the_pack_and_the_game_knows_its_name()
 }
 
 #[tokio::test]
+async fn what_waits_is_done_before_an_update() {
+    let (now, next) = (pack("stones", 7), pack("stones", 9));
+    let trial = trial(std::slice::from_ref(&now));
+    add(&trial, "stones").await;
+    has_newer(&trial, &[(&now, &next)]);
+    let game = trial.core.busy.begin("modded", InstanceWork::Game).ok();
+    let off = crate::content::change::ModChange::TurnOff;
+    trial
+        .core
+        .change_pack("modded", "stones-7.zip", off)
+        .await
+        .unwrap();
+    // Nobody has seen to it at the end of the game.
+    drop(game);
+
+    update(&trial, None).await;
+
+    assert_eq!(names(&trial), ["stones-9.zip"]);
+    assert!(!packs(&trial).await[0].is_on);
+}
+
+#[tokio::test]
+async fn a_removed_pack_leaves_the_lockfile_and_the_others_stay() {
+    let trial = trial(&[pack("stones", 7), pack("trees", 1)]);
+    add(&trial, "stones").await;
+    add(&trial, "trees").await;
+    let remove = crate::content::change::ModChange::Remove;
+    trial
+        .core
+        .change_pack("modded", "stones-7.zip", remove)
+        .await
+        .unwrap();
+    let left = locked(&trial);
+    assert_eq!(
+        (left.len(), left[0].1.as_str()),
+        (1, "resourcepacks/trees-1.zip")
+    );
+}
+
+#[tokio::test]
 async fn whoever_has_to_turn_a_pack_on_again_reads_so() {
     let (now, next) = (pack("stones", 7), pack("stones", 9));
     let trial = trial(std::slice::from_ref(&now));
     add(&trial, "stones").await;
     has_newer(&trial, &[(&now, &next)]);
     // Nobody can read a folder as a file.
+    fs::remove_file(root_of(&trial).join(".minecraft/options.txt")).unwrap();
     fs::create_dir_all(root_of(&trial).join(".minecraft/options.txt")).unwrap();
 
     let task = update(&trial, None).await;

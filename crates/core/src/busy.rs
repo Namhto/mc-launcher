@@ -49,6 +49,8 @@ pub enum InstanceWork {
     UpdatePacks,
     /// Mods that are there are turned on or off, or removed. That is no task and takes a moment.
     Change,
+    /// Resource packs that are there are turned on or off, removed, or get another place. That is no task either.
+    ChangePacks,
     /// Its Java is tried with its options, without the game. That is no task, and the player waits for it.
     TestJava,
     /// It goes into the recycle bin.
@@ -89,6 +91,10 @@ impl InstanceWork {
             // The game has its packs open, and one that starts reads which are on.
             (Copy | Game, UpdatePacks) | (UpdatePacks, Copy) => true,
             (Launch, UpdatePacks) | (UpdatePacks, Launch) => !is_ending,
+            // The game reads which are on as it starts. An update gives them other names.
+            (Copy | UpdatePacks, ChangePacks) | (ChangePacks, Copy) => true,
+            (Launch, ChangePacks) => !is_ending,
+            (ChangePacks, _) | (_, ChangePacks) => false,
             (UpdatePacks, _) | (_, UpdatePacks) => false,
             // They have the folder of the instance open.
             (Copy | Game, Delete) => true,
@@ -274,7 +280,7 @@ mod tests {
     use super::InstanceWork::*;
     use super::*;
 
-    const ALL: [InstanceWork; 14] = [
+    const ALL: [InstanceWork; 15] = [
         Install,
         Verify,
         Launch,
@@ -286,6 +292,7 @@ mod tests {
         Apply,
         Packs,
         UpdatePacks,
+        ChangePacks,
         Change,
         TestJava,
         Delete,
@@ -346,6 +353,7 @@ mod tests {
                 Apply,
                 Packs,
                 UpdatePacks,
+                ChangePacks,
                 Change,
                 TestJava,
                 Delete,
@@ -360,7 +368,16 @@ mod tests {
         assert_eq!(beside(Launch, true), ALL);
         assert_eq!(
             beside(Game, false),
-            [Install, Verify, Copy, Mods, Packs, Change, TestJava]
+            [
+                Install,
+                Verify,
+                Copy,
+                Mods,
+                Packs,
+                ChangePacks,
+                Change,
+                TestJava
+            ]
         );
         let all_but_a_copy = [
             Install,
@@ -373,6 +390,7 @@ mod tests {
             Apply,
             Packs,
             UpdatePacks,
+            ChangePacks,
             TestJava,
             Delete,
         ];
@@ -387,6 +405,7 @@ mod tests {
             Apply,
             Packs,
             UpdatePacks,
+            ChangePacks,
             TestJava,
             Delete,
         ];
@@ -394,11 +413,19 @@ mod tests {
         assert_eq!(beside(Undo, false), without_a_launch);
         let but_change = beside(UpdatePacks, false);
         let but_change = but_change.into_iter().filter(|work| *work != Change);
-        assert_eq!(but_change.collect::<Vec<_>>(), without_a_launch);
-        let but_copy = ALL.into_iter().filter(|work| *work != Copy);
-        assert_eq!(beside(UpdatePacks, true), but_copy.collect::<Vec<_>>());
+        let without_a_launch = without_a_launch.into_iter();
+        let nor_a_change = without_a_launch.filter(|work| *work != ChangePacks);
+        assert_eq!(
+            but_change.collect::<Vec<_>>(),
+            nor_a_change.collect::<Vec<_>>()
+        );
+        let free = ALL.into_iter();
+        let free = free.filter(|work| !matches!(work, Copy | ChangePacks));
+        assert_eq!(beside(UpdatePacks, true), free.collect::<Vec<_>>());
         let all_but_a_copy = ALL.into_iter().filter(|work| *work != Copy);
-        assert_eq!(beside(Change, false), all_but_a_copy.collect::<Vec<_>>());
+        let all_but_a_copy: Vec<InstanceWork> = all_but_a_copy.collect();
+        assert_eq!(beside(Change, false), all_but_a_copy);
+        assert_eq!(beside(ChangePacks, false), all_but_a_copy);
         assert_eq!(
             beside(Copy, false),
             [Install, Verify, Launch, Game, Copy, Packs, TestJava]

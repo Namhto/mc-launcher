@@ -55,7 +55,6 @@ use content::choose::{ModVersion, VersionDoubts};
 use content::faults::ModFinding;
 use content::icons::{self, Icon, IconOf, Icons};
 use content::left::LeftOut;
-use content::lock::Lock;
 use content::modrinth::{Modrinth, page_of};
 use content::mods::{self, FoundMods, ModSearch};
 use content::packs::add::{self as add_packs, AddedPacks};
@@ -1374,14 +1373,10 @@ impl Core {
         })
     }
 
-    /// The resource packs in the folder of an instance. It runs inside a tokio runtime.
+    /// The resource packs in the folder of an instance, those that are on first and in their order. It runs inside a tokio runtime.
     pub async fn instance_packs(&self, id: &str) -> Result<Vec<InstancePack>> {
         let id = id.to_owned();
-        let look = move |root: &Path| {
-            // Without it the packs are there all the same. Whoever looks for updates says what is wrong with it.
-            let lock = Lock::read(&instance::folder_of(root, &id)?).unwrap_or_default();
-            packs::packs_in(&instance::packs_of(root, &id)?, &lock)
-        };
+        let look = move |root: &Path| packs::of_instance(root, &id);
         store::on_the_disk(self.data.root(), look).await
     }
 
@@ -1406,13 +1401,16 @@ impl Core {
             work: InstanceWork::Packs,
             project: None,
         };
+        let changer = Arc::clone(&self.changer);
         self.tasks.start_for(of, title, move |step| {
             let (root, id, packs) = (root.clone(), id.clone(), packs.clone());
+            let changer = Arc::clone(&changer);
             async move {
                 step.stage(say("packs.copying"));
                 store::on_the_disk(&root, move |root| {
                     let percent = |percent| step.percent(percent);
-                    add_packs::add(root, &id, &packs, percent, step.stop())
+                    let copied = add_packs::add(root, &id, &packs, percent, step.stop())?;
+                    Ok(changer.turn_on_new(&id, &copied.files, copied.said))
                 })
                 .await
             }
@@ -1480,7 +1478,24 @@ impl Core {
             out: Arc::clone(&self.out),
             turn: Arc::clone(&self.packs_turn),
             hashes: Arc::clone(&self.pack_hashes),
+            changer: Arc::clone(&self.changer),
         })
+    }
+
+    /// Turns a resource pack of an instance on or off, or removes it, by the name of its file. While the game of the
+    /// instance runs, that waits until it has ended. It runs inside a tokio runtime.
+    pub async fn change_pack(&self, id: &str, file: &str, change: ModChange) -> Result<()> {
+        let (changer, id, file) = (Arc::clone(&self.changer), id.to_owned(), file.to_owned());
+        let work = move |_: &Path| changer.change_pack(&id, &file, change);
+        store::on_the_disk(self.data.root(), work).await
+    }
+
+    /// Lets a resource pack change places with the one that wins over it, or with the one that it wins over. It runs
+    /// inside a tokio runtime.
+    pub async fn move_pack(&self, id: &str, file: &str, is_up: bool) -> Result<()> {
+        let (changer, id, file) = (Arc::clone(&self.changer), id.to_owned(), file.to_owned());
+        let work = move |_: &Path| changer.move_pack(&id, &file, is_up);
+        store::on_the_disk(self.data.root(), work).await
     }
 
     /// Shows the player the folder with the resource packs of an instance.

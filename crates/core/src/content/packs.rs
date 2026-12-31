@@ -2,6 +2,7 @@
 //! a pack as it is, so nothing is ever unpacked.
 
 pub mod add;
+mod change;
 pub mod find;
 pub mod online;
 mod options;
@@ -20,9 +21,11 @@ use zip::ZipArchive;
 use zip::result::ZipError;
 
 use super::about::{LARGEST, from_json, line_of, seen, shown};
+use super::change::ModChange;
 use super::lock::Lock;
 use super::{Stage, picture};
 use crate::error::{Error, ErrorCode, Result};
+use crate::instance;
 use crate::meta::description::is_file_name;
 use crate::signs::without_colours;
 use crate::text::say;
@@ -58,6 +61,10 @@ pub struct InstancePack {
     pub fault: Option<PackFault>,
     /// Changes when the file does.
     pub stamp: String,
+    /// Whether the game uses it. It says so itself, in its own file.
+    pub is_on: bool,
+    /// What happens to it once the game has ended.
+    pub waiting: Option<ModChange>,
 }
 
 /// What is wrong with a file that should be a resource pack.
@@ -234,16 +241,29 @@ pub(crate) fn count(folder: &Path) -> u32 {
     u32::try_from(packs.len()).unwrap_or(u32::MAX)
 }
 
-/// The packs in a folder, in the order of their names, with what the lockfile knows about them. It opens each of
-/// them, and blocks.
-pub(crate) fn packs_in(folder: &Path, lock: &Lock) -> Result<Vec<InstancePack>> {
+/// The packs in a folder with what the lockfile knows about them: those that are `on`, whose names stand there from
+/// the one that wins to the last, and then the others in the order of their names. It opens each of them, and blocks.
+pub(crate) fn packs_in(folder: &Path, lock: &Lock, on: &[String]) -> Result<Vec<InstancePack>> {
     let packs = in_folder(folder).map_err(|error| not_read(folder, &error))?;
     let mut packs: Vec<InstancePack> = packs
         .into_iter()
-        .map(|(file, path)| look(file, &path, lock))
+        .map(|(file, path)| look(file, &path, lock, on))
         .collect();
-    packs.sort_by_cached_key(|pack| (pack.name.to_lowercase(), pack.file.clone()));
+    packs.sort_by_cached_key(|pack| {
+        let place = on.iter().position(|file| *file == pack.file);
+        let place = place.unwrap_or(on.len());
+        (place, pack.name.to_lowercase(), pack.file.clone())
+    });
     Ok(packs)
+}
+
+/// The packs of an instance. It blocks.
+pub(crate) fn of_instance(root: &Path, id: &str) -> Result<Vec<InstancePack>> {
+    // Without it the packs are there all the same. Whoever looks for updates says what is wrong with it.
+    let lock = Lock::read(&instance::folder_of(root, id)?).unwrap_or_default();
+    let folder = instance::packs_of(root, id)?;
+    let on = folder.parent().map_or(Ok(Vec::new()), options::packs_on)?;
+    packs_in(&folder, &lock, &on)
 }
 
 fn not_read(folder: &Path, error: &io::Error) -> Error {
@@ -251,7 +271,7 @@ fn not_read(folder: &Path, error: &io::Error) -> Error {
     Error::new(ErrorCode::Storage, say("packs.not-read"), detail)
 }
 
-fn look(file: String, path: &Path, lock: &Lock) -> InstancePack {
+fn look(file: String, path: &Path, lock: &Lock, on: &[String]) -> InstancePack {
     let (about, fault) = match about(path) {
         Ok(section) => (Some(section), None),
         Err(fault) => (None, Some(fault)),
@@ -265,7 +285,10 @@ fn look(file: String, path: &Path, lock: &Lock) -> InstancePack {
     let size = size.map(|about| about.len());
     let mut packs = lock.packs();
     let entry = packs.find(|one| one.file_name() == file && Some(one.size) == size);
+    let stamp = stamp_of(path);
     InstancePack {
+        is_on: on.contains(&file),
+        waiting: lock.waits_for_pack(&file, &stamp),
         name: entry.map_or_else(|| name_of(&file), |entry| entry.name.clone()),
         shown_file: seen(&without_colours(&file)),
         project: entry.map(|entry| entry.project.clone()),
@@ -276,7 +299,7 @@ fn look(file: String, path: &Path, lock: &Lock) -> InstancePack {
         description: line_of(&without_colours(&words)),
         formats: about.and_then(|about| about.formats()),
         fault,
-        stamp: stamp_of(path),
+        stamp,
         file,
     }
 }

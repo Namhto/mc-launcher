@@ -42,6 +42,13 @@ pub(crate) struct Lock {
     /// What the player has done with mods while the game ran. It is done once the game has ended.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waiting: Vec<Waiting>,
+    /// The same for resource packs, in the order in which it is done.
+    #[serde(
+        default,
+        rename = "waitingPacks",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub waiting_packs: Vec<WaitingPack>,
     /// What this launcher does not know. It stays as it is.
     #[serde(flatten)]
     rest: Map<String, Value>,
@@ -54,6 +61,17 @@ pub(crate) struct Waiting {
     pub file: String,
     /// In small letters. Another file with the same name is left alone.
     pub sha512: String,
+    pub change: ModChange,
+}
+
+/// A change to a resource pack that waits for the end of the game.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct WaitingPack {
+    /// The name of its file or of its folder.
+    pub file: String,
+    /// What the file was like then. Another one with the same name is left alone. A pack can have hundreds of
+    /// megabytes, so this is not made of all that is in it.
+    pub stamp: String,
     pub change: ModChange,
 }
 
@@ -180,6 +198,10 @@ impl Lock {
             let reason = format!("{:?} is no name of a mod", wrong.file);
             return Err(store::damaged(&path, reason));
         }
+        if let Some(wrong) = lock.waiting_packs.iter().find(|one| !one.is_safe()) {
+            let reason = format!("{:?} is no name of a resource pack", wrong.file);
+            return Err(store::damaged(&path, reason));
+        }
         let mut before = Vec::new();
         if let Some(last) = &mut lock.last_update {
             before.extend(last.mods.iter_mut().map(|one| &mut one.before));
@@ -213,6 +235,7 @@ impl Lock {
         let content = self.mods().cloned().chain(packs).collect();
         let now = Self {
             content,
+            waiting_packs: before.waiting_packs,
             ..self.clone()
         };
         store::write(&path, &now)
@@ -268,6 +291,13 @@ impl Lock {
         let name = file.name_now();
         let mut waiting = self.waiting.iter();
         let one = waiting.find(|one| one.file == name && one.sha512 == file.sha512);
+        one.map(|one| one.change)
+    }
+
+    /// The same for a resource pack.
+    pub fn waits_for_pack(&self, file: &str, stamp: &str) -> Option<ModChange> {
+        let mut waiting = self.waiting_packs.iter();
+        let one = waiting.find(|one| one.file == file && one.stamp == stamp);
         one.map(|one| one.change)
     }
 
@@ -332,6 +362,23 @@ impl Waiting {
     fn is_safe(&self) -> bool {
         let name = folder::mod_name(Path::new(&self.file));
         is_file_name(&self.file) && name.is_some_and(|(name, _)| is_mod_name(&name))
+    }
+}
+
+impl WaitingPack {
+    /// Nothing for a name that would make the lockfile a damaged one.
+    pub fn of(file: &str, stamp: String, change: ModChange) -> Option<Self> {
+        let one = Self {
+            file: file.to_owned(),
+            stamp,
+            change,
+        };
+        one.is_safe().then_some(one)
+    }
+
+    /// It can be a folder as well.
+    fn is_safe(&self) -> bool {
+        is_file_name(&self.file)
     }
 }
 

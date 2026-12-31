@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { AddedPacks, Begun, CoreError, Drag, InstancePack, PackUpdates, RefusedPack, Task } from "../core/bindings";
+import type { AddedPacks, Begun, CoreError, Drag, InstancePack, PackUpdates, RefusedPack, RunningGame, Task } from "../core/bindings";
 import { iconsInTests } from "../parts/icons-in-tests";
 import { useTasks } from "../tasks/useTasks";
 import { InstancePacks } from "./InstancePacks";
@@ -15,11 +15,14 @@ let asked: string[];
 let updates: PackUpdates | CoreError;
 let isAnew: boolean[];
 let updated: Begun | CoreError;
+/** Why the core changes nothing, when it does not, and what the packs are like after a change. */
+let refusal: CoreError | undefined;
+let then: InstancePack[] | undefined;
 let icons: ReturnType<typeof iconsInTests>;
 /** How many packs the screen knows of before the tab has looked. */
 let count: number;
 
-const pack = (name: string, more: Partial<InstancePack> = {}): InstancePack => ({ file: `${name}.zip`, name, shownFile: `${name}.zip`, project: null, version: "", stage: null, description: `What ${name} draws`, formats: { from: "15", to: "15" }, fault: null, stamp: "1", ...more });
+const pack = (name: string, more: Partial<InstancePack> = {}): InstancePack => ({ file: `${name}.zip`, name, shownFile: `${name}.zip`, project: null, version: "", stage: null, description: `What ${name} draws`, formats: { from: "15", to: "15" }, fault: null, stamp: "1", isOn: true, ...more });
 const refuses = (...refused: RefusedPack[]): AddedPacks => ({ begun: null, refused });
 const begins: AddedPacks = { begun: { type: "task", data: 7 }, refused: [] };
 
@@ -35,6 +38,8 @@ beforeEach(() => {
   updates = { newer: [], known: [], unknown: [], joined: false };
   isAnew = [];
   updated = { type: "task", data: 7 };
+  refusal = undefined;
+  then = undefined;
   icons = iconsInTests({ "Fancy.zip": { picture: "data:image/png;base64,AA" } });
   mockIPC((command, args) => {
     if (command === "tasks") return [];
@@ -48,6 +53,13 @@ beforeEach(() => {
       asked.push(`update_packs ${(args as { project: string | null }).project}`);
       return "code" in updated ? fail(updated) : updated;
     }
+    if (command === "change_pack" || command === "move_pack") {
+      const { file, change, isUp } = args as { file: string; change?: string; isUp?: boolean };
+      asked.push(`${file} ${change ?? (isUp ? "up" : "down")}`);
+      if (refusal) return fail(refusal);
+      packs = then ?? packs;
+      return null;
+    }
     if (command === "open_mod_page") {
       asked.push(`open_mod_page ${(args as { project: string }).project}`);
       return null;
@@ -58,7 +70,7 @@ beforeEach(() => {
   }, { shouldMockEvents: true });
 });
 
-const Tab = () => <InstancePacks id="pvp" tasks={useTasks()} count={count} />;
+const Tab = ({ game }: { game?: RunningGame }) => <InstancePacks id="pvp" tasks={useTasks()} game={game} count={count} onRemoved={() => asked.push("another number")} />;
 const settle = () => act(() => new Promise((done) => setTimeout(done, 5)));
 const open = async () => {
   render(<Tab />);
@@ -75,6 +87,18 @@ const choose = async (entry: string, role = "menuitem") => {
   fireEvent.click(screen.getByRole(role, { name: entry }));
   await settle();
 };
+/** What the line above the packs says. The other one is for a screen reader alone. */
+const news = () => screen.getAllByRole("status")[0]!.textContent;
+const heard = () => document.querySelector(".only-heard")!.textContent;
+const button = (name: string) => screen.getByRole("button", { name });
+const toggle = (name: string) => screen.getByRole("switch", { name });
+const press = async (one: HTMLElement) => {
+  one.focus();
+  fireEvent.click(one);
+  await settle();
+};
+/** The places of the packs from the top, with nothing for those that are off. */
+const places = () => [...document.querySelectorAll(".packs-place")].map((cell) => cell.textContent);
 const problems = () => screen.getAllByRole("alert").map((one) => one.textContent).join("");
 const area = () => document.querySelector(".drop-files");
 
@@ -83,7 +107,7 @@ test("each pack has its name, its description and its picture", async () => {
 
   expect(names()).toEqual(["Fancy", "Plain"]);
   const fancy = screen.getByRole("row", { name: "Fancy" });
-  expect(fancy.textContent).toBe("FancyWhat Fancy drawsAdded by hand");
+  expect(fancy.textContent).toBe("1FancyWhat Fancy drawsAdded by hand");
   expect(fancy.querySelector("img")!.getAttribute("src")).toBe("data:image/png;base64,AA");
   expect(screen.getByRole("row", { name: "Plain" }).querySelector("img")).toBeNull();
   expect(icons.asked).toEqual(["Fancy.zip", "Plain.zip"].map((file) => ({ type: "pack", data: { instance: "pvp", file } })));
@@ -98,7 +122,7 @@ test("the versions and formats are shown when the player asks for them", async (
 
   expect(screen.getByRole("columnheader", { name: "Pack format" })).toBeTruthy();
   const rows = screen.getAllByRole("row").slice(1);
-  const cells = rows.map((row) => [...row.querySelectorAll("td")].slice(0, 2).map((cell) => cell.textContent));
+  const cells = rows.map((row) => [...row.querySelectorAll("td")].slice(1, 3).map((cell) => cell.textContent));
   expect(cells).toEqual([["1.2Fancy.zip", "15"], ["Newer.zip", "88.1–104"], ["Silent.zip", "Not given"]]);
   // In a narrow window it stands below the name.
   expect([...document.querySelectorAll(".mods-narrow")].map((line) => line.textContent)).toEqual(["1.2Fancy.zipPack format: 15", "Newer.zipPack format: 88.1–104", "Silent.zipPack format: Not given"]);
@@ -147,14 +171,14 @@ test("an instance without packs says what they are and offers to add one", async
   expect(asked).toEqual(["choose_packs pvp"]);
   await send({ percent: 40 });
   // Play says how far it is.
-  expect(screen.getByRole("status").textContent).toBe("");
+  expect(news()).toBe("");
 
   packs = [pack("Fancy")];
   await send({ state: { type: "finished" }, stage: "Added: Fancy", ending: 1 });
   await settle();
 
   expect(names()).toEqual(["Fancy"]);
-  expect(screen.getByRole("status").textContent).toBe("Added: Fancy");
+  expect(news()).toBe("Added: Fancy");
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Resource packs" }));
 });
 
@@ -203,7 +227,7 @@ test("what goes wrong is said", async () => {
   await choose("Add a file from this computer");
   await send({ state: { type: "failed", error: { code: "storage", message: "The disk is full." } } });
   expect(problems()).toBe("The disk is full.");
-  expect(screen.getByRole("status").textContent).toBe("");
+  expect(news()).toBe("");
 
   // One file is refused, and the copy of the other one fails.
   added = { ...begins, refused: [{ name: "a.rar", why: "noZip" }] };
@@ -325,9 +349,9 @@ test("each pack says whether it is up to date", async () => {
   expect(states()).toEqual(["Up to date", "Update available", "Not known to Modrinth", "Looking for updates", "Added by hand"]);
   expect(isAnew).toEqual([false]);
   expect(document.querySelector(".instance-mods-notice p")!.textContent).toBe("1 update available. Trees");
-  // Those without anything to do have no menu.
+  // Each can be removed at least.
   const menus = screen.getAllByRole("button", { name: /^More for / }).map((one) => one.getAttribute("aria-label"));
-  expect(menus).toEqual(["More for Resource packs", "More for Stones", "More for Trees", "More for Fourth"]);
+  expect(menus).toEqual(["More for Resource packs", "More for Stones", "More for Trees", "More for Third", "More for Fourth", "More for Mine"]);
   fireEvent.click(screen.getByRole("button", { name: "More for Stones" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Open its page on Modrinth" }));
   expect(asked).toEqual(["open_mod_page stones"]);
@@ -372,7 +396,7 @@ test("one pack or all of them are updated", async () => {
   await settle();
   expect(states()).toEqual(["Update available", "Looking for updates"]);
   expect(screen.getByRole("row", { name: "Trees" })).toBe(row);
-  expect(screen.getByRole("status").textContent).toBe("Updated: Trees");
+  expect(news()).toBe("Updated: Trees");
 
   all.focus();
   fireEvent.click(all);
@@ -411,14 +435,14 @@ test("the player can ask for updates anew, and reads when there are none", async
   packs = [stones()];
   updates = { newer: [], known: ["Stones.zip"], unknown: [], joined: false };
   await open();
-  expect(screen.getByRole("status").textContent).toBe("");
+  expect(news()).toBe("");
   await choose("Check for updates now");
   expect(isAnew).toEqual([false, true]);
-  expect(screen.getByRole("status").textContent).toBe("No newer versions found.");
+  expect(news()).toBe("No newer versions found.");
   // Nobody has asked for this one.
   await comeBack();
   expect(isAnew).toEqual([false, true, false]);
-  expect(screen.getByRole("status").textContent).toBe("");
+  expect(news()).toBe("");
 });
 
 test("a pack that Modrinth knows gets its name without another word", async () => {
@@ -433,4 +457,190 @@ test("a pack that Modrinth knows gets its name without another word", async () =
   await settle();
   expect(names()).toEqual(["Stones"]);
   expect(states()).toEqual(["Up to date"]);
+});
+
+const three = () => [pack("Fancy"), pack("Plain"), pack("Third", { isOn: false })];
+
+test("the packs that are on have a place, which the buttons change", async () => {
+  packs = three();
+  await open();
+  expect(places()).toEqual(["1", "2", ""]);
+  expect(screen.getByText("When two packs change the same texture, the one higher in the list wins.")).toBeTruthy();
+  // Nothing is above the first one or below the last one.
+  expect(button("Move Fancy up").getAttribute("aria-disabled")).toBe("true");
+  await press(button("Move Fancy up"));
+  await press(button("Move Plain down"));
+  expect(asked).toEqual([]);
+  expect(heard()).toBe("");
+
+  then = [pack("Plain"), pack("Fancy"), pack("Third", { isOn: false })];
+  await press(button("Move Plain up"));
+
+  expect(asked).toEqual(["Plain.zip up"]);
+  expect(names()).toEqual(["Plain", "Fancy", "Third"]);
+  expect(heard()).toBe("Plain is 1 of 2");
+  // It keeps the keyboard, also where nothing is above it any more.
+  expect(document.activeElement).toBe(button("Move Plain up"));
+});
+
+test("the arrow keys move a pack as well, and take the keyboard along", async () => {
+  packs = three();
+  await open();
+  const down = button("Move Fancy down");
+  down.focus();
+  // The page does not move.
+  expect(fireEvent.keyDown(down, { key: "ArrowUp" })).toBe(false);
+  expect(asked).toEqual([]);
+  then = [pack("Plain"), pack("Fancy"), pack("Third", { isOn: false })];
+  fireEvent.keyDown(down, { key: "ArrowDown" });
+  await settle();
+
+  expect(asked).toEqual(["Fancy.zip down"]);
+  expect(heard()).toBe("Fancy is 2 of 2");
+  expect(document.activeElement).toBe(button("Move Fancy down"));
+  expect(fireEvent.keyDown(down, { key: "Tab" })).toBe(true);
+});
+
+test("the filter leaves the places as they are", async () => {
+  packs = three();
+  await open();
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "plain" } });
+  expect(places()).toEqual(["2"]);
+  await press(button("Move Plain up"));
+  expect(asked).toEqual(["Plain.zip up"]);
+});
+
+test("a pack is turned on and off, and the switch says so at once", async () => {
+  packs = three();
+  await open();
+  expect(states()).toEqual(["Added by hand", "Added by hand", "Turned off"]);
+  then = [pack("Third"), pack("Fancy"), pack("Plain")];
+  toggle("Third").focus();
+  fireEvent.click(toggle("Third"));
+  expect(toggle("Third").getAttribute("aria-checked")).toBe("true");
+  expect(toggle("Third").getAttribute("aria-disabled")).toBe("true");
+  await settle();
+  expect(asked).toEqual(["Third.zip turnOn"]);
+  expect(names()).toEqual(["Third", "Fancy", "Plain"]);
+  expect(heard()).toBe("Third is 1 of 3");
+  expect(document.activeElement).toBe(toggle("Third"));
+
+  // One that cannot be changed is as before, and the reason stands above the list.
+  refusal = { code: "instanceBusy", message: "Something else goes on." };
+  await press(toggle("Fancy"));
+  expect(asked).toEqual(["Third.zip turnOn", "Fancy.zip turnOff"]);
+  expect(toggle("Fancy").getAttribute("aria-checked")).toBe("true");
+  expect(problems()).toBe("Something else goes on.");
+  // The next one that works takes it away.
+  refusal = undefined;
+  await press(button("Move Fancy down"));
+  expect(problems()).toBe("");
+});
+
+test("one pack alone has no order", async () => {
+  packs = [pack("Fancy"), pack("Third", { isOn: false })];
+  await open();
+  expect(places()).toEqual(["1", ""]);
+  expect(screen.queryByText(/the one higher in the list wins/)).toBeNull();
+});
+
+const running: RunningGame = { instance: "pvp", name: "PvP", colour: "violet", since: 1, stopping: false };
+
+test("while the game runs the order stays, and what the player does waits", async () => {
+  packs = [
+    pack("Fancy", { waiting: "turnOff" }),
+    pack("Plain", { waiting: "remove" }),
+    pack("Third", { isOn: false, waiting: "turnOn" }),
+    pack("Fourth", { isOn: false }),
+  ];
+  const { rerender } = render(<Tab game={running} />);
+  await settle();
+  expect(states()).toEqual(["Turned off once the game has ended", "Removed once the game has ended", "Turned on once the game has ended", "Turned off"]);
+  expect(["Fancy", "Third", "Fourth"].map((name) => toggle(name).getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
+  const down = button("Move Fancy down");
+  expect(down.title).toBe("While the game runs, change the order in the game, or here once it has ended.");
+  expect(document.querySelector(".packs-order")!.textContent).toBe(down.title);
+  await press(down);
+  expect(asked).toEqual([]);
+
+  // The player thinks better of it.
+  then = [pack("Fancy"), pack("Plain"), pack("Third", { isOn: false }), pack("Fourth", { isOn: false })];
+  await press(button("Keep Plain"));
+  expect(asked).toEqual(["Plain.zip keep"]);
+  expect(document.activeElement).toBe(screen.getByRole("row", { name: "Plain" }));
+
+  // The game has turned one on, and says so at its end.
+  packs = [pack("Fourth"), pack("Fancy"), pack("Plain"), pack("Third", { isOn: false })];
+  rerender(<Tab />);
+  await settle();
+  expect(names()).toEqual(["Fourth", "Fancy", "Plain", "Third"]);
+  packs = [pack("Fancy", { waiting: "turnOff" })];
+  fireEvent.focus(window);
+  await settle();
+  expect(states()).toEqual(["Turned off when you play next"]);
+});
+
+test("a pack that is taken back into the instance keeps its button when that fails", async () => {
+  packs = [pack("Plain", { waiting: "remove" })];
+  refusal = { code: "instanceBusy", message: "Something else goes on." };
+  await open();
+  await press(button("Keep Plain"));
+  expect(document.activeElement).toBe(button("Keep Plain"));
+  expect(problems()).toBe("Something else goes on.");
+});
+
+test.each(["launch", "updatePacks"] as const)("the switches and the order wait for %s", async (work) => {
+  await open();
+  await send({ instance: { id: "pvp", work } });
+  const why = work === "launch" ? "This waits until the game has started." : "This waits until the packs are updated.";
+  for (const one of [toggle("Fancy"), button("Move Fancy down")]) {
+    expect([one.title, one.getAttribute("aria-disabled")]).toEqual([why, "true"]);
+    await press(one);
+  }
+  expect(asked).toEqual([]);
+});
+
+const remove = async (name: string) => {
+  fireEvent.click(button(`More for ${name}`));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Remove" }));
+  await settle();
+};
+
+test("a pack is removed once the player has said yes", async () => {
+  packs = three();
+  await open();
+  await remove("Fancy");
+  expect(screen.getByRole("dialog", { name: "Remove Fancy?" }).textContent).toContain("Its file goes to the recycle bin. You can get it back from there.");
+  fireEvent.click(button("Cancel"));
+  await settle();
+  expect(asked).toEqual([]);
+
+  await remove("Fancy");
+  refusal = { code: "storage", message: "The recycle bin is full." };
+  fireEvent.click(button("Remove"));
+  await settle();
+  expect(screen.getByRole("dialog").textContent).toContain("The recycle bin is full.");
+  refusal = undefined;
+  then = [pack("Plain"), pack("Third", { isOn: false })];
+  fireEvent.click(button("Remove"));
+  await settle();
+
+  expect(asked).toEqual(["Fancy.zip remove", "Fancy.zip remove", "another number"]);
+  expect(news()).toBe("Removed: Fancy");
+  expect(names()).toEqual(["Plain", "Third"]);
+  // The next row has the keyboard.
+  expect(document.activeElement).toBe(screen.getByRole("row", { name: "Plain" }));
+});
+
+test("while the game runs a removed pack says in its row that it goes later", async () => {
+  render(<Tab game={running} />);
+  await settle();
+  await remove("Fancy");
+  expect(screen.getByRole("dialog").textContent).toContain("Its file goes to the recycle bin once the game has ended.");
+  then = [pack("Fancy", { waiting: "remove" }), pack("Plain")];
+  fireEvent.click(button("Remove"));
+  await settle();
+  expect(news()).toBe("");
+  expect(document.activeElement).toBe(screen.getByRole("row", { name: "Fancy" }));
+  expect(button("Keep Fancy")).toBeTruthy();
 });

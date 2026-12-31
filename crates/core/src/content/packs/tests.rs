@@ -31,7 +31,9 @@ fn found(pack: &str) -> InstancePack {
         zip(&[(ABOUT, about.as_bytes())]),
     )
     .unwrap();
-    packs_in(folder.path(), &Lock::default()).unwrap().remove(0)
+    packs_in(folder.path(), &Lock::default(), &[])
+        .unwrap()
+        .remove(0)
 }
 
 fn folder() -> TempDir {
@@ -59,7 +61,7 @@ fn every_pack_in_the_folder_is_listed() {
     put("nested.zip", &zip(&[("Pack/pack.mcmeta", b"{}")]));
     put("odd.zip", &zip(&[(ABOUT, b"{ \"pack\": ")]));
 
-    let packs = packs_in(folder.path(), &Lock::default()).unwrap();
+    let packs = packs_in(folder.path(), &Lock::default(), &[]).unwrap();
 
     let seen: Vec<_> = packs
         .iter()
@@ -81,7 +83,10 @@ fn every_pack_in_the_folder_is_listed() {
     // An instance that never had one.
     let none = folder.path().join("none");
     assert_eq!(
-        (packs_in(&none, &Lock::default()).unwrap(), count(&none)),
+        (
+            packs_in(&none, &Lock::default(), &[]).unwrap(),
+            count(&none)
+        ),
         (Vec::new(), 0)
     );
 }
@@ -186,7 +191,7 @@ fn the_description_can_be_a_text_of_the_game() {
     )
     .unwrap();
     assert_eq!(
-        packs_in(folder.path(), &Lock::default()).unwrap()[0].description,
+        packs_in(folder.path(), &Lock::default(), &[]).unwrap()[0].description,
         "One two"
     );
 }
@@ -205,7 +210,7 @@ fn a_huge_description_is_not_read_to_its_end() {
     .unwrap();
 
     assert_eq!(
-        packs_in(folder.path(), &Lock::default()).unwrap()[0].fault,
+        packs_in(folder.path(), &Lock::default(), &[]).unwrap()[0].fault,
         Some(PackFault::Unclear)
     );
 }
