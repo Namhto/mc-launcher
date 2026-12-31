@@ -1477,8 +1477,9 @@ impl Core {
             self.packer(kind)?.compare(id, from, &mut packs, &all).await;
         }
         let (this, other) = (id.to_owned(), from.to_owned());
+        let hashes = Arc::clone(&self.pack_hashes);
         let look = move |root: &Path| {
-            let there = copy::there_already(root, &this, kind, &other, &packs)?;
+            let there = copy::there_already(root, &this, kind, &other, &packs, &hashes)?;
             Ok(PacksElsewhere { packs, there })
         };
         store::on_the_disk(self.data.root(), look).await

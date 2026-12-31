@@ -103,6 +103,7 @@ export function CopyPacks({ id, kind, version, isTurnedOn, onClose, onCopy }: Pr
               setChosen(value);
               // Also when it is one that was looked at before.
               setFound(undefined);
+              setProblem("");
               setTicked([]);
               setMissed(false);
             }}

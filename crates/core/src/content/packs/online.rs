@@ -47,7 +47,7 @@ pub struct PackUpdates {
 pub(crate) struct Hashes(Mutex<HashMap<PathBuf, (String, String)>>);
 
 impl Hashes {
-    fn of(&self, path: &Path) -> io::Result<String> {
+    pub(super) fn of(&self, path: &Path) -> io::Result<String> {
         let kept = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let stamp = stamp_of(path);
         if let Some((known, sha512)) = kept().get(path)

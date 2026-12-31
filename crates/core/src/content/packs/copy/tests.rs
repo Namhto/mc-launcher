@@ -291,6 +291,12 @@ async fn what_the_other_instance_says_of_its_packs_does_not_come_along() {
 
     // Modrinth knows the one, and it gets its name and its updates.
     knows(&trial, &[("fancy", fancy, &["26.4.1"])]);
+    let there = trial.core.packs_of_another("modded", Resource, "other");
+    let there = there.await.unwrap().packs;
+    let there = there
+        .iter()
+        .map(|pack| (&*pack.name, &*pack.version, pack.project.as_deref()));
+    assert!(there.eq([("Fancy", "", Some("fancy")), ("Mine", "", None)]));
     let look = trial.core.pack_updates("modded", Resource, true).await;
     assert!(look.unwrap().joined);
     let packs = trial.core.instance_packs("modded", Resource).await.unwrap();
@@ -384,4 +390,44 @@ async fn shader_packs_can_be_picked_when_nobody_says_what_they_are_made_for() {
     let begun = Instant::now();
     assert_eq!(seen(&trial, Shader).await, ["Mist.zip"]);
     assert!(begun.elapsed() < PATIENCE * 2);
+}
+
+#[tokio::test]
+async fn a_resource_pack_keeps_the_hint_of_its_file_whatever_modrinth_says() {
+    let old = a_pack("Old", 1);
+    let trial = other_has(Resource, "26.4.1", &[("Old.zip", old.clone())]);
+    knows(&trial, &[("old", old, &["1.8.9", "26.4.1"])]);
+    assert_eq!(seen(&trial, Resource).await, ["Old.zip Older 1.8.9"]);
+}
+
+#[tokio::test]
+async fn what_only_adds_to_a_pack_is_not_the_pack() {
+    let (main, addon) = (a_pack("Main", 104), a_pack("Only stones", 104));
+    let trial = other_has(Resource, "26.4.1", &[("Addon.zip", addon.clone())]);
+    let ours = packs_of(&trial, "modded", Resource);
+    fs::create_dir_all(&ours).unwrap();
+    fs::write(ours.join("Main.zip"), &main).unwrap();
+    knows(&trial, &[("same", main.clone(), &["26.4.1"])]);
+    let updates = trial.core.pack_updates("modded", Resource, true);
+    updates.await.unwrap();
+
+    // The build has both files, and the main one comes first.
+    let file = |name: &str, content: &[u8], is_main: bool| {
+        json!({ "url": trial.server.url("/pack.zip"), "filename": name, "size": content.len(), "primary": is_main,
+            "hashes": { "sha1": "0".repeat(40), "sha512": hash::<Sha512>(content) } })
+    };
+    let files = [
+        file("Main.zip", &main, true),
+        file("Addon.zip", &addon, false),
+    ];
+    let build = json!({ "id": "same1", "project_id": "same", "version_number": "v1", "version_type": "release",
+        "date_published": "2026-12-01T00:00:00Z", "game_versions": ["26.4.1"], "files": files });
+    let known = json!({ hash::<Sha512>(&addon): build });
+    says(&trial.server, "/v2/version_files", known);
+    let found = trial.core.packs_of_another("modded", Resource, "other");
+    let found = found.await.unwrap();
+    assert_eq!(
+        (found.packs[0].project.as_ref(), found.there.len()),
+        (None, 0)
+    );
 }

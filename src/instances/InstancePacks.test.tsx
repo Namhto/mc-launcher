@@ -1080,18 +1080,26 @@ test("another instance is chosen by its name, version and number of packs, and n
   await press(screen.getByRole("option", { name: /^Survival/ }));
   expect(boxes()).toEqual(["Fancy What Fancy draws", "Plain What Plain draws"]);
   expect(status()).toBe("");
-  // An answer that comes late takes no tick away, and without a list the button says what is missing.
+  // Without a list the button says what is missing.
   await press(screen.getByRole("combobox", { name: "Copy from" }));
   await press(screen.getByRole("option", { name: /^Skyblock/ }));
   await press(button("Copy packs"));
   expect(problems()).toContain("Tick the packs that you want to copy.");
+  // What was there before is not shown while the player waits.
+  theirs.survival = new Promise(() => {}) as never;
   await press(screen.getByRole("combobox", { name: "Copy from" }));
   await press(screen.getByRole("option", { name: /^Survival/ }));
+  expect(screen.queryByRole("checkbox")).toBeNull();
   // Why nobody can say what is there stands in the question.
   theirs.skyblock = { code: "storage", message: "The folder cannot be read." };
   await press(screen.getByRole("combobox", { name: "Copy from" }));
   await press(screen.getByRole("option", { name: /^Skyblock/ }));
   expect(problems()).toContain("The folder cannot be read.");
+  // It is nothing about the next one.
+  await press(screen.getByRole("combobox", { name: "Copy from" }));
+  await press(screen.getByRole("option", { name: /^Survival/ }));
+  expect(problems()).not.toContain("The folder");
+  expect(status()).toBe("Looking at the packs");
   await press(button("Cancel"));
   expect(asked).toEqual([]);
 });

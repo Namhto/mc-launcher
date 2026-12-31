@@ -5,14 +5,14 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use std::{fs, io};
 
 use serde::Serialize;
 use specta::Type;
 
-use super::add::is_same;
 use super::made_for::{self, OtherVersion, PackAge};
-use super::online::Packer;
-use super::{InstancePack, PackFault, PackKind, in_folder, not_read, seen_in};
+use super::online::{Hashes, Packer};
+use super::{InstancePack, PackFault, PackKind, in_folder, name_of, not_read, seen_in};
 use crate::content::Build;
 use crate::content::about::shown;
 use crate::content::version::Version;
@@ -88,6 +88,7 @@ pub(crate) fn there_already(
     kind: PackKind,
     from: &str,
     packs: &[InstancePack],
+    hashes: &Hashes,
 ) -> Result<Vec<String>> {
     let here = seen_in(root, id, kind)?;
     let projects: HashSet<&String> = here
@@ -98,6 +99,11 @@ pub(crate) fn there_already(
         instance::packs_of(root, id, kind)?,
         instance::packs_of(root, from, kind)?,
     );
+    // A pack can have hundreds of megabytes, so it is read only when there is no other way, and only once.
+    let is_same = |one: &Path, other: &Path| -> io::Result<bool> {
+        let is_as_long = fs::metadata(one)?.len() == fs::metadata(other)?.len();
+        Ok(is_as_long && hashes.of(one)? == hashes.of(other)?)
+    };
     let is_there = |pack: &&InstancePack| {
         let is_the_file = |one: &InstancePack| {
             is_same(&theirs.join(&pack.file), &ours.join(&one.file)).unwrap_or(false)
@@ -123,13 +129,20 @@ impl Packer {
         let why = match tokio::time::timeout(PATIENCE, look).await {
             Ok(Ok((game, builds))) => {
                 for pack in packs {
-                    let Some(build) = builds.get(&pack.file) else {
-                        continue;
-                    };
-                    // The lockfile there can come from somebody else. What only adds to a pack is not the pack.
-                    pack.project = build.is_main.then(|| build.project.clone());
+                    let build = builds.get(&pack.file);
+                    // What only adds to a pack is not the pack.
+                    let project = build.filter(|build| build.is_main);
+                    let project = project.map(|build| build.project.clone());
+                    // The lockfile there can come from somebody else, so what it says of another project is not said.
+                    if pack.project != project {
+                        pack.name = name_of(&pack.file);
+                        pack.version.clear();
+                        pack.stage = None;
+                    }
+                    pack.project = project;
+                    // A resource pack says itself what it is made for.
                     if !self.kind.is_resource() {
-                        pack.other_version = other(build, &game, all);
+                        pack.other_version = build.and_then(|build| other(build, &game, all));
                     }
                 }
                 return;
