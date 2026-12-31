@@ -625,7 +625,7 @@
   "copy-packs.there": "In this instance already",
   "copy-packs.folder": "It is a folder, and only zip files can be copied",
   "copy-packs.made-for": "Made for {other}. It may not work with {version}.",
-  "copy-packs.all": "All of them",
+  "copy-packs.all": "All packs that can be copied",
   "copy-packs.tick": "Tick the packs that you want to copy.",
   "copy-packs.do": "Copy packs",
   "instance-packs.filter": "Filter resource packs",

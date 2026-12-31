@@ -77,7 +77,7 @@ test.skipIf(!inject("testBuild"))("G3-13 Packs are copied from another instance"
   expect(await from.boundingBox()).toEqual(place);
   await choose(from, /^Survival/);
   // One box ticks what can be copied.
-  await dialog.getByRole("checkbox", { name: "All of them" }).check();
+  await dialog.getByRole("checkbox", { name: "All packs that can be copied" }).check();
   expect(await dialog.getByRole("listitem").getByRole("checkbox", { checked: true }).count()).toBe(2);
   await copy.click();
   await news("Added: Fits, Newer");

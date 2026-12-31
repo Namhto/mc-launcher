@@ -72,19 +72,20 @@ export const DuplicatePreset = ({ preset, ...events }: { preset: Of } & Pick<Ask
 interface OfASave {
   instance: Of;
   portable: Portable;
-  /** The player was at the packs of the instance, so they are wanted at first. */
+  /** The player was at the packs of the instance, and wants those alone. */
   isForPacks?: boolean;
 }
 
 /** Asks for the name of a preset with the mods of an instance, and says which of them it gets. The packs come along when the player wants them. */
 export function SaveAsPreset({ instance, portable, isForPacks = false, ...events }: OfASave & Pick<Asks, "onClose" | "onDone">) {
-  const { mods, pinned, off, libraries, strays } = portable;
+  const told = isForPacks ? { ...portable, mods: [], pinned: [], local: [], off: [], libraries: false, strays: [] } : portable;
+  const { mods, pinned, off, libraries, strays } = told;
   const packs = portable.packs.flatMap(({ known }) => known);
-  const [isTicked, setTicked] = useState(isForPacks);
-  const hasMods = [mods, portable.local, off, strays].some((some) => some.length > 0);
+  const [isTicked, setTicked] = useState(false);
+  const hasMods = [mods, told.local, off, strays].some((some) => some.length > 0);
   // Without mods the packs are all there is.
   const isWithPacks = packs.length > 0 && (isTicked || mods.length === 0);
-  const local = [...portable.local, ...(isWithPacks || !hasMods ? portable.packs.flatMap(({ local }) => local) : [])];
+  const local = [...told.local, ...(isWithPacks || !hasMods ? portable.packs.flatMap(({ local }) => local) : [])];
   const isOff = [...off, ...(isWithPacks || !hasMods ? portable.packs.flatMap((packs) => packs.off) : [])];
   const title = hasMods ? say("presets.save") : say("presets.save-packs");
   const lines = (
@@ -129,7 +130,7 @@ export function SaveAsPreset({ instance, portable, isForPacks = false, ...events
       action={say("presets.save.do")}
       label={say("presets.save.name")}
       begin={instance.name}
-      make={(name) => commands.saveAsPreset(instance.id, name, isWithPacks)}
+      make={(name) => commands.saveAsPreset(instance.id, name, isForPacks ? "packs" : isWithPacks ? "modsAndPacks" : "mods")}
       below={lines}
       {...events}
     />

@@ -117,7 +117,7 @@ export function CopyPacks({ id, kind, version, isTurnedOn, onClose, onCopy }: Pr
       <p role="status">{!problem && (!others || (from && !packs)) ? say("copy-packs.looking") : ""}</p>
       {/* One box is its own answer. */}
       {free.length > 1 && (
-        <label className="dialog-check copy-packs-all">
+        <label className="dialog-check">
           <input
             type="checkbox"
             ref={(box) => {

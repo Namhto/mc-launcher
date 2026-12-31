@@ -1083,7 +1083,7 @@ test("one box ticks all packs that can be copied, and none at first", async () =
   await open();
   await openCopy();
 
-  const all = () => screen.getByRole<HTMLInputElement>("checkbox", { name: "All of them" });
+  const all = () => screen.getByRole<HTMLInputElement>("checkbox", { name: "All packs that can be copied" });
   const ticked = () => boxes().filter((one) => one.endsWith("(ticked)")).map((one) => one.split(" ")[0]);
   const how = () => [all().checked, all().indeterminate, ticked()];
   expect(how()).toEqual([false, false, []]);
@@ -1104,7 +1104,7 @@ test("one box ticks all packs that can be copied, and none at first", async () =
   await press(screen.getByRole("combobox", { name: "Copy from" }));
   await press(screen.getByRole("option", { name: /^Skyblock/ }));
   expect(boxes()).toEqual(["Clouds What Clouds draws"]);
-  expect(screen.queryByRole("checkbox", { name: "All of them" })).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: "All packs that can be copied" })).toBeNull();
 });
 
 const SAVE_PACKS = "Save these packs as a preset";
@@ -1120,18 +1120,21 @@ test("without Fabric the packs become a preset from their own tab", async () => 
   expect(dialog.textContent).toContain("Added by hand, so a preset cannot hold them: own.zip");
   expect(dialog.textContent).not.toContain("mods");
   await press(button("Save"));
-  expect(saved).toEqual({ instance: "pvp", name: "PvP", withPacks: true });
+  expect(saved).toEqual({ instance: "pvp", name: "PvP", of: "packs" });
   expect(window.location.hash).toBe("#/preset/pvp");
 });
 
-test("mods that wait for Fabric go along, and the packs are ticked where the player was at the packs", async () => {
+test("mods that wait for Fabric stay out of a preset that the player asks for at the packs", async () => {
   hasLoader = false;
-  portable = { mods: ["Jade"], pinned: [], local: [], off: [], libraries: false, strays: [], packs: [{ kind: "resource", known: ["Fancy"], local: [], off: [] }] };
+  portable = { mods: ["Jade"], pinned: [], local: ["mine.jar"], off: [], libraries: false, strays: [], packs: [{ kind: "resource", known: ["Fancy"], local: [], off: [] }] };
   await open();
   await choose(SAVE_PACKS);
 
-  screen.getByRole("dialog", { name: "Save these mods as a preset" });
-  expect(box(/^Take its pack along/)).toHaveProperty("checked", true);
+  const dialog = screen.getByRole("dialog", { name: SAVE_PACKS });
+  expect(dialog.textContent).toContain("1 pack goes into the preset: Fancy");
+  expect(dialog.textContent).not.toMatch(/Jade|mine\.jar/);
+  await press(button("Save"));
+  expect(saved).toEqual({ instance: "pvp", name: "PvP", of: "packs" });
 });
 
 test("packs that no preset can hold are named, and why nothing can be saved is said", async () => {

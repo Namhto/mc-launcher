@@ -1107,7 +1107,7 @@ test("the mods become a preset, which is shown then", async () => {
   fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
   screen.getByRole("dialog", { name: SAVE });
   answer();
-  expect(begun.at(-1)).toEqual(["save_as_preset", { instance: "modded", name: "Shaders", withPacks: false }]);
+  expect(begun.at(-1)).toEqual(["save_as_preset", { instance: "modded", name: "Shaders", of: "mods" }]);
   await waitFor(() => expect(window.location.hash).toBe("#/preset/shaders%20and%20more"));
 });
 
@@ -1127,7 +1127,7 @@ test("the packs of an instance go into its preset when the player wants them", a
   expect(lines()[1]).toBe("Added by hand, so a preset cannot hold them: mine.jar, own.zip");
   expect(lines()[2]).toBe("Turned off, so they stay out: Dark");
   await press("Save");
-  expect(begun.at(-1)).toEqual(["save_as_preset", { instance: "modded", name: "Fabric Performance", withPacks: true }]);
+  expect(begun.at(-1)).toEqual(["save_as_preset", { instance: "modded", name: "Fabric Performance", of: "modsAndPacks" }]);
   cleanup();
 
   // Without a mod for it they are what the preset is about.
@@ -1137,7 +1137,7 @@ test("the packs of an instance go into its preset when the player wants them", a
   expect(lines("Save these packs as a preset")).toEqual(["3 packs go into the preset: Fancy, Plain, Mist", "Added by hand, so a preset cannot hold them: own.zip", "Turned off, so they stay out: Dark"]);
   expect(screen.queryByRole("checkbox")).toBeNull();
   await press("Save");
-  expect(begun.at(-1)).toEqual(["save_as_preset", { instance: "modded", name: "Fabric Performance", withPacks: true }]);
+  expect(begun.at(-1)).toEqual(["save_as_preset", { instance: "modded", name: "Fabric Performance", of: "modsAndPacks" }]);
 });
 
 test("without a mod for a preset the question only says why", async () => {

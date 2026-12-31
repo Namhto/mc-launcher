@@ -16,6 +16,7 @@ use crate::content::iris::PROJECT as IRIS;
 use crate::content::iris::tests::{iris, old_iris};
 use crate::content::lock::Reason;
 use crate::content::packs::tests::{a_pack, a_shader_pack};
+use crate::content::portable::PresetOf;
 use crate::content::{Kind, Stage};
 use crate::preset::PresetChange;
 use crate::preset::apply::{ForShaders, PackResult, PlannedResult, PresetPlanSeen};
@@ -573,9 +574,11 @@ async fn the_packs_of_an_instance_go_into_its_preset_when_the_player_wants_them(
     ];
     assert_eq!(told, expected);
 
-    let save = |name: &'static str, with| trial.core.save_as_preset("modded", name, with);
-    save("Without", false).await.unwrap();
-    save("With", true).await.unwrap();
+    let save = |name: &'static str, of| trial.core.save_as_preset("modded", name, of);
+    save("Without", PresetOf::Mods).await.unwrap();
+    save("With", PresetOf::ModsAndPacks).await.unwrap();
+    save("Alone", PresetOf::Packs).await.unwrap();
+    assert_eq!(entries(&trial, "alone"), ["old", "fancy", "mist", "sun"]);
     assert_eq!(entries(&trial, "without"), ["one"]);
     assert_eq!(
         entries(&trial, "with"),
@@ -623,7 +626,9 @@ async fn where_the_pack_is_chosen_in_the_game_none_is_off_and_all_go_into_a_pres
     let told = trial.core.mods_for_preset("modded").await.unwrap().packs;
     assert_eq!(told[0].known, ["FANCY", "PLAIN"]);
     assert!(told[0].off.is_empty());
-    let saved = trial.core.save_as_preset("modded", "All", true);
+    let saved = trial
+        .core
+        .save_as_preset("modded", "All", PresetOf::ModsAndPacks);
     saved.await.unwrap();
     assert_eq!(entries(&trial, "all"), ["fancy", "plain"]);
 }
@@ -1161,13 +1166,19 @@ async fn a_preset_is_saved_with_the_packs_as_they_will_be() {
     change(PackKind::Resource, "fancy.zip", ModChange::TurnOff).await;
     change(PackKind::Resource, "old.zip", ModChange::Remove).await;
     change(PackKind::Shader, "sun.zip", ModChange::TurnOn).await;
-    let saved = trial.core.save_as_preset("modded", "First", true).await;
+    let saved = trial
+        .core
+        .save_as_preset("modded", "First", PresetOf::ModsAndPacks)
+        .await;
     saved.unwrap();
     assert_eq!(entries(&trial, "first"), ["plain", "sun", "mist"]);
 
     // The one that is turned on last wins.
     change(PackKind::Resource, "fancy.zip", ModChange::TurnOn).await;
-    let saved = trial.core.save_as_preset("modded", "Second", true).await;
+    let saved = trial
+        .core
+        .save_as_preset("modded", "Second", PresetOf::ModsAndPacks)
+        .await;
     saved.unwrap();
     assert_eq!(entries(&trial, "second"), ["fancy", "plain", "sun", "mist"]);
     drop(game);

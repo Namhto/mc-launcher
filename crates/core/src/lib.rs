@@ -65,7 +65,7 @@ use content::packs::find::{self as find_packs, FoundPacks, PackSearch};
 use content::packs::online::{Hashes, PackUpdates, Packer};
 use content::packs::{self, InstancePack, PackKind};
 use content::plan::ModPlan;
-use content::portable::Portable;
+use content::portable::{Portable, PresetOf};
 use content::update::{InstanceMods, ModUpdates};
 use content::{Fits, Kind, Source, SourceId};
 use credentials::{CredentialStore, InMemory};
@@ -1308,17 +1308,15 @@ impl Core {
         Ok(told)
     }
 
-    /// Saves the mods that the player chose for an instance as a new preset, `with_packs` or without those of Modrinth.
+    /// Saves the mods that the player chose for an instance, its packs from Modrinth, or both as a new preset.
     /// It runs inside a tokio runtime.
-    pub async fn save_as_preset(
-        &self,
-        id: &str,
-        name: &str,
-        with_packs: bool,
-    ) -> Result<PresetSeen> {
-        let (mut chosen, _) = self.adder()?.portable(id).await?;
-        for kind in [PackKind::Resource, PackKind::Shader] {
-            if with_packs {
+    pub async fn save_as_preset(&self, id: &str, name: &str, of: PresetOf) -> Result<PresetSeen> {
+        let mut chosen = Vec::new();
+        if of != PresetOf::Packs {
+            chosen = self.adder()?.portable(id).await?.0;
+        }
+        if of != PresetOf::Mods {
+            for kind in [PackKind::Resource, PackKind::Shader] {
                 chosen.extend(self.packer(kind)?.portable(id).await?.0);
             }
         }

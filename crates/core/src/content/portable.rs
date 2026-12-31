@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use super::add::{Adder, name_of, what_they_say};
@@ -32,6 +32,15 @@ pub struct Portable {
     pub strays: Vec<String>,
     /// The packs, first the resource packs and then the shader packs. The player decides whether they come along.
     pub packs: Vec<PortablePacks>,
+}
+
+/// What of an instance the player saves as a preset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PresetOf {
+    Mods,
+    Packs,
+    ModsAndPacks,
 }
 
 /// The packs of one kind.
