@@ -31,6 +31,7 @@ const pack = (name: string, more: Partial<FoundPack> = {}): FoundPack => ({
   stage: "release",
   size: 4 * 1024 * 1024,
   newestFor: null,
+  isTooOld: false,
   ...more,
 });
 
@@ -135,7 +136,7 @@ test("the styles and the resolutions narrow the list together", async () => {
 test("older packs come when the player wants them, and each says what it is for", async () => {
   answer = ({ older, page }) =>
     older
-      ? { packs: [pack("Old Library", { newestFor: "1.20.4", categories: ["32x"] })], total: 9000, there: 0, older: 0 }
+      ? { packs: [pack("Old Library", { newestFor: "1.20.4", categories: ["32x"] }), pack("Ruin", { newestFor: "1.8.9", isTooOld: true })], total: 9000, there: 0, older: 0 }
       : { packs: [pack(`Pack ${page + 1}`)], total: 30, there: 0, older: 7 };
   open();
   await screen.findByText("7 more that fit are made for other game versions.");
@@ -148,6 +149,7 @@ test("older packs come when the player wants them, and each says what it is for"
   expect((await screen.findByText("Newest is for 1.20.4")).className).toBe("browse-warning");
   // All of it is one line, and each child of the row's line is one.
   expect(screen.getByText("Newest is for 1.20.4").parentElement!.textContent).toBe("Newest is for 1.20.4 · 32x · 4.0 MB");
+  expect(screen.getByText("Too old · Newest is for 1.8.9").className).toBe("browse-warning");
   expect(last()).toEqual({ ...usual, older: true });
   expect(box("Packs for other versions too").checked).toBe(true);
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Resource packs" }));

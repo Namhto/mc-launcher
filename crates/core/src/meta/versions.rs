@@ -2,6 +2,7 @@
 //! cache, so that there is one to show without a network, and Mojang is asked each time whether it has
 //! changed.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -148,6 +149,33 @@ pub(crate) async fn known(file: PathBuf, out: &Outlet) -> Vec<String> {
     let kept: Option<Kept> = list::in_the_cache(&file, out).await;
     let versions = kept.map(|list| list.versions).unwrap_or_default();
     versions.into_iter().map(|one| one.id).collect()
+}
+
+/// When each version came out, in seconds since 1970.
+#[derive(Debug, Default)]
+pub(crate) struct Releases(HashMap<String, i64>);
+
+impl Releases {
+    /// `None` for a version that is not in the list.
+    pub fn came_out(&self, id: &str) -> Option<i64> {
+        self.0.get(id).copied()
+    }
+}
+
+impl FromIterator<(String, i64)> for Releases {
+    fn from_iter<T: IntoIterator<Item = (String, i64)>>(releases: T) -> Self {
+        Self(releases.into_iter().collect())
+    }
+}
+
+/// When the versions in the list of the cache came out. Mojang is not asked, and without a list there are none.
+pub(crate) async fn releases(file: PathBuf, out: &Outlet) -> Releases {
+    let kept: Option<Kept> = list::in_the_cache(&file, out).await;
+    let versions = kept.map(|list| list.versions).unwrap_or_default();
+    versions
+        .into_iter()
+        .map(|one| (one.id, one.released))
+        .collect()
 }
 
 /// Where Mojang has the description of one version, and the hash of that file. Both are as Mojang sent

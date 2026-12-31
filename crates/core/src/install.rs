@@ -472,7 +472,7 @@ pub(crate) fn in_the_store(resolved: &Resolved, root: &Path) -> InTheStore {
 }
 
 /// Where the game itself is kept, beside its description.
-fn client_of(root: &Path, version: &str) -> PathBuf {
+pub(crate) fn client_of(root: &Path, version: &str) -> PathBuf {
     let versions = root.join(kept::FOLDER);
     versions.join(version).join(format!("{version}.jar"))
 }

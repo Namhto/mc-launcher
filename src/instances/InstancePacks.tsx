@@ -55,8 +55,8 @@ function whyRefused(refused: RefusedPack[]): string {
 /** Whether the game uses a pack at its next start. */
 const willBeOn = ({ isOn, waiting }: InstancePack) => (waiting ? waiting === "turnOn" : isOn);
 
-const columns = (hasDetails: boolean): Column[] => [
-  { name: say("instance-packs.order"), width: "packs-of-place" },
+const columns = (hasDetails: boolean, isChosenInGame: boolean): Column[] => [
+  ...(isChosenInGame ? [] : [{ name: say("instance-packs.order"), width: "packs-of-place" }]),
   { name: say("instance-packs.pack") },
   ...(hasDetails
     ? [
@@ -65,7 +65,7 @@ const columns = (hasDetails: boolean): Column[] => [
       ]
     : []),
   { name: say("instance-mods.status"), width: "mods-of-status" },
-  { name: say("instance-mods.on"), width: "mods-of-switch" },
+  ...(isChosenInGame ? [] : [{ name: say("instance-mods.on"), width: "mods-of-switch" }]),
   { name: say("more-menu.title"), width: "mods-of-menu", isQuiet: true },
 ];
 
@@ -118,8 +118,10 @@ export function InstancePacks({ id, tasks, game, count, onRemoved }: Props) {
   const words = typed.trim().toLowerCase();
   const listed = all.filter(({ name }) => name.toLowerCase().includes(words));
   // They come first, and the filter changes nothing about their places.
-  const on = all.filter(({ isOn }) => isOn);
-  const placeOf = (pack: InstancePack | undefined) => (pack?.isOn ? on.indexOf(pack) + 1 : undefined);
+  // The game keeps the one that it uses to itself then.
+  const isChosenInGame = all.some((pack) => pack.isChosenInGame);
+  const on = isChosenInGame ? [] : all.filter(({ isOn }) => isOn);
+  const placeOf = (pack: InstancePack | undefined) => (pack && on.includes(pack) ? on.indexOf(pack) + 1 : undefined);
   const place = placeOf(all.find(({ file }) => file === placed));
   const isOfThis = (task: Task) => task.instance?.id === id && ["launch", "updatePacks"].includes(task.instance.work);
   const work = tasks.find((task) => isGoing(task) && isOfThis(task))?.instance?.work;
@@ -303,7 +305,7 @@ export function InstancePacks({ id, tasks, game, count, onRemoved }: Props) {
       {listed.length > 0 && (
         <Table
           label={say("instance-packs.title")}
-          columns={columns(hasDetails)}
+          columns={columns(hasDetails, isChosenInGame)}
         >
           {listed.map((pack) => (
             <PackRow
@@ -350,6 +352,7 @@ export function InstancePacks({ id, tasks, game, count, onRemoved }: Props) {
           ))}
         </Table>
       )}
+      {isChosenInGame && <p className="packs-order">{say("instance-packs.in-game")}</p>}
       {on.length > 1 && <p className="packs-order">{game ? say("instance-packs.order-later") : say("instance-packs.which-wins")}</p>}
       <p role="status" className="only-heard">
         {place && say("instance-packs.place", { name: all.find(({ file }) => file === placed)!.name, place, count: on.length })}

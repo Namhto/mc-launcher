@@ -4,6 +4,7 @@
 pub mod add;
 mod change;
 pub mod find;
+mod made_for;
 pub mod online;
 mod options;
 
@@ -20,13 +21,16 @@ use specta::Type;
 use zip::ZipArchive;
 use zip::result::ZipError;
 
+use self::made_for::OtherVersion;
 use super::about::{LARGEST, from_json, line_of, seen, shown};
 use super::change::ModChange;
 use super::lock::Lock;
 use super::{Stage, picture};
 use crate::error::{Error, ErrorCode, Result};
+use crate::install;
 use crate::instance;
 use crate::meta::description::is_file_name;
+use crate::meta::versions::Releases;
 use crate::signs::without_colours;
 use crate::text::say;
 
@@ -57,12 +61,16 @@ pub struct InstancePack {
     pub description: String,
     /// The formats that it is made for, when it says so.
     pub formats: Option<Formats>,
+    /// What the player hears when it is made for other versions of the game than that of the instance.
+    pub other_version: Option<OtherVersion>,
     /// Why the game may not use it.
     pub fault: Option<PackFault>,
     /// Changes when the file does.
     pub stamp: String,
     /// Whether the game uses it. It says so itself, in its own file.
     pub is_on: bool,
+    /// The player chooses it in the game alone, because this version of the game keeps that in another way.
+    pub is_chosen_in_game: bool,
     /// What happens to it once the game has ended.
     pub waiting: Option<ModChange>,
 }
@@ -257,13 +265,23 @@ pub(crate) fn packs_in(folder: &Path, lock: &Lock, on: &[String]) -> Result<Vec<
     Ok(packs)
 }
 
-/// The packs of an instance. It blocks.
-pub(crate) fn of_instance(root: &Path, id: &str) -> Result<Vec<InstancePack>> {
+/// The packs of an instance, compared with its version of the game. It blocks.
+pub(crate) fn of_instance(root: &Path, id: &str, all: &Releases) -> Result<Vec<InstancePack>> {
     // Without it the packs are there all the same. Whoever looks for updates says what is wrong with it.
     let lock = Lock::read(&instance::folder_of(root, id)?).unwrap_or_default();
     let folder = instance::packs_of(root, id)?;
     let on = folder.parent().map_or(Ok(Vec::new()), options::packs_on)?;
-    packs_in(&folder, &lock, &on)
+    let mut packs = packs_in(&folder, &lock, &on)?;
+    // Nobody knows its version then, and the packs are there all the same.
+    if let Ok(instance) = instance::one(root, id) {
+        let game = instance.played().game;
+        made_for::compare(&mut packs, &game, &install::client_of(root, &game), all);
+        let is_chosen_in_game = made_for::is_chosen_in_game(&game);
+        for pack in &mut packs {
+            pack.is_chosen_in_game = is_chosen_in_game;
+        }
+    }
+    Ok(packs)
 }
 
 fn not_read(folder: &Path, error: &io::Error) -> Error {
@@ -288,6 +306,8 @@ fn look(file: String, path: &Path, lock: &Lock, on: &[String]) -> InstancePack {
     let stamp = stamp_of(path);
     InstancePack {
         is_on: on.contains(&file),
+        is_chosen_in_game: false,
+        other_version: None,
         waiting: lock.waits_for_pack(&file, &stamp),
         name: entry.map_or_else(|| name_of(&file), |entry| entry.name.clone()),
         shown_file: seen(&without_colours(&file)),

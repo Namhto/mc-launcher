@@ -1,6 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { AddedPacks, Begun, CoreError, Drag, InstancePack, PackUpdates, RefusedPack, RunningGame, Task } from "../core/bindings";
 import { iconsInTests } from "../parts/icons-in-tests";
@@ -22,7 +22,7 @@ let icons: ReturnType<typeof iconsInTests>;
 /** How many packs the screen knows of before the tab has looked. */
 let count: number;
 
-const pack = (name: string, more: Partial<InstancePack> = {}): InstancePack => ({ file: `${name}.zip`, name, shownFile: `${name}.zip`, project: null, version: "", stage: null, description: `What ${name} draws`, formats: { from: "15", to: "15" }, fault: null, stamp: "1", isOn: true, ...more });
+const pack = (name: string, more: Partial<InstancePack> = {}): InstancePack => ({ file: `${name}.zip`, name, shownFile: `${name}.zip`, project: null, version: "", stage: null, description: `What ${name} draws`, formats: { from: "15", to: "15" }, otherVersion: null, fault: null, stamp: "1", isOn: true, isChosenInGame: false, ...more });
 const refuses = (...refused: RefusedPack[]): AddedPacks => ({ begun: null, refused });
 const begins: AddedPacks = { begun: { type: "task", data: 7 }, refused: [] };
 
@@ -137,6 +137,60 @@ test("a pack that the game may not use says why", async () => {
     "The game finds no resource pack in this file",
     "Its description cannot be read, so the game may not use it",
   ]);
+});
+
+test("a pack that is made for another version says so, and is turned on like any other", async () => {
+  const old = (more: Partial<InstancePack>) => pack("Old", { otherVersion: { age: "tooOld", game: "1.8.9" }, isOn: false, ...more });
+  packs = [
+    pack("Fancy", { otherVersion: { age: "older", game: "26.3" } }),
+    pack("Early", { otherVersion: { age: "newer", game: "26.4" } }),
+    pack("Snap", { otherVersion: { age: "older", game: null } }),
+    pack("Next", { otherVersion: { age: "newer", game: null } }),
+    pack("Bad", { otherVersion: { age: "older", game: "26.3" }, fault: "unclear" }),
+    old({}),
+    pack("Ancient", { otherVersion: { age: "tooOld", game: null }, isOn: false }),
+  ];
+  await open();
+  const row = await screen.findByRole("row", { name: "Old" });
+  const text = (name: string) => screen.getByRole("row", { name }).textContent;
+  expect(text("Fancy")).toBe("1FancyMade for 26.3. Some new textures may be missing.May miss textures");
+  expect(text("Early")).toBe("2EarlyMade for 26.4. Some of its textures may not show.For a newer version");
+  expect(text("Snap")).toBe("3SnapMade for an older game version. Some new textures may be missing.May miss textures");
+  expect(text("Next")).toBe("4NextMade for a newer game version. Some of its textures may not show.For a newer version");
+  expect(text("Bad")).toBe("5BadIts description cannot be read, so the game may not use itMay miss textures");
+  expect(row.textContent).toBe("OldMade for 1.8.9, a much older game version. You can turn it on all the same.Turned offToo old");
+  expect(text("Ancient")).toBe("AncientMade for a much older game version. You can turn it on all the same.Turned offToo old");
+  expect(screen.getAllByText("Too old")[0]!.className).toContain("mods-newer");
+
+  then = [old({ isOn: true })];
+  const toggle = screen.getByRole("switch", { name: "Old" });
+  expect(toggle.getAttribute("aria-disabled")).toBeNull();
+  fireEvent.click(toggle);
+  await waitFor(() => expect(screen.getByRole("row", { name: "Old" }).textContent).toBe("1OldMade for 1.8.9, a much older game version. Many textures may be missing.Too old"));
+  expect(asked).toEqual(["Old.zip turnOn"]);
+});
+
+test("a newer build and a file that nobody knows are said beside the hint", async () => {
+  const other = { age: "older" as const, game: "26.3" };
+  packs = [pack("Fancy", { project: "fancy", otherVersion: other }), pack("Plain", { project: "plain", otherVersion: other })];
+  updates = { newer: ["fancy"], known: ["Fancy.zip"], unknown: ["Plain.zip"], joined: false };
+  await open();
+  await screen.findByText("Update available");
+  const state = (name: string) => [...screen.getByRole("row", { name }).querySelectorAll(".mods-state")].map((one) => one.textContent);
+  // The newer build may be for this version.
+  expect(state("Fancy")).toEqual(["Update available"]);
+  expect(state("Plain")).toEqual(["May miss textures", "Not known to Modrinth"]);
+});
+
+test("in a version that uses one pack at a time, the player reads where to choose it", async () => {
+  packs = [pack("Fancy", { isOn: true, isChosenInGame: true }), pack("Plain", { isOn: false, isChosenInGame: true })];
+  await open();
+  await screen.findByText("This game version uses one pack at a time. Choose it in the game, under Options.");
+  expect(screen.queryByRole("switch")).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Move/ })).toBeNull();
+  expect(screen.getAllByRole("columnheader").map((one) => one.textContent)).toEqual(["Pack", "Status", ""]);
+  expect(screen.getByRole("row", { name: "Plain" }).textContent).toBe("PlainWhat Plain drawsAdded by hand");
+  expect(screen.queryByText(/^When two packs/)).toBeNull();
 });
 
 test("the list can be filtered, and all of it comes back", async () => {

@@ -81,7 +81,7 @@ const PACKS: Shelf<Chosen, FoundPack> = {
       />
     </>
   ),
-  warning: ({ newestFor }) => (newestFor ? say("find-packs.newest-for", { version: newestFor }) : null),
+  warning: ({ newestFor, isTooOld }) => (newestFor ? say(isTooOld ? "find-packs.too-old" : "find-packs.newest-for", { version: newestFor }) : null),
   about: ({ categories, size: bytes }) => [
     ...categories.map((category) => say(NAMES[category])),
     size(bytes),

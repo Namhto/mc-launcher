@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use super::is_pack_name;
+use super::made_for::is_far_behind;
 use crate::content::about::shown;
 use crate::content::version::Version;
 use crate::content::{
@@ -15,6 +16,7 @@ use crate::content::{
     Stage, side_by_side,
 };
 use crate::error::Result;
+use crate::meta::versions::Releases;
 use crate::signs::on_one_line;
 
 /// What a resource pack looks like, and how many pixels a side of its blocks has. The names are those of Modrinth,
@@ -90,6 +92,8 @@ pub struct FoundPack {
     pub size: u64,
     /// The version of the game that its newest build is for, when none is for that of the instance.
     pub newest_for: Option<String>,
+    /// That version is so much older that little of the pack may fit.
+    pub is_too_old: bool,
 }
 
 /// The packs for a version of the game. A search of Modrinth says neither how large the file of a pack is nor for which
@@ -98,6 +102,7 @@ pub(crate) async fn find(
     source: Arc<dyn Source>,
     game: &str,
     wanted: PackSearch,
+    all: &Releases,
 ) -> Result<FoundPacks> {
     let search = search_of(&wanted, game);
     let Found { projects, total } = source.search(&search).await?;
@@ -118,7 +123,7 @@ pub(crate) async fn find(
     let builds = builds(Arc::clone(&source), &projects, search.fits.clone());
     let (builds, there, of_all) = tokio::try_join!(builds, there, of_all)?;
     let packs = projects.into_iter().zip(builds);
-    let packs = packs.filter_map(|(project, builds)| found(project, &builds, game));
+    let packs = packs.filter_map(|(project, builds)| found(project, &builds, game, all));
     Ok(FoundPacks {
         packs: packs.collect(),
         total,
@@ -213,8 +218,10 @@ fn newest_game(build: &Build) -> Option<String> {
     Some(shown(newest))
 }
 
-fn found(project: Project, builds: &[Build], game: &str) -> Option<FoundPack> {
+fn found(project: Project, builds: &[Build], game: &str, all: &Releases) -> Option<FoundPack> {
     let build = best(builds, game)?;
+    let newest_for = (!is_for(build, game)).then(|| newest_game(build)).flatten();
+    let is_far = |old: &String| is_far_behind(old, game, all);
     let known = |name: &String| serde_json::from_value(name.as_str().into()).ok();
     Some(FoundPack {
         categories: project.categories.iter().filter_map(known).collect(),
@@ -223,7 +230,8 @@ fn found(project: Project, builds: &[Build], game: &str) -> Option<FoundPack> {
         summary: on_one_line(&project.summary),
         stage: build.stage,
         size: build.file.size,
-        newest_for: (!is_for(build, game)).then(|| newest_game(build)).flatten(),
+        is_too_old: newest_for.as_ref().is_some_and(is_far),
+        newest_for,
     })
 }
 
