@@ -816,6 +816,33 @@ async fn the_tab_knows_what_a_mod_does_and_why_it_is_there() {
     assert_eq!(known().await, [own, sodium(None)]);
 }
 
+/// The file says which mod it is, because the lockfile has only the one that is on.
+#[tokio::test]
+async fn a_file_that_another_one_took_the_place_of_is_known_as_such() {
+    let trial = Trial::new(&[], &[]);
+    let of = |id: &str, version: &str| a_mod(&json!({ "id": id, "version": version }).to_string());
+    let write = |name: &str, content: Vec<u8>| fs::write(trial.mods().join(name), content).unwrap();
+    write("new.jar", of("sodium", "2"));
+    write("old.jar.disabled", of("sodium", "1"));
+    // The very same file again is no other version.
+    write("same.jar.disabled", of("sodium", "2"));
+    write("alone.jar.disabled", of("iris", "1"));
+    fs::write(trial.mods().join("what.jar"), "no mod").unwrap();
+    fs::write(trial.mods().join("else.jar.disabled"), "none either").unwrap();
+    let replaced = async || {
+        let all = mods(&trial).await.mods.into_iter();
+        let replaced = all.filter(|one| one.is_replaced);
+        replaced.map(|one| one.file).collect::<Vec<_>>()
+    };
+    assert_eq!(replaced().await, ["old.jar.disabled"]);
+    fs::rename(
+        trial.mods().join("new.jar"),
+        trial.mods().join("new.jar.disabled"),
+    )
+    .unwrap();
+    assert!(replaced().await.is_empty());
+}
+
 #[tokio::test]
 async fn a_mod_comes_with_the_library_that_it_names_by_its_build_alone() {
     let trial = Trial::new(&[iris(), sodium()], &[]);

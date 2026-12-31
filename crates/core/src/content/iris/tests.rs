@@ -394,6 +394,30 @@ async fn an_iris_for_another_version_gives_way_to_one_that_fits() {
 }
 
 #[tokio::test]
+async fn all_files_of_a_mod_for_another_version_give_way_and_it_is_named_once() {
+    let there = [
+        ("iris-a.jar", old_iris()),
+        ("iris-b.jar", old_iris()),
+        ("sodium-a.jar", old_sodium()),
+        ("sodium-b.jar", old_sodium()),
+    ];
+    let trial = Trial::new(&[iris(), sodium()], &there);
+    are_known_for(&trial, "26.3", &[old_iris(), old_sodium()]);
+    assert_eq!(comes(&trial).await.replaced, ["Iris", "SODIUM"]);
+    assert_eq!(add(&trial, false).await.state, TaskState::Finished);
+    let new = format!("{PROJECT}.jar");
+    let expected = [
+        new.as_str(),
+        "iris-a.jar.disabled",
+        "iris-b.jar.disabled",
+        "sodium-a.jar.disabled",
+        "sodium-b.jar.disabled",
+        "sodium.jar",
+    ];
+    assert_eq!(trial.names(), expected);
+}
+
+#[tokio::test]
 async fn what_gives_way_is_back_when_not_all_of_it_comes() {
     let trial = Trial::new(&[iris(), sodium()], &[("old.jar", old_iris())]);
     is_vanilla(&trial, &["26.4.1"]);

@@ -54,7 +54,7 @@ function fail(answer: unknown): never {
   throw answer;
 }
 
-const mod = (name: string, more: Partial<InstanceMod> = {}): InstanceMod => ({ file: `${name}.jar`, shownFile: more.file ?? `${name}.jar`, sha512: `hash of ${(more.file ?? `${name}.jar`).replace(/\.disabled$/, "")}`, name, project: name, isOn: true, base: (more.file ?? `${name}.jar`).replace(/\.disabled$/, ""), isPinned: false, waiting: null, description: `What ${name} does`, version: "1.0", says: { id: name.toLowerCase(), version: "1.0" }, ...more });
+const mod = (name: string, more: Partial<InstanceMod> = {}): InstanceMod => ({ file: `${name}.jar`, shownFile: more.file ?? `${name}.jar`, sha512: `hash of ${(more.file ?? `${name}.jar`).replace(/\.disabled$/, "")}`, name, project: name, isOn: true, base: (more.file ?? `${name}.jar`).replace(/\.disabled$/, ""), isPinned: false, waiting: null, description: `What ${name} does`, version: "1.0", says: { id: name.toLowerCase(), version: "1.0" }, isReplaced: false, ...more });
 const version = (name: string, more: Partial<ModVersion> = {}): ModVersion => ({ id: `id of ${name}`, version: name, stage: "release", published: 1_798_000_000, isThere: false, ...more });
 const task = (more: Partial<Task> = {}, project: string | null = null): Task => ({
   id: 7,
@@ -1061,9 +1061,18 @@ test("a mod with another file is not the one that had an update, also when a sec
   expect(line("Jade")).not.toContain("Update available");
 });
 
+test("a library that was replaced says why it is off", async () => {
+  mods = { mods: [mod("Glass"), mod("Glass", { file: "glass-old.jar.disabled", isOn: false, project: null, isReplaced: true })], lastUpdate: null };
+  await open();
+  const rows = screen.getAllByRole("row", { name: "Glass" }).map((row) => row.textContent);
+  expect(rows[0]).not.toContain("in its place");
+  expect(rows[1]).toContain("Another version of this mod is on in its place");
+  expect(rows[1]).toContain("Turned off");
+});
+
 const SAVE = "Save these mods as a preset";
 /** What the question about the preset says, line by line. */
-const lines = () => [...screen.getByRole("dialog", { name: SAVE }).querySelectorAll(".dialog-content > p:not([role])")].map((one) => one.textContent);
+const lines = (title = SAVE) => [...screen.getByRole("dialog", { name: title }).querySelectorAll(".dialog-content > p:not([role])")].map((one) => one.textContent);
 
 test("the mods become a preset, which is shown then", async () => {
   portable = { mods: ["Jade", "Sodium", "Iris", "Lamps", "Candles"], pinned: ["Iris"], local: ["mine.jar", "other.jar"], off: ["Torches"], libraries: true, strays: ["Glass"], packs: [] };
@@ -1098,14 +1107,14 @@ test("the mods become a preset, which is shown then", async () => {
   fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
   screen.getByRole("dialog", { name: SAVE });
   answer();
-  expect(begun.at(-1)).toEqual(["save_as_preset", { instance: "modded", name: "Shaders", withPacks: false }]);
+  expect(begun.at(-1)).toEqual(["save_as_preset", { instance: "modded", name: "Shaders", of: "mods" }]);
   await waitFor(() => expect(window.location.hash).toBe("#/preset/shaders%20and%20more"));
 });
 
 test("the packs of an instance go into its preset when the player wants them", async () => {
   const packs: Portable["packs"] = [
-    { kind: "resource", known: ["Fancy", "Plain"], local: ["own.zip"] },
-    { kind: "shader", known: ["Mist"], local: [] },
+    { kind: "resource", known: ["Fancy", "Plain"], local: ["own.zip"], off: ["Dark"] },
+    { kind: "shader", known: ["Mist"], local: [], off: [] },
   ];
   portable = { mods: ["Jade"], pinned: [], local: ["mine.jar"], off: [], libraries: false, strays: [], packs };
   await open();
@@ -1116,18 +1125,19 @@ test("the packs of an instance go into its preset when the player wants them", a
   fireEvent.click(box);
   // What cannot come along is said once somebody wants the packs.
   expect(lines()[1]).toBe("Added by hand, so a preset cannot hold them: mine.jar, own.zip");
+  expect(lines()[2]).toBe("Turned off, so they stay out: Dark");
   await press("Save");
-  expect(begun.at(-1)).toEqual(["save_as_preset", { instance: "modded", name: "Fabric Performance", withPacks: true }]);
+  expect(begun.at(-1)).toEqual(["save_as_preset", { instance: "modded", name: "Fabric Performance", of: "modsAndPacks" }]);
   cleanup();
 
   // Without a mod for it they are what the preset is about.
   portable = { mods: [], pinned: [], local: [], off: [], libraries: false, strays: [], packs };
   await open();
   await choose("Mods", SAVE);
-  expect(lines().slice(0, 2)).toEqual(["None of these mods can go into a preset.", "3 packs go into the preset: Fancy, Plain, Mist"]);
+  expect(lines("Save these packs as a preset")).toEqual(["3 packs go into the preset: Fancy, Plain, Mist", "Added by hand, so a preset cannot hold them: own.zip", "Turned off, so they stay out: Dark"]);
   expect(screen.queryByRole("checkbox")).toBeNull();
   await press("Save");
-  expect(begun.at(-1)).toEqual(["save_as_preset", { instance: "modded", name: "Fabric Performance", withPacks: true }]);
+  expect(begun.at(-1)).toEqual(["save_as_preset", { instance: "modded", name: "Fabric Performance", of: "modsAndPacks" }]);
 });
 
 test("without a mod for a preset the question only says why", async () => {

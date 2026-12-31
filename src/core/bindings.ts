@@ -96,8 +96,8 @@ export const commands = {
 	addToPreset: (preset: string, project: string, kind: ContentKind, options?: InvokeOptions) => typedError<PresetSeen, CoreError>(__TAURI_INVOKE("add_to_preset", { preset, project, kind }, options)),
 	/** What of the mods and packs of an instance goes into a preset. It reads their files. */
 	modsForPreset: (instance: string, options?: InvokeOptions) => typedError<Portable, CoreError>(__TAURI_INVOKE("mods_for_preset", { instance }, options)),
-	/** Saves the mods of an instance as a new preset, with its packs of Modrinth when the player wants them. It can ask Modrinth for the names of their pages. */
-	saveAsPreset: (instance: string, name: string, withPacks: boolean, options?: InvokeOptions) => typedError<PresetSeen, CoreError>(__TAURI_INVOKE("save_as_preset", { instance, name, withPacks }, options)),
+	/** Saves the mods of an instance, its packs of Modrinth, or both as a new preset. It can ask Modrinth for the names of their pages. */
+	saveAsPreset: (instance: string, name: string, of: PresetOf, options?: InvokeOptions) => typedError<PresetSeen, CoreError>(__TAURI_INVOKE("save_as_preset", { instance, name, of }, options)),
 	/**
 	 * For which versions of the player's instances a preset is ready. With `asks` it asks Modrinth about what is old or not
 	 * known, and waits for the answer. Without it the answer comes at once, with what was known before.
@@ -861,6 +861,8 @@ export type InstanceMod = {
 	why?: WhyThere | null,
 	/**  What its file says it is. */
 	says: ModSays,
+	/**  It is off, and another file of the same mod is on, with another content. */
+	isReplaced: boolean,
 };
 
 /**  The mods in the folder of an instance. */
@@ -1525,6 +1527,8 @@ export type PortablePacks = {
 	known: string[],
 	/**  The files that the launcher does not know as a pack of the source. */
 	local: string[],
+	/**  The resource packs that are turned off. */
+	off: string[],
 };
 
 /**  One change that the player makes to a preset. */
@@ -1580,6 +1584,9 @@ export type PresetJava = {
 	/**  How many of them no instance gets, because they may do more than tune Java. */
 	off: number,
 };
+
+/**  What of an instance the player saves as a preset. */
+export type PresetOf = "mods" | "packs" | "modsAndPacks";
 
 /**  What the player decides about before a preset is applied. */
 export type PresetPlanSeen = {

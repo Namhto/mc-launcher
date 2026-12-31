@@ -23,7 +23,7 @@ use mc_launcher_core::content::packs::find::{FoundPacks, PackSearch};
 use mc_launcher_core::content::packs::online::PackUpdates;
 use mc_launcher_core::content::packs::{InstancePack, PackKind};
 use mc_launcher_core::content::plan::ModPlan;
-use mc_launcher_core::content::portable::Portable;
+use mc_launcher_core::content::portable::{Portable, PresetOf};
 use mc_launcher_core::content::update::{InstanceMods, ModUpdates};
 use mc_launcher_core::content::{FOUND_ON_A_PAGE, MODRINTH_HOLDS};
 use mc_launcher_core::error::Result;
@@ -276,15 +276,15 @@ async fn mods_for_preset(core: State<'_, Core>, instance: String) -> Result<Port
         .await
 }
 
-/// Saves the mods of an instance as a new preset, with its packs of Modrinth when the player wants them. It can ask Modrinth for the names of their pages.
+/// Saves the mods of an instance, its packs of Modrinth, or both as a new preset. It can ask Modrinth for the names of their pages.
 #[tauri::command]
 async fn save_as_preset(
     core: State<'_, Core>,
     instance: String,
     name: String,
-    with_packs: bool,
+    of: PresetOf,
 ) -> Result<PresetSeen> {
-    let work = core.save_as_preset(&instance, &name, with_packs);
+    let work = core.save_as_preset(&instance, &name, of);
     core.answer_async("save_as_preset", work).await
 }
 
@@ -2004,7 +2004,7 @@ mod tests {
         let told = json!({ "mods": [], "pinned": [], "local": ["mine.jar"], "off": [], "libraries": false, "strays": [], "packs": [] });
         let asked = json!({ "instance": "modded" });
         assert_eq!(ask("mods_for_preset", asked), Ok(told));
-        let wanted = json!({ "instance": "modded", "name": "Mine", "withPacks": false });
+        let wanted = json!({ "instance": "modded", "name": "Mine", "of": "mods" });
         let refused = ask("save_as_preset", wanted).unwrap_err();
         assert_eq!(refused["code"], "invalidInput");
 

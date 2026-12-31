@@ -69,21 +69,34 @@ export const DuplicatePreset = ({ preset, ...events }: { preset: Of } & Pick<Ask
   </NameDialog>
 );
 
+interface OfASave {
+  instance: Of;
+  portable: Portable;
+  /** The player was at the packs of the instance, and wants those alone. */
+  isForPacks?: boolean;
+}
+
 /** Asks for the name of a preset with the mods of an instance, and says which of them it gets. The packs come along when the player wants them. */
-export function SaveAsPreset({ instance, portable, ...events }: { instance: Of; portable: Portable } & Pick<Asks, "onClose" | "onDone">) {
-  const { mods, pinned, off, libraries, strays } = portable;
+export function SaveAsPreset({ instance, portable, isForPacks = false, ...events }: OfASave & Pick<Asks, "onClose" | "onDone">) {
+  const told = isForPacks ? { ...portable, mods: [], pinned: [], local: [], off: [], libraries: false, strays: [] } : portable;
+  const { mods, pinned, off, libraries, strays } = told;
   const packs = portable.packs.flatMap(({ known }) => known);
   const [isTicked, setTicked] = useState(false);
+  const hasMods = [mods, told.local, off, strays].some((some) => some.length > 0);
   // Without mods the packs are all there is.
   const isWithPacks = packs.length > 0 && (isTicked || mods.length === 0);
-  const local = [...portable.local, ...(isWithPacks ? portable.packs.flatMap(({ local }) => local) : [])];
-  const title = say("presets.save");
+  const local = [...told.local, ...(isWithPacks || !hasMods ? portable.packs.flatMap(({ local }) => local) : [])];
+  const isOff = [...off, ...(isWithPacks || !hasMods ? portable.packs.flatMap((packs) => packs.off) : [])];
+  const title = hasMods ? say("presets.save") : say("presets.save-packs");
   const lines = (
     <>
-      <p>
-        {mods.length === 0 ? say("presets.save.none") : <strong>{say("presets.save.mods", { count: mods.length })}</strong>}
-        {mods.length > 0 && ` ${someOf(mods)}`}
-      </p>
+      {mods.length > 0 ? (
+        <p>
+          <strong>{say("presets.save.mods", { count: mods.length })}</strong> {someOf(mods)}
+        </p>
+      ) : (
+        (hasMods || packs.length === 0) && <p>{say(hasMods ? "presets.save.none" : "presets.save.none-packs")}</p>
+      )}
       {libraries && <p>{say("presets.save.libraries")}</p>}
       {packs.length > 0 &&
         (mods.length === 0 ? (
@@ -100,7 +113,7 @@ export function SaveAsPreset({ instance, portable, ...events }: { instance: Of; 
         ))}
       {pinned.length > 0 && <p>{say("presets.save.pinned", { names: pinned.join(", ") })}</p>}
       {local.length > 0 && <p>{say("presets.save.local", { names: local.join(", ") })}</p>}
-      {off.length > 0 && <p>{say("presets.save.off", { names: off.join(", ") })}</p>}
+      {isOff.length > 0 && <p>{say("presets.save.off", { names: isOff.join(", ") })}</p>}
       {strays.length > 0 && <p>{say("presets.save.strays", { names: strays.join(", ") })}</p>}
     </>
   );
@@ -117,7 +130,7 @@ export function SaveAsPreset({ instance, portable, ...events }: { instance: Of; 
       action={say("presets.save.do")}
       label={say("presets.save.name")}
       begin={instance.name}
-      make={(name) => commands.saveAsPreset(instance.id, name, isWithPacks)}
+      make={(name) => commands.saveAsPreset(instance.id, name, isForPacks ? "packs" : isWithPacks ? "modsAndPacks" : "mods")}
       below={lines}
       {...events}
     />

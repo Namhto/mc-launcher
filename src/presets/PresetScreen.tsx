@@ -31,7 +31,7 @@ interface Props {
 /** One preset, on a screen like the one of an instance. The tab for data packs comes with E23-1. */
 export function PresetScreen({ id, heading }: Props) {
   const { presets, problem, change, ask } = usePresets();
-  const { instances, problem: noInstances } = useInstances();
+  const { instances, problem: noInstances, lookAgain } = useInstances();
   const users = instances && whoUses(id, instances.all);
   const preset = presets?.all.find((one) => one.id === id);
   const broken = presets?.unusable.find((one) => one.id === id);
@@ -95,7 +95,10 @@ export function PresetScreen({ id, heading }: Props) {
           part={part}
           asked={asked}
           onClose={() => setAsked(undefined)}
-          problem={problem || noInstances}
+          problem={problem}
+          noInstances={noInstances}
+          hasTable={part !== "settings" && !isEmptyShelf}
+          onAgain={lookAgain}
           onChange={(wanted) => change(edit(wanted))}
           // The screen says why it was refused, because the tab may be gone by then.
           onAsk={(wanted) => ask(edit(wanted), () => false)}
@@ -116,6 +119,10 @@ interface OfThePreset {
   part: PresetPart;
   /** What was refused, or why the presets cannot be read now. */
   problem: string;
+  /** Why the instances cannot be read, and what asks for them again. The table of a tab asks for them too. */
+  noInstances: string;
+  hasTable: boolean;
+  onAgain: () => void;
   /** Changes it, which is seen at once. */
   onChange: (change: PresetChange) => void;
   /** Changes it, and says why that was refused, or nothing. It is seen when it is saved. */
@@ -123,10 +130,19 @@ interface OfThePreset {
 }
 
 /** The tabs, and below them the one that is open. */
-export function PresetParts({ preset, users, part, asked, onClose, problem, onChange, onAsk }: OfThePreset) {
+export function PresetParts({ preset, users, part, asked, onClose, problem, noInstances, hasTable, onAgain, onChange, onAsk }: OfThePreset) {
   const { id, name } = preset;
   // Here, so that the way from one tab to the other and back asks nobody again.
-  const answer = useGames(preset);
+  const games = useGames(preset);
+  const answer = {
+    ...games,
+    onAgain: () => {
+      games.onAgain();
+      onAgain();
+    },
+  };
+  /** The table says it then, with a button to try again, or is about to. */
+  const isSaidBelow = hasTable && (games.failed !== "" || games.isAsking);
   const [hasNumbers, setHasNumbers] = useState(false);
   const linkTo = (to: PresetPart) => ({ href: addressOfPreset(id, to), isOpen: part === to, onClick: openHere });
 
@@ -139,7 +155,7 @@ export function PresetParts({ preset, users, part, asked, onClose, problem, onCh
         <Tab {...linkTo("settings")} name={say("instance.settings")} />
       </Tabs>
       {/* Below the tabs: a press on one of them ends the typing, and would miss it if the tabs moved. */}
-      <Problem toView>{problem}</Problem>
+      <Problem toView>{problem || (isSaidBelow ? "" : noInstances)}</Problem>
       {part === "settings" ? (
         <PresetSettings preset={preset} onChange={onChange} />
       ) : (

@@ -98,6 +98,8 @@ test.skipIf(!inject("testBuild"))("G3-11 A Vanilla instance gets Fabric, Iris an
   await button("Add Fabric, Iris and Sodium").click();
   await needs.waitFor({ state: "detached" });
   expect((await readdir(path.join(copied, "mods"))).sort()).toEqual(["iris-old.jar.disabled", "iris-shaders.jar", "sodium.jar"]);
+  await main.getByRole("link", { name: /^Mods/ }).click();
+  await main.getByText("Another version of this mod is on in its place").waitFor();
 
   // Why the pack is ignored, and what one press brings.
   await open("PvP");

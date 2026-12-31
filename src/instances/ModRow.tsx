@@ -81,7 +81,7 @@ export const whyOf = ({ project, why }: InstanceMod, known: Known) => (project &
 export function ModRow(props: Props) {
   const { instance, mod, isOn, isRunning, waitsFor, isSwitching, onTurn, onRemove, onKeep, isNewer, isLeft, known } = props;
   const { task, isWaiting, onUpdate, onChoose, onLetUpdate, onDetails, onPage, hasDetails } = props;
-  const { name, base, project, stage, waiting, description, shownFile } = mod;
+  const { name, base, project, stage, waiting, description, shownFile, isReplaced } = mod;
   const version = versionOf(mod, known);
   const why = whyOf(mod, known);
   const isLeaving = waiting === "remove";
@@ -94,9 +94,11 @@ export function ModRow(props: Props) {
       ? say("instance-mods.left")
       : isPinned
         ? say("instance-mods.pinned")
-        : why?.type === "needed"
-          ? say("instance-mods.needed", { name: why.data })
-          : "";
+        : isReplaced
+          ? say("instance-mods.replaced")
+          : why?.type === "needed"
+            ? say("instance-mods.needed", { name: why.data })
+            : "";
   const source = sourceOf(mod, known);
   const update: MenuAction[] = isOffered && !isWaiting ? [{ name: say("instance-mods.update-this"), onChoose: onUpdate }] : [];
   if (isPinned) update.push({ name: say("instance-mods.let-update"), onChoose: onLetUpdate });
