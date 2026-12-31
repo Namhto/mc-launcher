@@ -296,6 +296,8 @@ export const FOUND_ON_A_PAGE = 10 as const;
 
 export const LONGEST_INSTANCE_NAME = 60 as const;
 
+export const MODRINTH_HOLDS = 300 as const;
+
 /* Types */
 /**  What came of the files that a player has chosen. */
 export type AddedPacks = {

@@ -152,7 +152,7 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, onAsking, ch
             <li key={keyOf(finding)}>
               <p>{findingInWords(finding)}</p>
               {finding.project && installs.of(finding.project).problem && <p className="launch-why">{installs.of(finding.project).problem}</p>}
-              <div className="findings-fixes">{fixes(finding)}</div>
+              <div className="launch-fixes">{fixes(finding)}</div>
             </li>
           ))}
         </ul>
@@ -167,7 +167,7 @@ export function ModFindings({ id, hasStopped, isRunning, onRemoved, onAsking, ch
           </Button>
         </div>
       )}
-      {hasStopped && <div className="findings-fixes">{children(isLeft)}</div>}
+      {hasStopped && <div className="launch-fixes">{children(isLeft)}</div>}
       {installs.asked && <InstallQuestion key={installs.asked.mod} plan={installs.asked.plan} onAnswer={installs.answer} />}
       {choosing && (
         <ChooseVersion

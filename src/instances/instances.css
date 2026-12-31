@@ -71,7 +71,9 @@
   color: var(--accent-hover);
 }
 
+/* The updates as in the list of the mods. */
 .instance-unusable p,
+.instance-updates,
 .instance .instance-needs-you {
   color: var(--attention);
 }

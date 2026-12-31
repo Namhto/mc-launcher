@@ -58,7 +58,8 @@ test.skipIf(!inject("testBuild"))("G2-20 Mods that do not fit are said before th
   expect(fetched).toBe(0);
   expect(await found.innerText()).not.toMatch(TECHNICAL);
   expect(await filledActions(page)).toEqual(["Play"]);
-  // With what helps beside it, the log has the least room.
+  // The game has written nothing yet, so there is no log beside them.
+  expect(await main.getByRole("region", { name: "Game log" }).count()).toBe(0);
   for (const window of WINDOWS) {
     await page.setViewportSize(window);
     expect(await frameProblems(page, { width: WIDTHS.list }), `at ${window.width}`).toEqual([]);
@@ -108,5 +109,19 @@ test.skipIf(!inject("testBuild"))("G2-20 Mods that do not fit are said before th
     await page.setViewportSize(window);
     expect(await frameProblems(page, { width: WIDTHS.list }), `at ${window.width}`).toEqual([]);
   }
+
+  // A game with mods that ends with an error leads to them. The answer of a check is in view, also in the narrow column of the steps.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await writeFile(path.join(folder, ".minecraft", "stand-in-java.txt"), "exit 7\n");
+  await main.getByRole("button", { name: "Play Modded" }).click();
+  await found.getByRole("button", { name: "Start anyway" }).click();
+  await steps.getByRole("button", { name: "Check game files" }).click({ timeout: 20_000 });
+  const answer = steps.getByText("Every file is as it should be");
+  await answer.waitFor({ timeout: 20_000 });
+  const end = async (part: typeof answer) => part.evaluate((one) => one.getBoundingClientRect().bottom);
+  await expect.poll(async () => (await end(answer)) <= (await end(main.locator(".logs-about")))).toBe(true);
+  await steps.getByRole("link", { name: "Go to the mods" }).click();
+  await main.getByRole("table").waitFor();
+  expect(new URL(page.url()).hash).toBe("#/instance/modded/mods");
   await app.finish();
 });

@@ -76,7 +76,7 @@ const settled = (action: () => unknown = () => undefined) =>
   });
 const nobody = () => undefined;
 const part = (preset: PresetSeen) => (
-  <PresetParts preset={preset} part="mods" problem="" onChange={nobody} onAsk={() => Promise.resolve("")} />
+  <PresetParts preset={preset} part="mods" asked={undefined} onClose={nobody} problem="" onChange={nobody} onAsk={() => Promise.resolve("")} />
 );
 const open = async (preset = mine()) => {
   const { rerender } = render(part(preset));
@@ -182,7 +182,7 @@ test("the numbers of the builds come when the player asks for them", async () =>
     ["SODIUM", "Beta"],
     ["ZOOMIFY", "Beta"],
   ]);
-  await press("More");
+  await press("More for Mods");
   await settled(() => fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show version numbers" })));
   expect(table().slice(1, 3)).toEqual([
     ["SODIUM", "Beta0.9.1"],
@@ -208,9 +208,7 @@ test("without an instance, or without a mod, the list has no versions", async ()
     await says(answer);
     expect(table()).toEqual(names);
     expect(screen.queryByText(/^The columns are/)).toBeNull();
-    await press("More");
-    expect(screen.queryByRole("menuitemcheckbox")).toBeNull();
-    await press("More");
+    expect(screen.queryByRole("button", { name: "More for Mods" })).toBeNull();
   }
 });
 
@@ -258,7 +256,7 @@ test("a version that Fabric does not support says so, and is no problem", async 
 test("a long number goes on after a plus or a minus", async () => {
   await open();
   await says(about({ "26.4.1": 2 }, { sodium: [ready("0.9.1-beta+mc26.4.1")], zoomify: [ready("1")] }));
-  await press("More");
+  await press("More for Mods");
   await settled(() => fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Show version numbers" })));
   expect(document.querySelector(".preset-number")!.innerHTML).toBe("<span>0.9.1-</span><span><wbr>beta+</span><span><wbr>mc26.4.1</span>");
 });

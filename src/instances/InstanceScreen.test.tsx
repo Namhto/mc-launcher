@@ -478,6 +478,27 @@ test("Play is there as on the card, with the reason when nobody is signed in", a
   );
 });
 
+test("the sign-in knows which tab of the instance it was opened from", async () => {
+  window.location.hash = addressOfInstance("survival", "resource-packs");
+  await open("survival", signedOut);
+  expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("#/sign-in/survival/resource-packs");
+});
+
+test.each([
+  ["Vanilla", null, 2, false],
+  ["without mods", { kind: "fabric" as const, version: "0.20.1" }, 0, false],
+  ["with mods", { kind: "fabric" as const, version: "0.20.1" }, 2, true],
+])("after a crash an instance %s leads to its mods when it has some that load", async (_, loader, mods, isThere) => {
+  saved = [{ ...saved[0]!, loader, mods }];
+  window.location.hash = addressOfInstance("survival", "logs");
+  await open();
+  const error = { code: "gameFailed", message: "The game ended with an error." };
+  const steps = [{ part: "game", text: "Running the game", state: { type: "failed", error } }];
+  await act(() => emit("core-event", { type: "launch", data: { instance: "survival", wish: { despiteMods: false, withoutOptions: false }, steps, command: null, hasStarted: true } }));
+  await screen.findByText("The game ended with an error.");
+  expect(screen.queryByRole("link", { name: "Go to the mods" }) !== null).toBe(isThere);
+});
+
 test("a refusal of Play is at the top", async () => {
   await open();
   await act(async () => {
@@ -493,6 +514,19 @@ test("More duplicates or deletes the instance, and leads to the others", async (
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     fireEvent.click(screen.getByRole("menuitem", { name: entry }));
   };
+
+  choose("Rename");
+  const rename = within(screen.getByRole("dialog", { name: "Rename Survival" }));
+  expect(rename.getByRole<HTMLInputElement>("textbox", { name: "Name" }).value).toBe("Survival");
+  fireEvent.change(rename.getByRole("textbox"), { target: { value: " Long-term " } });
+  fireEvent.click(rename.getByRole("button", { name: "Rename" }));
+  await waitFor(() => expect(title()).toBe("Long-term"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await act(async () => {});
+  saved = [{ ...saved[0]!, name: "Survival" }];
+  fireEvent.focus(window);
+  await waitFor(() => expect(title()).toBe("Survival"));
+  asked.length = 0;
 
   choose("Duplicate");
   fireEvent.click(within(screen.getByRole("dialog", { name: "Duplicate Survival" })).getByText("Cancel"));
@@ -515,14 +549,14 @@ test("what was changed by hand is there when the player comes back", async () =>
   await waitFor(() => expect(title()).toBe("Renamed by hand"));
 });
 
-test("More opens the logs, and then says that they are open", async () => {
+test("More opens the logs, which have a tab as long as they are open", async () => {
   await open();
 
   fireEvent.click(screen.getByRole("button", { name: "More" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Logs" }));
 
-  const more = await screen.findByRole("button", { name: "More: Logs" });
-  expect(more.getAttribute("aria-current")).toBe("page");
+  const logs = await screen.findByRole("link", { name: "Logs" });
+  expect(logs.getAttribute("aria-current")).toBe("page");
   expect(window.location.hash).toBe("#/instance/survival/logs");
   await screen.findByText("What the game writes appears here once it starts.");
   expect(screen.queryByRole("textbox")).toBeNull();
@@ -531,7 +565,7 @@ test("More opens the logs, and then says that they are open", async () => {
 
   fireEvent.click(settings);
   await screen.findByRole("textbox", { name: "Name" });
-  expect(screen.getByRole("button", { name: "More" }).getAttribute("aria-current")).toBeNull();
+  expect(screen.queryByRole("link", { name: "Logs" })).toBeNull();
 });
 
 test("while the game starts, the button says so and leads to the logs", async () => {

@@ -45,8 +45,27 @@
   overflow-wrap: anywhere;
 }
 
-.instance-mods-last p {
+.instance-mods-last {
+  flex-wrap: wrap;
+}
+
+.instance-mods-last > p {
+  flex: 1 1 0;
+}
+
+/* What was just done is not about the last update, which has the button. */
+.instance-mods-last > .instance-mods-news:not(:empty):has(+ p) {
+  flex-basis: 100%;
+  max-width: none;
+}
+
+.instance-mods-last > .instance-mods-news + p {
   font-size: var(--size-secondary);
+}
+
+/* It takes no room without a word in it. */
+.instance-mods-last:not(:has(> :not(:empty))) {
+  position: absolute;
 }
 
 .instance-mods .button {
@@ -166,22 +185,8 @@
   }
 }
 
-/* What comes into view by the keyboard does not stop below the news. */
-.instance-mods :is(a, button, input, tr) {
-  scroll-margin-top: var(--target);
-}
-
 .instance-mods-news {
   color: var(--text);
-}
-
-/* The mod that it is about can be far below. */
-.instance-mods-news:not(:empty) {
-  position: sticky;
-  z-index: 1;
-  top: 0;
-  padding: var(--space-4) 0;
-  background: var(--window);
 }
 
 /* It takes no room, and a screen reader still knows it. */

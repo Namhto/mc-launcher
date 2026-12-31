@@ -3,7 +3,7 @@ import { commands, type Instance, type LaunchWish, type RunningGame, type SignIn
 import { Button, ButtonLink } from "../parts/Button";
 import { Icon } from "../parts/Icon";
 import { openHere } from "../shell/openHere";
-import { addressOf, goToLogs, SIGN_IN } from "../shell/route";
+import { addressOf, addressOfSignIn, goToLogs, type InstancePart, SIGN_IN } from "../shell/route";
 import { inShort, openTray, whyNotBegun } from "../tasks/going";
 import { say } from "../text/say";
 import { kindOf } from "./kindOf";
@@ -14,14 +14,14 @@ const WHY_NOT = "why-no-play";
 /** Whoever is signed in has a licence and a profile, and nobody else has. */
 export const canPlay = (signIn: SignIn | undefined) => signIn?.type === "signedIn";
 
-/** Says that nobody can play before they sign in, and leads there. */
-export function SignInNotice({ signIn }: { signIn: SignIn | undefined }) {
+/** Says that nobody can play before they sign in, and leads there. `from` is the instance that they come back to. */
+export function SignInNotice({ signIn, from }: { signIn: SignIn | undefined; from?: { id: string; part?: InstancePart } }) {
   // Before the core has said who is signed in, nothing is claimed.
   if (!signIn || canPlay(signIn)) return null;
   return (
     <div className="instances-notice">
       <p id={WHY_NOT}>{say("instances.sign-in-to-play")}</p>
-      <ButtonLink primary href={addressOf(SIGN_IN)} onClick={openHere}>
+      <ButtonLink primary href={from ? addressOfSignIn(from.id, from.part) : addressOf(SIGN_IN)} onClick={openHere}>
         {say("instances.sign-in")}
       </ButtonLink>
     </div>

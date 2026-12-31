@@ -1,4 +1,11 @@
 /* The mockups "SignIn", "SignInWait", "SignInCode", "SignInFailed" and "SignInDoneSmall". */
+/* As far apart as the parts of every screen. */
+.sign-in-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+}
+
 .sign-in-actions {
   display: flex;
   flex-wrap: wrap;

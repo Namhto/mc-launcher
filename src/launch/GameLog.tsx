@@ -7,7 +7,7 @@ import { Search } from "../parts/Search";
 import { useCopy } from "../parts/useCopy";
 import { say } from "../text/say";
 import "./gameLog.css";
-import { useGameLog } from "./useGameLog";
+import type { useGameLog } from "./useGameLog";
 
 const LEVELS = ["info", "warning", "error"] as const satisfies LogLevel[];
 
@@ -45,9 +45,15 @@ function inBlocks(lines: GameLogLine[]): GameLogLine[][] {
   return blocks;
 }
 
+interface Props {
+  id: string;
+  /** What the game has written. */
+  log: ReturnType<typeof useGameLog>;
+  ref?: Ref<HTMLElement>;
+}
+
 /** The log of the game of an instance: live while it runs, and that of the last one after it. */
-export function GameLog({ id, ref }: { id: string; ref?: Ref<HTMLElement> }) {
-  const { lines, problem } = useGameLog(id);
+export function GameLog({ id, log: { lines, problem }, ref }: Props) {
   const [shown, setShown] = useState<ReadonlySet<LogLevel>>(new Set(LEVELS));
   const [typed, setTyped] = useState("");
   const [refused, setRefused] = useState("");

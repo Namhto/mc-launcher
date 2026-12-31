@@ -2,7 +2,7 @@ import type { MouseEventHandler, ReactNode } from "react";
 import { number } from "../text/number";
 import "./tabs.css";
 
-/** The parts of a thing: links in a row, and at its end the More menu. */
+/** The parts of a thing: links in a row. */
 export const Tabs = ({ label, children }: { label: string; children: ReactNode }) => (
   <nav className="tabs" aria-label={label}>
     {children}

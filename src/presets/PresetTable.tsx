@@ -26,8 +26,8 @@ interface Props {
   /** Why there was no answer at all. */
   failed: string;
   onAgain: () => void;
-  /** The button that leads to more of them. It stands beside the line about the columns. */
-  addMods: ReactNode;
+  /** The menu of the list, and the button that leads to more of them. They stand beside the line about the columns. */
+  tools: ReactNode;
   /** Whether the numbers of the builds are shown. */
   hasNumbers: boolean;
   onPage: (project: string) => void;
@@ -38,7 +38,7 @@ interface Props {
 export const keyOf = ({ kind, project }: Pick<EntrySeen, "kind" | "project">) => `${kind} ${project}`;
 
 /** What is in a preset, and for which versions of the game each mod has a build. */
-export function PresetTable({ entries, nameOf, games: known, isAsking, silent, failed, onAgain, addMods, hasNumbers, onPage, onRemove }: Props) {
+export function PresetTable({ entries, nameOf, games: known, isAsking, silent, failed, onAgain, tools, hasNumbers, onPage, onRemove }: Props) {
   const [page, setPage] = useState(0);
   const all = known && known.mods > 0 ? known.games : [];
   // An instance can be gone meanwhile, and its version with it.
@@ -87,7 +87,7 @@ export function PresetTable({ entries, nameOf, games: known, isAsking, silent, f
           {all.length > 0 && (isAsking && (!isKnown || silent) ? say("presets.games.asking") : isOld ? say("presets.games.old") : say("presets.games.line"))}
         </p>
         {all.length > 0 && isOld && tryAgain}
-        {addMods}
+        {tools}
       </div>
       {/* Right above the table, because the heads of the columns are what its pages change. */}
       {all.length > GAMES_AT_ONCE && (

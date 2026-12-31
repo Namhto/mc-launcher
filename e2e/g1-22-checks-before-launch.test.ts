@@ -43,7 +43,7 @@ test.skipIf(!inject("testBuild"))("G1-22 The checks before a launch are on the L
   // The logs open by themselves when a check fails, and say which.
   server.client = (response) => void response.writeHead(404).end();
   await main.getByRole("button", { name: "Play PvP" }).click();
-  await main.getByRole("button", { name: "More: Logs" }).waitFor({ timeout: 20_000 });
+  await main.getByRole("navigation").getByRole("link", { name: "Logs" }).waitFor({ timeout: 20_000 });
   const steps = main.getByRole("region", { name: "Launch steps" });
   const lines = async () => (await steps.getByRole("listitem").allInnerTexts()).map((line) => line.replace(/\s+/g, " ").trim());
   const player = await page.locator(".sidebar-account-name").innerText();

@@ -73,6 +73,9 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
   await page.setViewportSize({ width: 960, height: 600 });
   const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.body.offsetWidth);
   expect(await sideways()).toBe(0);
+  // With all that stands beside the name, the menu is still in the same line.
+  const top = async (name: string) => (await page.getByRole("main").getByRole("button", { name, exact: true }).boundingBox())!.y;
+  expect(await top("More")).toBe(await top("Stop game"));
 
   // Stop asks first, and then nothing is left of it.
   await page.getByRole("button", { name: "Stop game" }).click();
@@ -106,6 +109,10 @@ test.skipIf(!inject("testBuild"))("G1-23 A game runs on its own, and the launche
   await playAndEnd("exit 7\n");
   await expect.poll(() => app.isMinimized(), { timeout: 10_000 }).toBe(false);
   await page.getByText("The game ended with an error (number 7). Try again.").waitFor();
+  const steps = page.getByRole("region", { name: "Launch steps" });
+  await steps.getByRole("button", { name: "Check game files" }).click();
+  await steps.getByText("Every file is as it should be").waitFor();
+  expect(await steps.getByRole("link").count()).toBe(0);
   await page.getByRole("link", { name: "Instances" }).first().click();
   await card(app).getByText("The game ended with an error. The logs say why.").waitFor();
   // Both sentences lead somewhere: this one to the logs, on a card and in a row, where all the rest opens the instance.

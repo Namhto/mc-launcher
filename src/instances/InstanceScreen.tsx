@@ -2,6 +2,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import type { SignIn } from "../core/bindings";
 import { MoreMenu } from "../parts/MoreMenu";
 import { Problem } from "../parts/Problem";
+import { RenameDialog } from "../parts/RenameDialog";
 import { Tab, Tabs } from "../parts/Tabs";
 import { openHere } from "../shell/openHere";
 import { addressOf, addressOfInstance, goTo, goToLogs, type InstancePart, nameThePart, useInstancePart } from "../shell/route";
@@ -69,7 +70,7 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
   };
 
   /** Which question is open. */
-  const [asked, setAsked] = useState<"duplicate" | "delete">();
+  const [asked, setAsked] = useState<"rename" | "duplicate" | "delete">();
   const answers = instance && {
     instance,
     onClose: () => setAsked(undefined),
@@ -100,32 +101,38 @@ export function InstanceScreen({ id, signIn, heading }: Props) {
             play={play}
           />
         )}
+        {instance && (
+          <MoreMenu
+            groups={[
+              [{ name: say("instance.logs"), onChoose: () => goToLogs(id) }],
+              [
+                { name: say("rename.menu"), onChoose: () => setAsked("rename") },
+                { name: say("duplicate.menu"), onChoose: () => setAsked("duplicate") },
+              ],
+            ]}
+            danger={[{ name: say("delete.menu"), onChoose: () => setAsked("delete") }]}
+          />
+        )}
       </ScreenHead>
       {!instance && <Problem>{problem || refused}</Problem>}
       {stop.question}
       {instance && answers && (
         <>
-          <SignInNotice signIn={signIn} />
+          <SignInNotice signIn={signIn} from={{ id, part }} />
           <Tabs label={say("instance.parts")}>
             <Tab {...linkTo("mods")} name={say("instance-mods.title")} count={instance.mods} />
             <Tab {...linkTo("resource-packs")} name={say("instance-packs.title")} count={instance.resourcePacks} />
             <Tab {...linkTo("settings")} isOpen={part === "settings" || part === "java"} name={say("instance.settings")} />
-            <MoreMenu
-              tab
-              open={part === "logs" ? say("instance.logs") : undefined}
-              groups={[
-                [{ name: say("instance.logs"), onChoose: () => goToLogs(id) }],
-                [{ name: say("duplicate.menu"), onChoose: () => setAsked("duplicate") }],
-              ]}
-              danger={[{ name: say("delete.menu"), onChoose: () => setAsked("delete") }]}
-            />
+            {/* They open from the menu, and have a tab as long as they are open. */}
+            {part === "logs" && <Tab {...linkTo("logs")} name={say("instance.logs")} />}
           </Tabs>
           {/* Below the tabs, which stay where they are for the next press. */}
           <Problem>{problem || refused}</Problem>
+          {asked === "rename" && <RenameDialog name={instance.name} rename={(data) => ask({ type: "name", data }, () => true)} onClose={answers.onClose} />}
           {asked === "duplicate" && <DuplicateDialog {...answers} />}
           {asked === "delete" && <DeleteDialog {...answers} />}
           {part === "logs" ? (
-            <InstanceLogs id={id} signIn={signIn} play={play} onRemoved={() => setRemovals((before) => before + 1)} />
+            <InstanceLogs id={id} hasMods={!!instance.loader && instance.mods > 0} signIn={signIn} play={play} onRemoved={() => setRemovals((before) => before + 1)} />
           ) : part === "mods" && !instance.loader ? (
             <NoFabric instance={instance} tasks={tasks} ask={ask} isInQuestion={asked !== undefined || !!stop.question} onAdd={() => setOffered(true)} />
           ) : part === "mods" ? (

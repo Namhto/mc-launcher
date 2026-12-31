@@ -781,6 +781,59 @@ async fn a_vanilla_instance_that_has_the_mods_already_gets_fabric_for_them() {
     assert_eq!(plan(&trial).await.token, all.token);
 }
 
+/// The lockfile says why each is there, and can come from anybody.
+#[tokio::test]
+async fn what_the_mods_of_a_preset_need_is_no_other_mod_whatever_the_lockfile_says() {
+    let needs = |id: &str| json!([{ "project_id": id, "dependency_type": "required" }]);
+    let mods = [
+        ("one", "first", needs("lib")),
+        ("lib", "a library", needs("deep")),
+        ("deep", "what it needs", json!([])),
+        ("two", "second", json!([])),
+    ];
+    let trial = Trial::new(&mods, &[]);
+    preset(&trial, &[("one", None), ("two", None)]);
+    apply(&trial).await;
+    trial.knows(&mods);
+    is_vanilla(&trial, &["26.4.1"]);
+    assert_eq!(plan(&trial).await.wakes, 0);
+
+    // Without "two" in the preset, only its file is another one, though the lockfile calls it a library of "one".
+    preset(&trial, &[("one", None)]);
+    let mut instance: Value = read(&trial, "instance.json");
+    instance["presets"] = json!([]);
+    write(&trial, "instance.json", &instance);
+    let mut lock: Value = read(&trial, "content.lock.json");
+    for entry in lock["content"].as_array_mut().unwrap() {
+        if entry["project"] == "two" {
+            entry["reason"] = json!({ "type": "dependency", "id": "one" });
+        }
+    }
+    write(&trial, "content.lock.json", &lock);
+    let seen = plan(&trial).await;
+    assert_eq!((seen.wakes, seen.removed.len()), (1, 0));
+}
+
+/// The library is there, and the mod that needs it is still to come.
+#[tokio::test]
+async fn a_library_that_waits_for_a_mod_of_the_preset_is_no_other_mod() {
+    let trial = trial();
+    is_vanilla(&trial, &["26.4.1"]);
+    fs::write(trial.mods().join("lib.jar"), "a library").unwrap();
+    trial.knows(&three());
+    let seen = plan(&trial).await;
+    // Only the file of the player is another one.
+    assert_eq!((seen.files, seen.wakes), (2, 1));
+}
+
+fn read(trial: &Trial, name: &str) -> Value {
+    serde_json::from_slice(&fs::read(root_of(trial).join(name)).unwrap()).unwrap()
+}
+
+fn write(trial: &Trial, name: &str, value: &Value) {
+    fs::write(root_of(trial).join(name), value.to_string()).unwrap();
+}
+
 #[tokio::test]
 async fn without_any_mod_a_vanilla_instance_stays_vanilla() {
     let trial = trial();

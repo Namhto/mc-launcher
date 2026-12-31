@@ -18,8 +18,8 @@ use time::format_description::well_known::Rfc3339;
 
 use super::recent::Recent;
 use super::{
-    Answer, Build, BuildFile, Dependency, DependencyKind, Details, Fits, Found, Kind, Order,
-    Project, Search, Services, Source, SourceId, Stage,
+    Answer, Build, BuildFile, Dependency, DependencyKind, Details, Fits, Found, Kind,
+    MODRINTH_HOLDS, Order, Project, Search, Services, Source, SourceId, Stage,
 };
 use crate::Outlet;
 use crate::error::{Error, ErrorCode, Result};
@@ -36,8 +36,7 @@ const NAME: &str = "Modrinth";
 /// different times may arrive closer together.
 const PER_MINUTE: usize = 250;
 
-/// How long an answer holds. A new build is no hurry, and going back to a list should not take a moment.
-const FRESH: Duration = Duration::from_secs(5 * 60);
+const FRESH: Duration = Duration::from_secs(MODRINTH_HOLDS as u64);
 
 /// How many bytes of answers are kept in memory. A page of a search has 13 KB, all builds of a large mod
 /// 260 KB.

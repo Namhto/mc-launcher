@@ -17,7 +17,7 @@ use crate::content::add::Adder;
 use crate::content::lock::{Entry, FromPreset, Reason};
 use crate::content::mods::fits_of;
 use crate::content::plan::{ModProblem, NamedMod, Present, What};
-use crate::content::resolve::by_project;
+use crate::content::resolve::{by_project, projects_needed};
 use crate::content::update::{Applied, Seen, Settled, nothing_changed};
 use crate::content::{Build, Fits, Kind, Stage};
 use crate::error::{Error, ErrorCode, Result};
@@ -363,22 +363,39 @@ fn others_on(plan: &PresetPlan, (lock, _, files): &Seen, known: &HashMap<String,
     let entries = plan.entries.iter().map(|one| &one.project);
     let added = plan.added.iter().map(|one| &one.project);
     let removed = plan.removed.iter().map(|one| &one.project);
-    let mut of_it: HashSet<&String> = entries.chain(added).chain(removed).collect();
-    // A library that is there already can have one of its own.
-    loop {
-        let before = of_it.len();
-        let needed = lock
-            .mods()
-            .filter(|one| matches!(&one.reason, Reason::Dependency { id } if of_it.contains(id)));
-        let needed: Vec<_> = needed.map(|one| &one.project).collect();
-        of_it.extend(needed);
-        if of_it.len() == before {
-            break;
+    let removed: HashSet<&String> = removed.collect();
+    let there = files.iter().filter_map(|file| known.get(&file.sha512));
+    let coming = plan.steps.iter().map(|one| match &one.what {
+        What::Fetch(build) | What::TurnOn(_, build) => build.as_ref(),
+    });
+    // A folder can have the same file many times.
+    let by_file: HashMap<&String, &Build> = there
+        .chain(coming)
+        .map(|build| (&build.file.sha512, build))
+        .collect();
+    let builds: Vec<&Build> = by_file.into_values().collect();
+    let mut by_project: HashMap<&String, Vec<&Build>> = HashMap::new();
+    for build in &builds {
+        by_project.entry(&build.project).or_default().push(build);
+    }
+    // What its mods need is there already or comes along, and can need something as well. The builds say so, because the
+    // lockfile can come from somebody else.
+    let mut of_it: HashSet<String> = HashSet::new();
+    let mut next: Vec<String> = entries.chain(added).cloned().collect();
+    while let Some(project) = next.pop() {
+        if !of_it.insert(project.clone()) {
+            continue;
+        }
+        for build in by_project.get(&project).into_iter().flatten() {
+            let needed = projects_needed(build, builds.iter().copied()).flatten();
+            next.extend(needed);
         }
     }
     let others = files.iter().filter(|file| {
         let build = known.get(&file.sha512);
-        lock.will_be_on(file) && build.is_none_or(|build| !of_it.contains(&build.project))
+        let is_of_it =
+            |build: &Build| of_it.contains(&build.project) || removed.contains(&build.project);
+        lock.will_be_on(file) && !build.is_some_and(is_of_it)
     });
     u32::try_from(others.count()).unwrap_or(u32::MAX)
 }

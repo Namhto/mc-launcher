@@ -1,4 +1,4 @@
-/* The menu "More" of the mockups, with its three buttons: outlined, in a row of tabs, in a list. */
+/* The menu "More" of the mockups, with its two buttons: outlined, and in a list. */
 .more-menu {
   display: inline-flex;
   anchor-scope: --more-menu;
@@ -12,12 +12,11 @@
   background: var(--hover);
 }
 
-/* As far from its arrow as in the other two. */
+/* The arrow belongs to the word. */
 .more-menu > .button {
   gap: var(--space-3);
 }
 
-.more-menu-tab,
 .more-menu-dots {
   display: inline-flex;
   align-items: center;
@@ -33,27 +32,12 @@
   cursor: pointer;
 }
 
-.more-menu-tab {
-  padding: 0 var(--space-7);
-  border-radius: var(--radius-control);
-}
-
-/* The screen that is open was opened from the menu. */
-.more-menu-tab[aria-current] {
-  border-bottom: 2px solid var(--accent);
-  /* The line is straight, as under a tab. */
-  border-radius: var(--radius-control) var(--radius-control) 0 0;
-  color: var(--text);
-  font-weight: var(--weight-strong);
-}
-
 .more-menu-dots {
   width: var(--target);
   padding: 0;
   border-radius: var(--radius-control);
 }
 
-.more-menu-tab:hover,
 .more-menu-dots:hover {
   background: var(--hover);
 }

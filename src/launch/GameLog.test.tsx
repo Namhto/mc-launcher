@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { GameLogLine, LogLevel } from "../core/bindings";
 import { GameLog, headOf } from "./GameLog";
+import { useGameLog } from "./useGameLog";
 
 /** What the core has, and what it was asked for. */
 let kept: GameLogLine[];
@@ -42,8 +43,10 @@ beforeEach(() => {
 });
 
 const wait = () => act(() => new Promise((done) => setTimeout(done, 5)));
+/** As the screen of an instance has it. */
+const Shown = () => <GameLog id="survival" log={useGameLog("survival")} />;
 async function open() {
-  render(<GameLog id="survival" />);
+  render(<Shown />);
   await wait();
 }
 const lines = () => [...document.querySelectorAll(".game-log-line")].map((each) => each.textContent);

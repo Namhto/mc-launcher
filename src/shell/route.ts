@@ -87,6 +87,9 @@ export type InstancePart = (typeof INSTANCE_PARTS)[number];
 export const addressOfInstance = (id: string, part?: InstancePart) =>
   `${addressOf(INSTANCE)}/${encodeURIComponent(id)}${part ? `/${part}` : ""}`;
 
+/** Where a link to the sign-in leads for a player who comes back to this instance, and to this part of it. */
+export const addressOfSignIn = (id: string, part?: InstancePart) => `${addressOf(SIGN_IN)}/${encodeURIComponent(id)}${part ? `/${part}` : ""}`;
+
 /** Where a link to the mods leads that an instance can have. */
 export const addressOfAddMods = (id: string) => `${addressOf(ADD_MODS)}/${encodeURIComponent(id)}`;
 
@@ -159,6 +162,11 @@ export function goToLogs(id: string) {
 /** Opens an instance, such as one that was just made. */
 export function goToInstance(id: string, part?: InstancePart) {
   window.location.hash = addressOfInstance(id, part);
+}
+
+/** Opens an instance in the place of the screen that is open, which Back does not lead to any more. */
+export function goBackToInstance(id: string, part?: InstancePart) {
+  window.location.replace(addressOfInstance(id, part));
 }
 
 /** Opens the mods that an instance can have. */

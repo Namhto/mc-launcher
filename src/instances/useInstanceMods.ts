@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { commands, type CoreError, type InstanceMod, type InstanceMods, type ModUpdates } from "../core/bindings";
 
+import { tellModUpdates } from "./useModUpdates";
+
 interface State {
   mods?: InstanceMods;
   /** Which mods have a newer build. Nothing while nobody knows. */
@@ -81,6 +83,7 @@ export function useInstanceMods(id: string, ending: string) {
       if (!active) return;
       if (answer.status === "error") return setState((now) => ({ ...now, updates: undefined, notChecked: answer.error.message }));
       isKnown = true;
+      tellModUpdates(id, answer.data);
       setState((now) => ({ ...now, updates: answer.data, notChecked: "", isChecked: anew }));
       // Modrinth knows files that nobody knew before. They have a name now, and updates.
       if (answer.data.joined) void look();
