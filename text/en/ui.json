@@ -615,7 +615,7 @@
   "backups.restore-line": "This is the world as it was on {when}.",
   "backups.as-new": "As a new world",
   "backups.as-new.line": "The world that is there now stays as it is.",
-  "backups.in-place": "In its place",
+  "backups.in-place": "Replace the world",
   "backups.in-place.line": "The world that is there now gets a backup first.",
   "backups.deleted": "The backup is in the recycle bin",
   "backups.delete-title": "Delete this backup?",

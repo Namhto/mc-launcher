@@ -96,8 +96,12 @@
 
 /* What the player can do stands below that of the worlds in the table. */
 .world-backup > .row {
-  gap: var(--space-4);
+  gap: 0;
   padding-inline: var(--space-8) var(--space-4);
+}
+
+.world-backup .row-words {
+  margin-right: var(--space-7);
 }
 
 .world-backup:focus-visible {

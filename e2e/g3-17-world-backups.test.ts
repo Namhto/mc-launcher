@@ -80,7 +80,7 @@ test.skipIf(!inject("testBuild"))("G3-17 A world is backed up, restored and dele
 
   // In its place, the one that was there gets a backup.
   await main.getByRole("button", { name: /^Restore: / }).click();
-  await dialog.getByText("In its place", { exact: true }).click();
+  await dialog.getByText("Replace the world", { exact: true }).click();
   await inDialog("Restore").click();
   await news("The world is back. The one before has a backup of its own.");
   expect(await house("Oakridge")).toBe("the first house");

@@ -398,7 +398,7 @@ test("a backup becomes a new world, or takes the place of the one that is there"
   screen.getByRole("button", { name: "Restoring 40%: Oakridge. Open tasks" });
   await view.now({ folder: "Oakridge", tasks: [task("restoreWorld", { type: "finished" }, { ending: 1 })] });
   await press(`Restore: Made by you, ${WHEN}`);
-  fireEvent.click(screen.getByRole("radio", { name: /^In its place/ }));
+  fireEvent.click(screen.getByRole("radio", { name: /^Replace the world/ }));
   await press("Restore");
   expect(did.at(-1)).toEqual(["restore_world", { instance: "pvp", file: "a.zip", to: "replace" }]);
 });
