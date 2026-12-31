@@ -237,7 +237,8 @@ test("the cards hear what the tab has been told", async () => {
   await waitFor(() => expect(first.current.get("modded")).toBe(2));
   updates = ["Jade"];
   await open();
-  await waitFor(() => expect(card().current.get("modded")).toBe(1));
+  // It opens with what is known by then.
+  expect(card().current.get("modded")).toBe(1);
 });
 
 test("many names are cut short", async () => {
