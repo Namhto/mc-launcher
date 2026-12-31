@@ -178,6 +178,8 @@
   "shaders.file-gone": "The folder with the shader packs has no {file} any more.",
   "shaders.not-read": "MC Launcher cannot read the folder with the shader packs. Close the program that uses it, then try again.",
   "shaders.changed": "Nothing was added. {name} has changed since you chose it, and it is no shader pack that can be added.",
+  "worlds.not-read": "MC Launcher cannot read the folder with the worlds. Close the program that uses it, then try again.",
+  "worlds.gone": "The folder with the worlds has no {name} any more.",
   "log.folder-not-shown": "The folder could not be opened. Try again.",
   "game.not-stopped": "MC Launcher could not stop the game. Close it in its own window, or end it in the Task Manager.",
   "delete.running": "The game of this instance is running. Press Stop game first, then delete the instance.",

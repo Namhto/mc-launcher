@@ -1,0 +1,32 @@
+/* The mockup "Worlds". The name and what is said below it take the rest. */
+.worlds-of-mode {
+  width: 116px;
+}
+
+.worlds-of-day {
+  width: 130px;
+}
+
+.worlds-of-size {
+  width: 96px;
+}
+
+/* It takes no room, and a screen reader still knows it. */
+.worlds-looking:empty {
+  position: absolute;
+}
+
+.worlds-of-menu {
+  width: 60px;
+}
+
+/* What is said below a name needs the room there. */
+@media (max-width: 1100px) {
+  .worlds-of-mode {
+    width: 104px;
+  }
+
+  .worlds-of-day {
+    width: 114px;
+  }
+}

@@ -43,6 +43,7 @@ use mc_launcher_core::settings::{CurrentSettings, SettingChange};
 use mc_launcher_core::store::DataFolder;
 use mc_launcher_core::task::Task;
 use mc_launcher_core::text::say;
+use mc_launcher_core::world::World;
 use mc_launcher_core::{AppInfo, Core, Outside, Page};
 use serde::Serialize;
 use specta::Type;
@@ -702,6 +703,20 @@ fn instances(core: State<'_, Core>) -> Result<Instances> {
     core.answer("instances", || core.instances())
 }
 
+/// The worlds of an instance. It reads the size of each of their files.
+#[tauri::command]
+async fn worlds(core: State<'_, Core>, instance: String) -> Result<Vec<World>> {
+    core.answer_async("worlds", core.worlds(&instance)).await
+}
+
+/// Shows the player the folder of a world.
+#[tauri::command(async)]
+fn show_world_folder(core: State<'_, Core>, instance: String, folder: String) -> Result<()> {
+    core.answer("show_world_folder", || {
+        core.show_world_folder(&instance, &folder)
+    })
+}
+
 /// The names of the worlds of every instance. It reads a file of each world.
 #[tauri::command(async)]
 fn world_names(core: State<'_, Core>) -> Result<Vec<WorldNames>> {
@@ -1015,6 +1030,8 @@ fn definition<R: Runtime>() -> tauri_specta::Builder<R> {
             instance,
             instances,
             world_names,
+            worlds,
+            show_world_folder,
             create_instance,
             play,
             launch_of,
@@ -1862,6 +1879,41 @@ mod tests {
         let play = json!({ "instance": "survival", "wish": { "despiteMods": false, "withoutOptions": false } });
         let refused = call(&window, "play", play).unwrap_err();
         assert_eq!(refused["code"], "signIn");
+    }
+
+    #[test]
+    fn the_ui_gets_the_worlds_of_an_instance_and_shows_their_folders() {
+        let (shown, shows) = mpsc::channel();
+        let outside = Outside {
+            show_folder: Box::new(move |folder| {
+                shown.send(folder.to_owned()).unwrap();
+                Ok(())
+            }),
+            ..Outside::default()
+        };
+        let (window, _events, folder) = window_with(outside);
+        let one = folder.path().join("instances/survival");
+        let world = one.join(".minecraft/saves/Oakridge");
+        fs::create_dir_all(&world).unwrap();
+        fs::write(world.join("level.dat"), "damaged").unwrap();
+        let content =
+            r#"{ "schema": 1, "name": "A", "game": { "version": "26.4.1", "type": "release" } }"#;
+        fs::write(one.join("instance.json"), content).unwrap();
+
+        let worlds = call(&window, "worlds", json!({ "instance": "survival" }));
+        let expected = json!([{ "folder": "Oakridge", "name": "Oakridge", "mode": null, "lastPlayed": null,
+            "size": 7, "savedIn": null, "fault": "damaged", "picture": null }]);
+        assert_eq!(worlds, Ok(expected));
+
+        let show = |name: &str| {
+            let which = json!({ "instance": "survival", "folder": name });
+            call(&window, "show_world_folder", which)
+        };
+        assert_eq!(show("Oakridge"), Ok(Value::Null));
+        assert_eq!(shows.try_recv(), Ok(world));
+        assert_eq!(show("../saves").unwrap_err()["code"], "invalidInput");
+        assert_eq!(show("Gone").unwrap_err()["code"], "invalidInput");
+        shows.try_recv().unwrap_err();
     }
 
     #[test]

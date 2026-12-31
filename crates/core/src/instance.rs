@@ -5,7 +5,6 @@
 
 mod colour;
 mod copy;
-mod worlds;
 
 use std::cmp::Reverse;
 use std::fs;
@@ -19,8 +18,6 @@ use specta::Type;
 
 pub use colour::Colour;
 use colour::KeptColour;
-pub use worlds::WorldNames;
-pub(crate) use worlds::world_names;
 
 use crate::content::folder::mod_name;
 use crate::content::packs::made_for::is_chosen_in_game;
@@ -37,6 +34,7 @@ use crate::settings::GameWindow;
 use crate::signs::is_unseen;
 use crate::store::{self, Document, patiently};
 use crate::text::{Text, fill, say};
+use crate::world;
 
 pub use copy::InstanceCopy;
 pub(crate) use copy::duplicate;
@@ -300,12 +298,27 @@ fn next_colour(root: &Path) -> Colour {
 
 /// How many worlds are in the folder of an instance.
 fn worlds_in(folder: &Path) -> u32 {
-    count(&folder.join(GAME).join(WORLDS), has_level)
+    world::count(&folder.join(GAME).join(WORLDS))
 }
 
-/// Whether a folder is a world.
-fn has_level(entry: &fs::DirEntry) -> bool {
-    entry.path().join("level.dat").is_file()
+/// The worlds of one instance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct WorldNames {
+    /// The ID of the instance.
+    pub instance: String,
+    /// In the order of the alphabet.
+    pub names: Vec<String>,
+}
+
+/// The worlds of every instance that has some.
+pub(crate) fn world_names(root: &Path) -> Result<Vec<WorldNames>> {
+    let with_worlds = find(root)?.all.into_iter().filter(|one| one.worlds > 0);
+    Ok(with_worlds
+        .map(|one| WorldNames {
+            names: world::names(&root.join(FOLDER).join(&one.id).join(GAME).join(WORLDS)),
+            instance: one.id,
+        })
+        .collect())
 }
 
 /// How many entries of a folder are what is looked for. A folder that is not there or cannot be read has
@@ -418,6 +431,11 @@ pub(crate) fn mods_of(root: &Path, id: &str) -> Result<PathBuf> {
 pub(crate) fn packs_of(root: &Path, id: &str, kind: PackKind) -> Result<PathBuf> {
     let folder = kind.pick(PACKS, SHADERS);
     Ok(folder_of(root, id)?.join(GAME).join(folder))
+}
+
+/// The folder with the worlds of an instance. It may not be there.
+pub(crate) fn worlds_of(root: &Path, id: &str) -> Result<PathBuf> {
+    Ok(folder_of(root, id)?.join(GAME).join(WORLDS))
 }
 
 /// Notes that the game of an instance has started now.
@@ -681,6 +699,35 @@ mod tests {
 
     fn free_id(folder: &Path, name: &str) -> String {
         super::free_id(folder.parent().unwrap(), name)
+    }
+
+    #[test]
+    fn every_instance_with_worlds_has_their_names_in_order() {
+        let root = tempfile::tempdir().unwrap();
+        let put = |path: &str, content: &[u8]| {
+            let path = root.path().join(FOLDER).join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, content).unwrap();
+        };
+        let about =
+            br#"{ "schema": 1, "name": "A", "game": { "version": "1.1", "type": "release" } }"#;
+        let level = |name: &str| world::tests::whole(name, 10);
+        put("one/instance.json", about);
+        put("none/instance.json", about);
+        put(
+            "one/.minecraft/saves/World (1)/level.dat",
+            &level("old village"),
+        );
+        put("one/.minecraft/saves/Oakridge/level.dat", b"damaged");
+        put("one/.minecraft/saves/Zoo/level.dat", &level("Castle"));
+        put("one/.minecraft/saves/no world/notes.txt", b"");
+
+        let names = ["Castle", "Oakridge", "old village"].map(str::to_owned);
+        let expected = WorldNames {
+            instance: "one".to_owned(),
+            names: names.to_vec(),
+        };
+        assert_eq!(world_names(root.path()).unwrap(), [expected]);
     }
 
     #[test]
@@ -1197,7 +1244,8 @@ mod tests {
         let game = folder.join("modded").join(GAME);
         for file in [
             "saves/Oakridge/level.dat",
-            "saves/New World/level.dat",
+            // The other file is there while the game writes the first one, and when that is lost.
+            "saves/New World/level.dat_old",
             // No world.
             "saves/a folder/notes.txt",
             "saves/level.dat",

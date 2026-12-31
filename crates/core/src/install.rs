@@ -3,6 +3,7 @@
 //! SHA-1. What is there already is checked and not fetched again.
 
 mod assets;
+pub(crate) mod client;
 mod java;
 mod natives;
 mod repair;

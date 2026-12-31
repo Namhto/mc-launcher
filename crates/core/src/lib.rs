@@ -35,6 +35,7 @@ pub mod store;
 pub mod task;
 pub mod text;
 mod throttle;
+pub mod world;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -100,6 +101,7 @@ use store::DataFolder;
 use task::{Task, TaskState, Tasks};
 use text::{Text, fill, say};
 use throttle::{Pass, Throttle};
+use world::World;
 
 /// The name and the version as one text.
 fn title() -> String {
@@ -594,6 +596,32 @@ impl Core {
     /// somebody searches.
     pub fn world_names(&self) -> Result<Vec<WorldNames>> {
         instance::world_names(self.data.root())
+    }
+
+    /// The worlds of an instance, the one played last first. It runs inside a tokio runtime.
+    pub async fn worlds(&self, id: &str) -> Result<Vec<World>> {
+        let id = id.to_owned();
+        let releases = self.releases().await;
+        let look = move |root: &Path| {
+            let game = instance::one(root, &id)?.played().game;
+            let client = install::place_of_the_client(root, &game);
+            let opener = world::Opener {
+                game: &game,
+                data_version: client.and_then(|client| install::client::data_version(&client)),
+                releases: &releases,
+            };
+            world::list(&instance::worlds_of(root, &id)?, &opener)
+        };
+        store::on_the_disk(self.data.root(), look).await
+    }
+
+    /// Shows the player the folder of a world.
+    pub fn show_world_folder(&self, id: &str, folder: &str) -> Result<()> {
+        let world = world::one(&instance::worlds_of(self.data.root(), id)?, folder)?;
+        (self.show_folder)(&world).map_err(|error| {
+            let detail = format!("{}: {error}", world.display());
+            Error::new(ErrorCode::Unavailable, say("log.folder-not-shown"), detail)
+        })
     }
 
     /// Makes a new instance, which is a folder of its own, and begins to fetch the game for it as a task.
@@ -2342,6 +2370,46 @@ mod tests {
         core.send(not_kept("token=abc"));
 
         assert_eq!(events.try_recv(), Ok(not_kept("token=[removed]")));
+    }
+
+    #[tokio::test]
+    async fn the_client_of_the_instance_says_whether_a_world_is_of_its_version() {
+        use std::io::Write;
+
+        let (core, _events) = core();
+        let root = core.data.root();
+        let one = root.join("instances/one");
+        let world = one.join(".minecraft/saves/Oakridge");
+        std::fs::create_dir_all(&world).unwrap();
+        let about =
+            r#"{ "schema": 1, "name": "One", "game": { "version": "26.1", "type": "release" } }"#;
+        std::fs::write(one.join("instance.json"), about).unwrap();
+        std::fs::write(world.join("level.dat"), world::tests::whole("Mine", 10)).unwrap();
+        let client = install::place_of_the_client(root, "26.1").unwrap();
+        std::fs::create_dir_all(client.parent().unwrap()).unwrap();
+        let install = |data_version: u32| {
+            let mut archive = zip::ZipWriter::new(std::fs::File::create(&client).unwrap());
+            let options = zip::write::SimpleFileOptions::default();
+            archive.start_file("version.json", options).unwrap();
+            write!(archive, r#"{{ "world_version": {data_version} }}"#).unwrap();
+            archive.finish().unwrap();
+        };
+        let saved_in = async || core.worlds("one").await.unwrap().remove(0).saved_in;
+
+        // Without the client and the list of versions only the name is known.
+        assert_eq!(saved_in().await.unwrap().age, None);
+        install(4786);
+        let older = world::SavedIn {
+            version: Some("1.21.4".to_owned()),
+            age: Some(world::WorldAge::Older),
+        };
+        assert_eq!(saved_in().await, Some(older));
+        install(4189);
+        assert_eq!(saved_in().await, None);
+        assert_eq!(
+            core.worlds("two").await.unwrap_err().code,
+            ErrorCode::InvalidInput
+        );
     }
 
     #[test]
