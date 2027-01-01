@@ -1459,6 +1459,7 @@ mod tests {
             }),
             state: TaskState::Running,
             stage: Text::unlisted("Downloading"),
+            part: Some(InstanceWork::BackUpWorld),
             percent: Some(50),
             done_bytes: Some(5_000_000_000),
             total_bytes: None,
@@ -1482,7 +1483,7 @@ mod tests {
         core.send(Event::CloseAsked);
 
         let running = json!({
-            "id": 7, "title": "Getting the game",
+            "id": 7, "title": "Getting the game", "part": "backUpWorld",
             "instance": { "id": "survival", "work": "verify" }, "state": { "type": "running" },
             "stage": "Downloading", "percent": 50, "doneBytes": 5_000_000_000_u64,
             "totalBytes": null, "ended": null, "ending": null, "made": null });
@@ -1930,7 +1931,7 @@ mod tests {
         assert_eq!(call(&window, "mod_findings", own).unwrap(), json!([]));
         let gone = call(&window, "verify_instance", json!({ "instance": "pvp" })).unwrap_err();
         assert_eq!(gone["code"], "invalidInput");
-        let play = json!({ "instance": "survival", "wish": { "despiteMods": false, "withoutOptions": false } });
+        let play = json!({ "instance": "survival", "wish": { "despiteMods": false, "withoutOptions": false, "withoutBackup": false } });
         let refused = call(&window, "play", play).unwrap_err();
         assert_eq!(refused["code"], "signIn");
     }

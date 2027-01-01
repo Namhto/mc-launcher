@@ -16,7 +16,7 @@ import { openHere } from "../shell/openHere";
 import { addressOf, addressOfInstance, addressOfLogs, MODDED, NEW_INSTANCE, useNewInstanceId } from "../shell/route";
 import { ScreenHead } from "../shell/ScreenHead";
 import { ABOUT } from "../shell/screens";
-import { goingFor, isFetching, isForContent, isForMods, isForWorlds } from "../tasks/going";
+import { goingFor, isFetching, isForContent, isForMods, isForWorlds, workOf } from "../tasks/going";
 import { lastEnding, useTasks } from "../tasks/useTasks";
 import { say, sayAround } from "../text/say";
 import { Block } from "./Block";
@@ -257,10 +257,13 @@ function about(instance: Instance, { task, going }: Pick<CardProps, "task" | "go
       say("instances.no-worlds")
     ),
   ];
-  const facts = installed ? [...kind, ...counted] : [...kind, say("instances.not-installed"), ...(worlds + mods > 0 ? counted : [])];
+  const isBackingUp = going && !isForContent(going) && workOf(going) === "backUpWorld";
+  // Play makes the backup once the game is there.
+  const facts = installed || isBackingUp ? [...kind, ...counted] : [...kind, say("instances.not-installed"), ...(worlds + mods > 0 ? counted : [])];
   // The button shows it too, and nothing can be played meanwhile.
   if (going && !isForContent(going)) {
     if (going.instance?.work === "verify") return { facts, state: say("instances.being-checked") };
+    if (isBackingUp) return { facts, state: say("instances.backing-up") };
     return { facts, state: say(isFetching(going) ? "instances.getting-it" : "instances.starting") };
   }
   if (task?.state.type === "failed") {

@@ -7,6 +7,8 @@ const REASONS: Record<BackupReason, (when: string) => string> = {
   player: (when) => say("backups.by-you", { when }),
   beforeDelete: (when) => say("backups.before-delete", { when }),
   beforeRestore: (when) => say("backups.before-restore", { when }),
+  beforeOtherVersion: (when) => say("backups.before-other-version", { when }),
+  beforeModsGone: (when) => say("backups.before-mods-gone", { when }),
   other: (when) => say("backups.other", { when }),
 };
 

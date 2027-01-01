@@ -169,6 +169,11 @@ impl About {
         self.environment.as_str() == Some("server")
     }
 
+    /// Whether it is for what the player sees alone. No world has anything of it, or a server would need it too.
+    pub fn is_for_a_player(&self) -> bool {
+        self.environment.as_str() == Some("client")
+    }
+
     /// The mods that are packed into this one, whose file it is. The loader loads them as well, when they are such
     /// that `runs`.
     pub fn inside(&self, file: &Path, runs: &dyn Fn(&Self) -> bool) -> Inside {

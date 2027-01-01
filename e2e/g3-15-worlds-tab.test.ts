@@ -57,7 +57,7 @@ test.skipIf(!inject("testBuild"))("G3-15 The Worlds tab says what each world is 
   await expect.poll(async () => (await rows()).map(([name]) => name)).toEqual([
     "Oakridge",
     `${LONG} Saved in 26.9. This instance is older, so the world may not open or may lose blocks.`,
-    "Flat test Folder: Old Saved in 26.2. Minecraft converts it for good when you open it.",
+    "Flat test Folder: Old Saved in 26.2. Minecraft converts it for good when you open it. Play makes a backup first.",
     "Flat test Folder: Old (1)",
     "Broken This world is damaged. Minecraft may offer to repair it.",
   ]);

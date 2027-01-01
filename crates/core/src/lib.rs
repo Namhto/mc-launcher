@@ -604,13 +604,8 @@ impl Core {
         let id = id.to_owned();
         let releases = self.releases().await;
         let look = move |root: &Path| {
-            let game = instance::one(root, &id)?.played().game;
-            let client = install::place_of_the_client(root, &game);
-            let opener = world::Opener {
-                game: &game,
-                data_version: client.and_then(|client| install::client::data_version(&client)),
-                releases: &releases,
-            };
+            let instance = instance::one(root, &id)?;
+            let opener = world::Opener::of(root, &instance, &releases);
             world::list(&instance::worlds_of(root, &id)?, &opener)
         };
         store::on_the_disk(self.data.root(), look).await
@@ -2435,6 +2430,7 @@ mod tests {
                 format!("detail {text}"),
             )),
             stage: format!("stage {text}").into(),
+            part: None,
             percent: Some(5),
             done_bytes: None,
             total_bytes: None,

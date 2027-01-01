@@ -372,7 +372,7 @@ test("a failed test offers to start once without the options, and the logs show 
   await waitFor(() => expect(said()).toBe("Java 25 does not know -XX:+Nonsense."));
   fireEvent.click(screen.getByRole("button", START));
 
-  expect(played).toEqual([{ despiteMods: false, withoutOptions: true }]);
+  expect(played).toEqual([{ despiteMods: false, withoutOptions: true, withoutBackup: false }]);
   expect(window.location.hash).toBe("#/instance/survival/logs");
 });
 

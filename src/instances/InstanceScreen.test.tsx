@@ -500,7 +500,7 @@ test.each([
   await open();
   const error = { code: "gameFailed", message: "The game ended with an error." };
   const steps = [{ part: "game", text: "Running the game", state: { type: "failed", error } }];
-  await act(() => emit("core-event", { type: "launch", data: { instance: "survival", wish: { despiteMods: false, withoutOptions: false }, steps, command: null, hasStarted: true } }));
+  await act(() => emit("core-event", { type: "launch", data: { instance: "survival", wish: { despiteMods: false, withoutOptions: false, withoutBackup: false }, steps, command: null, hasStarted: true } }));
   await screen.findByText("The game ended with an error.");
   expect(screen.queryByRole("link", { name: "Go to the mods" }) !== null).toBe(isThere);
 });

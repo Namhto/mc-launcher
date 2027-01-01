@@ -16,7 +16,7 @@ use tokio::runtime::Runtime;
 use tokio::time::MissedTickBehavior;
 
 use crate::Outlet;
-use crate::busy::{Begun, Busy, ForInstance, Held};
+use crate::busy::{Begun, Busy, ForInstance, Held, InstanceWork};
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::{Event, LogLevel};
 use crate::net::{CancellationToken, Transfer};
@@ -47,6 +47,9 @@ pub struct Task {
     /// What the task is doing now, for the player. Once it has finished: what came of it.
     #[specta(type = String)]
     pub stage: Text,
+    /// Work of another kind that goes on as a part of this one: a launch gives worlds a backup. The numbers are about that
+    /// alone then.
+    pub part: Option<InstanceWork>,
     /// What is not known is `None`.
     pub percent: Option<u8>,
     pub done_bytes: Option<u64>,
@@ -139,6 +142,20 @@ impl Step {
         });
     }
 
+    /// Begins work of another kind as a part of the task, or ends it. Each has numbers of its own.
+    pub(crate) fn part(&self, part: Option<InstanceWork>) {
+        self.list.change(self.id, |entry| {
+            if entry.hears(self) {
+                entry.said = None;
+                entry.task.part = part;
+                entry.task.percent = None;
+                entry.task.done_bytes = None;
+                entry.task.total_bytes = None;
+                entry.read_bytes();
+            }
+        });
+    }
+
     /// Says which instance came of the task.
     pub(crate) fn made(&self, id: String) {
         self.list.change(self.id, |entry| {
@@ -209,7 +226,7 @@ impl Entry {
     /// Takes the bytes of the task from its counter, and the percent that follows from them.
     fn read_bytes(&mut self) {
         let (done, total) = (self.transfer.done(), self.transfer.total());
-        if total == 0 {
+        if total == 0 || self.task.part.is_some() {
             return;
         }
         self.task.done_bytes = Some(done);
@@ -280,6 +297,7 @@ impl List {
         entry.stop.cancel();
         // Before anyone hears of the end, because they may begin the next work at once.
         entry.held = None;
+        entry.task.part = None;
         entry.task.ended = Some(now());
         entry.task.ending = Some(ending);
         // The event leaves the detail of an error out, so it is logged here.
@@ -454,6 +472,7 @@ impl Tasks {
                 instance,
                 state: TaskState::Running,
                 stage: Text::default(),
+                part: None,
                 percent: None,
                 done_bytes: None,
                 total_bytes: None,
@@ -571,6 +590,7 @@ impl Tasks {
                 instance: entry.task.instance.take(),
                 state: TaskState::Running,
                 stage: Text::default(),
+                part: None,
                 percent: None,
                 done_bytes: None,
                 total_bytes: None,

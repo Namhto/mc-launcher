@@ -873,9 +873,12 @@ inBoth("nothing says that an instance is ready while its button shows work: %s",
     [{ percent: 5 }, "install", "Getting the game", "Downloading 5%"],
     [{ percent: 100, totalBytes: 100 }, "launch", "Starting the game", "Starting"],
     [{ percent: 5 }, "verify", "Checking the game files", "Checking 5%"],
+    [{ percent: 7, part: "backUpWorld" }, "launch", "Backing up its worlds before the game starts", "Backing up 7%"],
   ] as const) {
     for (const at of [0, 1, 2]) {
       await send(at, work, kind);
+      // It is there when its worlds get a backup.
+      if ("part" in work) expect(looks(at)).not.toContain("Not installed yet");
       expect(looks(at)).toContain(state);
       expect(looks(at)).toContain(button);
       expect(looks(at)).not.toMatch(/Ready to play|Played today|Play downloads/);

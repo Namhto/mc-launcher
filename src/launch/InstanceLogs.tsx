@@ -60,7 +60,8 @@ export function InstanceLogs({ id, hasMods, signIn, play, onRemoved }: Props) {
     // The button goes away with the step that failed, and the keyboard waits at the top of the steps.
     heading.current?.focus();
     // What the player has said to an earlier step stays so, or they would be asked about it again.
-    void play({ ...launch?.wish, ...wish });
+    // Only that the worlds have no backup holds for one start of the game.
+    void play({ ...launch?.wish, ...(launch?.hasStarted && { withoutBackup: false }), ...wish });
   };
   // Before the core has answered, nothing is claimed.
   if (launch === undefined) return null;
@@ -175,7 +176,7 @@ function Step({ id, hasMods, isRunning, step: { part, state, text }, signIn, try
   const word = WORDS[state.type];
   const failed = state.type === "failed" ? state.error : undefined;
   const hasFindings = part === "mods" && (failed ? failed.code === "modsDoNotFit" : state.type === "noted");
-  const goOn = (isAnywayOffered: boolean) =>
+  const goOn = (anyway?: { wish: Partial<LaunchWish>; label: string }) =>
     // Nobody who is signed out can try again, and whoever has signed in since then can.
     signIn && !canPlay(signIn) ? (
       <ButtonLink href={addressOfSignIn(id, "logs")} onClick={openHere}>
@@ -184,9 +185,9 @@ function Step({ id, hasMods, isRunning, step: { part, state, text }, signIn, try
     ) : (
       <>
         <Button onClick={() => tryAgain()}>{say("launch.try-again")}</Button>
-        {isAnywayOffered && (
-          <Button link onClick={() => tryAgain({ despiteMods: true })}>
-            {say("findings.start-anyway")}
+        {anyway && (
+          <Button link onClick={() => tryAgain(anyway.wish)}>
+            {anyway.label}
           </Button>
         )}
       </>
@@ -206,7 +207,7 @@ function Step({ id, hasMods, isRunning, step: { part, state, text }, signIn, try
         </p>
         {hasFindings && (
           <ModFindings id={id} hasStopped={failed !== undefined} isRunning={isRunning} onRemoved={onRemoved} onAsking={onAsking}>
-            {goOn}
+            {(isAnywayOffered) => goOn(isAnywayOffered ? { wish: { despiteMods: true }, label: say("findings.start-anyway") } : undefined)}
           </ModFindings>
         )}
         {failed && !hasFindings && (
@@ -226,7 +227,7 @@ function Step({ id, hasMods, isRunning, step: { part, state, text }, signIn, try
                 </>
               ) : (
                 <>
-                  {goOn(false)}
+                  {goOn(part === "worlds" ? { wish: { withoutBackup: true }, label: say("launch.without-backup") } : undefined)}
                   {failed.code === "gameFailed" && <AfterACrash id={id} hasMods={hasMods} />}
                   {failed.code === "javaHasNoMemory" && (
                     <ButtonLink href={addressOfInstance(id, "settings")} onClick={openHere}>

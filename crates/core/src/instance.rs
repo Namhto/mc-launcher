@@ -85,6 +85,9 @@ struct Kept {
     /// When the game was started last from here, in seconds since 1970.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_played: Option<i64>,
+    /// The IDs of the mods that added something to worlds when the game was started last from here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    world_mods: Vec<String>,
     /// Without one the game has the window that the settings of the launcher say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     window: Option<GameWindow>,
@@ -446,11 +449,18 @@ pub(crate) fn worlds_of(root: &Path, id: &str) -> Result<PathBuf> {
     Ok(folder_of(root, id)?.join(GAME).join(WORLDS))
 }
 
-/// Notes that the game of an instance has started now.
-pub(crate) fn is_played(root: &Path, id: &str) -> Result<Instance> {
+/// The IDs of the mods that added something to the worlds of an instance when its game was started last. It blocks.
+pub(crate) fn world_mods(root: &Path, id: &str) -> Result<Vec<String>> {
+    let kept: Option<Kept> = store::read(&folder_of(root, id)?.join(FILE))?;
+    Ok(kept.map(|kept| kept.world_mods).unwrap_or_default())
+}
+
+/// Notes that the game of an instance has started now, with these mods that add something to worlds.
+pub(crate) fn is_played(root: &Path, id: &str, world_mods: Vec<String>) -> Result<Instance> {
     edit(root, id, |kept| {
         let now = SystemTime::now().duration_since(UNIX_EPOCH);
         kept.last_played = now.ok().and_then(|now| i64::try_from(now.as_secs()).ok());
+        kept.world_mods = world_mods;
         Ok(())
     })
 }
@@ -555,6 +565,7 @@ pub(crate) fn create(root: &Path, wanted: NewInstance) -> Result<Instance> {
         game,
         loader: wanted.loader,
         last_played: None,
+        world_mods: Vec::new(),
         window: None,
         java,
         colour: Some(KeptColour::Known(next_colour(root))),

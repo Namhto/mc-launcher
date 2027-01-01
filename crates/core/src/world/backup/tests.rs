@@ -181,6 +181,7 @@ fn two_backups_of_one_moment_are_two_files() {
         folder: "World".to_owned(),
         name: "World".to_owned(),
         seed: None,
+        state: None,
         made: 1000,
         reason: BackupReason::Player,
     };

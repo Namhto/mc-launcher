@@ -76,7 +76,13 @@ pub(crate) fn duplicate(
             None => fs::create_dir(&target),
             Some(_) => patiently(|| fs::copy(&source, &target)).map(|_| ()),
         };
-        made.map_err(|error| not_copied(&source, &error))?;
+        if let Err(error) = made {
+            // A start of the game can have removed the oldest backup of a world meanwhile.
+            let is_backup = path.starts_with(BACKUPS) && error.kind() == io::ErrorKind::NotFound;
+            if !is_backup {
+                return Err(not_copied(&source, &error));
+            }
+        }
         done += file.unwrap_or(0);
         // The rest is for the end, which can take a moment.
         percent((done * 99).checked_div(total).unwrap_or(99) as u8);
@@ -85,6 +91,11 @@ pub(crate) fn duplicate(
     let kept = Kept {
         name,
         last_played: None,
+        // Without the worlds it has nothing that a mod has added to.
+        world_mods: match wanted.worlds {
+            true => kept.world_mods.clone(),
+            false => Vec::new(),
+        },
         // So that nobody takes one for the other.
         colour: Some(KeptColour::Known(next_colour(root))),
         ..kept
@@ -164,7 +175,7 @@ mod tests {
         }
         let file = root.path().join("instances/survival/instance.json");
         let content = fs::read_to_string(&file).unwrap();
-        let more = r#"{ "lastPlayed": 1798200000, "presets": ["mine"],"#;
+        let more = r#"{ "lastPlayed": 1798200000, "presets": ["mine"], "worldMods": ["create"],"#;
         fs::write(&file, content.replacen('{', more, 1)).unwrap();
         root
     }
@@ -220,6 +231,8 @@ mod tests {
         assert_eq!(read(".minecraft/mods/sodium.jar"), "a mod");
         assert_eq!(read("backups/Oakridge.zip"), "a backup");
         assert!(read("instance.json").contains("mine"));
+        let mods = crate::instance::world_mods(root.path(), "survival-2");
+        assert_eq!(mods.unwrap(), ["create"]);
         for own in ["natives", RUNNING, RAW_JAVA_CRASH, JAVA_CRASH] {
             assert!(!folder.join(own).exists(), "{own}");
         }
@@ -249,6 +262,8 @@ mod tests {
 
         let folder = root.path().join("instances/test");
         assert!(!folder.join(".minecraft/saves").exists());
+        let mods = crate::instance::world_mods(root.path(), "test").unwrap();
+        assert!(mods.is_empty());
         assert!(!folder.join("backups").exists());
         assert!(folder.join(".minecraft/mods/sodium.jar").is_file());
         assert_eq!(find(root.path()).unwrap().all[0].worlds, 1);
@@ -297,6 +312,38 @@ mod tests {
         }
         assert_eq!(ids_in(&root), ["survival"]);
         assert!(nothing_aside(&root));
+    }
+
+    /// A start of the game removes the oldest backup of a world. Nothing else may be missing in a copy.
+    #[test]
+    fn only_a_backup_can_go_while_the_copy_is_made() {
+        for (gone, is_copied) in [("backups", true), (".minecraft/saves/Oakridge", false)] {
+            let root = with_survival();
+            let gone = root.path().join("instances/survival").join(gone);
+            // Whichever comes first, one of them is still ahead.
+            let (first, last) = (gone.join("0.zip"), gone.join("z.zip"));
+            fs::write(&first, "a backup").unwrap();
+            fs::write(&last, "a backup").unwrap();
+            let remove = |_| {
+                let _ = fs::remove_file(&first);
+                let _ = fs::remove_file(&last);
+            };
+            let wanted = InstanceCopy {
+                name: "B".to_owned(),
+                worlds: true,
+            };
+
+            let stop = CancellationToken::new();
+            let copied = duplicate(root.path(), "survival", &wanted, remove, &stop);
+
+            assert_eq!(copied.is_ok(), is_copied, "{}", gone.display());
+            assert!(nothing_aside(&root));
+            if is_copied {
+                let backups = root.path().join("instances/b/backups");
+                assert!(backups.join("Oakridge.zip").is_file());
+                assert!(!backups.join("z.zip").exists());
+            }
+        }
     }
 
     /// The game keeps some files to itself while it runs.

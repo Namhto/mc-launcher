@@ -13,7 +13,7 @@ use serde_json::json;
 use super::running::Running;
 use super::*;
 use crate::busy::{Begun, Busy, InstanceWork};
-use crate::content::about::tests::a_mod;
+use crate::content::about::tests::{a_mod, a_mod_with};
 use crate::content::change::ModChange;
 use crate::error::ErrorCode;
 use crate::event::LogLevel;
@@ -26,6 +26,8 @@ use crate::java::MemoryOf;
 use crate::loader::{Loader, LoaderKind};
 use crate::task::{Task, TaskState};
 use crate::text::say;
+use crate::world::backup::BackupReason;
+use crate::world::tests::whole;
 
 const ID: &str = "069a79f444e94726a5befca90e38aaf5";
 const TOKEN: &str = "a-token-that-nobody-reads";
@@ -35,10 +37,17 @@ const A_DAY: Duration = Duration::from_secs(24 * 60 * 60);
 const DESPITE_MODS: LaunchWish = LaunchWish {
     despite_mods: true,
     without_options: false,
+    without_backup: false,
 };
 const WITHOUT_OPTIONS: LaunchWish = LaunchWish {
     despite_mods: false,
     without_options: true,
+    without_backup: false,
+};
+const WITHOUT_BACKUP: LaunchWish = LaunchWish {
+    despite_mods: false,
+    without_options: false,
+    without_backup: true,
 };
 
 /// How a step stands, and the text beside it.
@@ -2199,6 +2208,131 @@ fn mods_that_do_not_fit_are_said_before_anything_is_fetched() {
     let (task, launch) = bench.play();
     assert_eq!(task.state, TaskState::Finished);
     assert_eq!(states(&launch), ["done"; 5]);
+}
+
+#[test]
+fn a_world_that_another_version_saved_has_a_backup_before_the_game_starts() {
+    let bench = Bench::with_an_instance().signed_in();
+    let world = bench.first().join(".minecraft/saves/Oakridge");
+    fs::create_dir_all(&world).unwrap();
+    fs::write(world.join("level.dat"), whole("The castle", 1000)).unwrap();
+    let backups = || {
+        let runtime = bench.core.tasks().runtime().unwrap();
+        runtime.block_on(bench.core.world_backups("first")).unwrap()
+    };
+
+    // A game that nobody started from here has it open.
+    let lock = fs::File::create(world.join("session.lock")).unwrap();
+    lock.lock().unwrap();
+    let (task, launch) = bench.play();
+    let error = failure(&task);
+    assert_eq!(error.code, ErrorCode::GameRunning);
+    assert!(error.message.starts_with("The castle: "), "{error:?}");
+    assert_eq!(states(&launch), ["done", "done", "done", "done", "failed"]);
+    assert_eq!(launch.steps[4].part, LaunchPart::Worlds);
+    assert!(launch.command.is_none() && backups().is_empty());
+
+    // The player can do without.
+    let (task, launch) = bench.play_as(WITHOUT_BACKUP);
+    assert_eq!(task.state, TaskState::Finished);
+    let step = &seen(&launch)[4];
+    let without = "Started with worlds that have no backup";
+    assert_eq!(*step, (LaunchPart::Worlds, "noted", without.to_owned()));
+    assert!(backups().is_empty());
+    bench.until_the_game_has_ended();
+    drop(lock);
+
+    bench.launches();
+    let (_, launch) = bench.play();
+    let step = &seen(&launch)[4];
+    let done = "Worlds backed up, in case you want them back as they were";
+    assert_eq!(*step, (LaunchPart::Worlds, "done", done.to_owned()));
+    let made = backups();
+    assert_eq!(made.len(), 1);
+    assert_eq!(made[0].reason, BackupReason::BeforeOtherVersion);
+    assert_eq!(made[0].world.as_deref(), Some("Oakridge"));
+    // The game has waited for it.
+    let on_the_way = bench.launches();
+    let is_backing_up = |one: &&Launch| {
+        seen(one)
+            .iter()
+            .any(|(part, state, _)| (*part, *state) == (LaunchPart::Worlds, "going"))
+    };
+    let at_the_backup = on_the_way.iter().find(is_backing_up).unwrap();
+    assert_eq!(seen(at_the_backup)[5].1, "waiting");
+
+    // The world is as it was, and the next start has nothing to do.
+    bench.until_the_game_has_ended();
+    let (_, launch) = bench.play();
+    assert_eq!(states(&launch), ["done"; 4]);
+    assert_eq!(backups().len(), 1);
+}
+
+#[test]
+fn the_backup_of_a_launch_that_has_fetched_the_game_counts_for_itself() {
+    let bench = Bench::with_an_instance().signed_in();
+    let world = bench.first().join(".minecraft/saves/Oakridge");
+    fs::create_dir_all(&world).unwrap();
+    fs::write(world.join("level.dat"), whole("Oakridge", 1000)).unwrap();
+
+    bench.core.play("first", LaunchWish::default()).unwrap();
+
+    let backs_up = bench.until("the backup", |task| task.part.is_some());
+    assert_eq!(backs_up.part, Some(InstanceWork::BackUpWorld));
+    assert_eq!((backs_up.percent, backs_up.total_bytes), (None, None));
+    let counts = bench.until("the backup counts", |task| task.percent.is_some());
+    assert_eq!(counts.part, Some(InstanceWork::BackUpWorld));
+    assert!(counts.total_bytes.is_none() && counts.percent < Some(100));
+    let ended = bench.until("the end", |task| task.ended.is_some());
+    assert_eq!((ended.state, ended.part), (TaskState::Finished, None));
+}
+
+#[test]
+fn worlds_have_a_backup_before_the_game_starts_without_a_mod_that_added_to_them() {
+    let bench = Bench::with_an_instance().signed_in();
+    gets_fabric(&bench);
+    let game = bench.first().join(".minecraft");
+    let (world, mods) = (game.join("saves/Oakridge"), game.join("mods"));
+    fs::create_dir_all(&world).unwrap();
+    fs::create_dir_all(&mods).unwrap();
+    // Nobody can say which version saved this one.
+    fs::write(world.join("level.dat"), "the first day").unwrap();
+    let blocks: [(&str, &[u8]); 1] = [("assets/create/blockstates/gear.json", b"{}")];
+    let create = a_mod_with(r#"{"id":"create"}"#, &blocks);
+    fs::write(mods.join("create.jar"), create).unwrap();
+    fs::write(mods.join("sodium.jar"), a_mod(r#"{"id":"sodium"}"#)).unwrap();
+    let play_as = |wish: LaunchWish| {
+        let (task, _) = bench.play_as(wish);
+        assert_eq!(task.state, TaskState::Finished);
+        bench.until_the_game_has_ended();
+        let runtime = bench.core.tasks().runtime().unwrap();
+        let all = runtime.block_on(bench.core.world_backups("first")).unwrap();
+        all.iter().map(|one| one.reason).collect::<Vec<_>>()
+    };
+    let play = || play_as(LaunchWish::default());
+    assert_eq!(play(), []);
+
+    // One that adds nothing can go, and so can a file that another one of the same mod follows.
+    fs::remove_file(mods.join("sodium.jar")).unwrap();
+    fs::rename(mods.join("create.jar"), mods.join("create-2.jar")).unwrap();
+    assert_eq!(play(), []);
+
+    let off = mods.join("create-2.jar.disabled");
+    fs::rename(mods.join("create-2.jar"), &off).unwrap();
+    // A start without the backup is no reason for the next one to forget the mod.
+    assert_eq!(play_as(WITHOUT_BACKUP), []);
+    assert_eq!(play(), [BackupReason::BeforeModsGone]);
+
+    // It is not gone a second time, before it was there again.
+    fs::write(world.join("level.dat"), "the second day").unwrap();
+    assert_eq!(play().len(), 1);
+    fs::rename(&off, mods.join("create.jar")).unwrap();
+    assert_eq!(play().len(), 1);
+
+    // Without the loader no mod is there.
+    let vanilla = InstanceChange::Loader(None);
+    bench.core.change_instance("first", vanilla).unwrap();
+    assert_eq!(play(), [BackupReason::BeforeModsGone; 2]);
 }
 
 #[test]

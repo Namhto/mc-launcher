@@ -120,7 +120,7 @@ test("another version is named with what it means here", async () => {
     world("e", { savedIn: { version: null, age: "newer" } }),
   ];
   await open();
-  const older = "Minecraft converts it for good when you open it.";
+  const older = "Minecraft converts it for good when you open it. Play makes a backup first.";
   const newer = "This instance is older, so the world may not open or may lose blocks.";
   // Only what can do harm stands out.
   expect([...document.querySelectorAll(".packs-fault")].map((one) => one.closest("tr")!.getAttribute("aria-label"))).toEqual(["b", "e"]);
@@ -437,6 +437,8 @@ test("the details of a world have its backups", async () => {
     backup("a.zip"),
     backup("b.zip", { reason: "beforeRestore", size: 1024 * 1024 }),
     backup("c.zip", { reason: "other" }),
+    backup("f.zip", { reason: "beforeOtherVersion" }),
+    backup("g.zip", { reason: "beforeModsGone" }),
     backup("d.zip", { world: "Mine" }),
     backup("e.zip", { world: null }),
   ];
@@ -448,8 +450,8 @@ test("the details of a world have its backups", async () => {
   expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Oakridge" }));
   expect(screen.queryByRole("table")).toBeNull();
   screen.getByText(/^Saved in 1\.21\.4\./);
-  expect(listed()).toEqual([`Made by you, ${WHEN}`, `Before you restored a backup, ${WHEN}`, `Made ${WHEN}`]);
-  screen.getByText("425 MB");
+  expect(listed()).toEqual([`Made by you, ${WHEN}`, `Before you restored a backup, ${WHEN}`, `Made ${WHEN}`, `Before you played with another version, ${WHEN}`, `Before you played without some of its mods, ${WHEN}`]);
+  screen.getByText("849 MB");
   await press("Back up Oakridge");
   expect(did).toEqual([["back_up_world", { instance: "pvp", folder: "Oakridge" }]]);
   await view.now({ folder: undefined });

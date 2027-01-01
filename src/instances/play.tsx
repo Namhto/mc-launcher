@@ -29,7 +29,7 @@ export function SignInNotice({ signIn, from }: { signIn: SignIn | undefined; fro
 }
 
 /** Play as such: every check counts, and the game gets all that is set. */
-const PLAIN: LaunchWish = { despiteMods: false, withoutOptions: false };
+const PLAIN: LaunchWish = { despiteMods: false, withoutOptions: false, withoutBackup: false };
 
 /** Plays an instance, with a wish also in spite of what a check has found. `refused` says why the last press on Play did nothing. */
 export function usePlay(id: string, isAllowed: boolean) {

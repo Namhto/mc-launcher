@@ -10,7 +10,7 @@ use flate2::read::GzDecoder;
 use crate::signs::{on_one_line, without_colours};
 
 /// More than any `level.dat` holds, also with many mods. A file that unpacks without an end stops here.
-const LARGEST: u64 = 64 * 1024 * 1024;
+pub(super) const LARGEST: u64 = 64 * 1024 * 1024;
 
 /// How deep lists and compounds can be inside each other. The game allows no more either.
 const DEEPEST: u32 = 512;

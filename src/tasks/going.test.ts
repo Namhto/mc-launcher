@@ -44,6 +44,7 @@ test("a launch counts only what it fetches", () => {
   expect(inShort(task("launch"))).toBe("Starting");
   expect(inShort(task("launch", { percent: 62, totalBytes: 100 }))).toBe("Downloading 62%");
   expect(inShort(task("launch", { percent: 100, totalBytes: 100 }))).toBe("Starting");
+  expect(inShort(task("launch", { percent: 7, part: "backUpWorld" }))).toBe("Backing up 7%");
 });
 
 test("the work of an instance is the newest that still goes on", () => {
