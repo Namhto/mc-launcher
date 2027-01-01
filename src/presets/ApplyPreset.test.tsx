@@ -494,7 +494,10 @@ test("a preset or an instance that is gone is not replaced by another one", asyn
 test("an old library alone that is turned off is something to do", async () => {
   plan = () => planOf([mod("Sodium", { type: "there" })], { files: 0, bytes: 0, turnedOff: ["Sodium"] });
   await open();
-  expect(lines().map(([name]) => name)).toEqual(["The Sodium that is here is for another game version and will be turned off.", "1 mod is there already"]);
+  expect(lines()).toEqual([
+    ["1 mod for another game version is turned off", "Sodium has a build for 26.4.1, which takes its place."],
+    ["1 mod is there already", "It stays as it is."],
+  ]);
   screen.getByRole("button", { name: "Apply" });
 });
 
@@ -661,7 +664,10 @@ test("Iris that is there but off, or for another version, is named before anythi
   plan = () => planOf([], { packs: [pack("Sun", { type: "there" }, { kind: "shader" })], files: 0, iris: { type: "comes", data: comes }, turnedOff: ["Iris", "Sodium"] });
   await open();
   await screen.findByText("Shader packs need the mod Iris");
-  screen.getByText("The Iris and Sodium that are here are for another game version and will be turned off.");
+  screen.getByText("2 mods for another game version are turned off");
+  screen.getByText("Iris, Sodium have builds for 26.4.1, which take their place.");
+  fireEvent.click(screen.getByText("All 4 entries"));
+  expect(table().filter(([, , , result]) => result === "Old one turned off").map(([name]) => name)).toEqual(["Iris", "Sodium"]);
   expect(box("Iris").textContent).toContain("Turn on Iris");
 });
 

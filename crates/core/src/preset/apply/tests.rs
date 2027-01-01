@@ -1223,6 +1223,13 @@ async fn going_back_turns_on_each_copy_that_gave_way_and_no_other() {
     fs::rename(off, path(&trial, "mine.jar.disabled")).unwrap();
     assert_eq!(go_back(&trial).await.state, TaskState::Finished);
     assert_eq!(trial.names(), ["mine.jar"]);
+
+    // Or one of two is gone.
+    let trial = with_libraries(&old[1..]);
+    apply(&trial).await;
+    fs::remove_file(path(&trial, "c lib.jar.disabled")).unwrap();
+    assert_eq!(go_back(&trial).await.state, TaskState::Finished);
+    assert_eq!(trial.names(), ["b lib.jar"]);
 }
 
 #[tokio::test]

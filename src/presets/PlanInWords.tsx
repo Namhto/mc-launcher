@@ -1,6 +1,5 @@
 import { type ReactNode, useId } from "react";
 import type { ForShaders, ModProblem, PackResult, PlannedMod, PlannedResult, PresetPlanSeen, SeenPack, Torn } from "../core/bindings";
-import { allOf } from "../parts/allOf";
 import { Dropdown } from "../parts/Dropdown";
 import { Fold } from "../parts/Fold";
 import { Icon } from "../parts/Icon";
@@ -77,7 +76,7 @@ export function PlanInShort({ plan, skipped, onDecide }: Props) {
     ...about(changed, "changed", "more", say("apply.changed", count(changed)), names(changed)),
     // The libraries that it needs are named right below it.
     ...(iris ? [aboutIris(iris, version, mods.some(({ project }) => iris.type === "skipped" && project === iris.data.project) ? undefined : onDecide)] : []),
-    ...about(turnedOff, "off", "look", say("mods.replaced", { names: allOf(turnedOff), count: turnedOff.length })),
+    ...about(turnedOff, "off", "look", say("apply.turned-off", count(turnedOff)), say("apply.turned-off.line", { ...count(turnedOff), names: someOf(turnedOff), version })),
     ...about(added, "added", "more", say("apply.added", count(added)), whyAdded(added)),
     ...about(turnedOn, "on", "more", say("apply.turned-on", count(turnedOn)), names(turnedOn)),
     ...(hasAll ? [] : about(there, "there", "good", say("apply.there", count(there)), say("apply.there.line", count(there)))),
@@ -251,10 +250,10 @@ interface OfAList {
 
 /** Every mod and pack of a plan with its version, its size and what becomes of it. */
 export function PlanInFull({ plan, onPage }: OfAList) {
-  const { game: version, mods, removed, packs } = plan;
+  const { game: version, mods, removed, packs, turnedOff } = plan;
   // One that was not decided about has no version.
   const iris = plan.iris?.type === "comes" ? plan.iris.data : undefined;
-  const count = mods.length + removed.length + packs.length + (iris ? 1 : 0);
+  const count = mods.length + removed.length + packs.length + turnedOff.length + (iris ? 1 : 0);
   const columns = [
     { name: packs.length > 0 ? say("presets.name") : say("presets.mod") },
     { name: say("apply.build-for", { version }), width: "plan-of-build" },
@@ -304,13 +303,21 @@ export function PlanInFull({ plan, onPage }: OfAList) {
             <td className="plan-to-read">{say("apply.result.removed")}</td>
           </PlanRow>
         ))}
+        {turnedOff.map((name, at) => (
+          <PlanRow key={`off ${at}`} name={name}>
+            <td />
+            <td />
+            <td className="plan-to-read">{say("apply.result.off")}</td>
+          </PlanRow>
+        ))}
       </Table>
     </Fold>
   );
 }
 
 interface OfARow {
-  project: string;
+  /** Nothing for a file that only gives way. */
+  project?: string;
   name: string;
   /** Nothing when it has no page. */
   onPage?: (project: string) => void;
@@ -321,11 +328,11 @@ const PlanRow = ({ project, name, onPage, children }: OfARow) => (
   <tr>
     <th scope="row">
       <div className="plan-mod">
-        <ModPicture of={{ project }} />
+        <ModPicture of={project ? { project } : undefined} />
         <span className="row-name-short" title={name}>
           {name}
         </span>
-        {onPage && <OutSign label={say("mods.open-page", { name })} onClick={() => onPage(project)} />}
+        {onPage && project && <OutSign label={say("mods.open-page", { name })} onClick={() => onPage(project)} />}
       </div>
     </th>
     {children}

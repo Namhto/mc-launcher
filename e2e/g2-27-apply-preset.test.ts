@@ -165,7 +165,7 @@ test.skipIf(!inject("testBuild"))("G2-27 A preset is applied to an instance, all
   await expect.poll(lines).toEqual([
     "Fabric is added",
     "1 mod is ready",
-    "The Glass that is here is for another game version and will be turned off.",
+    "1 mod for another game version is turned off",
     "1 library is added for you",
   ]);
   await looks("an old library");

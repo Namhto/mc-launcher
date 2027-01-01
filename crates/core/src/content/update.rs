@@ -419,7 +419,7 @@ impl Adder {
             lock.content.retain(|one| !is_it(one));
         }
         // What gave way is on again. One file can be there several times, and have another name since.
-        let mut seen = HashSet::new();
+        let (mut seen, mut on_again) = (HashSet::new(), Vec::new());
         for one in last.gave_way {
             let mut copies = copies_of(&files, &one.sha512);
             copies.retain(|file| !seen.contains(&file.path));
@@ -432,8 +432,7 @@ impl Adder {
                 continue;
             }
             back.push(Change::On(file.path.clone()));
-            let line = format!("{:?} of {id:?} is turned on again", file.name);
-            self.out.log(LogLevel::Info, line);
+            on_again.push(file.name.clone());
             if let Some(before) = one.before {
                 lock.put(before);
             }
@@ -467,6 +466,10 @@ impl Adder {
             Ok(())
         });
         put.await.map_err(nothing_changed)?;
+        for name in on_again {
+            let line = format!("{name:?} of {id:?} is turned on again");
+            self.out.log(LogLevel::Info, line);
+        }
         let line = format!("{id:?} has the mods from before the last update again");
         self.out.log(LogLevel::Info, line);
         Ok(say("mods.gone-back"))
