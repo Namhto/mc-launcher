@@ -60,7 +60,8 @@ export function InstanceLogs({ id, hasMods, signIn, play, onRemoved }: Props) {
     // The button goes away with the step that failed, and the keyboard waits at the top of the steps.
     heading.current?.focus();
     // What the player has said to an earlier step stays so, or they would be asked about it again.
-    void play({ ...launch?.wish, ...wish });
+    // Only that the worlds have no backup holds for one start of the game.
+    void play({ ...launch?.wish, ...(launch?.hasStarted && { withoutBackup: false }), ...wish });
   };
   // Before the core has answered, nothing is claimed.
   if (launch === undefined) return null;

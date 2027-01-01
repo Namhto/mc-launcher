@@ -285,8 +285,8 @@ impl Launcher {
         })
     }
 
-    /// Gives the worlds a backup that the game can change for good. The answer are the IDs of the mods that add something to
-    /// worlds now, for the next time.
+    /// Gives the worlds a backup that the game can change for good. The answer are the IDs of the mods that are gone without
+    /// one, because the player has said so. The next launch has to ask about them again.
     async fn worlds(
         &self,
         id: &str,
@@ -306,21 +306,27 @@ impl Launcher {
             let before = instance::world_mods(root, &this)?;
             let opener = Opener::of(root, &instance, &releases);
             let places = WorldPlaces::of(root, &this)?;
-            let worlds = match wish.without_backup {
-                true => Vec::new(),
-                false => places.at_risk(&opener, mods.lacks_one_of(&before))?,
-            };
-            Ok((places, worlds, mods.mods))
+            let worlds = places.at_risk(&opener, mods.lacks_one_of(&before));
+            Ok((places, worlds, before))
         };
-        let look = match on_the_disk(root, look).await {
-            Ok((_, worlds, ids)) if worlds.is_empty() => return Ok(ids),
-            look => look,
-        };
+        let (places, worlds, before) = on_the_disk(root, look).await?;
+        if matches!(&worlds, Ok(worlds) if worlds.is_empty()) {
+            return Ok(Vec::new());
+        }
         checks.also(LaunchPart::Worlds, say("launch.worlds"));
+        if wish.without_backup {
+            let without = Passed {
+                value: before,
+                text: say("launch.worlds.without-backup"),
+                is_note: true,
+            };
+            let without = async { Ok(without) };
+            return checks.take_to_its_end(LaunchPart::Worlds, without).await;
+        }
         let most = set.settings.kept_backups;
         let step = task.clone();
         let back_up = async {
-            let (places, worlds, ids) = look?;
+            let worlds = worlds?;
             let work = move |_: &Path| {
                 let progress = Progress {
                     percent: &|percent| step.percent(percent),
@@ -330,11 +336,11 @@ impl Launcher {
             };
             Ok(match on_the_disk(root, work).await? {
                 true => Passed {
-                    value: ids,
+                    value: Vec::new(),
                     text: say("launch.worlds.without-links"),
                     is_note: true,
                 },
-                false => Passed::with(ids, say("launch.worlds.done")),
+                false => Passed::with(Vec::new(), say("launch.worlds.done")),
             })
         };
         checks.take_to_its_end(LaunchPart::Worlds, back_up).await
@@ -346,7 +352,7 @@ impl Launcher {
         id: &str,
         set: &AsSet,
         player: &ForAGame,
-        world_mods: Vec<String>,
+        gone: Vec<String>,
         checks: &Checks<'_>,
     ) -> Result<Option<Running>> {
         // A launch that was cancelled too late can have started it meanwhile. The native code is made anew
@@ -360,8 +366,18 @@ impl Launcher {
         let folder = instance::folder_of(&self.installer.root, id)?;
         let token = player.token.clone();
         let games = Arc::clone(&self.games);
-        let running = on_the_disk(&folder, move |folder| {
-            games.start(&command, &instance, folder.to_owned(), held, token)
+        let (root, this) = (self.installer.root.clone(), id.to_owned());
+        let (running, world_mods) = on_the_disk(&folder, move |folder| {
+            // What the game loads. Mods can have come while the worlds were backed up.
+            let mut mods = match instance.loader {
+                Some(_) => InWorlds::of(&instance::mods_of(&root, &this)?).mods,
+                None => Vec::new(),
+            };
+            let still_gone = gone.into_iter().filter(|id| !mods.contains(id));
+            let still_gone: Vec<String> = still_gone.collect();
+            mods.extend(still_gone);
+            let running = games.start(&command, &instance, folder.to_owned(), held, token)?;
+            Ok((running, mods))
         })
         .await?;
         let this = id.to_owned();

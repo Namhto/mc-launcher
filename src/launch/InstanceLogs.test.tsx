@@ -183,6 +183,12 @@ test("the game starts without a backup that could not be made, when the player w
   fireEvent.click(launchSteps().getByRole("button", { name: "Start without a backup" }));
   expect(play).toHaveBeenLastCalledWith({ despiteMods: true, withoutOptions: false, withoutBackup: true });
 
+  // That held for one start, and the game has started since.
+  const ended = step("game", "The game", { type: "failed", error: { code: "gameFailed", message: "The game ended." } });
+  await tell({ ...launch, hasStarted: true, wish: { ...wish, despiteMods: true, withoutBackup: true }, steps: [...steps.slice(0, 2), ended] });
+  fireEvent.click(launchSteps().getByRole("button", { name: "Try again" }));
+  expect(play).toHaveBeenLastCalledWith({ ...wish, despiteMods: true });
+
   // Any other step that failed offers no such thing.
   await tell({ ...launch, steps: [step("files", "Checking the game files", { type: "failed", error: { code: "network", message: "No answer." } })] });
   expect(screen.queryByRole("button", { name: "Start without a backup" })).toBeNull();

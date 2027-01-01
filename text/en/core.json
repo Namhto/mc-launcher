@@ -136,6 +136,7 @@
   "launch.java.done": "Java {version} is ready",
   "launch.worlds": "Backing up worlds that the game is about to change",
   "launch.worlds.done": "Worlds backed up, in case you want them back as they were",
+  "launch.worlds.without-backup": "Started without a backup of the worlds",
   "launch.worlds.without-links": "Worlds backed up. Shortcuts to other folders are not in the backups.",
   "launch.worlds.not-made": "{world}: {said}",
   "launch.game": "Starting the game",

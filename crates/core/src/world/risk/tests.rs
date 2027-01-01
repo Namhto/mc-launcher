@@ -93,15 +93,19 @@ fn a_world_of_another_version_is_at_risk_and_every_one_when_mods_are_gone() {
     bench.world("Older", &older());
     let newer = [int("DataVersion", 9999), version("26.4")];
     bench.world("Newer", &level_dat(&newer));
+    // The game would offer the file from before.
+    let damaged = bench.world("Half", b"");
+    fs::write(damaged.join("level.dat_old"), older()).unwrap();
     // Nobody knows who saved it.
     bench.world("Damaged", b"no level");
 
     let other = BackupReason::BeforeOtherVersion;
-    let versions = [of("Newer", other), of("Older", other)];
+    let versions = [of("Half", other), of("Newer", other), of("Older", other)];
     assert_eq!(bench.at_risk(false), versions);
     let gone = BackupReason::BeforeModsGone;
     let all = [
         of("Damaged", gone),
+        of("Half", other),
         of("Here", gone),
         of("Newer", other),
         of("Older", other),
@@ -177,13 +181,15 @@ fn a_world_that_gets_no_backup_is_named_and_the_others_keep_theirs() {
     let open = bench.world("B", &older());
     let lock = File::create(open.join("session.lock")).unwrap();
     lock.lock().unwrap();
+    bench.world("C", &older());
 
     let error = bench.back_up_all(None).unwrap_err();
 
     assert_eq!(error.code, ErrorCode::GameRunning);
     let why = "B: The game has this world open. Close the game first, then try again.";
     assert_eq!(error.message, why);
-    assert_eq!(bench.backups(), [of("A", BackupReason::BeforeOtherVersion)]);
+    let made = ["A", "C"].map(|name| of(name, BackupReason::BeforeOtherVersion));
+    assert_eq!(bench.backups(), made);
     drop(lock);
     assert_eq!(bench.at_risk(false).len(), 1);
 
@@ -192,5 +198,16 @@ fn a_world_that_gets_no_backup_is_named_and_the_others_keep_theirs() {
     let all = bench.found(false);
     let stopped = bench.places.back_up_all(&all, None, &progress(&stop));
     assert_eq!(stopped.unwrap_err().code, ErrorCode::Cancelled);
-    assert_eq!(bench.backups().len(), 1);
+    assert_eq!(bench.backups().len(), 2);
+}
+
+#[test]
+fn nobody_waits_for_a_file_that_no_game_writes() {
+    let bench = Bench::new();
+    let world = bench.world("Huge", &older());
+    let level = File::options().write(true).open(world.join("level.dat"));
+    level.unwrap().set_len(level::LARGEST + 1).unwrap();
+
+    assert_eq!(state_of(&world), None);
+    assert_eq!(bench.at_risk(true).len(), 1);
 }

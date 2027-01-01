@@ -2235,7 +2235,9 @@ fn a_world_that_another_version_saved_has_a_backup_before_the_game_starts() {
     // The player can do without.
     let (task, launch) = bench.play_as(WITHOUT_BACKUP);
     assert_eq!(task.state, TaskState::Finished);
-    assert_eq!(states(&launch), ["done"; 4]);
+    let step = &seen(&launch)[4];
+    let without = "Started without a backup of the worlds";
+    assert_eq!(*step, (LaunchPart::Worlds, "noted", without.to_owned()));
     assert!(backups().is_empty());
     bench.until_the_game_has_ended();
     drop(lock);
@@ -2280,14 +2282,15 @@ fn worlds_have_a_backup_before_the_game_starts_without_a_mod_that_added_to_them(
     let create = a_mod_with(r#"{"id":"create"}"#, &blocks);
     fs::write(mods.join("create.jar"), create).unwrap();
     fs::write(mods.join("sodium.jar"), a_mod(r#"{"id":"sodium"}"#)).unwrap();
-    let play = || {
-        let (task, _) = bench.play();
+    let play_as = |wish: LaunchWish| {
+        let (task, _) = bench.play_as(wish);
         assert_eq!(task.state, TaskState::Finished);
         bench.until_the_game_has_ended();
         let runtime = bench.core.tasks().runtime().unwrap();
         let all = runtime.block_on(bench.core.world_backups("first")).unwrap();
         all.iter().map(|one| one.reason).collect::<Vec<_>>()
     };
+    let play = || play_as(LaunchWish::default());
     assert_eq!(play(), []);
 
     // One that adds nothing can go, and so can a file that another one of the same mod follows.
@@ -2297,6 +2300,8 @@ fn worlds_have_a_backup_before_the_game_starts_without_a_mod_that_added_to_them(
 
     let off = mods.join("create-2.jar.disabled");
     fs::rename(mods.join("create-2.jar"), &off).unwrap();
+    // A start without the backup is no reason for the next one to forget the mod.
+    assert_eq!(play_as(WITHOUT_BACKUP), []);
     assert_eq!(play(), [BackupReason::BeforeModsGone]);
 
     // It is not gone a second time, before it was there again.

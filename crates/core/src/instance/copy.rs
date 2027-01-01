@@ -76,7 +76,13 @@ pub(crate) fn duplicate(
             None => fs::create_dir(&target),
             Some(_) => patiently(|| fs::copy(&source, &target)).map(|_| ()),
         };
-        made.map_err(|error| not_copied(&source, &error))?;
+        if let Err(error) = made {
+            // A start of the game can have removed the oldest backup of a world meanwhile.
+            let is_backup = path.starts_with(BACKUPS) && error.kind() == io::ErrorKind::NotFound;
+            if !is_backup {
+                return Err(not_copied(&source, &error));
+            }
+        }
         done += file.unwrap_or(0);
         // The rest is for the end, which can take a moment.
         percent((done * 99).checked_div(total).unwrap_or(99) as u8);
@@ -169,7 +175,7 @@ mod tests {
         }
         let file = root.path().join("instances/survival/instance.json");
         let content = fs::read_to_string(&file).unwrap();
-        let more = r#"{ "lastPlayed": 1798200000, "presets": ["mine"],"#;
+        let more = r#"{ "lastPlayed": 1798200000, "presets": ["mine"], "worldMods": ["create"],"#;
         fs::write(&file, content.replacen('{', more, 1)).unwrap();
         root
     }
@@ -225,6 +231,8 @@ mod tests {
         assert_eq!(read(".minecraft/mods/sodium.jar"), "a mod");
         assert_eq!(read("backups/Oakridge.zip"), "a backup");
         assert!(read("instance.json").contains("mine"));
+        let mods = crate::instance::world_mods(root.path(), "survival-2");
+        assert_eq!(mods.unwrap(), ["create"]);
         for own in ["natives", RUNNING, RAW_JAVA_CRASH, JAVA_CRASH] {
             assert!(!folder.join(own).exists(), "{own}");
         }
@@ -254,6 +262,8 @@ mod tests {
 
         let folder = root.path().join("instances/test");
         assert!(!folder.join(".minecraft/saves").exists());
+        let mods = crate::instance::world_mods(root.path(), "test").unwrap();
+        assert!(mods.is_empty());
         assert!(!folder.join("backups").exists());
         assert!(folder.join(".minecraft/mods/sodium.jar").is_file());
         assert_eq!(find(root.path()).unwrap().all[0].worlds, 1);
