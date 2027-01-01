@@ -7,9 +7,13 @@ use std::path::Path;
 
 use super::backup::{BackupReason, Places, Progress};
 use super::{LEVEL, LEVEL_BEFORE, Opener, folders, level, name_of};
+use crate::content::packs::add::some_of;
 use crate::error::{Error, ErrorCode, Result};
 use crate::net::sha512_of;
 use crate::text::fill;
+
+/// Of how many more worlds without a backup the log has the reason. An instance can have thousands of worlds.
+const IN_THE_LOG: usize = 10;
 
 /// A world that the next start of the game can change for good, and that has no backup as it is now.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,7 +82,12 @@ impl Places {
         let Some((folder, error)) = failed.next() else {
             return Ok(has_links);
         };
-        let others: Vec<String> = failed.map(|(folder, _)| name(folder)).collect();
+        let others: Vec<_> = failed.collect();
+        let mut detail = error.detail.clone();
+        for (folder, error) in others.iter().take(IN_THE_LOG) {
+            detail.push_str(&format!("; {folder:?}: {}", error.detail));
+        }
+        let others: Vec<String> = others.iter().map(|(folder, _)| name(folder)).collect();
         // Nobody has named a world, so the player has to hear which ones they are.
         let (world, said) = (name(folder), &error.message);
         let message = match &others[..] {
@@ -91,11 +100,15 @@ impl Places {
                 &[
                     ("world", &world),
                     ("said", said),
-                    ("names", &others.join(", ")),
+                    ("names", &some_of(others)),
                 ],
             ),
         };
-        Err(Error { message, ..error })
+        Err(Error {
+            message,
+            detail,
+            ..error
+        })
     }
 }
 

@@ -1055,6 +1055,64 @@ fn the_percent_that_the_work_says_counts_before_the_bytes() {
 }
 
 #[test]
+fn a_part_of_a_task_has_numbers_of_its_own() {
+    let bench = Bench::new();
+    let server = Server::start();
+    let content = some_bytes(10_000, 1);
+    server.serve("/file", [Answer::file(content.clone())]);
+    let file = Download {
+        url: server.url("/file"),
+        target: bench.folder.path().join("files/file"),
+        expected: Expected::sha1(10_000, &sha1_of(&content)).unwrap(),
+    };
+    let net = bench.net.clone();
+    let (go_on, asked) = mpsc::channel::<()>();
+    let asked = Arc::new(Mutex::new(asked));
+
+    let id = bench
+        .tasks
+        .start("A launch", move |step| {
+            let (net, file, asked) = (net.clone(), file.clone(), Arc::clone(&asked));
+            let wait = move || {
+                let asked = Arc::clone(&asked);
+                async move {
+                    let wait = move || asked.lock().unwrap().recv();
+                    crate::store::apart(wait).await.unwrap().unwrap();
+                }
+            };
+            async move {
+                net.download(&file, step.transfer(), step.stop()).await?;
+                wait().await;
+                step.part(Some(InstanceWork::BackUpWorld));
+                step.percent(7);
+                // Many ticks come meanwhile.
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                step.stage("Packing");
+                wait().await;
+                step.part(None);
+                wait().await;
+                Ok("Done".into())
+            }
+        })
+        .unwrap();
+    let numbers = |task: &Task| (task.part, task.percent, task.done_bytes, task.total_bytes);
+    let of_bytes = (None, Some(100), Some(10_000), Some(10_000));
+    bench.until("the file is there", |task| numbers(task) == of_bytes);
+
+    go_on.send(()).unwrap();
+    let packs = bench.until("the part goes on", |task| task.stage == "Packing");
+    assert_eq!(
+        numbers(&packs),
+        (Some(InstanceWork::BackUpWorld), Some(7), None, None)
+    );
+    go_on.send(()).unwrap();
+    let after = bench.until("the part is over", |task| task.part.is_none());
+    assert_eq!(numbers(&after), of_bytes);
+    go_on.send(()).unwrap();
+    assert_eq!(bench.ended(id).part, None);
+}
+
+#[test]
 fn only_a_running_task_is_cancelled_and_only_a_failed_one_is_tried_again() {
     let bench = Bench::new();
     let runs = Arc::new(AtomicU32::new(0));

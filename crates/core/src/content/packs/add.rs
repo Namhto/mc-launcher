@@ -24,9 +24,6 @@ use crate::text::{Text, fill, say};
 /// How much is copied between two looks whether the player has stopped it.
 const PIECE: usize = 1024 * 1024;
 
-/// How many names stand in a sentence.
-const NAMED: usize = 3;
-
 /// What came of the files that a player has chosen.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Type)]
 pub struct AddedPacks {
@@ -237,8 +234,11 @@ pub(crate) fn add(
     Ok(Copied { files, said })
 }
 
-/// "Fancy, Plain, Shiny and 4 more", as `src/parts/someOf.ts` has it. The list of the packs has them all.
-fn some_of(names: &[String]) -> String {
+/// How many names stand in a sentence.
+const NAMED: usize = 3;
+
+/// "Fancy, Plain, Shiny and 4 more", as `src/parts/someOf.ts` has it.
+pub(crate) fn some_of(names: &[String]) -> String {
     match names.len().checked_sub(NAMED) {
         None | Some(0 | 1) => names.join(", "),
         Some(more) => {

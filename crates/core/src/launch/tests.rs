@@ -2277,8 +2277,6 @@ fn the_backup_of_a_launch_that_has_fetched_the_game_counts_for_itself() {
 
     bench.core.play("first", LaunchWish::default()).unwrap();
 
-    let fetches = |task: &Task| task.total_bytes.is_some() && task.part.is_none();
-    bench.until("the game is fetched", fetches);
     let backs_up = bench.until("the backup", |task| task.part.is_some());
     assert_eq!(backs_up.part, Some(InstanceWork::BackUpWorld));
     assert_eq!((backs_up.percent, backs_up.total_bytes), (None, None));

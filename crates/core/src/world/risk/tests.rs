@@ -201,17 +201,24 @@ fn a_world_that_gets_no_backup_is_named_and_the_others_keep_theirs() {
 
     // More than one is said, and so are links that no backup has.
     let of_d = whole("The castle", 1000);
-    let locks = [("B", &older()), ("D", &of_d), ("E", &older())].map(|(folder, level)| {
+    let of_others = older();
+    let more = ["B", "E", "F", "G", "H"].map(|folder| (folder, &of_others));
+    let locked = more.into_iter().chain([("D", &of_d)]);
+    let lock = |(folder, level): (&str, &Vec<u8>)| {
         let lock = File::create(bench.world(folder, level).join("session.lock")).unwrap();
         lock.lock().unwrap();
         lock
-    });
+    };
+    let locks: Vec<File> = locked.map(lock).collect();
     let error = bench.back_up_all(None).unwrap_err();
-    let several = format!("{why} Also without a backup: The castle, E.");
+    let several = format!("{why} Also without a backup: The castle, E, F and 2 more.");
     assert_eq!(error.message, several.as_str());
+    // The log has the reason of each.
+    assert!(error.detail.contains("; \"D\": ") && error.detail.contains("; \"H\": "));
     drop(locks);
-    fs::remove_dir_all(bench.places.saves.join("D")).unwrap();
-    fs::remove_dir_all(bench.places.saves.join("E")).unwrap();
+    for folder in ["D", "E", "F", "G", "H"] {
+        fs::remove_dir_all(bench.places.saves.join(folder)).unwrap();
+    }
     bench.world("C", &whole("C", 2000));
     assert!(bench.back_up_all(None).unwrap());
     let made = bench.backups().len();
