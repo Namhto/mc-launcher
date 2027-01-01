@@ -6,7 +6,7 @@ import { Problem } from "../parts/Problem";
 import { PlanInFull } from "../presets/PlanInWords";
 import { hasJava } from "../presets/PresetJava";
 import { usePlan } from "../presets/usePlan";
-import { hasMods, whatIsIn } from "../presets/whatIsIn";
+import { needsFabric, whatIsIn } from "../presets/whatIsIn";
 import { say } from "../text/say";
 import "./presetChoice.css";
 
@@ -46,7 +46,7 @@ export function PresetChoice({ presets, value, noFabric, onChange, found }: Prop
   const options = new Map([[NONE, say("new-instance.preset.none")]]);
   for (const preset of presets) options.set(preset.id, say("new-instance.preset.named", { name: preset.name, parts: whatIsIn(preset) }));
   const hasOnlyJava = value?.entries.length === 0 && hasJava(value.java);
-  const greyed = noFabric ? presets.filter(hasMods).map(({ id }) => id) : [];
+  const greyed = noFabric ? presets.filter(needsFabric).map(({ id }) => id) : [];
   const about = greyed.length > 0 ? `${noFabric} ${say("new-instance.preset.without")}` : say("new-instance.preset.line");
   const said = isAsking
     ? say("apply.looking")

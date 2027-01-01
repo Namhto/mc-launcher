@@ -544,6 +544,13 @@ export type ExtraOption = {
 	about?: string | null,
 };
 
+/**  What a preset wants of the mod loader of an instance. */
+export type FabricFor = 
+/**  It has mods, so it cannot do without. */
+"needed" | 
+/**  Its shader packs come without one too, and do nothing then. */
+"used" | "nothing";
+
 /**  What Fabric has for one version of the game. */
 export type FabricVersions = {
 	support: Support,
@@ -1673,6 +1680,9 @@ export type PresetSeen = {
 	builds: Stage,
 	java: PresetJava,
 	entries: EntrySeen[],
+	fabric: FabricFor,
+	/**  Whether an instance gets anything from it. */
+	brings: boolean,
 };
 
 /**  The presets as a screen lists them. */

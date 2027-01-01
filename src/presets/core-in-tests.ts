@@ -7,7 +7,7 @@ import { forgetModNames } from "./useModNames";
 export const wrong = (message: string): CoreError => ({ code: "storage", message });
 
 export const entry = (project: string, more: Partial<EntrySeen> = {}): EntrySeen => ({ project, kind: "mod", short: `short-${project}`, ...more });
-export const preset = (id: string, more: Partial<PresetSeen> = {}): PresetSeen => ({ id, name: `Name of ${id}`, builds: "release", java: NO_JAVA, entries: [], ...more });
+export const preset = (id: string, more: Partial<PresetSeen> = {}): PresetSeen => ({ id, name: `Name of ${id}`, builds: "release", java: NO_JAVA, entries: [], fabric: "nothing", brings: false, ...more });
 
 /** An instance with these presets, as far as a preset shows it. */
 export const user = (name: string, ...presets: string[]) => ({ id: name.toLowerCase(), name, colour: "green" as const, presets });
@@ -33,7 +33,7 @@ const nothing = () => ({
   names: (projects: string[]): (string | null)[] | CoreError => projects.map((project) => `Mod ${project}`),
 });
 
-/** Does what the core does with one preset. */
+/** Does what the core does with one preset. What it wants of Fabric and whether it brings anything stay as the test gave them. */
 function changed(one: PresetSeen, change: PresetChange): PresetSeen {
   if (change.type === "name") return { ...one, name: change.data };
   if (change.type === "builds") return { ...one, builds: change.data };

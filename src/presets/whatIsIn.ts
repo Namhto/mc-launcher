@@ -6,12 +6,9 @@ import { hasJava } from "./PresetJava";
 import { entriesOn, SHELVES } from "./shelves";
 
 /** Whether an instance needs Fabric for a preset. */
-export const hasMods = ({ entries }: PresetSeen) => entries.some(({ kind }) => kind === "mod");
+export const needsFabric = ({ fabric }: PresetSeen) => fabric === "needed";
 
-/** Whether it brings something into an instance that is a file there. */
-export const bringsFiles = ({ entries }: PresetSeen) => entries.some(({ kind }) => kind !== "datapack");
-
-/** Whether there is anything in it that an instance can get. */
+/** Whether the player has put anything into it, also what cannot be applied yet. */
 export const isFilled = ({ entries, java }: PresetSeen) => entries.length > 0 || hasJava(java);
 
 /** The first part that shows something of it, on its own screen and in an instance that has it. */

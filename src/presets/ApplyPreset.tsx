@@ -23,7 +23,7 @@ import { packsToFetch, PlanInFull, PlanInShort } from "./PlanInWords";
 import { hasJava } from "./PresetJava";
 import { usePlan } from "./usePlan";
 import { usePresets } from "./usePresets";
-import { hasMods, partFor } from "./whatIsIn";
+import { needsFabric, partFor } from "./whatIsIn";
 
 interface Props {
   /** The preset, when the player came from it. */
@@ -51,12 +51,11 @@ export function ApplyPreset({ preset: from, isFromList = false, instance: to, ch
   // The first one is one that can get something from it, and that has Fabric already when it needs that. Shader packs come
   // without Fabric too, but Iris cannot come with them then.
   const isWithout = ({ presets }: Instance) => preset !== undefined && !presets.includes(preset.id);
-  const needsFabric = preset !== undefined && hasMods(preset);
-  const wantsFabric = needsFabric || preset?.entries.some(({ kind }) => kind === "shaderpack") === true;
+  const wantsFabric = preset !== undefined && preset.fabric !== "nothing";
   const isReady = ({ loader }: Instance) => !!loader || !wantsFabric;
   const without = useWithoutFabric(there.filter((one) => !isReady(one)).map(({ game }) => game.version));
   const hasNoFabric = (one: Instance) => !isReady(one) && without?.includes(one.game.version) === true;
-  const isOut = (one: Instance) => needsFabric && hasNoFabric(one);
+  const isOut = (one: Instance) => preset !== undefined && needsFabric(preset) && hasNoFabric(one);
   const others = without && there.filter((one) => !hasNoFabric(one));
   const first = there.find((one) => isWithout(one) && isReady(one)) ?? (others && (others.find(isWithout) ?? others[0] ?? there[0]));
   if (chosenInstance === undefined && first && preset) setChosenInstance(first.id);

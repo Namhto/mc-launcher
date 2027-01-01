@@ -2024,7 +2024,8 @@ mod tests {
         let none = json!({ "all": [], "unusable": [] });
         assert_eq!(ask("presets", json!({})), Ok(none.clone()));
         let java = json!({ "memoryMb": null, "gc": null, "options": "", "count": 0, "off": 0 });
-        let made = json!({ "id": "mine", "name": "Mine", "builds": "release", "java": java, "entries": [] });
+        let made = json!({ "id": "mine", "name": "Mine", "builds": "release", "java": java, "entries": [],
+            "fabric": "nothing", "brings": false });
         assert_eq!(
             ask("create_preset", json!({ "name": "Mine" })),
             Ok(made.clone())
@@ -2032,6 +2033,8 @@ mod tests {
         let entry = json!({ "project": "AANobbMI", "kind": "mod", "short": "sodium" });
         let mut with_sodium = made.clone();
         with_sodium["entries"] = json!([entry]);
+        with_sodium["fabric"] = json!("needed");
+        with_sodium["brings"] = json!(true);
         let add = |project: &str| {
             let arguments = json!({ "preset": "mine", "project": project, "kind": "mod" });
             ask("add_to_preset", arguments)

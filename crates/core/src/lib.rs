@@ -94,7 +94,7 @@ use preset::apply::{Applier, IrisHere, PresetPlanSeen, Whole, Wish};
 use preset::matrix::{Column, Look, PresetGames, columns};
 use preset::packs::PacksHere;
 use preset::plan::{Here, PresetPlan};
-use preset::{Entry, Preset, PresetChange, PresetSeen, PresetsSeen};
+use preset::{Entry, FabricFor, Preset, PresetChange, PresetSeen, PresetsSeen};
 use settings::{CurrentSettings, SettingChange, SettingsFile};
 use signs::on_one_line;
 use store::DataFolder;
@@ -1269,12 +1269,10 @@ impl Core {
 
     /// The mod loader that an instance without one gets for a preset. Shader packs come also where there is none.
     async fn loader_for(&self, preset: &Preset, game: &str) -> Result<Option<Loader>> {
-        if preset.has_mods() {
-            return fabric::usual(game, &self.sources()?).await.map(Some);
-        }
-        match preset.packs(PackKind::Shader).next() {
-            Some(_) => fabric::usual_if_any(game, &self.sources()?).await,
-            None => Ok(None),
+        match preset.fabric() {
+            FabricFor::Needed => fabric::usual(game, &self.sources()?).await.map(Some),
+            FabricFor::Used => fabric::usual_if_any(game, &self.sources()?).await,
+            FabricFor::Nothing => Ok(None),
         }
     }
 

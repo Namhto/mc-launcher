@@ -129,6 +129,20 @@ pub struct PresetSeen {
     pub builds: Stage,
     pub java: PresetJava,
     pub entries: Vec<EntrySeen>,
+    pub fabric: FabricFor,
+    /// Whether an instance gets anything from it.
+    pub brings: bool,
+}
+
+/// What a preset wants of the mod loader of an instance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum FabricFor {
+    /// It has mods, so it cannot do without.
+    Needed,
+    /// Its shader packs come without one too, and do nothing then.
+    Used,
+    Nothing,
 }
 
 /// The Java settings of a preset, as a screen shows them.
@@ -149,6 +163,22 @@ impl Preset {
     /// Whether an instance needs a mod loader for it.
     pub(crate) fn has_mods(&self) -> bool {
         self.entries.iter().any(|one| one.kind == Kind::Mod)
+    }
+
+    pub(crate) fn fabric(&self) -> FabricFor {
+        if self.has_mods() {
+            FabricFor::Needed
+        } else if self.packs(PackKind::Shader).next().is_some() {
+            FabricFor::Used
+        } else {
+            FabricFor::Nothing
+        }
+    }
+
+    /// Whether an instance gets anything from it: a file, or settings of Java. Data packs cannot be applied yet.
+    fn brings(&self) -> bool {
+        let is_file = |one: &Entry| one.kind != Kind::DataPack;
+        self.entries.iter().any(is_file) || PresetJava::of(self) != PresetJava::default()
     }
 
     /// The entries of one kind of packs, beginning with the one that wins.
@@ -224,6 +254,7 @@ pub struct PresetsSeen {
 impl From<Saved> for PresetSeen {
     fn from(Saved { id, preset }: Saved) -> Self {
         let java = PresetJava::of(&preset);
+        let (fabric, brings) = (preset.fabric(), preset.brings());
         let entries = preset.entries.into_iter().map(|one| EntrySeen {
             short: one.slug,
             project: one.project,
@@ -235,6 +266,8 @@ impl From<Saved> for PresetSeen {
             builds: preset.builds,
             java,
             entries: entries.collect(),
+            fabric,
+            brings,
         }
     }
 }
@@ -1125,6 +1158,40 @@ mod tests {
     }
 
     #[test]
+    fn a_preset_says_what_it_wants_of_fabric_and_whether_it_brings_anything() {
+        let says = |kinds: &[Kind], memory_mb: Option<u32>| {
+            let mut preset = Preset::new("A", LoaderKind::Fabric);
+            KeptJava::change(&mut preset.java, |java| java.memory_mb = memory_mb);
+            preset.entries = kinds
+                .iter()
+                .map(|&kind| Entry {
+                    kind,
+                    ..Entry::new(SourceId::Modrinth, "one")
+                })
+                .collect();
+            let seen = seen(Saved {
+                id: "a".into(),
+                preset,
+            });
+            (seen.fabric, seen.brings)
+        };
+        let (pack, shader, data) = (Kind::ResourcePack, Kind::ShaderPack, Kind::DataPack);
+        for (kinds, expected) in [
+            (&[][..], (FabricFor::Nothing, false)),
+            (&[data], (FabricFor::Nothing, false)),
+            (&[data, pack], (FabricFor::Nothing, true)),
+            (&[pack, shader], (FabricFor::Used, true)),
+            (&[Kind::Mod], (FabricFor::Needed, true)),
+            (&[shader, Kind::Mod], (FabricFor::Needed, true)),
+        ] {
+            assert_eq!(says(kinds, None), expected, "{kinds:?}");
+        }
+        for kinds in [&[][..], &[data]] {
+            assert_eq!(says(kinds, Some(4096)), (FabricFor::Nothing, true));
+        }
+    }
+
+    #[test]
     fn the_player_begins_a_preset_and_changes_it() {
         let root = with(&[]);
         let root_of = root.path();
@@ -1154,6 +1221,8 @@ mod tests {
             builds: Stage::Beta,
             java: PresetJava::default(),
             entries: vec![entry("AANobbMI", Some("sodium")), entry("gvQqBUqZ", None)],
+            fabric: FabricFor::Needed,
+            brings: true,
         };
         assert_eq!(seen(added.unwrap()), expected);
         assert_eq!(PresetsSeen::from(find(root_of).unwrap()).all, [expected]);
