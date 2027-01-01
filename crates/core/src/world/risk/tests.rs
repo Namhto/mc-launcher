@@ -1,0 +1,196 @@
+use std::fs::{self, File};
+use std::path::PathBuf;
+
+use tempfile::TempDir;
+use tokio_util::sync::CancellationToken;
+
+use super::*;
+use crate::error::ErrorCode;
+use crate::meta::versions::Releases;
+use crate::world::backup::RestoreTo;
+use crate::world::level::tests::{int, level_dat, version};
+use crate::world::tests::whole;
+
+struct Bench {
+    _folder: TempDir,
+    places: Places,
+}
+
+impl Bench {
+    fn new() -> Self {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().to_owned();
+        let places = Places {
+            saves: root.join("saves"),
+            backups: root.join("backups"),
+            root,
+        };
+        Self {
+            _folder: folder,
+            places,
+        }
+    }
+
+    fn world(&self, folder: &str, level: &[u8]) -> PathBuf {
+        let world = self.places.saves.join(folder);
+        fs::create_dir_all(world.join("region")).unwrap();
+        fs::write(world.join("level.dat"), level).unwrap();
+        fs::write(world.join("region/r.0.0.mca"), "the land").unwrap();
+        world
+    }
+
+    /// The worlds at risk when 1.21.4 is started.
+    fn at_risk(&self, are_mods_gone: bool) -> Vec<(String, BackupReason)> {
+        let found = self.found(are_mods_gone).into_iter();
+        found.map(|one| (one.folder, one.reason)).collect()
+    }
+
+    fn found(&self, are_mods_gone: bool) -> Vec<AtRisk> {
+        let opener = Opener {
+            game: "1.21.4",
+            data_version: Some(4189),
+            releases: &Releases::default(),
+        };
+        self.places.at_risk(&opener, are_mods_gone).unwrap()
+    }
+
+    fn back_up_all(&self, most: Option<u8>) -> Result<bool> {
+        let stop = CancellationToken::new();
+        let all = self.found(true);
+        self.places.back_up_all(&all, most, &progress(&stop))
+    }
+
+    /// The name of the world and the reason of each backup, in the order of the names.
+    fn backups(&self) -> Vec<(String, BackupReason)> {
+        let all = self.places.backups().unwrap().into_iter();
+        let mut all: Vec<_> = all.map(|one| (one.world.unwrap(), one.reason)).collect();
+        all.sort_by(|one, other| one.0.cmp(&other.0));
+        all
+    }
+}
+
+fn progress(stop: &CancellationToken) -> Progress<'_> {
+    Progress {
+        percent: &|_| {},
+        stop,
+    }
+}
+
+/// The `level.dat` of a world that 1.21 has saved.
+fn older() -> Vec<u8> {
+    level_dat(&[int("DataVersion", 3953), version("1.21")])
+}
+
+fn of(folder: &str, reason: BackupReason) -> (String, BackupReason) {
+    (folder.to_owned(), reason)
+}
+
+#[test]
+fn a_world_of_another_version_is_at_risk_and_every_one_when_mods_are_gone() {
+    let bench = Bench::new();
+    assert_eq!(bench.at_risk(true), []);
+    bench.world("Here", &whole("Here", 1000));
+    bench.world("Older", &older());
+    let newer = [int("DataVersion", 9999), version("26.4")];
+    bench.world("Newer", &level_dat(&newer));
+    // Nobody knows who saved it.
+    bench.world("Damaged", b"no level");
+
+    let other = BackupReason::BeforeOtherVersion;
+    let versions = [of("Newer", other), of("Older", other)];
+    assert_eq!(bench.at_risk(false), versions);
+    let gone = BackupReason::BeforeModsGone;
+    let all = [
+        of("Damaged", gone),
+        of("Here", gone),
+        of("Newer", other),
+        of("Older", other),
+    ];
+    assert_eq!(bench.at_risk(true), all);
+}
+
+#[test]
+fn one_backup_of_a_state_is_enough_whoever_made_it() {
+    let bench = Bench::new();
+    let here = bench.world("Here", &whole("Here", 1000));
+    bench.world("Older", &older());
+
+    assert!(!bench.back_up_all(None).unwrap());
+
+    let made = [
+        of("Here", BackupReason::BeforeModsGone),
+        of("Older", BackupReason::BeforeOtherVersion),
+    ];
+    assert_eq!(bench.backups(), made);
+    assert_eq!(bench.at_risk(true), []);
+
+    // The player has played in it since.
+    fs::write(here.join("level.dat"), whole("Here", 2000)).unwrap();
+    assert_eq!(bench.at_risk(true), made[..1]);
+    let stop = CancellationToken::new();
+    bench
+        .places
+        .back_up("Here", None, &progress(&stop))
+        .unwrap();
+    assert_eq!(bench.at_risk(true), []);
+
+    // A world with the same state in another folder has none.
+    bench.world("Twin", &older());
+    assert_eq!(bench.at_risk(false).len(), 1);
+
+    // What comes out of a backup has one.
+    let all = bench.places.backups().unwrap();
+    let of_here = all.iter().rfind(|one| one.world.as_deref() == Some("Here"));
+    let file = &of_here.unwrap().file;
+    let restored = bench
+        .places
+        .restore(file, RestoreTo::Replace, None, &progress(&stop));
+    restored.unwrap();
+    assert_eq!(
+        fs::read(here.join("level.dat")).unwrap(),
+        whole("Here", 1000)
+    );
+    assert!(
+        !bench
+            .at_risk(true)
+            .iter()
+            .any(|(folder, _)| folder == "Here")
+    );
+}
+
+#[test]
+fn the_backups_keep_to_the_limit_of_the_player() {
+    let bench = Bench::new();
+    for day in 1..=3 {
+        bench.world("Here", &whole("Here", day * 1000));
+        bench.back_up_all(Some(2)).unwrap();
+    }
+
+    assert_eq!(bench.backups().len(), 2);
+    assert_eq!(bench.at_risk(true), []);
+}
+
+#[test]
+fn a_world_that_gets_no_backup_is_named_and_the_others_keep_theirs() {
+    let bench = Bench::new();
+    bench.world("A", &older());
+    let open = bench.world("B", &older());
+    let lock = File::create(open.join("session.lock")).unwrap();
+    lock.lock().unwrap();
+
+    let error = bench.back_up_all(None).unwrap_err();
+
+    assert_eq!(error.code, ErrorCode::GameRunning);
+    let why = "B: The game has this world open. Close the game first, then try again.";
+    assert_eq!(error.message, why);
+    assert_eq!(bench.backups(), [of("A", BackupReason::BeforeOtherVersion)]);
+    drop(lock);
+    assert_eq!(bench.at_risk(false).len(), 1);
+
+    let stop = CancellationToken::new();
+    stop.cancel();
+    let all = bench.found(false);
+    let stopped = bench.places.back_up_all(&all, None, &progress(&stop));
+    assert_eq!(stopped.unwrap_err().code, ErrorCode::Cancelled);
+    assert_eq!(bench.backups().len(), 1);
+}

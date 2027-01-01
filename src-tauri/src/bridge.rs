@@ -1930,7 +1930,7 @@ mod tests {
         assert_eq!(call(&window, "mod_findings", own).unwrap(), json!([]));
         let gone = call(&window, "verify_instance", json!({ "instance": "pvp" })).unwrap_err();
         assert_eq!(gone["code"], "invalidInput");
-        let play = json!({ "instance": "survival", "wish": { "despiteMods": false, "withoutOptions": false } });
+        let play = json!({ "instance": "survival", "wish": { "despiteMods": false, "withoutOptions": false, "withoutBackup": false } });
         let refused = call(&window, "play", play).unwrap_err();
         assert_eq!(refused["code"], "signIn");
     }

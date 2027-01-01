@@ -437,6 +437,8 @@ test("the details of a world have its backups", async () => {
     backup("a.zip"),
     backup("b.zip", { reason: "beforeRestore", size: 1024 * 1024 }),
     backup("c.zip", { reason: "other" }),
+    backup("f.zip", { reason: "beforeOtherVersion" }),
+    backup("g.zip", { reason: "beforeModsGone" }),
     backup("d.zip", { world: "Mine" }),
     backup("e.zip", { world: null }),
   ];
@@ -448,8 +450,8 @@ test("the details of a world have its backups", async () => {
   expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Oakridge" }));
   expect(screen.queryByRole("table")).toBeNull();
   screen.getByText(/^Saved in 1\.21\.4\./);
-  expect(listed()).toEqual([`Made by you, ${WHEN}`, `Before you restored a backup, ${WHEN}`, `Made ${WHEN}`]);
-  screen.getByText("425 MB");
+  expect(listed()).toEqual([`Made by you, ${WHEN}`, `Before you restored a backup, ${WHEN}`, `Made ${WHEN}`, `Before you played with another version, ${WHEN}`, `Before you played without some of its mods, ${WHEN}`]);
+  screen.getByText("849 MB");
   await press("Back up Oakridge");
   expect(did).toEqual([["back_up_world", { instance: "pvp", folder: "Oakridge" }]]);
   await view.now({ folder: undefined });

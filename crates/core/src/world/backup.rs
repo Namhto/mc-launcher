@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
-use super::{LAST_MOMENT, level, name_of, place_of, shown};
+use super::{LAST_MOMENT, level, name_of, place_of, risk, shown};
 use crate::error::{Error, ErrorCode, Result};
 use crate::instance;
 use crate::meta::description::is_device;
@@ -63,6 +63,10 @@ pub enum BackupReason {
     BeforeDelete,
     /// Another backup took the place of the world then.
     BeforeRestore,
+    /// A game of another version than the one that saved the world was started then.
+    BeforeOtherVersion,
+    /// The game was started then without a mod that had added something to the world.
+    BeforeModsGone,
     /// A newer launcher knows.
     Other,
 }
@@ -88,6 +92,9 @@ struct About {
     /// Tells a world from a later one of the same folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     seed: Option<i64>,
+    /// Which state of the world it has (`risk::state_of`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    state: Option<String>,
     /// In milliseconds since 1970, so that two of one second have an order.
     made: i64,
     #[serde(deserialize_with = "reason_or_other")]
@@ -181,6 +188,12 @@ impl Places {
             .collect();
         found.sort_by_cached_key(|(file, _, about)| (Reverse(about.made), file.clone()));
         Ok(found)
+    }
+
+    /// The folder of the world and its state then, of every backup.
+    pub(super) fn states(&self) -> Result<Vec<(String, Option<String>)>> {
+        let all = self.all()?.into_iter();
+        Ok(all.map(|(.., about)| (about.folder, about.state)).collect())
     }
 
     /// Whether the world of a backup is still there. `seeds` keeps what was read of a world.
@@ -316,7 +329,7 @@ impl Places {
     /// Removes the oldest backups of the world of a `new` one that are more than `most`, but neither that nor the one that
     /// was just `used`. Which one is new is not left to its date, because the clock may have been ahead before. One that
     /// does not go stays for the next time.
-    fn keep(&self, new: &Made, most: Option<u8>, used: Option<&str>) {
+    pub(super) fn keep(&self, new: &Made, most: Option<u8>, used: Option<&str>) {
         let Some(most) = most else { return };
         let (of, file_of_it) = (&new.about, new.path.file_name());
         let is_new = |file: &str| file_of_it.is_some_and(|name| name == file);
@@ -333,7 +346,7 @@ impl Places {
     }
 
     /// Packs a world. The archive is made aside, so that there is never half of one among the backups.
-    fn pack(
+    pub(super) fn pack(
         &self,
         folder: &str,
         reason: BackupReason,
@@ -349,6 +362,7 @@ impl Places {
             folder: folder.to_owned(),
             name: name_of(&world, folder),
             seed: level::seed(&world),
+            state: risk::state_of(&world),
             made: now(),
             reason,
         };
@@ -435,11 +449,11 @@ impl Places {
 }
 
 /// A backup that was just made.
-struct Made {
+pub(super) struct Made {
     path: PathBuf,
     about: About,
     /// How many links to other folders were left out.
-    links: usize,
+    pub links: usize,
 }
 
 impl About {

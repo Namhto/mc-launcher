@@ -360,6 +360,10 @@ export type BackupReason =
 "beforeDelete" | 
 /**  Another backup took the place of the world then. */
 "beforeRestore" | 
+/**  A game of another version than the one that saved the world was started then. */
+"beforeOtherVersion" | 
+/**  The game was started then without a mod that had added something to the world. */
+"beforeModsGone" | 
 /**  A newer launcher knows. */
 "other";
 
@@ -1101,6 +1105,8 @@ export type LaunchPart =
 "files" | 
 /**  The Java of the version starts. */
 "java" | 
+/**  Worlds get a backup that the game can change for good. Only a launch that makes one has this step. */
+"worlds" | 
 /**  The game itself. The step goes on for as long as the game runs. */
 "game";
 
@@ -1128,6 +1134,8 @@ export type LaunchWish = {
 	despiteMods: boolean,
 	/**  To leave out the further options of Java, wherever they come from. What is set stays as it is. */
 	withoutOptions: boolean,
+	/**  To open the worlds without the backups that could not be made. */
+	withoutBackup: boolean,
 };
 
 /**  The two ways to see the same instances. */

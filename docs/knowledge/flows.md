@@ -36,6 +36,16 @@ Decided on 28 Dec 2026, built in E12-4 and E12-9 to E12-11. "Importing a world" 
 5. **Restore in place.** The archive is unpacked first, and the checksum of each file compared, so that a damaged one changes nothing. Then the world that is there gets a backup with the reason `beforeRestore`, and the two change places. When that fails, the old one goes back.
 6. **Delete a world.** It gets a backup with the reason `beforeDelete`, and goes when that is on the disk. The Worlds tab lists it then below the worlds, with Restore. Without a backup nothing is deleted.
 
+## The backups that nobody has to think of
+
+A game changes some worlds for good as soon as it opens them. Play gives those a backup first (`world/risk.rs`, E12-3). The launcher does not know which world the player will open, so it is about all that the game would change.
+
+1. **Another version saved it.** The game turns a world of an older version into one of its own, and there is no way back. A world of a newer version is no safer. Which version saved a world is known as on the Worlds tab. The reason of the backup is `beforeOtherVersion`.
+2. **A mod is gone that had added something to it.** The game takes the blocks, items and creatures of a mod out of a world that it opens without that mod. So each start writes down which mods add something to worlds (`worldMods` in `instance.json`), and the next one compares them by their IDs with the mods that are on. When one of them is gone, every world of the instance gets a backup with the reason `beforeModsGone`. It does not matter how the mod went: turned off, removed, by a preset, by going back, with the whole loader, or by hand in the folder. Removing a mod changes no world yet, so it makes no backup, and a player who turns it on again before the next start has none.
+3. **Once for each state.** A backup says which state of the world it has. A world whose state now is in one of its backups gets no other, whoever made that one. So a world that is never opened does not fill the disk.
+4. **Just before the game.** The step stands between the check of Java and the start of the game, and only when there is a world to back up. It can be cancelled, and the limit of the settings holds.
+5. **When it does not work**, the game does not start. The step names the world and the reason. Try again is there, and "Start without a backup" for one start.
+
 ## Install and launch
 
 1. **Resolve.** For an instance with Fabric, make its version in the shared store when it is missing or damaged. Read the version description, layer the one of Fabric over it when there is one, and evaluate its rules for this OS and architecture.

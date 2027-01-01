@@ -12,7 +12,7 @@ const steps = [
   step("files", "Checking the game files", { type: "going" }),
   step("java", "Checking Java", { type: "waiting" }),
 ];
-const wish = { despiteMods: false, withoutOptions: false };
+const wish = { despiteMods: false, withoutOptions: false, withoutBackup: false };
 const launch: Launch = { instance: "survival", wish, steps, command: null, hasStarted: false };
 
 const signedIn: SignIn = { type: "signedIn", player: { name: "PixelMarten", face: null }, problem: null };
@@ -171,6 +171,23 @@ test("what the core told meanwhile is newer than its answer", async () => {
   expect(lines()).toHaveLength(4);
 });
 
+test("the game starts without a backup that could not be made, when the player wants it", async () => {
+  await open();
+  const why = "Oakridge: The game has this world open. Close the game first, then try again.";
+  const worlds = step("worlds", "Backing up worlds", { type: "failed", error: { code: "gameRunning", message: why } });
+  await tell({ ...launch, wish: { ...wish, despiteMods: true }, steps: [...steps.slice(0, 2), worlds] });
+  expect(launchSteps().getByRole("alert").textContent).toBe(why);
+
+  fireEvent.click(launchSteps().getByRole("button", { name: "Try again" }));
+  expect(play).toHaveBeenLastCalledWith({ ...wish, despiteMods: true });
+  fireEvent.click(launchSteps().getByRole("button", { name: "Start without a backup" }));
+  expect(play).toHaveBeenLastCalledWith({ despiteMods: true, withoutOptions: false, withoutBackup: true });
+
+  // Any other step that failed offers no such thing.
+  await tell({ ...launch, steps: [step("files", "Checking the game files", { type: "failed", error: { code: "network", message: "No answer." } })] });
+  expect(screen.queryByRole("button", { name: "Start without a backup" })).toBeNull();
+});
+
 test("options that Java does not take can be left out once, and what the player said about the mods stays", async () => {
   const nowIs = await open();
   const message = "Java 25 does not know -XX:+Nonsense.";
@@ -180,13 +197,13 @@ test("options that Java does not take can be left out once, and what the player 
   expect(launchSteps().getByRole("alert").textContent).toBe(message);
   expect(launchSteps().getByRole("link", { name: "Java options" }).getAttribute("href")).toBe("#/instance/survival/java");
   fireEvent.click(launchSteps().getByRole("button", { name: "Start once without the extra options" }));
-  expect(play).toHaveBeenLastCalledWith({ despiteMods: true, withoutOptions: true });
+  expect(play).toHaveBeenLastCalledWith({ despiteMods: true, withoutOptions: true, withoutBackup: false });
 
   // Something else goes wrong on that way.
   const files = step("files", "Checking the game files", { type: "failed", error: { code: "network", message: "No network." } });
   await tell({ ...launch, wish: { ...wish, withoutOptions: true }, steps: [...steps.slice(0, 2), files] });
   fireEvent.click(launchSteps().getByRole("button", { name: "Try again" }));
-  expect(play).toHaveBeenLastCalledWith({ despiteMods: false, withoutOptions: true });
+  expect(play).toHaveBeenLastCalledWith({ despiteMods: false, withoutOptions: true, withoutBackup: false });
 
   nowIs({ type: "signedOut" });
   launchSteps().getByRole("link", { name: "Sign in" });
@@ -265,7 +282,7 @@ test("mods that stop the game are named with what helps, and who is signed out s
   launchSteps().getByText("Lights is not made for Minecraft 26.4.1.");
   expect(screen.queryByText("In the tray.")).toBeNull();
   fireEvent.click(launchSteps().getByRole("button", { name: "Start anyway" }));
-  expect(play).toHaveBeenLastCalledWith({ despiteMods: true, withoutOptions: false });
+  expect(play).toHaveBeenLastCalledWith({ despiteMods: true, withoutOptions: false, withoutBackup: false });
   fireEvent.click(launchSteps().getByRole("button", { name: "Try again" }));
   expect(play).toHaveBeenLastCalledWith(wish);
 

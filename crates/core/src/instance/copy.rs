@@ -85,6 +85,11 @@ pub(crate) fn duplicate(
     let kept = Kept {
         name,
         last_played: None,
+        // Without the worlds it has nothing that a mod has added to.
+        world_mods: match wanted.worlds {
+            true => kept.world_mods.clone(),
+            false => Vec::new(),
+        },
         // So that nobody takes one for the other.
         colour: Some(KeptColour::Known(next_colour(root))),
         ..kept

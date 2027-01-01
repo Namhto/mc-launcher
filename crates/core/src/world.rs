@@ -3,6 +3,7 @@
 
 pub mod backup;
 mod level;
+pub(crate) mod risk;
 
 use std::cmp::Reverse;
 use std::fs::{self, File};
@@ -14,6 +15,8 @@ use serde::Serialize;
 use specta::Type;
 
 use crate::error::{Error, ErrorCode, Result};
+use crate::install;
+use crate::instance::Instance;
 use crate::meta::versions::Releases;
 use crate::signs::on_one_line;
 use crate::text::{fill, say};
@@ -226,7 +229,18 @@ fn mode_of(level: &Level) -> Option<WorldMode> {
     }
 }
 
-impl Opener<'_> {
+impl<'a> Opener<'a> {
+    /// The game of an instance, as far as it is there. It blocks.
+    pub fn of(root: &Path, instance: &'a Instance, releases: &'a Releases) -> Self {
+        let game = &instance.game.version;
+        let client = install::place_of_the_client(root, game);
+        Self {
+            game,
+            data_version: client.and_then(|client| install::client::data_version(&client)),
+            releases,
+        }
+    }
+
     /// The version that saved a world, when it is another one.
     fn compare(&self, level: &Level) -> Option<SavedIn> {
         let numbers = level.data_version.map(i64::from).zip(self.data_version);

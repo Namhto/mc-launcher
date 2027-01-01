@@ -24,6 +24,8 @@ pub struct LaunchWish {
     pub despite_mods: bool,
     /// To leave out the further options of Java, wherever they come from. What is set stays as it is.
     pub without_options: bool,
+    /// To open the worlds without the backups that could not be made.
+    pub without_backup: bool,
 }
 
 /// The last launch of an instance.
@@ -74,6 +76,8 @@ pub enum LaunchPart {
     Files,
     /// The Java of the version starts.
     Java,
+    /// Worlds get a backup that the game can change for good. Only a launch that makes one has this step.
+    Worlds,
     /// The game itself. The step goes on for as long as the game runs.
     Game,
 }
@@ -273,6 +277,17 @@ pub(super) struct Checks<'a> {
 }
 
 impl Checks<'_> {
+    /// Puts one more step before the game itself.
+    pub fn also(&self, part: LaunchPart, text: Text) {
+        self.launches.change(&self.instance, |launch| {
+            let mut steps = launch.steps.iter();
+            let at = steps.position(|step| step.part == LaunchPart::Game);
+            let state = LaunchStepState::Waiting;
+            let at = at.unwrap_or(launch.steps.len());
+            launch.steps.insert(at, LaunchStep { part, state, text });
+        });
+    }
+
     /// Takes a step that begins nothing it would have to tidy up. It is given up where it is when the player stops
     /// the launch. It gives what the next ones need of it.
     pub async fn take<T>(

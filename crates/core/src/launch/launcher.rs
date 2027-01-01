@@ -17,17 +17,20 @@ use crate::Maximiser;
 use crate::auth::{Auth, ForAGame};
 use crate::content::change::Changer;
 use crate::content::faults;
+use crate::content::in_worlds::InWorlds;
 use crate::error::{Error, ErrorCode, Result};
 use crate::event::LogLevel;
 use crate::install::{self, Installer};
 use crate::instance::{self, Instance};
 use crate::java::{self, JavaOptions, JavaSettings, Layers, Others, ResolvedJava};
-use crate::meta::{Computer, Resolved};
+use crate::meta::{Computer, Resolved, versions};
 use crate::preset;
 use crate::settings::{GameWindow, Settings, SettingsFile, WhenGameStarts};
 use crate::store::{apart, on_the_disk};
 use crate::task::Step;
 use crate::text::{Text, fill, say};
+use crate::world::Opener;
+use crate::world::backup::{Places as WorldPlaces, Progress};
 
 /// How often the window of a game is looked for that has to be maximised.
 const LOOK_FOR_THE_WINDOW: Duration = Duration::from_millis(250);
@@ -125,7 +128,8 @@ impl Launcher {
         let set = checks.take_to_its_end(LaunchPart::Files, files).await?;
         let java = self.java(id, &set, task);
         checks.take_to_its_end(LaunchPart::Java, java).await?;
-        let start = self.start(id, &set, &player, &checks);
+        let world_mods = self.worlds(id, &set, wish, &checks, task).await?;
+        let start = self.start(id, &set, &player, world_mods, &checks);
         let game = checks.hand_over(start).await?;
         let is_maximised = set.window() == GameWindow::Maximised;
         let wish = set.settings.when_game_starts;
@@ -281,12 +285,68 @@ impl Launcher {
         })
     }
 
+    /// Gives the worlds a backup that the game can change for good. The answer are the IDs of the mods that add something to
+    /// worlds now, for the next time.
+    async fn worlds(
+        &self,
+        id: &str,
+        set: &AsSet,
+        wish: LaunchWish,
+        checks: &Checks<'_>,
+        task: &Step,
+    ) -> Result<Vec<String>> {
+        let root = &self.installer.root;
+        let releases = versions::releases(root.join(versions::FILE), &self.installer.out).await;
+        let (this, instance) = (id.to_owned(), set.instance.clone());
+        let look = move |root: &Path| {
+            let mods = match instance.loader {
+                Some(_) => InWorlds::of(&instance::mods_of(root, &this)?),
+                None => InWorlds::default(),
+            };
+            let before = instance::world_mods(root, &this)?;
+            let opener = Opener::of(root, &instance, &releases);
+            let places = WorldPlaces::of(root, &this)?;
+            let worlds = match wish.without_backup {
+                true => Vec::new(),
+                false => places.at_risk(&opener, mods.lacks_one_of(&before))?,
+            };
+            Ok((places, worlds, mods.mods))
+        };
+        let look = match on_the_disk(root, look).await {
+            Ok((_, worlds, ids)) if worlds.is_empty() => return Ok(ids),
+            look => look,
+        };
+        checks.also(LaunchPart::Worlds, say("launch.worlds"));
+        let most = set.settings.kept_backups;
+        let step = task.clone();
+        let back_up = async {
+            let (places, worlds, ids) = look?;
+            let work = move |_: &Path| {
+                let progress = Progress {
+                    percent: &|percent| step.percent(percent),
+                    stop: step.stop(),
+                };
+                places.back_up_all(&worlds, most, &progress)
+            };
+            Ok(match on_the_disk(root, work).await? {
+                true => Passed {
+                    value: ids,
+                    text: say("launch.worlds.without-links"),
+                    is_note: true,
+                },
+                false => Passed::with(ids, say("launch.worlds.done")),
+            })
+        };
+        checks.take_to_its_end(LaunchPart::Worlds, back_up).await
+    }
+
     /// Gives the game, if it has not ended already.
     async fn start(
         &self,
         id: &str,
         set: &AsSet,
         player: &ForAGame,
+        world_mods: Vec<String>,
         checks: &Checks<'_>,
     ) -> Result<Option<Running>> {
         // A launch that was cancelled too late can have started it meanwhile. The native code is made anew
@@ -306,7 +366,7 @@ impl Launcher {
         .await?;
         let this = id.to_owned();
         let noted = on_the_disk(&self.installer.root, move |root| {
-            instance::is_played(root, &this)
+            instance::is_played(root, &this, world_mods)
         });
         // The game runs, and that counts.
         if let Err(error) = noted.await {
