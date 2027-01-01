@@ -33,7 +33,7 @@ const nothing = () => ({
   names: (projects: string[]): (string | null)[] | CoreError => projects.map((project) => `Mod ${project}`),
 });
 
-/** Does what the core does with one preset. */
+/** Does what the core does with one preset. What it wants of Fabric and whether it brings anything stay as the test gave them. */
 function changed(one: PresetSeen, change: PresetChange): PresetSeen {
   if (change.type === "name") return { ...one, name: change.data };
   if (change.type === "builds") return { ...one, builds: change.data };

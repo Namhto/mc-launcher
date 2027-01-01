@@ -166,10 +166,12 @@ impl Preset {
     }
 
     pub(crate) fn fabric(&self) -> FabricFor {
-        match self.packs(PackKind::Shader).next() {
-            _ if self.has_mods() => FabricFor::Needed,
-            Some(_) => FabricFor::Used,
-            None => FabricFor::Nothing,
+        if self.has_mods() {
+            FabricFor::Needed
+        } else if self.packs(PackKind::Shader).next().is_some() {
+            FabricFor::Used
+        } else {
+            FabricFor::Nothing
         }
     }
 

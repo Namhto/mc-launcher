@@ -787,6 +787,22 @@ test("shader packs name Iris and Fabric before Create", async () => {
   screen.getByText("Will download Minecraft 26.4.1 and the Java it needs. Then Fabric and 3 files for the preset.");
 });
 
+/** They come without Fabric too, and only Iris is missing then. */
+test("shader packs alone can be chosen without Fabric, and do not choose Modded", async () => {
+  presets = [preset("sun", 0, { entries: [{ project: "sun", kind: "shaderpack", short: null }], fabric: "used", brings: true })];
+  open();
+  await waitFor(() => expect(presetBox()).not.toBeNull());
+  choose(presetBox()!, "Name of sun, 1 shader pack");
+  expect(vanilla().checked).toBe(true);
+
+  fireEvent.click(another());
+  pick("1.8.9");
+  await screen.findByText(/Fabric does not support 1\.8\.9/);
+  expect(presetBox()!.textContent).toBe("Name of sun, 1 shader pack");
+  entriesOf(presetBox()!);
+  expect(screen.getByRole("option", { name: /^Name of sun/ }).getAttribute("aria-disabled")).not.toBe("true");
+});
+
 test("what the core does not call plain is seen before it comes", async () => {
   presets = [preset("mine", 1)];
   planOfTheNew = () => ({ ...planOf("26.4.1", [READY]), isPlain: false });
