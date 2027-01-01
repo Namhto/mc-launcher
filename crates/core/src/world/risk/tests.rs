@@ -200,16 +200,18 @@ fn a_world_that_gets_no_backup_is_named_and_the_others_keep_theirs() {
     assert_eq!(bench.at_risk(false).len(), 1);
 
     // More than one is said, and so are links that no backup has.
-    let locks = ["B", "D"].map(|name| {
-        let lock = File::create(bench.world(name, &older()).join("session.lock")).unwrap();
+    let of_d = whole("The castle", 1000);
+    let locks = [("B", &older()), ("D", &of_d), ("E", &older())].map(|(folder, level)| {
+        let lock = File::create(bench.world(folder, level).join("session.lock")).unwrap();
         lock.lock().unwrap();
         lock
     });
     let error = bench.back_up_all(None).unwrap_err();
-    let several = format!("{why} Other worlds have no backup either.");
+    let several = format!("{why} Also without a backup: The castle, E.");
     assert_eq!(error.message, several.as_str());
     drop(locks);
     fs::remove_dir_all(bench.places.saves.join("D")).unwrap();
+    fs::remove_dir_all(bench.places.saves.join("E")).unwrap();
     bench.world("C", &whole("C", 2000));
     assert!(bench.back_up_all(None).unwrap());
     let made = bench.backups().len();

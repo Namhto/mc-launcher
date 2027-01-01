@@ -1835,6 +1835,11 @@ export type Task = {
 	state: TaskState,
 	/**  What the task is doing now, for the player. Once it has finished: what came of it. */
 	stage: string,
+	/**
+	 *  Work of another kind that goes on as a part of this one: a launch gives worlds a backup. The numbers are about that
+	 *  alone then.
+	 */
+	part?: InstanceWork | null,
 	/**  What is not known is `None`. */
 	percent?: number | null,
 	doneBytes?: number | null,

@@ -353,7 +353,7 @@ impl Bench {
         bench
     }
 
-    fn until(&self, what: &str, is_true: impl Fn(&Task) -> bool) -> Task {
+    pub fn until(&self, what: &str, is_true: impl Fn(&Task) -> bool) -> Task {
         let tasks = self.tasks.lock().unwrap();
         loop {
             match tasks.recv_timeout(TOO_LONG) {

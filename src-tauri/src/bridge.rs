@@ -1459,6 +1459,7 @@ mod tests {
             }),
             state: TaskState::Running,
             stage: Text::unlisted("Downloading"),
+            part: Some(InstanceWork::BackUpWorld),
             percent: Some(50),
             done_bytes: Some(5_000_000_000),
             total_bytes: None,
@@ -1482,7 +1483,7 @@ mod tests {
         core.send(Event::CloseAsked);
 
         let running = json!({
-            "id": 7, "title": "Getting the game",
+            "id": 7, "title": "Getting the game", "part": "backUpWorld",
             "instance": { "id": "survival", "work": "verify" }, "state": { "type": "running" },
             "stage": "Downloading", "percent": 50, "doneBytes": 5_000_000_000_u64,
             "totalBytes": null, "ended": null, "ending": null, "made": null });

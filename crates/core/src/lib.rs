@@ -2430,6 +2430,7 @@ mod tests {
                 format!("detail {text}"),
             )),
             stage: format!("stage {text}").into(),
+            part: None,
             percent: Some(5),
             done_bytes: None,
             total_bytes: None,

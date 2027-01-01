@@ -2215,7 +2215,7 @@ fn a_world_that_another_version_saved_has_a_backup_before_the_game_starts() {
     let bench = Bench::with_an_instance().signed_in();
     let world = bench.first().join(".minecraft/saves/Oakridge");
     fs::create_dir_all(&world).unwrap();
-    fs::write(world.join("level.dat"), whole("Oakridge", 1000)).unwrap();
+    fs::write(world.join("level.dat"), whole("The castle", 1000)).unwrap();
     let backups = || {
         let runtime = bench.core.tasks().runtime().unwrap();
         runtime.block_on(bench.core.world_backups("first")).unwrap()
@@ -2227,7 +2227,7 @@ fn a_world_that_another_version_saved_has_a_backup_before_the_game_starts() {
     let (task, launch) = bench.play();
     let error = failure(&task);
     assert_eq!(error.code, ErrorCode::GameRunning);
-    assert!(error.message.starts_with("Oakridge: "), "{error:?}");
+    assert!(error.message.starts_with("The castle: "), "{error:?}");
     assert_eq!(states(&launch), ["done", "done", "done", "done", "failed"]);
     assert_eq!(launch.steps[4].part, LaunchPart::Worlds);
     assert!(launch.command.is_none() && backups().is_empty());
@@ -2236,7 +2236,7 @@ fn a_world_that_another_version_saved_has_a_backup_before_the_game_starts() {
     let (task, launch) = bench.play_as(WITHOUT_BACKUP);
     assert_eq!(task.state, TaskState::Finished);
     let step = &seen(&launch)[4];
-    let without = "Started without a backup of the worlds";
+    let without = "Started with worlds that have no backup";
     assert_eq!(*step, (LaunchPart::Worlds, "noted", without.to_owned()));
     assert!(backups().is_empty());
     bench.until_the_game_has_ended();
@@ -2266,6 +2266,27 @@ fn a_world_that_another_version_saved_has_a_backup_before_the_game_starts() {
     let (_, launch) = bench.play();
     assert_eq!(states(&launch), ["done"; 4]);
     assert_eq!(backups().len(), 1);
+}
+
+#[test]
+fn the_backup_of_a_launch_that_has_fetched_the_game_counts_for_itself() {
+    let bench = Bench::with_an_instance().signed_in();
+    let world = bench.first().join(".minecraft/saves/Oakridge");
+    fs::create_dir_all(&world).unwrap();
+    fs::write(world.join("level.dat"), whole("Oakridge", 1000)).unwrap();
+
+    bench.core.play("first", LaunchWish::default()).unwrap();
+
+    let fetches = |task: &Task| task.total_bytes.is_some() && task.part.is_none();
+    bench.until("the game is fetched", fetches);
+    let backs_up = bench.until("the backup", |task| task.part.is_some());
+    assert_eq!(backs_up.part, Some(InstanceWork::BackUpWorld));
+    assert_eq!((backs_up.percent, backs_up.total_bytes), (None, None));
+    let counts = bench.until("the backup counts", |task| task.percent.is_some());
+    assert_eq!(counts.part, Some(InstanceWork::BackUpWorld));
+    assert!(counts.total_bytes.is_none() && counts.percent < Some(100));
+    let ended = bench.until("the end", |task| task.ended.is_some());
+    assert_eq!((ended.state, ended.part), (TaskState::Finished, None));
 }
 
 #[test]

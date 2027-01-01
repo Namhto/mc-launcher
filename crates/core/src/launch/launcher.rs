@@ -15,6 +15,7 @@ use super::try_java::Tried;
 use super::{Command, Places, command, crash_file, features, owned, without_a_window};
 use crate::Maximiser;
 use crate::auth::{Auth, ForAGame};
+use crate::busy::InstanceWork;
 use crate::content::change::Changer;
 use crate::content::faults;
 use crate::content::in_worlds::InWorlds;
@@ -335,6 +336,7 @@ impl Launcher {
         let step = task.clone();
         let back_up = async {
             let worlds = worlds?;
+            task.part(Some(InstanceWork::BackUpWorld));
             let work = move |_: &Path| {
                 let progress = Progress {
                     percent: &|percent| step.percent(percent),
@@ -342,7 +344,9 @@ impl Launcher {
                 };
                 places.back_up_all(&worlds, most, &progress)
             };
-            Ok(match on_the_disk(root, work).await? {
+            let has_links = on_the_disk(root, work).await;
+            task.part(None);
+            Ok(match has_links? {
                 true => Passed {
                     value: Vec::new(),
                     text: say("launch.worlds.without-links"),

@@ -120,7 +120,7 @@ test("another version is named with what it means here", async () => {
     world("e", { savedIn: { version: null, age: "newer" } }),
   ];
   await open();
-  const older = "Minecraft converts it for good when you open it.";
+  const older = "Minecraft converts it for good when you open it. Play makes a backup first.";
   const newer = "This instance is older, so the world may not open or may lose blocks.";
   // Only what can do harm stands out.
   expect([...document.querySelectorAll(".packs-fault")].map((one) => one.closest("tr")!.getAttribute("aria-label"))).toEqual(["b", "e"]);

@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 
 use super::backup::{BackupReason, Places, Progress};
-use super::{LEVEL, LEVEL_BEFORE, Opener, folders, level, shown};
+use super::{LEVEL, LEVEL_BEFORE, Opener, folders, level, name_of};
 use crate::error::{Error, ErrorCode, Result};
 use crate::net::sha512_of;
 use crate::text::fill;
@@ -73,20 +73,26 @@ impl Places {
                 Err(error) => failed.push((folder, error)),
             }
         }
-        let is_one_of_several = failed.len() > 1;
-        let Some((folder, error)) = failed.into_iter().next() else {
+        let name = |folder: &String| name_of(&self.saves.join(folder), folder);
+        let mut failed = failed.into_iter();
+        let Some((folder, error)) = failed.next() else {
             return Ok(has_links);
         };
-        // Nobody has named a world, so the player has to hear which one it is, and that it is not the only one.
-        let (world, said) = (shown(folder), &error.message);
-        let message = match is_one_of_several {
-            true => fill(
-                "launch.worlds.several-not-made",
-                &[("world", &world), ("said", said)],
-            ),
-            false => fill(
+        let others: Vec<String> = failed.map(|(folder, _)| name(folder)).collect();
+        // Nobody has named a world, so the player has to hear which ones they are.
+        let (world, said) = (name(folder), &error.message);
+        let message = match &others[..] {
+            [] => fill(
                 "launch.worlds.not-made",
                 &[("world", &world), ("said", said)],
+            ),
+            others => fill(
+                "launch.worlds.several-not-made",
+                &[
+                    ("world", &world),
+                    ("said", said),
+                    ("names", &others.join(", ")),
+                ],
             ),
         };
         Err(Error { message, ..error })
