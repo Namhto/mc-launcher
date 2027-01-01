@@ -24,12 +24,12 @@ use crate::preset::matrix::Cell;
 use crate::task::{Task, TaskState};
 
 /// A pack that the stand-in for Modrinth has: its project, its kind, and the version of the game that its build is for.
-type Pack = (&'static str, PackKind, &'static str);
+pub(crate) type Pack = (&'static str, PackKind, &'static str);
 
 const FANCY: Pack = ("fancy", PackKind::Resource, "26.4.1");
 const PLAIN: Pack = ("plain", PackKind::Resource, "26.4.1");
 const OLD: Pack = ("old", PackKind::Resource, "1.20.1");
-const SUN: Pack = ("sun", PackKind::Shader, "26.4.1");
+pub(crate) const SUN: Pack = ("sun", PackKind::Shader, "26.4.1");
 const MIST: Pack = ("mist", PackKind::Shader, "1.21.1");
 
 fn content((project, kind, _): Pack) -> Vec<u8> {
@@ -49,7 +49,7 @@ fn build_of(server: &Server, one: Pack) -> Value {
 }
 
 /// Modrinth has these mods and packs, and knows the files of all of them.
-fn trial(mods: &[Mod], packs: &[Pack]) -> Trial {
+pub(crate) fn trial(mods: &[Mod], packs: &[Pack]) -> Trial {
     let trial = Trial::new(mods, &[]);
     let about = |project: &str| {
         json!({ "id": project, "slug": project, "title": project.to_uppercase(), "description": "",
@@ -88,7 +88,7 @@ fn trial(mods: &[Mod], packs: &[Pack]) -> Trial {
 }
 
 /// The preset "mine" with these mods, and then with these packs.
-fn preset(trial: &Trial, mods: &[&str], packs: &[Pack]) {
+pub(crate) fn preset(trial: &Trial, mods: &[&str], packs: &[Pack]) {
     let mods = mods
         .iter()
         .map(|project| json!({ "source": "modrinth", "project": project }));
@@ -111,7 +111,7 @@ async fn plan_without(trial: &Trial, skipped: &[&str]) -> PresetPlanSeen {
         .unwrap()
 }
 
-async fn plan(trial: &Trial) -> PresetPlanSeen {
+pub(crate) async fn plan(trial: &Trial) -> PresetPlanSeen {
     plan_without(trial, &[]).await
 }
 
@@ -125,7 +125,7 @@ async fn apply_without(trial: &Trial, skipped: &[&str]) -> Task {
     trial.end_of(begun.unwrap().task().unwrap()).await
 }
 
-async fn apply(trial: &Trial) -> Task {
+pub(crate) async fn apply(trial: &Trial) -> Task {
     let task = apply_without(trial, &[]).await;
     assert_eq!(task.state, TaskState::Finished, "{}", &*task.stage);
     task
@@ -934,6 +934,25 @@ async fn an_old_iris_is_never_turned_on_where_no_build_fits() {
     let left_out = plan_without(&trial, &[IRIS]).await;
     assert!(matches!(left_out.iris, Some(ForShaders::Skipped { .. })));
     assert_eq!(left_out.files, 1);
+}
+
+/// Nor for a mod of the preset that needs it.
+#[tokio::test]
+async fn an_old_iris_that_a_mod_of_the_preset_needs_stays_off_where_no_build_fits() {
+    let addon: Mod = ("addon", "an addon", needs(IRIS));
+    let trial = trial(&[iris(), sodium(), addon], &[SUN]);
+    fs::write(trial.mods().join("iris.jar.disabled"), old_iris().1).unwrap();
+    are_known_for(&trial, "26.3", &[old_iris()]);
+    let mut other = build(&trial.server, &old_iris());
+    other["game_versions"] = json!(["26.3"]);
+    let answers = [json!([]), json!([other])];
+    let answers = answers.map(|all| Answer::status(200).body(all.to_string()));
+    let path = format!("/v2/project/{IRIS}/version");
+    trial.server.serve(&path, answers);
+    preset(&trial, &["addon"], &[SUN]);
+    assert_eq!(plan(&trial).await.iris, Some(ForShaders::NoBuild));
+    apply(&trial).await;
+    assert_eq!(trial.names(), ["addon.jar", "iris.jar.disabled"]);
 }
 
 /// An old library counts for a mod of the preset as it does without shader packs.

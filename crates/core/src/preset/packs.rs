@@ -434,4 +434,4 @@ pub(crate) fn turn_on(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

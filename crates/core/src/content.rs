@@ -19,6 +19,7 @@ pub mod plan;
 pub mod portable;
 mod recent;
 pub(crate) mod resolve;
+pub(crate) mod there;
 pub mod update;
 pub(crate) mod version;
 

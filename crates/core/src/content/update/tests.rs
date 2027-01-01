@@ -176,6 +176,21 @@ async fn all_are_updated_and_the_player_can_go_back() {
     assert_eq!(&*again.stage, "There is no update to go back from");
 }
 
+/// The launcher knows them from the lockfile, and a question for each mod would take long.
+#[tokio::test]
+async fn an_update_asks_nobody_what_the_mods_are_called() {
+    let trial = both().await;
+    trial.server.serve("/v2/projects", [Answer::status(500)]);
+    // What was said before is forgotten.
+    trial.core.mod_updates("modded", true).await.unwrap();
+    let before = trial.server.requests_for("/v2/projects").len();
+
+    let task = update(&trial, None).await;
+
+    assert_eq!(task.state, TaskState::Finished);
+    assert_eq!(trial.server.requests_for("/v2/projects").len(), before);
+}
+
 #[tokio::test]
 async fn one_mod_is_updated_with_the_library_that_it_needs() {
     let trial = both().await;

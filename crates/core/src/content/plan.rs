@@ -23,11 +23,20 @@ pub(crate) struct Present {
     pub file: PathBuf,
     /// Whether the loader loads it.
     pub is_on: bool,
-    /// Its name, when it is known without the source.
-    pub name: Option<String>,
+    /// Its name, when somebody else than the source says one.
+    pub name: Option<Called>,
     pub build: Build,
     /// Whether this build takes the place of another one now.
     pub is_new: bool,
+}
+
+/// What a mod that is there is called without the source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Called {
+    /// Nobody asks the source. An update names many mods, and only those that the player has seen under these names.
+    Surely(String),
+    /// It counts when the source does not have the mod any more. The lockfile can come from somebody else.
+    AtLeast(String),
 }
 
 /// What has to happen so that a mod works.
@@ -227,18 +236,20 @@ impl<'a> Names<'a> {
         }
     }
 
-    /// The name of a project. The player reads no ID when the source does not have it any more.
+    /// The name of a project. The player reads no ID when nobody says one.
     pub fn of(&mut self, project: &str) -> String {
-        let kept = self.there.get(project).and_then(|one| one.name.as_ref());
-        match (kept, self.told.names.get(project)) {
-            (Some(name), _) | (None, Some(Some(name))) => return name.clone(),
-            (None, Some(None)) => return say("mods.unknown").to_string(),
-            (None, None) => {
+        let called = self.there.get(project).and_then(|one| one.name.as_ref());
+        match (called, self.told.names.get(project)) {
+            (Some(Called::Surely(name)), _)
+            | (_, Some(Some(name)))
+            | (Some(Called::AtLeast(name)), Some(None)) => name.clone(),
+            (None, Some(None)) => say("mods.unknown").to_string(),
+            (_, None) => {
                 let project = project.to_owned();
-                self.unknown.insert(Question::Name(project));
+                self.unknown.insert(Question::Name(project.clone()));
+                project
             }
         }
-        project.to_owned()
     }
 
     /// Whether the source does not have the project any more.

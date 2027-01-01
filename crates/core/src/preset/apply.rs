@@ -16,13 +16,14 @@ use super::{Preset, find, java_of, one};
 use crate::content::about::shown;
 use crate::content::add::Adder;
 use crate::content::folder::ModFile;
-use crate::content::lock::{Entry, FromPreset, Reason};
+use crate::content::lock::{FromPreset, Reason};
 use crate::content::mods::fits_of;
 use crate::content::packs::PackKind;
 use crate::content::packs::find::newest_game;
 use crate::content::packs::online::Packer;
-use crate::content::plan::{ModProblem, NamedMod, Present, What, plan as mod_plan};
+use crate::content::plan::{ModProblem, NamedMod, What};
 use crate::content::resolve::{by_project, projects_needed};
+use crate::content::there::{self, Mod, There};
 use crate::content::update::{Applied, Seen, Settled, nothing_changed};
 use crate::content::{Build, Fits, Kind, Source, Stage, iris};
 use crate::error::{Error, ErrorCode, Result};
@@ -260,11 +261,17 @@ pub(crate) async fn whole(
         }
         IrisHere::Missing => {
             here.wants_iris = !has_it && !is_skipped;
+            let coming = match is_skipped {
+                true => None,
+                false => iris::coming(&here.mods, source, fits).await?,
+            };
             // One for another version is never turned on, and nobody takes it away either.
-            here.set_aside(|project| project == iris::PROJECT);
-            if !is_skipped {
-                here.give_way_to_iris(source, fits).await?;
-            }
+            let old = here.mods.old_of(iris::PROJECT);
+            let out = coming.as_ref().map_or(&old, |coming| &coming.old);
+            here.there = by_project(here.mods.without(out));
+            // When it lacks something it does not come.
+            let coming = coming.filter(|coming| !coming.plan.problems.iter().any(is_lack));
+            here.give_way = coming.map(|coming| coming.old).unwrap_or_default();
             (!has_it && is_skipped).then(skipped)
         }
     };
@@ -302,7 +309,10 @@ pub(crate) async fn whole(
         };
         if said == Some(ForShaders::NoBuild) {
             here.wants_iris = false;
-            here.nothing_gives_way();
+            // All that it would have needed counts again. An old file of its own does not.
+            here.give_way.clear();
+            let old = here.mods.old_of(iris::PROJECT);
+            here.there = by_project(here.mods.without(&old));
             mods = plan(Arc::clone(source), fits, (id, preset), &here, games).await?;
         }
     }
@@ -316,61 +326,12 @@ pub(crate) async fn whole(
     ))
 }
 
-impl Here {
-    /// The files of these projects count only in a build for this version of the game.
-    fn set_aside(&mut self, is_it: impl Fn(&str) -> bool) {
-        let old = self.old.iter().map(|one| &one.build.project);
-        for project in old.filter(|project| is_it(project)) {
-            match self.fitting.get(project) {
-                Some(one) => self.there.insert(project.clone(), one.clone()),
-                None => self.there.remove(project),
-            };
-        }
-    }
-
-    /// Iris does not come, so all that it would have needed counts again. An old file of its own does not.
-    fn nothing_gives_way(&mut self) {
-        self.give_way.clear();
-        for one in self
-            .old
-            .iter()
-            .filter(|one| one.build.project != iris::PROJECT)
-        {
-            self.there
-                .entry(one.build.project.clone())
-                .or_insert_with(|| one.clone());
-        }
-    }
-
-    /// A file of Iris, or of a mod that it needs, for another version of the game would stop the game at its start. Where
-    /// a build that fits can take its place, that one comes. Without such a build Iris lacks it.
-    async fn give_way_to_iris(&mut self, source: &Arc<dyn Source>, fits: &Fits) -> Result<()> {
-        let has_fitting = self.fitting.contains_key(iris::PROJECT);
-        let builds = source.builds(iris::PROJECT, fits).await?;
-        if !has_fitting && builds.is_none_or(|builds| builds.is_empty()) {
-            return Ok(());
-        }
-        let fitting = self.fitting.values().cloned().collect();
-        let alone = mod_plan(Arc::clone(source), fits, iris::PROJECT, fitting).await?;
-        self.set_aside(|project| alone.is_about(project));
-        // Iris does not come then.
-        let lacks =
-            |one: &ModProblem| matches!(one, ModProblem::Missing { .. } | ModProblem::Gone { .. });
-        if alone.problems.iter().any(lacks) {
-            return Ok(());
-        }
-        self.give_way = self.old.clone();
-        self.give_way.retain(|one| {
-            let project = &one.build.project;
-            project == iris::PROJECT || alone.comes_with(project)
-        });
-        // The player reads their names in this order, and the token stands for it.
-        self.give_way.sort_by_key(|one| {
-            let project = one.build.project.clone();
-            (project != iris::PROJECT, project, one.file.clone())
-        });
-        Ok(())
-    }
+/// Whether a mod cannot have all that it needs.
+fn is_lack(problem: &ModProblem) -> bool {
+    matches!(
+        problem,
+        ModProblem::Missing { .. } | ModProblem::Gone { .. }
+    )
 }
 
 /// What was found out about an instance and a preset for it.
@@ -650,69 +611,31 @@ async fn look(Applier { adder, packers }: &Applier, wish: &Wish) -> Result<Look>
     let mut packers = packers.to_vec();
     packers.retain(|packer| preset.packs(packer.kind).next().is_some());
     let packs_here = PacksHere::look(&packers, &wish.instance, links.is_none()).await?;
-    let mut seen = adder.see(&wish.instance).await?;
+    let there = there::look(adder, &wish.instance, &fits).await?;
     let iris_here = match has_shaders {
         true if !can_have_iris => IrisHere::NoLoader,
         // Without a loader nothing reads it yet.
-        true if has_loader && iris::is_in(&seen).await? => IrisHere::There,
+        true if has_loader && iris::is_in(&there.seen).await? => IrisHere::There,
         _ => IrisHere::Missing,
     };
-    let known = adder.known(&seen.2).await?;
-    // The lockfile can come from somebody else. An entry that calls a file another mod than it is stands for nothing,
-    // and so does one beside the true one of the same mod.
-    let is_true = |entry: &Entry| {
-        let build = known.get(&entry.sha512);
-        build.map(|build| build.project == entry.project)
-    };
-    let mods = seen.0.mods().filter(|entry| is_true(entry) == Some(true));
-    let sure: HashSet<String> = mods.map(|entry| entry.project.clone()).collect();
-    seen.0.content.retain(|entry| {
-        let project = &entry.project;
-        let may_be = || entry.source.has_id(project) && !sure.contains(project);
-        entry.kind != Kind::Mod || is_true(entry).unwrap_or_else(may_be)
-    });
-    let (lock, _, files) = &seen;
+    let (lock, _, files) = &there.seen;
     let mut why = HashMap::new();
-    let mut present = Vec::new();
-    for file in files {
-        let entry = lock.mod_of(file);
-        let locked = entry.filter(|_| file.is_on).map(Entry::as_build);
-        // One that nobody knows is a file of the player's own.
-        let Some(build) = known.get(&file.sha512).cloned().or(locked) else {
-            continue;
-        };
-        if let Some(entry) = entry {
-            why.insert(build.project.clone(), entry.reason.clone());
+    for one in there.mods.iter() {
+        if let Some(entry) = lock.mod_of(&one.file) {
+            let project = one.project().to_owned();
+            why.entry(project).or_insert_with(|| entry.reason.clone());
         }
-        present.push(Present {
-            build,
-            // The lockfile can come from somebody else, so the source says what it is called.
-            name: None,
-            is_on: lock.will_be_on(file),
-            file: file.path.clone(),
-            is_new: false,
-        });
     }
-    let is_old = |one: &&Present| {
-        let is_known = seen.2.iter().any(|file| {
-            file.path == one.file
-                && known
-                    .get(&file.sha512)
-                    .is_some_and(|build| fits.has_game(build))
-        });
-        !is_known
-    };
-    let (old, fitting): (Vec<Present>, Vec<Present>) =
-        present.iter().cloned().partition(|one| is_old(&one));
     let here = Here {
-        old,
-        fitting: by_project(fitting),
-        there: by_project(present),
+        there: by_project(there.mods.without(&[])),
         why,
         others,
         skipped: wish.skipped.clone(),
-        is_unsure: files.iter().any(|file| !known.contains_key(&file.sha512)),
+        is_unsure: files
+            .iter()
+            .any(|file| !there.known.contains_key(&file.sha512)),
         wants_iris: false,
+        mods: there.mods.clone(),
         give_way: Vec::new(),
     };
     let about = (wish.preset.as_str(), &preset);
@@ -726,12 +649,10 @@ async fn look(Applier { adder, packers }: &Applier, wish: &Wish) -> Result<Look>
     let loader = wish.loader.clone().filter(|_| !has_loader && has_mods);
     let gets = loader.map(|loader| NewLoader {
         loader,
-        wakes: others_on(mods, &seen, &known),
+        wakes: others_on(mods, &there),
     });
-    let give_way = here.give_way.iter().filter_map(|one| {
-        let project = one.build.project.clone();
-        let mut files = seen.2.iter();
-        let file = files.find(|file| file.is_on && file.path == one.file)?;
+    let named = |one: &Mod| {
+        let project = one.project().to_owned();
         let mut steps = plan.mods.steps.iter();
         let step = steps.find(|step| step.project == project);
         let name = match step {
@@ -740,13 +661,20 @@ async fn look(Applier { adder, packers }: &Applier, wish: &Wish) -> Result<Look>
             // Nothing takes its place: the preset names a build of Iris that needs other mods than the newest one.
             None => return None,
         };
+        let file = one.file.clone();
         Some(GivesWay {
-            name,
-            file: file.clone(),
             project,
+            name,
+            file,
         })
+    };
+    let on = here.give_way.iter().filter(|one| one.file.is_on);
+    let mut give_way: Vec<GivesWay> = on.filter_map(named).collect();
+    // The player reads their names in this order, and the token stands for it.
+    give_way.sort_by_key(|one| {
+        let project = one.project.clone();
+        (project != iris::PROJECT, project, one.file.path.clone())
     });
-    let give_way = give_way.collect();
     Ok(Look {
         give_way,
         gets,
@@ -756,24 +684,25 @@ async fn look(Applier { adder, packers }: &Applier, wish: &Wish) -> Result<Look>
         plan,
         packs: packs_here,
         here,
-        seen,
+        seen: there.seen,
         presets,
     })
 }
 
 /// How many mods are on in the folder that the preset neither has nor takes away, and that none of its mods needs.
-fn others_on(plan: &PresetPlan, (lock, _, files): &Seen, known: &HashMap<String, Build>) -> u32 {
+fn others_on(plan: &PresetPlan, there: &There) -> u32 {
     let iris = plan.iris.as_ref().map(|_| iris::PROJECT.to_owned());
     let entries = plan.entries.iter().map(|one| &one.project).chain(&iris);
     let added = plan.added.iter().map(|one| &one.project);
     let removed = plan.removed.iter().map(|one| &one.project);
     let removed: HashSet<&String> = removed.collect();
-    let there = files.iter().filter_map(|file| known.get(&file.sha512));
     let coming = plan.steps.iter().map(|one| match &one.what {
         What::Fetch(build) | What::TurnOn(_, build) => build.as_ref(),
     });
     // A folder can have the same file many times.
     let by_file: HashMap<&String, &Build> = there
+        .known
+        .values()
         .chain(coming)
         .map(|build| (&build.file.sha512, build))
         .collect();
@@ -795,13 +724,10 @@ fn others_on(plan: &PresetPlan, (lock, _, files): &Seen, known: &HashMap<String,
             next.extend(needed);
         }
     }
-    let others = files.iter().filter(|file| {
-        let build = known.get(&file.sha512);
-        let is_of_it =
-            |build: &Build| of_it.contains(&build.project) || removed.contains(&build.project);
-        lock.may_load(file) && !build.is_some_and(is_of_it)
-    });
-    u32::try_from(others.count()).unwrap_or(u32::MAX)
+    there.wakes(|_, build| {
+        build
+            .is_some_and(|build| of_it.contains(&build.project) || removed.contains(&build.project))
+    })
 }
 
 /// Another one as soon as anything else would happen. It is good for as long as the launcher runs.

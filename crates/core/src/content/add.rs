@@ -13,7 +13,8 @@ use super::folder::{self, Change, ModFile};
 use super::left::LeftOut;
 use super::lock::{Entry, Lock, Reason};
 use super::mods::fits_of;
-use super::plan::{self, ModPlan, Plan, Present, What, plan};
+use super::plan::{self, ModPlan, Plan, What};
+use super::there::{self, Coming, Mod};
 use super::{BuildFile, Fits, Kind, Source};
 use crate::Outlet;
 use crate::busy::InstanceWork;
@@ -47,22 +48,16 @@ pub(crate) struct Adder {
 pub(crate) struct Terms {
     /// The loader that an instance without one gets along with the mod.
     pub gets: Option<Loader>,
-    /// Whether a file of a mod counts only when Modrinth has it as a build for the version of the game. Without this a file
-    /// for another version still counts when it is the mod itself, or when no build fits that could take its place.
+    /// As `Mods::coming` takes it.
     pub only_fitting: bool,
 }
 
 /// What was found out about an instance and a mod for it.
-pub(super) struct Look {
-    pub plan: Plan,
+struct Look {
+    coming: Coming,
     /// What the launcher has put there, with every file on or off as it is now.
     lock: Lock,
     places: Places,
-    /// The files that are on and are turned off, because a build that fits takes their place, with their projects.
-    pub give_way: Vec<(String, ModFile)>,
-    /// Why the projects are there whose files are replaced, also those that are off. What takes their place is there for
-    /// the same reason.
-    reasons: BTreeMap<String, Reason>,
 }
 
 #[derive(Clone)]
@@ -70,14 +65,6 @@ pub(crate) struct Places {
     /// The folder of the instance, which has the lockfile.
     pub instance: PathBuf,
     pub mods: PathBuf,
-}
-
-impl Look {
-    /// What comes in the place of a file that is turned off.
-    pub fn replaced(&self) -> impl Iterator<Item = &plan::Step> {
-        let goes = |project: &str| self.give_way.iter().any(|(one, _)| one == project);
-        self.plan.steps.iter().filter(move |one| goes(&one.project))
-    }
 }
 
 impl Adder {
@@ -91,12 +78,11 @@ impl Adder {
 
     /// What comes with a mod, for the player to see before it begins.
     pub async fn plan(&self, id: &str, project: &str) -> Result<ModPlan> {
-        let look = self.look(id, project, &Terms::default()).await?;
-        let replaces = look.replaced();
-        let replaces = replaces.map(|one| one.name.clone()).collect();
+        let coming = self.look(id, project, &Terms::default()).await?.coming;
+        let replaces = coming.replaced().into_iter();
         Ok(ModPlan {
-            replaces,
-            ..look.plan.for_the_player()
+            replaces: replaces.map(|(_, name)| name.to_owned()).collect(),
+            ..coming.plan.for_the_player()
         })
     }
 
@@ -153,8 +139,10 @@ impl Adder {
         let look = self.look(id, project, &terms);
         let mut look = step.unless_stopped(look).await?;
         let (root, this_id, gets) = (self.root.clone(), id.to_owned(), terms.gets);
-        let plan = &look.plan;
-        if plan.is_nothing() {
+        let plan = &look.coming.plan;
+        let given_way = look.coming.give_way();
+        let given_way: Vec<String> = given_way.map(|one| one.file.name.clone()).collect();
+        if plan.is_nothing() && given_way.is_empty() {
             let is_new = is_wanted(&plan.wanted, &mut look.lock);
             let is_changed = keeps_what_came(&mut look.lock) || is_new;
             let lock = look.lock;
@@ -177,7 +165,7 @@ impl Adder {
         }
         // Without a loader the game has none of them open.
         let runs = self.changer.busy.goes_on(id, InstanceWork::Game);
-        if runs && gets.is_none() && !look.give_way.is_empty() {
+        if runs && gets.is_none() && !given_way.is_empty() {
             let detail = format!("the game of {id:?} runs");
             return Err(Error::new(
                 ErrorCode::GameRunning,
@@ -186,8 +174,6 @@ impl Adder {
             ));
         }
         let (files, others) = (names_of(plan), plan.others(|_| true));
-        let given_way = look.give_way.iter().map(|(_, file)| file.name.clone());
-        let given_way: Vec<String> = given_way.collect();
         let last = move |lock: Lock, folder: &Path| {
             instance::with_loader(&root, &this_id, gets, |_| lock.write(folder))
         };
@@ -197,8 +183,10 @@ impl Adder {
             let line = format!("{file:?} of {id:?} was for another version and is off now");
             self.out.log(LogLevel::Info, line);
         }
-        let line = format!("{id:?} has these mods now: {files}");
-        self.out.log(LogLevel::Info, line);
+        if !files.is_empty() {
+            let line = format!("{id:?} has these mods now: {files}");
+            self.out.log(LogLevel::Info, line);
+        }
         Ok(match others.is_empty() {
             true => say("mods.added"),
             false => fill("mods.added-with", &[("names", &others.join(", "))]),
@@ -213,20 +201,20 @@ impl Adder {
         step: &Step,
     ) -> Result<()> {
         let Look {
-            plan,
+            coming,
             mut lock,
             places,
-            give_way,
-            reasons,
         } = look;
+        // What takes the place of another one is there for the same reason.
+        let old = coming.old.iter().map(Mod::project);
+        let reasons = old.map(|project| (project.to_owned(), lock.reason_of(project)));
+        let reasons: BTreeMap<String, Reason> = reasons.collect();
         let aside = Aside::new(&self.root, MODS);
-        let (new, files) = changes_of(&plan.steps, aside.path())?;
+        let (new, files) = changes_of(&coming.plan.steps, aside.path())?;
         // Their names are free then.
-        let off = give_way.iter().map(|(_, file)| {
-            let name = folder::file_name(&file.name, false);
-            Change::Move(file.path.clone(), places.mods.join(name))
-        });
+        let off = coming.give_way().map(|one| turned_off(&one.file, &places));
         let changes = off.chain(new).collect();
+        let plan = coming.plan;
         record(plan.steps, &mut lock, &Reason::User);
         for (project, reason) in reasons {
             if let Some(entry) = lock.of_mut(Kind::Mod, &project) {
@@ -277,74 +265,17 @@ impl Adder {
     }
 
     /// Works out what to do.
-    pub(super) async fn look(&self, id: &str, project: &str, terms: &Terms) -> Result<Look> {
+    async fn look(&self, id: &str, project: &str, terms: &Terms) -> Result<Look> {
         let fits = self.fits(id, terms.gets.as_ref()).await?;
-        let (lock, places, mods) = self.see(id).await?;
-        let hashes: Vec<String> = mods.iter().map(|file| file.sha512.clone()).collect();
-        let builds = self.source.builds_of(&hashes).await?;
-        // One that the source does not know is a file of the player's own.
-        let known = mods.into_iter().filter_map(|file| {
-            let entry = lock.mod_of(&file);
-            let build = builds.get(&file.sha512).cloned();
-            // One that is gone from the source gives way only where nothing else counts.
-            let is_fitting = build
-                .as_ref()
-                .map_or(!terms.only_fitting, |build| fits.has_game(build));
-            // The lockfile alone is not enough to turn a file on: the instance can come from somebody else.
-            let locked = entry.filter(|_| file.is_on).map(Entry::as_build);
-            let present = Present {
-                build: build.or(locked)?,
-                name: entry.map(|entry| entry.name.clone()),
-                is_on: lock.will_be_on(&file),
-                file: file.path.clone(),
-                is_new: false,
-            };
-            Some((file, present, is_fitting))
-        });
-        let (mut present, mut give_way) = (Vec::new(), Vec::new());
-        for (file, one, is_fitting) in known {
-            let is_wanted = !terms.only_fitting && one.build.project == project;
-            match is_fitting || is_wanted {
-                true => present.push(one),
-                false => give_way.push((file, one)),
-            }
-        }
-        let work = |present| plan(Arc::clone(&self.source), &fits, project, present);
-        let mut plan = work(present.clone()).await?;
-        loop {
-            // Those that nothing comes for stay. They may not go with the mod, and can need other builds, so that the
-            // next plan brings less.
-            let goes = |project: &str| match terms.only_fitting {
-                true => plan.is_about(project),
-                false => plan.comes_with(project),
-            };
-            let (own, others): (Vec<_>, Vec<_>) = give_way
-                .into_iter()
-                .partition(|(_, one)| goes(&one.build.project));
-            give_way = own;
-            if others.is_empty() {
-                break;
-            }
-            present.extend(others.into_iter().map(|(_, one)| one));
-            plan = work(present.clone()).await?;
-        }
-        let reasons = give_way.iter().map(|(_, one)| {
-            // The entry can be that of another file, when this one has given way before. Without one, whoever put it
-            // there by hand wanted it.
-            let mut entries = lock.mods();
-            let entry = entries.find(|entry| entry.project == one.build.project);
-            let reason = entry.map(|entry| entry.reason.clone());
-            (one.build.project.clone(), reason.unwrap_or(Reason::User))
-        });
-        let reasons = reasons.collect();
-        let give_way = give_way.into_iter().filter(|(file, _)| file.is_on);
-        let give_way = give_way.map(|(file, one)| (one.build.project, file));
+        let there = there::look(self, id, &fits).await?;
+        let mods = there.mods;
+        let coming = mods.coming(&self.source, &fits, project, terms.only_fitting);
+        let coming = coming.await?;
+        let (lock, places, _) = there.seen;
         Ok(Look {
-            plan,
+            coming,
             lock,
             places,
-            give_way: give_way.collect(),
-            reasons,
         })
     }
 
@@ -500,6 +431,12 @@ pub(super) fn name_of(file: &ModFile, lock: &Lock, says: &HashMap<PathBuf, About
     let name = says.get(&file.path).and_then(About::name);
     // The name of a file is not cut, because its end says what it is.
     name.unwrap_or_else(|| on_one_line(&file.name))
+}
+
+/// What happens to a file that gives way to a build that fits.
+pub(super) fn turned_off(file: &ModFile, places: &Places) -> Change {
+    let name = folder::file_name(&file.name, false);
+    Change::Move(file.path.clone(), places.mods.join(name))
 }
 
 /// Writes down that the player wants a mod, which may have come as a library before. Says whether that is new.

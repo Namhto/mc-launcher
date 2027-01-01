@@ -11,11 +11,11 @@ use serde::Serialize;
 use specta::Type;
 
 use super::about::{About, seen, shown};
-use super::add::{Adder, Places, changes_of, name_of, record, what_they_say};
+use super::add::{Adder, Places, changes_of, name_of, record, turned_off, what_they_say};
 use super::change::ModChange;
 use super::folder::{self, Change, ModFile};
 use super::lock::{Entry, FromPreset, KEPT, Lock, Reason, Update, Updated, is_mod_name};
-use super::plan::{self, Plan, Present, What, plan};
+use super::plan::{self, Called, Plan, Present, What, plan};
 use super::resolve;
 use super::{Build, BuildFile, Fits, Kind, Stage};
 use crate::error::{Error, ErrorCode, Result};
@@ -619,7 +619,7 @@ impl Adder {
                 Present {
                     file: PathBuf::new(),
                     is_on: true,
-                    name: Some(one.name.clone()),
+                    name: Some(Called::Surely(one.name.clone())),
                     build: (**build).clone(),
                     is_new: true,
                 }
@@ -703,13 +703,10 @@ impl Adder {
             },
         };
         let came: BTreeSet<String> = steps.iter().map(|one| one.project.clone()).collect();
-        // What takes the place of another one is there for the same reason. One without an entry was put there by hand.
-        let reasons = give_way.iter().map(|(project, _)| {
-            let mut entries = lock.mods();
-            let entry = entries.find(|entry| entry.project == *project);
-            let reason = entry.map(|entry| entry.reason.clone());
-            (project.clone(), reason.unwrap_or(Reason::User))
-        });
+        // What takes the place of another one is there for the same reason.
+        let reasons = give_way
+            .iter()
+            .map(|(project, _)| (project.clone(), lock.reason_of(project)));
         let reasons: Vec<(String, Reason)> = reasons.collect();
         record(steps, &mut lock, &wanted);
         let own = preset.iter().flat_map(|one| &one.own);
@@ -726,10 +723,7 @@ impl Adder {
         };
         last.own = last.brought.iter().filter(is_own).cloned().collect();
         // Their names are free then.
-        away.extend(give_way.into_iter().map(|(_, file)| {
-            let name = folder::file_name(&file.name, false);
-            Change::Move(file.path, places.mods.join(name))
-        }));
+        away.extend(give_way.iter().map(|(_, file)| turned_off(file, &places)));
         for (project, build) in &builds {
             let entry = lock.of_mut(Kind::Mod, project);
             let sha512 = entry.map(|one| one.sha512.clone());
@@ -872,7 +866,7 @@ impl Newer {
             Some(Present {
                 file: file.path.clone(),
                 is_on: file.is_on,
-                name: entry.map(|entry| entry.name.clone()),
+                name: entry.map(|entry| Called::Surely(entry.name.clone())),
                 is_new: new.is_some(),
                 build: new.cloned().unwrap_or(now),
             })
