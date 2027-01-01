@@ -936,6 +936,25 @@ async fn an_old_iris_is_never_turned_on_where_no_build_fits() {
     assert_eq!(left_out.files, 1);
 }
 
+/// Nor for a mod of the preset that needs it.
+#[tokio::test]
+async fn an_old_iris_that_a_mod_of_the_preset_needs_stays_off_where_no_build_fits() {
+    let addon: Mod = ("addon", "an addon", needs(IRIS));
+    let trial = trial(&[iris(), sodium(), addon], &[SUN]);
+    fs::write(trial.mods().join("iris.jar.disabled"), old_iris().1).unwrap();
+    are_known_for(&trial, "26.3", &[old_iris()]);
+    let mut other = build(&trial.server, &old_iris());
+    other["game_versions"] = json!(["26.3"]);
+    let answers = [json!([]), json!([other])];
+    let answers = answers.map(|all| Answer::status(200).body(all.to_string()));
+    let path = format!("/v2/project/{IRIS}/version");
+    trial.server.serve(&path, answers);
+    preset(&trial, &["addon"], &[SUN]);
+    assert_eq!(plan(&trial).await.iris, Some(ForShaders::NoBuild));
+    apply(&trial).await;
+    assert_eq!(trial.names(), ["addon.jar", "iris.jar.disabled"]);
+}
+
 /// An old library counts for a mod of the preset as it does without shader packs.
 #[tokio::test]
 async fn without_iris_the_other_old_files_count_as_before() {

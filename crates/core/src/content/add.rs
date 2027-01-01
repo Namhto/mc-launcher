@@ -183,8 +183,10 @@ impl Adder {
             let line = format!("{file:?} of {id:?} was for another version and is off now");
             self.out.log(LogLevel::Info, line);
         }
-        let line = format!("{id:?} has these mods now: {files}");
-        self.out.log(LogLevel::Info, line);
+        if !files.is_empty() {
+            let line = format!("{id:?} has these mods now: {files}");
+            self.out.log(LogLevel::Info, line);
+        }
         Ok(match others.is_empty() {
             true => say("mods.added"),
             false => fill("mods.added-with", &[("names", &others.join(", "))]),

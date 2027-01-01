@@ -8,7 +8,7 @@ use std::sync::Arc;
 use super::add::Adder;
 use super::folder::ModFile;
 use super::lock::{Entry, Lock};
-use super::plan::{Plan, Present, plan};
+use super::plan::{Called, Plan, Present, plan};
 use super::update::Seen;
 use super::{Build, Fits, Kind, Source};
 use crate::error::Result;
@@ -103,7 +103,7 @@ impl Mods {
             // One that nobody knows is a file of the player's own.
             let present = Present {
                 build: build.cloned().or(locked)?,
-                name: entry.map(|entry| entry.name.clone()),
+                name: entry.map(|entry| Called::AtLeast(entry.name.clone())),
                 is_on: lock.will_be_on(file),
                 file: file.path.clone(),
                 is_new: false,

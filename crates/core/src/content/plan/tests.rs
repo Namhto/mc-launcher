@@ -630,7 +630,7 @@ fn a_problem_is_the_same_one_when_it_is_about_the_same_projects() {
 #[test]
 fn a_name_from_the_lockfile_counts_only_for_a_mod_that_the_source_has_no_more() {
     let mut lib = there(release("lib-1"), true);
-    lib.name = Some("Of the lockfile".into());
+    lib.name = Some(Called::AtLeast("Of the lockfile".into()));
     let there = by_project(vec![lib]);
     for (said, expected) in [
         (Some("Of Modrinth".to_owned()), "Of Modrinth"),

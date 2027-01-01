@@ -15,7 +15,7 @@ use super::add::{Adder, Places, changes_of, name_of, record, turned_off, what_th
 use super::change::ModChange;
 use super::folder::{self, Change, ModFile};
 use super::lock::{Entry, FromPreset, KEPT, Lock, Reason, Update, Updated, is_mod_name};
-use super::plan::{self, Plan, Present, What, plan};
+use super::plan::{self, Called, Plan, Present, What, plan};
 use super::resolve;
 use super::{Build, BuildFile, Fits, Kind, Stage};
 use crate::error::{Error, ErrorCode, Result};
@@ -619,7 +619,7 @@ impl Adder {
                 Present {
                     file: PathBuf::new(),
                     is_on: true,
-                    name: Some(one.name.clone()),
+                    name: Some(Called::Surely(one.name.clone())),
                     build: (**build).clone(),
                     is_new: true,
                 }
@@ -866,7 +866,7 @@ impl Newer {
             Some(Present {
                 file: file.path.clone(),
                 is_on: file.is_on,
-                name: entry.map(|entry| entry.name.clone()),
+                name: entry.map(|entry| Called::Surely(entry.name.clone())),
                 is_new: new.is_some(),
                 build: new.cloned().unwrap_or(now),
             })

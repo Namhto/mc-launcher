@@ -24,10 +24,19 @@ pub(crate) struct Present {
     /// Whether the loader loads it.
     pub is_on: bool,
     /// Its name, when somebody else than the source says one.
-    pub name: Option<String>,
+    pub name: Option<Called>,
     pub build: Build,
     /// Whether this build takes the place of another one now.
     pub is_new: bool,
+}
+
+/// What a mod that is there is called without the source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Called {
+    /// Nobody asks the source. An update names many mods, and only those that the player has seen under these names.
+    Surely(String),
+    /// It counts when the source does not have the mod any more. The lockfile can come from somebody else.
+    AtLeast(String),
 }
 
 /// What has to happen so that a mod works.
@@ -227,16 +236,15 @@ impl<'a> Names<'a> {
         }
     }
 
-    /// The name of a project, as the source says it. Only for one that the source does not have any more the name counts
-    /// that the lockfile has, which can come from somebody else. The player reads no ID.
+    /// The name of a project. The player reads no ID when nobody says one.
     pub fn of(&mut self, project: &str) -> String {
-        match self.told.names.get(project) {
-            Some(Some(name)) => name.clone(),
-            Some(None) => {
-                let kept = self.there.get(project).and_then(|one| one.name.clone());
-                kept.unwrap_or_else(|| say("mods.unknown").to_string())
-            }
-            None => {
+        let called = self.there.get(project).and_then(|one| one.name.as_ref());
+        match (called, self.told.names.get(project)) {
+            (Some(Called::Surely(name)), _)
+            | (_, Some(Some(name)))
+            | (Some(Called::AtLeast(name)), Some(None)) => name.clone(),
+            (None, Some(None)) => say("mods.unknown").to_string(),
+            (_, None) => {
                 let project = project.to_owned();
                 self.unknown.insert(Question::Name(project.clone()));
                 project
