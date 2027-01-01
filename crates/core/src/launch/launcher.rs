@@ -309,11 +309,19 @@ impl Launcher {
             let worlds = places.at_risk(&opener, mods.lacks_one_of(&before));
             Ok((places, worlds, before))
         };
-        let (places, worlds, before) = on_the_disk(root, look).await?;
-        if matches!(&worlds, Ok(worlds) if worlds.is_empty()) {
+        let found = on_the_disk(root, look).await;
+        if matches!(&found, Ok((_, Ok(worlds), _)) if worlds.is_empty()) {
             return Ok(Vec::new());
         }
+        // Also when nobody can say which worlds these are, so that a step has the reason.
         checks.also(LaunchPart::Worlds, say("launch.worlds"));
+        let (places, worlds, before) = match found {
+            Ok(found) => found,
+            Err(error) => {
+                let why = async { Err(error) };
+                return checks.take_to_its_end(LaunchPart::Worlds, why).await;
+            }
+        };
         if wish.without_backup {
             let without = Passed {
                 value: before,

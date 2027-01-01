@@ -171,6 +171,9 @@ mod tests {
             assert!(lacks(gone), "{gone}");
         }
         assert!(!all.lacks_one_of(&[]));
+        // One of several is enough.
+        let several = ["create", "aether"].map(str::to_owned);
+        assert!(all.lacks_one_of(&several));
         assert_eq!(InWorlds::of(&folder.join("nothing")), InWorlds::default());
     }
 }

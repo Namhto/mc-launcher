@@ -7,6 +7,7 @@ use tokio_util::sync::CancellationToken;
 use super::*;
 use crate::error::ErrorCode;
 use crate::meta::versions::Releases;
+use crate::store::link_to;
 use crate::world::backup::RestoreTo;
 use crate::world::level::tests::{int, level_dat, version};
 use crate::world::tests::whole;
@@ -117,7 +118,9 @@ fn a_world_of_another_version_is_at_risk_and_every_one_when_mods_are_gone() {
 fn one_backup_of_a_state_is_enough_whoever_made_it() {
     let bench = Bench::new();
     let here = bench.world("Here", &whole("Here", 1000));
-    bench.world("Older", &older());
+    let old = bench.world("Older", &older());
+    // This one has only the file from before.
+    fs::rename(old.join("level.dat"), old.join("level.dat_old")).unwrap();
 
     assert!(!bench.back_up_all(None).unwrap());
 
@@ -181,7 +184,10 @@ fn a_world_that_gets_no_backup_is_named_and_the_others_keep_theirs() {
     let open = bench.world("B", &older());
     let lock = File::create(open.join("session.lock")).unwrap();
     lock.lock().unwrap();
-    bench.world("C", &older());
+    link_to(
+        &bench.places.root,
+        &bench.world("C", &older()).join("linked"),
+    );
 
     let error = bench.back_up_all(None).unwrap_err();
 
@@ -193,12 +199,29 @@ fn a_world_that_gets_no_backup_is_named_and_the_others_keep_theirs() {
     drop(lock);
     assert_eq!(bench.at_risk(false).len(), 1);
 
+    // More than one is said, and so are links that no backup has.
+    let locks = ["B", "D"].map(|name| {
+        let lock = File::create(bench.world(name, &older()).join("session.lock")).unwrap();
+        lock.lock().unwrap();
+        lock
+    });
+    let error = bench.back_up_all(None).unwrap_err();
+    let several = format!("{why} Other worlds have no backup either.");
+    assert_eq!(error.message, several.as_str());
+    drop(locks);
+    fs::remove_dir_all(bench.places.saves.join("D")).unwrap();
+    bench.world("C", &whole("C", 2000));
+    assert!(bench.back_up_all(None).unwrap());
+    let made = bench.backups().len();
+    fs::write(bench.places.saves.join("A/level.dat"), "a new day").unwrap();
+
     let stop = CancellationToken::new();
     stop.cancel();
-    let all = bench.found(false);
+    let all = bench.found(true);
+    assert!(!all.is_empty());
     let stopped = bench.places.back_up_all(&all, None, &progress(&stop));
     assert_eq!(stopped.unwrap_err().code, ErrorCode::Cancelled);
-    assert_eq!(bench.backups().len(), 2);
+    assert_eq!(bench.backups().len(), made);
 }
 
 #[test]
@@ -209,5 +232,8 @@ fn nobody_waits_for_a_file_that_no_game_writes() {
     level.unwrap().set_len(level::LARGEST + 1).unwrap();
 
     assert_eq!(state_of(&world), None);
+    assert_eq!(bench.at_risk(true).len(), 1);
+    // A backup that knows no state is not taken for one of this state.
+    bench.back_up_all(None).unwrap();
     assert_eq!(bench.at_risk(true).len(), 1);
 }

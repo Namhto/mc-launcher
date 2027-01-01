@@ -314,6 +314,38 @@ mod tests {
         assert!(nothing_aside(&root));
     }
 
+    /// A start of the game removes the oldest backup of a world. Nothing else may be missing in a copy.
+    #[test]
+    fn only_a_backup_can_go_while_the_copy_is_made() {
+        for (gone, is_copied) in [("backups", true), (".minecraft/saves/Oakridge", false)] {
+            let root = with_survival();
+            let gone = root.path().join("instances/survival").join(gone);
+            // Whichever comes first, one of them is still ahead.
+            let (first, last) = (gone.join("0.zip"), gone.join("z.zip"));
+            fs::write(&first, "a backup").unwrap();
+            fs::write(&last, "a backup").unwrap();
+            let remove = |_| {
+                let _ = fs::remove_file(&first);
+                let _ = fs::remove_file(&last);
+            };
+            let wanted = InstanceCopy {
+                name: "B".to_owned(),
+                worlds: true,
+            };
+
+            let stop = CancellationToken::new();
+            let copied = duplicate(root.path(), "survival", &wanted, remove, &stop);
+
+            assert_eq!(copied.is_ok(), is_copied, "{}", gone.display());
+            assert!(nothing_aside(&root));
+            if is_copied {
+                let backups = root.path().join("instances/b/backups");
+                assert!(backups.join("Oakridge.zip").is_file());
+                assert!(!backups.join("z.zip").exists());
+            }
+        }
+    }
+
     /// The game keeps some files to itself while it runs.
     #[cfg(windows)]
     #[test]

@@ -139,6 +139,7 @@
   "launch.worlds.without-backup": "Started without a backup of the worlds",
   "launch.worlds.without-links": "Worlds backed up. Shortcuts to other folders are not in the backups.",
   "launch.worlds.not-made": "{world}: {said}",
+  "launch.worlds.several-not-made": "{world}: {said} Other worlds have no backup either.",
   "launch.game": "Starting the game",
   "launch.started": "The game has started",
   "launch.game.running": "The game is running",

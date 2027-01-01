@@ -60,7 +60,7 @@ impl Places {
         most: Option<u8>,
         progress: &Progress,
     ) -> Result<bool> {
-        let (mut has_links, mut failed) = (false, None);
+        let (mut has_links, mut failed) = (false, Vec::new());
         let share = |at: usize| (at * 99 / worlds.len().max(1)) as u8;
         for (at, AtRisk { folder, reason }) in worlds.iter().enumerate() {
             let part = (share(at), share(at + 1));
@@ -70,17 +70,26 @@ impl Places {
                     self.keep(&made, most, None);
                 }
                 Err(error) if error.code == ErrorCode::Cancelled => return Err(error),
-                Err(error) => {
-                    // Nobody has named a world, so the player has to hear which one it is.
-                    let message = fill(
-                        "launch.worlds.not-made",
-                        &[("world", &shown(folder)), ("said", &error.message)],
-                    );
-                    failed.get_or_insert(Error { message, ..error });
-                }
+                Err(error) => failed.push((folder, error)),
             }
         }
-        failed.map_or(Ok(has_links), Err)
+        let is_one_of_several = failed.len() > 1;
+        let Some((folder, error)) = failed.into_iter().next() else {
+            return Ok(has_links);
+        };
+        // Nobody has named a world, so the player has to hear which one it is, and that it is not the only one.
+        let (world, said) = (shown(folder), &error.message);
+        let message = match is_one_of_several {
+            true => fill(
+                "launch.worlds.several-not-made",
+                &[("world", &world), ("said", said)],
+            ),
+            false => fill(
+                "launch.worlds.not-made",
+                &[("world", &world), ("said", said)],
+            ),
+        };
+        Err(Error { message, ..error })
     }
 }
 
