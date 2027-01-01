@@ -15,6 +15,7 @@ use crate::content::plan::{ModProblem, NamedMod, Names, Present, Step, What, ste
 use crate::content::resolve::{
     From, Outcome, Question, Told, Wanted, Worked, best, projects_needed, resolve, with_answers,
 };
+use crate::content::there::{Mod, Mods};
 use crate::content::{Build, Fits, Kind, Source, SourceId};
 use crate::error::Result;
 use crate::text::say;
@@ -33,12 +34,10 @@ pub(crate) struct Here {
     pub is_unsure: bool,
     /// Its shader packs need Iris, and the preset does not have it. One that is there stays then.
     pub wants_iris: bool,
-    /// All files that are there in builds for another version of the game, on or off.
-    pub old: Vec<Present>,
-    /// Those of them that give way to a build that fits, because Iris is one of them or needs it.
-    pub give_way: Vec<Present>,
-    /// The files that are there in builds for this version of the game, by their projects.
-    pub fitting: HashMap<String, Present>,
+    /// All the files of them.
+    pub mods: Mods,
+    /// Those that give way to a build that fits, because Iris is one of them or needs it.
+    pub give_way: Vec<Mod>,
 }
 
 /// What a preset gives.

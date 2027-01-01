@@ -354,6 +354,14 @@ impl Lock {
         content.find(|one| one.kind == kind && one.project == project)
     }
 
+    /// Why a mod is there. Without an entry, whoever put it there by hand wanted it. The entry can be that of another
+    /// file, when this one has given way before.
+    pub fn reason_of(&self, project: &str) -> Reason {
+        let mut mods = self.mods();
+        let entry = mods.find(|entry| entry.project == project);
+        entry.map_or(Reason::User, |entry| entry.reason.clone())
+    }
+
     /// Takes the place of the entry of the same project, or comes last. A file with a name that would make the
     /// lockfile a damaged one gets no entry, and is like one that the player has put there.
     pub fn put(&mut self, entry: Entry) {

@@ -23,7 +23,7 @@ pub(crate) struct Present {
     pub file: PathBuf,
     /// Whether the loader loads it.
     pub is_on: bool,
-    /// Its name, when it is known without the source.
+    /// Its name, when somebody else than the source says one.
     pub name: Option<String>,
     pub build: Build,
     /// Whether this build takes the place of another one now.
@@ -227,18 +227,21 @@ impl<'a> Names<'a> {
         }
     }
 
-    /// The name of a project. The player reads no ID when the source does not have it any more.
+    /// The name of a project, as the source says it. Only for one that the source does not have any more the name counts
+    /// that the lockfile has, which can come from somebody else. The player reads no ID.
     pub fn of(&mut self, project: &str) -> String {
-        let kept = self.there.get(project).and_then(|one| one.name.as_ref());
-        match (kept, self.told.names.get(project)) {
-            (Some(name), _) | (None, Some(Some(name))) => return name.clone(),
-            (None, Some(None)) => return say("mods.unknown").to_string(),
-            (None, None) => {
+        match self.told.names.get(project) {
+            Some(Some(name)) => name.clone(),
+            Some(None) => {
+                let kept = self.there.get(project).and_then(|one| one.name.clone());
+                kept.unwrap_or_else(|| say("mods.unknown").to_string())
+            }
+            None => {
                 let project = project.to_owned();
-                self.unknown.insert(Question::Name(project));
+                self.unknown.insert(Question::Name(project.clone()));
+                project
             }
         }
-        project.to_owned()
     }
 
     /// Whether the source does not have the project any more.

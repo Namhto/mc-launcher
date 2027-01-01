@@ -24,12 +24,12 @@ use crate::preset::matrix::Cell;
 use crate::task::{Task, TaskState};
 
 /// A pack that the stand-in for Modrinth has: its project, its kind, and the version of the game that its build is for.
-type Pack = (&'static str, PackKind, &'static str);
+pub(crate) type Pack = (&'static str, PackKind, &'static str);
 
 const FANCY: Pack = ("fancy", PackKind::Resource, "26.4.1");
 const PLAIN: Pack = ("plain", PackKind::Resource, "26.4.1");
 const OLD: Pack = ("old", PackKind::Resource, "1.20.1");
-const SUN: Pack = ("sun", PackKind::Shader, "26.4.1");
+pub(crate) const SUN: Pack = ("sun", PackKind::Shader, "26.4.1");
 const MIST: Pack = ("mist", PackKind::Shader, "1.21.1");
 
 fn content((project, kind, _): Pack) -> Vec<u8> {
@@ -49,7 +49,7 @@ fn build_of(server: &Server, one: Pack) -> Value {
 }
 
 /// Modrinth has these mods and packs, and knows the files of all of them.
-fn trial(mods: &[Mod], packs: &[Pack]) -> Trial {
+pub(crate) fn trial(mods: &[Mod], packs: &[Pack]) -> Trial {
     let trial = Trial::new(mods, &[]);
     let about = |project: &str| {
         json!({ "id": project, "slug": project, "title": project.to_uppercase(), "description": "",
@@ -88,7 +88,7 @@ fn trial(mods: &[Mod], packs: &[Pack]) -> Trial {
 }
 
 /// The preset "mine" with these mods, and then with these packs.
-fn preset(trial: &Trial, mods: &[&str], packs: &[Pack]) {
+pub(crate) fn preset(trial: &Trial, mods: &[&str], packs: &[Pack]) {
     let mods = mods
         .iter()
         .map(|project| json!({ "source": "modrinth", "project": project }));
@@ -111,7 +111,7 @@ async fn plan_without(trial: &Trial, skipped: &[&str]) -> PresetPlanSeen {
         .unwrap()
 }
 
-async fn plan(trial: &Trial) -> PresetPlanSeen {
+pub(crate) async fn plan(trial: &Trial) -> PresetPlanSeen {
     plan_without(trial, &[]).await
 }
 
@@ -125,7 +125,7 @@ async fn apply_without(trial: &Trial, skipped: &[&str]) -> Task {
     trial.end_of(begun.unwrap().task().unwrap()).await
 }
 
-async fn apply(trial: &Trial) -> Task {
+pub(crate) async fn apply(trial: &Trial) -> Task {
     let task = apply_without(trial, &[]).await;
     assert_eq!(task.state, TaskState::Finished, "{}", &*task.stage);
     task

@@ -233,12 +233,12 @@ pub(crate) struct Outcome {
     pub torn: Vec<Quarrel>,
 }
 
-/// The mods that are there, by their projects. Of two files of one mod, the one that is loaded counts.
+/// The mods that are there, by their projects. Of two files of one mod, the one that is loaded counts, or else the first.
 pub(crate) fn by_project(present: Vec<Present>) -> HashMap<String, Present> {
     let mut there: HashMap<String, Present> = HashMap::new();
     for one in present {
         let before = there.get(&one.build.project);
-        if before.is_none_or(|before| !before.is_on) {
+        if before.is_none_or(|before| one.is_on && !before.is_on) {
             there.insert(one.build.project.clone(), one);
         }
     }
