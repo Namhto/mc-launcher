@@ -20,6 +20,8 @@ const mine = (more: Partial<PresetSeen> = {}): PresetSeen => ({
   builds: "release",
   java: NO_JAVA,
   entries: [entry("sodium"), entry("zoomify")],
+  fabric: "needed",
+  brings: true,
   ...more,
 });
 /** The answer about these versions: how many mods are ready, and what each entry has. */

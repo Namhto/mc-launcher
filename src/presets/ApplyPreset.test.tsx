@@ -15,7 +15,7 @@ const wrong = (message: string): CoreError => ({ code: "storage", message });
 const mod = (name: string, result: PlannedResult = { type: "ready", data: { isAnother: false } }, more: Partial<PlannedMod> = {}): PlannedMod => ({ project: name.toLowerCase(), name, kind: "mod", version: "1.0", bytes: 1024 * 1024, result, isOptional: false, ...more });
 const planOf = (mods: PlannedMod[], more: Partial<PresetPlanSeen> = {}): PresetPlanSeen => ({ game: "26.4.1", mods, removed: [], problems: [], torn: [], files: mods.length, bytes: 1024 * 1024 * mods.length, changes: true, addsFabric: false, wakes: 0, links: null, token: "one", packs: [], sortsPacks: false, packsGoAbove: false, turnedOff: [], isPlain: false, ...more });
 const pack = (name: string, result: PackResult = { type: "ready" }, more: Partial<SeenPack> = {}): SeenPack => ({ project: name.toLowerCase(), name, kind: "resource", version: "2.0", bytes: result.type === "ready" || result.type === "forAnother" ? 2 * 1024 * 1024 : null, result, isOptional: false, ...more });
-const preset = (id: string, more: Partial<PresetSeen> = {}): PresetSeen => ({ id, name: `Name of ${id}`, builds: "release", java: NO_JAVA, entries: [{ project: "a", kind: "mod", short: "a" }], ...more });
+const preset = (id: string, more: Partial<PresetSeen> = {}): PresetSeen => ({ id, name: `Name of ${id}`, builds: "release", java: NO_JAVA, entries: [{ project: "a", kind: "mod", short: "a" }], fabric: "needed", brings: true, ...more });
 const instance = (id: string, more: Partial<Instance> = {}): Instance => ({ id, name: `The ${id}`, game: { version: "26.4.1", type: "release" }, loader: { kind: "fabric", version: "0.20.1" }, worlds: 0, mods: 0, resourcePacks: 0, shaderPacks: 0, packInGame: false, lastPlayed: null, java: {}, installed: true, colour: "green", presets: [], modpack: false, ...more });
 const task = (more: Partial<Task> = {}): Task => ({ id: 7, title: "The modded: applying Name of mine", instance: { id: "modded", work: "apply", project: null }, state: { type: "running" }, stage: "Downloading", percent: 40, doneBytes: null, totalBytes: null, ended: null, ending: null, ...more });
 
@@ -242,7 +242,7 @@ test("an instance that has every mod can still get the preset, and with it the J
 });
 
 test("a preset with Java settings alone can be applied", async () => {
-  presets = [preset("mine", { entries: [], java: { ...NO_JAVA, options: "-server", count: 1 } })];
+  presets = [preset("mine", { entries: [], java: { ...NO_JAVA, options: "-server", count: 1 }, fabric: "nothing" })];
   plan = () => planOf([], { links: { ...FOLLOWS_NOTHING, isSaid: true, count: 1, off: 2 } });
   await open();
   expect(lines()).toEqual([["Java settings", "The instance follows these until you set its own: 1 extra option. 2 options stay off, because they may do more than tune Java."]]);
@@ -355,7 +355,7 @@ test("the first choice is an instance that lacks the preset, and with Fabric if 
     cleanup();
   }
   // Java settings alone need no Fabric.
-  presets = [preset("mine", { entries: [], java: { ...NO_JAVA, memoryMb: 6144 } })];
+  presets = [preset("mine", { entries: [], java: { ...NO_JAVA, memoryMb: 6144 }, fabric: "nothing" })];
   instances = [instance("a", has), instance("b", plain), instance("c")];
   await open();
   expect(looked).toEqual([["b", "mine"]]);
@@ -392,13 +392,13 @@ test("an instance whose version Fabric does not support cannot be chosen, and sa
   // Java settings alone need no Fabric.
   looked = [];
   oldFabric = null;
-  presets = [preset("mine", { entries: [], java: { ...NO_JAVA, memoryMb: 6144 } })];
+  presets = [preset("mine", { entries: [], java: { ...NO_JAVA, memoryMb: 6144 }, fabric: "nothing" })];
   await open();
   expect(looked).toEqual([["old", "mine"]]);
 });
 
 test("shader packs want Fabric for Iris, and come without it too", async () => {
-  presets = [preset("mine", { entries: [{ project: "sun", kind: "shaderpack", short: null }] })];
+  presets = [preset("mine", { entries: [{ project: "sun", kind: "shaderpack", short: null }], fabric: "used" })];
   withoutFabric = ["1.0"];
   instances = [instance("old", { loader: null, game: { version: "1.0", type: "release" } }), instance("plain", { loader: null })];
   await open();
@@ -492,7 +492,7 @@ test("a preset or an instance that is gone is not replaced by another one", asyn
 });
 
 test("an empty preset leads to its mods", async () => {
-  presets = [preset("mine", { entries: [] })];
+  presets = [preset("mine", { entries: [], fabric: "nothing", brings: false })];
   await open();
   expect(screen.getByRole("link", { name: "Add mods" }).getAttribute("href")).toBe("#/add-to-preset/mine/mods");
   expect(looked).toEqual([]);
@@ -627,7 +627,7 @@ test("the packs of a preset are told apart from its mods, and one for another ve
 });
 
 test("shader packs without Iris offer to add it", async () => {
-  presets = [preset("mine", { entries: [{ project: "sun", kind: "shaderpack", short: null }] })];
+  presets = [preset("mine", { entries: [{ project: "sun", kind: "shaderpack", short: null }], fabric: "used" })];
   const sun = pack("Sun", { type: "ready" }, { kind: "shader" });
   plan = (skipped) => planOf([], { packs: [sun], shader: "Sun", files: skipped.length > 0 ? 1 : 2, iris: skipped.length > 0 ? { type: "skipped", data: { project: "iris" } } : { type: "comes", data: { project: "iris", version: "1.9", stage: "release", bytes: 1024 } } });
   await open();

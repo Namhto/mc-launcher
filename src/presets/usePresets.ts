@@ -23,7 +23,7 @@ export function moved(entries: EntrySeen[], { project, kind, isUp }: Extract<Pre
   return entries.map((entry) => (entry === one ? other : entry === other ? one : entry));
 }
 
-/** The preset as the core will give it. */
+/** The preset as the core will give it. What it wants of Fabric and whether it brings anything comes with its answer. */
 function changed(preset: PresetSeen, { type, data }: PresetChange): PresetSeen {
   const { java } = preset;
   if (type === "memory") return { ...preset, java: { ...java, memoryMb: data } };

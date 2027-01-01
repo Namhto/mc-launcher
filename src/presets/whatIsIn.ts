@@ -6,10 +6,7 @@ import { hasJava } from "./PresetJava";
 import { entriesOn, SHELVES } from "./shelves";
 
 /** Whether an instance needs Fabric for a preset. */
-export const hasMods = ({ entries }: PresetSeen) => entries.some(({ kind }) => kind === "mod");
-
-/** Whether it brings something into an instance that is a file there. */
-export const bringsFiles = ({ entries }: PresetSeen) => entries.some(({ kind }) => kind !== "datapack");
+export const needsFabric = ({ fabric }: PresetSeen) => fabric === "needed";
 
 /** Whether there is anything in it that an instance can get. */
 export const isFilled = ({ entries, java }: PresetSeen) => entries.length > 0 || hasJava(java);

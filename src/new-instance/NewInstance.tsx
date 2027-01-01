@@ -15,11 +15,10 @@ import { ABOUT } from "../shell/screens";
 import { day } from "../text/day";
 import { applyAtOnce } from "../presets/applyAtOnce";
 import { packsToFetch } from "../presets/PlanInWords";
-import { hasJava } from "../presets/PresetJava";
 import { say } from "../text/say";
 import { useFabric } from "../parts/useFabric";
 import { usePresets } from "../presets/usePresets";
-import { bringsFiles, hasMods, partFor } from "../presets/whatIsIn";
+import { needsFabric, partFor } from "../presets/whatIsIn";
 import "./newInstance.css";
 import { PresetChoice, useNewPlan } from "./PresetChoice";
 import { useVersions } from "./useVersions";
@@ -123,7 +122,7 @@ function Choices({ versions, known: { presets, problem: noPresets }, preset: giv
   /** The ID of a preset, or nothing for none. */
   const [wantedPreset, setWantedPreset] = useState(given);
   const its = presets?.all.find(({ id }) => id === wantedPreset);
-  const bringsMods = its !== undefined && hasMods(its);
+  const bringsMods = its !== undefined && needsFabric(its);
   // What the player wanted is the choice again with a version that has Fabric.
   const isModded = (wantsMods || bringsMods) && canBeModded;
   const preset = isModded || !bringsMods ? its : undefined;
@@ -178,7 +177,7 @@ function Choices({ versions, known: { presets, problem: noPresets }, preset: giv
     const answer = await commands.createInstance({ name, game, loader: fabrics, folder: ownFolder, memoryMb });
     if (answer.status === "ok") {
       const { id } = answer.data;
-      const isApplied = preset !== undefined && (hasJava(preset.java) || bringsFiles(preset));
+      const isApplied = preset?.brings === true;
       // The preset comes also when the player has left the screen meanwhile. The game is on its way beside it.
       const isToDecide = found.plan && !found.plan.isPlain;
       const isBegun = isApplied && !isToDecide && (await applyAtOnce(id, preset.id));
@@ -257,7 +256,7 @@ function Choices({ versions, known: { presets, problem: noPresets }, preset: giv
               // It sends no event of a change.
               setProblem("");
               // Modded stays the choice when another preset or none takes the place of one with mods.
-              setWantsMods(wantsMods || bringsMods || (chosen !== undefined && hasMods(chosen)));
+              setWantsMods(wantsMods || bringsMods || (chosen !== undefined && needsFabric(chosen)));
               setWantedPreset(chosen?.id);
             }}
             found={found}

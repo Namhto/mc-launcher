@@ -43,6 +43,8 @@ const preset = (id: string, mods: number, more: Partial<PresetSeen> = {}): Prese
   builds: "release",
   java: NO_JAVA,
   entries: Array.from({ length: mods }, (_, at) => ({ project: `${id}${at}`, kind: "mod", short: null })),
+  fabric: mods > 0 ? "needed" : "nothing",
+  brings: mods > 0,
   ...more,
 });
 let presets: PresetSeen[] | CoreError;
@@ -768,7 +770,7 @@ test("with nothing left to decide the mods of the preset come with Create", asyn
 });
 
 test("packs alone come with Create too", async () => {
-  presets = [preset("mine", 0, { entries: [{ project: "b", kind: "resourcepack", short: null }] })];
+  presets = [preset("mine", 0, { entries: [{ project: "b", kind: "resourcepack", short: null }], brings: true })];
   planOfTheNew = () => ({ ...planOf("26.4.1", []), isPlain: true });
   await openModded(addressOfNewWith("mine"));
   await waitFor(() => expect(presetBox()!.textContent).toContain("Name of mine"));
@@ -777,7 +779,7 @@ test("packs alone come with Create too", async () => {
 });
 
 test("shader packs name Iris and Fabric before Create", async () => {
-  presets = [preset("mine", 0, { entries: [{ project: "sun", kind: "shaderpack", short: null }] })];
+  presets = [preset("mine", 0, { entries: [{ project: "sun", kind: "shaderpack", short: null }], fabric: "used", brings: true })];
   const sun: PresetPlanSeen["packs"][number] = { project: "sun", name: "Sun", kind: "shader", version: "1", bytes: 1024, result: { type: "ready" }, isOptional: false };
   plan = (game) => ({ ...planOf(game, []), packs: [sun], files: 3, iris: { type: "comes", data: { project: "iris", version: "1.9", stage: "release", bytes: 1024 } }, isPlain: false });
   await openModded(addressOfNewWith("mine"));
@@ -842,7 +844,7 @@ test("the mods come also when the player has left meanwhile, and nobody is taken
 });
 
 test("the presets can be chosen at once, and one with mods brings Modded along", async () => {
-  presets = [preset("mine", 2), preset("heavy", 0, { java: { ...NO_JAVA, memoryMb: 6144 } })];
+  presets = [preset("mine", 2), preset("heavy", 0, { java: { ...NO_JAVA, memoryMb: 6144 }, brings: true })];
   open();
   await waitFor(() => expect(presetBox()).not.toBeNull());
   expect(vanilla().checked).toBe(true);
@@ -859,7 +861,7 @@ test("the presets can be chosen at once, and one with mods brings Modded along",
 });
 
 test("without Fabric a preset with mods cannot be chosen, and is there again with a version that has it", async () => {
-  presets = [preset("mine", 2), preset("heavy", 0, { java: { ...NO_JAVA, memoryMb: 6144 } })];
+  presets = [preset("mine", 2), preset("heavy", 0, { java: { ...NO_JAVA, memoryMb: 6144 }, brings: true })];
   await openModded(addressOfNewWith("mine"));
   fireEvent.click(another());
   pick("1.8.9");
@@ -966,7 +968,7 @@ test("without a mod in the preset there is nothing to confirm", async () => {
 });
 
 test("a preset with Java settings alone comes with Create as well", async () => {
-  presets = [preset("heavy", 0, { java: { ...NO_JAVA, memoryMb: 6144 } })];
+  presets = [preset("heavy", 0, { java: { ...NO_JAVA, memoryMb: 6144 }, brings: true })];
   await openModded();
   await waitFor(() => expect(presetBox()).not.toBeNull());
   choose(presetBox()!, "Name of heavy, Java settings only");
@@ -977,7 +979,7 @@ test("a preset with Java settings alone comes with Create as well", async () => 
 });
 
 test("Java settings beside the mods are named as well", async () => {
-  presets = [preset("packs", 0, { entries: [{ project: "b", kind: "datapack", short: null }], java: { ...NO_JAVA, gc: "g1" } })];
+  presets = [preset("packs", 0, { entries: [{ project: "b", kind: "datapack", short: null }], java: { ...NO_JAVA, gc: "g1" }, brings: true })];
   plan = (game) => planOf(game, [{ type: "notAMod" }]);
   await openModded();
   await waitFor(() => expect(presetBox()).not.toBeNull());
@@ -986,7 +988,7 @@ test("Java settings beside the mods are named as well", async () => {
 });
 
 test("the memory of the preset holds until the player moves the slider, also to the usual amount", async () => {
-  presets = [preset("heavy", 0, { java: { ...NO_JAVA, memoryMb: 6144 } })];
+  presets = [preset("heavy", 0, { java: { ...NO_JAVA, memoryMb: 6144 }, brings: true })];
   await openModded();
   await waitFor(() => expect(presetBox()).not.toBeNull());
   const slider = await screen.findByRole<HTMLInputElement>("slider", { name: "Memory for the game", hidden: true });
