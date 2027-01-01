@@ -505,7 +505,8 @@ pub(super) fn keeps_what_came(lock: &mut Lock) -> bool {
     let Some(last) = &mut lock.last_update else {
         return false;
     };
-    let is_new = !last.brought.is_empty() || !last.turned_on.is_empty();
+    let is_new =
+        !last.brought.is_empty() || !last.turned_on.is_empty() || !last.gave_way.is_empty();
     last.brought.clear();
     last.turned_on.clear();
     last.gave_way.clear();

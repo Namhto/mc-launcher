@@ -1190,6 +1190,63 @@ async fn going_back_gives_an_old_library_its_entry_back_unless_the_player_wants_
     assert_eq!(entry_of(&trial, "lib"), Some(before));
 }
 
+#[tokio::test]
+async fn going_back_turns_on_each_copy_that_gave_way_and_no_other() {
+    let old = [
+        ("a lib.jar.disabled", OLD_LIB, "26.3"),
+        ("b lib.jar", OLD_LIB, "26.3"),
+        ("c lib.jar", OLD_LIB, "26.3"),
+    ];
+    let path = |trial: &Trial, name: &str| trial.mods().join(name);
+    let applied = async || {
+        let trial = with_libraries(&old);
+        apply(&trial).await;
+        assert_eq!(trial.names().len(), 6);
+        trial
+    };
+    let trial = applied().await;
+    assert_eq!(go_back(&trial).await.state, TaskState::Finished);
+    let before = ["a lib.jar.disabled", "b lib.jar", "c lib.jar"];
+    assert_eq!(trial.names(), before);
+
+    // The player has turned one on meanwhile.
+    let trial = applied().await;
+    let off = path(&trial, "b lib.jar.disabled");
+    fs::rename(off, path(&trial, "b lib.jar")).unwrap();
+    assert_eq!(go_back(&trial).await.state, TaskState::Finished);
+    assert_eq!(trial.names(), before);
+
+    // Or has given one another name.
+    let trial = with_libraries(&old[2..]);
+    apply(&trial).await;
+    let off = path(&trial, "c lib.jar.disabled");
+    fs::rename(off, path(&trial, "mine.jar.disabled")).unwrap();
+    assert_eq!(go_back(&trial).await.state, TaskState::Finished);
+    assert_eq!(trial.names(), ["mine.jar"]);
+}
+
+#[tokio::test]
+async fn an_old_library_stays_off_once_the_player_asks_for_a_mod_that_is_there() {
+    let trial = with_libraries(&[
+        ("a lib.jar", OLD_LIB, "26.3"),
+        ("lib.jar", "a library", "26.4.1"),
+    ]);
+    let mods = [("one.jar", "first"), ("two.jar", "second")];
+    for (name, content) in mods {
+        fs::write(trial.mods().join(name), content).unwrap();
+    }
+    // It is the player's own before.
+    trial.add("two").await;
+    apply(&trial).await;
+    let after = ["a lib.jar.disabled", "lib.jar", "one.jar", "two.jar"];
+    assert_eq!(trial.names(), after);
+
+    trial.add("two").await;
+
+    go_back(&trial).await;
+    assert_eq!(trial.names(), after);
+}
+
 /// As with a mod that the player adds.
 #[tokio::test]
 async fn an_old_library_stays_when_nothing_takes_its_place() {

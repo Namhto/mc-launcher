@@ -418,13 +418,22 @@ impl Adder {
             changes.extend(copies_of(&files, sha512).into_iter().map(away));
             lock.content.retain(|one| !is_it(one));
         }
-        // What gave way is on again.
+        // What gave way is on again. One file can be there several times, and have another name since.
+        let mut seen = HashSet::new();
         for one in last.gave_way {
-            let file = copies_of(&files, &one.sha512).into_iter().next();
-            let Some(file) = file.filter(|file| !file.is_on) else {
+            let mut copies = copies_of(&files, &one.sha512);
+            copies.retain(|file| !seen.contains(&file.path));
+            let named = copies.iter().find(|file| file.name == one.file);
+            let Some(file) = named.or(copies.first()) else {
                 continue;
             };
+            seen.insert(&file.path);
+            if file.is_on {
+                continue;
+            }
             back.push(Change::On(file.path.clone()));
+            let line = format!("{:?} of {id:?} is turned on again", file.name);
+            self.out.log(LogLevel::Info, line);
             if let Some(before) = one.before {
                 lock.put(before);
             }
@@ -721,6 +730,7 @@ impl Adder {
             .map(|(project, _)| (project.clone(), lock.reason_of(project)));
         let reasons: Vec<(String, Reason)> = reasons.collect();
         let gives_way = |(_, file): &(String, ModFile)| GaveWay {
+            file: file.name.clone(),
             sha512: file.sha512.clone(),
             before: lock.mod_of(file).cloned(),
         };

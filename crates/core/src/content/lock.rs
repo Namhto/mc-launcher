@@ -174,6 +174,8 @@ pub(crate) struct Updated {
 /// A file that was turned off for another build of the same mod.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct GaveWay {
+    /// The name of the file while it was on. It is compared only, and never a place.
+    pub file: String,
     pub sha512: String,
     /// Its entry from before, when the lockfile had it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -652,6 +654,10 @@ mod tests {
             let removed = std::mem::replace(&mut lock["content"], json!([]));
             lock["lastUpdate"] =
                 json!({ "at": 1, "folder": "a", "mods": [], "brought": [], "removed": removed });
+            assert_eq!(read(&lock).is_ok(), is_fine, "{place}");
+            let gone = json!({ "file": "a.jar", "sha512": "a", "before": removed[0] });
+            lock["lastUpdate"] =
+                json!({ "at": 1, "folder": "a", "mods": [], "brought": [], "gaveWay": [gone] });
             assert_eq!(read(&lock).is_ok(), is_fine, "{place}");
         }
         assert!(read(&with("file", json!("mods/My Mod.JAR"))).is_ok());
