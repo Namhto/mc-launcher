@@ -14,7 +14,7 @@ use super::about::{About, seen, shown};
 use super::add::{Adder, Places, changes_of, name_of, record, turned_off, what_they_say};
 use super::change::ModChange;
 use super::folder::{self, Change, ModFile};
-use super::lock::{Entry, FromPreset, KEPT, Lock, Reason, Update, Updated, is_mod_name};
+use super::lock::{Entry, FromPreset, GaveWay, KEPT, Lock, Reason, Update, Updated, is_mod_name};
 use super::plan::{self, Called, Plan, Present, What, plan};
 use super::resolve;
 use super::{Build, BuildFile, Fits, Kind, Stage};
@@ -418,6 +418,25 @@ impl Adder {
             changes.extend(copies_of(&files, sha512).into_iter().map(away));
             lock.content.retain(|one| !is_it(one));
         }
+        // What gave way is on again. One file can be there several times, and have another name since.
+        let (mut seen, mut on_again) = (HashSet::new(), Vec::new());
+        for one in last.gave_way {
+            let mut copies = copies_of(&files, &one.sha512);
+            copies.retain(|file| !seen.contains(&file.path));
+            let named = copies.iter().find(|file| file.name == one.file);
+            let Some(file) = named.or(copies.first()) else {
+                continue;
+            };
+            seen.insert(&file.path);
+            if file.is_on {
+                continue;
+            }
+            back.push(Change::On(file.path.clone()));
+            on_again.push(file.name.clone());
+            if let Some(before) = one.before {
+                lock.put(before);
+            }
+        }
         changes.append(&mut back);
         let mods = places.mods.clone();
         let (root, this_id) = (self.root.clone(), id.to_owned());
@@ -447,6 +466,10 @@ impl Adder {
             Ok(())
         });
         put.await.map_err(nothing_changed)?;
+        for name in on_again {
+            let line = format!("{name:?} of {id:?} is turned on again");
+            self.out.log(LogLevel::Info, line);
+        }
         let line = format!("{id:?} has the mods from before the last update again");
         self.out.log(LogLevel::Info, line);
         Ok(say("mods.gone-back"))
@@ -678,6 +701,7 @@ impl Adder {
             brought: Vec::new(),
             own: Vec::new(),
             turned_on: Vec::new(),
+            gave_way: Vec::new(),
             chosen: stays && preset.is_none(),
             removed: Vec::new(),
             preset: None,
@@ -708,6 +732,12 @@ impl Adder {
             .iter()
             .map(|(project, _)| (project.clone(), lock.reason_of(project)));
         let reasons: Vec<(String, Reason)> = reasons.collect();
+        let gives_way = |(_, file): &(String, ModFile)| GaveWay {
+            file: file.name.clone(),
+            sha512: file.sha512.clone(),
+            before: lock.mod_of(file).cloned(),
+        };
+        last.gave_way = give_way.iter().map(gives_way).collect();
         record(steps, &mut lock, &wanted);
         let own = preset.iter().flat_map(|one| &one.own);
         let own = own.filter(|project| came.contains(*project));

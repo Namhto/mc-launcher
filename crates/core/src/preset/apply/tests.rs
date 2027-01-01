@@ -5,13 +5,14 @@ use std::time::{Duration, Instant};
 
 use mc_launcher_test_server::Answer;
 use serde_json::{Value, json};
+use sha2::Sha512;
 
 use super::*;
 use crate::busy::InstanceWork;
 use crate::content::add::tests::{
-    Mod, Trial, build, error_of, is_vanilla, loader_of, root_of, says,
+    Mod, Trial, build, error_of, hash, is_vanilla, loader_of, root_of, says,
 };
-use crate::content::lock::Lock;
+use crate::content::lock::{Entry, Lock};
 use crate::content::packs::PackKind;
 use crate::loader::LoaderKind;
 use crate::preset::plan::tests::build as a_build;
@@ -177,6 +178,7 @@ fn what_is_not_as_the_preset_says_is_seen_before_it_comes() {
                 entries: vec![entry(ready(false), false)],
                 added: vec![],
                 steps: vec![],
+                uses: [].into(),
                 removed: vec![],
                 problems: vec![],
                 torn: vec![],
@@ -1095,4 +1097,223 @@ async fn for_a_version_without_fabric_only_a_preset_without_mods_can_be_applied(
         (loader_of(&trial), presets_of(&trial)),
         (None, vec!["mine".into()])
     );
+}
+
+/// An instance with these files of the library: its name, what is in it, and the version of the game that it is for.
+fn with_libraries(files: &[(&str, &'static str, &str)]) -> Trial {
+    let trial = trial();
+    fs::remove_file(trial.mods().join("mine.jar")).unwrap();
+    let mut known = serde_json::Map::new();
+    for one in three() {
+        known.insert(hash::<Sha512>(one.1), build(&trial.server, &one));
+    }
+    for (name, content, game) in files {
+        fs::write(trial.mods().join(name), content).unwrap();
+        let mut build = build(&trial.server, &("lib", *content, json!([])));
+        build["game_versions"] = json!([game]);
+        known.insert(hash::<Sha512>(content), build);
+    }
+    says(&trial.server, "/v2/version_files", Value::Object(known));
+    trial
+}
+
+const OLD_LIB: &str = "a library of before";
+
+#[tokio::test]
+async fn a_library_for_another_version_gives_way_to_the_one_that_fits() {
+    let old = [
+        ("a lib.jar", OLD_LIB, "26.3"),
+        ("b lib.jar.disabled", "an even older one", "26.2"),
+    ];
+    let trial = with_libraries(&old);
+    let seen = plan(&trial).await;
+    // The one that is off already is not named.
+    assert_eq!(seen.turned_off, ["LIB"]);
+    assert_eq!((seen.files, seen.is_plain), (3, false));
+    assert!(seen.problems.is_empty());
+
+    // With another file there, something else would happen.
+    let second = trial.mods().join("c lib.jar");
+    fs::write(&second, OLD_LIB).unwrap();
+    assert_ne!(plan(&trial).await.token, seen.token);
+    fs::remove_file(second).unwrap();
+
+    assert_eq!(apply(&trial).await.state, TaskState::Finished);
+    let expected = [
+        "a lib.jar.disabled",
+        "b lib.jar.disabled",
+        "lib.jar",
+        "one.jar",
+        "two.jar",
+    ];
+    assert_eq!(trial.names(), expected);
+    assert!(!plan(&trial).await.changes);
+
+    assert_eq!(go_back(&trial).await.state, TaskState::Finished);
+    assert_eq!(trial.names(), ["a lib.jar", "b lib.jar.disabled"]);
+}
+
+/// The entry of a mod in the lockfile.
+fn entry_of(trial: &Trial, project: &str) -> Option<Entry> {
+    let mut lock = Lock::read(&root_of(trial)).unwrap();
+    lock.of_mut(Kind::Mod, project).cloned()
+}
+
+#[tokio::test]
+async fn going_back_gives_an_old_library_its_entry_back_unless_the_player_wants_the_new_one() {
+    let old = [("a lib.jar", OLD_LIB, "26.3")];
+    let trial = with_libraries(&old);
+    preset(&trial, &[("two", None)]);
+    apply(&trial).await;
+    preset(&trial, &[("one", None)]);
+    apply(&trial).await;
+    let new = entry_of(&trial, "lib").unwrap();
+    assert_eq!(trial.names(), ["a lib.jar.disabled", "lib.jar", "one.jar"]);
+    trial.knows(&three());
+    trial.add("lib").await;
+    go_back(&trial).await;
+    let left = ["a lib.jar.disabled", "lib.jar", "one.jar", "two.jar"];
+    assert_eq!(trial.names(), left);
+
+    let trial = with_libraries(&old);
+    let mut before = new;
+    before.file = "mods/a lib.jar".to_owned();
+    before.sha512 = hash::<Sha512>(OLD_LIB);
+    before.reason = Reason::User;
+    let mut lock = Lock::default();
+    lock.put(before.clone());
+    lock.write(&root_of(&trial)).unwrap();
+    apply(&trial).await;
+    assert_ne!(entry_of(&trial, "lib"), Some(before.clone()));
+    go_back(&trial).await;
+    assert_eq!(trial.names(), ["a lib.jar"]);
+    assert_eq!(entry_of(&trial, "lib"), Some(before));
+}
+
+#[tokio::test]
+async fn going_back_turns_on_each_copy_that_gave_way_and_no_other() {
+    let old = [
+        ("a lib.jar.disabled", OLD_LIB, "26.3"),
+        ("b lib.jar", OLD_LIB, "26.3"),
+        ("c lib.jar", OLD_LIB, "26.3"),
+    ];
+    let path = |trial: &Trial, name: &str| trial.mods().join(name);
+    let applied = async || {
+        let trial = with_libraries(&old);
+        apply(&trial).await;
+        assert_eq!(trial.names().len(), 6);
+        trial
+    };
+    let trial = applied().await;
+    assert_eq!(go_back(&trial).await.state, TaskState::Finished);
+    let before = ["a lib.jar.disabled", "b lib.jar", "c lib.jar"];
+    assert_eq!(trial.names(), before);
+
+    // The player has turned one on meanwhile.
+    let trial = applied().await;
+    let off = path(&trial, "b lib.jar.disabled");
+    fs::rename(off, path(&trial, "b lib.jar")).unwrap();
+    assert_eq!(go_back(&trial).await.state, TaskState::Finished);
+    assert_eq!(trial.names(), before);
+
+    // Or has given one another name.
+    let trial = with_libraries(&old[2..]);
+    apply(&trial).await;
+    let off = path(&trial, "c lib.jar.disabled");
+    fs::rename(off, path(&trial, "mine.jar.disabled")).unwrap();
+    assert_eq!(go_back(&trial).await.state, TaskState::Finished);
+    assert_eq!(trial.names(), ["mine.jar"]);
+
+    // Or one of two is gone.
+    let trial = with_libraries(&old[1..]);
+    apply(&trial).await;
+    fs::remove_file(path(&trial, "c lib.jar.disabled")).unwrap();
+    assert_eq!(go_back(&trial).await.state, TaskState::Finished);
+    assert_eq!(trial.names(), ["b lib.jar"]);
+}
+
+#[tokio::test]
+async fn an_old_library_stays_off_once_the_player_asks_for_a_mod_that_is_there() {
+    let trial = with_libraries(&[
+        ("a lib.jar", OLD_LIB, "26.3"),
+        ("lib.jar", "a library", "26.4.1"),
+    ]);
+    let mods = [("one.jar", "first"), ("two.jar", "second")];
+    for (name, content) in mods {
+        fs::write(trial.mods().join(name), content).unwrap();
+    }
+    // It is the player's own before.
+    trial.add("two").await;
+    apply(&trial).await;
+    let after = ["a lib.jar.disabled", "lib.jar", "one.jar", "two.jar"];
+    assert_eq!(trial.names(), after);
+
+    trial.add("two").await;
+
+    go_back(&trial).await;
+    assert_eq!(trial.names(), after);
+}
+
+/// As with a mod that the player adds.
+#[tokio::test]
+async fn an_old_library_stays_when_nothing_takes_its_place() {
+    let old = [("a lib.jar", OLD_LIB, "26.3")];
+    // The preset names it, so it is one of its mods.
+    let trial = with_libraries(&old);
+    preset(&trial, &[("one", None), ("lib", None)]);
+    let seen = plan(&trial).await;
+    assert_eq!((seen.turned_off.len(), seen.files), (0, 1));
+    apply(&trial).await;
+    assert_eq!(trial.names(), ["a lib.jar", "one.jar"]);
+
+    // Nothing of the preset needs it.
+    let trial = with_libraries(&old);
+    preset(&trial, &[("two", None)]);
+    assert!(plan(&trial).await.turned_off.is_empty());
+
+    // Nor does it give way then to one that fits and is off.
+    let fitting = ("lib.jar.disabled", "a library", "26.4.1");
+    let trial = with_libraries(&[old[0], fitting]);
+    preset(&trial, &[("two", None)]);
+    assert!(plan(&trial).await.turned_off.is_empty());
+
+    // It has no build that fits.
+    let trial = with_libraries(&old);
+    let mut other = build(&trial.server, &("lib", OLD_LIB, json!([])));
+    other["game_versions"] = json!(["26.3"]);
+    let answers = [json!([]), json!([other])];
+    let answers = answers.map(|all| Answer::status(200).body(all.to_string()));
+    trial.server.serve("/v2/project/lib/version", answers);
+    let seen = plan(&trial).await;
+    assert!(seen.turned_off.is_empty() && seen.problems.is_empty());
+    apply(&trial).await;
+    assert_eq!(trial.names(), ["a lib.jar", "one.jar", "two.jar"]);
+}
+
+#[tokio::test]
+async fn an_old_library_beside_one_that_fits_is_turned_off_also_when_nothing_comes() {
+    let trial = with_libraries(&[]);
+    apply(&trial).await;
+    assert!(!plan(&trial).await.changes);
+
+    let mut known = serde_json::Map::new();
+    for one in three() {
+        known.insert(hash::<Sha512>(one.1), build(&trial.server, &one));
+    }
+    let mut old = build(&trial.server, &("lib", OLD_LIB, json!([])));
+    old["game_versions"] = json!(["26.3"]);
+    known.insert(hash::<Sha512>(OLD_LIB), old);
+    says(&trial.server, "/v2/version_files", Value::Object(known));
+    fs::write(trial.mods().join("a lib.jar"), OLD_LIB).unwrap();
+
+    let seen = plan(&trial).await;
+    assert_eq!(seen.turned_off, ["LIB"]);
+    assert_eq!((seen.changes, seen.files), (true, 0));
+    apply(&trial).await;
+    let expected = ["a lib.jar.disabled", "lib.jar", "one.jar", "two.jar"];
+    assert_eq!(trial.names(), expected);
+
+    go_back(&trial).await;
+    let before = ["a lib.jar", "lib.jar", "one.jar", "two.jar"];
+    assert_eq!(trial.names(), before);
 }

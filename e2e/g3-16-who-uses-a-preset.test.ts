@@ -86,6 +86,8 @@ test.skipIf(!inject("testBuild"))("G3-16 A preset shows what is in it and which 
   const tabs = () => main.locator(".tabs").evaluate((tabs) => tabs.getBoundingClientRect().top);
   const end = () => main.locator(".screen-head").evaluate((head) => head.getBoundingClientRect().bottom);
   await main.getByRole("link", { name: "Just lamps", exact: true }).click();
+  // The list says the same in several rows.
+  await main.getByRole("heading", { level: 1, name: "Just lamps" }).waitFor();
   await main.getByText("No instance uses it").waitFor();
   const places: number[] = [];
   const ends: number[] = [];

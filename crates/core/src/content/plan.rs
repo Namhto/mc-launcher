@@ -49,6 +49,8 @@ pub(crate) struct Plan {
     /// two that need each other, one has to be the first.
     pub steps: Vec<Step>,
     pub problems: Vec<ModProblem>,
+    /// The mods that are needed, and that are there and on already.
+    pub uses: BTreeSet<String>,
 }
 
 /// One mod that something happens with.
@@ -209,12 +211,14 @@ pub(crate) async fn plan(
             return Err(Error::new(ErrorCode::Unavailable, message, project));
         }
         let name = names.of(project);
+        let uses = outcome.uses();
         let (steps, problems) = steps_of(outcome, &wanted, Stage::Release, &mut names);
         Ok(names.unless_unknown(Plan {
             wanted: project.clone(),
             name,
             steps,
             problems,
+            uses,
         }))
     };
     with_answers(&source, fits, work).await

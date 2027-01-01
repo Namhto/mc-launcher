@@ -16,6 +16,7 @@ use crate::content::iris::PROJECT as IRIS;
 use crate::content::iris::tests::{iris, old_iris};
 use crate::content::lock::Reason;
 use crate::content::packs::tests::{a_pack, a_shader_pack};
+use crate::content::plan::ModProblem;
 use crate::content::portable::PresetOf;
 use crate::content::{Kind, Stage};
 use crate::preset::PresetChange;
@@ -936,6 +937,27 @@ async fn an_old_iris_is_never_turned_on_where_no_build_fits() {
     assert_eq!(left_out.files, 1);
 }
 
+/// The player reads that Sodium is missing, and no two files of Iris are on.
+#[tokio::test]
+async fn an_iris_that_the_preset_names_comes_beside_no_old_one() {
+    let files = [("iris.jar", old_iris()), ("sodium.jar", old_sodium())];
+    let trial = with_old(false, &files);
+    preset(&trial, &[IRIS], &[SUN]);
+    let mut other = build(&trial.server, &old_sodium());
+    other["game_versions"] = json!(["26.3"]);
+    let answers = [json!([]), json!([other])];
+    let answers = answers.map(|all| Answer::status(200).body(all.to_string()));
+    trial.server.serve("/v2/project/sodium/version", answers);
+    let seen = plan(&trial).await;
+    assert_eq!(seen.turned_off, ["Iris"]);
+    assert!(
+        matches!(&seen.problems[..], [ModProblem::Missing { needed, .. }] if needed.project == "sodium")
+    );
+    apply(&trial).await;
+    let new = format!("{IRIS}.jar");
+    assert_eq!(trial.names(), [&new, "iris.jar.disabled", "sodium.jar"]);
+}
+
 /// Nor for a mod of the preset that needs it.
 #[tokio::test]
 async fn an_old_iris_that_a_mod_of_the_preset_needs_stays_off_where_no_build_fits() {
@@ -1046,8 +1068,9 @@ async fn going_back_takes_out_what_came_for_the_shader_packs() {
         assert_eq!(why(&trial, IRIS), Some(Reason::User));
         let id = trial.core.undo_update("modded").unwrap().task().unwrap();
         assert_eq!(trial.end_of(id).await.state, TaskState::Finished);
-        let left = old.iter().map(|(name, _)| format!("{name}.disabled"));
-        assert_eq!(trial.names(), left.collect::<Vec<_>>());
+        // What gave way is on again.
+        let before: Vec<&str> = old.iter().map(|(name, _)| *name).collect();
+        assert_eq!(trial.names(), before);
         assert_eq!(packs_there(&trial), ["sun.zip"]);
     }
 }

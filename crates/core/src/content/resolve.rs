@@ -233,6 +233,18 @@ pub(crate) struct Outcome {
     pub torn: Vec<Quarrel>,
 }
 
+impl Outcome {
+    /// The mods that are needed, and that are there and on already.
+    pub fn uses(&self) -> BTreeSet<String> {
+        let needed = self.order.iter().map(|(project, _)| project);
+        let is_used = |project: &&String| {
+            let one = self.chosen.get(*project);
+            one.is_some_and(|one| matches!(one.from, From::Folder(None)))
+        };
+        needed.filter(is_used).cloned().collect()
+    }
+}
+
 /// The mods that are there, by their projects. Of two files of one mod, the one that is loaded counts, or else the first.
 pub(crate) fn by_project(present: Vec<Present>) -> HashMap<String, Present> {
     let mut there: HashMap<String, Present> = HashMap::new();
