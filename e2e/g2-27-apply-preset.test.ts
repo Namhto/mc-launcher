@@ -172,6 +172,10 @@ test.skipIf(!inject("testBuild"))("G2-27 A preset is applied to an instance, all
   await main.getByRole("button", { name: "Install 2 mods" }).click();
   await main.getByText("Lamp is applied").waitFor();
   expect((await readdir(itsMods)).sort()).toEqual(["glass.jar", "lamps.jar", "old glass.jar.disabled"]);
+  // Go back turns it on again.
+  await main.getByRole("link", { name: /^Mods/ }).click();
+  await main.getByRole("button", { name: "Go back to the mods from before the preset" }).click();
+  await expect.poll(async () => (await readdir(itsMods)).sort(), { timeout: 20_000 }).toEqual(["old glass.jar"]);
 
   await page.getByRole("link", { name: "Presets" }).click();
   await main.getByRole("listitem").filter({ hasText: "Lights" }).getByText("Modded", { exact: true }).filter({ visible: true }).waitFor();

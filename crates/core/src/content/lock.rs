@@ -127,6 +127,9 @@ pub(crate) struct Update {
     /// The SHA-512 of the mods that were off and that an updated one needs, as they are now.
     #[serde(default)]
     pub turned_on: Vec<String>,
+    /// The files that were turned off, because a build that fits took their place.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gave_way: Vec<GaveWay>,
     /// The player has chosen a version, which can be an older one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chosen: bool,
@@ -166,6 +169,15 @@ pub(crate) struct Updated {
     pub before: Entry,
     /// The SHA-512 of the file that came for it.
     pub now: String,
+}
+
+/// A file that was turned off for another build of the same mod.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct GaveWay {
+    pub sha512: String,
+    /// Its entry from before, when the lockfile had it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<Entry>,
 }
 
 /// Why a file is there.
@@ -213,6 +225,11 @@ impl Lock {
         if let Some(last) = &mut lock.last_update {
             before.extend(last.mods.iter_mut().map(|one| &mut one.before));
             before.extend(&mut last.removed);
+            before.extend(
+                last.gave_way
+                    .iter_mut()
+                    .filter_map(|one| one.before.as_mut()),
+            );
             if let Some(preset) = &mut last.preset {
                 preset.name = on_one_line(&preset.name);
             }
@@ -427,6 +444,11 @@ impl Update {
             && is_file_name(&self.folder)
             && self.mods.iter().all(|one| one.before.is_safe())
             && self.removed.iter().all(Entry::is_safe)
+            && self
+                .gave_way
+                .iter()
+                .filter_map(|one| one.before.as_ref())
+                .all(Entry::is_safe)
     }
 }
 

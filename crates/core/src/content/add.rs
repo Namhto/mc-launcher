@@ -508,6 +508,7 @@ pub(super) fn keeps_what_came(lock: &mut Lock) -> bool {
     let is_new = !last.brought.is_empty() || !last.turned_on.is_empty();
     last.brought.clear();
     last.turned_on.clear();
+    last.gave_way.clear();
     if last.mods.is_empty() && last.removed.is_empty() {
         // There is nothing left to go back to.
         lock.last_update = None;

@@ -1068,8 +1068,9 @@ async fn going_back_takes_out_what_came_for_the_shader_packs() {
         assert_eq!(why(&trial, IRIS), Some(Reason::User));
         let id = trial.core.undo_update("modded").unwrap().task().unwrap();
         assert_eq!(trial.end_of(id).await.state, TaskState::Finished);
-        let left = old.iter().map(|(name, _)| format!("{name}.disabled"));
-        assert_eq!(trial.names(), left.collect::<Vec<_>>());
+        // What gave way is on again.
+        let before: Vec<&str> = old.iter().map(|(name, _)| *name).collect();
+        assert_eq!(trial.names(), before);
         assert_eq!(packs_there(&trial), ["sun.zip"]);
     }
 }

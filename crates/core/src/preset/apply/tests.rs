@@ -12,7 +12,7 @@ use crate::busy::InstanceWork;
 use crate::content::add::tests::{
     Mod, Trial, build, error_of, hash, is_vanilla, loader_of, root_of, says,
 };
-use crate::content::lock::Lock;
+use crate::content::lock::{Entry, Lock};
 use crate::content::packs::PackKind;
 use crate::loader::LoaderKind;
 use crate::preset::plan::tests::build as a_build;
@@ -1148,6 +1148,46 @@ async fn a_library_for_another_version_gives_way_to_the_one_that_fits() {
     ];
     assert_eq!(trial.names(), expected);
     assert!(!plan(&trial).await.changes);
+
+    assert_eq!(go_back(&trial).await.state, TaskState::Finished);
+    assert_eq!(trial.names(), ["a lib.jar", "b lib.jar.disabled"]);
+}
+
+/// The entry of a mod in the lockfile.
+fn entry_of(trial: &Trial, project: &str) -> Option<Entry> {
+    let mut lock = Lock::read(&root_of(trial)).unwrap();
+    lock.of_mut(Kind::Mod, project).cloned()
+}
+
+#[tokio::test]
+async fn going_back_gives_an_old_library_its_entry_back_unless_the_player_wants_the_new_one() {
+    let old = [("a lib.jar", OLD_LIB, "26.3")];
+    let trial = with_libraries(&old);
+    preset(&trial, &[("two", None)]);
+    apply(&trial).await;
+    preset(&trial, &[("one", None)]);
+    apply(&trial).await;
+    let new = entry_of(&trial, "lib").unwrap();
+    assert_eq!(trial.names(), ["a lib.jar.disabled", "lib.jar", "one.jar"]);
+    trial.knows(&three());
+    trial.add("lib").await;
+    go_back(&trial).await;
+    let left = ["a lib.jar.disabled", "lib.jar", "one.jar", "two.jar"];
+    assert_eq!(trial.names(), left);
+
+    let trial = with_libraries(&old);
+    let mut before = new;
+    before.file = "mods/a lib.jar".to_owned();
+    before.sha512 = hash::<Sha512>(OLD_LIB);
+    before.reason = Reason::User;
+    let mut lock = Lock::default();
+    lock.put(before.clone());
+    lock.write(&root_of(&trial)).unwrap();
+    apply(&trial).await;
+    assert_ne!(entry_of(&trial, "lib"), Some(before.clone()));
+    go_back(&trial).await;
+    assert_eq!(trial.names(), ["a lib.jar"]);
+    assert_eq!(entry_of(&trial, "lib"), Some(before));
 }
 
 /// As with a mod that the player adds.
@@ -1164,6 +1204,12 @@ async fn an_old_library_stays_when_nothing_takes_its_place() {
 
     // Nothing of the preset needs it.
     let trial = with_libraries(&old);
+    preset(&trial, &[("two", None)]);
+    assert!(plan(&trial).await.turned_off.is_empty());
+
+    // Nor does it give way then to one that fits and is off.
+    let fitting = ("lib.jar.disabled", "a library", "26.4.1");
+    let trial = with_libraries(&[old[0], fitting]);
     preset(&trial, &[("two", None)]);
     assert!(plan(&trial).await.turned_off.is_empty());
 
@@ -1202,4 +1248,8 @@ async fn an_old_library_beside_one_that_fits_is_turned_off_also_when_nothing_com
     apply(&trial).await;
     let expected = ["a lib.jar.disabled", "lib.jar", "one.jar", "two.jar"];
     assert_eq!(trial.names(), expected);
+
+    go_back(&trial).await;
+    let before = ["a lib.jar", "lib.jar", "one.jar", "two.jar"];
+    assert_eq!(trial.names(), before);
 }
