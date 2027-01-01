@@ -11,11 +11,10 @@ use serde::Serialize;
 use specta::Type;
 
 use super::packs::{self, PackGives, PackPlan, PacksHere, PlannedPack};
-use super::plan::{Gives, Here, PlannedEntry, PresetPlan, Torn, plan};
+use super::plan::{Gives, GivesWay, Here, PlannedEntry, PresetPlan, Torn, plan};
 use super::{Preset, find, java_of, one};
 use crate::content::about::shown;
 use crate::content::add::Adder;
-use crate::content::folder::ModFile;
 use crate::content::lock::{FromPreset, Reason};
 use crate::content::mods::fits_of;
 use crate::content::packs::PackKind;
@@ -250,6 +249,8 @@ pub(crate) async fn whole(
         project: iris::PROJECT.to_owned(),
     };
     let is_skipped = here.skipped.contains(iris::PROJECT);
+    // The files that count for nothing, whatever comes.
+    let mut out = Vec::new();
     let mut said = match iris_here {
         _ if !packs.has_shaders() => None,
         IrisHere::NoLoader => Some(ForShaders::NoFabric),
@@ -265,17 +266,13 @@ pub(crate) async fn whole(
                 true => None,
                 false => iris::coming(&here.mods, source, fits).await?,
             };
-            // One for another version is never turned on, and nobody takes it away either.
-            let old = here.mods.old_of(iris::PROJECT);
-            let out = coming.as_ref().map_or(&old, |coming| &coming.old);
-            here.there = by_project(here.mods.without(out));
-            // When it lacks something it does not come.
-            let coming = coming.filter(|coming| !coming.plan.problems.iter().any(is_lack));
-            here.give_way = coming.map(|coming| coming.old).unwrap_or_default();
+            // One for another version is never turned on.
+            let old = || here.mods.old_of(iris::PROJECT);
+            out = coming.map_or_else(old, |coming| coming.old);
             (!has_it && is_skipped).then(skipped)
         }
     };
-    let mut mods = plan(Arc::clone(source), fits, (id, preset), &here, games).await?;
+    let mut mods = plan_beside(source, fits, (id, preset), &mut here, &out, games).await?;
     if has_it && packs.has_shaders() && iris_here == IrisHere::Missing {
         let entry = mods.entries.iter().find(|one| one.project == iris::PROJECT);
         said = match entry.map(|one| &one.gives) {
@@ -310,10 +307,8 @@ pub(crate) async fn whole(
         if said == Some(ForShaders::NoBuild) {
             here.wants_iris = false;
             // All that it would have needed counts again. An old file of its own does not.
-            here.give_way.clear();
-            let old = here.mods.old_of(iris::PROJECT);
-            here.there = by_project(here.mods.without(&old));
-            mods = plan(Arc::clone(source), fits, (id, preset), &here, games).await?;
+            out = here.mods.old_of(iris::PROJECT);
+            mods = plan_beside(source, fits, (id, preset), &mut here, &out, games).await?;
         }
     }
     Ok((
@@ -326,12 +321,58 @@ pub(crate) async fn whole(
     ))
 }
 
-/// Whether a mod cannot have all that it needs.
-fn is_lack(problem: &ModProblem) -> bool {
-    matches!(
-        problem,
-        ModProblem::Missing { .. } | ModProblem::Gone { .. }
-    )
+/// Works out what the mods of a preset give beside those that are there. A library for another version of the game gives
+/// way to a build that fits, as with a single mod. The files in `out` count for nothing, whatever comes.
+async fn plan_beside(
+    source: &Arc<dyn Source>,
+    fits: &Fits,
+    (id, preset): (&str, &Preset),
+    here: &mut Here,
+    out: &[Mod],
+    games: &[String],
+) -> Result<PresetPlan> {
+    let entries = preset.entries.iter().filter(|one| one.kind == Kind::Mod);
+    let wanted = entries.map(|one| one.project.as_str());
+    let wanted = wanted.chain(here.wants_iris.then_some(iris::PROJECT));
+    let mut old = here.mods.old_libraries(&wanted.collect(), out);
+    let plan = loop {
+        let all: Vec<Mod> = out.iter().chain(&old).cloned().collect();
+        here.there = by_project(here.mods.without(&all));
+        let plan = plan(Arc::clone(source), fits, (id, preset), here, games).await?;
+        // Those that nothing comes for stay, and the next plan can bring less.
+        let count = old.len();
+        let has_another = |one: &Mod| {
+            here.mods
+                .has_another(one.project(), &plan.steps, &plan.uses)
+        };
+        old.retain(has_another);
+        if old.len() == count {
+            old.extend(out.iter().filter(|one| has_another(one)).cloned());
+            break plan;
+        }
+    };
+    old.retain(|one| one.file.is_on);
+    let steps = plan.steps.iter();
+    let mut names: BTreeMap<String, String> = steps
+        .map(|one| (one.project.clone(), one.name.clone()))
+        .collect();
+    names.insert(iris::PROJECT.to_owned(), iris::NAME.to_owned());
+    let others = old.iter().map(|one| one.project().to_owned());
+    let others = others.filter(|project| !names.contains_key(project));
+    let others = here.mods.names_of(source, fits, others.collect()).await?;
+    names.extend(others);
+    let old = old.into_iter().map(|one| GivesWay {
+        name: names.get(one.project()).cloned().unwrap_or_default(),
+        project: one.project().to_owned(),
+        file: one.file,
+    });
+    here.give_way = old.collect();
+    // The token stands for this order too.
+    here.give_way.sort_by_key(|one| {
+        let project = one.project.clone();
+        (project != iris::PROJECT, project, one.file.path.clone())
+    });
+    Ok(plan)
 }
 
 /// What was found out about an instance and a preset for it.
@@ -348,15 +389,6 @@ struct Look {
     links: Option<Followed>,
     /// The mod loader that it gets, when it has none and has mods of the preset afterwards.
     gets: Option<NewLoader>,
-    /// The files that are on and are turned off, with the names that the player reads for them.
-    give_way: Vec<GivesWay>,
-}
-
-/// A mod for another version of the game that is turned off, because a build that fits takes its place.
-pub(crate) struct GivesWay {
-    project: String,
-    name: String,
-    file: ModFile,
 }
 
 /// The mod loader for an instance that has none.
@@ -373,7 +405,7 @@ pub(crate) async fn plan_for(applier: &Applier, wish: &Wish) -> Result<PresetPla
         game,
         links,
         gets,
-        give_way,
+        here,
         ..
     } = look(applier, wish).await?;
     Ok(PresetPlanSeen::of(
@@ -381,7 +413,7 @@ pub(crate) async fn plan_for(applier: &Applier, wish: &Wish) -> Result<PresetPla
         game,
         links,
         gets.as_ref(),
-        &give_way,
+        &here.give_way,
     ))
 }
 
@@ -418,10 +450,9 @@ pub(crate) async fn apply(
         presets,
         links,
         gets,
-        give_way,
         ..
     } = look.map_err(nothing_changed)?;
-    if token_of(&plan, links.as_ref(), gets.as_ref(), &give_way) != token {
+    if token_of(&plan, links.as_ref(), gets.as_ref(), &here.give_way) != token {
         let detail = format!("{:?} for {:?}", wish.preset, wish.instance);
         let error = Error::new(ErrorCode::InvalidInput, say("preset.changed"), detail);
         return Err(nothing_changed(error));
@@ -450,8 +481,11 @@ pub(crate) async fn apply(
         .await
         .map_err(nothing_changed)?;
     // With packs alone there is nothing to go back to, and what came before can still be taken back.
-    let has_mods =
-        links.is_some() || gets.is_some() || !plan.steps.is_empty() || !plan.removed.is_empty();
+    let has_mods = links.is_some()
+        || gets.is_some()
+        || !plan.steps.is_empty()
+        || !plan.removed.is_empty()
+        || !here.give_way.is_empty();
     let about = FromPreset {
         id: wish.preset.clone(),
         name: preset.name.clone(),
@@ -466,6 +500,7 @@ pub(crate) async fn apply(
         .into_iter()
         .collect();
     let mut settled = settled(plan, about, (own, gets.map(|one| one.loader)));
+    let give_way = here.give_way;
     let off: Vec<String> = give_way.iter().map(|one| one.file.name.clone()).collect();
     let give_way = give_way.into_iter().map(|one| (one.project, one.file));
     settled.give_way = give_way.collect();
@@ -651,32 +686,7 @@ async fn look(Applier { adder, packers }: &Applier, wish: &Wish) -> Result<Look>
         loader,
         wakes: others_on(mods, &there),
     });
-    let named = |one: &Mod| {
-        let project = one.project().to_owned();
-        let mut steps = plan.mods.steps.iter();
-        let step = steps.find(|step| step.project == project);
-        let name = match step {
-            _ if project == iris::PROJECT => iris::NAME.to_owned(),
-            Some(step) => step.name.clone(),
-            // Nothing takes its place: the preset names a build of Iris that needs other mods than the newest one.
-            None => return None,
-        };
-        let file = one.file.clone();
-        Some(GivesWay {
-            project,
-            name,
-            file,
-        })
-    };
-    let on = here.give_way.iter().filter(|one| one.file.is_on);
-    let mut give_way: Vec<GivesWay> = on.filter_map(named).collect();
-    // The player reads their names in this order, and the token stands for it.
-    give_way.sort_by_key(|one| {
-        let project = one.project.clone();
-        (project != iris::PROJECT, project, one.file.path.clone())
-    });
     Ok(Look {
-        give_way,
         gets,
         links,
         game: fits.game.unwrap_or_default(),
@@ -780,7 +790,9 @@ impl PresetPlanSeen {
         // Two files of one mod have one name.
         let mut turned_off: Vec<String> = give_way.iter().map(|one| one.name.clone()).collect();
         turned_off.dedup();
-        let is_plain = whole.is_plain() && links.as_ref().is_none_or(|links| links.off == 0);
+        let is_plain = whole.is_plain()
+            && turned_off.is_empty()
+            && links.as_ref().is_none_or(|links| links.off == 0);
         let Whole {
             mods: plan,
             packs,
@@ -813,6 +825,7 @@ impl PresetPlanSeen {
                 || gets.is_some()
                 || !plan.steps.is_empty()
                 || !plan.removed.is_empty()
+                || !turned_off.is_empty()
                 || packs.changes(),
             is_plain,
             iris,

@@ -1,14 +1,15 @@
 //! The mods that are in an instance, what the source says they are, and which of them give way to builds that fit.
 //! Whoever adds a mod, brings Iris or applies a preset looks here, so that all of them see the same.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
 use super::add::Adder;
 use super::folder::ModFile;
 use super::lock::{Entry, Lock};
-use super::plan::{Called, Plan, Present, plan};
+use super::plan::{Called, Names, Plan, Present, Step, plan};
+use super::resolve::{by_project, with_answers};
 use super::update::Seen;
 use super::{Build, Fits, Kind, Source};
 use crate::error::Result;
@@ -48,6 +49,8 @@ pub(crate) struct Coming {
     pub plan: Plan,
     /// All files that a build that fits takes the place of, on or off.
     pub old: Vec<Mod>,
+    /// What the mods are called of which a file that fits is on already beside the old one.
+    beside: BTreeMap<String, String>,
 }
 
 /// Looks at the mods of an instance, and asks the source what they are.
@@ -141,6 +144,40 @@ impl Mods {
         mods.map(|one| one.present.clone()).collect()
     }
 
+    /// The files of the libraries that are for another version of the game, but for these files. What is wanted itself is
+    /// no library.
+    pub fn old_libraries(&self, wanted: &HashSet<&str>, out: &[Mod]) -> Vec<Mod> {
+        let is_out = |one: &Mod| out.iter().any(|other| other.file.path == one.file.path);
+        let is_old = |one: &&Mod| {
+            one.fit == Fit::ForAnother && !wanted.contains(one.project()) && !is_out(one)
+        };
+        self.iter().filter(is_old).cloned().collect()
+    }
+
+    /// Whether the old files of a mod are not needed any more: another build of it comes, or one that fits is on already
+    /// and is what the others need.
+    pub fn has_another(&self, project: &str, steps: &[Step], uses: &BTreeSet<String>) -> bool {
+        steps.iter().any(|one| one.project == project)
+            || uses.contains(project) && self.has_fitting(project)
+    }
+
+    /// What these projects are called. Nobody is asked when there are none.
+    pub async fn names_of(
+        &self,
+        source: &Arc<dyn Source>,
+        fits: &Fits,
+        projects: BTreeSet<String>,
+    ) -> Result<BTreeMap<String, String>> {
+        let there = by_project(self.without(&[]));
+        with_answers(source, fits, |told| {
+            let mut names = Names::new(&there, told);
+            let all = projects.iter().map(|one| (one.clone(), names.of(one)));
+            let all = all.collect();
+            Ok(names.unless_unknown(all))
+        })
+        .await
+    }
+
     /// Works out what comes with a mod, and which files give way to that because they are for another version of the game.
     /// With `only_fitting` a file counts only when the source has it as a build for the version, also when it is the mod
     /// itself, or when no build fits that could take its place.
@@ -162,12 +199,17 @@ impl Mods {
             // Those that nothing comes for stay. They may not go with the mod, and can need other builds, so that the
             // next plan brings less.
             let all = old.len();
-            old.retain(|one| match only_fitting {
-                true => one.project() == project || plan.is_about(one.project()),
-                false => plan.comes_with(one.project()),
+            let has_another = |one: &Mod| self.has_another(one.project(), &plan.steps, &plan.uses);
+            old.retain(|one| {
+                let is_lacking = || one.project() == project || plan.is_about(one.project());
+                has_another(one) || only_fitting && is_lacking()
             });
             if old.len() == all {
-                return Ok(Coming { plan, old });
+                let beside = old.iter().filter(|one| one.file.is_on && has_another(one));
+                let beside = beside.map(|one| one.project().to_owned());
+                let beside = beside.filter(|one| one != project && !plan.comes_with(one));
+                let beside = self.names_of(source, fits, beside.collect()).await?;
+                return Ok(Coming { plan, old, beside });
             }
         }
     }
@@ -193,7 +235,9 @@ impl Coming {
         // Nothing comes for the chosen mod when one that fits is on beside the old one.
         let (wanted, name) = (self.plan.wanted.as_str(), self.plan.name.as_str());
         let itself = (!self.plan.comes_with(wanted)).then_some((wanted, name));
-        let all = steps.chain(itself);
+        let beside = self.beside.iter();
+        let beside = beside.map(|(project, name)| (project.as_str(), name.as_str()));
+        let all = steps.chain(itself).chain(beside);
         all.filter(|(project, _)| projects.contains(project))
             .collect()
     }

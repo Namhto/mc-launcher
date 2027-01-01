@@ -120,7 +120,7 @@ async fn every_way_in_gives_the_same_answer() {
     let lamps = || Reason::Dependency { id: "lamps".into() };
     let waits =
         json!({ "file": "sodium.jar", "sha512": hash::<Sha512>(sodium().1), "change": "turnOff" });
-    let cases: [Expected; 7] = [
+    let cases: [Expected; 8] = [
         (
             Case {
                 content: vec![entry("sodium", sodium().1, &lamps())],
@@ -133,6 +133,15 @@ async fn every_way_in_gives_the_same_answer() {
             &[],
             &[iris_jar, "sodium.jar"],
             Some(lamps()),
+        ),
+        (
+            case(
+                "a library that fits beside one for another version, both on",
+                &[("a.jar", old_sodium(), OLD), ("b.jar", sodium(), FITS)],
+            ),
+            &["SODIUM"],
+            &[iris_jar, "a.jar.disabled", "b.jar"],
+            None,
         ),
         (
             Case {

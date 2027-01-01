@@ -491,6 +491,13 @@ test("a preset or an instance that is gone is not replaced by another one", asyn
   expect(screen.queryByRole("region", { name: "What will happen" })).toBeNull();
 });
 
+test("an old library alone that is turned off is something to do", async () => {
+  plan = () => planOf([mod("Sodium", { type: "there" })], { files: 0, bytes: 0, turnedOff: ["Sodium"] });
+  await open();
+  expect(lines().map(([name]) => name)).toEqual(["The Sodium that is here is for another game version and will be turned off.", "1 mod is there already"]);
+  screen.getByRole("button", { name: "Apply" });
+});
+
 test("an empty preset leads to its mods", async () => {
   presets = [preset("mine", { entries: [], fabric: "nothing", brings: false })];
   await open();

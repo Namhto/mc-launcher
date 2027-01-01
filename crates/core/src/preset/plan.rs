@@ -9,13 +9,14 @@ use serde::Serialize;
 use specta::Type;
 
 use super::Preset;
+use crate::content::folder::ModFile;
 use crate::content::iris;
 use crate::content::lock::Reason;
 use crate::content::plan::{ModProblem, NamedMod, Names, Present, Step, What, steps_of};
 use crate::content::resolve::{
     From, Outcome, Question, Told, Wanted, Worked, best, projects_needed, resolve, with_answers,
 };
-use crate::content::there::{Mod, Mods};
+use crate::content::there::Mods;
 use crate::content::{Build, Fits, Kind, Source, SourceId};
 use crate::error::Result;
 use crate::text::say;
@@ -36,8 +37,16 @@ pub(crate) struct Here {
     pub wants_iris: bool,
     /// All the files of them.
     pub mods: Mods,
-    /// Those that give way to a build that fits, because Iris is one of them or needs it.
-    pub give_way: Vec<Mod>,
+    /// The files that are on and are turned off, in the order in which the player reads their names.
+    pub give_way: Vec<GivesWay>,
+}
+
+/// A mod for another version of the game that is turned off, because a build that fits takes its place.
+#[derive(Debug, Clone)]
+pub(crate) struct GivesWay {
+    pub project: String,
+    pub name: String,
+    pub file: ModFile,
 }
 
 /// What a preset gives.
@@ -56,6 +65,8 @@ pub struct PresetPlan {
     pub iris: Option<Gives>,
     /// What has to happen for it. A mod comes after those that it needs.
     pub(crate) steps: Vec<Step>,
+    /// The mods that are needed, and that are there and on already.
+    pub(crate) uses: BTreeSet<String>,
 }
 
 /// One entry of a preset.
@@ -223,6 +234,7 @@ fn work_out(
     });
     let mut entries: Vec<PlannedEntry> = entries.collect();
     let torn = outcome.torn.clone();
+    let uses = outcome.uses();
     let (steps, problems) = steps_of(outcome, &wanted, preset.builds, &mut names);
     let is_wanted = |project: &str| wanted.iter().any(|one| one.project == project);
     let mut added: Vec<&Step> = steps
@@ -268,6 +280,7 @@ fn work_out(
         torn,
         iris,
         steps,
+        uses,
     }))
 }
 

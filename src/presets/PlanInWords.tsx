@@ -60,7 +60,7 @@ export function PlanInShort({ plan, skipped, onDecide }: Props) {
   const isSaid = (problem: ModProblem) =>
     problem.type === "unfinished" && mods.some((mod) => mod.project === problem.data.needed.project && isAsked(mod));
   const hasAllPacks = packsThere.length === packs.length && !sortsPacks && !packsGoAbove && !shader && !iris;
-  const hasAll = !plan.addsFabric && removed.length === 0 && problems.length === 0 && there.length === mods.length && hasAllPacks;
+  const hasAll = !plan.addsFabric && turnedOff.length === 0 && removed.length === 0 && problems.length === 0 && there.length === mods.length && hasAllPacks;
 
   /** One line for all of these, when there are any. */
   const about = (all: unknown[], key: string, sign: Sign, name: string, line?: string): Line[] => (all.length > 0 ? [{ key, sign, name, line }] : []);

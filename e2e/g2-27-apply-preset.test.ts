@@ -9,7 +9,7 @@ import { filledActions, frameProblems, WIDTHS, WINDOWS } from "./screen-rules";
 
 const MODS: Mod[] = [
   { name: "Lamps", needs: ["Glass"] },
-  { name: "Glass" },
+  { name: "Glass", older: { game: "1.0", jar: Buffer.from("the Glass of before") } },
   { name: "Early Lamps", builds: [{ stage: "beta" }] },
   { name: "Late Lamps", builds: [{ game: "1.0" }] },
   { name: "Candles" },
@@ -152,6 +152,26 @@ test.skipIf(!inject("testBuild"))("G2-27 A preset is applied to an instance, all
   await main.getByRole("button", { name: "Go back to the mods from before the preset" }).click();
   await main.getByRole("button", { name: "Add Fabric and choose mods" }).waitFor();
   expect(await itsLoader()).toBeNull();
+
+  // A library for another version of the game gives way to the one that fits, and the plan says so.
+  const itsMods = path.join(dataFolder, "instances", "plain", ".minecraft", "mods");
+  await mkdir(itsMods, { recursive: true });
+  await writeFile(path.join(itsMods, "old glass.jar"), MODS.find(({ name }) => name === "Glass")!.older!.jar);
+  await save("lamp", "Lamp", ["Lamps"]);
+  await page.getByRole("link", { name: "Presets" }).click();
+  await main.getByRole("link", { name: "Lamp", exact: true }).click();
+  await main.getByRole("link", { name: "Apply to an instance" }).click();
+  await choose(main.getByRole("combobox", { name: "Apply to" }), /^Plain/);
+  await expect.poll(lines).toEqual([
+    "Fabric is added",
+    "1 mod is ready",
+    "The Glass that is here is for another game version and will be turned off.",
+    "1 library is added for you",
+  ]);
+  await looks("an old library");
+  await main.getByRole("button", { name: "Install 2 mods" }).click();
+  await main.getByText("Lamp is applied").waitFor();
+  expect((await readdir(itsMods)).sort()).toEqual(["glass.jar", "lamps.jar", "old glass.jar.disabled"]);
 
   await page.getByRole("link", { name: "Presets" }).click();
   await main.getByRole("listitem").filter({ hasText: "Lights" }).getByText("Modded", { exact: true }).filter({ visible: true }).waitFor();
